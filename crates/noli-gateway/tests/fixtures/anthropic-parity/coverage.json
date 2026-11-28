@@ -1,0 +1,4399 @@
+{
+  "schema": 1,
+  "source": ".omp/research/cc-2.1.309/egress/endpoint-inventory.json",
+  "source_sha256": "bcde9dcd492d667ce434baef1df47c59d0ea87092e099288c8fa2a3cee86b03f",
+  "response_owner_observation": {
+    "status": "source-implemented-runtime-unexecuted",
+    "driver": "noli-server library-test gateway::executor::response_campaign::composed_response_boundary",
+    "scope": "All original27 response scenarios in all four original auth/producer profiles; original9 managed/native workloads stay unchanged and separate",
+    "comparison": "compare.py::compare_composed retains native physical sends, authenticated gateway requests, internal attempts, commitment, canonical Count snapshots, pinned final cost and actual caller-budget deltas as distinct owners",
+    "not_qualified": ["immutable selected SDK retry semantic mismatches", "missing selected Anthropic analytics/settings-policy producer counterparts", "raw native SDK invocation not exposed by unchanged CLI main", "backend/provider parity"]
+  },
+  "work_packages": [
+    {
+      "id": "WP0",
+      "owner": "oracle",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP1",
+      "owner": "oracle",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP2",
+      "owner": "transport",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP3",
+      "owner": "auth",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP4",
+      "owner": "request",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP5",
+      "owner": "response",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP6",
+      "owner": "producer/usage",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP7",
+      "owner": "integration",
+      "status": "unexecuted",
+      "evidence": []
+    },
+    {
+      "id": "WP8",
+      "owner": "authorized-observation-only",
+      "status": "retained-original-observations; current-matched-profile-unexecuted",
+      "evidence": [
+        {"class":"retained-operator-observation","authority":"the reference capture repository gateway-claude-code-comparison.md WP8/C0a, lines213-217 and243-253","scope":"Operator supplied one OAuth exchange and one complete Opus5.5 message stream. Sanitized protocol analysis retained; no credentials, token digests or live captures imported."},
+        {"class":"retained-authorized-native-direct-observation","authority":"the reference capture repository gateway-claude-code-comparison.md claude-native-direct-transport, lines400-410; retained-provenance.json","scope":"Two bounded native Sonnet coding turns and historical ef8490e production transport measurements retain original provenance. Different historical profiles are not fresh matched native/current-Noli equality."}
+      ],
+      "limitations": ["No independent subscription price/overage certification", "No new provider traffic authorized or performed", "Backend classification/cache causality/billing and broader matched scenarios remain unverified", "Retained evidence is not a new campaign or a whole-parity pass"]
+    }
+  ],
+  "families": [
+    {
+      "id": "oauth",
+      "name": "OAuth/account/device",
+      "origin": "configured OAuth origin; prod token platform.claude.com, account api.anthropic.com",
+      "trigger": "grant exchange/refresh, sign-in profile validation, device pairing",
+      "auth": "bearer, grant credentials, or unauthenticated hello",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-46-2723",
+        "route-46-4006",
+        "route-138-3447",
+        "shared-T2o",
+        "shared-_y",
+        "shared-yQs",
+        "shared-Z0",
+        "route-335-8954",
+        "route-621-5217",
+        "route-778-20037",
+        "route-868-1235",
+        "route-868-1831",
+        "route-868-2304",
+        "route-987-6497",
+        "route-1535-8620",
+        "route-1727-25993",
+        "route-1980-21799",
+        "route-1995-1557",
+        "route-367-471133",
+        "route-497-26464",
+        "route-509-143086",
+        "route-734-34582",
+        "route-1727-15413",
+        "route-1780-17799"
+      ],
+      "classification": "required-control-plane",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "state",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "settings",
+      "name": "Managed settings",
+      "origin": "api.anthropic.com or accepted gateway /managed/settings",
+      "trigger": "startup, conditional refresh, hourly poll",
+      "auth": "eligible API key / OAuth / WIF / gateway JWT",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-618-12040"
+      ],
+      "classification": "required-control-plane",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "state",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "policy",
+      "name": "Organization policy limits",
+      "origin": "api.anthropic.com; optional Unix socket",
+      "trigger": "startup, policy checks, periodic refresh",
+      "auth": "eligible API key / inference-scope OAuth / WIF / injected bearer",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-129-2991"
+      ],
+      "classification": "required-control-plane",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "state",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "bootstrap-models",
+      "name": "Bootstrap/model catalog/access",
+      "origin": "api.anthropic.com; configured gateway; downloads.claude.ai catalog",
+      "trigger": "startup, model selection/access checks",
+      "auth": "API key/OAuth/WIF; public catalog none",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "shared-S7s",
+        "route-729-6823",
+        "route-729-11895",
+        "route-798-3779",
+        "route-1139-2786"
+      ],
+      "classification": "required-control-plane",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "state",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "usage-billing",
+      "name": "Usage and billing administration",
+      "origin": "api.anthropic.com",
+      "trigger": "usage UI/quota watcher, user purchase/limit actions",
+      "auth": "teleport-org OAuth + organization UUID for billing; usage OAuth",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-347-17335",
+        "route-486-783651",
+        "route-486-1584345",
+        "route-486-1585041",
+        "route-486-1585782",
+        "route-486-1586456",
+        "route-486-1587633",
+        "route-486-1588451",
+        "route-486-1588763",
+        "route-486-1589746",
+        "route-486-1590620",
+        "route-1664-3903",
+        "route-1664-5048",
+        "route-1796-14146",
+        "route-1797-39413"
+      ],
+      "classification": "required-control-plane",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "state",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "skills-plugins",
+      "name": "Skills/plugins/marketplaces",
+      "origin": "api.anthropic.com; downloads.claude.ai plugin release catalog",
+      "trigger": "sync/list/search/download/install/rating flows",
+      "auth": "teleport-org OAuth for account resources; public directory none",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-164-666382",
+        "route-323-16342",
+        "route-323-18488",
+        "route-486-654950",
+        "route-486-662027",
+        "route-486-4529090",
+        "route-761-1061",
+        "route-761-1927",
+        "route-1352-7446",
+        "route-1865-1049632",
+        "route-1865-1049911",
+        "route-2203-125278"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "mcp",
+      "name": "MCP hosted/connectors/proxy",
+      "origin": "api.anthropic.com; mcp-proxy.anthropic.com; session ingress; server-returned URL",
+      "trigger": "connector discovery, tool host/session metadata, tool calls",
+      "auth": "OAuth beta or session token; scoped by host/path; external server auth separately",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-46-1668",
+        "route-46-2723",
+        "route-115-615",
+        "route-117-1300",
+        "route-121-11304",
+        "route-121-12728",
+        "route-121-16458",
+        "route-121-20891",
+        "route-314-6332",
+        "route-314-13328",
+        "route-314-15175",
+        "route-393-6934",
+        "route-1714-57192",
+        "route-1717-1288",
+        "route-1972-6019",
+        "route-2069-2560",
+        "route-115-2689",
+        "shared-fW"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "files",
+      "name": "Files/uploads/downloads",
+      "origin": "api.anthropic.com or configured file API host",
+      "trigger": "attachment, cloud/session upload, output artifact download",
+      "auth": "API-key/OAuth headers from file helper; upload OAuth with organization",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-367-487204",
+        "route-367-489371",
+        "route-367-492159",
+        "route-1759-15057",
+        "route-1759-25611",
+        "route-1877-26029",
+        "route-2351-13654",
+        "route-2351-15989",
+        "route-2351-16829",
+        "route-2433-9517"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "sessions",
+      "name": "Cloud sessions/CCR/session ingress",
+      "origin": "api.anthropic.com, session-returned ingress origins, configured CCR host",
+      "trigger": "cloud launch/resume/teleport, transcript/events/worker IO",
+      "auth": "OAuth+organization, session JWT, worker bearer, reconnect/resume token",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-115-2689",
+        "route-121-11304",
+        "route-121-12728",
+        "route-121-16458",
+        "route-121-19105",
+        "route-164-256520",
+        "shared-EVo",
+        "route-164-686214",
+        "shared-EG",
+        "route-164-689911",
+        "route-164-693249",
+        "route-164-694999",
+        "route-164-695514",
+        "shared-CCe",
+        "route-164-697684",
+        "route-164-703333",
+        "route-186-16804",
+        "route-196-1288",
+        "route-263-20831",
+        "route-393-7505",
+        "route-441-3132",
+        "route-486-216118",
+        "route-486-216326",
+        "route-486-2445905",
+        "route-489-918",
+        "route-497-15939",
+        "route-497-16665",
+        "route-497-17186",
+        "route-497-17617",
+        "route-497-18068",
+        "route-497-18301",
+        "route-509-179552",
+        "route-509-215835",
+        "route-792-1056",
+        "route-1023-1822",
+        "route-1023-5183",
+        "route-1023-7196",
+        "route-1297-9345",
+        "route-1297-9789",
+        "route-1367-1733",
+        "route-1430-4199",
+        "route-1472-7068",
+        "route-1472-8823",
+        "route-1472-9494",
+        "route-1472-9884",
+        "route-1735-17786",
+        "route-1780-18198",
+        "route-1825-20823",
+        "route-1825-34645",
+        "route-1825-82065",
+        "route-1828-1590",
+        "route-1896-24627",
+        "route-1896-34282",
+        "route-2115-17859",
+        "route-2330-28017",
+        "route-2343-4067",
+        "route-2345-5894",
+        "route-2471-24128",
+        "route-164-256449",
+        "route-204-11405",
+        "route-497-15582"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "runners",
+      "name": "Remote-control environments/runners",
+      "origin": "api.anthropic.com or configured bridge baseUrl",
+      "trigger": "register, poll/claim/ack/heartbeat/stop/reconnect/deregister",
+      "auth": "OAuth or scoped runner/worker tokens; trusted-device where enabled",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-263-17041",
+        "route-263-18418",
+        "route-263-19194",
+        "route-497-9809",
+        "route-497-10442",
+        "route-497-11514",
+        "route-497-12025",
+        "route-497-13413",
+        "route-497-14041",
+        "route-497-14610",
+        "route-497-15020",
+        "route-509-220959",
+        "route-1472-4124",
+        "route-1472-4785",
+        "route-1472-5686",
+        "route-1472-6023",
+        "route-1472-6477",
+        "route-1472-6763",
+        "route-1472-7739",
+        "route-1472-8058",
+        "route-1734-6781",
+        "route-1734-7767",
+        "route-1734-8744",
+        "route-1734-9655",
+        "route-1734-13672"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "memory",
+      "name": "Hosted memory sync",
+      "origin": "api.anthropic.com or memory override host",
+      "trigger": "mount/credential/sync/account memory tool calls",
+      "auth": "async auth or explicit memory token override",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-296-15881",
+        "route-296-40508",
+        "route-296-47363",
+        "route-296-49635"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "github",
+      "name": "Cloud SCM/GitHub integration",
+      "origin": "api.anthropic.com; user GitHub/GitLab hosts separately",
+      "trigger": "repository authorization, branch/review status, import token, tunnel",
+      "auth": "OAuth+org / session token; SCM credentials constrained elsewhere",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-441-1319",
+        "route-486-1730690",
+        "route-486-1892160",
+        "route-520-13845",
+        "route-1130-1502",
+        "route-1130-2348",
+        "route-367-465061",
+        "route-367-468828"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "routines",
+      "name": "Scheduled routines/webhook triggers",
+      "origin": "api.anthropic.com",
+      "trigger": "schedule create/list/update/run/pause/delete",
+      "auth": "teleport-org OAuth",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-164-703734",
+        "route-1735-17786"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "frame",
+      "name": "Artifacts/frame deploy/data/comments/watch",
+      "origin": "api.anthropic.com or artifact API override / scoped frame tunnel",
+      "trigger": "artifact publish/read/deploy/update/watch tool flow",
+      "auth": "session JWT for tunnel, OAuth or explicit artifact token on override",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-164-256687",
+        "route-631-36946",
+        "route-631-37959",
+        "route-631-38912",
+        "route-631-40193",
+        "route-631-40529",
+        "route-631-40905",
+        "route-631-58500",
+        "route-631-92028",
+        "route-631-93356",
+        "route-631-95541",
+        "route-631-103418",
+        "route-631-128056",
+        "route-631-130213",
+        "route-631-151983",
+        "route-633-26424",
+        "route-633-34314",
+        "route-633-37166",
+        "route-634-21161",
+        "route-634-29318",
+        "route-634-33547",
+        "route-634-34689",
+        "route-634-36791",
+        "route-651-11433",
+        "route-768-1735",
+        "route-769-2668",
+        "route-769-19202",
+        "route-769-29293",
+        "route-769-29475",
+        "route-769-29540",
+        "route-769-29655",
+        "route-771-10010",
+        "route-771-10067",
+        "route-771-10122",
+        "route-771-10186",
+        "route-778-8433",
+        "route-778-15555",
+        "route-778-17959",
+        "route-1118-7291",
+        "route-1679-10939",
+        "route-1679-15604",
+        "route-1680-2843",
+        "route-1681-22540",
+        "route-2269-22857",
+        "route-2269-25052"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "design",
+      "name": "Design authorizations and MCP",
+      "origin": "api.anthropic.com / scoped design host",
+      "trigger": "consent/grant authorization, design sync and tool invocation",
+      "auth": "design-scope OAuth, scoped grants/session credentials",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-164-719016",
+        "route-486-2618316",
+        "route-1225-1835",
+        "route-1225-3572",
+        "route-1225-3926",
+        "route-1225-4295",
+        "route-1225-5091",
+        "route-1225-5900",
+        "route-2074-58959",
+        "route-2080-68928"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "feedback",
+      "name": "Explicit feedback/transcript sharing",
+      "origin": "api.anthropic.com",
+      "trigger": "feedback command or explicit shared transcript flow",
+      "auth": "common API auth / OAuth recovery",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-734-20310",
+        "route-1865-996372"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "analytics",
+      "name": "Analytics/feature flags/OTel",
+      "origin": "api.anthropic.com; user OTEL endpoint; GrowthBook host override",
+      "trigger": "startup flags, event batches, metric export and experiment exposures",
+      "auth": "optional first-party key/OAuth/WIF; unauthorized analytics may retry without auth",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-164-11802",
+        "route-164-11919",
+        "route-164-546821",
+        "route-164-763268",
+        "route-486-3878718",
+        "route-497-26464",
+        "route-509-143086",
+        "route-1208-1221",
+        "route-1625-27451",
+        "route-1625-27930",
+        "route-1625-38598",
+        "route-1625-47245",
+        "route-1625-49617",
+        "route-1625-49966"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "voice",
+      "name": "Voice speech-to-text",
+      "origin": "api.anthropic.com WebSocket origin",
+      "trigger": "explicit voice capture",
+      "auth": "OAuth bearer plus beta headers",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-1995-1264"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "onboarding-account",
+      "name": "Account/product onboarding/promotions/notifications",
+      "origin": "api.anthropic.com",
+      "trigger": "feature UI/profile/onboarding/user actions",
+      "auth": "OAuth+org or common API auth",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-164-276065",
+        "route-367-494979",
+        "route-367-495357",
+        "route-486-1699824",
+        "route-486-1700034",
+        "route-486-1700261",
+        "route-486-1700473",
+        "route-868-3760",
+        "route-900-1167",
+        "route-1152-1419",
+        "route-1152-1744",
+        "route-1152-2116",
+        "route-1232-2160",
+        "route-1276-11057",
+        "route-1534-1592",
+        "route-1816-91242"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "projects",
+      "name": "Claude projects/account context",
+      "origin": "api.anthropic.com or attached CCR project endpoint",
+      "trigger": "attached project discovery/read/edit",
+      "auth": "OAuth project scopes / session JWT",
+      "disable_predicate": "Common Bt routes: essential-only and firstParty gate unless bypass/public directory; direct transports have explicit per-source gates",
+      "source_ids": [
+        "route-792-1912"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "count-tokens",
+      "name": "Token counting",
+      "origin": "same provider routing as Messages",
+      "trigger": "Qje context token-count cache miss via Ize",
+      "auth": "provider credentials",
+      "disable_predicate": "J()\u2192null; failure\u2192null except gateway501 sample fallback U$o",
+      "source_ids": [
+        "main-countTokens"
+      ],
+      "classification": "required-feature-conditional",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "cache-touch",
+      "name": "Prompt cache touch",
+      "origin": "same first-party API transport; exact warm policy economics owner",
+      "trigger": "cache preservation lifecycle",
+      "auth": "inference credentials",
+      "disable_predicate": "capability and warming gates",
+      "source_ids": [
+        "route-486-232180"
+      ],
+      "classification": "required-feature-conditional",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "web-domain",
+      "name": "WebFetch domain safety check",
+      "origin": "https://api.anthropic.com",
+      "trigger": "WebFetch preflight when domain not in session domainChecks cache",
+      "auth": "none at callsite",
+      "disable_predicate": "cached allowed result bypasses; parent call eligibility governs web tool",
+      "source_ids": [
+        "main-Ipr"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "public-downloads",
+      "name": "Release/plugins/model catalog downloads",
+      "origin": "https://downloads.claude.ai",
+      "trigger": "installer/update, official plugin sync, model catalog refresh",
+      "auth": "public",
+      "disable_predicate": "update/catalog/plugin feature gates; no single protocol-wide switch",
+      "source_ids": [
+        "chunk-x84e9bh7",
+        "chunk-3xf096gq",
+        "chunk-ywrc059h"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "cloud-review",
+      "name": "Cloud review preflight/quota",
+      "origin": "api.anthropic.com",
+      "trigger": "explicit cloud review",
+      "auth": "OAuth/session authorization",
+      "disable_predicate": "review availability/authorization gates",
+      "source_ids": [
+        "route-784-1386",
+        "route-1204-2937"
+      ],
+      "classification": "optional-product-family",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "third-party",
+      "name": "Third-party cloud and user-owned transports",
+      "origin": "AWS/Google/Azure/Bedrock/Mantle/gateway/MCP/OTEL/user URL",
+      "trigger": "selected provider or user configuration",
+      "auth": "provider-specific; never automatically first-party OAuth",
+      "disable_predicate": "selected route/feature",
+      "source_ids": [
+        "route-486-4537641",
+        "route-1084-2213",
+        "route-1535-8620",
+        "route-2012-8144"
+      ],
+      "classification": "cloud-custom-provider",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    },
+    {
+      "id": "other-observed",
+      "name": "Other source candidates not proven outgoing calls",
+      "origin": "dynamic or not applicable",
+      "trigger": "exact enclosing producer retained",
+      "auth": "unknown",
+      "disable_predicate": "unknown beyond source",
+      "source_ids": [
+        "route-121-11304",
+        "route-121-16458",
+        "route-164-719016"
+      ],
+      "classification": "source-candidate-not-runtime-proof",
+      "status": "unexecuted",
+      "equality": "state/scheduling/accounting and endpoint-specific bytes; no global transport assumption",
+      "owner": "producer",
+      "cases": [
+        "enabled",
+        "disabled",
+        "error",
+        "absent",
+        "null",
+        "zero"
+      ]
+    }
+  ],
+  "catalog_routes": [
+    {
+      "source_id": "route-46-1668",
+      "family": "mcp",
+      "path_expression": "\"/v1/mcp/{server_id}\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${o}/oauth/authorize`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${e}/oauth/authorize`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${t}/v1/oauth/token`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${t}/api/oauth/claude_cli/create_api_key`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${t}/api/oauth/claude_cli/roles`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${o}/oauth/code/success?app=claude-code`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "oauth",
+      "path_expression": "`${o}/oauth/code/callback`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-2723",
+      "family": "mcp",
+      "path_expression": "\"/v1/toolbox/shttp/mcp/{server_id}\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/oauth/authorize`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/oauth/authorize`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/v1/oauth/token`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/api/oauth/claude_cli/create_api_key`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/api/oauth/claude_cli/roles`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/oauth/code/success?app=claude-code`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/oauth/code/success?app=claude-code`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-46-4006",
+      "family": "oauth",
+      "path_expression": "`${_}/oauth/code/callback`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-115-615",
+      "family": "mcp",
+      "path_expression": "\"/v2/ccr-sessions/-/meta/mcp\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-115-2689",
+      "family": "mcp",
+      "path_expression": "`/v2/ccr-sessions/${e}/hearthbot/mcp`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-117-1300",
+      "family": "mcp",
+      "path_expression": "\"/v1/pages/mcp\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-117-1300",
+      "family": "mcp",
+      "path_expression": "\"/v1/code/mcp/ccr-artifacts\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-117-1300",
+      "family": "mcp",
+      "path_expression": "\"/api/artifacts/mcp\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-11304",
+      "family": "mcp",
+      "path_expression": "\"/v2/session_ingress/shttp/mcp/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-11304",
+      "family": "mcp",
+      "path_expression": "\"/v2/session_ingress/mcp/ws/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-11304",
+      "family": "sessions",
+      "path_expression": "\"/v2/ccr-sessions/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-11304",
+      "family": "other-observed",
+      "path_expression": "\"/v1/code/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-12728",
+      "family": "sessions",
+      "path_expression": "\"/v2/ccr-sessions/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-12728",
+      "family": "sessions",
+      "path_expression": "\"/v1/code/sessions/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-12728",
+      "family": "mcp",
+      "path_expression": "\"/v2/session_ingress/shttp/mcp/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-12728",
+      "family": "mcp",
+      "path_expression": "\"/v2/session_ingress/mcp/ws/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-16458",
+      "family": "sessions",
+      "path_expression": "\"/v2/ccr-sessions/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-16458",
+      "family": "sessions",
+      "path_expression": "\"/v1/code/sessions/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-16458",
+      "family": "mcp",
+      "path_expression": "\"/v2/session_ingress/shttp/mcp/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-16458",
+      "family": "mcp",
+      "path_expression": "\"/v2/session_ingress/mcp/ws/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-16458",
+      "family": "other-observed",
+      "path_expression": "\"/v1/code/local/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-16458",
+      "family": "mcp",
+      "path_expression": "\"/v1/code/mcp/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-19105",
+      "family": "sessions",
+      "path_expression": "`${r}/v2/ccr-sessions/${n}/mcp?${o}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-121-20891",
+      "family": "mcp",
+      "path_expression": "\"/v1/code/mcp/hearthbot\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-129-2991",
+      "family": "policy",
+      "path_expression": "\"/api/claude_code/policy_limits\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-138-3447",
+      "family": "oauth",
+      "path_expression": "\"/v1/oauth/token\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-11802",
+      "family": "analytics",
+      "path_expression": "`${n}/api/features/${r}`",
+      "methods": [
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-11919",
+      "family": "analytics",
+      "path_expression": "`${n}/api/eval/${r}`",
+      "methods": [
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-T2o",
+      "family": "oauth",
+      "path_expression": "`${an().BASE_API_URL}/api/claude_cli_profile`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-_y",
+      "family": "oauth",
+      "path_expression": "`${an().BASE_API_URL}/api/oauth/profile`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-yQs",
+      "family": "oauth",
+      "path_expression": "`${an().BASE_API_URL}/api/oauth/validate`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-256449",
+      "family": "sessions",
+      "path_expression": "\"/v1/code/agent-proxy\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-256520",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${n}/agent-proxy`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-256687",
+      "family": "frame",
+      "path_expression": "\"/api/frame/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-276065",
+      "family": "onboarding-account",
+      "path_expression": "`${an().BASE_API_URL}/api/claude_code_penguin_mode`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-S7s",
+      "family": "bootstrap-models",
+      "path_expression": "`${r.replace(/\\/+$/,\"\")}/v1/models?limit=1000`",
+      "methods": [
+        "\"GET\"",
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-Z0",
+      "family": "oauth",
+      "path_expression": "`${e.url}/oauth/token`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-546821",
+      "family": "analytics",
+      "path_expression": "`${n}/api/eval-authed/${r}`",
+      "methods": [
+        "\"POST\""
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-666382",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/directory/plugins\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-EVo",
+      "family": "sessions",
+      "path_expression": "`${n}/v1/code/sessions`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-EVo",
+      "family": "sessions",
+      "path_expression": "`${n}/v1/sessions`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-686214",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-EG",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-689911",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}/events`",
+      "methods": [
+        "dynamic/request-wrapper",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-693249",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}/events`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-694999",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}`",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-695514",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}/mark_read`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-CCe",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}/events`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-697684",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}/archive`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-703333",
+      "family": "sessions",
+      "path_expression": "\"/v1/code/sessions/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-703734",
+      "family": "routines",
+      "path_expression": "\"/v1/code/triggers/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "shared-fW",
+      "family": "mcp",
+      "path_expression": "`/api/directory/servers?${y}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-719016",
+      "family": "design",
+      "path_expression": "\"/v1/design/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-719016",
+      "family": "other-observed",
+      "path_expression": "\"/v1/claude/test/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-164-763268",
+      "family": "analytics",
+      "path_expression": "\"/api/event_logging/v2/batch\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-186-16804",
+      "family": "sessions",
+      "path_expression": "`${t}/v1/code/sessions/${o}/sign-commit`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-196-1288",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${t}/worker/otlp/${c}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-204-11405",
+      "family": "sessions",
+      "path_expression": "`${(r.apiUrl??f6e()).replace(/\\/+$/,\"\")}/v1/code/.well-known/jwks.json`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-263-17041",
+      "family": "runners",
+      "path_expression": "`${an().BASE_API_URL}/v1/environment_providers`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-263-18418",
+      "family": "runners",
+      "path_expression": "`${an().BASE_API_URL}/v1/environment_providers/cloud/create`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-263-19194",
+      "family": "runners",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/runners/self-hosted/pools`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-263-20831",
+      "family": "sessions",
+      "path_expression": "`${e}/v1/sessions/${n}/events`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-263-20831",
+      "family": "sessions",
+      "path_expression": "`${e}/v1/code/sessions/${encodeURIComponent(i)}/events`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-296-15881",
+      "family": "memory",
+      "path_expression": "\"/v1/code/memory/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-296-40508",
+      "family": "memory",
+      "path_expression": "\"/v1/code/local/memory/credential\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-296-47363",
+      "family": "memory",
+      "path_expression": "\"/v1/code/local/memory/mounts\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-296-49635",
+      "family": "memory",
+      "path_expression": "\"/v1/code/memory/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-314-6332",
+      "family": "mcp",
+      "path_expression": "`${an().BASE_API_URL}/v1/mcp_servers?limit=1000`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-314-13328",
+      "family": "mcp",
+      "path_expression": "`${r}/api/organizations/${n}/mcp/start-auth/${o}?product_surface=${u}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-314-13328",
+      "family": "mcp",
+      "path_expression": "`${r}/api/organizations/${n}/mcp/start-auth/${o}?product_surface=${u}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-314-15175",
+      "family": "mcp",
+      "path_expression": "\"/mcp/v1\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-323-16342",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/plugins/list-plugins?enabled_only=true&compact=true\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-323-18488",
+      "family": "skills-plugins",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/plugins/${encodeURIComponent(e)}/download${r}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-335-8954",
+      "family": "oauth",
+      "path_expression": "`${G}/api/auth/trusted_devices`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-347-17335",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/usage\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-347-17335",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/usage?cedar_ember=1&skip_spend=1\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-347-17335",
+      "family": "usage-billing",
+      "path_expression": "`/api/oauth/usage?at_wall=1&${pe}=${$e(e)}&skip_spend=1`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-347-17335",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/usage?at_wall=1&skip_spend=1\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-347-17335",
+      "family": "usage-billing",
+      "path_expression": "`/api/oauth/usage?${pe}=${e.surface}&skip_spend=1`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-465061",
+      "family": "github",
+      "path_expression": "`${an().BASE_API_URL}/api/oauth/organizations/${S}/code/repos/${e}/${n}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-468828",
+      "family": "github",
+      "path_expression": "`${an().BASE_API_URL}/api/oauth/organizations/${e}/code/repos/resync`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-471133",
+      "family": "oauth",
+      "path_expression": "`${an().BASE_API_URL}/api/oauth/organizations/${r}/sync/github/auth`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-487204",
+      "family": "files",
+      "path_expression": "`${r}/v1/files/${e}/content`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-489371",
+      "family": "files",
+      "path_expression": "`${h}/v1/files`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-492159",
+      "family": "files",
+      "path_expression": "`${s}/v1/files/${encodeURIComponent(e)}`",
+      "methods": [
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-494979",
+      "family": "onboarding-account",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/referral/eligibility?campaign=${encodeURIComponent(e)}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-367-495357",
+      "family": "onboarding-account",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/referral/redemptions?campaign=${encodeURIComponent(e)}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-393-6934",
+      "family": "mcp",
+      "path_expression": "`${l}${o}/mcp`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-393-7505",
+      "family": "sessions",
+      "path_expression": "`${t}/v2/ccr-sessions/${s}/mcp?mcp_server_id=${o}&mcp_url=${encodeURIComponent(u)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-441-1319",
+      "family": "github",
+      "path_expression": "`${b}/v1/code/github/${e}-pull-request`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-441-3132",
+      "family": "sessions",
+      "path_expression": "`${r.apiBaseUrl}/v1/code/sessions/${encodeURIComponent(r.sessionId)}/worker/channels/${encodeURIComponent(r.channelId)}/files:write`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-216118",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/session_ingress/session/${e}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-216326",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}/teleport-events`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-232180",
+      "family": "cache-touch",
+      "path_expression": "\"/v1/messages/cache_touch\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-654950",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/marketplaces\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-662027",
+      "family": "skills-plugins",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/marketplaces/${encodeURIComponent(e)}/plugins?${r}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-783651",
+      "family": "usage-billing",
+      "path_expression": "`${s.url}/api/oauth/usage`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1584345",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/setup_overage_billing\"",
+      "methods": [
+        "POST",
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1584345",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/overage_spend_limit\"",
+      "methods": [
+        "POST",
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1585041",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/overage_spend_limit\"",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1585782",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/contracts/auto_reload_settings\"",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1586456",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/prepaid/credits\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1587633",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/prepaid/bundles\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1588451",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/payment_method\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1588763",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/contracts/prepaid/credits\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1589746",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/billing/tax_rate\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1590620",
+      "family": "usage-billing",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/prepaid/commits/${e}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1699824",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/organizations/:orgUUID/claude_code/onboarding\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1700034",
+      "family": "onboarding-account",
+      "path_expression": "`/api/organizations/:orgUUID/claude_code/onboarding/${encodeURIComponent(e)}`",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1700261",
+      "family": "onboarding-account",
+      "path_expression": "`/api/organizations/:orgUUID/claude_code/onboarding/${encodeURIComponent(e)}`",
+      "methods": [
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1700473",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/organizations/:orgUUID/claude_code/onboarding\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1730690",
+      "family": "github",
+      "path_expression": "\"/v1/code/github/post-review-comment\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-1892160",
+      "family": "github",
+      "path_expression": "\"/v1/code/github/get-batch-branch-status\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-2445905",
+      "family": "sessions",
+      "path_expression": "`${K}/v1/code/sessions/${encodeURIComponent(CGe(e))}`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-2618316",
+      "family": "design",
+      "path_expression": "\"/v1/design/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-3878718",
+      "family": "analytics",
+      "path_expression": "\"/api/event_logging/v2/batch\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-4529090",
+      "family": "skills-plugins",
+      "path_expression": "`/api/organizations/:orgUUID/marketplace/plugin-assets/${e}`",
+      "methods": [
+        "dynamic/request-wrapper",
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-486-4537641",
+      "family": "third-party",
+      "path_expression": "\"/api/v4/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-489-918",
+      "family": "sessions",
+      "path_expression": "`${R().BASE_API_URL}/v1/code/sessions?limit=100${b}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-9809",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/runners/register`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-10442",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/spawn-hints/poll`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-11514",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/spawn-hints/nack`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-12025",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/runners/${t}/poll`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-13413",
+      "family": "runners",
+      "path_expression": "`/v1/code/runners/self-hosted/sessions/${encodeURIComponent(t)}/token`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-14041",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/sessions/${t}/report-failure`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-14610",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/sessions/${t}/release`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-15020",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/code/runners/self-hosted/deregister`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-15582",
+      "family": "sessions",
+      "path_expression": "`${e.baseUrl}/v1/code/auth/refresh`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-15939",
+      "family": "sessions",
+      "path_expression": "`${e.baseUrl}/v1/code/sessions/${r}/remote`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-16665",
+      "family": "sessions",
+      "path_expression": "`[runner:api] POST ${r}/v1/code/sessions/${t}/worker/register`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-16665",
+      "family": "sessions",
+      "path_expression": "`${r}/v1/code/sessions/${t}/worker/register`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-17186",
+      "family": "sessions",
+      "path_expression": "`[runner:api] POST ${r}/v1/code/sessions/${t}/worker/events (${a.length} ${I(a.length,\"event\")})`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-17186",
+      "family": "sessions",
+      "path_expression": "`${r}/v1/code/sessions/${t}/worker/events`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-17617",
+      "family": "sessions",
+      "path_expression": "`[runner:api] PUT ${r}/v1/code/sessions/${t}/worker`",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-17617",
+      "family": "sessions",
+      "path_expression": "`${r}/v1/code/sessions/${t}/worker`",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-18068",
+      "family": "sessions",
+      "path_expression": "`${r}/v1/code/sessions/${t}/worker/heartbeat`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-18301",
+      "family": "sessions",
+      "path_expression": "`[runner:api] POST ${r}/v1/code/sessions/${t}/worker/diagnostics (${a.length} lines)`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-18301",
+      "family": "sessions",
+      "path_expression": "`${r}/v1/code/sessions/${t}/worker/diagnostics`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-497-26464",
+      "family": "oauth",
+      "path_expression": "\"/v1/metrics\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-509-143086",
+      "family": "oauth",
+      "path_expression": "`http://127.0.0.1:${xe}/v1/metrics`",
+      "methods": [
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-509-179552",
+      "family": "sessions",
+      "path_expression": "`${n.apiBaseUrl.replace(/\\/+$/,\"\")}/v1/session_ingress/session/${n.sessionId}/git_proxy/${a}/${o}.git`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-509-215835",
+      "family": "sessions",
+      "path_expression": "`${r?\"http\":\"https\"}://${s}/v1/code/sessions/${n}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-509-220959",
+      "family": "runners",
+      "path_expression": "`${n}/v1/code/runners/self-hosted/runners/${encodeURIComponent(r)}/work-hints/stream`",
+      "methods": [
+        "\"GET\""
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-520-13845",
+      "family": "github",
+      "path_expression": "\"/v1/code/scm-connectors/{provider}/{id}/tunnel\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-618-12040",
+      "family": "settings",
+      "path_expression": "`${an().BASE_API_URL}/api/claude_code/settings`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-621-5217",
+      "family": "oauth",
+      "path_expression": "`${r.replace(/\\/+$/,\"\")}/api/hello`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-36946",
+      "family": "frame",
+      "path_expression": "\"/api/frame/frames/external\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-37959",
+      "family": "frame",
+      "path_expression": "\"/api/frame/contract/latest\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-38912",
+      "family": "frame",
+      "path_expression": "\"/api/frame/contract/latest\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-40193",
+      "family": "frame",
+      "path_expression": "`/api/frame/contract/${e.version}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-40529",
+      "family": "frame",
+      "path_expression": "`/api/frame/contract/${e}/${n}.d.ts`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-40905",
+      "family": "frame",
+      "path_expression": "`/api/frame/contract/${e}/prompt`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-58500",
+      "family": "frame",
+      "path_expression": "`/api/frame/read/${encodeURIComponent(e)}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-92028",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/prepare\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-92028",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/prepare\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-93356",
+      "family": "frame",
+      "path_expression": "\"/api/frame/track\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-95541",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/direct\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-95541",
+      "family": "frame",
+      "path_expression": "`/api/frame/deploy/direct?${r.join(\"&\")}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-103418",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/direct\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-128056",
+      "family": "frame",
+      "path_expression": "\"/api/frame/upload\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-130213",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/prepare\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-130213",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/prepare\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-631-151983",
+      "family": "frame",
+      "path_expression": "`/api/frame/frames?limit=${Zi}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-633-26424",
+      "family": "frame",
+      "path_expression": "`/api/frame/${e}?${R}${K}${F}`",
+      "methods": [
+        "GET",
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-633-34314",
+      "family": "frame",
+      "path_expression": "`/api/frame/watch-token/${e}?vn=${iHt}`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-633-37166",
+      "family": "frame",
+      "path_expression": "`/api/frame/content/${encodeURIComponent(e)}${n}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-634-21161",
+      "family": "frame",
+      "path_expression": "`/api/frame/comments/${encodeURIComponent(e)}${a?\"?names=1\":\"\"}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-634-29318",
+      "family": "frame",
+      "path_expression": "`/api/frame/comments/${encodeURIComponent(e)}/${encodeURIComponent(n)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-634-33547",
+      "family": "frame",
+      "path_expression": "`/api/frame/comments/${encodeURIComponent(e)}/${encodeURIComponent(n)}/summon-status`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-634-34689",
+      "family": "frame",
+      "path_expression": "`/api/frame/comments/${encodeURIComponent(n)}/${encodeURIComponent(t)}/resolve`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-634-36791",
+      "family": "frame",
+      "path_expression": "`/api/frame/comments/${encodeURIComponent(e)}/${encodeURIComponent(n)}/${C}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-651-11433",
+      "family": "frame",
+      "path_expression": "\"/api/frame/sync\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-729-6823",
+      "family": "bootstrap-models",
+      "path_expression": "`${c}/api/claude_cli/bootstrap`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-729-11895",
+      "family": "bootstrap-models",
+      "path_expression": "`${o.url}/v1/models`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-734-20310",
+      "family": "feedback",
+      "path_expression": "\"/api/claude_cli_feedback\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-734-34582",
+      "family": "oauth",
+      "path_expression": "\"/v1/me\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-761-1061",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/skills/list-skills?include_wiggle_skills=true\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-761-1927",
+      "family": "skills-plugins",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/skills/${encodeURIComponent(r)}/download${u}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-768-1735",
+      "family": "frame",
+      "path_expression": "\"/api/frame/db/agent\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-2668",
+      "family": "frame",
+      "path_expression": "`/api/frame/diag/${e.slug}/${n.ver}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-19202",
+      "family": "frame",
+      "path_expression": "`/api/frame/types/${encodeURIComponent(e)}/create`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-29293",
+      "family": "frame",
+      "path_expression": "\"/api/frame/types\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-29293",
+      "family": "frame",
+      "path_expression": "`/api/frame/types?${s.join(\"&\")}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-29475",
+      "family": "frame",
+      "path_expression": "`/api/frame/types/${encodeURIComponent(e)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-29540",
+      "family": "frame",
+      "path_expression": "`/api/frame/types/${encodeURIComponent(e)}/instances?limit=${G}${r===\"all\"?\"\":`&rel=${r}`}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-769-29655",
+      "family": "frame",
+      "path_expression": "`/api/frame/types/${encodeURIComponent(e)}/files/${r.split(\"/\").map((s)=>encodeURIComponent(s)).join(\"/\")}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-771-10010",
+      "family": "frame",
+      "path_expression": "`/api/frame/blob/${e}/agent-upload`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-771-10067",
+      "family": "frame",
+      "path_expression": "`/api/frame/blob/${e}/agent-list`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-771-10122",
+      "family": "frame",
+      "path_expression": "`/api/frame/blob/${e}/${r}/agent-delete`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-771-10186",
+      "family": "frame",
+      "path_expression": "`/api/frame/blob/${e}/agent-copy`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-778-8433",
+      "family": "frame",
+      "path_expression": "`/api/frame/perm/${encodeURIComponent(e)}${r}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-778-15555",
+      "family": "frame",
+      "path_expression": "`/api/frame/versions/${encodeURIComponent(e)}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-778-17959",
+      "family": "frame",
+      "path_expression": "`/api/frame/favorite/${encodeURIComponent(e)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-778-20037",
+      "family": "oauth",
+      "path_expression": "\"/api/oauth/account/settings\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-784-1386",
+      "family": "cloud-review",
+      "path_expression": "\"/v1/ultrareview/quota\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-792-1056",
+      "family": "sessions",
+      "path_expression": "\"/v2/ccr-sessions/-/chat-project\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-792-1912",
+      "family": "projects",
+      "path_expression": "`/api/organizations/:orgUUID/projects/${encodeURIComponent(e)}${n}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-798-3779",
+      "family": "bootstrap-models",
+      "path_expression": "`/api/organizations/:orgUUID/model_selector/${o}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-798-3779",
+      "family": "bootstrap-models",
+      "path_expression": "`/api/model_selector/${o}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-798-3779",
+      "family": "bootstrap-models",
+      "path_expression": "`/api/model_selector/${o}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-798-3779",
+      "family": "bootstrap-models",
+      "path_expression": "`/api/model_selector/${o}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-868-1235",
+      "family": "oauth",
+      "path_expression": "\"/api/oauth/account/settings\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-868-1831",
+      "family": "oauth",
+      "path_expression": "\"/api/oauth/account/grove_notice_viewed\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-868-2304",
+      "family": "oauth",
+      "path_expression": "\"/api/oauth/account/settings\"",
+      "methods": [
+        "PATCH"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-868-3760",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/claude_code_grove\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-900-1167",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/claude_code/pro_trial\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-987-6497",
+      "family": "oauth",
+      "path_expression": "`${n.origin}/api/oauth/local_pairing`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1023-1822",
+      "family": "sessions",
+      "path_expression": "`${e}/v1/code/sessions`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1023-5183",
+      "family": "sessions",
+      "path_expression": "`${n}/v1/code/sessions/${e}/bridge`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1023-7196",
+      "family": "sessions",
+      "path_expression": "`${n}/v1/code/sessions/${g}${p}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1023-7196",
+      "family": "sessions",
+      "path_expression": "`${n}/v1/sessions/${b}${p}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1084-2213",
+      "family": "third-party",
+      "path_expression": "\"/v1/organizations/\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1118-7291",
+      "family": "frame",
+      "path_expression": "\"/api/frame/deploy/direct\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1130-1502",
+      "family": "github",
+      "path_expression": "\"/v1/code/github/import-token\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1130-2348",
+      "family": "github",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/sync/github/auth\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1139-2786",
+      "family": "bootstrap-models",
+      "path_expression": "`/api/organizations/:orgUUID/model_selector_state/${o}`",
+      "methods": [
+        "PATCH"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1152-1419",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/admin_requests\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1152-1744",
+      "family": "onboarding-account",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/admin_requests/me?${o}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1152-2116",
+      "family": "onboarding-account",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/admin_requests/eligibility?request_type=${r}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1204-2937",
+      "family": "cloud-review",
+      "path_expression": "\"/v1/ultrareview/preflight\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1208-1221",
+      "family": "analytics",
+      "path_expression": "\"/api/claude_code/organizations/metrics_enabled\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1225-1835",
+      "family": "design",
+      "path_expression": "\"/v1/design/consent\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1225-3572",
+      "family": "design",
+      "path_expression": "\"/v1/design/consent\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1225-3926",
+      "family": "design",
+      "path_expression": "\"/v1/design/consent\"",
+      "methods": [
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1225-4295",
+      "family": "design",
+      "path_expression": "\"/v1/design/grants\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1225-5091",
+      "family": "design",
+      "path_expression": "\"/v1/design/grants\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1225-5900",
+      "family": "design",
+      "path_expression": "\"/v1/design/grants\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1232-2160",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/claude_code/notification/preferences\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1276-11057",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/organizations/:orgUUID/cowork/remote_devices\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1297-9345",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${_}/synced_file`",
+      "methods": [
+        "PUT"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1297-9789",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${_}/file?${B.toString()}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1352-7446",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/plugins/search\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1352-7446",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/skills/search\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1352-7446",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/plugins/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1367-1733",
+      "family": "sessions",
+      "path_expression": "`${p}/v1/code/sessions/${Wl(r)}/inbox/${n}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1430-4199",
+      "family": "sessions",
+      "path_expression": "`${e.replace(/\\/+$/,\"\")}/v1/code/sessions/${t}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-4124",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/bridge`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-4785",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/${r}/work/poll`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-5686",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/${r}/work/${i}/ack`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-6023",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/${r}/work/${i}/stop`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-6477",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/bridge/${r}`",
+      "methods": [
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-6763",
+      "family": "runners",
+      "path_expression": "`/v1/environments/bridge/${r}/offline`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-7068",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${Wl(r)}/archive`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-7068",
+      "family": "sessions",
+      "path_expression": "`/v1/sessions/${df(r)}/archive`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-7739",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/${r}/bridge/reconnect`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-8058",
+      "family": "runners",
+      "path_expression": "`${e.baseUrl}/v1/environments/${r}/work/${i}/heartbeat`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-8823",
+      "family": "sessions",
+      "path_expression": "`${e.baseUrl}/v1/code/sessions/${Wl(r)}/tool_hosts/refuse`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-9494",
+      "family": "sessions",
+      "path_expression": "`${e.baseUrl}/v1/code/sessions?limit=1`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1472-9884",
+      "family": "sessions",
+      "path_expression": "`${e.baseUrl}/v1/code/sessions/watch?include_trigger_sessions=true&exclude_tags=-`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1534-1592",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/organization/claude_code_first_token_date\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1535-8620",
+      "family": "third-party",
+      "path_expression": "\"/oauth/device_authorization\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1535-8620",
+      "family": "third-party",
+      "path_expression": "\"/oauth/token\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-27451",
+      "family": "analytics",
+      "path_expression": "`${an().BASE_API_URL}/api/claude_code/metrics`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-27930",
+      "family": "analytics",
+      "path_expression": "`${an().BASE_API_URL}/api/claude_code/organizations/metrics_enabled`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-38598",
+      "family": "analytics",
+      "path_expression": "`${o}/v1/traces`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-38598",
+      "family": "analytics",
+      "path_expression": "`${o}/v1/logs`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-47245",
+      "family": "analytics",
+      "path_expression": "`${E}/v1/${e}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-49617",
+      "family": "analytics",
+      "path_expression": "`/v1/${r}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1625-49966",
+      "family": "analytics",
+      "path_expression": "`${a.replace(/\\/+$/,\"\")}/v1/${e}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1664-3903",
+      "family": "usage-billing",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/overage_credit_grant?campaign=${y}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1664-5048",
+      "family": "usage-billing",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/overage_credit_grant\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1679-10939",
+      "family": "frame",
+      "path_expression": "`/api/frame/subscribe/${e}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1679-15604",
+      "family": "frame",
+      "path_expression": "`/api/frame/unsubscribe/${e}`",
+      "methods": [
+        "GET",
+        "DELETE"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1680-2843",
+      "family": "frame",
+      "path_expression": "`/api/frame/${encodeURIComponent(t)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1681-22540",
+      "family": "frame",
+      "path_expression": "`/api/frame/user/profiles/${encodeURIComponent(e)}`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1714-57192",
+      "family": "mcp",
+      "path_expression": "\"/v1/design/mcp\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1717-1288",
+      "family": "mcp",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/mcp/connectors/search\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1717-1288",
+      "family": "mcp",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/mcp/connectors/suggest\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1717-1288",
+      "family": "mcp",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/mcp/connectors/list\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1727-15413",
+      "family": "oauth",
+      "path_expression": "`/api/oauth/organizations/${ts(e.organization.id)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1727-25993",
+      "family": "oauth",
+      "path_expression": "\"/api/oauth/profile\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1734-6781",
+      "family": "runners",
+      "path_expression": "`/v1/code/runners/self-hosted/pools/${encodeURIComponent(t)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1734-7767",
+      "family": "runners",
+      "path_expression": "`/v1/code/runners/self-hosted/pools/${encodeURIComponent(t)}/sessions${n}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1734-8744",
+      "family": "runners",
+      "path_expression": "`/v1/code/runners/self-hosted/runners?pool_id=${encodeURIComponent(t)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1734-9655",
+      "family": "runners",
+      "path_expression": "`/v1/code/runners/self-hosted/pools/${encodeURIComponent(t)}/secrets`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1734-13672",
+      "family": "runners",
+      "path_expression": "`/v1/code/runners/self-hosted/sessions/${encodeURIComponent(t)}/requeue`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "routines",
+      "path_expression": "\"/v1/code/triggers\"",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "routines",
+      "path_expression": "`/v1/code/triggers/${g}`",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "routines",
+      "path_expression": "\"/v1/code/triggers\"",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "routines",
+      "path_expression": "`/v1/code/triggers/${g}`",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "routines",
+      "path_expression": "\"/v1/code/webhook-triggers\"",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions?${z}`",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${Wl(h)}/events?${z}`",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1735-17786",
+      "family": "routines",
+      "path_expression": "`/v1/code/triggers/${g}/run`",
+      "methods": [
+        "GET",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1759-15057",
+      "family": "files",
+      "path_expression": "`${Be()}/api/oauth/file_upload`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1759-25611",
+      "family": "files",
+      "path_expression": "`${Be()}/api/oauth/file_upload`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1780-17799",
+      "family": "oauth",
+      "path_expression": "\"/v1/messages\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1780-18198",
+      "family": "sessions",
+      "path_expression": "`${g.ingressOrigin}/v2/ccr-sessions/${g.remoteSessionId}/teleport/conversations/${g.marker.conversation_uuid}/completion`",
+      "methods": [
+        "GET",
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1796-14146",
+      "family": "usage-billing",
+      "path_expression": "`/api/organizations/${i}/reset_rate_limits`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1797-39413",
+      "family": "usage-billing",
+      "path_expression": "`/api/organizations/${s}/reset_rate_limits`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1816-91242",
+      "family": "onboarding-account",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/quirky-lollipop/link-offer\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1825-20823",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${this.sessionId}/events/stream`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1825-34645",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${this.sessionId}/events`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1825-82065",
+      "family": "sessions",
+      "path_expression": "`${an().BASE_API_URL}/v1/code/sessions/${e}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1828-1590",
+      "family": "sessions",
+      "path_expression": "`${u.baseUrl}/v1/code/sessions/${u.sessionId}/client/presence`",
+      "methods": [
+        "dynamic/request-wrapper",
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1865-996372",
+      "family": "feedback",
+      "path_expression": "\"/api/claude_code_shared_session_transcripts\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1865-1049632",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/plugin_ratings/appearances\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1865-1049911",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/plugin_ratings\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1865-1049911",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/oauth/organizations/:orgUUID/plugin_ratings/appearances/outcome\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1865-1049911",
+      "family": "skills-plugins",
+      "path_expression": "`/api/oauth/organizations/:orgUUID/plugin_ratings?marketplace_name=${encodeURIComponent(be.marketplaceName)}&plugin_name=${encodeURIComponent(be.pluginName)}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1877-26029",
+      "family": "files",
+      "path_expression": "`${r??FN()}/api/oauth/files/${encodeURIComponent(e)}/content`",
+      "methods": [
+        "dynamic/request-wrapper",
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1896-24627",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${e}/device`",
+      "methods": [
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1896-34282",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${e.sessionId}/device`",
+      "methods": [
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1972-6019",
+      "family": "mcp",
+      "path_expression": "\"/mcp\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1980-21799",
+      "family": "oauth",
+      "path_expression": "`${u.BASE_API_URL}/api/hello`",
+      "methods": [
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1980-21799",
+      "family": "oauth",
+      "path_expression": "`${c.origin}/v1/oauth/hello`",
+      "methods": [
+        "dynamic/request-wrapper"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1995-1264",
+      "family": "voice",
+      "path_expression": "\"/api/ws/speech_to_text/voice_stream\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-1995-1557",
+      "family": "oauth",
+      "path_expression": "`${an().BASE_API_URL}/api/hello`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2012-8144",
+      "family": "third-party",
+      "path_expression": "\"/v1/token\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2069-2560",
+      "family": "mcp",
+      "path_expression": "\"/v1/claudeai-agents/mcp\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2074-58959",
+      "family": "design",
+      "path_expression": "\"/v1/design/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2080-68928",
+      "family": "design",
+      "path_expression": "\"/v1/design/\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2115-17859",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${e}/events?limit=${R}&sort_order=desc`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2203-125278",
+      "family": "skills-plugins",
+      "path_expression": "\"/api/claude_code/skills\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2269-22857",
+      "family": "frame",
+      "path_expression": "\"/api/frame/frames?limit=200\"",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2269-25052",
+      "family": "frame",
+      "path_expression": "`/api/frame/retitle/${encodeURIComponent(a)}`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2330-28017",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${e}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2343-4067",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions?limit=${B}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2343-4067",
+      "family": "sessions",
+      "path_expression": "\"/v1/sessions\"",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2343-4067",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${e.session_id}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2343-4067",
+      "family": "sessions",
+      "path_expression": "`/v1/sessions/${e.session_id}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2345-5894",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${s.session_id}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2345-5894",
+      "family": "sessions",
+      "path_expression": "`/v1/code/sessions/${s.session_id}/teleport-events?${_}`",
+      "methods": [
+        "unknown: route producer only"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2351-13654",
+      "family": "files",
+      "path_expression": "\"/v1/filestore/fs/readFile\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2351-15989",
+      "family": "files",
+      "path_expression": "\"/v1/filestore/fs/readFile\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2351-16829",
+      "family": "files",
+      "path_expression": "\"/v1/filestore/fs/listDirectory\"",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2433-9517",
+      "family": "files",
+      "path_expression": "`/v1/files/${encodeURIComponent(e.fileId)}/content`",
+      "methods": [
+        "GET"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    },
+    {
+      "source_id": "route-2471-24128",
+      "family": "sessions",
+      "path_expression": "`${u}/v1/code/sessions/${i}/move-to-cloud`",
+      "methods": [
+        "POST"
+      ],
+      "classification": "static_observed_route_candidate",
+      "status": "unexecuted"
+    }
+  ],
+  "claims": "No row passes from source inventory, import reachability, prior differently-profiled evidence, or an independent port agreeing with itself."
+}

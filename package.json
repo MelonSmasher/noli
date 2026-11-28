@@ -1,0 +1,18 @@
+{
+  "name": "noli-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": ["app", "packages/contracts", "packages/presentation"],
+  "scripts": {
+    "packages:generate": "bun packages/contracts/scripts/gen-types.ts",
+    "packages:typecheck": "tsc -p packages/tsconfig.json",
+    "packages:boundary": "bun packages/scripts/boundary.ts",
+    "packages:test": "cd packages && bun test",
+    "packages:build": "bun packages/scripts/build.ts",
+    "packages:check": "bun run packages:generate && bun run packages:typecheck && bun run packages:boundary && bun run packages:test && bun run packages:build"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.2",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,0 +1,3 @@
+[env]
+# Avoid serializing independent database connections on SQLite's memory-statistics mutex.
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

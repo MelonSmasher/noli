@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Noli",
+  "version": "0.1.0",
+  "identifier": "codes.noli",
+  "build": {
+    "beforeDevCommand": "bun run desktop:dev",
+    "beforeBuildCommand": "bun run desktop:build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../build"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Noli",
+        "width": 1200,
+        "height": 780,
+        "minWidth": 760,
+        "minHeight": 480,
+        "dragDropEnabled": false,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 14, "y": 19 }
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: https://open-vsx.org https://openvsx.eclipsecontent.org",
+        "font-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost https://open-vsx.org https://openvsx.eclipsecontent.org https://*.api.radio-browser.info https://stream.nightride.fm https://media01.gamingnow.net:8010 https://itunes.apple.com https://musicbrainz.org",
+        "media-src": "https:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "capabilities": [
+        "main-window",
+        "radio-playback"
+      ],
+      "devCsp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: https://open-vsx.org https://openvsx.eclipsecontent.org",
+        "font-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost ws://localhost:5173 https://open-vsx.org https://openvsx.eclipsecontent.org https://*.api.radio-browser.info https://stream.nightride.fm https://media01.gamingnow.net:8010 https://itunes.apple.com https://musicbrainz.org",
+        "media-src": "https:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    },
+    "macOS": {
+      "entitlements": "Entitlements.plist",
+      "minimumSystemVersion": "13.0"
+    },
+    "resources": {
+      "resources/servers/": "servers/"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

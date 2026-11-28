@@ -1,0 +1,57 @@
+[package]
+name = "noli-forge"
+description = "Noli source-control providers: tool detection, repository identity, lookups, clones, remote status, change requests and the auto-settle policy. Runs every command through a Runner."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+noli-platform.workspace = true
+noli-ui-api.workspace = true
+
+async-trait.workspace = true
+base64 = "0.22.1"
+bytes = "1"
+crypto_box = { version = "0.9.1", features = ["seal"] }
+futures.workspace = true
+flate2 = "1.1.10"
+graphql-parser = "0.4"
+httpdate = "1.0.3"
+jiff = "0.2.37"
+parking_lot.workspace = true
+percent-encoding = "2"
+regex = "1.13.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+rustls-pki-types = { version = "1", features = ["std"] }
+serde.workspace = true
+serde_json.workspace = true
+semver = "1"
+serde_yaml_ng = "0.10.0"
+sha2 = "0.10.9"
+sigstore-verify = { version = "=0.15.0", default-features = false, features = ["aws-lc-rs"] }
+sigstore-trust-root = { version = "=0.15.0", default-features = false }
+snap = "1.1.1"
+packageurl = "=0.7.1"
+webpki = { package = "rustls-webpki", version = "0.103.13", default-features = false, features = ["std"] }
+sha1 = "0.10.7"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "fs"] }
+tokio-util = "0.7.19"
+tracing.workspace = true
+url = "2.5.8"
+tempfile.workspace = true
+zip = { version = "9.0.2", default-features = false, features = ["deflate-flate2"] }
+zeroize = "1.9.0"
+roxmltree = "0.21.1"
+
+[dev-dependencies]
+rcgen = "0.14"
+tokio-rustls = "0.26"
+tokio = { workspace = true, features = ["net"] }
+
+[lints]
+workspace = true

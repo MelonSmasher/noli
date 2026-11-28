@@ -1,0 +1,15 @@
+# Every text file is committed with LF and is checked out with LF on every
+# platform. Git for Windows otherwise converts text to CRLF on checkout, and
+# the build reads several files byte for byte: check:windows failed on the
+# bundled benchmark artifact's SHA-256, then on MOBILE_C_ABI, which
+# noli-client-mobile parses as a const at compile time.
+* text=auto eol=lf
+
+# Files whose exact bytes a digest or signature pins are never converted,
+# on checkout or on commit.
+crates/noli-gateway/src/benchmarks/bundled/models.json -text
+crates/noli-forge/tests/fixtures/attestations/** -text
+
+# Unified-diff context prefixes intentionally precede tabs and blank lines.
+# Preserve pinned patch bytes; validate added source with git apply --whitespace=error.
+scripts/native-client-fixtures/*.patch -text whitespace=-blank-at-eol,-space-before-tab

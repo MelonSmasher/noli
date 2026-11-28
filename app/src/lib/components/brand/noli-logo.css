@@ -1,0 +1,60 @@
+/*
+ * Noli logo — theme wiring.
+ *
+ * The logo paints two parts:
+ *   body   – the πn glyph and the "oli" letters  → --noli-logo-body
+ *   accent – the trail dots and the i's tittle   → --noli-logo-accent
+ *
+ * Point these two variables at Noli's theme tokens (see INTEGRATION.md).
+ * Defaults follow VS Code's webview variable names, then currentColor, so the
+ * logo is never invisible even before it is wired up.
+ */
+.noli-logo {
+  --_noli-body: var(--noli-logo-body, var(--vscode-foreground, currentColor));
+  --_noli-accent: var(--noli-logo-accent, var(--vscode-progressBar-background, var(--_noli-body)));
+  --_noli-speed: var(--noli-logo-speed, 1.2s);
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+.noli-logo__body {
+  fill: var(--_noli-body);
+}
+
+.noli-logo__accent {
+  fill: var(--_noli-accent);
+}
+
+/* Carries the declared accent for the component's contrast check. */
+.noli-logo__probe {
+  color: var(--_noli-accent);
+}
+
+/* Set by the component when the accent is too faint against the background (default < 2:1). */
+.noli-logo[data-low-contrast] .noli-logo__accent {
+  fill: var(--_noli-body);
+}
+
+/* Working state: the trail dots stream away from the glyph, like the dot spinner. */
+.noli-logo[data-working] .noli-logo__dot {
+  animation: noli-logo-trail var(--_noli-speed) linear infinite;
+}
+.noli-logo[data-working] .noli-logo__dot--near {
+  animation-delay: calc(var(--_noli-speed) * -1);
+}
+.noli-logo[data-working] .noli-logo__dot--far {
+  animation-delay: calc(var(--_noli-speed) * -0.75);
+}
+
+@keyframes noli-logo-trail {
+  0% { opacity: 1; }
+  35% { opacity: 0.25; }
+  100% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .noli-logo[data-working] .noli-logo__dot {
+    animation: none;
+  }
+}

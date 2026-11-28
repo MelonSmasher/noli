@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drafts-shutdown-ready"
+description = "Enables the drafts_shutdown_ready command without any pre-configured scope."
+commands.allow = ["drafts_shutdown_ready"]
+
+[[permission]]
+identifier = "deny-drafts-shutdown-ready"
+description = "Denies the drafts_shutdown_ready command without any pre-configured scope."
+commands.deny = ["drafts_shutdown_ready"]

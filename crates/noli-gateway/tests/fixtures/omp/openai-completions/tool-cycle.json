@@ -1,0 +1,443 @@
+{
+  "api": "openai-completions",
+  "gates": [
+    "GW81-RECORD",
+    "GW-84-LOSSLESS"
+  ],
+  "inventory": [
+    "GW-INV-044",
+    "GW-INV-045",
+    "GW-INV-019"
+  ],
+  "provenance": {
+    "api": "openai-completions",
+    "binding": "native-sdk",
+    "bridge": "not-loaded; #74a registration is separately gated",
+    "bun": "1.4.2",
+    "egressPositiveControl": true,
+    "eventTypes": [
+      [
+        "start",
+        "thinking_start",
+        "thinking_delta",
+        "thinking_end",
+        "toolcall_start",
+        "toolcall_delta",
+        "toolcall_start",
+        "toolcall_delta",
+        "toolcall_end",
+        "toolcall_end",
+        "done"
+      ],
+      [
+        "start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "done"
+      ]
+    ],
+    "lockSha256": "6d101e8c4763ab804ee5289165f27781070ca762a5e52fa92d1526d13cc01101",
+    "packageManifestSha256": {
+      "pi-agent-core": "b3c7087a6118b4db5fce49ef7ff46cafed006a5d73fe84a2d73f109680a1b681",
+      "pi-ai": "1edc80ffed2fb2424760c3462b00a1726631e2fee2e50ebc952201a49959a83e",
+      "pi-catalog": "0052c85a9e5344e6f8e7a760877bdc3ac1fbf616d3a8c679f6f91f1ee5735413",
+      "pi-coding-agent": "2ed358ce86d25264867133d1bd72db8ea9fc865613dec310bcb2f230af96649d"
+    },
+    "packageTreeSha256": {
+      "pi-agent-core": "e19a7e1f6292966febbdc80e6c999d0088d95956af508813e4991847ccfaedf4",
+      "pi-ai": "8919dc3b8d41dc5bb9c2c4c511342cd0467035f48dd2e56ac71a246db37814b5",
+      "pi-catalog": "0afa6bccf81edbeddfb27de580e8edaa8547f0d4adfc3e67aeebdc2b637e7087",
+      "pi-coding-agent": "c0a9201cbecef2358fb404801f67833e3038046b76ca448f58ecdc8f0461b0da"
+    },
+    "results": [
+      {
+        "api": "openai-completions",
+        "content": [
+          {
+            "thinking": "Inspect both labels.",
+            "thinkingSignature": "reasoning_content",
+            "type": "thinking"
+          },
+          {
+            "arguments": {
+              "label": "first"
+            },
+            "id": "call_fixture_1",
+            "name": "inspect",
+            "type": "toolCall"
+          },
+          {
+            "arguments": {
+              "label": "second"
+            },
+            "id": "call_fixture_2",
+            "name": "inspect",
+            "type": "toolCall"
+          }
+        ],
+        "duration": 0,
+        "model": "gpt-5.4",
+        "provider": "openai",
+        "responseId": "chat_fixture",
+        "role": "assistant",
+        "stopReason": "toolUse",
+        "timestamp": 1700000000100,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 0,
+          "cost": {
+            "cacheRead": 1.25e-6,
+            "cacheWrite": 0,
+            "input": 0.0000625,
+            "output": 0.00018,
+            "total": 0.00024375
+          },
+          "input": 25,
+          "output": 12,
+          "totalTokens": 42
+        }
+      },
+      {
+        "api": "openai-completions",
+        "content": [
+          {
+            "text": "Both pixels inspected.",
+            "type": "text"
+          }
+        ],
+        "duration": 0,
+        "model": "gpt-5.4",
+        "provider": "openai",
+        "responseId": "chat_fixture",
+        "role": "assistant",
+        "stopReason": "stop",
+        "timestamp": 1700000000101,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 0,
+          "cost": {
+            "cacheRead": 1.25e-6,
+            "cacheWrite": 0,
+            "input": 0.0000625,
+            "output": 0.00018,
+            "total": 0.00024375
+          },
+          "input": 25,
+          "output": 12,
+          "totalTokens": 42
+        }
+      }
+    ],
+    "sourceModel": "openai/gpt-5.4",
+    "versions": {
+      "pi-agent-core": "18.8.2",
+      "pi-ai": "18.8.2",
+      "pi-catalog": "18.8.2",
+      "pi-coding-agent": "18.8.2"
+    },
+    "wireApi": "openai-completions"
+  },
+  "requests": [
+    {
+      "body": {
+        "messages": [
+          {
+            "content": "You are a loopback protocol recorder. Use the inspect tool, then report the result.",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "Inspect the attached pixel twice.",
+                "type": "text"
+              },
+              {
+                "image_url": {
+                  "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+                },
+                "type": "image_url"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-5.4",
+        "reasoning_effort": "medium",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "Inspect a fixture pixel",
+              "name": "inspect",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "type": "object"
+              },
+              "strict": true
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "bodyRaw": "{\"model\":\"gpt-5.4\",\"messages\":[{\"role\":\"developer\",\"content\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Inspect the attached pixel twice.\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"parameters\":{\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true}}],\"tool_choice\":\"auto\",\"reasoning_effort\":\"medium\"}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "733",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "session_id": "recorder-session-1",
+        "user-agent": "Bun/1.4.2",
+        "x-client-request-id": "recorder-session-1",
+        "x-stainless-timeout": "300"
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": null
+    },
+    {
+      "body": {
+        "messages": [
+          {
+            "content": "You are a loopback protocol recorder. Use the inspect tool, then report the result.",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "Inspect the attached pixel twice.",
+                "type": "text"
+              },
+              {
+                "image_url": {
+                  "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+                },
+                "type": "image_url"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": "",
+            "role": "assistant",
+            "tool_calls": [
+              {
+                "function": {
+                  "arguments": "{\"label\":\"first\"}",
+                  "name": "inspect"
+                },
+                "id": "call_fixture_1",
+                "type": "function"
+              },
+              {
+                "function": {
+                  "arguments": "{\"label\":\"second\"}",
+                  "name": "inspect"
+                },
+                "id": "call_fixture_2",
+                "type": "function"
+              }
+            ]
+          },
+          {
+            "content": "Observed first.",
+            "role": "tool",
+            "tool_call_id": "call_fixture_1"
+          },
+          {
+            "content": "Observed second.",
+            "role": "tool",
+            "tool_call_id": "call_fixture_2"
+          },
+          {
+            "content": [
+              {
+                "text": "Attached image(s) from tool result:",
+                "type": "text"
+              },
+              {
+                "image_url": {
+                  "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+                },
+                "type": "image_url"
+              },
+              {
+                "image_url": {
+                  "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="
+                },
+                "type": "image_url"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "gpt-5.4",
+        "reasoning_effort": "high",
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "function": {
+              "description": "Inspect a fixture pixel",
+              "name": "inspect",
+              "parameters": {
+                "additionalProperties": false,
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label"
+                ],
+                "type": "object"
+              },
+              "strict": true
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "bodyRaw": "{\"model\":\"gpt-5.4\",\"messages\":[{\"role\":\"developer\",\"content\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Inspect the attached pixel twice.\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]},{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"id\":\"call_fixture_1\",\"type\":\"function\",\"function\":{\"name\":\"inspect\",\"arguments\":\"{\\\"label\\\":\\\"first\\\"}\"}},{\"id\":\"call_fixture_2\",\"type\":\"function\",\"function\":{\"name\":\"inspect\",\"arguments\":\"{\\\"label\\\":\\\"second\\\"}\"}}]},{\"role\":\"tool\",\"content\":\"Observed first.\",\"tool_call_id\":\"call_fixture_1\"},{\"role\":\"tool\",\"content\":\"Observed second.\",\"tool_call_id\":\"call_fixture_2\"},{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Attached image(s) from tool result:\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]}],\"stream\":true,\"stream_options\":{\"include_usage\":true},\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"parameters\":{\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true}}],\"tool_choice\":\"auto\",\"reasoning_effort\":\"high\"}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "1555",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "session_id": "recorder-session-1",
+        "user-agent": "Bun/1.4.2",
+        "x-client-request-id": "recorder-session-1",
+        "x-stainless-timeout": "300"
+      },
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "query": null
+    }
+  ],
+  "schemaVersion": 1,
+  "scriptedResponses": {
+    "compact": null,
+    "first": [
+      {
+        "choices": [
+          {
+            "delta": {
+              "reasoning_content": "Inspect both labels.",
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"label\":\"first\"}",
+                    "name": "inspect"
+                  },
+                  "id": "call_fixture_1",
+                  "index": 0,
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "arguments": "{\"label\":\"second\"}",
+                    "name": "inspect"
+                  },
+                  "id": "call_fixture_2",
+                  "index": 1,
+                  "type": "function"
+                }
+              ]
+            },
+            "finish_reason": null,
+            "index": 0
+          }
+        ],
+        "created": 1700000000,
+        "id": "chat_fixture",
+        "model": "gpt-5.4",
+        "object": "chat.completion.chunk"
+      },
+      {
+        "choices": [
+          {
+            "delta": {},
+            "finish_reason": "tool_calls",
+            "index": 0
+          }
+        ],
+        "created": 1700000000,
+        "id": "chat_fixture",
+        "model": "gpt-5.4",
+        "object": "chat.completion.chunk",
+        "usage": {
+          "completion_tokens": 12,
+          "prompt_tokens": 30,
+          "prompt_tokens_details": {
+            "cached_tokens": 5
+          },
+          "total_tokens": 42
+        }
+      }
+    ],
+    "framing": "data SSE plus [DONE]",
+    "second": [
+      {
+        "choices": [
+          {
+            "delta": {
+              "content": "Both pixels inspected.",
+              "role": "assistant"
+            },
+            "finish_reason": null,
+            "index": 0
+          }
+        ],
+        "created": 1700000000,
+        "id": "chat_fixture",
+        "model": "gpt-5.4",
+        "object": "chat.completion.chunk"
+      },
+      {
+        "choices": [
+          {
+            "delta": {},
+            "finish_reason": "stop",
+            "index": 0
+          }
+        ],
+        "created": 1700000000,
+        "id": "chat_fixture",
+        "model": "gpt-5.4",
+        "object": "chat.completion.chunk",
+        "usage": {
+          "completion_tokens": 12,
+          "prompt_tokens": 30,
+          "prompt_tokens_details": {
+            "cached_tokens": 5
+          },
+          "total_tokens": 42
+        }
+      }
+    ]
+  }
+}

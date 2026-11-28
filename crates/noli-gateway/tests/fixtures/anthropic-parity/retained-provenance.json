@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "evidence_class": "retained-original-unmodified-native-and-source-pinned-production-investigation",
+  "authority": "the reference capture repository gateway-claude-code-comparison.md current REA reconstruction and C0b native-direct transport",
+  "files": {
+    ".capture/analysis/native-direct/claude-local/peer.py": {
+      "sha256": "10b97aa84f3f59f536609faf715d034a9e4e6aa02e40915c6be0978aa8393db6",
+      "bytes": 29605
+    },
+    ".capture/analysis/native-direct/claude-local/run.py": {
+      "sha256": "deb1ed4a27581d7d3ce32b4fb8700fe8d1aae0f9ae8e3370dfb3e5251f02295c",
+      "bytes": 2974
+    },
+    ".capture/analysis/native-direct/noli-local/run.py": {
+      "sha256": "16c766d960e792f9add00bf94fea8568ec9e6403f90bee74fbcc97f29390dba4",
+      "bytes": 11845
+    },
+    ".capture/analysis/native-direct/noli-local/peer.py": {
+      "sha256": "064489414d0c83e76b385b5033fba0b300047eb55e3bb7e17315ffabf7770312",
+      "bytes": 16033
+    },
+    ".capture/analysis/native-direct/noli-local/driver/src/main.rs": {
+      "sha256": "cc15cce722f4d8f1f98e2f951b2f916dc2a3f2fe7e994eafd032aa7705a11a7a",
+      "bytes": 5527
+    },
+    ".capture/analysis/native-direct/noli-local/results/source-provenance.json": {
+      "sha256": "befa23d9eeb42e1aaa0cf497b8f82901f42cc59ad7eb13b0db6c47daf35a6ce0",
+      "bytes": 35090
+    },
+    ".capture/analysis/native-direct/noli-local/results/build-provenance.json": {
+      "sha256": "cdbaa2ef3d6d095e1d93fcafe3e2136b528a897ec7a2da5df211c2dd3e33eb54",
+      "bytes": 2467517
+    },
+    ".omp/research/cc-2.1.309/offline/verify-cch.py": {
+      "sha256": "bd72ed89749adcce847333d9a1aebdb1f065dcc8a1c853bfc6e9429dfe94f776",
+      "bytes": 7114
+    },
+    ".omp/research/cc-2.1.309/offline/native-capture.json": {
+      "sha256": "6f2be87f954e8f6b8029f03acf69351fe2d474fab9738148b4478f09aa228f6f",
+      "bytes": 113364
+    },
+    ".omp/research/cc-2.1.309/artifact/manifest.json": {
+      "sha256": "8504633c7837099cefd2a995a433502717c360c155287b1ba92e6ec4d230093b",
+      "bytes": 2067
+    }
+  },
+  "limitations": [
+    "Original production build is historical ef8490e, not current integrated build.",
+    "Retained different auth/model/streaming profiles do not prove matched equality.",
+    "Only synthetic native-capture.json is imported; no live secrets or original official ELF are redistributed."
+  ]
+}

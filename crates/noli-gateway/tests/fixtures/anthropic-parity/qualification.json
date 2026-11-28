@@ -1,0 +1,72 @@
+{
+  "schema":1,
+  "response_owner_observation": {
+    "status":"source-implemented-runtime-unexecuted",
+    "required_driver":"--response-driver plus independent --response-build-provenance for actual noli_server library-test Cargo artifact",
+    "commitment":"Same authenticated request must never gain a later gateway attempt after actual shared AttemptProgress commitment; genuine selected producer continuations are distinct requests",
+    "accounting":"Read finalized SQLite attempt cost and Count quality/value, and real CallerTokens before/after actual Source::debit; never sum CLI aggregates into canonical authoritative usage",
+    "security":"Endpoint capture v2 and full trace/destination audits remain mandatory; actual listener/token endpoints and isolated SDK Unix sockets are individually bound, not wildcard allowlists",
+    "producer_limits":"Essential settings/policy and authenticated401 anonymous analytics resend require actual native default-firstParty HTTPS. Missing selected producers are failed comparisons, not a gateway OAuth exemption.",
+    "execution_claim":"none; old failed evidence and installed SDK pins remain immutable"
+  },
+  "evidence_classes": {
+    "recovered-source":"Exact original artifact module/native ranges or retained original-source inventory; not runtime execution",
+    "extracted-instrumented":"Original extracted function or instrumented artifact execution; never relabel as unchanged CLI",
+    "unmodified-native":"Pinned official ELF, unchanged bytes, synthetic input, local validated TLS peer; external syscall observation recorded",
+    "production-adapter":"Current reviewed executable calls AnthropicAdapter::send, not a lookalike transport or mock forwarder",
+    "production-managed":"Actually selected SDK through bridge/listener/executor/adapter and ledger; separate from adapter replay",
+    "matched-profile":"Fresh native and production observations with matching declared predicates and decisive dimension diffs",
+    "backend-observed":"Separately authorized retained provider observations only; new provider traffic forbidden"
+  },
+  "controls":[
+    {"id":"whole-body-v-filtered-cch","owner":"identity","execution":"retained native identity body plus fresh native capture; independent recovered span selector/libxxhash","status":"authored-unexecuted","negative":"whole-body low20 MUST differ from observed native CCH while filtered low20 equals it; original bytes retained"},
+    {"id":"unscripted-egress","owner":"oracle","execution":"Docker --network none; only lo asserted; destination-bearing connect/sendto/sendmsg/sendmmsg audit requires root exec and terminal records, scripted TCP/Unix identities; opaque io_uring fails closed; HTTP peer only accepts scripted method/path","status":"authored-unexecuted","negative":"refused/unreachable non-loopback, wrong-port loopback, unscripted Unix or incomplete trace fails, not merely successful sends"},
+    {"id":"tls-certificate-rejection","owner":"transport","scenario":"trust-rejected","status":"authored-unexecuted","equality":"no trust weakening; absence of native request cannot be a vacuous pass"},
+    {"id":"mutual-tls-client-identity","owner":"transport/oracle","profile":"mtls-native","status":"authored-unexecuted","predicate":"Both lanes verify server CA and localhost hostname; fresh local TLS peer requires synthetic client leaf+intermediate. Correct chain accepted; missing, wrong key, untrusted and incomplete chains rejected before HTTP. Actual client-leaf hash, handshake classes and zero HTTP decided from observations.","cases":["mtls-valid","mtls-missing","mtls-wrong-key","mtls-untrusted-client","mtls-incomplete-chain"],"boundary":"Actual unchanged CLI route environment and actual adapter ClientOptions identities; requires independently reviewed integrated transport route helper and driver. Descriptor expectations are never observed results."},
+    {"id":"wp3-settings-policy-flags-bootstrap","owner":"auth/executor","status":"required-unexecuted-no-composed-state-trigger","required_families":["settings","policy","feature-flags","bootstrap"],"cases":["success","disabled-or-absent","304-retains-prior-state","401-is-not-inference-recovery","transient-preserves-usable-state","startup-versus-first-inference-order","coalesced-concurrent-demand","expiry-and-refresh","credential-generation-invalidation"],"source_boundary":"Auth auth/oauth.rs bootstrap enrichment495-520 and anthropic_auth_parity profile/refresh tests are narrower OAuth controls, not these state-service cache/order predicates. Main adapter replay supplies no first-party startup state owner; source family catalog is not execution evidence.","closure":"Actual state-service owner with independently scripted endpoint identities and persisted cache/generation observations must run these before WP3 can pass; not waived by essential-only/custom-endpoint baseline"},
+    {"id":"direct-count-endpoint","owner":"request","status":"source-regression-authored-runtime-unexecuted","source_test":"crates/noli-gateway/tests/anthropic.rs::count_tokens_has_native_endpoint_and_no_inference_usage at Qbeff7f1f","boundary":"Real direct gateway count endpoint remains required and supported by its own source regression; missing selected-SDK count producer is separate. Main Generate-only oracle does not execute count_tokens or certify no inference usage for this path."},
+    {"id":"wp4-request-boundary-matrix","owner":"request/identity/transport","status":"required-unexecuted-by-main-baseline","source_owners":["crates/noli-gateway/src/provider/anthropic/messages.rs","crates/noli-gateway/src/provider/anthropic/signing.rs","crates/noli-gateway/src/provider/anthropic/identity_patch.rs","crates/noli-gateway/src/provider/anthropic/transport/body.rs"],"cases":["first-original-user-versus-meta-history","image-first/non-BMP/blank-text","raw-object-and-metadata-order","299/300/301-byte-window","nested-excluded-literal-fields-versus-schema-lookalikes","escaped-and-raw-owned-slots","path/query/header-positive-and-negative-gates","caller-owned-and-signed-span-negatives","UTF8/multibyte/padding/dictionary-compression-thresholds","prepared-versus-runtime-gzip-level1/9-final-byte-signing"],"oracle":"whole-body-v-filtered-cch decides retained and available fresh native identity bodies only; producer-coverage native-gzip-level-1-9 retains separate actual wire/stage obligations. Direct SDK prefix assertions and main native-body replay do not qualify this complete matrix.","closure":"Actual final-byte owners and unchanged-native controls must provide matched boundary observations; arbitrary wire history fields never establish trusted producer provenance"},
+    {"id":"native-cch-window-private-signer","owner":"oracle/identity","profile":"native-signer","status":"authored-unexecuted","native_execution":"Unchanged official ELF, raw CLAUDE_CODE_ENTRYPOINT calibration then actual complete marker ends299/300/301 asserted on original wire; no unsupported Bun -e retry","native_capability":"CH1 native_owned_slot exact quote-inclusive first-text offsets calls actual final sign through test-only constructed capture capability; explicitly bypasses production minting and cannot prove managed-producer ownership","managed_boundary":"Actual production owned_slot on original and explicitly zeroed native text retains legitimate native attribution-suffix rejection","interface_only":["header absent/empty","path/query substring","spaced anchor","nested literal exclusions/schema lookalikes","malformed and escaped slots","invalid native span"],"limits":"Counterfactual raw vectors are private-interface controls, not original native arbitrary-input execution. Full WP4 history/identity/compression/dictionary/cancellation matrix remains open."},
+    {"id":"native-gzip-wire-owner-and-final-signing","owner":"oracle/transport/identity","profile":"native-gzip","status":"authored-unexecuted","predicate":"26 unchanged-ELF and actual-adapter level1/9 requested controls at measured UTF16 min/prepared and raw-byte dictionary/piece boundaries; fixed gzip-header disagreement is decisive; exact wire/header/DEFLATE/CRC/ISIZE plus bounded inflation and multibyte splits; same-process cold/warm; actual returned body::prepare stages separately typed; actual CH1 compressed-wire unchanged and decoded test-native-capability positive","observable_guards":["pinned production blocks0 fast1 XFL4/max9 XFL2 plus actual native/production header equality; both ignored cannot qualify","complete inflated inputs identical including padding require exact member/DEFLATE bytes; unequal inputs unavailable, not agreement","actual decoded/raw DEFLATE plus complete codec parameter/version evidence retained"],"level_correctness":"unavailable: format guards cannot certify exact numeric native identity or native internal stage","boundary":"Native private stage and actual adapter internal stage unavailable; explicit api.anthropic.com/default443 maps only127.0.0.1 under network-none with fresh SAN/trust and actual client destination audits. Padding-aware JSON predicate never erases exact differences or grants row pass; no actual producer ownership/runtime equality claim"},
+    {"id":"tls12","owner":"transport","profile":"transport-native","status":"authored-unexecuted","predicate":"Separate matched TLS1.2 and TLS1.3-only origin contexts; actual version/ALPN/ClientHello and full wire recorded"},
+    {"id":"h2","owner":"transport","profile":"transport-native","status":"required-open","predicate":"Authored h2-only-fallback observes unchanged native H1/no-overlap ALPN; NOT successful H2/HPACK/framing/flow-control qualification"},
+    {"id":"legacy-offers","owner":"transport","status":"unexecuted","predicate":"exact native CBC/static-RSA/SHA1 vectors authorized by user contract revision2; certificate and hostname validation stay mandatory"},
+    {"id":"proxy","owner":"transport","profile":"transport-native","status":"authored-unexecuted-socks-open","predicate":"Actual configured HTTP/HTTPS CONNECT and independent origin/proxy CA/hostname positive/negative controls; client audit authorizes only exact proxy ingress. SOCKS remains required/unexecuted."},
+    {"id":"unix-socket","owner":"transport","profile":"transport-native","status":"authored-unexecuted","predicate":"Client actually dials AF_UNIX then speaks origin TLS. Raw fixture carrier -> recorder -> original peer is observation plumbing, no CONNECT/HTTP parser/alternate builder or production bridge; exact socket audit identity retained."},
+    {"id":"session-reuse-resume","owner":"producer","status":"authored-unexecuted","predicate":"selected_sdk_bridge_listener_executor_adapter_resume; native one-turn baseline is not reuse/resumption proof"},
+    {"id":"oauth-refresh","owner":"auth/executor","status":"unexecuted","predicate":"generation/scopes/preflight/token endpoint/inference401 and commitment cross-products; synthetic injected OAuth token is not login or refresh proof"},
+    {"id":"absence-null-zero-error","owner":"response/usage","status":"authored-unexecuted","predicate":"response-scenarios.json plus semantic field diffs retain absent/null/numeric0/booleanfalse/errors and Count quality distinctly"}
+  ],
+  "response_regression_command":"cargo test -p noli-gateway --test anthropic_response_parity -- --nocapture",
+  "response_regressions": {
+    "sse_name_admission_never_invents_or_corrects_payload_type":["sse-event-payload-disagreement","sse-unknown-name","sse-completion-json-error"],
+    "every_byte_split_preserves_utf8_crlf_multiline_and_eof_admission":["sse-line-splits","sse-no-blank-eof"],
+    "message_stop_is_not_wire_termination_and_sse_error_has_no_http_status":["sse-message-stop-not-terminal","sse-error-vs-http-error"],
+    "signatures_replace_and_provider_start_content_is_not_cli_reset":["signature-replacement"],
+    "server_tool_json_and_results_remain_native_not_client_tool_calls":["tool-json-server-blocks"],
+    "citations_unknown_blocks_indices_and_stop_metadata_survive_native_codecs":["citations-and-unknown-block"],
+    "missing_closed_duplicate_and_wrong_type_block_transitions_fail":["block-order-closed-or-missing"],
+    "closed_blocks_and_terminal_reason_allow_missing_message_stop_not_open_blocks":["stop-without-message-stop"],
+    "provider_usage_zero_and_partial_ttl_are_snapshots_not_cli_accounting":["usage-zero-null-omitted","usage-single-ttl"]
+  },
+  "response_regression_evidence":"Authored by ResponseImplement, unexecuted pending integrated review; names are commands not success evidence",
+  "remaining_response_triggers": {
+    "partial-output-retry-commit":"executor/native commitment, Start/Usage/output separately",
+    "sdk-retry-header-precedence":"SDK retry owner; main CLI SDK retries0 cannot exercise enabled SDK retry",
+    "app-retry-delay-differs":"application scheduler; SDK timer equality is not required",
+    "oauth401-vs-api-key401":"auth/executor generation-aware foreground recovery",
+    "abort-vs-timeout":"caller cancellation and header/event/byte watchdog ownership",
+    "essential-only-egress":"state/producer first-party essential policy/settings startup; baseline custom endpoint is not this predicate",
+    "analytics401-anonymous-retry":"optional analytics exporter enabled with synthetic auth; never generalize to inference OAuth"
+  },
+  "selected_managed": {
+    "test":"selected_sdk_bridge_listener_executor_adapter_resume",
+    "command":"cargo test -p noli-server --test anthropic_managed_parity selected_sdk_bridge_listener_executor_adapter_resume -- --ignored --exact --nocapture --test-threads=1",
+    "success_token":"ANTHROPIC_MANAGED_PARITY_OK",
+    "record_prefix":"ANTHROPIC_MANAGED_RUNTIME ",
+    "bridge_release":"0.9.6-adcc0b4f069e78fcbc60270a2029a0ff567f9ff4",
+    "bridge_tree_sha256":"7894bb774f702ba047a751d284c079d02752aa1781ad3515888727f8172d1af1",
+    "status":"producer-measured-package-identities; runtime unexecuted"
+  },
+  "unexecuted_policy":"Never promote a source row, proposed fixture, helper-only test, historical different profile, or production adapter replay to native equality. Required open rows keep full_parity=false."
+}

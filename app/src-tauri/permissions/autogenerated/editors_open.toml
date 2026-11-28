@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-editors-open"
+description = "Enables the editors_open command without any pre-configured scope."
+commands.allow = ["editors_open"]
+
+[[permission]]
+identifier = "deny-editors-open"
+description = "Denies the editors_open command without any pre-configured scope."
+commands.deny = ["editors_open"]

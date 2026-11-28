@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-radio-playback-ready"
+description = "Enables the radio_playback_ready command without any pre-configured scope."
+commands.allow = ["radio_playback_ready"]
+
+[[permission]]
+identifier = "deny-radio-playback-ready"
+description = "Denies the radio_playback_ready command without any pre-configured scope."
+commands.deny = ["radio_playback_ready"]

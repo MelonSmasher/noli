@@ -1,0 +1,162 @@
+[
+  {
+    "name": "legacy review example",
+    "input": "feat(api): add routing\n\n- preserve manual titles",
+    "expected": "feat(api): added routing\n\n- Preserve manual titles."
+  },
+  {
+    "name": "Add routing",
+    "input": "feat(api): Add routing",
+    "expected": "feat(api): added routing"
+  },
+  {
+    "name": "adds routing",
+    "input": "feat(api): adds routing",
+    "expected": "feat(api): added routing"
+  },
+  {
+    "name": "modify routing",
+    "input": "feat(api): modify routing",
+    "expected": null
+  },
+  {
+    "name": "refactor routing",
+    "input": "refactor(api): refactor routing",
+    "expected": "refactor(api): restructured routing"
+  },
+  {
+    "name": "refactored routing",
+    "input": "refactor(api): refactored routing",
+    "expected": "refactor(api): restructured routing"
+  },
+  {
+    "name": "re-add routing",
+    "input": "feat(api): re-add routing",
+    "expected": "feat(api): re-added routing"
+  },
+  {
+    "name": "add/remove routing",
+    "input": "feat(api): add/remove routing",
+    "expected": "feat(api): added/remove routing"
+  },
+  {
+    "name": "built routing",
+    "input": "feat(api): built routing",
+    "expected": "feat(api): built routing"
+  },
+  {
+    "name": "kept routing",
+    "input": "feat(api): kept routing",
+    "expected": "feat(api): kept routing"
+  },
+  {
+    "name": "set routing",
+    "input": "feat(api): set routing",
+    "expected": "feat(api): set routing"
+  },
+  {
+    "name": "ADDED routing",
+    "input": "feat(api): ADDED routing",
+    "expected": "feat(api): ADDED routing"
+  },
+  {
+    "name": "API routing",
+    "input": "feat(api): API routing",
+    "expected": null
+  },
+  {
+    "name": "red routing",
+    "input": "feat(api): red routing",
+    "expected": null
+  },
+  {
+    "name": "should route",
+    "input": "feat(api): should route",
+    "expected": null
+  },
+  {
+    "name": "zorb routing",
+    "input": "feat(api): zorb routing",
+    "expected": null
+  },
+  {
+    "name": "improved routing.",
+    "input": "feat(api): improved routing.",
+    "expected": "feat(api): improved routing"
+  },
+  {
+    "name": "Updated routing;:",
+    "input": "feat(api): Updated routing;:",
+    "expected": "feat(api): updated routing"
+  },
+  {
+    "name": "scope normalization",
+    "input": "feature(API Layer/Client.Interface/ignored): added routing",
+    "expected": "feat(api-layer/client-interface): added routing"
+  },
+  {
+    "name": "null scope",
+    "input": "feat(none): added routing",
+    "expected": "feat: added routing"
+  },
+  {
+    "name": "Unicode normalization",
+    "input": "feat: added café → λ ≠ ½ ²\n\n- preserved “quoted” values\n- updated x y\n- updated x y\n\nBREAKING CHANGE: a → b",
+    "expected": "feat: added café -> lambda != 1/2 ^2\n\n- Preserved \"quoted\" values.\n- Updated x y.\n- Updated x y.\n\nBREAKING CHANGE: a -> b"
+  },
+  {
+    "name": "multibyte composed letters",
+    "input": "docs: added café 한글 thư viện",
+    "expected": "docs: added café 한글 thư viện"
+  },
+  {
+    "name": "body normalization",
+    "input": "feat(api): added routing\n\n- preserve manual titles\n- removed obsolete selector;\n- handled the sentinel \"end\"\n- use config's 'ready'\n- - repeated bullet...",
+    "expected": "feat(api): added routing\n\n- Preserve manual titles.\n- Removed obsolete selector.\n- Handled the sentinel \"end\".\n- Use config's 'ready'.\n- Repeated bullet."
+  },
+  {
+    "name": "subject byte limit 60",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "name": "subject byte limit 65",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "name": "subject byte limit 85",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "name": "subject byte limit 112",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": null
+  },
+  {
+    "name": "subject byte limit 113",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": null
+  },
+  {
+    "name": "subject byte limit 114",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": null
+  },
+  {
+    "name": "subject byte limit 120",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": null
+  },
+  {
+    "name": "subject byte limit 128",
+    "input": "feat(api): added xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "expected": null
+  },
+  {
+    "name": "detail cap priority",
+    "input": "chore: updated routing\n\n- unchanged incidental text aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n- fixed critical security bug bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n- updated public API cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "expected": "chore: updated routing\n\n- Fixed critical security bug bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.\n- Updated public API cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc."
+  }
+]

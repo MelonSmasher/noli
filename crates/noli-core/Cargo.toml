@@ -1,0 +1,41 @@
+[package]
+name = "noli-core"
+description = "Noli core: event store, projections, per-thread command queues and the operation outbox. No Tauri, no adapters."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+snapshot-profile = ["rusqlite/trace"]
+
+[dependencies]
+parking_lot = "0.12.5"
+noli-platform.workspace = true
+noli-protocol.workspace = true
+noli-ui-api.workspace = true
+noli-sqlite.workspace = true
+async-trait.workspace = true
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10.9"
+jiff = { version = "0.2.37", features = ["tzdb-bundle-always"] }
+regex = "1.13.1"
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+url = "2.5.8"
+
+[dev-dependencies]
+tempfile.workspace = true
+# The connection guard (tests/connection_guard.rs) parses production sources.
+proc-macro2 = "1.0.107"
+syn = { version = "2.0.119", features = ["full", "visit"] }
+
+[lints]
+workspace = true

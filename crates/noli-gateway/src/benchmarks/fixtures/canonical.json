@@ -1,0 +1,39 @@
+{
+  "models": [
+    {
+      "id": "gpt-6-1-sol-medium",
+      "family": "gpt-6-1-sol",
+      "variant": "GPT 6.1 Sol (medium)",
+      "name": "GPT 6.1 Sol",
+      "lab": "openai",
+      "labName": "OpenAI",
+      "effort": "medium",
+      "effortLabel": "Medium",
+      "effortOrder": 30,
+      "estimated": false,
+      "deprecated": false,
+      "open": false,
+      "intelligence": 62.9,
+      "cost": 0.13972397093498629,
+      "costTotal": 123.456,
+      "inputPrice": 2,
+      "outputPrice": 10,
+      "context": 272000,
+      "time": null,
+      "speed": null,
+      "tokens": null,
+      "tokensTotal": null,
+      "unknown": {
+        "2": 2,
+        "10": 1,
+        "😀": 1e-7,
+        "": 1e+21,
+        "precise": 0.13972397093498629
+      }
+    }
+  ],
+  "signature": {
+    "algorithm": "Ed25519",
+    "value": "+avZRLTw1gq743ygb4njU95YhPIEINaPJXVfyiAqqT+FpcZ0U2264MTd2R071SmEkGdbf+6pMaYuEZA3vmUqAA=="
+  }
+}

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Noli
+Comment=Local and paired-machine coding agent workspace
+Exec=noli
+Icon=codes.noli.Noli
+Terminal=false
+Categories=Development;
+StartupWMClass=Noli

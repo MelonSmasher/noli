@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-client-diagnostics-record-ui"
+description = "Enables the client_diagnostics_record_ui command without any pre-configured scope."
+commands.allow = ["client_diagnostics_record_ui"]
+
+[[permission]]
+identifier = "deny-client-diagnostics-record-ui"
+description = "Denies the client_diagnostics_record_ui command without any pre-configured scope."
+commands.deny = ["client_diagnostics_record_ui"]

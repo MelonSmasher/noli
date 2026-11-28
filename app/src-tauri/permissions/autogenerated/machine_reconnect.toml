@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-machine-reconnect"
+description = "Enables the machine_reconnect command without any pre-configured scope."
+commands.allow = ["machine_reconnect"]
+
+[[permission]]
+identifier = "deny-machine-reconnect"
+description = "Denies the machine_reconnect command without any pre-configured scope."
+commands.deny = ["machine_reconnect"]

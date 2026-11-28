@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>codes.noli.Noli</id>
+  <name>Noli</name>
+  <summary>Local and paired-machine coding agent workspace</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="codes.noli"><name>Alex Markessinis</name></developer>
+  <description>
+    <p>Noli brings projects, coding agents, Git workflows and terminals together in a desktop workspace, with explicitly paired connections to other machines.</p>
+    <p>This development Flatpak is fully host-capable. Its local server, agents, shell commands and external editors run unsandboxed as your logged-in user. Installing it grants host execution and filesystem access; it is not a security sandbox for agent activity. Install the official OMP on the host to use local agents.</p>
+  </description>
+  <launchable type="desktop-id">codes.noli.Noli.desktop</launchable>
+  <url type="homepage">https://github.com/MelonSmasher/noli</url>
+  <url type="bugtracker">https://github.com/MelonSmasher/noli/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="@VERSION@" type="development"/></releases>
+</component>

@@ -1,0 +1,202 @@
+{
+  "$schema": "https://downloads.claude.ai/model-catalog/v1/schema.json",
+  "schema_version": 1,
+  "version": 4500,
+  "issued_at": "2026-11-10T14:01:04Z",
+  "expires_at": "2026-11-17T14:01:04Z",
+  "key_id": "claude-code-release-signing-key",
+  "surfaces": {
+    "cc": {
+      "model_selector_config": [
+        {
+          "id": "cc",
+          "models": [
+            {
+              "id": "claude-fable-5-2",
+              "name": "Fable 5.2",
+              "short_name": "Fable",
+              "description": "For your toughest challenges",
+              "section": "main",
+              "capabilities": {
+                "compass": true,
+                "gsuite_tools": true,
+                "mm_images": true,
+                "mm_pdf": true,
+                "web_search": true
+              },
+              "thinking": {
+                "type": "effort",
+                "description": "Higher effort means more thorough responses, but takes longer and uses your limits faster.",
+                "effort_options": [
+                  {
+                    "id": "low",
+                    "name": "Low"
+                  },
+                  {
+                    "id": "medium",
+                    "name": "Medium",
+                    "badge": {
+                      "message": "Recommended",
+                      "variant": "neutral"
+                    }
+                  },
+                  {
+                    "id": "high",
+                    "name": "High"
+                  },
+                  {
+                    "id": "xhigh",
+                    "name": "Extra"
+                  },
+                  {
+                    "id": "max",
+                    "name": "Max",
+                    "tooltip": {
+                      "content": "May use excessive tokens resulting in long response times and may hit token limits. Use sparingly for the hardest tasks."
+                    }
+                  }
+                ]
+              },
+              "fast_mode": {
+                "type": "toggle",
+                "name": "Fast mode",
+                "options": [
+                  {
+                    "id": "fast",
+                    "name": "Enable fast mode",
+                    "selector_label": "Fast"
+                  },
+                  {
+                    "id": "off",
+                    "name": "Off"
+                  }
+                ]
+              },
+              "min_claude_code_version": "2.1.290",
+              "quick_select": true,
+              "runtime": {
+                "max_input_tokens": 1000000,
+                "max_output_tokens": 128000,
+                "default_output_tokens": 128000,
+                "effort_levels": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "default_effort": "medium",
+                "capabilities": [
+                  "compass",
+                  "gsuite_tools",
+                  "mm_images",
+                  "mm_pdf",
+                  "org_locked_thinking",
+                  "per_turn_effort",
+                  "refusal_fallback",
+                  "rejects_disabled_thinking",
+                  "web_search"
+                ],
+                "image_limits": {
+                  "max_width": 2576,
+                  "max_height": 2576,
+                  "max_image_tokens": 4784
+                },
+                "family": "fable"
+              },
+              "offered_on": [
+                "first_party",
+                "anthropic_aws",
+                "bedrock",
+                "vertex",
+                "foundry",
+                "mantle",
+                "gateway"
+              ]
+            },
+            {
+              "id": "claude-haiku-4-5-20251001",
+              "name": "Haiku 4.5",
+              "short_name": "Haiku",
+              "section": "overflow",
+              "capabilities": {
+                "compass": true,
+                "gsuite_tools": true,
+                "mm_images": true,
+                "mm_pdf": true,
+                "web_search": true
+              },
+              "thinking": {
+                "type": "none"
+              },
+              "auto_permission_mode": "unavailable",
+              "runtime": {
+                "max_input_tokens": 200000,
+                "max_output_tokens": 64000,
+                "capabilities": [
+                  "compass",
+                  "gsuite_tools",
+                  "mm_images",
+                  "mm_pdf",
+                  "web_search"
+                ],
+                "image_limits": {
+                  "max_width": 1568,
+                  "max_height": 1568,
+                  "max_image_tokens": 1568
+                },
+                "family": "haiku"
+              },
+              "offered_on": [
+                "first_party",
+                "anthropic_aws",
+                "bedrock",
+                "vertex",
+                "foundry",
+                "mantle",
+                "gateway"
+              ]
+            },
+            {
+              "id": "claude-opus-4-1-20250805",
+              "name": "Opus 4.1",
+              "short_name": "Opus",
+              "section": "overflow",
+              "capabilities": {
+                "compass": true,
+                "gsuite_tools": true,
+                "mm_images": true,
+                "mm_pdf": true,
+                "web_search": true
+              },
+              "thinking": {
+                "type": "none"
+              },
+              "auto_permission_mode": "unavailable",
+              "runtime": {
+                "max_input_tokens": 200000,
+                "max_output_tokens": 32000,
+                "capabilities": [
+                  "compass",
+                  "gsuite_tools",
+                  "mm_images",
+                  "mm_pdf",
+                  "web_search"
+                ],
+                "image_limits": {
+                  "max_width": 1568,
+                  "max_height": 1568,
+                  "max_image_tokens": 1568
+                },
+                "family": "opus"
+              },
+              "offered_on": [
+                "bedrock"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

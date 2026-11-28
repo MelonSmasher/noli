@@ -1,0 +1,44 @@
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.h
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.h
+@@ -370,6 +370,9 @@
+         Vector<std::unique_ptr<RenderTarget>, s_maximumBuffers> m_freeTargets;
+         Vector<std::unique_ptr<RenderTarget>, s_maximumBuffers> m_lockedTargets;
+         bool m_initialTargetsCreated { false };
++#if PLATFORM(GTK) && USE(GBM)
++        bool m_useSHMFallback { false }; // Accessed only on the compositing thread.
++#endif
+ #if (PLATFORM(GTK) || ENABLE(WPE_PLATFORM)) && (USE(GBM) || OS(ANDROID))
+         Lock m_bufferFormatLock;
+         BufferFormat m_bufferFormat WTF_GUARDED_BY_LOCK(m_bufferFormatLock);
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/AcceleratedSurface.cpp
+@@ -789,8 +789,12 @@
+     switch (m_type) {
+ #if PLATFORM(GTK) || ENABLE(WPE_PLATFORM)
+ #if USE(GBM) || OS(ANDROID)
+     case Type::EGLImage:
++#if PLATFORM(GTK) && USE(GBM)
++        if (m_useSHMFallback)
++            return RenderTargetSHMImage::create(m_surfaceID, m_size);
++#endif
+         return RenderTargetEGLImage::create(m_surfaceID, m_size, m_bufferFormat);
+ #endif
+     case Type::Texture:
+         return RenderTargetTexture::create(m_surfaceID, m_size);
+@@ -844,5 +848,15 @@
+         for (unsigned i = 0; i < targetsToCreate; ++i) {
+-            if (auto target = createTarget())
++            auto target = createTarget();
++#if PLATFORM(GTK) && USE(GBM)
++            if (!target && m_type == Type::EGLImage && !m_useSHMFallback) {
++                // GTK3's mapping path requires linear DMA-BUFs, which some drivers
++                // cannot allocate. Keep GPU compositing, but present via SHM.
++                // Remember the failure across frames, resizes and buffer resets.
++                m_useSHMFallback = true;
++                target = createTarget();
++            }
++#endif
++            if (target)
+                 m_freeTargets.append(WTF::move(target));
+         }
+ 

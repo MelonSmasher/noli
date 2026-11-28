@@ -1,0 +1,4 @@
+# Production code must handle errors explicitly (workspace lints warn on unwrap/expect).
+# Tests may use them: a panic is the right failure there.
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true

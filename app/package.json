@@ -1,0 +1,52 @@
+{
+  "name": "noli-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen:types": "bun ../packages/contracts/scripts/gen-types.ts",
+    "server:prepare": "bun scripts/prepare-server.ts",
+    "server:package": "bun scripts/package-server.ts",
+    "server:package:deb": "bun scripts/package-deb.ts",
+    "server:package:smoke": "bun scripts/smoke-server-package.ts",
+    "desktop:dev": "bun run server:prepare debug && bun run dev",
+    "desktop:build": "bun run server:prepare release && bun run build",
+    "desktop:package:flatpak": "bun scripts/package-flatpak.ts",
+    "desktop:package:media:smoke": "bun scripts/smoke-appimage-media.ts",
+    "desktop:package:storage:smoke": "bun scripts/smoke-appimage-storage.ts",
+    "desktop:package:render:smoke": "bun scripts/smoke-appimage-render.ts",
+    "desktop:package:windows:smoke": "bun scripts/smoke-windows-desktop.ts",
+    "dev": "bun run gen:types && vite dev",
+    "build": "bun run gen:types && vite build",
+    "preview": "vite preview",
+    "test:browser": "bun run gen:types && svelte-kit sync && NOLI_BROWSER_TESTS=1 bun test ./src/lib/*.browser.ts",
+    "test:drafts:webkit": "bun scripts/smoke-composer-drafts.ts",
+    "check": "bun run check:mesh-source && bun run check:gateway-inventory && bun run check:tooltips && bun run gen:types && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "check:mesh-source": "bun scripts/check-mesh-source.ts && bun test scripts/check-mesh-source.test.ts",
+    "check:tooltips": "bun scripts/check-tooltips.ts",
+    "check:gateway-inventory": "bun scripts/check-gateway-inventory.ts && bun test scripts/check-gateway-inventory.test.ts",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@melonsmasher/noli-contracts": "workspace:*",
+    "@melonsmasher/noli-presentation": "workspace:*",
+    "@tauri-apps/api": "2.12.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "~6.0.0",
+    "dompurify": "3.4.16",
+    "highlight.js": "^11.12.0",
+    "marked": "18.0.14"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "3.0.10",
+    "@sveltejs/kit": "2.70.3",
+    "@sveltejs/vite-plugin-svelte": "7.3.1",
+    "@tauri-apps/cli": "2.12.1",
+    "@types/bun": "^1.4.2",
+    "@types/node": "26.6.3",
+    "svelte": "5.57.1",
+    "svelte-check": "4.7.6",
+    "typescript": "6.0.3",
+    "vite": "8.3.1"
+  }
+}

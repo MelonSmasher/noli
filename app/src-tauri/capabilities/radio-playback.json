@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "radio-playback",
+  "description": "Isolated local audio page: can report only readiness and playback status. No client, storage, dialog or filesystem commands.",
+  "webviews": ["radio-playback"],
+  "permissions": ["allow-radio-playback-ready", "allow-radio-playback-status"]
+}

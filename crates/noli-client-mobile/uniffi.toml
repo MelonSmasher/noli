@@ -1,0 +1,10 @@
+# Names of the generated bindings (scripts/generate-bindings.sh).
+
+[bindings.swift]
+module_name = "NoliClientMobile"
+ffi_module_name = "NoliClientMobileFFI"
+ffi_module_filename = "NoliClientMobileFFI"
+
+[bindings.kotlin]
+package_name = "codes.noli.mobile.client"
+cdylib_name = "noli_client_mobile"

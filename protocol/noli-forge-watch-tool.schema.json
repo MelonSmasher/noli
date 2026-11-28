@@ -1,0 +1,431 @@
+{
+  "$defs": {
+    "ForgeAccountId": {
+      "description": "Opaque durable account identity, never inferred from a login name.",
+      "type": "string"
+    },
+    "ForgeOriginId": {
+      "description": "Canonical credential-free web deployment base, independent of Git transport.",
+      "type": "string"
+    },
+    "ForgeResourceHandle": {
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/ForgeAccountId"
+        },
+        "kind": {
+          "$ref": "#/$defs/ForgeResourceKind"
+        },
+        "origin": {
+          "$ref": "#/$defs/ForgeOriginId"
+        },
+        "repository": {
+          "$ref": "#/$defs/StableRepositoryId"
+        },
+        "resource": {
+          "$ref": "#/$defs/ForgeResourceId"
+        },
+        "web_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "account",
+        "repository",
+        "kind",
+        "resource",
+        "web_url"
+      ],
+      "type": "object"
+    },
+    "ForgeResourceId": {
+      "description": "Numeric provider IDs and numbers are decimal strings, not JavaScript numbers.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "node_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "number": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "github",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "number": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "gitlab",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "github_node",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "node_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "discussion_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "gitlab_discussion",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "discussion_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "tag_name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "gitlab_release",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "tag_name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "GitLab boards expose issues in lists, not a fabricated project-item ID.",
+          "properties": {
+            "board_id": {
+              "type": "string"
+            },
+            "issue_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "gitlab_board_item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "board_id",
+            "issue_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Tags have a native ref name rather than a numeric resource ID.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "github_tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "gitlab_tag",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ForgeResourceKind": {
+      "enum": [
+        "repository",
+        "issue",
+        "comment",
+        "review",
+        "review_thread",
+        "pipeline",
+        "job",
+        "release",
+        "tag",
+        "milestone",
+        "label",
+        "project_item",
+        "work_item"
+      ],
+      "type": "string"
+    },
+    "ForgeWatchUntil": {
+      "enum": [
+        "ready",
+        "green",
+        "pipeline-success",
+        "any-change"
+      ],
+      "type": "string"
+    },
+    "StableRepositoryId": {
+      "description": "Provider numeric IDs are strings to preserve their precision in JavaScript.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "type": "string"
+            },
+            "provider": {
+              "const": "github",
+              "type": "string"
+            },
+            "repository_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "repository_id",
+            "node_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "project_id": {
+              "type": "string"
+            },
+            "provider": {
+              "const": "gitlab",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provider",
+            "project_id"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "description": "Start or update a review, git reference, or exact CI run watch in the selected repository.",
+      "oneOf": [
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "git_ref"
+                ]
+              },
+              {
+                "required": [
+                  "run"
+                ]
+              }
+            ]
+          },
+          "required": [
+            "number"
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "number"
+                ]
+              },
+              {
+                "required": [
+                  "run"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "until": {
+              "enum": [
+                "green",
+                "pipeline-success",
+                "any-change"
+              ]
+            }
+          },
+          "required": [
+            "git_ref"
+          ]
+        },
+        {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "number"
+                ]
+              },
+              {
+                "required": [
+                  "git_ref"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "until": {
+              "enum": [
+                "green",
+                "pipeline-success",
+                "any-change"
+              ]
+            }
+          },
+          "required": [
+            "run"
+          ]
+        }
+      ],
+      "properties": {
+        "action": {
+          "const": "start",
+          "type": "string"
+        },
+        "git_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForgeResourceHandle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "until": {
+          "$ref": "#/$defs/ForgeWatchUntil"
+        }
+      },
+      "required": [
+        "action",
+        "until"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "stop",
+          "type": "string"
+        },
+        "watch_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "watch_id"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "list",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "ForgeWatchToolRequest",
+  "type": "object"
+}

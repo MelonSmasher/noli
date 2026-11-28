@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-login-configuration"
+description = "Enables the forge_login_configuration command without any pre-configured scope."
+commands.allow = ["forge_login_configuration"]
+
+[[permission]]
+identifier = "deny-forge-login-configuration"
+description = "Denies the forge_login_configuration command without any pre-configured scope."
+commands.deny = ["forge_login_configuration"]

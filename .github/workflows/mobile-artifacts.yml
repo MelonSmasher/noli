@@ -1,0 +1,233 @@
+name: Mobile artifacts
+on:
+  workflow_call:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-mobile-artifacts
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  client-mobile-verify:
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Verify mobile graph and bindings
+        run: |
+          crates/noli-client-mobile/scripts/check-graph.sh --negative-control
+          cargo test --locked -p noli-client --no-default-features
+          cargo test --locked -p noli-client-mobile
+          crates/noli-client-mobile/scripts/generate-bindings.sh --check
+  client-mobile-hosts:
+    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-15
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Gradle
+        run: |
+          brew install gradle
+      - name: Exercise Swift and Kotlin hosts
+        run: |
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          ulimit -Sn 4096
+          crates/noli-client-mobile/tests/hosts/run.sh
+  client-mobile-ios:
+    runs-on: macos-15
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: Build iOS
+        run: |
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          crates/noli-client-mobile/scripts/build-ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: client-mobile-ios
+          path: |
+            dist/client-mobile/ios/
+          retention-days: 30
+          if-no-files-found: error
+  client-mobile-android:
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .cache/ndk
+          key: android-ndk-r30-linux
+      - name: Build Android
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          mkdir -p .cache/ndk
+          test -f .cache/ndk/android-ndk-r30-linux.zip || curl --fail --location --silent --show-error -o .cache/ndk/android-ndk-r30-linux.zip https://dl.google.com/android/repository/android-ndk-r30-linux.zip
+          echo '753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2  .cache/ndk/android-ndk-r30-linux.zip' | sha256sum -c -
+          unzip -q .cache/ndk/android-ndk-r30-linux.zip -d /opt
+          ANDROID_NDK=/opt/android-ndk-r30 crates/noli-client-mobile/scripts/build-android.sh --negative-control
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: client-mobile-android
+          path: |
+            dist/client-mobile/android/
+          retention-days: 30
+          if-no-files-found: error
+  client-mobile-package:
+    needs: [client-mobile-verify, client-mobile-ios, client-mobile-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Install archive prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zip python3-venv
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: client-mobile-ios
+          path: dist/client-mobile/ios
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: client-mobile-android
+          path: dist/client-mobile/android
+      - name: Package and validate mobile release
+        run: |
+          bun install --frozen-lockfile
+          bun x tsc -p crates/noli-client-mobile/scripts/tsconfig.json
+          bun test crates/noli-client-mobile/scripts
+          crates/noli-client-mobile/scripts/package-archives.sh
+          bun crates/noli-client-mobile/scripts/release.ts package
+          python3 -m venv /tmp/spdx && /tmp/spdx/bin/pip install --quiet spdx-tools==0.8.5
+          for sbom in dist/client-mobile/release/*.spdx.json; do /tmp/spdx/bin/pyspdxtools -i "$sbom" || exit 1; echo "valid SPDX: $sbom"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: client-mobile-release
+          path: |
+            dist/client-mobile/release/
+          retention-days: 30
+          if-no-files-found: error

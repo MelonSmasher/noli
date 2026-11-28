@@ -1,0 +1,35 @@
+{
+  "typed": "ls -la",
+  "mark": "4fc5ecc965c14e1eb7e9534e431f3d22",
+  "prompt": "\u001b]2;exec ./z\u0007\u001b]1;exec\u0007\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=4fc5ecc965c14e1eb7e9534e431f3d22\u0007\u001b[?2004h",
+  "items": [
+    {
+      "keys": 1,
+      "data": "\u001b[1m\u001b[31ml\u001b[0m\u001b[39m"
+    },
+    {
+      "keys": 1,
+      "data": "\b\u001b[1m\u001b[31ml\u001b[0m\u001b[39m\u001b[90ms -la\u001b[39m\b\b\b\b\b"
+    },
+    {
+      "keys": 2,
+      "data": "\b\u001b[0m\u001b[32ml\u001b[32ms\u001b[39m"
+    },
+    {
+      "keys": 3,
+      "data": "\u001b[39m "
+    },
+    {
+      "keys": 4,
+      "data": "\u001b[36m-\u001b[39m"
+    },
+    {
+      "keys": 5,
+      "data": "\b\u001b[36m-\u001b[36ml\u001b[39m"
+    },
+    {
+      "keys": 6,
+      "data": "\b\u001b[36ml\u001b[36ma\u001b[39m"
+    }
+  ]
+}

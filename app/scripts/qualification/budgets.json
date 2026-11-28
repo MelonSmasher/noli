@@ -1,0 +1,26 @@
+{
+  "$comment": "Proposed ordinary-workload budgets (issue #45). They require ratification per reference machine and workload; they are not a claim that every machine meets them. One-off phases (single huge payloads) are reported separately and never pooled into these numbers.",
+  "schemaVersion": 1,
+  "inputToPaintP95Ms": 100,
+  "frameIntervalP95Ms": 33,
+  "longTaskMs": 50,
+  "maxLongTasksOverBudget": 1,
+  "historicalMarkdownRenders": 0,
+  "hiddenMarkdownRenders": 0,
+  "children": {
+    "openOutputCalls": 2,
+    "openOutputBytes": 1048576,
+    "progressMetadataWrites": 0,
+    "progressHistoryProjects": 0,
+    "hiddenOutputCalls": 0,
+    "historyQuietMs": 5000,
+    "metadataQuietMs": 5000,
+    "selectedBytesPerEvent": 196608
+  },
+  "delivery": {
+    "$comment": "Published native limits: crates/noli-client/src/delivery.rs PENDING_BYTES / BATCH_BYTES. The synthetic outbox neither folds nor applies backpressure, so exceeding pendingBytes means the renderer fell behind the producer.",
+    "pendingBytes": 4194304,
+    "batchBytes": 1048576,
+    "maxEventAgeMs": 500
+  }
+}

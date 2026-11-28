@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-client-machines"
+description = "Enables the client_machines command without any pre-configured scope."
+commands.allow = ["client_machines"]
+
+[[permission]]
+identifier = "deny-client-machines"
+description = "Denies the client_machines command without any pre-configured scope."
+commands.deny = ["client_machines"]

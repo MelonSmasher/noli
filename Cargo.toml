@@ -1,0 +1,108 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/noli-protocol",
+    "crates/noli-ui-api",
+    "crates/noli-core",
+    "crates/noli-adapter-fake",
+    "crates/noli-adapter-stdio",
+    "crates/noli-conformance",
+    "crates/noli-adapter-omp",
+    "crates/noli-host",
+    "crates/noli-wire",
+    "crates/noli-forge",
+    "crates/noli-server",
+    "crates/noli-gateway",
+    "crates/noli-client",
+    "crates/noli-client-mobile",
+    "crates/noli-client-mobile/uniffi-bindgen",
+    "crates/noli-mesh",
+    "crates/noli-diagnostics",
+    "crates/noli-sqlite",
+    "crates/noli-platform",
+    "app/src-tauri",
+    "vendor/btls-sys",
+    "vendor/libz-sys",
+    "vendor/wreq",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["Alex Markessinis <alex@markessinis.me>"]
+repository = "https://github.com/MelonSmasher/noli"
+rust-version = "1.98"
+
+[workspace.dependencies]
+noli-protocol = { path = "crates/noli-protocol" }
+noli-ui-api = { path = "crates/noli-ui-api" }
+noli-core = { path = "crates/noli-core" }
+noli-adapter-fake = { path = "crates/noli-adapter-fake" }
+noli-adapter-stdio = { path = "crates/noli-adapter-stdio" }
+noli-adapter-omp = { path = "crates/noli-adapter-omp" }
+noli-host = { path = "crates/noli-host" }
+noli-conformance = { path = "crates/noli-conformance" }
+noli-forge = { path = "crates/noli-forge" }
+noli-wire = { path = "crates/noli-wire" }
+noli-server = { path = "crates/noli-server" }
+noli-gateway = { path = "crates/noli-gateway" }
+noli-client = { path = "crates/noli-client" }
+noli-mesh = { path = "crates/noli-mesh" }
+noli-diagnostics = { path = "crates/noli-diagnostics" }
+noli-sqlite = { path = "crates/noli-sqlite" }
+noli-platform = { path = "crates/noli-platform" }
+
+async-trait = "0.1.92"
+futures = "0.3.34"
+nix = { version = "0.31.3", default-features = false, features = ["signal"] }
+parking_lot = "0.12.5"
+rusqlite = { version = "0.40.2", features = ["bundled", "fallible_uint", "hooks"] }
+rusqlite_migration = "2.6.0"
+schemars = "1.2.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+uuid = { version = "1.26.1", features = ["v4", "v7", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+
+# Serde's large adjacent-tagged result visitors otherwise retain every branch's
+# temporaries on the stack, overflowing a normal 2 MiB thread for commands.status.
+# Basic optimization reuses those slots without boxing every wire payload. Keep
+# the dev/test debug assertions, overflow checks and debug info enabled.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# Published mobile native artifacts (crates/noli-client-mobile/scripts/build-*.sh):
+# release code without debug info in the shipped libraries.
+[profile.mobile-release]
+inherits = "release"
+strip = "debuginfo"
+
+# Unoptimized curve arithmetic dominates bounded replica-page verification in
+# development and test builds; keep the same strict checks at release-like speed.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+# Audited local corrections; upstream archive hashes and change scope are in
+# each vendor package's NOLI-PATCHES.md. Release builds must retain these paths.
+[patch.crates-io]
+btls-sys = { path = "vendor/btls-sys" }
+wreq = { path = "vendor/wreq" }
+libz-sys = { path = "vendor/libz-sys" }

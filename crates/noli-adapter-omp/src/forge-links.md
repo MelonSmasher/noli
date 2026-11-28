@@ -1,0 +1,11 @@
+# Noli rich forge links
+
+Noli displays typed resource chips for ordinary Markdown links to forge web pages. Use explicit links for every forge reference, including the first mention; do not rely on bare numbers or commit hashes.
+
+- Use the canonical HTTP(S) web URL reported by the native forge API or observed in repository context. Never invent a destination or use issue://, pr://, pipeline://, SSH clone URLs, or authenticated URLs in chat.
+- GitLab examples (replace host, project and IDs with observed values): `[!6](https://git.example.com/group/project/-/merge_requests/6)`, `[Issue #22](https://git.example.com/group/project/-/issues/22)`, `[Pipeline #1541](https://git.example.com/group/project/-/pipelines/1541)`, `[Job #42](https://git.example.com/group/project/-/jobs/42)`, `[4b29678](https://git.example.com/group/project/-/commit/4b29678)`.
+- GitHub examples: `[PR #6](https://github.com/org/repo/pull/6)`, `[Issue #22](https://github.com/org/repo/issues/22)`, `[Run #1541](https://github.com/org/repo/actions/runs/1541)`, `[4b29678](https://github.com/org/repo/commit/4b29678)`.
+- GitHub and GitLab canonical routes also identify releases, branches, files, comparisons, discussions, milestones, workflow definitions and job artifacts. Keep note/comment fragments, file line anchors and query parameters in the destination.
+- For a route Noli cannot recognise, specify a type in the optional Markdown title: `[Pipeline #1541](https://forge.example.com/custom/builds/1541 "noli:pipeline")`. Supported title types: issue, merge-request, pull-request, pipeline, job, commit, release, tag, branch, compare, discussion, milestone, file, repository, artifact, workflow. The title is a display hint, not proof of the resource's existence or status. A recognised canonical URL takes precedence over the hint.
+- Bare `!6` is a GitLab MR shorthand only when the owning thread has GitLab repository context. Bare `#1541` is ambiguous and remains plain text: pipelines must never be linked as issues. Inline code and code fences remain literal.
+- Chips identify type and destination, not current CI/review status. They never fetch forge metadata or grant API authority, including when offline. Report status only from observed native API results, with any freshness limitation. If no verified URL is available, use descriptive plain text rather than fabricate a link.

@@ -1,0 +1,332 @@
+{
+  "wire_versions": {
+    "min": 1,
+    "max": 1
+  },
+  "ui_api_versions": {
+    "min": 1,
+    "max": 1
+  },
+  "features": [
+    {
+      "name": "terminal.stream",
+      "family": "terminal.stream",
+      "version": 1,
+      "commands": [],
+      "streams": [
+        "terminal"
+      ],
+      "items": []
+    },
+    {
+      "name": "tasks@1",
+      "family": "tasks",
+      "version": 1,
+      "commands": [
+        "tasks.start",
+        "tasks.resume",
+        "tasks.compensate",
+        "tasks.list",
+        "tasks.attempt_status",
+        "tasks.attempt_history",
+        "tasks.attempt_stop",
+        "tasks.handoff",
+        "tasks.handoff_record",
+        "tasks.continue",
+        "tasks.acceptance_observe",
+        "tasks.dispatcher",
+        "tasks.dispatcher_stop",
+        "tasks.dispatcher_resume",
+        "tasks.watches",
+        "tasks.watch_install",
+        "tasks.watch_control",
+        "tasks.watch_allowlist",
+        "tasks.schedules",
+        "tasks.coordination",
+        "task.progress"
+      ],
+      "streams": [],
+      "items": [
+        "timeline_body.task_snapshot",
+        "live_event.task_watches"
+      ]
+    },
+    {
+      "name": "forge.reads@1",
+      "family": "forge.reads",
+      "version": 1,
+      "commands": [
+        "forge.resources",
+        "forge.issues",
+        "forge.issue_write_read",
+        "forge.ci",
+        "forge.ci_data",
+        "forge.ci_actions",
+        "forge.boards",
+        "forge.reviews",
+        "forge.merge_preview",
+        "forge.releases",
+        "forge.release_assets"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "forge.approvals@1",
+      "family": "forge.approvals",
+      "version": 1,
+      "commands": [
+        "forge.approvals"
+      ],
+      "streams": [],
+      "items": [
+        "input_prompt.forge_approval",
+        "input_answer.forge_approval"
+      ]
+    },
+    {
+      "name": "forge.read_consent@1",
+      "family": "forge.read_consent",
+      "version": 1,
+      "commands": [],
+      "streams": [],
+      "items": [
+        "input_prompt.forge_read_consent"
+      ]
+    },
+    {
+      "name": "forge.writes@1",
+      "family": "forge.writes",
+      "version": 1,
+      "commands": [
+        "forge.issue_drafts",
+        "forge.mutations",
+        "forge.proxy"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "forge.watch@1",
+      "family": "forge.watch",
+      "version": 1,
+      "commands": [],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "forge.accounts@1",
+      "family": "forge.accounts",
+      "version": 1,
+      "commands": [
+        "forge",
+        "forge.login"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "queue@1",
+      "family": "queue",
+      "version": 1,
+      "commands": [
+        "queued.add",
+        "queued.edit",
+        "queued.move",
+        "queued.remove",
+        "queued.steer",
+        "queued.resume"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "preferences@1",
+      "family": "preferences",
+      "version": 1,
+      "commands": [
+        "preferences.get",
+        "preferences.apply"
+      ],
+      "streams": [
+        "preferences"
+      ],
+      "items": []
+    },
+    {
+      "name": "gateway@1",
+      "family": "gateway",
+      "version": 1,
+      "commands": [
+        "gateway",
+        "gateway.sync"
+      ],
+      "streams": [
+        "gateway"
+      ],
+      "items": []
+    },
+    {
+      "name": "gateway.usage_projects@1",
+      "family": "gateway.usage_projects",
+      "version": 1,
+      "commands": [],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "mesh.controllers@1",
+      "family": "mesh.controllers",
+      "version": 1,
+      "commands": [
+        "mesh.controllers"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "provider_cli_updates@1",
+      "family": "provider_cli_updates",
+      "version": 1,
+      "commands": [
+        "codex.update_check",
+        "codex.update",
+        "claude_code.update_check",
+        "claude_code.update"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "omp_update_pair@1",
+      "family": "omp_update_pair",
+      "version": 1,
+      "commands": [
+        "omp.update_pair"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "inputs.activity@1",
+      "family": "inputs.activity",
+      "version": 1,
+      "commands": [
+        "inputs.activity"
+      ],
+      "streams": [],
+      "items": []
+    },
+    {
+      "name": "roster.deltas@1",
+      "family": "roster.deltas",
+      "version": 1,
+      "commands": [],
+      "streams": [],
+      "items": [
+        "live_event.subagents_changed"
+      ]
+    }
+  ],
+  "baseline_commands": [
+    "access.revoke",
+    "agents.follow_up",
+    "agents.kill",
+    "agents.list",
+    "agents.output",
+    "agents.steer",
+    "agents.turn",
+    "attachments.read",
+    "bridge.update",
+    "bridge.update_check",
+    "commands.status",
+    "context.reference_activate",
+    "context.reference_delegate",
+    "context.reference_prepare",
+    "context.reference_revoke",
+    "context.reference_status",
+    "diagnostics.capture",
+    "diagnostics.export",
+    "diagnostics.get",
+    "fs.list_folders",
+    "inputs.answer",
+    "jobs.cancel",
+    "omp.control",
+    "omp.install",
+    "omp.sync_exchange",
+    "omp.sync_identity",
+    "omp.update",
+    "omp.update_check",
+    "projects.add",
+    "projects.branches",
+    "projects.cancel_clone",
+    "projects.icon",
+    "projects.icon_cache",
+    "projects.retry_clone",
+    "server.info",
+    "server.rescan",
+    "session.commands",
+    "session.compact",
+    "session.handoff",
+    "session.native",
+    "session.set_approval",
+    "session.set_auto_compaction",
+    "session.set_extended_context",
+    "session.set_model",
+    "session.set_prewalk",
+    "session.set_thinking",
+    "session.stop",
+    "settings.get",
+    "settings.patch",
+    "sources.lookup",
+    "terminal.close",
+    "terminal.interrupt",
+    "terminal.open",
+    "terminal.read",
+    "terminal.resize",
+    "terminal.write",
+    "threads.approve_open",
+    "threads.archive",
+    "threads.binding_history",
+    "threads.bindings",
+    "threads.branch",
+    "threads.cancel_finish",
+    "threads.create",
+    "threads.delete",
+    "threads.dismiss_open",
+    "threads.dismiss_tasks",
+    "threads.history",
+    "threads.link_change",
+    "threads.list_archived",
+    "threads.mark_read",
+    "threads.refresh_remote",
+    "threads.rename",
+    "threads.resolve_attention",
+    "threads.set_auto_settle",
+    "threads.settle",
+    "threads.snooze",
+    "threads.unarchive",
+    "threads.unlink_change",
+    "threads.unsettle",
+    "threads.unsnooze",
+    "turns.cancel",
+    "turns.interrupt",
+    "turns.send",
+    "workspace.commit",
+    "workspace.configure_forge",
+    "workspace.context",
+    "workspace.diff",
+    "workspace.git",
+    "workspace.git_action",
+    "workspace.refresh_git",
+    "workspace.search_files"
+  ],
+  "baseline_streams": [
+    "shell",
+    "thread",
+    "server",
+    "settings",
+    "workspace",
+    "access"
+  ]
+}

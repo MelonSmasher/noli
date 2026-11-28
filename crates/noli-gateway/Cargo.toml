@@ -1,0 +1,87 @@
+[package]
+name = "noli-gateway"
+description = "Noli Gateway library: canonical LLM request model, provider adapters, routing, execution, request ledger, pricing and fleet replication. No server or UI dependencies."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Dependencies are pre-declared by GW-00 (plan §5 H1). A story that needs
+# another crate appends one line here; it never edits the root manifest.
+[dependencies]
+arc-swap = "1.9.2"
+async-trait.workspace = true
+axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "tokio", "ws"] }
+base64 = "0.22.1"
+bytes = "1.12.1"
+chacha20poly1305 = "0.10.1"
+ed25519-dalek = "2"
+futures.workspace = true
+getrandom = "0.3"
+hkdf = "0.12.4"
+http = "1.5.0"
+httpdate = "1.0.3"
+parking_lot.workspace = true
+noli-sqlite.workspace = true
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "http2", "json", "socks", "gzip", "brotli", "deflate", "zstd"] }
+wreq = { version = "=0.16.1", default-features = false, features = ["tokio-rt", "webpki-roots", "stream", "socks", "gzip", "brotli", "deflate", "zstd", "prefix-symbols"] }
+# Direct native metadata edge: build.rs records actual isolated archive hashes.
+btls-sys = { version = "=0.5.6", features = ["prefix-symbols"] }
+rusqlite.workspace = true
+rustls = { version = "0.23", default-features = false }
+rusqlite_migration.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value", "float_roundtrip"] }
+serde_jcs = "0.2"
+sha2 = "0.10.9"
+smallvec = "1.16.2"
+subtle = "2.6.1"
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net", "time", "sync"] }
+tokio-tungstenite = "0.30.0"
+tokio-util = "0.7.19"
+tracing.workspace = true
+url = { version = "2.5.8", features = ["serde"] }
+unicode-normalization = "0.1.25"
+uuid.workspace = true
+x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
+zeroize = { version = "1.9.0", features = ["serde"] }
+zstd = "0.13.3"
+jsonwebtoken = { version = "10.3", default-features = false, features = ["rust_crypto", "use_pem"] }
+time = { version = "0.3", features = ["parsing"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+xxhash-rust = { version = "0.8.15", features = ["xxh64"] }
+flate2 = { version = "=1.1.10", default-features = false, features = ["zlib"] }
+crc32fast = "=1.5.2"
+# Audited vendor build always compiles bundled stock zlib (including Windows/
+# Android); host discovery and source/static override fallbacks are forbidden.
+libz-sys = { version = "=1.1.30", features = ["static", "stock-zlib"] }
+noli-compact-gzip = { path = "vendor/compact-gzip" }
+noli-native-stream-gzip = { path = "vendor/native-stream-gzip" }
+multer = "3.1.0"
+prost = "0.14"
+noli-platform.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["socket"] }
+
+[dev-dependencies]
+rusqlite = { workspace = true, features = ["trace"] }
+proptest = "1"
+rsa = { version = "0.9", features = ["pem"] }
+rand = "0.8"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+rcgen = "=0.14.10"
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+[build-dependencies]
+sha2 = "0.10.9"
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-radio-samples-stop"
+description = "Enables the radio_samples_stop command without any pre-configured scope."
+commands.allow = ["radio_samples_stop"]
+
+[[permission]]
+identifier = "deny-radio-samples-stop"
+description = "Denies the radio_samples_stop command without any pre-configured scope."
+commands.deny = ["radio_samples_stop"]

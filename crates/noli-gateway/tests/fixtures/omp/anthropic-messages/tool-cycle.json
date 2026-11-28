@@ -1,0 +1,593 @@
+{
+  "api": "anthropic-messages",
+  "gates": [
+    "GW81-RECORD",
+    "GW-84-LOSSLESS"
+  ],
+  "inventory": [
+    "GW-INV-044",
+    "GW-INV-045",
+    "GW-INV-022"
+  ],
+  "provenance": {
+    "api": "anthropic-messages",
+    "binding": "native-sdk",
+    "bridge": "not-loaded; #74a registration is separately gated",
+    "bun": "1.4.2",
+    "egressPositiveControl": true,
+    "eventTypes": [
+      [
+        "start",
+        "thinking_start",
+        "thinking_delta",
+        "thinking_end",
+        "toolcall_start",
+        "toolcall_delta",
+        "toolcall_delta",
+        "toolcall_end",
+        "toolcall_start",
+        "toolcall_delta",
+        "toolcall_delta",
+        "toolcall_end",
+        "done"
+      ],
+      [
+        "start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "done"
+      ]
+    ],
+    "lockSha256": "6d101e8c4763ab804ee5289165f27781070ca762a5e52fa92d1526d13cc01101",
+    "packageManifestSha256": {
+      "pi-agent-core": "b3c7087a6118b4db5fce49ef7ff46cafed006a5d73fe84a2d73f109680a1b681",
+      "pi-ai": "1edc80ffed2fb2424760c3462b00a1726631e2fee2e50ebc952201a49959a83e",
+      "pi-catalog": "0052c85a9e5344e6f8e7a760877bdc3ac1fbf616d3a8c679f6f91f1ee5735413",
+      "pi-coding-agent": "2ed358ce86d25264867133d1bd72db8ea9fc865613dec310bcb2f230af96649d"
+    },
+    "packageTreeSha256": {
+      "pi-agent-core": "e19a7e1f6292966febbdc80e6c999d0088d95956af508813e4991847ccfaedf4",
+      "pi-ai": "8919dc3b8d41dc5bb9c2c4c511342cd0467035f48dd2e56ac71a246db37814b5",
+      "pi-catalog": "0afa6bccf81edbeddfb27de580e8edaa8547f0d4adfc3e67aeebdc2b637e7087",
+      "pi-coding-agent": "c0a9201cbecef2358fb404801f67833e3038046b76ca448f58ecdc8f0461b0da"
+    },
+    "results": [
+      {
+        "api": "anthropic-messages",
+        "content": [
+          {
+            "thinking": "Inspect both labels.",
+            "thinkingSignature": "fixture-anthropic-signature",
+            "type": "thinking"
+          },
+          {
+            "arguments": {
+              "label": "first"
+            },
+            "id": "tool_fixture_1",
+            "name": "inspect",
+            "type": "toolCall"
+          },
+          {
+            "arguments": {
+              "label": "second"
+            },
+            "id": "tool_fixture_2",
+            "name": "inspect",
+            "type": "toolCall"
+          }
+        ],
+        "duration": 0,
+        "model": "claude-sonnet-4-5",
+        "provider": "anthropic",
+        "responseId": "msg_fixture_1",
+        "role": "assistant",
+        "stopReason": "toolUse",
+        "timestamp": 1700000000100,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 10,
+          "cost": {
+            "cacheRead": 1.5e-6,
+            "cacheWrite": 0.0000375,
+            "input": 0.00006,
+            "output": 0.00018,
+            "total": 0.000279
+          },
+          "input": 20,
+          "output": 12,
+          "totalTokens": 47
+        }
+      },
+      {
+        "api": "anthropic-messages",
+        "content": [
+          {
+            "text": "Both pixels inspected.",
+            "type": "text"
+          }
+        ],
+        "duration": 0,
+        "model": "claude-sonnet-4-5",
+        "provider": "anthropic",
+        "responseId": "msg_fixture_2",
+        "role": "assistant",
+        "stopReason": "stop",
+        "timestamp": 1700000000101,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 10,
+          "cost": {
+            "cacheRead": 1.5e-6,
+            "cacheWrite": 0.0000375,
+            "input": 0.00006,
+            "output": 0.00018,
+            "total": 0.000279
+          },
+          "input": 20,
+          "output": 12,
+          "totalTokens": 47
+        }
+      }
+    ],
+    "sourceModel": "anthropic/claude-sonnet-4-5",
+    "versions": {
+      "pi-agent-core": "18.8.2",
+      "pi-ai": "18.8.2",
+      "pi-catalog": "18.8.2",
+      "pi-coding-agent": "18.8.2"
+    },
+    "wireApi": "anthropic-messages"
+  },
+  "requests": [
+    {
+      "body": {
+        "context_management": {
+          "edits": [
+            {
+              "keep": "all",
+              "type": "clear_thinking_20251015"
+            }
+          ]
+        },
+        "max_tokens": 5024,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Inspect the attached pixel twice.",
+                "type": "text"
+              },
+              {
+                "cache_control": {
+                  "ttl": "1h",
+                  "type": "ephemeral"
+                },
+                "source": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                  "media_type": "image/png",
+                  "type": "base64"
+                },
+                "type": "image"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "claude-sonnet-4-5",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "ttl": "1h",
+              "type": "ephemeral"
+            },
+            "text": "You are a loopback protocol recorder. Use the inspect tool, then report the result.",
+            "type": "text"
+          }
+        ],
+        "thinking": {
+          "budget_tokens": 1024,
+          "display": "summarized",
+          "type": "enabled"
+        },
+        "tool_choice": {
+          "type": "auto"
+        },
+        "tools": [
+          {
+            "cache_control": {
+              "ttl": "1h",
+              "type": "ephemeral"
+            },
+            "description": "Inspect a fixture pixel",
+            "input_schema": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "type": "object"
+            },
+            "name": "inspect"
+          }
+        ]
+      },
+      "bodyRaw": "{\"model\":\"claude-sonnet-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Inspect the attached pixel twice.\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"},\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}]}],\"system\":[{\"type\":\"text\",\"text\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"tools\":[{\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false},\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"max_tokens\":5024,\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":1024,\"display\":\"summarized\"},\"context_management\":{\"edits\":[{\"type\":\"clear_thinking_20251015\",\"keep\":\"all\"}]},\"stream\":true,\"tool_choice\":{\"type\":\"auto\"}}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "anthropic-beta": "effort-2025-11-24,context-management-2025-06-27,extended-cache-ttl-2025-04-11,interleaved-thinking-2025-05-14",
+        "anthropic-dangerous-direct-browser-access": "true",
+        "anthropic-version": "2023-06-01",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "974",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "user-agent": "Bun/1.4.2",
+        "x-api-key": "[REDACTED]",
+        "x-app": "cli",
+        "x-claude-code-session-id": "recorder-session-1"
+      },
+      "method": "POST",
+      "path": "/v1/messages",
+      "query": null
+    },
+    {
+      "body": {
+        "context_management": {
+          "edits": [
+            {
+              "keep": "all",
+              "type": "clear_thinking_20251015"
+            }
+          ]
+        },
+        "max_tokens": 5024,
+        "messages": [
+          {
+            "content": [
+              {
+                "text": "Inspect the attached pixel twice.",
+                "type": "text"
+              },
+              {
+                "source": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                  "media_type": "image/png",
+                  "type": "base64"
+                },
+                "type": "image"
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "content": [
+              {
+                "signature": "fixture-anthropic-signature",
+                "thinking": "Inspect both labels.",
+                "type": "thinking"
+              },
+              {
+                "id": "tool_fixture_1",
+                "input": {
+                  "label": "first"
+                },
+                "name": "inspect",
+                "type": "tool_use"
+              },
+              {
+                "cache_control": {
+                  "ttl": "1h",
+                  "type": "ephemeral"
+                },
+                "id": "tool_fixture_2",
+                "input": {
+                  "label": "second"
+                },
+                "name": "inspect",
+                "type": "tool_use"
+              }
+            ],
+            "role": "assistant"
+          },
+          {
+            "content": [
+              {
+                "content": [
+                  {
+                    "text": "Observed first.",
+                    "type": "text"
+                  },
+                  {
+                    "source": {
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                      "media_type": "image/png",
+                      "type": "base64"
+                    },
+                    "type": "image"
+                  }
+                ],
+                "is_error": false,
+                "tool_use_id": "tool_fixture_1",
+                "type": "tool_result"
+              },
+              {
+                "cache_control": {
+                  "ttl": "1h",
+                  "type": "ephemeral"
+                },
+                "content": [
+                  {
+                    "text": "Observed second.",
+                    "type": "text"
+                  },
+                  {
+                    "source": {
+                      "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                      "media_type": "image/png",
+                      "type": "base64"
+                    },
+                    "type": "image"
+                  }
+                ],
+                "is_error": false,
+                "tool_use_id": "tool_fixture_2",
+                "type": "tool_result"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "model": "claude-sonnet-4-5",
+        "stream": true,
+        "system": [
+          {
+            "cache_control": {
+              "ttl": "1h",
+              "type": "ephemeral"
+            },
+            "text": "You are a loopback protocol recorder. Use the inspect tool, then report the result.",
+            "type": "text"
+          }
+        ],
+        "thinking": {
+          "budget_tokens": 1024,
+          "display": "summarized",
+          "type": "enabled"
+        },
+        "tool_choice": {
+          "type": "auto"
+        },
+        "tools": [
+          {
+            "cache_control": {
+              "ttl": "1h",
+              "type": "ephemeral"
+            },
+            "description": "Inspect a fixture pixel",
+            "input_schema": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "type": "object"
+            },
+            "name": "inspect"
+          }
+        ]
+      },
+      "bodyRaw": "{\"model\":\"claude-sonnet-4-5\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Inspect the attached pixel twice.\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Inspect both labels.\",\"signature\":\"fixture-anthropic-signature\"},{\"type\":\"tool_use\",\"id\":\"tool_fixture_1\",\"name\":\"inspect\",\"input\":{\"label\":\"first\"}},{\"type\":\"tool_use\",\"id\":\"tool_fixture_2\",\"name\":\"inspect\",\"input\":{\"label\":\"second\"},\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}]},{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"tool_fixture_1\",\"content\":[{\"type\":\"text\",\"text\":\"Observed first.\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}],\"is_error\":false},{\"type\":\"tool_result\",\"tool_use_id\":\"tool_fixture_2\",\"content\":[{\"type\":\"text\",\"text\":\"Observed second.\"},{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}],\"is_error\":false,\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}]}],\"system\":[{\"type\":\"text\",\"text\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\",\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"tools\":[{\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"input_schema\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"additionalProperties\":false},\"cache_control\":{\"type\":\"ephemeral\",\"ttl\":\"1h\"}}],\"max_tokens\":5024,\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":1024,\"display\":\"summarized\"},\"context_management\":{\"edits\":[{\"type\":\"clear_thinking_20251015\",\"keep\":\"all\"}]},\"stream\":true,\"tool_choice\":{\"type\":\"auto\"}}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "anthropic-beta": "effort-2025-11-24,context-management-2025-06-27,extended-cache-ttl-2025-04-11,interleaved-thinking-2025-05-14",
+        "anthropic-dangerous-direct-browser-access": "true",
+        "anthropic-version": "2023-06-01",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "1941",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "user-agent": "Bun/1.4.2",
+        "x-api-key": "[REDACTED]",
+        "x-app": "cli",
+        "x-claude-code-session-id": "recorder-session-1"
+      },
+      "method": "POST",
+      "path": "/v1/messages",
+      "query": null
+    }
+  ],
+  "schemaVersion": 1,
+  "scriptedResponses": {
+    "compact": null,
+    "first": [
+      {
+        "message": {
+          "content": [],
+          "id": "msg_fixture_1",
+          "model": "claude-sonnet-4-5",
+          "role": "assistant",
+          "stop_reason": null,
+          "type": "message",
+          "usage": {
+            "cache_creation_input_tokens": 10,
+            "cache_read_input_tokens": 5,
+            "input_tokens": 20,
+            "output_tokens": 0
+          }
+        },
+        "type": "message_start"
+      },
+      {
+        "content_block": {
+          "thinking": "",
+          "type": "thinking"
+        },
+        "index": 0,
+        "type": "content_block_start"
+      },
+      {
+        "delta": {
+          "thinking": "Inspect both labels.",
+          "type": "thinking_delta"
+        },
+        "index": 0,
+        "type": "content_block_delta"
+      },
+      {
+        "delta": {
+          "signature": "fixture-anthropic-signature",
+          "type": "signature_delta"
+        },
+        "index": 0,
+        "type": "content_block_delta"
+      },
+      {
+        "index": 0,
+        "type": "content_block_stop"
+      },
+      {
+        "content_block": {
+          "id": "tool_fixture_1",
+          "input": {},
+          "name": "inspect",
+          "type": "tool_use"
+        },
+        "index": 1,
+        "type": "content_block_start"
+      },
+      {
+        "delta": {
+          "partial_json": "{\"label\":",
+          "type": "input_json_delta"
+        },
+        "index": 1,
+        "type": "content_block_delta"
+      },
+      {
+        "delta": {
+          "partial_json": "\"first\"}",
+          "type": "input_json_delta"
+        },
+        "index": 1,
+        "type": "content_block_delta"
+      },
+      {
+        "index": 1,
+        "type": "content_block_stop"
+      },
+      {
+        "content_block": {
+          "id": "tool_fixture_2",
+          "input": {},
+          "name": "inspect",
+          "type": "tool_use"
+        },
+        "index": 2,
+        "type": "content_block_start"
+      },
+      {
+        "delta": {
+          "partial_json": "{\"label\":",
+          "type": "input_json_delta"
+        },
+        "index": 2,
+        "type": "content_block_delta"
+      },
+      {
+        "delta": {
+          "partial_json": "\"second\"}",
+          "type": "input_json_delta"
+        },
+        "index": 2,
+        "type": "content_block_delta"
+      },
+      {
+        "index": 2,
+        "type": "content_block_stop"
+      },
+      {
+        "delta": {
+          "stop_reason": "tool_use",
+          "stop_sequence": null
+        },
+        "type": "message_delta",
+        "usage": {
+          "output_tokens": 12
+        }
+      },
+      {
+        "type": "message_stop"
+      }
+    ],
+    "framing": "named SSE",
+    "second": [
+      {
+        "message": {
+          "content": [],
+          "id": "msg_fixture_2",
+          "model": "claude-sonnet-4-5",
+          "role": "assistant",
+          "stop_reason": null,
+          "type": "message",
+          "usage": {
+            "cache_creation_input_tokens": 10,
+            "cache_read_input_tokens": 5,
+            "input_tokens": 20,
+            "output_tokens": 0
+          }
+        },
+        "type": "message_start"
+      },
+      {
+        "content_block": {
+          "text": "",
+          "type": "text"
+        },
+        "index": 0,
+        "type": "content_block_start"
+      },
+      {
+        "delta": {
+          "text": "Both pixels inspected.",
+          "type": "text_delta"
+        },
+        "index": 0,
+        "type": "content_block_delta"
+      },
+      {
+        "index": 0,
+        "type": "content_block_stop"
+      },
+      {
+        "delta": {
+          "stop_reason": "end_turn",
+          "stop_sequence": null
+        },
+        "type": "message_delta",
+        "usage": {
+          "output_tokens": 12
+        }
+      },
+      {
+        "type": "message_stop"
+      }
+    ]
+  }
+}

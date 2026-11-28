@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-editors-list"
+description = "Enables the editors_list command without any pre-configured scope."
+commands.allow = ["editors_list"]
+
+[[permission]]
+identifier = "deny-editors-list"
+description = "Denies the editors_list command without any pre-configured scope."
+commands.deny = ["editors_list"]

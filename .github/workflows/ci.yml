@@ -1,0 +1,30 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Nightly: the full Rust suite on every platform (pushes run it on Linux only).
+  schedule:
+    - cron: '17 6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  packages:
+    uses: ./.github/workflows/shared-packages.yml
+  mobile:
+    uses: ./.github/workflows/mobile-artifacts.yml
+  desktop:
+    uses: ./.github/workflows/desktop-artifacts.yml
+    with:
+      full_tests: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}

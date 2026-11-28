@@ -1,0 +1,9446 @@
+{
+  "items": [
+    {
+      "at": 108.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 0,
+      "type": "input"
+    },
+    {
+      "at": 112.8,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 1,
+      "type": "output"
+    },
+    {
+      "at": 112.8,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 1,
+      "type": "output"
+    },
+    {
+      "at": 133.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 1,
+      "type": "input"
+    },
+    {
+      "at": 232.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 1,
+      "type": "input"
+    },
+    {
+      "at": 243.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 1,
+      "type": "input"
+    },
+    {
+      "at": 243.1,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 2,
+      "type": "output"
+    },
+    {
+      "at": 251.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 2,
+      "type": "input"
+    },
+    {
+      "at": 353.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 2,
+      "type": "input"
+    },
+    {
+      "at": 355.3,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 3,
+      "type": "output"
+    },
+    {
+      "at": 371.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 3,
+      "type": "input"
+    },
+    {
+      "at": 479.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 3,
+      "type": "input"
+    },
+    {
+      "at": 488.6,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 4,
+      "type": "output"
+    },
+    {
+      "at": 496.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 4,
+      "type": "input"
+    },
+    {
+      "at": 597.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 4,
+      "type": "input"
+    },
+    {
+      "at": 597.9,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 5,
+      "type": "output"
+    },
+    {
+      "at": 611.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 5,
+      "type": "input"
+    },
+    {
+      "at": 722.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 5,
+      "type": "input"
+    },
+    {
+      "at": 722.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 5,
+      "type": "input"
+    },
+    {
+      "at": 726.4,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 6,
+      "type": "output"
+    },
+    {
+      "at": 735.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 6,
+      "type": "input"
+    },
+    {
+      "at": 849.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 6,
+      "type": "input"
+    },
+    {
+      "at": 849.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 6,
+      "type": "input"
+    },
+    {
+      "at": 852.0,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 7,
+      "type": "output"
+    },
+    {
+      "at": 862.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 7,
+      "type": "input"
+    },
+    {
+      "at": 974.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 7,
+      "type": "input"
+    },
+    {
+      "at": 975.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 7,
+      "type": "input"
+    },
+    {
+      "at": 981.2,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 8,
+      "type": "output"
+    },
+    {
+      "at": 986.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 8,
+      "type": "input"
+    },
+    {
+      "at": 1095.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 8,
+      "type": "input"
+    },
+    {
+      "at": 1095.6,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 9,
+      "type": "output"
+    },
+    {
+      "at": 1103.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 9,
+      "type": "input"
+    },
+    {
+      "at": 1220.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 9,
+      "type": "input"
+    },
+    {
+      "at": 1230.2,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 10,
+      "type": "output"
+    },
+    {
+      "at": 1232.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 10,
+      "type": "input"
+    },
+    {
+      "at": 1336.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 10,
+      "type": "input"
+    },
+    {
+      "at": 1336.2,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 11,
+      "type": "output"
+    },
+    {
+      "at": 1347.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 11,
+      "type": "input"
+    },
+    {
+      "at": 1466.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 11,
+      "type": "input"
+    },
+    {
+      "at": 1468.8,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 12,
+      "type": "output"
+    },
+    {
+      "at": 1476.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 12,
+      "type": "input"
+    },
+    {
+      "at": 1582.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 12,
+      "type": "input"
+    },
+    {
+      "at": 1584.2,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 13,
+      "type": "output"
+    },
+    {
+      "at": 1592.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 13,
+      "type": "input"
+    },
+    {
+      "at": 1706.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 13,
+      "type": "input"
+    },
+    {
+      "at": 1706.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 13,
+      "type": "input"
+    },
+    {
+      "at": 1709.7,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 14,
+      "type": "output"
+    },
+    {
+      "at": 1712.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 14,
+      "type": "input"
+    },
+    {
+      "at": 1829.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 14,
+      "type": "input"
+    },
+    {
+      "at": 1829.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 14,
+      "type": "input"
+    },
+    {
+      "at": 1829.1,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 15,
+      "type": "output"
+    },
+    {
+      "at": 1838.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 15,
+      "type": "input"
+    },
+    {
+      "at": 1959.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 15,
+      "type": "input"
+    },
+    {
+      "at": 1959.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 15,
+      "type": "input"
+    },
+    {
+      "at": 1966.2,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 16,
+      "type": "output"
+    },
+    {
+      "at": 1973.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 16,
+      "type": "input"
+    },
+    {
+      "at": 2076.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 16,
+      "type": "input"
+    },
+    {
+      "at": 2076.7,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 17,
+      "type": "output"
+    },
+    {
+      "at": 2087.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 17,
+      "type": "input"
+    },
+    {
+      "at": 2200.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 17,
+      "type": "input"
+    },
+    {
+      "at": 2201.0,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 18,
+      "type": "output"
+    },
+    {
+      "at": 2208.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 18,
+      "type": "input"
+    },
+    {
+      "at": 2328.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 18,
+      "type": "input"
+    },
+    {
+      "at": 2329.0,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 19,
+      "type": "output"
+    },
+    {
+      "at": 2333.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 19,
+      "type": "input"
+    },
+    {
+      "at": 2449.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 19,
+      "type": "input"
+    },
+    {
+      "at": 2449.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 19,
+      "type": "input"
+    },
+    {
+      "at": 2456.1,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 20,
+      "type": "output"
+    },
+    {
+      "at": 2462.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 20,
+      "type": "input"
+    },
+    {
+      "at": 2568.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 20,
+      "type": "input"
+    },
+    {
+      "at": 2568.1,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 21,
+      "type": "output"
+    },
+    {
+      "at": 2586.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 21,
+      "type": "input"
+    },
+    {
+      "at": 2704.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 21,
+      "type": "input"
+    },
+    {
+      "at": 2717.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 22,
+      "type": "input"
+    },
+    {
+      "at": 2733.1,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 22,
+      "type": "output"
+    },
+    {
+      "at": 2834.6,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 23,
+      "type": "output"
+    },
+    {
+      "at": 2834.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 22,
+      "type": "input"
+    },
+    {
+      "at": 2845.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 23,
+      "type": "input"
+    },
+    {
+      "at": 2943.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 23,
+      "type": "input"
+    },
+    {
+      "at": 2947.4,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 24,
+      "type": "output"
+    },
+    {
+      "at": 2958.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 24,
+      "type": "input"
+    },
+    {
+      "at": 3074.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 24,
+      "type": "input"
+    },
+    {
+      "at": 3082.0,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 25,
+      "type": "output"
+    },
+    {
+      "at": 3098.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 25,
+      "type": "input"
+    },
+    {
+      "at": 3193.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 25,
+      "type": "input"
+    },
+    {
+      "at": 3203.2,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 26,
+      "type": "output"
+    },
+    {
+      "at": 3203.2,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 25,
+      "type": "input"
+    },
+    {
+      "at": 3203.2,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 26,
+      "type": "output"
+    },
+    {
+      "at": 3215.5,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 26,
+      "type": "input"
+    },
+    {
+      "at": 3233.5,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 26,
+      "type": "output"
+    },
+    {
+      "at": 3233.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 26,
+      "type": "input"
+    },
+    {
+      "at": 4189.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 26,
+      "type": "input"
+    },
+    {
+      "at": 4193.0,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 27,
+      "type": "output"
+    },
+    {
+      "at": 4193.0,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 27,
+      "type": "output"
+    },
+    {
+      "at": 4212.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 27,
+      "type": "input"
+    },
+    {
+      "at": 4320.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 27,
+      "type": "input"
+    },
+    {
+      "at": 4328.2,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 28,
+      "type": "output"
+    },
+    {
+      "at": 4348.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 28,
+      "type": "input"
+    },
+    {
+      "at": 4438.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 28,
+      "type": "input"
+    },
+    {
+      "at": 4453.0,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 29,
+      "type": "output"
+    },
+    {
+      "at": 4453.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 29,
+      "type": "input"
+    },
+    {
+      "at": 4553.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 29,
+      "type": "input"
+    },
+    {
+      "at": 4555.3,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 30,
+      "type": "output"
+    },
+    {
+      "at": 4565.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 30,
+      "type": "input"
+    },
+    {
+      "at": 4677.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 30,
+      "type": "input"
+    },
+    {
+      "at": 4677.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 30,
+      "type": "input"
+    },
+    {
+      "at": 4684.1,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 31,
+      "type": "output"
+    },
+    {
+      "at": 4692.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 31,
+      "type": "input"
+    },
+    {
+      "at": 4798.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 31,
+      "type": "input"
+    },
+    {
+      "at": 4804.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 31,
+      "type": "input"
+    },
+    {
+      "at": 4807.1,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 32,
+      "type": "output"
+    },
+    {
+      "at": 4818.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 32,
+      "type": "input"
+    },
+    {
+      "at": 4919.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 32,
+      "type": "input"
+    },
+    {
+      "at": 4924.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 32,
+      "type": "input"
+    },
+    {
+      "at": 4927.4,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 33,
+      "type": "output"
+    },
+    {
+      "at": 4940.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 33,
+      "type": "input"
+    },
+    {
+      "at": 5057.9,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 34,
+      "type": "output"
+    },
+    {
+      "at": 5057.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 33,
+      "type": "input"
+    },
+    {
+      "at": 5057.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 34,
+      "type": "input"
+    },
+    {
+      "at": 5169.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 34,
+      "type": "input"
+    },
+    {
+      "at": 5180.3,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 35,
+      "type": "output"
+    },
+    {
+      "at": 5185.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 35,
+      "type": "input"
+    },
+    {
+      "at": 5283.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 35,
+      "type": "input"
+    },
+    {
+      "at": 5285.5,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 36,
+      "type": "output"
+    },
+    {
+      "at": 5293.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 36,
+      "type": "input"
+    },
+    {
+      "at": 5418.9,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 37,
+      "type": "output"
+    },
+    {
+      "at": 5418.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 36,
+      "type": "input"
+    },
+    {
+      "at": 5418.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 37,
+      "type": "input"
+    },
+    {
+      "at": 5543.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 37,
+      "type": "input"
+    },
+    {
+      "at": 5544.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 37,
+      "type": "input"
+    },
+    {
+      "at": 5553.4,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 38,
+      "type": "output"
+    },
+    {
+      "at": 5553.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 38,
+      "type": "input"
+    },
+    {
+      "at": 5667.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 38,
+      "type": "input"
+    },
+    {
+      "at": 5667.1,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 39,
+      "type": "output"
+    },
+    {
+      "at": 5675.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 39,
+      "type": "input"
+    },
+    {
+      "at": 5789.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 39,
+      "type": "input"
+    },
+    {
+      "at": 5789.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 39,
+      "type": "input"
+    },
+    {
+      "at": 5790.6,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 40,
+      "type": "output"
+    },
+    {
+      "at": 5797.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 40,
+      "type": "input"
+    },
+    {
+      "at": 5911.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 40,
+      "type": "input"
+    },
+    {
+      "at": 5914.4,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 41,
+      "type": "output"
+    },
+    {
+      "at": 5921.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 41,
+      "type": "input"
+    },
+    {
+      "at": 6032.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 41,
+      "type": "input"
+    },
+    {
+      "at": 6037.5,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 42,
+      "type": "output"
+    },
+    {
+      "at": 6042.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 42,
+      "type": "input"
+    },
+    {
+      "at": 6155.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 42,
+      "type": "input"
+    },
+    {
+      "at": 6155.3,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 43,
+      "type": "output"
+    },
+    {
+      "at": 6164.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 43,
+      "type": "input"
+    },
+    {
+      "at": 6283.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 43,
+      "type": "input"
+    },
+    {
+      "at": 6283.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 43,
+      "type": "input"
+    },
+    {
+      "at": 6283.4,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 44,
+      "type": "output"
+    },
+    {
+      "at": 6296.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 44,
+      "type": "input"
+    },
+    {
+      "at": 6410.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 44,
+      "type": "input"
+    },
+    {
+      "at": 6410.4,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 45,
+      "type": "output"
+    },
+    {
+      "at": 6413.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 45,
+      "type": "input"
+    },
+    {
+      "at": 6531.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 45,
+      "type": "input"
+    },
+    {
+      "at": 6537.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 46,
+      "type": "input"
+    },
+    {
+      "at": 6537.9,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 46,
+      "type": "output"
+    },
+    {
+      "at": 6652.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 46,
+      "type": "input"
+    },
+    {
+      "at": 6652.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 46,
+      "type": "input"
+    },
+    {
+      "at": 6652.2,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 47,
+      "type": "output"
+    },
+    {
+      "at": 6662.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 47,
+      "type": "input"
+    },
+    {
+      "at": 6772.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 47,
+      "type": "input"
+    },
+    {
+      "at": 6772.4,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 48,
+      "type": "output"
+    },
+    {
+      "at": 6778.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 48,
+      "type": "input"
+    },
+    {
+      "at": 6895.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 48,
+      "type": "input"
+    },
+    {
+      "at": 6895.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 48,
+      "type": "input"
+    },
+    {
+      "at": 6900.6,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 49,
+      "type": "output"
+    },
+    {
+      "at": 6908.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 49,
+      "type": "input"
+    },
+    {
+      "at": 7018.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 49,
+      "type": "input"
+    },
+    {
+      "at": 7026.8,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 50,
+      "type": "output"
+    },
+    {
+      "at": 7026.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 50,
+      "type": "input"
+    },
+    {
+      "at": 7146.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 50,
+      "type": "input"
+    },
+    {
+      "at": 7146.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 50,
+      "type": "input"
+    },
+    {
+      "at": 7156.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 51,
+      "type": "input"
+    },
+    {
+      "at": 7156.5,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 51,
+      "type": "output"
+    },
+    {
+      "at": 7265.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 51,
+      "type": "input"
+    },
+    {
+      "at": 7268.4,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 52,
+      "type": "output"
+    },
+    {
+      "at": 7268.4,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 51,
+      "type": "input"
+    },
+    {
+      "at": 7268.4,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 52,
+      "type": "output"
+    },
+    {
+      "at": 7277.2,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 52,
+      "type": "input"
+    },
+    {
+      "at": 7336.2,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 52,
+      "type": "output"
+    },
+    {
+      "at": 7336.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 52,
+      "type": "input"
+    },
+    {
+      "at": 8286.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 52,
+      "type": "input"
+    },
+    {
+      "at": 8299.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 53,
+      "type": "input"
+    },
+    {
+      "at": 8312.9,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 53,
+      "type": "output"
+    },
+    {
+      "at": 8318.0,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 53,
+      "type": "output"
+    },
+    {
+      "at": 8405.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 53,
+      "type": "input"
+    },
+    {
+      "at": 8405.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 53,
+      "type": "input"
+    },
+    {
+      "at": 8410.8,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 54,
+      "type": "output"
+    },
+    {
+      "at": 8431.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 54,
+      "type": "input"
+    },
+    {
+      "at": 8517.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 54,
+      "type": "input"
+    },
+    {
+      "at": 8520.6,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 55,
+      "type": "output"
+    },
+    {
+      "at": 8538.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 55,
+      "type": "input"
+    },
+    {
+      "at": 8642.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 55,
+      "type": "input"
+    },
+    {
+      "at": 8644.7,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 56,
+      "type": "output"
+    },
+    {
+      "at": 8657.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 56,
+      "type": "input"
+    },
+    {
+      "at": 8762.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 56,
+      "type": "input"
+    },
+    {
+      "at": 8762.1,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 57,
+      "type": "output"
+    },
+    {
+      "at": 8772.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 57,
+      "type": "input"
+    },
+    {
+      "at": 8884.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 57,
+      "type": "input"
+    },
+    {
+      "at": 8896.2,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 58,
+      "type": "output"
+    },
+    {
+      "at": 8904.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 58,
+      "type": "input"
+    },
+    {
+      "at": 9005.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 58,
+      "type": "input"
+    },
+    {
+      "at": 9005.5,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 59,
+      "type": "output"
+    },
+    {
+      "at": 9016.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 59,
+      "type": "input"
+    },
+    {
+      "at": 9130.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 59,
+      "type": "input"
+    },
+    {
+      "at": 9135.1,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 60,
+      "type": "output"
+    },
+    {
+      "at": 9140.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 60,
+      "type": "input"
+    },
+    {
+      "at": 9262.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 60,
+      "type": "input"
+    },
+    {
+      "at": 9262.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 60,
+      "type": "input"
+    },
+    {
+      "at": 9266.6,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 61,
+      "type": "output"
+    },
+    {
+      "at": 9272.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 61,
+      "type": "input"
+    },
+    {
+      "at": 9388.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 61,
+      "type": "input"
+    },
+    {
+      "at": 9396.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 61,
+      "type": "input"
+    },
+    {
+      "at": 9399.3,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 62,
+      "type": "output"
+    },
+    {
+      "at": 9409.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 62,
+      "type": "input"
+    },
+    {
+      "at": 9507.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 62,
+      "type": "input"
+    },
+    {
+      "at": 9514.4,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 63,
+      "type": "output"
+    },
+    {
+      "at": 9522.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 63,
+      "type": "input"
+    },
+    {
+      "at": 9624.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 63,
+      "type": "input"
+    },
+    {
+      "at": 9624.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 63,
+      "type": "input"
+    },
+    {
+      "at": 9624.4,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 64,
+      "type": "output"
+    },
+    {
+      "at": 9634.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 64,
+      "type": "input"
+    },
+    {
+      "at": 9744.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 64,
+      "type": "input"
+    },
+    {
+      "at": 9744.7,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 65,
+      "type": "output"
+    },
+    {
+      "at": 9754.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 65,
+      "type": "input"
+    },
+    {
+      "at": 9871.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 65,
+      "type": "input"
+    },
+    {
+      "at": 9871.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 65,
+      "type": "input"
+    },
+    {
+      "at": 9874.3,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 66,
+      "type": "output"
+    },
+    {
+      "at": 9881.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 66,
+      "type": "input"
+    },
+    {
+      "at": 9992.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 66,
+      "type": "input"
+    },
+    {
+      "at": 9992.8,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 67,
+      "type": "output"
+    },
+    {
+      "at": 10001.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 67,
+      "type": "input"
+    },
+    {
+      "at": 10123.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 67,
+      "type": "input"
+    },
+    {
+      "at": 10125.7,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 68,
+      "type": "output"
+    },
+    {
+      "at": 10132.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 68,
+      "type": "input"
+    },
+    {
+      "at": 10237.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 68,
+      "type": "input"
+    },
+    {
+      "at": 10239.7,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 69,
+      "type": "output"
+    },
+    {
+      "at": 10245.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 69,
+      "type": "input"
+    },
+    {
+      "at": 10359.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 69,
+      "type": "input"
+    },
+    {
+      "at": 10359.6,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 70,
+      "type": "output"
+    },
+    {
+      "at": 10366.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 70,
+      "type": "input"
+    },
+    {
+      "at": 10479.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 70,
+      "type": "input"
+    },
+    {
+      "at": 10481.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 70,
+      "type": "input"
+    },
+    {
+      "at": 10486.2,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 71,
+      "type": "output"
+    },
+    {
+      "at": 10495.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 71,
+      "type": "input"
+    },
+    {
+      "at": 10602.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 71,
+      "type": "input"
+    },
+    {
+      "at": 10614.4,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 72,
+      "type": "output"
+    },
+    {
+      "at": 10618.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 72,
+      "type": "input"
+    },
+    {
+      "at": 10727.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 72,
+      "type": "input"
+    },
+    {
+      "at": 10729.6,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 73,
+      "type": "output"
+    },
+    {
+      "at": 10738.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 73,
+      "type": "input"
+    },
+    {
+      "at": 10849.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 73,
+      "type": "input"
+    },
+    {
+      "at": 10849.6,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 74,
+      "type": "output"
+    },
+    {
+      "at": 10852.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 74,
+      "type": "input"
+    },
+    {
+      "at": 10964.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 74,
+      "type": "input"
+    },
+    {
+      "at": 10964.5,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 75,
+      "type": "output"
+    },
+    {
+      "at": 10972.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 75,
+      "type": "input"
+    },
+    {
+      "at": 11091.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 75,
+      "type": "input"
+    },
+    {
+      "at": 11091.4,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 76,
+      "type": "output"
+    },
+    {
+      "at": 11099.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 76,
+      "type": "input"
+    },
+    {
+      "at": 11224.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 76,
+      "type": "input"
+    },
+    {
+      "at": 11243.0,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 77,
+      "type": "output"
+    },
+    {
+      "at": 11243.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 77,
+      "type": "input"
+    },
+    {
+      "at": 11329.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 77,
+      "type": "input"
+    },
+    {
+      "at": 11331.5,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 78,
+      "type": "output"
+    },
+    {
+      "at": 11331.5,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 77,
+      "type": "input"
+    },
+    {
+      "at": 11337.9,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 78,
+      "type": "output"
+    },
+    {
+      "at": 11339.4,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 78,
+      "type": "input"
+    },
+    {
+      "at": 11347.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 78,
+      "type": "input"
+    },
+    {
+      "at": 11354.9,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 78,
+      "type": "output"
+    },
+    {
+      "at": 12333.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 78,
+      "type": "input"
+    },
+    {
+      "at": 12341.1,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 79,
+      "type": "output"
+    },
+    {
+      "at": 12342.5,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 79,
+      "type": "output"
+    },
+    {
+      "at": 12351.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 79,
+      "type": "input"
+    },
+    {
+      "at": 12457.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 79,
+      "type": "input"
+    },
+    {
+      "at": 12457.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 79,
+      "type": "input"
+    },
+    {
+      "at": 12457.2,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 80,
+      "type": "output"
+    },
+    {
+      "at": 12461.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 80,
+      "type": "input"
+    },
+    {
+      "at": 12610.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 80,
+      "type": "input"
+    },
+    {
+      "at": 12614.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 80,
+      "type": "input"
+    },
+    {
+      "at": 12614.5,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 81,
+      "type": "output"
+    },
+    {
+      "at": 12626.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 81,
+      "type": "input"
+    },
+    {
+      "at": 12708.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 81,
+      "type": "input"
+    },
+    {
+      "at": 12714.9,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 82,
+      "type": "output"
+    },
+    {
+      "at": 12720.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 82,
+      "type": "input"
+    },
+    {
+      "at": 12834.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 82,
+      "type": "input"
+    },
+    {
+      "at": 12834.6,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 83,
+      "type": "output"
+    },
+    {
+      "at": 12841.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 83,
+      "type": "input"
+    },
+    {
+      "at": 12952.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 83,
+      "type": "input"
+    },
+    {
+      "at": 12952.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 83,
+      "type": "input"
+    },
+    {
+      "at": 12952.2,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 84,
+      "type": "output"
+    },
+    {
+      "at": 12959.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 84,
+      "type": "input"
+    },
+    {
+      "at": 13081.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 84,
+      "type": "input"
+    },
+    {
+      "at": 13081.2,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 85,
+      "type": "output"
+    },
+    {
+      "at": 13091.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 85,
+      "type": "input"
+    },
+    {
+      "at": 13202.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 85,
+      "type": "input"
+    },
+    {
+      "at": 13202.4,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 86,
+      "type": "output"
+    },
+    {
+      "at": 13213.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 86,
+      "type": "input"
+    },
+    {
+      "at": 13322.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 86,
+      "type": "input"
+    },
+    {
+      "at": 13329.5,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 87,
+      "type": "output"
+    },
+    {
+      "at": 13335.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 87,
+      "type": "input"
+    },
+    {
+      "at": 13462.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 87,
+      "type": "input"
+    },
+    {
+      "at": 13462.2,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 88,
+      "type": "output"
+    },
+    {
+      "at": 13462.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 88,
+      "type": "input"
+    },
+    {
+      "at": 13579.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 88,
+      "type": "input"
+    },
+    {
+      "at": 13579.4,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 89,
+      "type": "output"
+    },
+    {
+      "at": 13592.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 89,
+      "type": "input"
+    },
+    {
+      "at": 13714.4,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 90,
+      "type": "output"
+    },
+    {
+      "at": 13714.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 89,
+      "type": "input"
+    },
+    {
+      "at": 13722.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 90,
+      "type": "input"
+    },
+    {
+      "at": 13823.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 90,
+      "type": "input"
+    },
+    {
+      "at": 13823.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 90,
+      "type": "input"
+    },
+    {
+      "at": 13823.0,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 91,
+      "type": "output"
+    },
+    {
+      "at": 13833.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 91,
+      "type": "input"
+    },
+    {
+      "at": 13939.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 91,
+      "type": "input"
+    },
+    {
+      "at": 13939.8,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 92,
+      "type": "output"
+    },
+    {
+      "at": 13950.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 92,
+      "type": "input"
+    },
+    {
+      "at": 14068.0,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 93,
+      "type": "output"
+    },
+    {
+      "at": 14068.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 92,
+      "type": "input"
+    },
+    {
+      "at": 14072.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 93,
+      "type": "input"
+    },
+    {
+      "at": 14202.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 93,
+      "type": "input"
+    },
+    {
+      "at": 14202.2,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 94,
+      "type": "output"
+    },
+    {
+      "at": 14202.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 93,
+      "type": "input"
+    },
+    {
+      "at": 14211.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 94,
+      "type": "input"
+    },
+    {
+      "at": 14316.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 94,
+      "type": "input"
+    },
+    {
+      "at": 14327.0,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 95,
+      "type": "output"
+    },
+    {
+      "at": 14335.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 95,
+      "type": "input"
+    },
+    {
+      "at": 14425.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 95,
+      "type": "input"
+    },
+    {
+      "at": 14425.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 95,
+      "type": "input"
+    },
+    {
+      "at": 14433.2,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 96,
+      "type": "output"
+    },
+    {
+      "at": 14438.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 96,
+      "type": "input"
+    },
+    {
+      "at": 14565.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 96,
+      "type": "input"
+    },
+    {
+      "at": 14565.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 96,
+      "type": "input"
+    },
+    {
+      "at": 14565.2,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 97,
+      "type": "output"
+    },
+    {
+      "at": 14572.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 97,
+      "type": "input"
+    },
+    {
+      "at": 14669.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 97,
+      "type": "input"
+    },
+    {
+      "at": 14669.4,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 98,
+      "type": "output"
+    },
+    {
+      "at": 14679.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 98,
+      "type": "input"
+    },
+    {
+      "at": 14790.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 98,
+      "type": "input"
+    },
+    {
+      "at": 14796.7,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 99,
+      "type": "output"
+    },
+    {
+      "at": 14798.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 99,
+      "type": "input"
+    },
+    {
+      "at": 14913.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 99,
+      "type": "input"
+    },
+    {
+      "at": 14927.0,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 100,
+      "type": "output"
+    },
+    {
+      "at": 14927.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 100,
+      "type": "input"
+    },
+    {
+      "at": 15037.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 100,
+      "type": "input"
+    },
+    {
+      "at": 15037.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 100,
+      "type": "input"
+    },
+    {
+      "at": 15042.7,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 101,
+      "type": "output"
+    },
+    {
+      "at": 15049.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 101,
+      "type": "input"
+    },
+    {
+      "at": 15163.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 101,
+      "type": "input"
+    },
+    {
+      "at": 15165.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 101,
+      "type": "input"
+    },
+    {
+      "at": 15165.7,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 102,
+      "type": "output"
+    },
+    {
+      "at": 15175.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 102,
+      "type": "input"
+    },
+    {
+      "at": 15288.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 102,
+      "type": "input"
+    },
+    {
+      "at": 15288.9,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 103,
+      "type": "output"
+    },
+    {
+      "at": 15295.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 103,
+      "type": "input"
+    },
+    {
+      "at": 15407.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 103,
+      "type": "input"
+    },
+    {
+      "at": 15407.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 103,
+      "type": "input"
+    },
+    {
+      "at": 15411.4,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 104,
+      "type": "output"
+    },
+    {
+      "at": 15411.4,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 103,
+      "type": "input"
+    },
+    {
+      "at": 15411.4,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 104,
+      "type": "output"
+    },
+    {
+      "at": 15420.7,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 104,
+      "type": "input"
+    },
+    {
+      "at": 15424.2,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 104,
+      "type": "output"
+    },
+    {
+      "at": 15424.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 104,
+      "type": "input"
+    },
+    {
+      "at": 16411.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 104,
+      "type": "input"
+    },
+    {
+      "at": 16415.5,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 105,
+      "type": "output"
+    },
+    {
+      "at": 16418.1,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 105,
+      "type": "output"
+    },
+    {
+      "at": 16424.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 105,
+      "type": "input"
+    },
+    {
+      "at": 16542.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 105,
+      "type": "input"
+    },
+    {
+      "at": 16551.1,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 106,
+      "type": "output"
+    },
+    {
+      "at": 16570.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 106,
+      "type": "input"
+    },
+    {
+      "at": 16658.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 106,
+      "type": "input"
+    },
+    {
+      "at": 16658.5,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 107,
+      "type": "output"
+    },
+    {
+      "at": 16667.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 107,
+      "type": "input"
+    },
+    {
+      "at": 16782.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 107,
+      "type": "input"
+    },
+    {
+      "at": 16782.1,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 108,
+      "type": "output"
+    },
+    {
+      "at": 16790.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 108,
+      "type": "input"
+    },
+    {
+      "at": 16902.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 108,
+      "type": "input"
+    },
+    {
+      "at": 16902.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 108,
+      "type": "input"
+    },
+    {
+      "at": 16902.5,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 109,
+      "type": "output"
+    },
+    {
+      "at": 16913.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 109,
+      "type": "input"
+    },
+    {
+      "at": 17033.1,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 110,
+      "type": "output"
+    },
+    {
+      "at": 17033.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 109,
+      "type": "input"
+    },
+    {
+      "at": 17033.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 110,
+      "type": "input"
+    },
+    {
+      "at": 17158.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 110,
+      "type": "input"
+    },
+    {
+      "at": 17158.9,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 111,
+      "type": "output"
+    },
+    {
+      "at": 17168.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 111,
+      "type": "input"
+    },
+    {
+      "at": 17279.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 111,
+      "type": "input"
+    },
+    {
+      "at": 17279.4,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 112,
+      "type": "output"
+    },
+    {
+      "at": 17282.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 112,
+      "type": "input"
+    },
+    {
+      "at": 17401.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 112,
+      "type": "input"
+    },
+    {
+      "at": 17401.0,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 113,
+      "type": "output"
+    },
+    {
+      "at": 17404.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 113,
+      "type": "input"
+    },
+    {
+      "at": 17515.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 113,
+      "type": "input"
+    },
+    {
+      "at": 17516.4,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 114,
+      "type": "output"
+    },
+    {
+      "at": 17523.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 114,
+      "type": "input"
+    },
+    {
+      "at": 17637.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 114,
+      "type": "input"
+    },
+    {
+      "at": 17650.2,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 115,
+      "type": "output"
+    },
+    {
+      "at": 17650.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 115,
+      "type": "input"
+    },
+    {
+      "at": 17769.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 115,
+      "type": "input"
+    },
+    {
+      "at": 17769.4,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 116,
+      "type": "output"
+    },
+    {
+      "at": 17773.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 116,
+      "type": "input"
+    },
+    {
+      "at": 17894.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 116,
+      "type": "input"
+    },
+    {
+      "at": 17894.9,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 117,
+      "type": "output"
+    },
+    {
+      "at": 17897.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 117,
+      "type": "input"
+    },
+    {
+      "at": 18031.1,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 118,
+      "type": "output"
+    },
+    {
+      "at": 18031.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 117,
+      "type": "input"
+    },
+    {
+      "at": 18031.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 118,
+      "type": "input"
+    },
+    {
+      "at": 18144.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 118,
+      "type": "input"
+    },
+    {
+      "at": 18144.8,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 119,
+      "type": "output"
+    },
+    {
+      "at": 18145.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 119,
+      "type": "input"
+    },
+    {
+      "at": 18258.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 119,
+      "type": "input"
+    },
+    {
+      "at": 18269.0,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 120,
+      "type": "output"
+    },
+    {
+      "at": 18273.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 120,
+      "type": "input"
+    },
+    {
+      "at": 18387.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 120,
+      "type": "input"
+    },
+    {
+      "at": 18393.8,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 121,
+      "type": "output"
+    },
+    {
+      "at": 18400.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 121,
+      "type": "input"
+    },
+    {
+      "at": 18504.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 121,
+      "type": "input"
+    },
+    {
+      "at": 18508.4,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 122,
+      "type": "output"
+    },
+    {
+      "at": 18515.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 122,
+      "type": "input"
+    },
+    {
+      "at": 18625.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 122,
+      "type": "input"
+    },
+    {
+      "at": 18630.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 122,
+      "type": "input"
+    },
+    {
+      "at": 18630.8,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 123,
+      "type": "output"
+    },
+    {
+      "at": 18639.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 123,
+      "type": "input"
+    },
+    {
+      "at": 18754.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 123,
+      "type": "input"
+    },
+    {
+      "at": 18763.4,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 124,
+      "type": "output"
+    },
+    {
+      "at": 18763.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 124,
+      "type": "input"
+    },
+    {
+      "at": 18868.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 124,
+      "type": "input"
+    },
+    {
+      "at": 18868.1,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 125,
+      "type": "output"
+    },
+    {
+      "at": 18879.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 125,
+      "type": "input"
+    },
+    {
+      "at": 18993.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 125,
+      "type": "input"
+    },
+    {
+      "at": 18995.2,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 126,
+      "type": "output"
+    },
+    {
+      "at": 19005.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 126,
+      "type": "input"
+    },
+    {
+      "at": 19118.8,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 127,
+      "type": "output"
+    },
+    {
+      "at": 19118.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 126,
+      "type": "input"
+    },
+    {
+      "at": 19121.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 127,
+      "type": "input"
+    },
+    {
+      "at": 19258.8,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 128,
+      "type": "output"
+    },
+    {
+      "at": 19258.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 127,
+      "type": "input"
+    },
+    {
+      "at": 19259.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 128,
+      "type": "input"
+    },
+    {
+      "at": 19368.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 128,
+      "type": "input"
+    },
+    {
+      "at": 19368.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 128,
+      "type": "input"
+    },
+    {
+      "at": 19375.8,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 129,
+      "type": "output"
+    },
+    {
+      "at": 19380.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 129,
+      "type": "input"
+    },
+    {
+      "at": 19484.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 129,
+      "type": "input"
+    },
+    {
+      "at": 19491.8,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 130,
+      "type": "output"
+    },
+    {
+      "at": 19491.8,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 129,
+      "type": "input"
+    },
+    {
+      "at": 19491.8,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 130,
+      "type": "output"
+    },
+    {
+      "at": 19498.7,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 130,
+      "type": "input"
+    },
+    {
+      "at": 19542.9,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 130,
+      "type": "output"
+    },
+    {
+      "at": 19542.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 130,
+      "type": "input"
+    },
+    {
+      "at": 20486.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 130,
+      "type": "input"
+    },
+    {
+      "at": 20490.9,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 131,
+      "type": "output"
+    },
+    {
+      "at": 20490.9,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 131,
+      "type": "output"
+    },
+    {
+      "at": 20498.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 131,
+      "type": "input"
+    },
+    {
+      "at": 20615.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 131,
+      "type": "input"
+    },
+    {
+      "at": 20624.0,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 132,
+      "type": "output"
+    },
+    {
+      "at": 20624.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 132,
+      "type": "input"
+    },
+    {
+      "at": 20729.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 132,
+      "type": "input"
+    },
+    {
+      "at": 20735.5,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 133,
+      "type": "output"
+    },
+    {
+      "at": 20747.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 133,
+      "type": "input"
+    },
+    {
+      "at": 20867.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 133,
+      "type": "input"
+    },
+    {
+      "at": 20867.2,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 134,
+      "type": "output"
+    },
+    {
+      "at": 20876.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 134,
+      "type": "input"
+    },
+    {
+      "at": 20975.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 134,
+      "type": "input"
+    },
+    {
+      "at": 20979.5,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 135,
+      "type": "output"
+    },
+    {
+      "at": 21001.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 135,
+      "type": "input"
+    },
+    {
+      "at": 21106.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 135,
+      "type": "input"
+    },
+    {
+      "at": 21119.8,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 136,
+      "type": "output"
+    },
+    {
+      "at": 21129.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 136,
+      "type": "input"
+    },
+    {
+      "at": 21228.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 136,
+      "type": "input"
+    },
+    {
+      "at": 21231.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 136,
+      "type": "input"
+    },
+    {
+      "at": 21246.1,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 137,
+      "type": "output"
+    },
+    {
+      "at": 21252.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 137,
+      "type": "input"
+    },
+    {
+      "at": 21343.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 137,
+      "type": "input"
+    },
+    {
+      "at": 21343.9,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 138,
+      "type": "output"
+    },
+    {
+      "at": 21358.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 138,
+      "type": "input"
+    },
+    {
+      "at": 21488.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 138,
+      "type": "input"
+    },
+    {
+      "at": 21490.6,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 139,
+      "type": "output"
+    },
+    {
+      "at": 21507.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 139,
+      "type": "input"
+    },
+    {
+      "at": 21586.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 139,
+      "type": "input"
+    },
+    {
+      "at": 21588.0,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 140,
+      "type": "output"
+    },
+    {
+      "at": 21596.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 140,
+      "type": "input"
+    },
+    {
+      "at": 21716.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 140,
+      "type": "input"
+    },
+    {
+      "at": 21725.9,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 141,
+      "type": "output"
+    },
+    {
+      "at": 21729.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 141,
+      "type": "input"
+    },
+    {
+      "at": 21842.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 141,
+      "type": "input"
+    },
+    {
+      "at": 21849.4,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 142,
+      "type": "output"
+    },
+    {
+      "at": 21851.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 142,
+      "type": "input"
+    },
+    {
+      "at": 21965.3,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 143,
+      "type": "output"
+    },
+    {
+      "at": 21965.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 142,
+      "type": "input"
+    },
+    {
+      "at": 21965.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 143,
+      "type": "input"
+    },
+    {
+      "at": 22075.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 143,
+      "type": "input"
+    },
+    {
+      "at": 22085.9,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 144,
+      "type": "output"
+    },
+    {
+      "at": 22090.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 144,
+      "type": "input"
+    },
+    {
+      "at": 22203.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 144,
+      "type": "input"
+    },
+    {
+      "at": 22203.9,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 145,
+      "type": "output"
+    },
+    {
+      "at": 22224.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 145,
+      "type": "input"
+    },
+    {
+      "at": 22327.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 145,
+      "type": "input"
+    },
+    {
+      "at": 22333.1,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 146,
+      "type": "output"
+    },
+    {
+      "at": 22345.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 146,
+      "type": "input"
+    },
+    {
+      "at": 22440.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 146,
+      "type": "input"
+    },
+    {
+      "at": 22443.1,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 147,
+      "type": "output"
+    },
+    {
+      "at": 22457.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 147,
+      "type": "input"
+    },
+    {
+      "at": 22562.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 147,
+      "type": "input"
+    },
+    {
+      "at": 22565.5,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 148,
+      "type": "output"
+    },
+    {
+      "at": 22575.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 148,
+      "type": "input"
+    },
+    {
+      "at": 22693.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 148,
+      "type": "input"
+    },
+    {
+      "at": 22704.7,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 149,
+      "type": "output"
+    },
+    {
+      "at": 22718.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 149,
+      "type": "input"
+    },
+    {
+      "at": 22813.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 149,
+      "type": "input"
+    },
+    {
+      "at": 22813.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 149,
+      "type": "input"
+    },
+    {
+      "at": 22822.6,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 150,
+      "type": "output"
+    },
+    {
+      "at": 22829.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 150,
+      "type": "input"
+    },
+    {
+      "at": 22940.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 150,
+      "type": "input"
+    },
+    {
+      "at": 22943.3,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 151,
+      "type": "output"
+    },
+    {
+      "at": 22956.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 151,
+      "type": "input"
+    },
+    {
+      "at": 23066.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 151,
+      "type": "input"
+    },
+    {
+      "at": 23073.8,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 152,
+      "type": "output"
+    },
+    {
+      "at": 23080.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 152,
+      "type": "input"
+    },
+    {
+      "at": 23183.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 152,
+      "type": "input"
+    },
+    {
+      "at": 23187.3,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 153,
+      "type": "output"
+    },
+    {
+      "at": 23194.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 153,
+      "type": "input"
+    },
+    {
+      "at": 23301.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 153,
+      "type": "input"
+    },
+    {
+      "at": 23301.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 153,
+      "type": "input"
+    },
+    {
+      "at": 23305.0,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 154,
+      "type": "output"
+    },
+    {
+      "at": 23314.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 154,
+      "type": "input"
+    },
+    {
+      "at": 23434.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 154,
+      "type": "input"
+    },
+    {
+      "at": 23434.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 154,
+      "type": "input"
+    },
+    {
+      "at": 23444.1,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 155,
+      "type": "output"
+    },
+    {
+      "at": 23455.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 155,
+      "type": "input"
+    },
+    {
+      "at": 23544.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 155,
+      "type": "input"
+    },
+    {
+      "at": 23554.6,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 156,
+      "type": "output"
+    },
+    {
+      "at": 23554.6,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 156,
+      "type": "output"
+    },
+    {
+      "at": 23554.6,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 155,
+      "type": "input"
+    },
+    {
+      "at": 23569.0,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 156,
+      "type": "input"
+    },
+    {
+      "at": 23945.2,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 156,
+      "type": "output"
+    },
+    {
+      "at": 23945.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 156,
+      "type": "input"
+    },
+    {
+      "at": 24559.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 156,
+      "type": "input"
+    },
+    {
+      "at": 24566.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 156,
+      "type": "input"
+    },
+    {
+      "at": 24571.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 157,
+      "type": "input"
+    },
+    {
+      "at": 24673.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 157,
+      "type": "input"
+    },
+    {
+      "at": 24686.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 158,
+      "type": "input"
+    },
+    {
+      "at": 24774.7,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 158,
+      "type": "output"
+    },
+    {
+      "at": 24802.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 158,
+      "type": "input"
+    },
+    {
+      "at": 24836.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 159,
+      "type": "input"
+    },
+    {
+      "at": 24913.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 159,
+      "type": "input"
+    },
+    {
+      "at": 24953.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 160,
+      "type": "input"
+    },
+    {
+      "at": 24976.9,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 160,
+      "type": "output"
+    },
+    {
+      "at": 24976.9,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 160,
+      "type": "output"
+    },
+    {
+      "at": 25042.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 160,
+      "type": "input"
+    },
+    {
+      "at": 25048.0,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 161,
+      "type": "output"
+    },
+    {
+      "at": 25093.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 161,
+      "type": "input"
+    },
+    {
+      "at": 25162.9,
+      "data": " ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 161,
+      "type": "output"
+    },
+    {
+      "at": 25162.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 161,
+      "type": "input"
+    },
+    {
+      "at": 25163.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 161,
+      "type": "input"
+    },
+    {
+      "at": 25165.4,
+      "data": "\u001b[90mabcdefghijklmnopqrst\u001b[39m\u001b[20D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 162,
+      "type": "output"
+    },
+    {
+      "at": 25165.4,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 162,
+      "type": "output"
+    },
+    {
+      "at": 25207.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 162,
+      "type": "input"
+    },
+    {
+      "at": 25279.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 162,
+      "type": "input"
+    },
+    {
+      "at": 25285.2,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 163,
+      "type": "output"
+    },
+    {
+      "at": 25312.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 163,
+      "type": "input"
+    },
+    {
+      "at": 25407.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 163,
+      "type": "input"
+    },
+    {
+      "at": 25407.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 163,
+      "type": "input"
+    },
+    {
+      "at": 25410.3,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 164,
+      "type": "output"
+    },
+    {
+      "at": 25433.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 164,
+      "type": "input"
+    },
+    {
+      "at": 25524.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 164,
+      "type": "input"
+    },
+    {
+      "at": 25535.6,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 165,
+      "type": "output"
+    },
+    {
+      "at": 25552.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 165,
+      "type": "input"
+    },
+    {
+      "at": 25643.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 165,
+      "type": "input"
+    },
+    {
+      "at": 25646.9,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 166,
+      "type": "output"
+    },
+    {
+      "at": 25661.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 166,
+      "type": "input"
+    },
+    {
+      "at": 25774.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 166,
+      "type": "input"
+    },
+    {
+      "at": 25788.1,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 167,
+      "type": "output"
+    },
+    {
+      "at": 25799.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 167,
+      "type": "input"
+    },
+    {
+      "at": 25898.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 167,
+      "type": "input"
+    },
+    {
+      "at": 25902.3,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 168,
+      "type": "output"
+    },
+    {
+      "at": 25915.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 168,
+      "type": "input"
+    },
+    {
+      "at": 26009.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 168,
+      "type": "input"
+    },
+    {
+      "at": 26012.8,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 169,
+      "type": "output"
+    },
+    {
+      "at": 26025.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 169,
+      "type": "input"
+    },
+    {
+      "at": 26129.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 169,
+      "type": "input"
+    },
+    {
+      "at": 26132.0,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 170,
+      "type": "output"
+    },
+    {
+      "at": 26142.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 170,
+      "type": "input"
+    },
+    {
+      "at": 26249.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 170,
+      "type": "input"
+    },
+    {
+      "at": 26249.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 170,
+      "type": "input"
+    },
+    {
+      "at": 26255.3,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 171,
+      "type": "output"
+    },
+    {
+      "at": 26261.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 171,
+      "type": "input"
+    },
+    {
+      "at": 26386.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 171,
+      "type": "input"
+    },
+    {
+      "at": 26393.2,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 172,
+      "type": "output"
+    },
+    {
+      "at": 26400.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 172,
+      "type": "input"
+    },
+    {
+      "at": 26489.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 172,
+      "type": "input"
+    },
+    {
+      "at": 26489.9,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 173,
+      "type": "output"
+    },
+    {
+      "at": 26527.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 173,
+      "type": "input"
+    },
+    {
+      "at": 26642.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 173,
+      "type": "input"
+    },
+    {
+      "at": 26642.5,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 174,
+      "type": "output"
+    },
+    {
+      "at": 26642.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 174,
+      "type": "input"
+    },
+    {
+      "at": 26762.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 174,
+      "type": "input"
+    },
+    {
+      "at": 26762.9,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 175,
+      "type": "output"
+    },
+    {
+      "at": 26767.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 175,
+      "type": "input"
+    },
+    {
+      "at": 26876.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 175,
+      "type": "input"
+    },
+    {
+      "at": 26881.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 175,
+      "type": "input"
+    },
+    {
+      "at": 26883.6,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 176,
+      "type": "output"
+    },
+    {
+      "at": 26890.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 176,
+      "type": "input"
+    },
+    {
+      "at": 27021.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 176,
+      "type": "input"
+    },
+    {
+      "at": 27024.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 177,
+      "type": "input"
+    },
+    {
+      "at": 27028.6,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 177,
+      "type": "output"
+    },
+    {
+      "at": 27116.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 177,
+      "type": "input"
+    },
+    {
+      "at": 27116.2,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 178,
+      "type": "output"
+    },
+    {
+      "at": 27126.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 178,
+      "type": "input"
+    },
+    {
+      "at": 27247.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 178,
+      "type": "input"
+    },
+    {
+      "at": 27247.5,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 179,
+      "type": "output"
+    },
+    {
+      "at": 27247.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 179,
+      "type": "input"
+    },
+    {
+      "at": 27380.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 179,
+      "type": "input"
+    },
+    {
+      "at": 27385.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 179,
+      "type": "input"
+    },
+    {
+      "at": 27385.8,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 180,
+      "type": "output"
+    },
+    {
+      "at": 27392.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 180,
+      "type": "input"
+    },
+    {
+      "at": 27502.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 180,
+      "type": "input"
+    },
+    {
+      "at": 27509.4,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 181,
+      "type": "output"
+    },
+    {
+      "at": 27515.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 181,
+      "type": "input"
+    },
+    {
+      "at": 27613.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 181,
+      "type": "input"
+    },
+    {
+      "at": 27616.3,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 182,
+      "type": "output"
+    },
+    {
+      "at": 27616.3,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 181,
+      "type": "input"
+    },
+    {
+      "at": 27616.3,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 182,
+      "type": "output"
+    },
+    {
+      "at": 27623.3,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 182,
+      "type": "input"
+    },
+    {
+      "at": 27630.7,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 182,
+      "type": "output"
+    },
+    {
+      "at": 27630.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 182,
+      "type": "input"
+    },
+    {
+      "at": 28639.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 182,
+      "type": "input"
+    },
+    {
+      "at": 28642.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 183,
+      "type": "input"
+    },
+    {
+      "at": 28680.1,
+      "data": "\u001b[1m\u001b[31me\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 183,
+      "type": "output"
+    },
+    {
+      "at": 28687.8,
+      "data": "\b\u001b[1m\u001b[31me\u001b[0m\u001b[39m\u001b[90mcho abcdefghijklmnopqrst\u001b[39m\u001b[24D",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 183,
+      "type": "output"
+    },
+    {
+      "at": 28741.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 183,
+      "type": "input"
+    },
+    {
+      "at": 28741.9,
+      "data": "\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 184,
+      "type": "output"
+    },
+    {
+      "at": 28761.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 184,
+      "type": "input"
+    },
+    {
+      "at": 28864.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 184,
+      "type": "input"
+    },
+    {
+      "at": 28864.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 184,
+      "type": "input"
+    },
+    {
+      "at": 28864.3,
+      "data": "\b\b\u001b[1m\u001b[31me\u001b[1m\u001b[31mc\u001b[1m\u001b[31mh\u001b[0m\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 185,
+      "type": "output"
+    },
+    {
+      "at": 28882.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 185,
+      "type": "input"
+    },
+    {
+      "at": 28988.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 185,
+      "type": "input"
+    },
+    {
+      "at": 29002.1,
+      "data": "\b\b\b\u001b[0m\u001b[32me\u001b[0m\u001b[32mc\u001b[0m\u001b[32mh\u001b[32mo\u001b[39m",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 186,
+      "type": "output"
+    },
+    {
+      "at": 29014.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 186,
+      "type": "input"
+    },
+    {
+      "at": 29108.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 186,
+      "type": "input"
+    },
+    {
+      "at": 29108.0,
+      "data": "\u001b[39m ",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 187,
+      "type": "output"
+    },
+    {
+      "at": 29125.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 187,
+      "type": "input"
+    },
+    {
+      "at": 29230.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 187,
+      "type": "input"
+    },
+    {
+      "at": 29241.2,
+      "data": "\u001b[39ma",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 188,
+      "type": "output"
+    },
+    {
+      "at": 29257.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 188,
+      "type": "input"
+    },
+    {
+      "at": 29350.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 188,
+      "type": "input"
+    },
+    {
+      "at": 29350.4,
+      "data": "\u001b[39mb",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 189,
+      "type": "output"
+    },
+    {
+      "at": 29365.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 189,
+      "type": "input"
+    },
+    {
+      "at": 29475.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 189,
+      "type": "input"
+    },
+    {
+      "at": 29477.6,
+      "data": "\u001b[39mc",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 190,
+      "type": "output"
+    },
+    {
+      "at": 29493.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 190,
+      "type": "input"
+    },
+    {
+      "at": 29598.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 190,
+      "type": "input"
+    },
+    {
+      "at": 29598.9,
+      "data": "\u001b[39md",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 191,
+      "type": "output"
+    },
+    {
+      "at": 29610.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 191,
+      "type": "input"
+    },
+    {
+      "at": 29721.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 191,
+      "type": "input"
+    },
+    {
+      "at": 29721.1,
+      "data": "\u001b[39me",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 192,
+      "type": "output"
+    },
+    {
+      "at": 29729.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 192,
+      "type": "input"
+    },
+    {
+      "at": 29848.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 192,
+      "type": "input"
+    },
+    {
+      "at": 29852.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 192,
+      "type": "input"
+    },
+    {
+      "at": 29875.3,
+      "data": "\u001b[39mf",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 193,
+      "type": "output"
+    },
+    {
+      "at": 29875.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 193,
+      "type": "input"
+    },
+    {
+      "at": 29977.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 193,
+      "type": "input"
+    },
+    {
+      "at": 29985.5,
+      "data": "\u001b[39mg",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 194,
+      "type": "output"
+    },
+    {
+      "at": 29985.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 194,
+      "type": "input"
+    },
+    {
+      "at": 30090.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 194,
+      "type": "input"
+    },
+    {
+      "at": 30093.6,
+      "data": "\u001b[39mh",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 195,
+      "type": "output"
+    },
+    {
+      "at": 30102.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 195,
+      "type": "input"
+    },
+    {
+      "at": 30212.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 195,
+      "type": "input"
+    },
+    {
+      "at": 30212.5,
+      "data": "\u001b[39mi",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 196,
+      "type": "output"
+    },
+    {
+      "at": 30222.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 196,
+      "type": "input"
+    },
+    {
+      "at": 30344.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 196,
+      "type": "input"
+    },
+    {
+      "at": 30347.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 196,
+      "type": "input"
+    },
+    {
+      "at": 30349.1,
+      "data": "\u001b[39mj",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 197,
+      "type": "output"
+    },
+    {
+      "at": 30360.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 197,
+      "type": "input"
+    },
+    {
+      "at": 30465.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 197,
+      "type": "input"
+    },
+    {
+      "at": 30465.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 197,
+      "type": "input"
+    },
+    {
+      "at": 30468.9,
+      "data": "\u001b[39mk",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 198,
+      "type": "output"
+    },
+    {
+      "at": 30485.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 198,
+      "type": "input"
+    },
+    {
+      "at": 30590.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 198,
+      "type": "input"
+    },
+    {
+      "at": 30590.3,
+      "data": "\u001b[39ml",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 199,
+      "type": "output"
+    },
+    {
+      "at": 30604.3,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 199,
+      "type": "input"
+    },
+    {
+      "at": 30735.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 199,
+      "type": "input"
+    },
+    {
+      "at": 30747.8,
+      "data": "\u001b[39mm",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 200,
+      "type": "output"
+    },
+    {
+      "at": 30747.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 200,
+      "type": "input"
+    },
+    {
+      "at": 30835.6,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 200,
+      "type": "input"
+    },
+    {
+      "at": 30838.2,
+      "data": "\u001b[39mn",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 201,
+      "type": "output"
+    },
+    {
+      "at": 30841.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 201,
+      "type": "input"
+    },
+    {
+      "at": 30959.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 201,
+      "type": "input"
+    },
+    {
+      "at": 30959.5,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 201,
+      "type": "input"
+    },
+    {
+      "at": 30959.5,
+      "data": "\u001b[39mo",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 202,
+      "type": "output"
+    },
+    {
+      "at": 30968.8,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 202,
+      "type": "input"
+    },
+    {
+      "at": 31085.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 202,
+      "type": "input"
+    },
+    {
+      "at": 31090.3,
+      "data": "\u001b[39mp",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 203,
+      "type": "output"
+    },
+    {
+      "at": 31094.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 203,
+      "type": "input"
+    },
+    {
+      "at": 31219.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 203,
+      "type": "input"
+    },
+    {
+      "at": 31219.0,
+      "data": "\u001b[39mq",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 204,
+      "type": "output"
+    },
+    {
+      "at": 31219.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 204,
+      "type": "input"
+    },
+    {
+      "at": 31329.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 204,
+      "type": "input"
+    },
+    {
+      "at": 31329.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 204,
+      "type": "input"
+    },
+    {
+      "at": 31340.7,
+      "data": "\u001b[39mr",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 205,
+      "type": "output"
+    },
+    {
+      "at": 31352.1,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 205,
+      "type": "input"
+    },
+    {
+      "at": 31454.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 205,
+      "type": "input"
+    },
+    {
+      "at": 31454.0,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 205,
+      "type": "input"
+    },
+    {
+      "at": 31456.1,
+      "data": "\u001b[39ms",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 206,
+      "type": "output"
+    },
+    {
+      "at": 31461.7,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 206,
+      "type": "input"
+    },
+    {
+      "at": 31572.4,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 206,
+      "type": "input"
+    },
+    {
+      "at": 31575.9,
+      "data": "\u001b[39mt",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 207,
+      "type": "output"
+    },
+    {
+      "at": 31584.2,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 207,
+      "type": "input"
+    },
+    {
+      "at": 31693.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 207,
+      "type": "input"
+    },
+    {
+      "at": 31698.2,
+      "data": "\u001b[?2004l\u001b]133;C;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\r\r\n",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 208,
+      "type": "output"
+    },
+    {
+      "at": 31698.2,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 207,
+      "type": "input"
+    },
+    {
+      "at": 31698.2,
+      "data": "abcdefghijklmnopqrst\r\n\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r",
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 208,
+      "type": "output"
+    },
+    {
+      "at": 31709.0,
+      "discipline": {
+        "canonical": true,
+        "echo": true,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 208,
+      "type": "input"
+    },
+    {
+      "at": 31720.9,
+      "data": "\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "keys": 208,
+      "type": "output"
+    },
+    {
+      "at": 31720.9,
+      "discipline": {
+        "canonical": false,
+        "echo": false,
+        "echo_erase": true,
+        "erase": 127
+      },
+      "muted": 0,
+      "settled": 208,
+      "type": "input"
+    }
+  ],
+  "line": "echo abcdefghijklmnopqrst",
+  "mark": "8e9c19f8548748d0a6d085f5dff5fa7c",
+  "prompt": "\u001b]2;exec ./z\u0007\u001b]1;exec\u0007\u001b[1m\u001b[7m%\u001b[27m\u001b[1m\u001b[0m                                                                                                                       \r \r\r\u001b[0m\u001b[27m\u001b[24m\u001b[J> \u001b[K\u001b]133;B;noli=8e9c19f8548748d0a6d085f5dff5fa7c\u0007\u001b[?2004h",
+  "rtt_ms": 100,
+  "typed": [
+    {
+      "at": 0.0,
+      "key": "e"
+    },
+    {
+      "at": 122.6,
+      "key": "c"
+    },
+    {
+      "at": 245.8,
+      "key": "h"
+    },
+    {
+      "at": 370.6,
+      "key": "o"
+    },
+    {
+      "at": 492.9,
+      "key": " "
+    },
+    {
+      "at": 615.0,
+      "key": "a"
+    },
+    {
+      "at": 738.3,
+      "key": "b"
+    },
+    {
+      "at": 863.1,
+      "key": "c"
+    },
+    {
+      "at": 987.8,
+      "key": "d"
+    },
+    {
+      "at": 1107.9,
+      "key": "e"
+    },
+    {
+      "at": 1230.9,
+      "key": "f"
+    },
+    {
+      "at": 1355.7,
+      "key": "g"
+    },
+    {
+      "at": 1476.2,
+      "key": "h"
+    },
+    {
+      "at": 1598.5,
+      "key": "i"
+    },
+    {
+      "at": 1719.8,
+      "key": "j"
+    },
+    {
+      "at": 1845.3,
+      "key": "k"
+    },
+    {
+      "at": 1970.4,
+      "key": "l"
+    },
+    {
+      "at": 2094.1,
+      "key": "m"
+    },
+    {
+      "at": 2215.2,
+      "key": "n"
+    },
+    {
+      "at": 2340.8,
+      "key": "o"
+    },
+    {
+      "at": 2462.5,
+      "key": "p"
+    },
+    {
+      "at": 2590.9,
+      "key": "q"
+    },
+    {
+      "at": 2717.5,
+      "key": "r"
+    },
+    {
+      "at": 2837.5,
+      "key": "s"
+    },
+    {
+      "at": 2959.0,
+      "key": "t"
+    },
+    {
+      "at": 3079.6,
+      "key": "\r"
+    },
+    {
+      "at": 4080.8,
+      "key": "e"
+    },
+    {
+      "at": 4203.7,
+      "key": "c"
+    },
+    {
+      "at": 4323.9,
+      "key": "h"
+    },
+    {
+      "at": 4446.7,
+      "key": "o"
+    },
+    {
+      "at": 4568.0,
+      "key": " "
+    },
+    {
+      "at": 4690.5,
+      "key": "a"
+    },
+    {
+      "at": 4812.3,
+      "key": "b"
+    },
+    {
+      "at": 4935.2,
+      "key": "c"
+    },
+    {
+      "at": 5056.5,
+      "key": "d"
+    },
+    {
+      "at": 5176.8,
+      "key": "e"
+    },
+    {
+      "at": 5301.8,
+      "key": "f"
+    },
+    {
+      "at": 5431.8,
+      "key": "g"
+    },
+    {
+      "at": 5553.8,
+      "key": "h"
+    },
+    {
+      "at": 5679.4,
+      "key": "i"
+    },
+    {
+      "at": 5802.0,
+      "key": "j"
+    },
+    {
+      "at": 5923.3,
+      "key": "k"
+    },
+    {
+      "at": 6046.9,
+      "key": "l"
+    },
+    {
+      "at": 6168.5,
+      "key": "m"
+    },
+    {
+      "at": 6289.3,
+      "key": "n"
+    },
+    {
+      "at": 6419.6,
+      "key": "o"
+    },
+    {
+      "at": 6543.9,
+      "key": "p"
+    },
+    {
+      "at": 6665.2,
+      "key": "q"
+    },
+    {
+      "at": 6786.1,
+      "key": "r"
+    },
+    {
+      "at": 6908.2,
+      "key": "s"
+    },
+    {
+      "at": 7030.7,
+      "key": "t"
+    },
+    {
+      "at": 7160.2,
+      "key": "\r"
+    },
+    {
+      "at": 8164.6,
+      "key": "e"
+    },
+    {
+      "at": 8285.8,
+      "key": "c"
+    },
+    {
+      "at": 8407.9,
+      "key": "h"
+    },
+    {
+      "at": 8530.7,
+      "key": "o"
+    },
+    {
+      "at": 8651.6,
+      "key": " "
+    },
+    {
+      "at": 8772.9,
+      "key": "a"
+    },
+    {
+      "at": 8898.3,
+      "key": "b"
+    },
+    {
+      "at": 9023.4,
+      "key": "c"
+    },
+    {
+      "at": 9151.9,
+      "key": "d"
+    },
+    {
+      "at": 9276.9,
+      "key": "e"
+    },
+    {
+      "at": 9398.0,
+      "key": "f"
+    },
+    {
+      "at": 9518.2,
+      "key": "g"
+    },
+    {
+      "at": 9640.0,
+      "key": "h"
+    },
+    {
+      "at": 9762.8,
+      "key": "i"
+    },
+    {
+      "at": 9887.0,
+      "key": "j"
+    },
+    {
+      "at": 10010.0,
+      "key": "k"
+    },
+    {
+      "at": 10130.4,
+      "key": "l"
+    },
+    {
+      "at": 10250.8,
+      "key": "m"
+    },
+    {
+      "at": 10372.2,
+      "key": "n"
+    },
+    {
+      "at": 10493.2,
+      "key": "o"
+    },
+    {
+      "at": 10616.1,
+      "key": "p"
+    },
+    {
+      "at": 10737.7,
+      "key": "q"
+    },
+    {
+      "at": 10859.7,
+      "key": "r"
+    },
+    {
+      "at": 10980.8,
+      "key": "s"
+    },
+    {
+      "at": 11102.8,
+      "key": "t"
+    },
+    {
+      "at": 11224.8,
+      "key": "\r"
+    },
+    {
+      "at": 12225.4,
+      "key": "e"
+    },
+    {
+      "at": 12347.6,
+      "key": "c"
+    },
+    {
+      "at": 12476.1,
+      "key": "h"
+    },
+    {
+      "at": 12600.4,
+      "key": "o"
+    },
+    {
+      "at": 12720.6,
+      "key": " "
+    },
+    {
+      "at": 12843.6,
+      "key": "a"
+    },
+    {
+      "at": 12970.7,
+      "key": "b"
+    },
+    {
+      "at": 13092.6,
+      "key": "c"
+    },
+    {
+      "at": 13214.4,
+      "key": "d"
+    },
+    {
+      "at": 13337.5,
+      "key": "e"
+    },
+    {
+      "at": 13462.4,
+      "key": "f"
+    },
+    {
+      "at": 13586.5,
+      "key": "g"
+    },
+    {
+      "at": 13709.5,
+      "key": "h"
+    },
+    {
+      "at": 13832.7,
+      "key": "i"
+    },
+    {
+      "at": 13954.7,
+      "key": "j"
+    },
+    {
+      "at": 14076.9,
+      "key": "k"
+    },
+    {
+      "at": 14198.6,
+      "key": "l"
+    },
+    {
+      "at": 14319.1,
+      "key": "m"
+    },
+    {
+      "at": 14439.3,
+      "key": "n"
+    },
+    {
+      "at": 14559.8,
+      "key": "o"
+    },
+    {
+      "at": 14681.0,
+      "key": "p"
+    },
+    {
+      "at": 14802.5,
+      "key": "q"
+    },
+    {
+      "at": 14930.8,
+      "key": "r"
+    },
+    {
+      "at": 15052.5,
+      "key": "s"
+    },
+    {
+      "at": 15183.5,
+      "key": "t"
+    },
+    {
+      "at": 15304.2,
+      "key": "\r"
+    },
+    {
+      "at": 16304.4,
+      "key": "e"
+    },
+    {
+      "at": 16431.2,
+      "key": "c"
+    },
+    {
+      "at": 16553.4,
+      "key": "h"
+    },
+    {
+      "at": 16674.1,
+      "key": "o"
+    },
+    {
+      "at": 16795.6,
+      "key": " "
+    },
+    {
+      "at": 16919.1,
+      "key": "a"
+    },
+    {
+      "at": 17045.6,
+      "key": "b"
+    },
+    {
+      "at": 17168.7,
+      "key": "c"
+    },
+    {
+      "at": 17288.9,
+      "key": "d"
+    },
+    {
+      "at": 17411.0,
+      "key": "e"
+    },
+    {
+      "at": 17532.2,
+      "key": "f"
+    },
+    {
+      "at": 17656.7,
+      "key": "g"
+    },
+    {
+      "at": 17780.0,
+      "key": "h"
+    },
+    {
+      "at": 17903.0,
+      "key": "i"
+    },
+    {
+      "at": 18029.7,
+      "key": "j"
+    },
+    {
+      "at": 18150.1,
+      "key": "k"
+    },
+    {
+      "at": 18275.0,
+      "key": "l"
+    },
+    {
+      "at": 18398.3,
+      "key": "m"
+    },
+    {
+      "at": 18518.9,
+      "key": "n"
+    },
+    {
+      "at": 18642.5,
+      "key": "o"
+    },
+    {
+      "at": 18763.6,
+      "key": "p"
+    },
+    {
+      "at": 18885.6,
+      "key": "q"
+    },
+    {
+      "at": 19007.6,
+      "key": "r"
+    },
+    {
+      "at": 19127.7,
+      "key": "s"
+    },
+    {
+      "at": 19253.9,
+      "key": "t"
+    },
+    {
+      "at": 19377.3,
+      "key": "\r"
+    },
+    {
+      "at": 20377.6,
+      "key": "e"
+    },
+    {
+      "at": 20499.0,
+      "key": "c"
+    },
+    {
+      "at": 20620.7,
+      "key": "h"
+    },
+    {
+      "at": 20741.3,
+      "key": "o"
+    },
+    {
+      "at": 20867.0,
+      "key": " "
+    },
+    {
+      "at": 20990.6,
+      "key": "a"
+    },
+    {
+      "at": 21113.8,
+      "key": "b"
+    },
+    {
+      "at": 21235.3,
+      "key": "c"
+    },
+    {
+      "at": 21360.7,
+      "key": "d"
+    },
+    {
+      "at": 21482.1,
+      "key": "e"
+    },
+    {
+      "at": 21606.1,
+      "key": "f"
+    },
+    {
+      "at": 21728.9,
+      "key": "g"
+    },
+    {
+      "at": 21849.1,
+      "key": "h"
+    },
+    {
+      "at": 21970.9,
+      "key": "i"
+    },
+    {
+      "at": 22092.3,
+      "key": "j"
+    },
+    {
+      "at": 22213.1,
+      "key": "k"
+    },
+    {
+      "at": 22335.1,
+      "key": "l"
+    },
+    {
+      "at": 22457.2,
+      "key": "m"
+    },
+    {
+      "at": 22584.0,
+      "key": "n"
+    },
+    {
+      "at": 22707.2,
+      "key": "o"
+    },
+    {
+      "at": 22830.1,
+      "key": "p"
+    },
+    {
+      "at": 22951.8,
+      "key": "q"
+    },
+    {
+      "at": 23074.9,
+      "key": "r"
+    },
+    {
+      "at": 23195.2,
+      "key": "s"
+    },
+    {
+      "at": 23315.4,
+      "key": "t"
+    },
+    {
+      "at": 23438.0,
+      "key": "\r"
+    },
+    {
+      "at": 24440.5,
+      "key": "e"
+    },
+    {
+      "at": 24565.5,
+      "key": "c"
+    },
+    {
+      "at": 24685.6,
+      "key": "h"
+    },
+    {
+      "at": 24807.2,
+      "key": "o"
+    },
+    {
+      "at": 24929.6,
+      "key": " "
+    },
+    {
+      "at": 25052.2,
+      "key": "a"
+    },
+    {
+      "at": 25174.1,
+      "key": "b"
+    },
+    {
+      "at": 25294.2,
+      "key": "c"
+    },
+    {
+      "at": 25416.3,
+      "key": "d"
+    },
+    {
+      "at": 25538.5,
+      "key": "e"
+    },
+    {
+      "at": 25659.7,
+      "key": "f"
+    },
+    {
+      "at": 25782.3,
+      "key": "g"
+    },
+    {
+      "at": 25902.8,
+      "key": "h"
+    },
+    {
+      "at": 26023.6,
+      "key": "i"
+    },
+    {
+      "at": 26143.8,
+      "key": "j"
+    },
+    {
+      "at": 26265.4,
+      "key": "k"
+    },
+    {
+      "at": 26386.2,
+      "key": "l"
+    },
+    {
+      "at": 26527.4,
+      "key": "m"
+    },
+    {
+      "at": 26648.7,
+      "key": "n"
+    },
+    {
+      "at": 26769.2,
+      "key": "o"
+    },
+    {
+      "at": 26890.4,
+      "key": "p"
+    },
+    {
+      "at": 27011.4,
+      "key": "q"
+    },
+    {
+      "at": 27134.6,
+      "key": "r"
+    },
+    {
+      "at": 27262.4,
+      "key": "s"
+    },
+    {
+      "at": 27387.4,
+      "key": "t"
+    },
+    {
+      "at": 27509.4,
+      "key": "\r"
+    },
+    {
+      "at": 28510.6,
+      "key": "e"
+    },
+    {
+      "at": 28631.1,
+      "key": "c"
+    },
+    {
+      "at": 28754.3,
+      "key": "h"
+    },
+    {
+      "at": 28875.0,
+      "key": "o"
+    },
+    {
+      "at": 28998.4,
+      "key": " "
+    },
+    {
+      "at": 29119.3,
+      "key": "a"
+    },
+    {
+      "at": 29241.5,
+      "key": "b"
+    },
+    {
+      "at": 29367.4,
+      "key": "c"
+    },
+    {
+      "at": 29490.1,
+      "key": "d"
+    },
+    {
+      "at": 29611.7,
+      "key": "e"
+    },
+    {
+      "at": 29736.9,
+      "key": "f"
+    },
+    {
+      "at": 29861.7,
+      "key": "g"
+    },
+    {
+      "at": 29982.4,
+      "key": "h"
+    },
+    {
+      "at": 30104.3,
+      "key": "i"
+    },
+    {
+      "at": 30229.0,
+      "key": "j"
+    },
+    {
+      "at": 30352.2,
+      "key": "k"
+    },
+    {
+      "at": 30475.4,
+      "key": "l"
+    },
+    {
+      "at": 30605.7,
+      "key": "m"
+    },
+    {
+      "at": 30726.3,
+      "key": "n"
+    },
+    {
+      "at": 30848.5,
+      "key": "o"
+    },
+    {
+      "at": 30970.6,
+      "key": "p"
+    },
+    {
+      "at": 31096.6,
+      "key": "q"
+    },
+    {
+      "at": 31221.4,
+      "key": "r"
+    },
+    {
+      "at": 31341.6,
+      "key": "s"
+    },
+    {
+      "at": 31462.8,
+      "key": "t"
+    },
+    {
+      "at": 31584.4,
+      "key": "\r"
+    }
+  ]
+}

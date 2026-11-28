@@ -1,0 +1,31 @@
+[package]
+name = "noli-adapter-omp"
+description = "OMP (Oh My Pi) agent adapter: maps OMP's RPC mode (boundary A) onto the Noli agent protocol (boundary B)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+futures.workspace = true
+noli-platform.workspace = true
+noli-protocol.workspace = true
+noli-ui-api.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+serde_yaml_ng = "0.10.0"
+jsonc-parser = { version = "0.34.0", features = ["serde"] }
+tracing.workspace = true
+serde.workspace = true
+tempfile.workspace = true
+getrandom = "0.4"
+tokio = { workspace = true, features = ["net", "fs"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

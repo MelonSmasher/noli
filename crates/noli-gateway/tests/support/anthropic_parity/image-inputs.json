@@ -1,0 +1,17 @@
+{
+  "schema":1,
+  "architecture":"amd64",
+  "base_image_id":"sha256:b05dbae9c1ca3b462bc6409eaaaf6f3adbc276ee6b59b4689d31d3e546091b87",
+  "base_evidence":"explicit supplied immutable cached dependency; retained native/production invocation provenance agrees on this local fixture image. Preparation collects actual ID/rootfs/repodigests, complete installed package/file/notices inventory and retained recipe/requirements/source hashes. Not an official CC distribution or historical rebuild/acquisition proof",
+  "python_packages":{"h2":"4.3.0","cryptography":"46.0.3","hpack":"4.2.0"},
+  "python_package_pin_evidence":"h2/cryptography from retained capture/requirements-fixture.txt; hpack observed retained build-provenance.json; new image inventory verifies versions and hashes installed package files",
+  "debs":[
+    {"name":"libdbus-1-3_1.14.10-1~deb12u1_amd64.deb","version":"1.14.10-1~deb12u1","url":"https://deb.debian.org/debian/pool/main/d/dbus/libdbus-1-3_1.14.10-1~deb12u1_amd64.deb","bytes":201240,"sha256":"18ee0ce5fab9f7b671e87da1e9fa18660e36e04a3402f24bdb8635e0ba1d35f6","checksum_source":"https://packages.debian.org/bookworm/amd64/libdbus-1-3/download"},
+    {"name":"libunwind8_1.6.2-3_amd64.deb","version":"1.6.2-3","url":"https://deb.debian.org/debian/pool/main/libu/libunwind/libunwind8_1.6.2-3_amd64.deb","bytes":51172,"sha256":"7b297868682836e4c87be349f17e4a56bc287586e3576503e84a5cb5485ce925","checksum_source":"https://packages.debian.org/bookworm/amd64/libunwind8/download"},
+    {"name":"strace_6.1-0.1_amd64.deb","version":"6.1-0.1","url":"https://deb.debian.org/debian/pool/main/s/strace/strace_6.1-0.1_amd64.deb","bytes":1313880,"sha256":"1942d086a6244a1a9643489d3b0aa604ac44b88991d6c69217a63a193671bd4f","checksum_source":"https://packages.debian.org/bookworm/amd64/strace/download"},
+    {"name":"libxxhash0_0.8.1-1_amd64.deb","version":"0.8.1-1","url":"https://deb.debian.org/debian/pool/main/x/xxhash/libxxhash0_0.8.1-1_amd64.deb","bytes":27584,"sha256":"6c19a5d18c8350744581fbd25d5d29e2b7101053e25aafa4e1ffcc2b505b2f1c","checksum_source":"https://packages.debian.org/bookworm/amd64/libxxhash0/download"}
+  ],
+  "preparation":"Public credential-free acquisition only. Prepared image build runs --network none after review; no target binary or profile enters build context. Child image ID and actual tool/package digests are recorded after build, never invented before execution.",
+  "transitive_dependencies":"Complete actual Python/Debian package/file/notices inventories are collected before and after extension, including unowned CPython/stdlib/shared libraries. Exact cached base pins their bytes; historical wheel/archive acquisition hashes are not reconstructed or invented. libc6>=2.34/liblzma5/libsystemd0 must already exist; dpkg has no download fallback. libdbus-1-3 supplies the Auto/helper executable shared-library dependency, not a D-Bus service or ambient session bus.",
+  "handoff_dependency":{"kind":"exact-existing-cached-image-plus-automatically-collected-provenance-and-notices","historical_rebuild":"not-established","local_use":"both campaign lanes use the same prepared immutable child ID and verified actual tooling inventory","redistribution":"not-cleared-by-this-inventory; no image or official CLI is redistributed","retained_sources":["capture/Dockerfile.fixture","capture/requirements-fixture.txt","capture/fixture.py","capture/smoke.py","capture/crypto.py","capture/evidence.py"]}
+}

@@ -1,0 +1,53 @@
+#!/usr/bin/env bun
+// Attach only to an already configured disposable Noli instance. No IPC or HTTP mocks.
+import { chromium } from "playwright";
+import { mkdtemp, chmod } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const endpoint = process.env.NOLI_RELEASES_CDP;
+const origin = process.env.NOLI_RELEASES_ORIGIN;
+if (!endpoint || !origin || process.env.NOLI_RELEASES_DISPOSABLE !== "1") throw new Error("Set NOLI_RELEASES_CDP, NOLI_RELEASES_ORIGIN and NOLI_RELEASES_DISPOSABLE=1 for a disposable, natively connected Noli instance.");
+if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname)) throw new Error("The scenario only attaches to a local disposable application.");
+const browser = await chromium.connectOverCDP(endpoint);
+const page = browser.contexts().flatMap(context => context.pages()).find(page => page.url().startsWith(`${origin}/`));
+if (!page) throw new Error("Open the actual Tasks view with an authenticated test repository, an editable release and a live main native thread before running this scenario.");
+const directory = await mkdtemp(join(tmpdir(), "noli-release-ui-"));
+await chmod(directory, 0o700);
+const failures: string[] = [];
+page.on("pageerror", error => failures.push(error.message));
+await page.getByRole("button", { name: "Releases", exact: true }).click();
+await page.getByRole("checkbox", { name: /Use open task workspace/ }).check();
+const releases = page.getByRole("region", { name: "Repository releases" });
+await releases.getByRole("button", { name: "Refresh releases", exact: true }).click();
+await releases.locator(".release-row").first().waitFor();
+await releases.locator(".release-row").first().click();
+await releases.locator(".notes").waitFor();
+if (await releases.locator(".notes script,.notes iframe,.notes img").count()) throw new Error("Provider release notes created executable elements.");
+await page.setViewportSize({ width: 390, height: 844 });
+await page.emulateMedia({ reducedMotion: "reduce" });
+await page.screenshot({ path: join(directory, "narrow-release.png"), fullPage: true });
+const overflow = await releases.evaluate(element => element.scrollWidth > element.clientWidth + 1);
+if (overflow) throw new Error("Release controls overflow the narrow pane.");
+await releases.getByRole("button", { name: "Edit notes", exact: true }).focus();
+await page.keyboard.press("Enter");
+await releases.getByLabel("Release notes", { exact: true }).fill("Release UI scenario <script>window.__releaseUnexpectedExecution = true</script>");
+await releases.getByRole("button", { name: "Review changes", exact: true }).click();
+await releases.getByRole("status").filter({ hasText: "awaiting exact approval" }).waitFor();
+if (await page.evaluate(() => (window as unknown as Record<string, unknown>).__releaseUnexpectedExecution)) throw new Error("Release text executed.");
+await page.screenshot({ path: join(directory, "pending-release-approval.png"), fullPage: true });
+// Preparing an edit writes only the disposable approval journal. Never answer approval here.
+await releases.getByLabel("Choose file", { exact: true }).setInputFiles({ name: "handover.txt", mimeType: "text/plain", buffer: Buffer.from("Explicit one-file native consent\n") });
+page.once("dialog", dialog => void dialog.accept());
+await releases.getByRole("button", { name: "Use in thread", exact: true }).click();
+await releases.getByRole("status").filter({ hasText: "available to this thread's current native session" }).waitFor();
+await page.screenshot({ path: join(directory, "native-file-handover.png"), fullPage: true });
+await releases.getByRole("button", { name: "Revoke thread access", exact: true }).click();
+await releases.getByRole("status").filter({ hasText: "Thread access revoked for handover.txt" }).waitFor();
+await releases.getByRole("button", { name: "Cached", exact: true }).click();
+await releases.getByRole("status").filter({ hasText: /Stale|offline/i }).waitFor();
+if (await releases.getByRole("button", { name: "New release", exact: true }).isEnabled()) throw new Error("Cached release data permits a write.");
+await page.screenshot({ path: join(directory, "cached-release.png"), fullPage: true });
+if (failures.length) throw new Error(failures.join("\n"));
+console.log(JSON.stringify({ scenario: "release-native-ui", screenshots: directory, preparedOnly: true, providerMutationsApproved: 0 }));
+await browser.close();

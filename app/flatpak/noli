@@ -1,0 +1,8 @@
+#!/bin/sh
+# The GUI stays in GNOME's runtime; only native host tools leave the sandbox.
+export NOLI_SERVER_BUNDLE_DIR=/app/lib/noli/servers
+# Do not share app-owned sockets/state with a concurrent native installation.
+# Keep this path short enough for Unix socket/OMP bridge sun_path limits.
+: "${NOLI_SERVER_DIR:=$HOME/.noli/fp-server}"
+export NOLI_SERVER_DIR
+exec /app/bin/noli-app "$@"

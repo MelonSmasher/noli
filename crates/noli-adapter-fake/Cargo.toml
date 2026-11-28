@@ -1,0 +1,29 @@
+[package]
+name = "noli-adapter-fake"
+description = "Scriptable fake agent adapter (boundary B), in-process and as a stdio child process."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "noli-fake-adapter"
+path = "src/main.rs"
+
+[dependencies]
+async-trait.workspace = true
+futures.workspace = true
+noli-protocol.workspace = true
+parking_lot.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+
+[dev-dependencies]
+noli-adapter-stdio.workspace = true
+noli-conformance.workspace = true
+
+[lints]
+workspace = true

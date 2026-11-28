@@ -1,0 +1,15 @@
+{
+  "prepare": "bun app/scripts/workspace-profile/prepare.ts app .unlazy/workspace38/profile/after-app",
+  "build_app": "bun x vite build (cwd .unlazy/workspace38/profile/after-app; do not run bun run build, which regenerates types)",
+  "build_fixture": "cargo build -p noli-server --example workspace_profile",
+  "pin_fixture": "cp target/debug/examples/workspace_profile .unlazy/workspace38/profile/after-server",
+  "short_socket_alias": "ln -s <absolute .unlazy/workspace38/profile> /tmp/noli-workspace38-profile (already created for baseline)",
+  "launch": "strace -f -ttt -T -s 4096 -e trace=execve -o .unlazy/workspace38/profile/after-exec.log .unlazy/workspace38/profile/after-server /tmp/noli-workspace38-profile/after-fixture",
+  "capture": "bun app/scripts/workspace-profile/measure.ts --build .unlazy/workspace38/profile/after-app/build --fixture .unlazy/workspace38/profile/after-fixture/fixture.json --out .unlazy/workspace38/profile/after --duration-ms 62000",
+  "analyze": "bun app/scripts/workspace-profile/analyze.ts .unlazy/workspace38/profile/after-exec.log .unlazy/workspace38/profile/after",
+  "controls": "bun app/scripts/workspace-profile/scenario.ts <fixture.json> <edit|same-numstat|branch|commit|remote|config|tool|failure|recover|git-hide|git-recover>",
+  "scenario_capture": "Add --scenarios to capture command; use timeout >=600seconds. After two stationary62s windows, activeA remains running during ordered controls and real store/DOM/log/screenshot snapshots. Offline closes actual WebSocket/Unix bridge; reconnect reloads and opens new server stream. Exposed __workspaceStore is only in isolated instrumented copy.",
+  "controls_limits": "Controls mutate only isolated fixture checkout. Remote points at example.invalid. Config applies explicit GitLab mapping; failure invalidates that provider so real workspace discovery fails; recover repairs it and reopens selectedB. Git metadata is moved outside checkout for Git/nonGit identity. Tool writes tracked file between actual provider events targeted B. Parent must inspect logs/store/DOM/screenshots; no controls during baseline stationary windows.",
+  "excludes": ["native Tauri shell", "native OMP/provider package execution", "forge credentials/network", "WKWebView/WebView2"],
+  "timing_limits": "strace execve duration measures kernel transition; analyzer wallMs pairs successful execve timestamp with same PID exit, including descendant waits. Browser send/result timestamps measure complete RPC latency. Trace includes server probes/sweeps and must not be entirely attributed to workspace requests."
+}

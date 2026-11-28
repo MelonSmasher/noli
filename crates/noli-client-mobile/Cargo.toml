@@ -1,0 +1,67 @@
+[package]
+name = "noli-client-mobile"
+description = "Noli's mobile native facade: the transport-neutral noli-client core over Mesh Core dial descriptors, exposed to Swift and Kotlin through UniFFI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "noli_client_mobile"
+# `staticlib` is what the iOS XCFramework links next to the Mesh Core
+# c-archive. Android's shared library is built with
+# `cargo rustc --crate-type cdylib` and the core's library on the link line,
+# so that it names `libnolimesh.so` as a dependency (tests/hosts/run.sh does
+# the same for the JVM host).
+crate-type = ["lib", "staticlib"]
+
+[dependencies]
+# The core only: `desktop` (registry, pool, local server, mesh helper, editor
+# SSH, forge sign-in) must stay out of this graph; scripts/check-graph.sh
+# enforces it. A path dependency, not the workspace entry, because the
+# workspace entry keeps default features.
+noli-client = { path = "../noli-client", default-features = false }
+noli-ui-api.workspace = true
+noli-wire.workspace = true
+
+parking_lot.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+tracing.workspace = true
+async-trait.workspace = true
+uuid.workspace = true
+# Exact: the generated Swift/Kotlin bindings in bindings/ embed this
+# version's FFI contract and checksums.
+uniffi = { version = "=0.32.2", default-features = false }
+
+[dev-dependencies]
+noli-adapter-fake = { path = "../noli-adapter-fake" }
+# The pre-negotiation server fixture (tests/support/old.rs) speaks the
+# WebSocket itself; the same versions noli-client links.
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+# Expires stored command results in a stopped test server's journal.
+noli-core.workspace = true
+noli-protocol.workspace = true
+noli-server.workspace = true
+sha2 = "0.10.9"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints.rust]
+# Not the workspace's `forbid`: the Mesh Core C ABI (`src/mesh.rs`) and
+# UniFFI's generated scaffolding (`src/ffi.rs`) need `unsafe`. Everything
+# else in this crate denies it.
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"

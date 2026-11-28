@@ -1,0 +1,109 @@
+[package]
+name = "noli-client"
+description = "Noli's client side of boundary D: a transport-neutral supervised connection core, plus the desktop machine registry and local or explicitly paired mesh connections."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["desktop"]
+# Everything only the desktop shell uses: the registry and pool, the owned
+# local server (LocalSocket, bundles, AppImage, Flatpak), the mesh helper
+# client and its administration, editor SSH and the native forge sign-in
+# callback. Mobile builds use `default-features = false`; the mobile
+# dependency-graph check (`crates/noli-client-mobile/scripts/check-graph.sh`)
+# fails if any of these crates or features come back.
+desktop = [
+    "dep:noli-mesh",
+    "dep:noli-platform",
+    "dep:base64",
+    "dep:nix",
+    "dep:percent-encoding",
+    "dep:socket2",
+    "dep:subtle",
+    "dep:url",
+    "dep:zeroize",
+    "hyper/server",
+    "tokio/fs",
+    "tokio/process",
+]
+test-support = ["desktop"]
+
+[dependencies]
+noli-mesh = { workspace = true, optional = true }
+noli-platform = { workspace = true, optional = true }
+noli-ui-api.workspace = true
+noli-wire.workspace = true
+
+async-trait.workspace = true
+base64 = { version = "0.22.1", optional = true }
+bytes = "1.12.1"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+http = "1.5.0"
+http-body-util = "0.1.5"
+# HTTP/1.1 over any byte stream: a local socket or an authenticated mesh
+# tunnel, neither of which URL-based clients can reach. The server half is
+# only the desktop forge sign-in callback.
+hyper = { version = "1.11.1", features = ["client", "http1"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+parking_lot.workspace = true
+percent-encoding = { version = "2.3.2", optional = true }
+schemars.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+# Shuts the forge callback listener down for every inherited copy.
+socket2 = { version = "0.6.5", optional = true }
+subtle = { version = "2.6.1", optional = true }
+thiserror.workspace = true
+# Not the workspace entry: its `process` (and `fs`) features are desktop-only
+# here and come back through the `desktop` feature.
+tokio = { version = "1.53.1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net"] }
+# The WebSocket handshake and framing over any stream (`client_async`); no
+# TLS or URL connect: the transport supplies the stream.
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+tokio-util = "0.7.19"
+tracing.workspace = true
+uuid.workspace = true
+url = { version = "2.5.8", optional = true }
+zeroize = { version = "1.9.0", optional = true }
+
+# Editor SSH's private config writes (`ssh.rs`) are Unix-only.
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, optional = true, features = ["fs", "user"] }
+
+[dev-dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+noli-platform.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+# These drive the desktop pool, registry, local socket and mesh helper.
+[[test]]
+name = "connection"
+required-features = ["desktop"]
+
+[[test]]
+name = "contract"
+required-features = ["desktop"]
+
+[[test]]
+name = "credentials"
+required-features = ["desktop"]
+
+[[test]]
+name = "local_ownership"
+required-features = ["desktop"]
+
+[[test]]
+name = "mesh_pool"
+required-features = ["desktop"]
+
+[[test]]
+name = "pool_shutdown"
+required-features = ["desktop"]
+
+[lints]
+workspace = true

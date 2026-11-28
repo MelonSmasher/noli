@@ -1,0 +1,109 @@
+name: Product release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require the product version tag
+        run: |
+          python3 - <<'PY'
+          import json, os, tomllib
+          with open('Cargo.toml', 'rb') as f:
+              version = tomllib.load(f)['workspace']['package']['version']
+          with open('app/src-tauri/tauri.conf.json') as f:
+              app_version = json.load(f)['version']
+          assert os.environ['GITHUB_REF_NAME'] == 'v' + version == 'v' + app_version, 'Tag, workspace and desktop versions must match'
+          PY
+  artifacts:
+    needs: version
+    uses: ./.github/workflows/desktop-artifacts.yml
+    with:
+      release: true
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+  publish:
+    needs: artifacts
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-macos-arm64
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-linux-amd64
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-linux-arm64
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-macos-x86_64
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: server-windows-x86_64
+          path: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: desktop-windows-x86_64
+          path: release
+      - name: Create draft, upload and publish product release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, shutil
+          destination = pathlib.Path('assets')
+          destination.mkdir()
+          for source in pathlib.Path('release').rglob('*'):
+              if source.is_file():
+                  target = destination / source.name
+                  if target.exists():
+                      raise RuntimeError(f'Duplicate asset filename: {source.name}')
+                  shutil.move(source, target)
+          files = sorted(destination.iterdir())
+          if not files:
+              raise RuntimeError('No release assets')
+          (destination / 'SHA256SUMS').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in files))
+          PY
+          cd assets
+          # Only a genuine 404 permits creation; authentication/network failures must fail closed.
+          status=$(curl --silent --show-error --output /tmp/release-response --write-out '%{http_code}' --header "Authorization: Bearer $GITHUB_TOKEN" --header 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME")
+          if [[ "$status" != 404 ]]; then cat /tmp/release-response >&2; echo "Release lookup returned $status; refusing creation" >&2; exit 1; fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "Noli $GITHUB_REF_NAME"
+          while IFS= read -r -d '' asset; do gh release upload "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY"; done < <(find . -type f -print0)
+          # Verify every uploaded draft asset before making the release public.
+          mkdir /tmp/release-verification
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir /tmp/release-verification
+          python3 - <<'PY'
+          import hashlib, pathlib
+          for local in pathlib.Path('.').rglob('*'):
+              if local.is_file():
+                  remote = pathlib.Path('/tmp/release-verification') / local.name
+                  assert hashlib.sha256(local.read_bytes()).digest() == hashlib.sha256(remote.read_bytes()).digest(), local
+          PY
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

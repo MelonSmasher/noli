@@ -1,0 +1,24 @@
+[package]
+name = "noli-ui-api"
+description = "Noli UI API (boundary C): the contract between the Rust core and the Svelte UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+noli-protocol.workspace = true
+zeroize = { version = "1.8", features = ["serde"] }
+url = "2.5.8"
+jiff = "0.2.37"
+
+[dev-dependencies]
+jsonschema = { version = "0.58.3", default-features = false }
+
+[lints]
+workspace = true

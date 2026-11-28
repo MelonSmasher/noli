@@ -1,0 +1,21 @@
+{
+  // Editor and CI type-check of package sources, tests and tooling (with Bun
+  // types). Shipped sources are held to the stricter runtime boundary by
+  // scripts/boundary.ts.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023"],
+    "types": ["bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["contracts/src", "contracts/scripts", "presentation/src", "scripts"],
+  "exclude": ["*/dist", "presentation/src/__fixtures__"]
+}

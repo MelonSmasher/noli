@@ -1,0 +1,24 @@
+[package]
+name = "noli-diagnostics"
+description = "Bounded machine-local, payload-free troubleshooting metadata"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+noli-platform.workspace = true
+noli-ui-api.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+sha2 = "0.10.9"
+hmac = "0.12"
+getrandom = "0.3"
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

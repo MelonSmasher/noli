@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-radio-playback-timeout"
+description = "Enables the radio_playback_timeout command without any pre-configured scope."
+commands.allow = ["radio_playback_timeout"]
+
+[[permission]]
+identifier = "deny-radio-playback-timeout"
+description = "Denies the radio_playback_timeout command without any pre-configured scope."
+commands.deny = ["radio_playback_timeout"]

@@ -1,0 +1,1165 @@
+{
+ "catalogProviders": {
+  "claude-x": "anthropic"
+ },
+ "effortLabels": {
+  "auto": "Auto",
+  "none": "Off",
+  "minimal": "Minimal",
+  "low": "Low",
+  "medium": "Medium",
+  "high": "High",
+  "xhigh": "Extra high",
+  "max": "Max"
+ },
+ "inputs": {
+  "mixed": [
+   {
+    "model": "openai/gpt-5",
+    "name": "GPT-5",
+    "effort": "high",
+    "record_id": "r1",
+    "cost_per_task_micros": 420000,
+    "intelligence_milli": 71234,
+    "frontier": true,
+    "judge_candidate": true,
+    "estimated": false
+   },
+   {
+    "model": "openai/gpt-5",
+    "name": "GPT-5",
+    "effort": "low",
+    "record_id": "r2",
+    "cost_per_task_micros": 90000,
+    "intelligence_milli": 64000,
+    "frontier": true,
+    "judge_candidate": false,
+    "estimated": true
+   },
+   {
+    "model": "claude-x",
+    "name": "Claude X",
+    "effort": "xhigh",
+    "record_id": "r3",
+    "cost_per_task_micros": 1250000,
+    "intelligence_milli": 71234,
+    "frontier": false,
+    "judge_candidate": false,
+    "estimated": false
+   },
+   {
+    "model": "claude-x",
+    "name": "Claude X",
+    "effort": "custom_level",
+    "record_id": "r4",
+    "cost_per_task_micros": 0,
+    "intelligence_milli": 41000,
+    "frontier": true,
+    "judge_candidate": true,
+    "estimated": false
+   },
+   {
+    "model": "cheap",
+    "name": "Cheap",
+    "effort": "minimal",
+    "record_id": "r5",
+    "cost_per_task_micros": 3500,
+    "intelligence_milli": 41000,
+    "frontier": false,
+    "judge_candidate": false,
+    "estimated": false
+   },
+   {
+    "model": "tie",
+    "name": "Tie",
+    "effort": "medium",
+    "record_id": "r6",
+    "cost_per_task_micros": 300000,
+    "intelligence_milli": 71234,
+    "frontier": false,
+    "judge_candidate": false,
+    "estimated": false
+   }
+  ],
+  "single": [
+   {
+    "model": "solo",
+    "name": "Solo",
+    "effort": "high",
+    "record_id": "s",
+    "cost_per_task_micros": 7,
+    "intelligence_milli": 500,
+    "frontier": true,
+    "judge_candidate": false,
+    "estimated": false
+   }
+  ],
+  "empty": []
+ },
+ "cases": [
+  {
+   "input": "mixed",
+   "width": 720,
+   "costScale": "linear",
+   "derived": {
+    "frontier": [
+     "openai/gpt-5\u0000high\u0000r1",
+     "openai/gpt-5\u0000low\u0000r2",
+     "claude-x\u0000custom_level\u0000r4"
+    ],
+    "smartest": "tie\u0000medium\u0000r6",
+    "cheapest": "claude-x\u0000custom_level\u0000r4",
+    "colors": [
+     [
+      "cheap",
+      "hsl(0 62% 58%)"
+     ],
+     [
+      "claude-x",
+      "hsl(137.508 62% 58%)"
+     ],
+     [
+      "openai/gpt-5",
+      "hsl(275.016 62% 58%)"
+     ],
+     [
+      "tie",
+      "hsl(52.524 62% 58%)"
+     ]
+    ],
+    "steps": 5,
+    "xStep": 0.30000000000000004,
+    "xMax": 1.5000000000000002,
+    "logCostMax": 0.9162907318741551,
+    "yStep": 10,
+    "yMin": 30,
+    "yMax": 80,
+    "points": [
+     {
+      "key": "openai/gpt-5\u0000high\u0000r1",
+      "x": 232.64,
+      "y": 81.19344000000004,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "High",
+      "score": "71.234",
+      "cost": "$0.42",
+      "describe": "GPT-5, High effort: $0.42 per benchmark task, intelligence 71.234, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "openai/gpt-5\u0000low\u0000r2",
+      "x": 92.28,
+      "y": 123.44,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "Low",
+      "score": "64",
+      "cost": "$0.09",
+      "describe": "GPT-5, Low effort: $0.09 per benchmark task, intelligence 64, on the best-value line"
+     },
+     {
+      "key": "claude-x\u0000xhigh\u0000r3",
+      "x": 585.6666666666666,
+      "y": 81.19344000000004,
+      "labelEnd": true,
+      "provider": "anthropic",
+      "effort": "Extra high",
+      "score": "71.234",
+      "cost": "$1.25",
+      "describe": "Claude X, Extra high effort: $1.25 per benchmark task, intelligence 71.234, off the best-value line"
+     },
+     {
+      "key": "claude-x\u0000custom_level\u0000r4",
+      "x": 54,
+      "y": 257.76,
+      "labelEnd": false,
+      "provider": "anthropic",
+      "effort": "custom level",
+      "score": "41",
+      "cost": "$0.00",
+      "describe": "Claude X, custom level effort: $0.00 per benchmark task, intelligence 41, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "cheap\u0000minimal\u0000r5",
+      "x": 55.48866666666667,
+      "y": 257.76,
+      "labelEnd": false,
+      "effort": "Minimal",
+      "score": "41",
+      "cost": "$0.0035",
+      "describe": "Cheap, Minimal effort: $0.0035 per benchmark task, intelligence 41, off the best-value line"
+     },
+     {
+      "key": "tie\u0000medium\u0000r6",
+      "x": 181.59999999999997,
+      "y": 81.19344000000004,
+      "labelEnd": false,
+      "effort": "Medium",
+      "score": "71.234",
+      "cost": "$0.30",
+      "describe": "Tie, Medium effort: $0.30 per benchmark task, intelligence 71.234, off the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "30",
+      "cost": "$0.00"
+     },
+     {
+      "x": 181.60000000000002,
+      "y": 263.6,
+      "intelligence": "40",
+      "cost": "$0.30"
+     },
+     {
+      "x": 309.20000000000005,
+      "y": 205.2,
+      "intelligence": "50",
+      "cost": "$0.60"
+     },
+     {
+      "x": 436.8,
+      "y": 146.8,
+      "intelligence": "60",
+      "cost": "$0.90"
+     },
+     {
+      "x": 564.4000000000001,
+      "y": 88.39999999999998,
+      "intelligence": "70",
+      "cost": "$1.20"
+     },
+     {
+      "x": 692,
+      "y": 30,
+      "intelligence": "80",
+      "cost": "$1.50"
+     }
+    ],
+    "frontierPoints": "54,257.76 92.28,123.44 232.64,81.19344000000004",
+    "selected": "openai/gpt-5\u0000high\u0000r1",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "mixed",
+   "width": 720,
+   "costScale": "log",
+   "derived": {
+    "frontier": [
+     "openai/gpt-5\u0000high\u0000r1",
+     "openai/gpt-5\u0000low\u0000r2",
+     "claude-x\u0000custom_level\u0000r4"
+    ],
+    "smartest": "tie\u0000medium\u0000r6",
+    "cheapest": "claude-x\u0000custom_level\u0000r4",
+    "colors": [
+     [
+      "cheap",
+      "hsl(0 62% 58%)"
+     ],
+     [
+      "claude-x",
+      "hsl(137.508 62% 58%)"
+     ],
+     [
+      "openai/gpt-5",
+      "hsl(275.016 62% 58%)"
+     ],
+     [
+      "tie",
+      "hsl(52.524 62% 58%)"
+     ]
+    ],
+    "steps": 5,
+    "xStep": 0.30000000000000004,
+    "xMax": 1.5000000000000002,
+    "logCostMax": 0.9162907318741551,
+    "yStep": 10,
+    "yMin": 30,
+    "yMax": 80,
+    "points": [
+     {
+      "key": "openai/gpt-5\u0000high\u0000r1",
+      "x": 298.15731416557423,
+      "y": 81.19344000000004,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "High",
+      "score": "71.234",
+      "cost": "$0.42",
+      "describe": "GPT-5, High effort: $0.42 per benchmark task, intelligence 71.234, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "openai/gpt-5\u0000low\u0000r2",
+      "x": 114.00428498205373,
+      "y": 123.44,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "Low",
+      "score": "64",
+      "cost": "$0.09",
+      "describe": "GPT-5, Low effort: $0.09 per benchmark task, intelligence 64, on the best-value line"
+     },
+     {
+      "key": "claude-x\u0000xhigh\u0000r3",
+      "x": 618.6389949702937,
+      "y": 81.19344000000004,
+      "labelEnd": true,
+      "provider": "anthropic",
+      "effort": "Extra high",
+      "score": "71.234",
+      "cost": "$1.25",
+      "describe": "Claude X, Extra high effort: $1.25 per benchmark task, intelligence 71.234, off the best-value line"
+     },
+     {
+      "key": "claude-x\u0000custom_level\u0000r4",
+      "x": 54,
+      "y": 257.76,
+      "labelEnd": false,
+      "provider": "anthropic",
+      "effort": "custom level",
+      "score": "41",
+      "cost": "$0.00",
+      "describe": "Claude X, custom level effort: $0.00 per benchmark task, intelligence 41, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "cheap\u0000minimal\u0000r5",
+      "x": 56.43274461551722,
+      "y": 257.76,
+      "labelEnd": false,
+      "effort": "Minimal",
+      "score": "41",
+      "cost": "$0.0035",
+      "describe": "Cheap, Minimal effort: $0.0035 per benchmark task, intelligence 41, off the best-value line"
+     },
+     {
+      "key": "tie\u0000medium\u0000r6",
+      "x": 236.68044727232788,
+      "y": 81.19344000000004,
+      "labelEnd": false,
+      "effort": "Medium",
+      "score": "71.234",
+      "cost": "$0.30",
+      "describe": "Tie, Medium effort: $0.30 per benchmark task, intelligence 71.234, off the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "30",
+      "cost": "$0.00"
+     },
+     {
+      "x": 181.60000000000002,
+      "y": 263.6,
+      "intelligence": "40",
+      "cost": "$0.2011"
+     },
+     {
+      "x": 309.20000000000005,
+      "y": 205.2,
+      "intelligence": "50",
+      "cost": "$0.4427"
+     },
+     {
+      "x": 436.8,
+      "y": 146.8,
+      "intelligence": "60",
+      "cost": "$0.7329"
+     },
+     {
+      "x": 564.4000000000001,
+      "y": 88.39999999999998,
+      "intelligence": "70",
+      "cost": "$1.0814"
+     },
+     {
+      "x": 692,
+      "y": 30,
+      "intelligence": "80",
+      "cost": "$1.50"
+     }
+    ],
+    "frontierPoints": "54,257.76 114.00428498205373,123.44 298.15731416557423,81.19344000000004",
+    "selected": "openai/gpt-5\u0000high\u0000r1",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "mixed",
+   "width": 400,
+   "costScale": "linear",
+   "derived": {
+    "frontier": [
+     "openai/gpt-5\u0000high\u0000r1",
+     "openai/gpt-5\u0000low\u0000r2",
+     "claude-x\u0000custom_level\u0000r4"
+    ],
+    "smartest": "tie\u0000medium\u0000r6",
+    "cheapest": "claude-x\u0000custom_level\u0000r4",
+    "colors": [
+     [
+      "cheap",
+      "hsl(0 62% 58%)"
+     ],
+     [
+      "claude-x",
+      "hsl(137.508 62% 58%)"
+     ],
+     [
+      "openai/gpt-5",
+      "hsl(275.016 62% 58%)"
+     ],
+     [
+      "tie",
+      "hsl(52.524 62% 58%)"
+     ]
+    ],
+    "steps": 3,
+    "xStep": 0.5,
+    "xMax": 1.5,
+    "logCostMax": 0.9162907318741551,
+    "yStep": 20,
+    "yMin": 20,
+    "yMax": 80,
+    "points": [
+     {
+      "key": "openai/gpt-5\u0000high\u0000r1",
+      "x": 143.04,
+      "y": 72.66120000000004,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "High",
+      "score": "71.234",
+      "cost": "$0.42",
+      "describe": "GPT-5, High effort: $0.42 per benchmark task, intelligence 71.234, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "openai/gpt-5\u0000low\u0000r2",
+      "x": 73.08,
+      "y": 107.86666666666667,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "Low",
+      "score": "64",
+      "cost": "$0.09",
+      "describe": "GPT-5, Low effort: $0.09 per benchmark task, intelligence 64, on the best-value line"
+     },
+     {
+      "key": "claude-x\u0000xhigh\u0000r3",
+      "x": 319,
+      "y": 72.66120000000004,
+      "labelEnd": true,
+      "provider": "anthropic",
+      "effort": "Extra high",
+      "score": "71.234",
+      "cost": "$1.25",
+      "describe": "Claude X, Extra high effort: $1.25 per benchmark task, intelligence 71.234, off the best-value line"
+     },
+     {
+      "key": "claude-x\u0000custom_level\u0000r4",
+      "x": 54,
+      "y": 219.8,
+      "labelEnd": false,
+      "provider": "anthropic",
+      "effort": "custom level",
+      "score": "41",
+      "cost": "$0.00",
+      "describe": "Claude X, custom level effort: $0.00 per benchmark task, intelligence 41, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "cheap\u0000minimal\u0000r5",
+      "x": 54.742,
+      "y": 219.8,
+      "labelEnd": false,
+      "effort": "Minimal",
+      "score": "41",
+      "cost": "$0.0035",
+      "describe": "Cheap, Minimal effort: $0.0035 per benchmark task, intelligence 41, off the best-value line"
+     },
+     {
+      "key": "tie\u0000medium\u0000r6",
+      "x": 117.6,
+      "y": 72.66120000000004,
+      "labelEnd": false,
+      "effort": "Medium",
+      "score": "71.234",
+      "cost": "$0.30",
+      "describe": "Tie, Medium effort: $0.30 per benchmark task, intelligence 71.234, off the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "20",
+      "cost": "$0.00"
+     },
+     {
+      "x": 160,
+      "y": 224.66666666666669,
+      "intelligence": "40",
+      "cost": "$0.50"
+     },
+     {
+      "x": 266,
+      "y": 127.33333333333334,
+      "intelligence": "60",
+      "cost": "$1.00"
+     },
+     {
+      "x": 372,
+      "y": 30,
+      "intelligence": "80",
+      "cost": "$1.50"
+     }
+    ],
+    "frontierPoints": "54,219.8 73.08,107.86666666666667 143.04,72.66120000000004",
+    "selected": "openai/gpt-5\u0000high\u0000r1",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "mixed",
+   "width": 400,
+   "costScale": "log",
+   "derived": {
+    "frontier": [
+     "openai/gpt-5\u0000high\u0000r1",
+     "openai/gpt-5\u0000low\u0000r2",
+     "claude-x\u0000custom_level\u0000r4"
+    ],
+    "smartest": "tie\u0000medium\u0000r6",
+    "cheapest": "claude-x\u0000custom_level\u0000r4",
+    "colors": [
+     [
+      "cheap",
+      "hsl(0 62% 58%)"
+     ],
+     [
+      "claude-x",
+      "hsl(137.508 62% 58%)"
+     ],
+     [
+      "openai/gpt-5",
+      "hsl(275.016 62% 58%)"
+     ],
+     [
+      "tie",
+      "hsl(52.524 62% 58%)"
+     ]
+    ],
+    "steps": 3,
+    "xStep": 0.5,
+    "xMax": 1.5,
+    "logCostMax": 0.9162907318741551,
+    "yStep": 20,
+    "yMin": 20,
+    "yMax": 80,
+    "points": [
+     {
+      "key": "openai/gpt-5\u0000high\u0000r1",
+      "x": 175.69596536779403,
+      "y": 72.66120000000004,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "High",
+      "score": "71.234",
+      "cost": "$0.42",
+      "describe": "GPT-5, High effort: $0.42 per benchmark task, intelligence 71.234, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "openai/gpt-5\u0000low\u0000r2",
+      "x": 83.90809188760672,
+      "y": 107.86666666666667,
+      "labelEnd": false,
+      "provider": "openai",
+      "effort": "Low",
+      "score": "64",
+      "cost": "$0.09",
+      "describe": "GPT-5, Low effort: $0.09 per benchmark task, intelligence 64, on the best-value line"
+     },
+     {
+      "key": "claude-x\u0000xhigh\u0000r3",
+      "x": 335.4344833864473,
+      "y": 72.66120000000004,
+      "labelEnd": true,
+      "provider": "anthropic",
+      "effort": "Extra high",
+      "score": "71.234",
+      "cost": "$1.25",
+      "describe": "Claude X, Extra high effort: $1.25 per benchmark task, intelligence 71.234, off the best-value line"
+     },
+     {
+      "key": "claude-x\u0000custom_level\u0000r4",
+      "x": 54,
+      "y": 219.8,
+      "labelEnd": false,
+      "provider": "anthropic",
+      "effort": "custom level",
+      "score": "41",
+      "cost": "$0.00",
+      "describe": "Claude X, custom level effort: $0.00 per benchmark task, intelligence 41, on the best-value line, on Judge's shortlist"
+     },
+     {
+      "key": "cheap\u0000minimal\u0000r5",
+      "x": 55.21255922842395,
+      "y": 219.8,
+      "labelEnd": false,
+      "effort": "Minimal",
+      "score": "41",
+      "cost": "$0.0035",
+      "describe": "Cheap, Minimal effort: $0.0035 per benchmark task, intelligence 41, off the best-value line"
+     },
+     {
+      "key": "tie\u0000medium\u0000r6",
+      "x": 145.05389064670888,
+      "y": 72.66120000000004,
+      "labelEnd": false,
+      "effort": "Medium",
+      "score": "71.234",
+      "cost": "$0.30",
+      "describe": "Tie, Medium effort: $0.30 per benchmark task, intelligence 71.234, off the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "20",
+      "cost": "$0.00"
+     },
+     {
+      "x": 160,
+      "y": 224.66666666666669,
+      "intelligence": "40",
+      "cost": "$0.3572"
+     },
+     {
+      "x": 266,
+      "y": 127.33333333333334,
+      "intelligence": "60",
+      "cost": "$0.842"
+     },
+     {
+      "x": 372,
+      "y": 30,
+      "intelligence": "80",
+      "cost": "$1.50"
+     }
+    ],
+    "frontierPoints": "54,219.8 83.90809188760672,107.86666666666667 175.69596536779403,72.66120000000004",
+    "selected": "openai/gpt-5\u0000high\u0000r1",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "single",
+   "width": 720,
+   "costScale": "linear",
+   "derived": {
+    "frontier": [
+     "solo\u0000high\u0000s"
+    ],
+    "smartest": "solo\u0000high\u0000s",
+    "cheapest": "solo\u0000high\u0000s",
+    "colors": [
+     [
+      "solo",
+      "hsl(0 62% 58%)"
+     ]
+    ],
+    "steps": 5,
+    "xStep": 2e-06,
+    "xMax": 9.999999999999999e-06,
+    "logCostMax": 9.99995000033333e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 2.5,
+    "points": [
+     {
+      "key": "solo\u0000high\u0000s",
+      "x": 500.6,
+      "y": 263.6,
+      "labelEnd": false,
+      "effort": "High",
+      "score": "0.5",
+      "cost": "$0.000007",
+      "describe": "Solo, High effort: $0.000007 per benchmark task, intelligence 0.5, on the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 181.60000000000002,
+      "y": 263.6,
+      "intelligence": "0.5",
+      "cost": "$0.000002"
+     },
+     {
+      "x": 309.20000000000005,
+      "y": 205.2,
+      "intelligence": "1",
+      "cost": "$0.000004"
+     },
+     {
+      "x": 436.8,
+      "y": 146.8,
+      "intelligence": "1.5",
+      "cost": "$0.000006"
+     },
+     {
+      "x": 564.4000000000001,
+      "y": 88.39999999999998,
+      "intelligence": "2",
+      "cost": "$0.000008"
+     },
+     {
+      "x": 692,
+      "y": 30,
+      "intelligence": "2.5",
+      "cost": "$0.00001"
+     }
+    ],
+    "frontierPoints": "500.6,263.6",
+    "selected": "solo\u0000high\u0000s",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "single",
+   "width": 720,
+   "costScale": "log",
+   "derived": {
+    "frontier": [
+     "solo\u0000high\u0000s"
+    ],
+    "smartest": "solo\u0000high\u0000s",
+    "cheapest": "solo\u0000high\u0000s",
+    "colors": [
+     [
+      "solo",
+      "hsl(0 62% 58%)"
+     ]
+    ],
+    "steps": 5,
+    "xStep": 2e-06,
+    "xMax": 9.999999999999999e-06,
+    "logCostMax": 9.99995000033333e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 2.5,
+    "points": [
+     {
+      "key": "solo\u0000high\u0000s",
+      "x": 500.6006698957574,
+      "y": 263.6,
+      "labelEnd": false,
+      "effort": "High",
+      "score": "0.5",
+      "cost": "$0.000007",
+      "describe": "Solo, High effort: $0.000007 per benchmark task, intelligence 0.5, on the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 181.60000000000002,
+      "y": 263.6,
+      "intelligence": "0.5",
+      "cost": "$0.000002"
+     },
+     {
+      "x": 309.20000000000005,
+      "y": 205.2,
+      "intelligence": "1",
+      "cost": "$0.000004"
+     },
+     {
+      "x": 436.8,
+      "y": 146.8,
+      "intelligence": "1.5",
+      "cost": "$0.000006"
+     },
+     {
+      "x": 564.4000000000001,
+      "y": 88.39999999999998,
+      "intelligence": "2",
+      "cost": "$0.000008"
+     },
+     {
+      "x": 692,
+      "y": 30,
+      "intelligence": "2.5",
+      "cost": "$0.00001"
+     }
+    ],
+    "frontierPoints": "500.6006698957574,263.6",
+    "selected": "solo\u0000high\u0000s",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "single",
+   "width": 400,
+   "costScale": "linear",
+   "derived": {
+    "frontier": [
+     "solo\u0000high\u0000s"
+    ],
+    "smartest": "solo\u0000high\u0000s",
+    "cheapest": "solo\u0000high\u0000s",
+    "colors": [
+     [
+      "solo",
+      "hsl(0 62% 58%)"
+     ]
+    ],
+    "steps": 3,
+    "xStep": 3e-06,
+    "xMax": 9e-06,
+    "logCostMax": 8.999959500242998e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 1.5,
+    "points": [
+     {
+      "key": "solo\u0000high\u0000s",
+      "x": 301.33333333333337,
+      "y": 224.66666666666669,
+      "labelEnd": true,
+      "effort": "High",
+      "score": "0.5",
+      "cost": "$0.000007",
+      "describe": "Solo, High effort: $0.000007 per benchmark task, intelligence 0.5, on the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 160,
+      "y": 224.66666666666669,
+      "intelligence": "0.5",
+      "cost": "$0.000003"
+     },
+     {
+      "x": 266,
+      "y": 127.33333333333334,
+      "intelligence": "1",
+      "cost": "$0.000006"
+     },
+     {
+      "x": 372,
+      "y": 30,
+      "intelligence": "1.5",
+      "cost": "$0.000009"
+     }
+    ],
+    "frontierPoints": "301.33333333333337,224.66666666666669",
+    "selected": "solo\u0000high\u0000s",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "single",
+   "width": 400,
+   "costScale": "log",
+   "derived": {
+    "frontier": [
+     "solo\u0000high\u0000s"
+    ],
+    "smartest": "solo\u0000high\u0000s",
+    "cheapest": "solo\u0000high\u0000s",
+    "colors": [
+     [
+      "solo",
+      "hsl(0 62% 58%)"
+     ]
+    ],
+    "steps": 3,
+    "xStep": 3e-06,
+    "xMax": 9e-06,
+    "logCostMax": 8.999959500242998e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 1.5,
+    "points": [
+     {
+      "key": "solo\u0000high\u0000s",
+      "x": 301.3335806651415,
+      "y": 224.66666666666669,
+      "labelEnd": true,
+      "effort": "High",
+      "score": "0.5",
+      "cost": "$0.000007",
+      "describe": "Solo, High effort: $0.000007 per benchmark task, intelligence 0.5, on the best-value line"
+     }
+    ],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 160,
+      "y": 224.66666666666669,
+      "intelligence": "0.5",
+      "cost": "$0.000003"
+     },
+     {
+      "x": 266,
+      "y": 127.33333333333334,
+      "intelligence": "1",
+      "cost": "$0.000006"
+     },
+     {
+      "x": 372,
+      "y": 30,
+      "intelligence": "1.5",
+      "cost": "$0.000009"
+     }
+    ],
+    "frontierPoints": "301.3335806651415,224.66666666666669",
+    "selected": "solo\u0000high\u0000s",
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "empty",
+   "width": 720,
+   "costScale": "linear",
+   "derived": {
+    "frontier": [],
+    "smartest": null,
+    "cheapest": null,
+    "colors": [],
+    "steps": 5,
+    "xStep": 2.5e-07,
+    "xMax": 1.2499999999999999e-06,
+    "logCostMax": 1.249999218750651e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 1,
+    "points": [],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 181.60000000000002,
+      "y": 263.6,
+      "intelligence": "0.2",
+      "cost": "$0.00"
+     },
+     {
+      "x": 309.20000000000005,
+      "y": 205.2,
+      "intelligence": "0.4",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 436.8,
+      "y": 146.8,
+      "intelligence": "0.6",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 564.4000000000001,
+      "y": 88.39999999999998,
+      "intelligence": "0.8",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 692,
+      "y": 30,
+      "intelligence": "1",
+      "cost": "$0.000001"
+     }
+    ],
+    "frontierPoints": "",
+    "selected": null,
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "empty",
+   "width": 720,
+   "costScale": "log",
+   "derived": {
+    "frontier": [],
+    "smartest": null,
+    "cheapest": null,
+    "colors": [],
+    "steps": 5,
+    "xStep": 2.5e-07,
+    "xMax": 1.2499999999999999e-06,
+    "logCostMax": 1.249999218750651e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 1,
+    "points": [],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 181.60000000000002,
+      "y": 263.6,
+      "intelligence": "0.2",
+      "cost": "$0.00"
+     },
+     {
+      "x": 309.20000000000005,
+      "y": 205.2,
+      "intelligence": "0.4",
+      "cost": "$0.00"
+     },
+     {
+      "x": 436.8,
+      "y": 146.8,
+      "intelligence": "0.6",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 564.4000000000001,
+      "y": 88.39999999999998,
+      "intelligence": "0.8",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 692,
+      "y": 30,
+      "intelligence": "1",
+      "cost": "$0.000001"
+     }
+    ],
+    "frontierPoints": "",
+    "selected": null,
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "empty",
+   "width": 400,
+   "costScale": "linear",
+   "derived": {
+    "frontier": [],
+    "smartest": null,
+    "cheapest": null,
+    "colors": [],
+    "steps": 3,
+    "xStep": 4e-07,
+    "xMax": 1.2e-06,
+    "logCostMax": 1.1999992800005759e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 1,
+    "points": [],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 160,
+      "y": 224.66666666666669,
+      "intelligence": "0.33",
+      "cost": "$0.00"
+     },
+     {
+      "x": 266,
+      "y": 127.33333333333334,
+      "intelligence": "0.67",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 372,
+      "y": 30,
+      "intelligence": "1",
+      "cost": "$0.000001"
+     }
+    ],
+    "frontierPoints": "",
+    "selected": null,
+    "selectedIndex": 0
+   }
+  },
+  {
+   "input": "empty",
+   "width": 400,
+   "costScale": "log",
+   "derived": {
+    "frontier": [],
+    "smartest": null,
+    "cheapest": null,
+    "colors": [],
+    "steps": 3,
+    "xStep": 4e-07,
+    "xMax": 1.2e-06,
+    "logCostMax": 1.1999992800005759e-06,
+    "yStep": 0.5,
+    "yMin": 0,
+    "yMax": 1,
+    "points": [],
+    "ticks": [
+     {
+      "x": 54,
+      "y": 322,
+      "intelligence": "0",
+      "cost": "$0.00"
+     },
+     {
+      "x": 160,
+      "y": 224.66666666666669,
+      "intelligence": "0.33",
+      "cost": "$0.00"
+     },
+     {
+      "x": 266,
+      "y": 127.33333333333334,
+      "intelligence": "0.67",
+      "cost": "$0.000001"
+     },
+     {
+      "x": 372,
+      "y": 30,
+      "intelligence": "1",
+      "cost": "$0.000001"
+     }
+    ],
+    "frontierPoints": "",
+    "selected": null,
+    "selectedIndex": 0
+   }
+  }
+ ]
+}

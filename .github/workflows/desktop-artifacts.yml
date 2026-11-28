@@ -1,0 +1,964 @@
+name: Desktop artifacts
+on:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+      # The full Rust suite on macOS too; pushes run it on Linux only.
+      full_tests:
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_SIGNING_IDENTITY:
+        required: false
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-desktop-artifacts
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  CARGO_TERM_COLOR: always
+jobs:
+  prepare-benchmarks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Prepare benchmark artifact
+        run: |
+          bun app/scripts/benchmarks/prepare.ts --output dist/benchmarks
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: benchmarks
+          path: |
+            dist/benchmarks/
+          retention-days: 30
+          if-no-files-found: error
+  prepare-mesh-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Guard mesh source boundary
+        run: |
+          bun app/scripts/check-mesh-source.ts
+  build-snapshot-profile:
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Build feature-enabled examples
+        run: |
+          cargo build --locked -p noli-server --features snapshot-profile --examples
+  webkit-runtime:
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .cache/webkit-runtime
+          key: webkit-jammy-${{ matrix.arch }}-${{ hashFiles('app/scripts/build-webkit-runtime.sh', 'app/scripts/webkit-runtime/sources.env') }}
+      - name: Install verified pinned WebKit runtime
+        run: |
+          # The github.workspace expression names the host path in container jobs;
+          # the restored cache lives under the container's $GITHUB_WORKSPACE.
+          export NOLI_WEBKIT_RUNTIME_CACHE_DIR="$GITHUB_WORKSPACE/.cache/webkit-runtime"
+          bash app/scripts/build-webkit-runtime.sh
+          bash app/scripts/webkit-runtime/package-notices.sh
+  qualify-macos-arm64:
+    needs: [prepare-benchmarks, prepare-mesh-source]
+    env:
+      # Full debuginfo makes the workspace test build overrun the 3-core runner.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    runs-on: macos-15
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Workspace and frontend qualification
+        env:
+          FULL_TESTS: ${{ inputs.release || inputs.full_tests }}
+        run: |
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          ulimit -Sn 4096
+          cd app
+          bun install --frozen-lockfile
+          bun run gen:types
+          cd ..
+          if [[ "$FULL_TESTS" != true ]]; then exec bash app/scripts/qualify-platform.sh; fi
+          cargo test --workspace --exclude noli-app
+          python3 app/scripts/smoke-context.py
+          cd app
+          bun run check
+      # Runs here, after the platform tests, to reuse their server build.
+      - name: Managed current-release smoke
+        run: |
+          ulimit -Sn 4096
+          NOLI_MANAGED_OMP_SMOKE=1 cargo test -p noli-server --test managed_omp_smoke managed_latest_release -- --ignored --exact --nocapture
+  qualify-linux-amd64:
+    needs: [prepare-benchmarks, prepare-mesh-source, webkit-runtime]
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      # The workspace test build outgrows the root disk with full debuginfo.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # Four parallel rustc jobs, one of them the server's test crate, ran
+      # the 16 GB runner out of memory; three leave the linker headroom.
+      CARGO_BUILD_JOBS: "3"
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      # The runner's scratch disk holds target/; the root disk is too small.
+      # --init reaps orphans, as the process-group tests expect of PID 1.
+      options: --init --volume /mnt:/mnt
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build on the scratch disk
+        run: |
+          mkdir -p /mnt/noli-target
+          ln -s /mnt/noli-target "$GITHUB_WORKSPACE/target"
+          df -h "$GITHUB_WORKSPACE" /mnt
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .cache/webkit-runtime
+          key: webkit-jammy-amd64-${{ hashFiles('app/scripts/build-webkit-runtime.sh', 'app/scripts/webkit-runtime/sources.env') }}
+      - name: Install verified pinned WebKit runtime
+        run: |
+          export NOLI_WEBKIT_RUNTIME_CACHE_DIR="$GITHUB_WORKSPACE/.cache/webkit-runtime"
+          bash app/scripts/build-webkit-runtime.sh
+          bash app/scripts/webkit-runtime/package-notices.sh
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          cache-targets: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Workspace and frontend qualification
+        run: |
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          ulimit -Sn 4096
+          cd app
+          bun install --frozen-lockfile
+          bun run gen:types
+          cd ..
+          cargo test --workspace --exclude noli-app
+          python3 app/scripts/smoke-context.py
+          cd app
+          bun run check
+  build-macos-arm64:
+    needs: [prepare-benchmarks, prepare-mesh-source]
+    runs-on: macos-15
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Configure signing keychain
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ -n "$APPLE_CERTIFICATE" && -n "$APPLE_CERTIFICATE_PASSWORD" && -n "$APPLE_SIGNING_IDENTITY" ]]; then
+            app/scripts/macos-ci-keychain.sh create
+            echo 'NOLI_DEVELOPER_ID=1' >> "$GITHUB_ENV"
+          else
+            if [[ "$RELEASE" == true ]]; then echo 'Tag releases require all three Apple signing secrets' >&2; exit 1; fi
+          fi
+      # rust-cache prunes inside target/mesh when it saves, leaving an
+      # incomplete pinned cache that mesh-build refuses; fetch it fresh.
+      - name: Drop the restored Mesh Core cache
+        run: rm -rf target/mesh
+      - name: Build and verify macOS packages
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          if [[ "${NOLI_DEVELOPER_ID:-}" != 1 ]]; then export APPLE_SIGNING_IDENTITY=-; fi
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          xcode-select -p
+          ulimit -Sn 4096
+          ulimit -Sn
+          bun --version && rustc --version && go version && cmake --version
+          cd app
+          bun install --frozen-lockfile
+          bun test scripts/mesh-build.test.ts
+          export BUN_CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          test -x "$BUN_CHROME_PATH"
+          NOLI_BROWSER_TESTS_REQUIRED=1 bun run test:browser
+          bun run tauri build --bundles app,dmg --ci
+          codesign --verify --deep --strict ../target/release/bundle/macos/Noli.app
+          for code in ../target/release/bundle/macos/Noli.app ../target/release/bundle/macos/Noli.app/Contents/Resources/servers/noli-server-macos-aarch64 ../target/release/bundle/macos/Noli.app/Contents/Resources/servers/noli-mesh-macos-aarch64; do
+            codesign --verify --strict "$code"
+            if [[ "${NOLI_DEVELOPER_ID:-}" == 1 ]]; then codesign -dvv "$code" 2>&1 | grep -Fx "Authority=$APPLE_SIGNING_IDENTITY"; fi
+          done
+          # The staged-Safari dyld paths are Intel-only (build.rs); they would cost arm64 its prebuilt launch closure.
+          if otool -l ../target/release/bundle/macos/Noli.app/Contents/MacOS/noli-app | grep -q DYLD_VERSIONED; then
+            echo 'noli-app carries Intel-only DYLD_VERSIONED load commands' >&2
+            exit 1
+          fi
+          bun test src/lib/responsiveness-regressions.test.ts scripts/qualification/budgets.test.ts scripts/qualification/checks.test.ts scripts/qualification/native-allocation.test.ts
+          bun run server:package
+          bun run server:package:smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-macos-arm64
+          path: |
+            target/release/bundle/dmg/*.dmg
+            dist/headless/*-macos-aarch64.tar.gz
+          retention-days: 30
+          if-no-files-found: error
+      - name: Delete signing keychain
+        if: always()
+        run: |
+          app/scripts/macos-ci-keychain.sh delete
+  build-linux-amd64:
+    needs: [prepare-benchmarks, prepare-mesh-source, webkit-runtime]
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .cache/webkit-runtime
+          key: webkit-jammy-amd64-${{ hashFiles('app/scripts/build-webkit-runtime.sh', 'app/scripts/webkit-runtime/sources.env') }}
+      - name: Install verified pinned WebKit runtime
+        run: |
+          export NOLI_WEBKIT_RUNTIME_CACHE_DIR="$GITHUB_WORKSPACE/.cache/webkit-runtime"
+          bash app/scripts/build-webkit-runtime.sh
+          bash app/scripts/webkit-runtime/package-notices.sh
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Install desktop prerequisites
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget file libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 dpkg-dev flatpak gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav xvfb xauth
+          curl --fail --location --silent --show-error https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/chrome.deb
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Drop the restored Mesh Core cache
+        run: rm -rf target/mesh
+      - name: Build and verify Linux packages
+        run: |
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          test "$(uname -m)" = x86_64
+          ulimit -Sn 4096
+          ulimit -Sn
+          bun --version && rustc --version && cmake --version
+          export BUN_CHROME_PATH=/usr/bin/google-chrome
+          cd app
+          bun install --frozen-lockfile
+          bun test scripts/mesh-build.test.ts
+          NOLI_BROWSER_TESTS_REQUIRED=1 NOLI_BROWSER_NO_SANDBOX=1 bun run test:browser
+          bun run tauri build --bundles appimage --ci --config /usr/share/noli-webkit-runtime/tauri-appimage.conf.json --config /usr/share/noli-webkit-runtime/tauri-notices.conf.json
+          for image in ../target/release/bundle/appimage/*.AppImage; do python3 scripts/webkit-runtime/verify-elf-floor.py "$image"; done
+          bun test src/lib/responsiveness-regressions.test.ts scripts/qualification/budgets.test.ts scripts/qualification/checks.test.ts scripts/qualification/native-allocation.test.ts
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:media:smoke
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:storage:smoke
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run test:drafts:webkit
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:render:smoke
+          bun run desktop:package:flatpak ../target/release/noli-app
+          bun run server:package:deb
+          bun run server:package:smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-linux-amd64
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            dist/flatpak/*.flatpak
+            dist/headless/*-linux-x86_64.tar.gz
+            dist/headless/*_amd64.deb
+          retention-days: 30
+          if-no-files-found: error
+  build-linux-arm64:
+    needs: [prepare-benchmarks, prepare-mesh-source, webkit-runtime]
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: .cache/webkit-runtime
+          key: webkit-jammy-arm64-${{ hashFiles('app/scripts/build-webkit-runtime.sh', 'app/scripts/webkit-runtime/sources.env') }}
+      - name: Install verified pinned WebKit runtime
+        run: |
+          export NOLI_WEBKIT_RUNTIME_CACHE_DIR="$GITHUB_WORKSPACE/.cache/webkit-runtime"
+          bash app/scripts/build-webkit-runtime.sh
+          bash app/scripts/webkit-runtime/package-notices.sh
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Install desktop prerequisites
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget file libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav xvfb xauth
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Drop the restored Mesh Core cache
+        run: rm -rf target/mesh
+      # Google Chrome has no Linux arm64 package; browser tests run on amd64.
+      # Debian and Flatpak packaging currently support amd64 only.
+      - name: Build and verify Linux packages
+        run: |
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          test "$(uname -m)" = aarch64
+          ulimit -Sn 4096
+          ulimit -Sn
+          bun --version && rustc --version && cmake --version
+          cd app
+          bun install --frozen-lockfile
+          bun test scripts/mesh-build.test.ts
+          bun run tauri build --bundles appimage --ci --config /usr/share/noli-webkit-runtime/tauri-appimage.conf.json --config /usr/share/noli-webkit-runtime/tauri-notices.conf.json
+          for image in ../target/release/bundle/appimage/*.AppImage; do python3 scripts/webkit-runtime/verify-elf-floor.py "$image"; done
+          bun test src/lib/responsiveness-regressions.test.ts scripts/qualification/budgets.test.ts scripts/qualification/checks.test.ts scripts/qualification/native-allocation.test.ts
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:media:smoke
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:storage:smoke
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run test:drafts:webkit
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:render:smoke
+          bun run server:package
+          bun run server:package:smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-linux-arm64
+          path: |
+            target/release/bundle/appimage/*.AppImage
+            dist/headless/*-linux-aarch64.tar.gz
+          retention-days: 30
+          if-no-files-found: error
+  smoke-linux-amd64:
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Bootstrap real checkout
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native prerequisites and pinned Git
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libdbus-1-dev libasound2-dev cmake libclang-dev curl unzip zip python3 python3-venv openssh-client
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential curl ca-certificates xz-utils libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev
+          for mirror in https://cdn.kernel.org https://mirrors.edge.kernel.org; do
+            curl --fail --location --silent --show-error --connect-timeout 30 --retry 2 "$mirror/pub/software/scm/git/git-2.56.0.tar.xz" -o /tmp/git.tar.xz && break
+          done
+          echo '26c56c296b38c0695b26fa95f475f1d01704d2d38e73465ca30b0b2f5dc789d3  /tmp/git.tar.xz' | sha256sum --check --strict -
+          mkdir /tmp/git-source
+          tar -xJf /tmp/git.tar.xz -C /tmp/git-source --strip-components=1
+          make -C /tmp/git-source -j"$(nproc)" prefix=/usr/local NO_RUST=1 NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 install >/dev/null
+          rm -rf /tmp/git-source /tmp/git.tar.xz
+          dpkg --compare-versions "$(git --version | cut -d' ' -f3)" ge 2.36
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Select native fixture Node
+        run: |
+          echo "NOLI_NATIVE_TEST_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - name: Managed current-release smoke
+        run: |
+          ulimit -Sn 4096
+          NOLI_MANAGED_OMP_SMOKE=1 cargo test -p noli-server --test managed_omp_smoke managed_latest_release -- --ignored --exact --nocapture
+  windows-x86_64:
+    needs: [prepare-benchmarks, prepare-mesh-source]
+    runs-on: windows-2022
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [check, server, package, desktop]
+    env:
+      CARGO_BUILD_JOBS: "3"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: windows-${{ matrix.task }}
+      # setup-python prepends a real python.org interpreter, not a Store alias.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.5
+          package-manager-cache: false
+      - name: Install pinned Windows native prerequisites
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          if (-not $vs) { throw 'Visual Studio Build Tools are required' }
+          "$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin" >> $env:GITHUB_PATH
+          $tools = Join-Path $env:RUNNER_TEMP 'noli-ci-tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          function Get-Pinned($url, $sha256, $name) {
+            $file = Join-Path $tools $name
+            curl.exe --fail --location --silent --show-error -o $file $url
+            if ($LASTEXITCODE -ne 0) { throw "download failed: $url" }
+            $actual = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
+            if ($actual -ne $sha256) { throw "$name has SHA-256 $actual, expected $sha256" }
+            tar.exe -xf $file -C $tools
+            if ($LASTEXITCODE -ne 0) { throw "extracting $name failed" }
+          }
+          Get-Pinned 'https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip' '3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6' nasm.zip
+          Get-Pinned 'https://go.dev/dl/go1.27.1.windows-amd64.zip' 'a3911b5e0e1b1053f25ed0675f4c1c6aad1e2bfcf253df2b9be4caabd2edd95d' go.zip
+          "$tools\nasm-2.16.03" >> $env:GITHUB_PATH
+          "$tools\go\bin" >> $env:GITHUB_PATH
+          $llvm = "$vs\VC\Tools\Llvm\x64\bin"
+          if (-not (Test-Path "$llvm\libclang.dll")) {
+            Get-Pinned 'https://files.pythonhosted.org/packages/0b/2d/3f480b1e1d31eb3d6de5e3ef641954e5c67430d5ac93b7fa7e07589576c7/libclang-18.1.1-py2.py3-none-win_amd64.whl' '4dd2d3b82fab35e2bf9ca717d7b63ac990a3519c7e312f19fa8e86dcc712f7fb' libclang.zip
+            $llvm = (Get-ChildItem -Path "$tools\*.data" -Recurse -Filter libclang.dll | Select-Object -First 1).DirectoryName
+          }
+          if (-not $llvm -or -not (Test-Path "$llvm\libclang.dll")) { throw 'libclang.dll not found' }
+          "LIBCLANG_PATH=$llvm" >> $env:GITHUB_ENV
+          "NOLI_NATIVE_TEST_NODE=$((Get-Command node).Source)" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Verify native tools and select benchmark input
+        run: |
+          cmake --version
+          nasm -v
+          go version
+          Get-Item "$env:LIBCLANG_PATH\libclang.dll"
+          cargo --version
+          bun --version
+          python --version
+          $provenance = Get-Content dist/benchmarks/provenance.json -Raw | ConvertFrom-Json
+          "NOLI_BENCHMARK_BUNDLE_SHA256=$($provenance.sha256)" >> $env:GITHUB_ENV
+          "NOLI_BENCHMARK_BUNDLE_PATH=$env:GITHUB_WORKSPACE/dist/benchmarks/$($provenance.sha256).models.json" >> $env:GITHUB_ENV
+      - name: Create disposable standard smoke user
+        run: ./app/scripts/windows-mesh-smoke.ps1 -Action Create
+      - name: Drop the restored Mesh Core cache
+        run: Remove-Item -Recurse -Force -ErrorAction SilentlyContinue target/mesh
+      - name: Windows workspace and platform qualification
+        if: matrix.task == 'check'
+        run: |
+          cargo check --locked --workspace --all-targets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p noli-platform -p noli-host -p noli-mesh
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p noli-forge --lib clone::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p noli-server --test lifecycle --test terminal_windows --test native_resources --test rpc --test delivery --test session_settings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run --cwd app server:prepare debug
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./app/scripts/windows-mesh-smoke.ps1 -Action Run -Directory app/src-tauri/resources/servers
+      - name: Windows server unit tests
+        if: matrix.task == 'server'
+        run: |
+          cargo test --locked -p noli-server --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package and smoke the Windows headless archive
+        if: matrix.task == 'package'
+        run: |
+          bun run --cwd app server:package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $archives = @(Get-ChildItem dist/headless/*-windows-x86_64.tar.gz)
+          if ($archives.Count -ne 1) { throw 'Expected exactly one Windows headless archive' }
+          $extracted = Join-Path $env:RUNNER_TEMP 'noli-headless-smoke'
+          New-Item -ItemType Directory $extracted | Out-Null
+          tar.exe -xzf $archives[0].FullName --strip-components=1 -C $extracted
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The generic package smoke is Unix-only; exercise the extracted archive as a real standard user.
+          ./app/scripts/windows-mesh-smoke.ps1 -Action Run -Directory $extracted
+      - name: Build unsigned Windows NSIS installer
+        if: matrix.task == 'desktop'
+        working-directory: app
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # WebView2 is required; skip keeps its runtime out of the installer.
+          bun run tauri build --bundles nsis --ci --config '{"bundle":{"windows":{"webviewInstallMode":{"type":"skip"}}}}'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install and smoke Windows desktop as a standard user
+        if: matrix.task == 'desktop'
+        run: ./app/scripts/windows-mesh-smoke.ps1 -Action Desktop -Directory target/release/bundle/nsis
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.task == 'desktop'
+        with:
+          name: desktop-windows-x86_64
+          path: target/release/bundle/nsis/*.exe
+          retention-days: 30
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.task == 'package'
+        with:
+          name: server-windows-x86_64
+          path: dist/headless/*-windows-x86_64.tar.gz
+          retention-days: 30
+          if-no-files-found: error
+      - name: Delete disposable smoke user and credentials
+        if: always()
+        run: ./app/scripts/windows-mesh-smoke.ps1 -Action Cleanup
+  # The full suite on Intel macOS runs for tag releases and nightly; pushes
+  # get Intel coverage from the package build and the managed smoke.
+  qualify-macos-x86_64:
+    if: inputs.release || inputs.full_tests
+    needs: [prepare-benchmarks, prepare-mesh-source]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    runs-on: macos-15-intel
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - name: Install checksum-pinned Intel fixture Node
+        run: &intel-node |
+          # Pin the native-fixture Node version and checksum.
+          tools="$RUNNER_TEMP/noli-intel-tools"
+          mkdir -p "$tools/node"
+          curl --fail --location --silent --show-error https://nodejs.org/dist/v22.23.5/node-v22.23.5-darwin-x64.tar.gz -o "$tools/node.tar.gz"
+          echo "c53383238206b9ae4db23c5d8a63645e2e753bec8ab51a49cc81939aa64e9422  $tools/node.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$tools/node.tar.gz" -C "$tools/node" --strip-components=1
+          echo "NOLI_NATIVE_TEST_NODE=$tools/node/bin/node" >> "$GITHUB_ENV"
+          "$tools/node/bin/node" --version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Intel workspace qualification
+        run: |
+          test "$(uname -s)" = Darwin && test "$(uname -m)" = x86_64
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          ulimit -Sn 4096
+          cd app
+          bun install --frozen-lockfile
+          bun run gen:types
+          cd ..
+          cargo test --workspace --exclude noli-app
+  build-macos-x86_64:
+    needs: [prepare-benchmarks, prepare-mesh-source]
+    runs-on: macos-15-intel
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - name: Install checksum-pinned Intel fixture Node
+        run: *intel-node
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: benchmarks
+          path: dist/benchmarks
+      - name: Configure signing keychain
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ -n "$APPLE_CERTIFICATE" && -n "$APPLE_CERTIFICATE_PASSWORD" && -n "$APPLE_SIGNING_IDENTITY" ]]; then
+            app/scripts/macos-ci-keychain.sh create
+            echo 'NOLI_DEVELOPER_ID=1' >> "$GITHUB_ENV"
+          else
+            if [[ "$RELEASE" == true ]]; then echo 'Tag releases require all three Apple signing secrets' >&2; exit 1; fi
+          fi
+      - name: Drop the restored Mesh Core cache
+        run: rm -rf target/mesh
+      - name: Build and verify Intel macOS packages
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          if [[ "${NOLI_DEVELOPER_ID:-}" != 1 ]]; then export APPLE_SIGNING_IDENTITY=-; fi
+          NOLI_BENCHMARK_BUNDLE_SHA256="$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')"
+          export NOLI_BENCHMARK_BUNDLE_SHA256
+          export NOLI_BENCHMARK_BUNDLE_PATH="$GITHUB_WORKSPACE/dist/benchmarks/$NOLI_BENCHMARK_BUNDLE_SHA256.models.json"
+          test "$(uname -s)" = Darwin && test "$(uname -m)" = x86_64
+          sw_vers -productVersion
+          xcode-select -p
+          ulimit -Sn 4096
+          ulimit -Sn
+          bun --version && rustc --version && go version && cmake --version
+          cd app
+          bun install --frozen-lockfile
+          bun test scripts/mesh-build.test.ts src/lib/webkit-check.test.ts
+          bun run tauri build --bundles app,dmg --ci --config src-tauri/tauri.macos-x86_64.conf.json
+          codesign --verify --deep --strict ../target/release/bundle/macos/Noli.app
+          for code in ../target/release/bundle/macos/Noli.app ../target/release/bundle/macos/Noli.app/Contents/Resources/servers/noli-server-macos-x86_64 ../target/release/bundle/macos/Noli.app/Contents/Resources/servers/noli-mesh-macos-x86_64; do
+            codesign --verify --strict "$code"
+            if [[ "${NOLI_DEVELOPER_ID:-}" == 1 ]]; then codesign -dvv "$code" 2>&1 | grep -Fx "Authority=$APPLE_SIGNING_IDENTITY"; fi
+          done
+          test "$(plutil -extract LSMinimumSystemVersion raw ../target/release/bundle/macos/Noli.app/Contents/Info.plist)" = 12.0
+          otool -l ../target/release/bundle/macos/Noli.app/Contents/MacOS/noli-app | grep -F 'DYLD_VERSIONED_FRAMEWORK_PATH=/Library/Apple/System/Library/StagedFrameworks/Safari'
+          otool -l ../target/release/bundle/macos/Noli.app/Contents/MacOS/noli-app | grep -F 'DYLD_VERSIONED_LIBRARY_PATH=/Library/Apple/System/Library/StagedFrameworks/Safari'
+          # build.rs keeps these paths on Intel with any SDK; SDK >=14 needs no advertised-SDK override.
+          otool -l ../target/release/bundle/macos/Noli.app/Contents/MacOS/noli-app | grep -A5 LC_BUILD_VERSION | grep -E '^ +sdk (1[4-9]|[2-9][0-9])\.'
+          for dmg in ../target/release/bundle/dmg/*_x64.dmg; do mv "$dmg" "${dmg%_x64.dmg}_x86_64.dmg"; done
+          bun test src/lib/responsiveness-regressions.test.ts scripts/qualification/budgets.test.ts scripts/qualification/checks.test.ts scripts/qualification/native-allocation.test.ts
+          bun run server:package
+          bun run server:package:smoke
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-macos-x86_64
+          path: |
+            target/release/bundle/dmg/*_x86_64.dmg
+            dist/headless/*-macos-x86_64.tar.gz
+          retention-days: 30
+          if-no-files-found: error
+      - name: Delete signing keychain
+        if: always()
+        run: app/scripts/macos-ci-keychain.sh delete
+  smoke-macos-x86_64:
+    runs-on: macos-15-intel
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: 1.27.1
+          cache: false
+      - name: Install checksum-pinned Intel fixture Node
+        run: *intel-node
+      - name: Managed current-release smoke
+        run: |
+          test "$(uname -s)" = Darwin && test "$(uname -m)" = x86_64
+          ulimit -Sn 4096
+          NOLI_MANAGED_OMP_SMOKE=1 cargo test -p noli-server --test managed_omp_smoke managed_latest_release -- --ignored --exact --nocapture

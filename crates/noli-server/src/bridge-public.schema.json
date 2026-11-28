@@ -1,0 +1,37 @@
+{
+  "description": "Noli consumer requirements, not a copy of the upstream protocol schema. Extra upstream fields, definitions and enum values are allowed. Managed inference requires hello capability gateway.native.provenance with api native-provenance-v1: private authenticated Messages dispatch with non-OAuth helper serialization, both Responses APIs, and exact dispatch-bound OMP-owned compaction. ProducerCompactionParams declares string dispatchSessionId, required on begin and omitted on end. Missing support requires an explicit bridge update before gateway binding.",
+  "objects": {
+    "HelloResult": {"sessionId":"string","pid":"integer"},
+    "GatewayBindResult": {"token":"string","expires_ms":"number"},
+    "GatewayReadyResult": {"bound":"boolean"},
+    "GatewayRequestParams": {"ompSessionId":"string","facts":"object"},
+    "ProducerSessionParams": {"ompSessionId":"string","parentOmpSessionId":"string|null","agentKind":"string","agentId":"string","epochEntryId":"string|null","ompVersion":"string","systemPrefix":"object|null"},
+    "ProducerBranchParams": {"ompSessionId":"string","leafId":"string|null","resetEntryIds":"array"},
+    "ProducerCompactionParams": {"ompSessionId":"string","phase":"string","facts":"object|null"},
+    "GatewayRequestResult": {"requestReference":"string"},
+    "CapabilitiesResult": {"capabilities":"object"},
+    "DefinitionsResult": {"definitions":"array"},
+    "DefinitionView": {"name":"string","description":"string","source":"string"},
+    "ListResult": {"agents":"array","discovery":"object"},
+    "AgentView": {"id":"string","name":"string","kind":"string","parentId":"string|null","state":"string","live":"boolean","streaming":"boolean","activity":"string|null","definition":"string|null","createdAt":"number","lastActivity":"number"},
+    "DiscoveryReport": {"status":"string","reason":"string|null","detail":"string","restored":"array","pending":"array"},
+    "QueuedResult": {"queued":"true"},
+    "TurnResult": {"output":"string","exitCode":"integer|null","aborted":"boolean"},
+    "KillResult": {"killed":"boolean","mode":"string"},
+    "WorkResult": {"settled":"boolean","streaming":"boolean","admittedSubmission":"boolean","queued":"integer","hiddenQueued":"integer","pendingAsyncWork":"boolean","jobs":"array","undeliveredResults":"integer"},
+    "JobView": {"id":"string","kind":"string","label":"string","startedAt":"number","agentId":"string|null"},
+    "CancelWorkResult": {"cancelled":"boolean"}
+  },
+  "enums": {
+    "AgentKind": ["main","sub","advisor","unknown"],
+    "AgentState": ["running","idle","parked","terminated","unknown"],
+    "JobKind": ["bash","task","eval","unknown"],
+    "DefinitionSource": ["bundled","user","project","unknown"],
+    "DiscoveryStatus": ["complete","skipped","inconclusive","unavailable","none","not_requested"],
+    "DiscoveryReason": ["host_declined","previously_declined","no_scan_evidence","lookup_failed","capability_unavailable","no_root"],
+    "CapabilityApi": ["public","internal"],
+    "CapabilityReason": ["export_missing","tool_missing","hook_changed","runtime_failure","not_ready"],
+    "CapabilityName": ["gateway.native.provenance","agents.list","agents.list.persisted","agents.output","agents.steer","agents.followUp","agents.turn","agents.kill.live","agents.kill.parked","definitions.list","work.get","work.cancel"]
+  },
+  "results": ["HelloResult","CapabilitiesResult","DefinitionsResult","ListResult","QueuedResult","TurnResult","KillResult","WorkResult","CancelWorkResult","GatewayBindResult","GatewayReadyResult","GatewayRequestResult"]
+}

@@ -1,0 +1,39 @@
+{
+  "artifacts": {
+    "claude": {
+      "package": "@anthropic-ai/claude-code-linux-x64",
+      "packageVersion": "2.1.327",
+      "observedVersionOutput": "2.1.327 (Claude Code)",
+      "sha256": "343c744baa14bfd38286a7cb90871051f04379956da6c5b803a9e66019a76ac9",
+      "registryIntegrity": "sha512-uJ24I+t47cpQjeo31ZrHepsFQ8QUsLjCxmDxLshMjYHEtoxhQdgKc4iuViQDaKpFqn3puR85gwHlLj4e7s+1iQ=="
+    },
+    "sdk": {
+      "package": "@anthropic-ai/claude-agent-sdk",
+      "packageVersion": "0.3.327",
+      "sha256": "ccaeba51a991b19cda72a478f9b4fe8367d22143759521eb38fe669e045f5f10",
+      "registryIntegrity": "sha512-zS5RIrYphnhftgafFUpNCGwNUwR6UzLUv3cEy6iD1+LDxmVKnwJAaYTgzgsdijqwuGvcpeiWmbkVrEk0Jc4M5A=="
+    },
+    "codex": {
+      "package": "@openai/codex",
+      "packageVersion": "0.170.0",
+      "observedVersionOutput": "codex-cli 0.170.0",
+      "sha256": "880819aab735adcf16f36cd628940b9f1e652a36c01d10a5d32f83cc84902971"
+    }
+  },
+  "fixtureOrigins": [
+    "fixtures.mjs: synthetic Anthropic Messages/OpenAI Responses streaming and usage shapes",
+    "qualification.mjs: parallel tools, cancellation, quotas and host-controlled retries",
+    "omp-compaction-integration.mjs: actual OMP RPC, tools, manual/automatic compaction",
+    "codex-source/codex-rs/login/src/device_code_auth.rs: official synthetic issuer device flow",
+    "codex-source/codex-rs/app-server/src/request_processors/account_processor.rs: CODEX_APP_SERVER_LOGIN_ISSUER",
+    "https://raw.githubusercontent.com/can1357/oh-my-pi/v18.19.0/packages/ai/src/providers/openai-shared.ts: actual Responses parser"
+  ],
+  "evidenceLimits": [
+    "Retained earlier inference experiments used synthetic API keys; they do not prove official subscription login or production integration.",
+    "The qualifier invokes actual official login separately and never counts seeded credentials as login.",
+    "Two independent real server runtimes use Mesh control IPC, MeshListener, authenticated RPC and encrypted SecretSync within one disposable test host.",
+    "Known selected Claude binary OAuth custom URL validation accepts only hosted origins; the fixture therefore intercepts HTTPS only inside the no-egress namespace with a temporary CA.",
+    "Raw sessionHeader injection failed the parent's actual stock serializer network regression. The bridge enriches resolved models through the real managed lifecycle.",
+    "Stock OMP serialization uses the production native model-metadata extension before dispatch. After serialization, the qualifier forwards caller bytes unchanged; arbitrary unsupported caller controls still fail rather than being removed by the fixture."
+  ]
+}

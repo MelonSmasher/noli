@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drafts-shutdown-complete"
+description = "Enables the drafts_shutdown_complete command without any pre-configured scope."
+commands.allow = ["drafts_shutdown_complete"]
+
+[[permission]]
+identifier = "deny-drafts-shutdown-complete"
+description = "Denies the drafts_shutdown_complete command without any pre-configured scope."
+commands.deny = ["drafts_shutdown_complete"]

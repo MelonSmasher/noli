@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "source_url": "https://raw.githubusercontent.com/MelonSmasher/model-data/refs/heads/main/models.json",
+  "sha256": "beaca5d6585e23c68866a50835b27e8f4313b11fe7ea16730d367edc5739aedc",
+  "snapshot_id": "sha256-beaca5d6585e23c68866a50835b27e8f4313b11fe7ea16730d367edc5739aedc",
+  "public_key_sha256": "fa293bd1f130a357a8e428b4c233f194d337da21f98498bb5cf185661c431f88",
+  "signature_algorithm": "Ed25519",
+  "canonicalization": "js-sorted-keys-v1",
+  "published_ms": null,
+  "records": 696
+}

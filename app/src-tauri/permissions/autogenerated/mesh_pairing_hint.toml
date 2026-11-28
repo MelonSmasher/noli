@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mesh-pairing-hint"
+description = "Enables the mesh_pairing_hint command without any pre-configured scope."
+commands.allow = ["mesh_pairing_hint"]
+
+[[permission]]
+identifier = "deny-mesh-pairing-hint"
+description = "Denies the mesh_pairing_hint command without any pre-configured scope."
+commands.deny = ["mesh_pairing_hint"]

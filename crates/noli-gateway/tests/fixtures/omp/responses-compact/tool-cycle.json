@@ -1,0 +1,582 @@
+{
+  "api": "responses-compact",
+  "gates": [
+    "GW81-RECORD",
+    "GW-84-LOSSLESS",
+    "GW-86-COMPACT"
+  ],
+  "inventory": [
+    "GW-INV-044",
+    "GW-INV-045",
+    "GW-INV-021",
+    "GW-INV-117"
+  ],
+  "provenance": {
+    "api": "responses-compact",
+    "binding": "core-remote-compaction",
+    "bridge": "not-loaded; #74a registration is separately gated",
+    "bun": "1.4.2",
+    "compact": {
+      "compactionItem": {
+        "encrypted_content": "fixture-encrypted-compaction",
+        "id": "cmp_fixture_1",
+        "type": "compaction"
+      },
+      "provider": "openai",
+      "replacementHistory": [
+        {
+          "encrypted_content": "fixture-encrypted-compaction",
+          "id": "cmp_fixture_1",
+          "type": "compaction"
+        }
+      ]
+    },
+    "egressPositiveControl": true,
+    "eventTypes": [
+      [
+        "start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "done"
+      ],
+      [
+        "start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "done"
+      ]
+    ],
+    "lockSha256": "6d101e8c4763ab804ee5289165f27781070ca762a5e52fa92d1526d13cc01101",
+    "packageManifestSha256": {
+      "pi-agent-core": "b3c7087a6118b4db5fce49ef7ff46cafed006a5d73fe84a2d73f109680a1b681",
+      "pi-ai": "1edc80ffed2fb2424760c3462b00a1726631e2fee2e50ebc952201a49959a83e",
+      "pi-catalog": "0052c85a9e5344e6f8e7a760877bdc3ac1fbf616d3a8c679f6f91f1ee5735413",
+      "pi-coding-agent": "2ed358ce86d25264867133d1bd72db8ea9fc865613dec310bcb2f230af96649d"
+    },
+    "packageTreeSha256": {
+      "pi-agent-core": "e19a7e1f6292966febbdc80e6c999d0088d95956af508813e4991847ccfaedf4",
+      "pi-ai": "8919dc3b8d41dc5bb9c2c4c511342cd0467035f48dd2e56ac71a246db37814b5",
+      "pi-catalog": "0afa6bccf81edbeddfb27de580e8edaa8547f0d4adfc3e67aeebdc2b637e7087",
+      "pi-coding-agent": "c0a9201cbecef2358fb404801f67833e3038046b76ca448f58ecdc8f0461b0da"
+    },
+    "results": [
+      {
+        "api": "openai-responses",
+        "content": [
+          {
+            "text": "Both pixels inspected.",
+            "textSignature": "{\"v\":1,\"id\":\"message_fixture_2\"}",
+            "type": "text"
+          }
+        ],
+        "duration": 0,
+        "model": "gpt-5.4",
+        "provider": "openai",
+        "providerPayload": {
+          "dt": true,
+          "items": [
+            {
+              "content": [
+                {
+                  "annotations": [],
+                  "text": "Both pixels inspected.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "message_fixture_2",
+              "role": "assistant",
+              "status": "completed",
+              "type": "message"
+            }
+          ],
+          "provider": "openai",
+          "type": "openaiResponsesHistory"
+        },
+        "responseId": "resp_fixture_2",
+        "role": "assistant",
+        "stopReason": "stop",
+        "timestamp": 1700000000100,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 0,
+          "cost": {
+            "cacheRead": 1.25e-6,
+            "cacheWrite": 0,
+            "input": 0.0000625,
+            "output": 0.00018,
+            "total": 0.00024375
+          },
+          "input": 25,
+          "output": 12,
+          "premiumRequests": 0,
+          "reasoningTokens": 3,
+          "totalTokens": 42
+        }
+      },
+      {
+        "api": "openai-responses",
+        "content": [
+          {
+            "text": "Both pixels inspected.",
+            "textSignature": "{\"v\":1,\"id\":\"message_fixture_2\"}",
+            "type": "text"
+          }
+        ],
+        "duration": 0,
+        "model": "gpt-5.4",
+        "provider": "openai",
+        "providerPayload": {
+          "dt": true,
+          "items": [
+            {
+              "content": [
+                {
+                  "annotations": [],
+                  "text": "Both pixels inspected.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "message_fixture_2",
+              "role": "assistant",
+              "status": "completed",
+              "type": "message"
+            }
+          ],
+          "provider": "openai",
+          "type": "openaiResponsesHistory"
+        },
+        "responseId": "resp_fixture_2",
+        "role": "assistant",
+        "stopReason": "stop",
+        "timestamp": 1700000000101,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 0,
+          "cost": {
+            "cacheRead": 1.25e-6,
+            "cacheWrite": 0,
+            "input": 0.0000625,
+            "output": 0.00018,
+            "total": 0.00024375
+          },
+          "input": 25,
+          "output": 12,
+          "premiumRequests": 0,
+          "reasoningTokens": 3,
+          "totalTokens": 42
+        }
+      }
+    ],
+    "sourceModel": "openai/gpt-5.4",
+    "versions": {
+      "pi-agent-core": "18.8.2",
+      "pi-ai": "18.8.2",
+      "pi-catalog": "18.8.2",
+      "pi-coding-agent": "18.8.2"
+    },
+    "wireApi": "openai-responses"
+  },
+  "requests": [
+    {
+      "body": {
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "input": [
+          {
+            "content": "You are a loopback protocol recorder. Use the inspect tool, then report the result.",
+            "role": "developer"
+          },
+          {
+            "content": [
+              {
+                "text": "Inspect the attached pixel twice.",
+                "type": "input_text"
+              },
+              {
+                "detail": "auto",
+                "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                "type": "input_image"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 4096,
+        "model": "gpt-5.4",
+        "prompt_cache_key": "recorder-session-1",
+        "prompt_cache_retention": "24h",
+        "reasoning": {
+          "effort": "medium",
+          "summary": "auto"
+        },
+        "store": false,
+        "stream": true,
+        "stream_options": {
+          "include_obfuscation": false
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "description": "Inspect a fixture pixel",
+            "name": "inspect",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "type": "object"
+            },
+            "strict": true,
+            "type": "function"
+          }
+        ]
+      },
+      "bodyRaw": "{\"model\":\"gpt-5.4\",\"input\":[{\"role\":\"developer\",\"content\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Inspect the attached pixel twice.\"},{\"type\":\"input_image\",\"detail\":\"auto\",\"image_url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}]}],\"stream\":true,\"prompt_cache_key\":\"recorder-session-1\",\"prompt_cache_retention\":\"24h\",\"store\":false,\"stream_options\":{\"include_obfuscation\":false},\"max_output_tokens\":4096,\"tools\":[{\"type\":\"function\",\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"parameters\":{\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true}],\"tool_choice\":\"auto\",\"include\":[\"reasoning.encrypted_content\"],\"reasoning\":{\"effort\":\"medium\",\"summary\":\"auto\"}}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "913",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "session_id": "recorder-session-1",
+        "user-agent": "Bun/1.4.2",
+        "x-client-request-id": "recorder-session-1",
+        "x-stainless-timeout": "300"
+      },
+      "method": "POST",
+      "path": "/v1/responses",
+      "query": null
+    },
+    {
+      "body": {
+        "input": [
+          {
+            "content": [
+              {
+                "text": "Inspect the attached pixel twice.",
+                "type": "input_text"
+              },
+              {
+                "detail": "auto",
+                "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                "type": "input_image"
+              }
+            ],
+            "role": "user",
+            "type": "message"
+          },
+          {
+            "content": [
+              {
+                "annotations": [],
+                "text": "Both pixels inspected.",
+                "type": "output_text"
+              }
+            ],
+            "id": "message_fixture_2",
+            "role": "assistant",
+            "type": "message"
+          }
+        ],
+        "instructions": "Retain the pixel observation and opaque reasoning state.",
+        "model": "gpt-5.4"
+      },
+      "bodyRaw": "{\"model\":\"gpt-5.4\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Inspect the attached pixel twice.\"},{\"type\":\"input_image\",\"detail\":\"auto\",\"image_url\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}]},{\"content\":[{\"annotations\":[],\"text\":\"Both pixels inspected.\",\"type\":\"output_text\"}],\"id\":\"message_fixture_2\",\"role\":\"assistant\",\"type\":\"message\"}],\"instructions\":\"Retain the pixel observation and opaque reasoning state.\"}",
+      "headers": {
+        "accept": "*/*",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "528",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "user-agent": "Bun/1.4.2"
+      },
+      "method": "POST",
+      "path": "/v1/responses/compact",
+      "query": null
+    },
+    {
+      "body": {
+        "include": [
+          "reasoning.encrypted_content"
+        ],
+        "input": [
+          {
+            "content": "You are a loopback protocol recorder. Use the inspect tool, then report the result.",
+            "role": "developer"
+          },
+          {
+            "encrypted_content": "fixture-encrypted-compaction",
+            "type": "compaction"
+          },
+          {
+            "content": [
+              {
+                "text": "Continue after remote compaction.",
+                "type": "input_text"
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "max_output_tokens": 4096,
+        "model": "gpt-5.4",
+        "prompt_cache_key": "recorder-session-1",
+        "prompt_cache_retention": "24h",
+        "reasoning": {
+          "effort": "medium",
+          "summary": "auto"
+        },
+        "store": false,
+        "stream": true,
+        "stream_options": {
+          "include_obfuscation": false
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "description": "Inspect a fixture pixel",
+            "name": "inspect",
+            "parameters": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label"
+              ],
+              "type": "object"
+            },
+            "strict": true,
+            "type": "function"
+          }
+        ]
+      },
+      "bodyRaw": "{\"model\":\"gpt-5.4\",\"input\":[{\"role\":\"developer\",\"content\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\"},{\"encrypted_content\":\"fixture-encrypted-compaction\",\"type\":\"compaction\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Continue after remote compaction.\"}]}],\"stream\":true,\"prompt_cache_key\":\"recorder-session-1\",\"prompt_cache_retention\":\"24h\",\"store\":false,\"stream_options\":{\"include_obfuscation\":false},\"max_output_tokens\":4096,\"tools\":[{\"type\":\"function\",\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"parameters\":{\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"],\"type\":\"object\",\"additionalProperties\":false},\"strict\":true}],\"tool_choice\":\"auto\",\"include\":[\"reasoning.encrypted_content\"],\"reasoning\":{\"effort\":\"medium\",\"summary\":\"auto\"}}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "authorization": "[REDACTED]",
+        "connection": "keep-alive",
+        "content-length": "818",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "session_id": "recorder-session-1",
+        "user-agent": "Bun/1.4.2",
+        "x-client-request-id": "recorder-session-1",
+        "x-stainless-timeout": "300"
+      },
+      "method": "POST",
+      "path": "/v1/responses",
+      "query": null
+    }
+  ],
+  "schemaVersion": 1,
+  "scriptedResponses": {
+    "compact": {
+      "id": "compact_fixture_1",
+      "object": "response.compaction",
+      "output": [
+        {
+          "encrypted_content": "fixture-encrypted-compaction",
+          "id": "cmp_fixture_1",
+          "type": "compaction"
+        }
+      ],
+      "usage": {
+        "input_tokens": 30,
+        "output_tokens": 8
+      }
+    },
+    "first": [
+      {
+        "response": {
+          "id": "resp_fixture_2",
+          "object": "response",
+          "output": [],
+          "status": "in_progress"
+        },
+        "type": "response.created"
+      },
+      {
+        "item": {
+          "content": [],
+          "id": "message_fixture_2",
+          "role": "assistant",
+          "type": "message"
+        },
+        "output_index": 0,
+        "type": "response.output_item.added"
+      },
+      {
+        "content_index": 0,
+        "output_index": 0,
+        "part": {
+          "annotations": [],
+          "text": "",
+          "type": "output_text"
+        },
+        "type": "response.content_part.added"
+      },
+      {
+        "content_index": 0,
+        "delta": "Both pixels inspected.",
+        "output_index": 0,
+        "type": "response.output_text.delta"
+      },
+      {
+        "item": {
+          "content": [
+            {
+              "annotations": [],
+              "text": "Both pixels inspected.",
+              "type": "output_text"
+            }
+          ],
+          "id": "message_fixture_2",
+          "role": "assistant",
+          "status": "completed",
+          "type": "message"
+        },
+        "output_index": 0,
+        "type": "response.output_item.done"
+      },
+      {
+        "response": {
+          "id": "resp_fixture_2",
+          "object": "response",
+          "output": [
+            {
+              "content": [
+                {
+                  "annotations": [],
+                  "text": "Both pixels inspected.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "message_fixture_2",
+              "role": "assistant",
+              "status": "completed",
+              "type": "message"
+            }
+          ],
+          "status": "completed",
+          "usage": {
+            "input_tokens": 30,
+            "input_tokens_details": {
+              "cached_tokens": 5
+            },
+            "output_tokens": 12,
+            "output_tokens_details": {
+              "reasoning_tokens": 3
+            }
+          }
+        },
+        "type": "response.completed"
+      }
+    ],
+    "framing": "named SSE",
+    "second": [
+      {
+        "response": {
+          "id": "resp_fixture_2",
+          "object": "response",
+          "output": [],
+          "status": "in_progress"
+        },
+        "type": "response.created"
+      },
+      {
+        "item": {
+          "content": [],
+          "id": "message_fixture_2",
+          "role": "assistant",
+          "type": "message"
+        },
+        "output_index": 0,
+        "type": "response.output_item.added"
+      },
+      {
+        "content_index": 0,
+        "output_index": 0,
+        "part": {
+          "annotations": [],
+          "text": "",
+          "type": "output_text"
+        },
+        "type": "response.content_part.added"
+      },
+      {
+        "content_index": 0,
+        "delta": "Both pixels inspected.",
+        "output_index": 0,
+        "type": "response.output_text.delta"
+      },
+      {
+        "item": {
+          "content": [
+            {
+              "annotations": [],
+              "text": "Both pixels inspected.",
+              "type": "output_text"
+            }
+          ],
+          "id": "message_fixture_2",
+          "role": "assistant",
+          "status": "completed",
+          "type": "message"
+        },
+        "output_index": 0,
+        "type": "response.output_item.done"
+      },
+      {
+        "response": {
+          "id": "resp_fixture_2",
+          "object": "response",
+          "output": [
+            {
+              "content": [
+                {
+                  "annotations": [],
+                  "text": "Both pixels inspected.",
+                  "type": "output_text"
+                }
+              ],
+              "id": "message_fixture_2",
+              "role": "assistant",
+              "status": "completed",
+              "type": "message"
+            }
+          ],
+          "status": "completed",
+          "usage": {
+            "input_tokens": 30,
+            "input_tokens_details": {
+              "cached_tokens": 5
+            },
+            "output_tokens": 12,
+            "output_tokens_details": {
+              "reasoning_tokens": 3
+            }
+          }
+        },
+        "type": "response.completed"
+      }
+    ]
+  }
+}

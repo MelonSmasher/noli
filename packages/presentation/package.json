@@ -1,0 +1,40 @@
+{
+  "name": "@melonsmasher/noli-presentation",
+  "version": "0.1.0",
+  "description": "Framework-independent Noli presentation logic shared by the desktop and mobile apps.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./brand": "./src/brand/index.ts",
+    "./changes": "./src/changes/index.ts",
+    "./composer": "./src/composer/index.ts",
+    "./forge": "./src/forge/index.ts",
+    "./metrics": "./src/metrics/index.ts",
+    "./motion": "./src/motion/index.ts",
+    "./pairing": "./src/pairing/index.ts",
+    "./radio": "./src/radio/index.ts",
+    "./terminal": "./src/terminal/index.ts",
+    "./themes": "./src/themes/index.ts",
+    "./timeline": "./src/timeline/index.ts",
+    "./xterm": "./src/xterm/index.ts"
+  },
+  "dependencies": {
+    "@melonsmasher/noli-contracts": "workspace:*",
+    "fflate": "0.8.2",
+    "jsonc-parser": "3.3.1",
+    "marked": "18.0.14"
+  },
+  "peerDependencies": {
+    "@xterm/xterm": "6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@xterm/xterm": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@xterm/xterm": "6.0.0"
+  }
+}

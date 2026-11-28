@@ -1,0 +1,57 @@
+[package]
+name = "noli-platform"
+description = "Small OS layers for Noli: private files, positional I/O, process groups, OS errors, signals and local IPC on Unix and Windows."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sha2 = "0.10.9"
+tokio = { workspace = true, features = ["fs", "net", "signal"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { workspace = true, features = ["signal", "fs", "hostname", "process", "user", "feature", "socket"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+] }
+# Wipes copies of Credential Manager secrets.
+zeroize = "1.9.0"
+
+[dev-dependencies]
+# Parses the workspace's sources for the opens-by-path guard, with line
+# numbers for what it finds.
+proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
+syn = { version = "2.0.119", features = ["full", "visit"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["io-util", "test-util"] }
+
+# The workspace forbids unsafe code. This crate is the one place that calls
+# Win32 (ACLs, Job Objects, pipe security, file identity): `deny` lets only
+# `src/windows/` opt in, with a SAFETY note on every unsafe block. Every other
+# lint matches the workspace.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"

@@ -1,0 +1,386 @@
+{
+  "schema": 1,
+  "provenance": {
+    "source": ".omp/research/cc-2.1.309/egress/response-fixtures.json",
+    "sha256": "ab44a94f2e52698f9b7f0f5122a75780856976133470e368343a02449f27c2c8"
+  },
+  "production_observation": {
+    "status": "source-implemented-runtime-unexecuted",
+    "owner": "noli-server::gateway::executor::response_campaign::composed_response_boundary",
+    "cases": "response.py::response_cases expands all original scenario rows at their actual owners; peer.py retains each case separately under the original profile/scenario row",
+    "boundaries": ["actual selected SDK/bridge and authenticated production listener/executor", "actual Source/PolicyRouter/RefreshAccessProvider and finalized ledger/caller debit", "unchanged native CLI", "separate captured-body adapter control", "immutable selected raw HTTP SDK for retry precedence"],
+    "native_sdk_limit": "CLI main SDK retries=0; selected raw HTTP SDK is compared against exact original recovered source contract, never called an executed raw native SDK",
+    "policy": "Original expectations/status/source pins unchanged. Mismatches stay failed and whole_response_parity stays false. No copied native continuation ordinals enter composed production input."
+  },
+  "rows": [
+    {
+      "id": "sse-event-payload-disagreement",
+      "input": "event: message_start\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+      "expected_static": "SDK admits by SSE event name, yields JSON object unchanged; application switches on payload type, therefore not a message_start. Do not silently rewrite type.",
+      "sources": [
+        "sdk-fromSSEResponse",
+        "Bkn"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "sse-unknown-name",
+      "input": "event: future_event\ndata: {\"type\":\"message_start\",\"message\":{}}\n\n",
+      "expected_static": "SDK ignores event name not on whitelist, even if JSON type looks recognized.",
+      "sources": [
+        "sdk-fromSSEResponse"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "sse-message-stop-not-terminal",
+      "input": "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\nevent: ping\ndata: {}\n\nevent: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"next\"}}\n\n",
+      "expected_static": "SDK yields both message_stop and following message_start; ping suppressed. EOF, abort, or error terminates.",
+      "sources": [
+        "sdk-fromSSEResponse"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "sse-line-splits",
+      "input": "event: message_start\r\ndata: {\"type\":\"message_start\",\r\ndata: \"message\":{\"id\":\"m\"}}\r\n\r\n",
+      "chunking": "Every possible byte boundary, including split CRLF and UTF-8 multibyte data.",
+      "expected_static": "Line decoder handles CR/LF boundaries; multiple data lines join with LF then JSON.parse.",
+      "sources": [
+        "sdk-line-decoder",
+        "sdk-sse-decoder",
+        "sdk-Yl",
+        "sdk-nm"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "sse-no-blank-eof",
+      "input": "event: message_stop\ndata: {\"type\":\"message_stop\"}",
+      "expected_static": "No dispatched SSE record until blank line; decoder flush processes final line but does not synthesize blank dispatch.",
+      "sources": [
+        "sdk-Yl",
+        "sdk-sse-decoder"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "sse-error-vs-http-error",
+      "input": "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"synthetic\"}}\n\n",
+      "expected_static": "SDK Ht has undefined status, response headers retained, type overloaded_error. HTTP529 produces status-bearing subclass; application fz recognizes overload independently.",
+      "sources": [
+        "sdk-fromSSEResponse",
+        "error-Ht",
+        "retry-shared"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "sse-completion-json-error",
+      "input": "event: completion\ndata: invalid-json\n\n",
+      "expected_static": "JSON.parse error propagates; unknown-name invalid JSON would not be parsed.",
+      "sources": [
+        "sdk-fromSSEResponse"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "SDK-admission"
+    },
+    {
+      "id": "signature-replacement",
+      "events": [
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "type": "thinking",
+            "thinking": "ignored-start",
+            "signature": "ignored-start"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "signature_delta",
+            "signature": "a"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "signature_delta",
+            "signature": "b"
+          }
+        }
+      ],
+      "expected_static": "CC resets initial thinking/signature to empty, signature becomes b not ab. Stable/beta SDK start behavior is separate.",
+      "sources": [
+        "Bkn",
+        "sdk-beta-message-accumulator"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "CLI-accumulation-not-canonical-ledger"
+    },
+    {
+      "id": "tool-json-server-blocks",
+      "events": [
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "type": "server_tool_use",
+            "id": "srv",
+            "name": "search",
+            "input": {
+              "ignored": 1
+            }
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "input_json_delta",
+            "partial_json": "{\"q\":"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "type": "input_json_delta",
+            "partial_json": "\"x\"}"
+          }
+        },
+        {
+          "type": "content_block_stop",
+          "index": 0
+        }
+      ],
+      "expected_static": "CC accumulates raw input text then ssn parses at block stop; server tool result blocks preserved opaque. SDK lazy partial input parsing supports mcp_tool_use too, while CC delta switch accepts tool_use/server_tool_use only.",
+      "sources": [
+        "Bkn",
+        "main-ssn",
+        "sdk-Ss",
+        "sdk-ia"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "CLI-assembly"
+    },
+    {
+      "id": "citations-and-unknown-block",
+      "expected_static": "citations_delta appends objects to text; non-text citation delta ignored; unknown started blocks copy through and survive default normalization.",
+      "sources": [
+        "Bkn",
+        "main-ssn"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "CLI-assembly"
+    },
+    {
+      "id": "block-order-closed-or-missing",
+      "expected_static": "Delta/stop referencing absent block\u2192xoe(unstarted); delta/stop on closed block\u2192xoe(closed); duplicate start of closed block rejected. Gateway must not erase malformed ordering.",
+      "sources": [
+        "Bkn"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "CLI-assembly"
+    },
+    {
+      "id": "stop-without-message-stop",
+      "expected_static": "Completed blocks plus string stop_reason, terminal flag and no open block can be accepted on EOF; open block at EOF is truncated even if stop_reason exists.",
+      "sources": [
+        "Bkn",
+        "main-ykn"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "response",
+      "comparison_layer": "CLI-assembly"
+    },
+    {
+      "id": "partial-output-retry-commit",
+      "expected_static": "Completed non-thinking output commits; network/overload errors generally keepPartial rather than duplicate request. Thinking-only/network may retry twice, stall once. Partial text with no completed block is a different state.",
+      "sources": [
+        "main-M_r",
+        "main-ykn",
+        "main-gkn",
+        "Bkn"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "executor",
+      "comparison_layer": "application-recovery"
+    },
+    {
+      "id": "usage-zero-null-omitted",
+      "pure_functions": [
+        "main-XEe",
+        "main-ETo"
+      ],
+      "expected_static": "XEe zero input/cache preserves previous positive count, output0 replaces. ETo accepts0 for all supplied totals. null/omitted retain except supplied cache_creation resets missing TTL buckets in ETo.",
+      "parent_observation": "../offline/original-usage-observations.json",
+      "sources": [
+        "main-XEe",
+        "main-ETo"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "usage",
+      "comparison_layer": "CLI-accumulation-not-canonical-ledger"
+    },
+    {
+      "id": "usage-single-ttl",
+      "pure_functions": [
+        "main-XEe",
+        "main-ETo"
+      ],
+      "expected_static": "With prior5m3 and new1h7, XEe can retain5m3 yet creation total7; ETo resets5m0 total7. Do not repair this into sum10.",
+      "parent_observation": "../offline/original-usage-observations.json",
+      "sources": [
+        "main-XEe",
+        "main-ETo"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "usage",
+      "comparison_layer": "CLI-accumulation-not-canonical-ledger"
+    },
+    {
+      "id": "sdk-retry-header-precedence",
+      "cases": [
+        {
+          "retry-after-ms": "0",
+          "retry-after": "2"
+        },
+        {
+          "retry-after-ms": "-1",
+          "retry-after": "2"
+        },
+        {
+          "retry-after-ms": "2147483648"
+        },
+        {
+          "x-should-retry": "false",
+          "status": 529
+        },
+        {
+          "x-should-retry": "true",
+          "status": 400
+        }
+      ],
+      "expected_static": "SDK ms0 falls through to seconds; negative nonzero suppresses seconds then falls back to jitter; oversized falls back. x-should-retry overrides status except first401 tokenCache invalidation precedes it.",
+      "sources": [
+        "sdk-retryRequest",
+        "sdk-shouldRetry",
+        "sdk-calculateDefaultRetryTimeoutMillis"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "executor",
+      "comparison_layer": "application-recovery"
+    },
+    {
+      "id": "app-retry-delay-differs",
+      "cases": [
+        "HTTP-date retry-after",
+        "2.5",
+        "-1"
+      ],
+      "expected_static": "Application l$ uses parseInt seconds and Math.max with upward-jitter backoff; HTTP-date ignored. SDK parses float or HTTP-date and uses downward jitter.",
+      "sources": [
+        "retry-shared",
+        "retry-jitter",
+        "sdk-retryRequest"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "executor",
+      "comparison_layer": "application-recovery"
+    },
+    {
+      "id": "oauth401-vs-api-key401",
+      "expected_static": "SDK tokenCache used\u2192one invalidation flag regardless x-should-retry:false; API-key has no refresh. Bkn SDK retries0 and application LS owns stored OAuth refresh; common Bt one foreground replay only if route does not own401.",
+      "sources": [
+        "sdk-shouldRetry",
+        "eRe",
+        "shared-Or",
+        "shared-LS"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "executor",
+      "comparison_layer": "application-recovery"
+    },
+    {
+      "id": "abort-vs-timeout",
+      "expected_static": "User abort should not trigger automatic duplicate inference. SDK fetch timer covers headers only; stream event/byte watchdogs are separate. L$e swallowed in raw stream but CC checks caller abort and retains partial only configured SDK lane.",
+      "sources": [
+        "sdk-fetchWithTimeout",
+        "sdk-fromSSEResponse",
+        "Bkn"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "executor",
+      "comparison_layer": "CLI-assembly"
+    },
+    {
+      "id": "essential-only-egress",
+      "expected_static": "Under fake invalid API-key + default firstParty host, essential settings/policy GETs can occur although bootstrap/feedback/Bt ordinary calls disabled. Parent already observed isolated native case.",
+      "parent_observation": "../offline/native-capture.json",
+      "sources": [
+        "policy-GK",
+        "policy-base-gates",
+        "chunk-mndj8ak1",
+        "settings-ve",
+        "policy-Yt",
+        "shared-lg"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "producer",
+      "comparison_layer": "CLI-assembly"
+    },
+    {
+      "id": "analytics401-anonymous-retry",
+      "expected_static": "Standard analytics exporter authenticated401 retries once without auth, unless tenant-grant rules; not general API OAuth behavior.",
+      "sources": [
+        "shared-analytics-exporter"
+      ],
+      "status": "authored-unexecuted",
+      "evidence_class": "recovered-source",
+      "owner": "producer",
+      "comparison_layer": "application-recovery"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema":1,
+  "provenance":"ProducerImplement measured installed release/package bytes; no runtime campaign has executed",
+  "release":"18.12.6-omp-linux-x64-85d9daf3a05fc76e8cd425ae1904eb576af8d21cc85fcf4690742626e07ccfa4",
+  "version":"18.12.6",
+  "historical_not_selected":"18.10.4",
+  "bun_readiness_version":"1.4.3",
+  "binary_sha256":"85d9daf3a05fc76e8cd425ae1904eb576af8d21cc85fcf4690742626e07ccfa4",
+  "sdk_ready_sha256":"2d306a1eb3f090113ad273813ac2e2b65044eeb176359e83bec17324c7225776",
+  "bun_lock_sha256":"881be94e4060323cb563ab6c1f589c3f8ab38c695c1f4e1ab563aeaa1d22ea16",
+  "official_package_tgz_sha256":"8088b050a405cc4073c8f4b32d338ebb0ecc2f0d18be05852f20960b73e819e1",
+  "package_tree_sha256":{
+    "pi-coding-agent":"2a489f017e291a21a511b9148e5a929e941f4e2c757af7fbabe8b7737c41d4ba",
+    "pi-ai":"e320e31d6fcabbd1660df2b76e78da1fe032198f1c1648534a01cb0e458874a1",
+    "pi-agent-core":"c4d4ca63c6e4619c553cb5184492199498237123ed3c2ae1eb784d99eca17c18",
+    "pi-utils":"dea25fba82969d7a948ff6ed1a32cdf81b2cb6f2e79a3088c813fe9d625d7568",
+    "pi-catalog":"c194e93090442a9949be411ee053893d2c9b3381826e55c0d116dd497c7405da",
+    "pi-wire":"93bbc34bc88ebfe1cc845595f74e61a6d94f37e7733f596929ec2dd65fb78fd0",
+    "pi-natives":"14cae7a678e53931411804a80e9c999213d2a08835cb60b740222bfe2949f75b"
+  },
+  "tree_digest_algorithm":"Reject symlinks; sort recursive relative POSIX paths; SHA256 stream each u64le(path UTF8 byte length), path UTF8 bytes, u64le(file byte length), actual file bytes",
+  "bridge_release":"0.9.6-adcc0b4f069e78fcbc60270a2029a0ff567f9ff4",
+  "bridge_tree_sha256":"7894bb774f702ba047a751d284c079d02752aa1781ad3515888727f8172d1af1",
+  "production_test":"selected_sdk_bridge_listener_executor_adapter_resume",
+  "container_argv":["/managed-production","--ignored","--exact","selected_sdk_bridge_listener_executor_adapter_resume","--nocapture","--test-threads=1"],
+  "environment":{"NOLI_PARITY_OMP_RELEASE":"/managed-runtime","NOLI_PARITY_BRIDGE_RELEASE":"/managed-bridge","HOME":"fresh synthetic temporary home"},
+  "channels":["api_key","subscription"],
+  "expected_smoke_contract":{"runtime_records":2,"actual_generations_per_channel":2,"ledger_per_channel":{"count":2,"input":14,"output":4,"cache_read":6,"cache_write":0},"session":"same authenticated native session across restart","helper_endpoints":"explicitly opted out, no sends"},
+  "success_token":"ANTHROPIC_MANAGED_PARITY_OK",
+  "runtime_record_prefix":"ANTHROPIC_MANAGED_RUNTIME ",
+  "status":"authored-unexecuted",
+  "boundaries":["This synthetic composed smoke is not native CC equality.","Local estimation is not provider count_tokens; that producer was not found in selected pi-ai source.","Native compaction/tool search/cache warming remain separate required conditional branches, not passed by opt-outs."]
+}

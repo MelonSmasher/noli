@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.16)
+project(noli_native_stream_gzip LANGUAGES C)
+
+# Never discover a host zlib, download source, or build test executables.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(ZLIB_COMPAT ON CACHE BOOL "" FORCE)
+set(ZLIB_ALIASES OFF CACHE BOOL "" FORCE)
+set(ZLIB_SYMBOL_PREFIX "noli_stream_z_" CACHE STRING "" FORCE)
+set(WITH_OPTIM ON CACHE BOOL "" FORCE)
+set(WITH_RUNTIME_CPU_DETECTION ON CACHE BOOL "" FORCE)
+set(WITH_REDUCED_MEM OFF CACHE BOOL "" FORCE)
+set(WITH_CRC32_CHORBA ON CACHE BOOL "" FORCE)
+set(WITH_NEW_STRATEGIES ON CACHE BOOL "" FORCE)
+set(WITH_NATIVE_INSTRUCTIONS OFF CACHE BOOL "" FORCE)
+set(WITH_INFLATE_STRICT ON CACHE BOOL "" FORCE)
+set(WITH_DFLTCC_DEFLATE OFF CACHE BOOL "" FORCE)
+set(WITH_DFLTCC_INFLATE OFF CACHE BOOL "" FORCE)
+set(INSTALL_UTILS OFF CACHE BOOL "" FORCE)
+set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../zlib-ng" zlib-ng)
+set_target_properties(zlib-ng PROPERTIES OUTPUT_NAME noli_stream_zlib)
+
+# Upstream prefixes its API and historical zlib internals. Also isolate its
+# newer dispatch kernels/data so another static zlib-ng cannot interpose them.
+if(MSVC)
+    target_compile_options(zlib-ng PRIVATE "/FI${CMAKE_CURRENT_SOURCE_DIR}/private-symbols.h")
+else()
+    target_compile_options(zlib-ng PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/private-symbols.h")
+endif()
+
+add_library(noli_stream_gzip STATIC stream.c)
+set_target_properties(noli_stream_gzip PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES)
+target_link_libraries(noli_stream_gzip PRIVATE zlib-ng)
+install(TARGETS noli_stream_gzip zlib-ng ARCHIVE DESTINATION lib)

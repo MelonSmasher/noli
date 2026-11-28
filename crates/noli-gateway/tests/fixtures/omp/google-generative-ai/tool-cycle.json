@@ -1,0 +1,435 @@
+{
+  "api": "google-generative-ai",
+  "gates": [
+    "GW81-RECORD",
+    "GW-84-LOSSLESS"
+  ],
+  "inventory": [
+    "GW-INV-044",
+    "GW-INV-045",
+    "GW-INV-023"
+  ],
+  "provenance": {
+    "api": "google-generative-ai",
+    "binding": "native-sdk",
+    "bridge": "not-loaded; #74a registration is separately gated",
+    "bun": "1.4.2",
+    "egressPositiveControl": true,
+    "eventTypes": [
+      [
+        "start",
+        "thinking_start",
+        "thinking_delta",
+        "thinking_end",
+        "toolcall_start",
+        "toolcall_delta",
+        "toolcall_end",
+        "toolcall_start",
+        "toolcall_delta",
+        "toolcall_end",
+        "done"
+      ],
+      [
+        "start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "done"
+      ]
+    ],
+    "lockSha256": "6d101e8c4763ab804ee5289165f27781070ca762a5e52fa92d1526d13cc01101",
+    "packageManifestSha256": {
+      "pi-agent-core": "b3c7087a6118b4db5fce49ef7ff46cafed006a5d73fe84a2d73f109680a1b681",
+      "pi-ai": "1edc80ffed2fb2424760c3462b00a1726631e2fee2e50ebc952201a49959a83e",
+      "pi-catalog": "0052c85a9e5344e6f8e7a760877bdc3ac1fbf616d3a8c679f6f91f1ee5735413",
+      "pi-coding-agent": "2ed358ce86d25264867133d1bd72db8ea9fc865613dec310bcb2f230af96649d"
+    },
+    "packageTreeSha256": {
+      "pi-agent-core": "e19a7e1f6292966febbdc80e6c999d0088d95956af508813e4991847ccfaedf4",
+      "pi-ai": "8919dc3b8d41dc5bb9c2c4c511342cd0467035f48dd2e56ac71a246db37814b5",
+      "pi-catalog": "0afa6bccf81edbeddfb27de580e8edaa8547f0d4adfc3e67aeebdc2b637e7087",
+      "pi-coding-agent": "c0a9201cbecef2358fb404801f67833e3038046b76ca448f58ecdc8f0461b0da"
+    },
+    "results": [
+      {
+        "api": "google-generative-ai",
+        "content": [
+          {
+            "thinking": "Inspect both labels.",
+            "thinkingSignature": "Zml4dHVyZS1nb29nbGUtdGhvdWdodA==",
+            "type": "thinking"
+          },
+          {
+            "arguments": {
+              "label": "first"
+            },
+            "id": "inspect_GENERATED_1",
+            "name": "inspect",
+            "thoughtSignature": "Zml4dHVyZS1nb29nbGUtY2FsbC0x",
+            "type": "toolCall"
+          },
+          {
+            "arguments": {
+              "label": "second"
+            },
+            "id": "inspect_GENERATED_2",
+            "name": "inspect",
+            "thoughtSignature": "Zml4dHVyZS1nb29nbGUtY2FsbC0y",
+            "type": "toolCall"
+          }
+        ],
+        "duration": 0,
+        "model": "gemini-2.5-pro",
+        "provider": "google",
+        "role": "assistant",
+        "stopReason": "toolUse",
+        "timestamp": 1700000000100,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 0,
+          "cost": {
+            "cacheRead": 6.249999999999999e-7,
+            "cacheWrite": 0,
+            "input": 0.00003125,
+            "output": 0.00015,
+            "total": 0.000181875
+          },
+          "input": 25,
+          "output": 15,
+          "reasoningTokens": 3,
+          "totalTokens": 45
+        }
+      },
+      {
+        "api": "google-generative-ai",
+        "content": [
+          {
+            "text": "Both pixels inspected.",
+            "type": "text"
+          }
+        ],
+        "duration": 0,
+        "model": "gemini-2.5-pro",
+        "provider": "google",
+        "role": "assistant",
+        "stopReason": "stop",
+        "timestamp": 1700000000101,
+        "ttft": 0,
+        "usage": {
+          "cacheRead": 5,
+          "cacheWrite": 0,
+          "cost": {
+            "cacheRead": 6.249999999999999e-7,
+            "cacheWrite": 0,
+            "input": 0.00003125,
+            "output": 0.00015,
+            "total": 0.000181875
+          },
+          "input": 25,
+          "output": 15,
+          "reasoningTokens": 3,
+          "totalTokens": 45
+        }
+      }
+    ],
+    "sourceModel": "google/gemini-2.5-pro",
+    "versions": {
+      "pi-agent-core": "18.8.2",
+      "pi-ai": "18.8.2",
+      "pi-catalog": "18.8.2",
+      "pi-coding-agent": "18.8.2"
+    },
+    "wireApi": "google-generative-ai"
+  },
+  "requests": [
+    {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Inspect the attached pixel twice."
+              },
+              {
+                "inlineData": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                  "mimeType": "image/png"
+                }
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {
+          "maxOutputTokens": 4096,
+          "thinkingConfig": {
+            "includeThoughts": true,
+            "thinkingBudget": 1024
+          }
+        },
+        "systemInstruction": {
+          "parts": [
+            {
+              "text": "You are a loopback protocol recorder. Use the inspect tool, then report the result."
+            }
+          ]
+        },
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Inspect a fixture pixel",
+                "name": "inspect",
+                "parametersJsonSchema": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "bodyRaw": "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Inspect the attached pixel twice.\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\"}]},\"tools\":[{\"functionDeclarations\":[{\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"parametersJsonSchema\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"]}}]}],\"generationConfig\":{\"maxOutputTokens\":4096,\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingBudget\":1024}}}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "connection": "keep-alive",
+        "content-length": "661",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "user-agent": "Bun/1.4.2",
+        "x-goog-api-key": "[REDACTED]"
+      },
+      "method": "POST",
+      "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent",
+      "query": "alt=sse"
+    },
+    {
+      "body": {
+        "contents": [
+          {
+            "parts": [
+              {
+                "text": "Inspect the attached pixel twice."
+              },
+              {
+                "inlineData": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                  "mimeType": "image/png"
+                }
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "parts": [
+              {
+                "text": "Inspect both labels.",
+                "thought": true,
+                "thoughtSignature": "Zml4dHVyZS1nb29nbGUtdGhvdWdodA=="
+              },
+              {
+                "functionCall": {
+                  "args": {
+                    "label": "first"
+                  },
+                  "name": "inspect"
+                },
+                "thoughtSignature": "Zml4dHVyZS1nb29nbGUtY2FsbC0x"
+              },
+              {
+                "functionCall": {
+                  "args": {
+                    "label": "second"
+                  },
+                  "name": "inspect"
+                },
+                "thoughtSignature": "Zml4dHVyZS1nb29nbGUtY2FsbC0y"
+              }
+            ],
+            "role": "model"
+          },
+          {
+            "parts": [
+              {
+                "functionResponse": {
+                  "name": "inspect",
+                  "response": {
+                    "output": "Observed first."
+                  }
+                }
+              },
+              {
+                "functionResponse": {
+                  "name": "inspect",
+                  "response": {
+                    "output": "Observed second."
+                  }
+                }
+              }
+            ],
+            "role": "user"
+          },
+          {
+            "parts": [
+              {
+                "text": "Tool result image:"
+              },
+              {
+                "inlineData": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                  "mimeType": "image/png"
+                }
+              },
+              {
+                "text": "Tool result image:"
+              },
+              {
+                "inlineData": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+                  "mimeType": "image/png"
+                }
+              }
+            ],
+            "role": "user"
+          }
+        ],
+        "generationConfig": {
+          "maxOutputTokens": 4096,
+          "thinkingConfig": {
+            "includeThoughts": true,
+            "thinkingBudget": 1024
+          }
+        },
+        "systemInstruction": {
+          "parts": [
+            {
+              "text": "You are a loopback protocol recorder. Use the inspect tool, then report the result."
+            }
+          ]
+        },
+        "tools": [
+          {
+            "functionDeclarations": [
+              {
+                "description": "Inspect a fixture pixel",
+                "name": "inspect",
+                "parametersJsonSchema": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "bodyRaw": "{\"contents\":[{\"role\":\"user\",\"parts\":[{\"text\":\"Inspect the attached pixel twice.\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]},{\"role\":\"model\",\"parts\":[{\"thought\":true,\"text\":\"Inspect both labels.\",\"thoughtSignature\":\"Zml4dHVyZS1nb29nbGUtdGhvdWdodA==\"},{\"functionCall\":{\"name\":\"inspect\",\"args\":{\"label\":\"first\"}},\"thoughtSignature\":\"Zml4dHVyZS1nb29nbGUtY2FsbC0x\"},{\"functionCall\":{\"name\":\"inspect\",\"args\":{\"label\":\"second\"}},\"thoughtSignature\":\"Zml4dHVyZS1nb29nbGUtY2FsbC0y\"}]},{\"role\":\"user\",\"parts\":[{\"functionResponse\":{\"name\":\"inspect\",\"response\":{\"output\":\"Observed first.\"}}},{\"functionResponse\":{\"name\":\"inspect\",\"response\":{\"output\":\"Observed second.\"}}}]},{\"role\":\"user\",\"parts\":[{\"text\":\"Tool result image:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}},{\"text\":\"Tool result image:\"},{\"inlineData\":{\"mimeType\":\"image/png\",\"data\":\"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=\"}}]}],\"systemInstruction\":{\"parts\":[{\"text\":\"You are a loopback protocol recorder. Use the inspect tool, then report the result.\"}]},\"tools\":[{\"functionDeclarations\":[{\"name\":\"inspect\",\"description\":\"Inspect a fixture pixel\",\"parametersJsonSchema\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\"}},\"required\":[\"label\"]}}]}],\"generationConfig\":{\"maxOutputTokens\":4096,\"thinkingConfig\":{\"includeThoughts\":true,\"thinkingBudget\":1024}}}",
+      "headers": {
+        "accept": "text/event-stream",
+        "accept-encoding": "gzip, deflate, br, zstd",
+        "connection": "keep-alive",
+        "content-length": "1569",
+        "content-type": "application/json",
+        "host": "127.0.0.1:MOCK_PORT",
+        "user-agent": "Bun/1.4.2",
+        "x-goog-api-key": "[REDACTED]"
+      },
+      "method": "POST",
+      "path": "/v1beta/models/gemini-2.5-pro:streamGenerateContent",
+      "query": "alt=sse"
+    }
+  ],
+  "schemaVersion": 1,
+  "scriptedResponses": {
+    "compact": null,
+    "first": [
+      {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Inspect both labels.",
+                  "thought": true,
+                  "thoughtSignature": "Zml4dHVyZS1nb29nbGUtdGhvdWdodA=="
+                },
+                {
+                  "functionCall": {
+                    "args": {
+                      "label": "first"
+                    },
+                    "name": "inspect"
+                  },
+                  "thoughtSignature": "Zml4dHVyZS1nb29nbGUtY2FsbC0x"
+                },
+                {
+                  "functionCall": {
+                    "args": {
+                      "label": "second"
+                    },
+                    "name": "inspect"
+                  },
+                  "thoughtSignature": "Zml4dHVyZS1nb29nbGUtY2FsbC0y"
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "responseId": "gemini_fixture_1",
+        "usageMetadata": {
+          "cachedContentTokenCount": 5,
+          "candidatesTokenCount": 12,
+          "promptTokenCount": 30,
+          "thoughtsTokenCount": 3,
+          "totalTokenCount": 45
+        }
+      }
+    ],
+    "framing": "data SSE",
+    "second": [
+      {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Both pixels inspected.",
+                  "thoughtSignature": "Zml4dHVyZS1nb29nbGUtdGV4dA=="
+                }
+              ],
+              "role": "model"
+            },
+            "finishReason": "STOP",
+            "index": 0
+          }
+        ],
+        "responseId": "gemini_fixture_2",
+        "usageMetadata": {
+          "cachedContentTokenCount": 5,
+          "candidatesTokenCount": 12,
+          "promptTokenCount": 30,
+          "thoughtsTokenCount": 3,
+          "totalTokenCount": 45
+        }
+      }
+    ]
+  }
+}

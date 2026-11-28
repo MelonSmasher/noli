@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "kind": "noli-anthropic-transport-source-provenance",
+  "upstream": [
+    {
+      "package": "btls",
+      "version": "0.5.6",
+      "archive_url": "https://static.crates.io/crates/btls/btls-0.5.6.crate",
+      "archive_sha256": "2c5e60b8c8d282c86360cab651ded04ab0335a7b5390c8d34145cbeab8cacf5f"
+    },
+    {
+      "package": "btls-sys",
+      "version": "0.5.6",
+      "archive_url": "https://static.crates.io/crates/btls-sys/btls-sys-0.5.6.crate",
+      "archive_sha256": "9b1b8638a2e1c38a5ae4efa90ae57e643baec35a30d03fc5b399b893adc4954b"
+    },
+    {
+      "package": "crc32fast",
+      "version": "1.5.2",
+      "archive_url": "https://static.crates.io/crates/crc32fast/crc32fast-1.5.2.crate",
+      "archive_sha256": "01a7799fd6b852db0e61728dde9a204c423b44d689dbd432522543614b490e78"
+    },
+    {
+      "package": "flate2",
+      "version": "1.1.10",
+      "archive_url": "https://static.crates.io/crates/flate2/flate2-1.1.10.crate",
+      "archive_sha256": "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
+    },
+    {
+      "package": "http2",
+      "version": "0.5.20",
+      "archive_url": "https://static.crates.io/crates/http2/http2-0.5.20.crate",
+      "archive_sha256": "92d3114be2f413b2e491e686b93a28cda30c355cffc8d091a57f8be4b1342896"
+    },
+    {
+      "package": "libz-sys",
+      "version": "1.1.30",
+      "archive_url": "https://static.crates.io/crates/libz-sys/libz-sys-1.1.30.crate",
+      "archive_sha256": "f710a23e6dbf193214fd46ca56a9d6864e550abe86202184532ae7275e46de19"
+    },
+    {
+      "package": "tokio-btls",
+      "version": "0.5.6",
+      "archive_url": "https://static.crates.io/crates/tokio-btls/tokio-btls-0.5.6.crate",
+      "archive_sha256": "2e1fd638ec35427faf3b8f412e0fdd6fae76591d79dba40f38fa667d22bc44dd"
+    },
+    {
+      "package": "tokio-socks",
+      "version": "0.5.3",
+      "archive_url": "https://static.crates.io/crates/tokio-socks/tokio-socks-0.5.3.crate",
+      "archive_sha256": "a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615"
+    },
+    {
+      "package": "webpki-root-certs",
+      "version": "1.0.7",
+      "archive_url": "https://static.crates.io/crates/webpki-root-certs/webpki-root-certs-1.0.7.crate",
+      "archive_sha256": "f31141ce3fc3e300ae89b78c0dd67f9708061d1d2eda54b8209346fd6be9a92c"
+    },
+    {
+      "package": "wreq",
+      "version": "0.16.1",
+      "archive_url": "https://static.crates.io/crates/wreq/wreq-0.16.1.crate",
+      "archive_sha256": "16454175c8cb23d4a7285bab53b72460686195f5aef655d1abad70ab97ef46d4"
+    },
+    {
+      "package": "wreq-proto",
+      "version": "0.2.6",
+      "archive_url": "https://static.crates.io/crates/wreq-proto/wreq-proto-0.2.6.crate",
+      "archive_sha256": "cb4d829f0427a5064829976fe790641ca21abb1d83d844812baf022dc0bdf2db"
+    },
+    {
+      "package": "wreq-rt",
+      "version": "0.2.2-rc.4",
+      "archive_url": "https://static.crates.io/crates/wreq-rt/wreq-rt-0.2.2-rc.4.crate",
+      "archive_sha256": "99e9bce67a3fa3dd3f1503f066d86661c9caf399a763d3bd184da7afaf886c8b"
+    }
+  ],
+  "native": {
+    "boringssl_revision": "91a66a59b6c1435120ff83e245d7719411294386",
+    "btls_revision": "4edbf5d716ba014384569ac5c631cea83827abfc",
+    "zlib_version": "1.3.2",
+    "zlib_source": "libz-sys-1.1.30/src/zlib",
+    "fiat_license": "Apache-2.0 (actual pinned BoringSSL revision)",
+    "restored_source_notices": [
+      {
+        "path": "third_party/fiat/LICENSE",
+        "url": "https://raw.githubusercontent.com/google/boringssl/91a66a59b6c1435120ff83e245d7719411294386/third_party/fiat/LICENSE",
+        "git_blob_sha1": "3bc4b882eb49636a5d0a154867a8325becbff0ab",
+        "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+      },
+      {
+        "path": "third_party/fiat/AUTHORS",
+        "url": "https://raw.githubusercontent.com/google/boringssl/91a66a59b6c1435120ff83e245d7719411294386/third_party/fiat/AUTHORS",
+        "git_blob_sha1": "b67f8f97c1585893b44d009ee717b341f79d4ead",
+        "sha256": "ad74c036a6afaedc418fed65f171c877c2f74a4c70938a03930aa11c98a20508"
+      },
+      {
+        "path": "AUTHORS",
+        "url": "https://raw.githubusercontent.com/google/boringssl/91a66a59b6c1435120ff83e245d7719411294386/AUTHORS",
+        "git_blob_sha1": "f3e85c03ad996330d1ed4ce764c708e06ae26585",
+        "sha256": "6e5283f25977ae2fbbf5fd8a840b7184b2b48915279c10bf01107263d3f26936"
+      },
+      {
+        "path": "third_party/googletest/LICENSE",
+        "url": "https://raw.githubusercontent.com/google/boringssl/91a66a59b6c1435120ff83e245d7719411294386/third_party/googletest/LICENSE",
+        "git_blob_sha1": "1941a11f8ce94389160b458927a29ba217542818",
+        "sha256": "9702de7e4117a8e2b20dafab11ffda58c198aede066406496bef670d40a22138"
+      }
+    ]
+  },
+  "patched_sources": [
+    "vendor/btls-sys",
+    "vendor/wreq",
+    "vendor/libz-sys"
+  ],
+  "local_patch_notices": [
+    "btls-sys-NOLI-PATCHES.md",
+    "wreq-NOLI-PATCHES.md",
+    "libz-sys-NOLI-PATCHES.md"
+  ],
+  "qualification": "Immutable upstream/source-notice identities only. Retain exact Noli revision and selected anthropic-transport-build.json, compiler/SDK/container pins and independent review/runtime evidence separately; no executed parity claim.",
+  "scope": "Transport additions only, not a full SBOM or complete audit of previously linked dependencies. No proprietary CLI redistribution."
+}

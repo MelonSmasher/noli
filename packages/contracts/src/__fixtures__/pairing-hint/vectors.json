@@ -1,0 +1,278 @@
+{
+  "comment": "Shared vectors for the Noli pairing hint (noli#27). crates/noli-mesh/src/pairing_hint.rs must produce each valid payload from its made inputs; decodePairingHint must accept every valid and accepted payload and reject each invalid one with its problem, all at now_ms. Names follow display_name's rule: Mesh Core's control and whitespace sets spelled out, never a language's trim.",
+  "version": 1,
+  "max_bytes": 512,
+  "lifetime_ms": 600000,
+  "clock_skew_ms": 300000,
+  "name_max_chars": 80,
+  "now_ms": 1800000000000,
+  "valid": [
+    {
+      "description": "a plain name",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "studio",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "the name discovery shows: control characters removed and trimmed",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "  Studio\u0007 Mac\n ",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"Studio Mac\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "quotes, backslashes and non-ASCII stay readable",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "Alex's \"rack\" \\ 🖥️ Büro",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"Alex's \\\"rack\\\" \\\\ 🖥️ Büro\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "the longest name, 80 four-byte characters",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "an empty name becomes Noli, as in discovery",
+      "made": {
+        "instance_id": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "name": " \t ",
+        "now_ms": 1800000000001
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"name\":\"Noli\",\"expires_ms\":1800000600001}"
+    },
+    {
+      "description": "U+FEFF is not whitespace to Mesh Core, so it stays",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "studio﻿",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio﻿\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "NBSP, U+2028 and U+3000 around the name are trimmed; inside it they stay",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "  stu dio　",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"stu dio\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "a bidi override is neither space nor control, so it stays, as in discovery",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "‮oiduts‬",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"‮oiduts‬\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "a C1 control (NEL) is removed before trimming",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "studio",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}"
+    },
+    {
+      "description": "truncation at 80 characters never leaves a trailing space",
+      "made": {
+        "instance_id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bc",
+        "now_ms": 1800000000000
+      },
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"expires_ms\":1800000600000}"
+    }
+  ],
+  "accepted": [
+    {
+      "description": "a hint made on a clock five minutes ahead",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000900000}"
+    },
+    {
+      "description": "a hint about to expire",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000000001}"
+    }
+  ],
+  "invalid": [
+    {
+      "description": "one byte over the bound",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"expires_ms\":1800000600000                                                                                                                                                                                                                                                                                                    }",
+      "problem": "oversized"
+    },
+    {
+      "description": "far over the bound",
+      "payload": "{                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                }",
+      "problem": "oversized"
+    },
+    {
+      "description": "not JSON: a web address",
+      "payload": "https://example.com/pair?key=abc",
+      "problem": "not_noli"
+    },
+    {
+      "description": "JSON without the hint key",
+      "payload": "{\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "not_noli"
+    },
+    {
+      "description": "a JSON array",
+      "payload": "[1,\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\"]",
+      "problem": "not_noli"
+    },
+    {
+      "description": "JSON null",
+      "payload": "null",
+      "problem": "not_noli"
+    },
+    {
+      "description": "a newer format",
+      "payload": "{\"noli_pairing_hint\":2,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "unknown_version"
+    },
+    {
+      "description": "a newer format with different fields",
+      "payload": "{\"noli_pairing_hint\":3,\"transaction\":\"abc\"}",
+      "problem": "unknown_version"
+    },
+    {
+      "description": "version zero",
+      "payload": "{\"noli_pairing_hint\":0,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "version as a string",
+      "payload": "{\"noli_pairing_hint\":\"1\",\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "fractional version",
+      "payload": "{\"noli_pairing_hint\":1.5,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "an extra field naming an address",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000,\"address\":\"100.64.0.1:7443\"}",
+      "problem": "malformed"
+    },
+    {
+      "description": "an extra field carrying a key",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000,\"auth_key\":\"tskey-auth-abc\"}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a missing name",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a missing expiry",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\"}",
+      "problem": "malformed"
+    },
+    {
+      "description": "an uppercase fingerprint",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a short fingerprint",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcde\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a non-hex fingerprint",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdeg\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "an empty name",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name over 80 characters",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name with a control character",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"stu\\u001bdio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name with surrounding spaces",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\" studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a fractional expiry",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000000000.5}",
+      "problem": "malformed"
+    },
+    {
+      "description": "an expiry as a string",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":\"1800000600000\"}",
+      "problem": "malformed"
+    },
+    {
+      "description": "an expiry beyond safe integers",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":9223372036854775807}",
+      "problem": "malformed"
+    },
+    {
+      "description": "expired a millisecond ago",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1799999999999}",
+      "problem": "expired"
+    },
+    {
+      "description": "expiring now",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000000000}",
+      "problem": "expired"
+    },
+    {
+      "description": "valid for longer than any hint lives, beyond clock skew",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000900001}",
+      "problem": "future"
+    },
+    {
+      "description": "a name with a leading NBSP",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\" studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name with a trailing U+2028",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio \",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name with a trailing ideographic space",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio　\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name with a C1 control (NEL)",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"studio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    },
+    {
+      "description": "a name with a lone surrogate",
+      "payload": "{\"noli_pairing_hint\":1,\"instance_id\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"name\":\"stu\\ud800dio\",\"expires_ms\":1800000600000}",
+      "problem": "malformed"
+    }
+  ]
+}

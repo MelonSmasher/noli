@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "target": "esnext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "lib": ["esnext", "dom"],
+    "types": ["bun"]
+  },
+  "files": ["qualify.ts", "native.ts", "campaign.ts", "renderer-recovery.ts", "package-native.ts", "checks.ts", "checks.test.ts", "budgets.test.ts"]
+}
