@@ -21,11 +21,11 @@ const registry = {
   assets: new Map<string, Uint8Array<ArrayBuffer>>(),
   releases: new Map<string, Release>(),
   publishes: [] as string[], tamper: "none" as Tamper, redirect: "none" as Redirect,
-  lag: 0, lagged: 0, stall: null as Promise<void> | null,
+  lag: 0, lagged: 0, unreplicated: 0, stall: null as Promise<void> | null,
   corruptUpload: false, writes: 0,
   reset(tamper: Tamper = "none") {
     this.tarballs.clear(); this.assets.clear(); this.releases.clear(); this.publishes.length = 0;
-    this.tamper = tamper; this.redirect = "none"; this.lag = 0; this.lagged = 0; this.stall = null;
+    this.tamper = tamper; this.redirect = "none"; this.lag = 0; this.lagged = 0; this.unreplicated = 0; this.stall = null;
     this.corruptUpload = false; this.writes = 0;
   },
 };
@@ -73,6 +73,8 @@ beforeAll(() => {
           } };
         }
         if (!Object.keys(versions).length) return new Response("", { status: 404 });
+        // A brand-new package is not served until the registry replicates it.
+        if (registry.unreplicated > 0) { registry.unreplicated--; registry.lagged++; return new Response("", { status: 404 }); }
         if (registry.stall) await registry.stall;
         if (registry.tamper === "nonjson") return new Response("<html>maintenance</html>");
         if (registry.lag > 0) { registry.lag--; registry.lagged++; return Response.json({ name, versions: {} }); }
@@ -268,6 +270,18 @@ describe("tag publish", () => {
   test("waits for metadata that lists the new version a few polls after publishing", async () => {
     registry.reset();
     registry.lag = 2;
+    const result = await run([]);
+    expect(result.output).toContain(`@melonsmasher/noli-contracts@${VERSION} is not in the registry metadata yet (poll 1); waiting 1000 ms`);
+    expect(result.output).toContain(`@melonsmasher/noli-contracts@${VERSION} is not in the registry metadata yet (poll 2); waiting 2000 ms`);
+    expect(result.output).toContain(`@melonsmasher/noli-presentation@${VERSION} published tarball verified`);
+    expect(result.code).toBe(0);
+    expect(registry.lagged).toBe(2);
+    expect(registry.releases.has(TAG)).toBe(true);
+  }, 120_000);
+
+  test("waits for a brand-new package whose metadata answers 404 until the registry serves it", async () => {
+    registry.reset();
+    registry.unreplicated = 2;
     const result = await run([]);
     expect(result.output).toContain(`@melonsmasher/noli-contracts@${VERSION} is not in the registry metadata yet (poll 1); waiting 1000 ms`);
     expect(result.output).toContain(`@melonsmasher/noli-contracts@${VERSION} is not in the registry metadata yet (poll 2); waiting 2000 ms`);

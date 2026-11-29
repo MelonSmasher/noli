@@ -141,11 +141,12 @@ const REQUEST_RESERVE_MS = 1_000;
 
 /**
  * The version's `dist` from the registry metadata, polling with exponential
- * backoff (1 s doubling, capped at 30 s) only while the metadata answers 200
- * with a `versions` object that has no key for the version. Every request
- * is aborted at the deadline, and a response that completes after it is
- * refused. Any other answer (non-200, malformed body, a listed version
- * without an object `dist`) fails at once.
+ * backoff (1 s doubling, capped at 30 s) only while the version is not listed
+ * yet: the metadata answers 200 with a `versions` object that has no key for
+ * it, or 404 (a package's first publish is served only once the registry has
+ * replicated it). Every request is aborted at the deadline, and a response
+ * that completes after it is refused. Any other answer (another status, a
+ * malformed body, a listed version without an object `dist`) fails at once.
  */
 async function publishedDist(registry: string, pkg: Packed): Promise<unknown> {
   const what = `${pkg.name}@${pkg.version}`;
@@ -165,15 +166,17 @@ async function publishedDist(registry: string, pkg: Packed): Promise<unknown> {
     }
     if (Date.now() > deadline) throw new Error(`publish: registry metadata request ${polls} for ${what} completed after the deadline (${deadline - started} ms); refusing it`);
     const { status, body } = answer;
-    if (status !== 200) throw new Error(`publish: registry metadata for ${pkg.name} answered ${status}`);
-    const versions = field(body, "versions");
-    if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
-      throw new Error(`publish: registry metadata for ${pkg.name} is malformed (no versions object)`);
-    }
-    if (Object.hasOwn(versions, pkg.version)) {
-      const dist = field(versions, pkg.version, "dist");
-      if (!dist || typeof dist !== "object" || Array.isArray(dist)) throw new Error(`publish: registry metadata lists ${what} without a dist object`);
-      return dist;
+    if (status !== 200 && status !== 404) throw new Error(`publish: registry metadata for ${pkg.name} answered ${status}`);
+    if (status === 200) {
+      const versions = field(body, "versions");
+      if (!versions || typeof versions !== "object" || Array.isArray(versions)) {
+        throw new Error(`publish: registry metadata for ${pkg.name} is malformed (no versions object)`);
+      }
+      if (Object.hasOwn(versions, pkg.version)) {
+        const dist = field(versions, pkg.version, "dist");
+        if (!dist || typeof dist !== "object" || Array.isArray(dist)) throw new Error(`publish: registry metadata lists ${what} without a dist object`);
+        return dist;
+      }
     }
     // Leave the next request time to complete before the deadline rather than sleeping into it.
     const remaining = budget - (Date.now() - started) - REQUEST_RESERVE_MS;
