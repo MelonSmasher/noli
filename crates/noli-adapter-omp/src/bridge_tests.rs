@@ -590,6 +590,31 @@ async fn a_roster_larger_than_the_write_limit_loads_on_connect() {
     fixture.close().await;
 }
 
+/// Clients read a bridge API version they don't know as `unknown`; the
+/// server still never uses a roster that names one.
+#[tokio::test]
+async fn a_roster_naming_an_unknown_api_version_is_refused() {
+    let fixture = Fixture::new().await;
+    let mut events = fixture.rpc.hub.subscribe();
+    fixture.bridge.refresh_work(&fixture.rpc);
+    let mut peer = fixture.accept("parked").await;
+    next_controls(&mut events).await;
+    let request = peer.request("work.get").await;
+    peer.reply(&request, work(true)).await;
+    let bridge = fixture.bridge.clone();
+    let rpc = fixture.rpc.clone();
+    let listed = tokio::spawn(async move { bridge.list(&rpc, None).await });
+    let request = peer.request("capabilities.get").await;
+    peer.reply(&request, json!({"capabilities":{
+        "agents.list":{"available":true,"api":"public","detail":"registry"},
+        "agents.kill.live":{"available":true,"api":"public-v2","detail":"kill"}}})).await;
+    match timeout(listed).await.unwrap() {
+        Err(AgentError::Transport { message }) => assert!(message.contains("public-v2"), "{message}"),
+        other => panic!("expected the roster to be refused, got {other:?}"),
+    }
+    fixture.close().await;
+}
+
 #[tokio::test]
 async fn authoritative_roster_state_is_not_replaced_by_old_progress_status() {
     let fixture = Fixture::new().await;

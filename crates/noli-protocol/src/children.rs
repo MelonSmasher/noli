@@ -1,4 +1,8 @@
 //! Bridge-backed child lifecycle and control contract.
+//!
+//! These vocabularies come from the OMP bridge and grow with it, ahead of
+//! older clients: a value this build doesn't know decodes as `Unknown`
+//! rather than failing the frame that carries it.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -10,6 +14,7 @@ pub enum ChildState {
     Parked,
     Terminated,
     #[default]
+    #[serde(other)]
     Unknown,
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -19,6 +24,7 @@ pub enum ChildKind {
     Sub,
     Advisor,
     #[default]
+    #[serde(other)]
     Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -32,6 +38,8 @@ pub enum BridgeApi {
     SessionV1,
     #[serde(rename = "native-provenance-v1")]
     NativeProvenanceV1,
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -41,6 +49,8 @@ pub enum BridgeReason {
     HookChanged,
     RuntimeFailure,
     NotReady,
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct BridgeCapability {
@@ -60,6 +70,8 @@ pub enum DiscoveryStatus {
     Unavailable,
     None,
     NotRequested,
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -70,6 +82,8 @@ pub enum DiscoveryReason {
     LookupFailed,
     CapabilityUnavailable,
     NoRoot,
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct DiscoveryReport {
@@ -85,6 +99,7 @@ pub enum DefinitionSource {
     Bundled,
     User,
     Project,
+    #[serde(other)]
     Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -138,6 +153,8 @@ pub struct AgentTurnResult {
 pub enum KillMode {
     Live,
     Parked,
+    #[serde(other)]
+    Unknown,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct AgentKillResult {

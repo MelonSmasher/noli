@@ -1225,7 +1225,8 @@
         "internal",
         "main-only-v1",
         "session-v1",
-        "native-provenance-v1"
+        "native-provenance-v1",
+        "unknown"
       ],
       "type": "string"
     },
@@ -1264,7 +1265,8 @@
         "tool_missing",
         "hook_changed",
         "runtime_failure",
-        "not_ready"
+        "not_ready",
+        "unknown"
       ],
       "type": "string"
     },
@@ -2752,7 +2754,8 @@
         "no_scan_evidence",
         "lookup_failed",
         "capability_unavailable",
-        "no_root"
+        "no_root",
+        "unknown"
       ],
       "type": "string"
     },
@@ -2802,7 +2805,8 @@
         "inconclusive",
         "unavailable",
         "none",
-        "not_requested"
+        "not_requested",
+        "unknown"
       ],
       "type": "string"
     },
@@ -28047,7 +28051,8 @@
     "KillMode": {
       "enum": [
         "live",
-        "parked"
+        "parked",
+        "unknown"
       ],
       "type": "string"
     },

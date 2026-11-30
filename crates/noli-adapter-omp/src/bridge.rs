@@ -835,6 +835,14 @@ impl Bridge {
             let capabilities: BridgeCapabilities =
                 serde_json::from_value(caps["capabilities"].clone())
                     .map_err(|e| transport(e.to_string()))?;
+            // Clients read API versions they don't know as `unknown`; this
+            // server never calls into one, so such a roster stays unusable.
+            if let Some((name, _)) = capabilities.iter().find(|(_, c)| c.api == BridgeApi::Unknown) {
+                return Err(transport(format!(
+                    "Bridge capability {name} reports an API version this server doesn't know: {}",
+                    caps["capabilities"][name.as_str()]["api"]
+                )));
+            }
             let definitions = if capabilities
                 .get("definitions.list")
                 .is_some_and(|c| c.available)

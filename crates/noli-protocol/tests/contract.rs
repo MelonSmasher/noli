@@ -94,7 +94,7 @@ fn schema_rejects_an_unknown_event() {
 }
 
 #[test]
-fn child_roster_accepts_mixed_host_api_versions_but_rejects_unknown_versions() {
+fn child_roster_accepts_mixed_host_api_versions_and_reads_newer_ones_as_unknown() {
     let mut roster = serde_json::json!({
         "agents": [],
         "capabilities": {
@@ -121,8 +121,35 @@ fn child_roster_accepts_mixed_host_api_versions_but_rejects_unknown_versions() {
         serde_json::to_value(parsed).expect("serialize roster"),
         roster
     );
+    // From a newer bridge or server: the roster still reads, and only the
+    // values this build doesn't know are unknown.
     roster["capabilities"]["host.thread_read"]["api"] = serde_json::json!("main-only-v3");
-    assert!(serde_json::from_value::<noli_protocol::AgentsListResult>(roster).is_err());
+    roster["capabilities"]["host.thread_read"]["reason"] = serde_json::json!("quota_exhausted");
+    roster["discovery"]["status"] = serde_json::json!("deferred");
+    roster["discovery"]["reason"] = serde_json::json!("sandboxed");
+    roster["definitions"] =
+        serde_json::json!([{"name": "worker", "description": "", "source": "plugin"}]);
+    let parsed: noli_protocol::AgentsListResult =
+        serde_json::from_value(roster).expect("roster from a newer bridge");
+    let thread_read = &parsed.capabilities["host.thread_read"];
+    assert_eq!(thread_read.api, noli_protocol::BridgeApi::Unknown);
+    assert_eq!(thread_read.reason, Some(noli_protocol::BridgeReason::Unknown));
+    assert_eq!(
+        parsed.capabilities["host.attach_file"].api,
+        noli_protocol::BridgeApi::MainOnlyV1
+    );
+    assert_eq!(parsed.discovery.status, noli_protocol::DiscoveryStatus::Unknown);
+    assert_eq!(parsed.discovery.reason, Some(noli_protocol::DiscoveryReason::Unknown));
+    assert_eq!(parsed.definitions[0].source, noli_protocol::DefinitionSource::Unknown);
+}
+
+#[test]
+fn child_lifecycle_values_from_a_newer_bridge_read_as_unknown() {
+    use serde_json::{from_value, json};
+    assert_eq!(from_value::<noli_protocol::ChildState>(json!("parked")).unwrap(), noli_protocol::ChildState::Parked);
+    assert_eq!(from_value::<noli_protocol::ChildState>(json!("hibernating")).unwrap(), noli_protocol::ChildState::Unknown);
+    assert_eq!(from_value::<noli_protocol::ChildKind>(json!("reviewer")).unwrap(), noli_protocol::ChildKind::Unknown);
+    assert_eq!(from_value::<noli_protocol::KillMode>(json!("remote")).unwrap(), noli_protocol::KillMode::Unknown);
 }
 
 #[test]
