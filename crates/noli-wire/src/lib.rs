@@ -29,7 +29,10 @@
 //! One JSON [`ClientMessage`] or [`ServerMessage`] per text frame, at most
 //! [`Limits::max_message_bytes`]. The set of message types is closed: an
 //! unknown type, a malformed message or a broken rule below is a protocol
-//! error, and the receiver sends `closing{protocol_error}` and closes.
+//! error, and the receiver sends `closing{protocol_error}` and closes. One
+//! exception: a client that can't read a `result`, `items` or `end` it
+//! correlates (for example a value a newer server added) fails only that
+//! call, or cancels only that stream, and keeps the connection.
 //! Behaviour beyond version 1 is added only through negotiated features
 //! (`hello.features`), so neither side ever receives a message type it
 //! doesn't know. The client lists what it understands; the server lists
