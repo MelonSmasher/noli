@@ -121,6 +121,41 @@ fn unavailable() -> AgentError {
         message: "Child bridge is unavailable; native root chat remains available.".into(),
     }
 }
+/// The bridge vocabularies read a value they don't know as `unknown`, so
+/// clients keep reading newer servers. This server pins its bridge, so such a
+/// value means a mismatched bridge: it is refused here rather than acted on,
+/// or persisted, as `unknown`. A null or missing field is the type's to judge.
+pub(crate) fn known_vocabulary<T: serde::de::DeserializeOwned + serde::Serialize>(
+    raw: &Value,
+    what: &str,
+) -> Result<(), AgentError> {
+    if raw.is_null() {
+        return Ok(());
+    }
+    let read = serde_json::from_value::<T>(raw.clone()).ok().and_then(|value| serde_json::to_value(value).ok());
+    if read.as_ref() == Some(raw) {
+        Ok(())
+    } else {
+        Err(transport(format!("Bridge sent {what} {raw}, which this server doesn't know")))
+    }
+}
+/// Every capability's API version and reason is one this server knows. No
+/// bridge API is called `unknown`: that is only a client's reading.
+fn known_capabilities(raw: &Value) -> Result<(), AgentError> {
+    for (name, capability) in raw.as_object().into_iter().flatten() {
+        let api = &capability["api"];
+        if api == "unknown" {
+            return Err(transport(format!("Bridge sent capability {name} API {api}, which this server doesn't know")));
+        }
+        known_vocabulary::<BridgeApi>(api, &format!("capability {name} API"))?;
+        known_vocabulary::<BridgeReason>(&capability["reason"], &format!("capability {name} reason"))?;
+    }
+    Ok(())
+}
+fn known_row(raw: &Value) -> Result<(), AgentError> {
+    known_vocabulary::<ChildKind>(&raw["kind"], "child kind")?;
+    known_vocabulary::<ChildState>(&raw["state"], "child state")
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Row {
@@ -832,6 +867,7 @@ impl Bridge {
             let caps = self
                 .request_on(c, "capabilities.get", json!({}), false)
                 .await?;
+            known_capabilities(&caps["capabilities"])?;
             let capabilities: BridgeCapabilities =
                 serde_json::from_value(caps["capabilities"].clone())
                     .map_err(|e| transport(e.to_string()))?;
@@ -843,8 +879,13 @@ impl Bridge {
                     .request_on(c, "definitions.list", json!({}), false)
                     .await
                 {
-                    Ok(defs) => serde_json::from_value(defs["definitions"].clone())
-                        .map_err(|e| transport(e.to_string()))?,
+                    Ok(defs) => {
+                        for definition in defs["definitions"].as_array().into_iter().flatten() {
+                            known_vocabulary::<DefinitionSource>(&definition["source"], "definition source")?;
+                        }
+                        serde_json::from_value(defs["definitions"].clone())
+                            .map_err(|e| transport(e.to_string()))?
+                    }
                     Err(AgentError::Child { code, .. }) if code == "capability_unavailable" => {
                         Vec::new()
                     }
@@ -858,6 +899,11 @@ impl Bridge {
                     let value = self
                         .request_on(c, "agents.list", json!({"persisted":persisted}), false)
                         .await?;
+                    for row in value["agents"].as_array().into_iter().flatten() {
+                        known_row(row)?;
+                    }
+                    known_vocabulary::<DiscoveryStatus>(&value["discovery"]["status"], "discovery status")?;
+                    known_vocabulary::<DiscoveryReason>(&value["discovery"]["reason"], "discovery reason")?;
                     let rows: Vec<Row> = serde_json::from_value(value["agents"].clone())
                         .map_err(|e| transport(e.to_string()))?;
                     (
@@ -1069,7 +1115,9 @@ impl Bridge {
         };
         match frame["event"].as_str() {
             Some("agent.changed") => {
-                if let Ok(row) = serde_json::from_value::<Row>(frame["agent"].clone()) {
+                if known_row(&frame["agent"]).is_ok()
+                    && let Ok(row) = serde_json::from_value::<Row>(frame["agent"].clone())
+                {
                     let row = row.view();
                     if let Some(old) = c.agents.iter_mut().find(|a| a.id == row.id) {
                         *old = row;
@@ -1079,7 +1127,9 @@ impl Bridge {
                 }
             }
             Some("capabilities.changed") => {
-                if let Ok(caps) = serde_json::from_value(frame["capabilities"].clone()) {
+                if known_capabilities(&frame["capabilities"]).is_ok()
+                    && let Ok(caps) = serde_json::from_value(frame["capabilities"].clone())
+                {
                     c.capabilities = caps;
                 }
             }

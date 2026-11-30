@@ -79,6 +79,9 @@ struct Fake {
     terminal_output: Mutex<String>,
     /// The `after` of every terminal stream opened, in order.
     terminal_opens: Mutex<Vec<Option<u64>>>,
+    /// Send the next shell frame as a newer server would: with an item
+    /// this client can't decode.
+    unreadable: AtomicBool,
 }
 
 fn removed(p: u64, id: String) -> StreamItem {
@@ -182,6 +185,18 @@ async fn send(ws: &mut WebSocket, message: &ServerMessage) -> bool {
     .is_ok()
 }
 
+/// A path whose listing comes back as a newer server would send it: under a
+/// result this client can't decode.
+const NEWER: &str = "/newer";
+
+/// Sends `message` with `from` replaced by `to`: a frame from a newer server
+/// that uses a value this build doesn't know.
+async fn send_newer(ws: &mut WebSocket, message: &ServerMessage, from: &str, to: &str) -> bool {
+    let text = noli_wire::encode(message).expect("encode");
+    assert!(text.contains(from), "{from} isn't in {text}");
+    ws.send(Message::Text(text.replace(from, to).into())).await.is_ok()
+}
+
 struct OpenShell {
     id: RequestId,
     /// Last position sent.
@@ -267,7 +282,13 @@ async fn connection(fake: Arc<Fake>, mut ws: WebSocket) {
                 };
                 s.credit -= 1;
                 fake.shell_frames.fetch_add(1, Ordering::SeqCst);
-                if !send(&mut ws, &ServerMessage::Items { id: s.id, items }).await {
+                let message = ServerMessage::Items { id: s.id, items };
+                let sent = if fake.unreadable.swap(false, Ordering::SeqCst) {
+                    send_newer(&mut ws, &message, "\"thread_removed\"", "\"thread_from_a_newer_server\"").await
+                } else {
+                    send(&mut ws, &message).await
+                };
+                if !sent {
                     return;
                 }
             }
@@ -377,6 +398,7 @@ async fn connection(fake: Arc<Fake>, mut ws: WebSocket) {
             ClientMessage::Pong { .. } | ClientMessage::Hello { .. } => {}
             ClientMessage::Request { id, request, .. } => match request.command {
                 UiCommand::FsListFolders { path } => {
+                    let newer = path == NEWER;
                     let outcome = Outcome::Ok {
                         result: UiCommandResult::FsListFolders(FolderListing {
                             path,
@@ -384,6 +406,11 @@ async fn connection(fake: Arc<Fake>, mut ws: WebSocket) {
                             entries: vec![],
                         }),
                     };
+                    if newer {
+                        let message = ServerMessage::Result { id, outcome };
+                        send_newer(&mut ws, &message, "\"fs.list_folders\"", "\"fs.list_folders_v2\"").await;
+                        continue;
+                    }
                     if fake.reverse.load(Ordering::SeqCst) {
                         held.push((id, outcome));
                         if held.len() == 2 {
@@ -838,6 +865,48 @@ async fn terminal_stream_unsupported_ends_locally_without_open() {
     let listed = within("a call", conn.call(UiCommand::FsListFolders { path: "/x".into() }, None)).await;
     assert!(listed.is_ok());
     assert!(server.fake.terminal_opens.lock().is_empty());
+    assert_eq!(server.fake.connections.load(Ordering::SeqCst), 1);
+}
+
+/// A newer server's frame can carry a value this build doesn't know. Only
+/// the stream it arrived on fails; the connection, its calls and new streams
+/// carry on, and frames already in flight on the failed stream are dropped.
+#[tokio::test]
+async fn an_unreadable_item_fails_only_its_stream() {
+    let server = serve().await;
+    let conn = connect(&server);
+    let handle = conn.open(StreamRequest::Shell { after: None });
+    let mut seen = Seen::default();
+    read_snapshot(&handle, &mut seen, "snapshot Initial").await;
+    server.fake.unreadable.store(true, Ordering::SeqCst);
+    server.fake.append();
+    server.fake.append();
+    match within("the stream's end", handle.next()).await {
+        Some(StreamEvent::Ended { end: noli_wire::StreamEnd::Failed { error } }) => {
+            assert_eq!(error.class, noli_ui_api::ErrorClass::Capability);
+            assert_eq!(error.code, "protocol.unreadable");
+            assert!(error.message.contains("thread_from_a_newer_server"), "{}", error.message);
+        }
+        other => panic!("expected the stream to fail, got {other:?}"),
+    }
+    assert!(within("the closed stream", handle.next()).await.is_none());
+    let listed = within("a call", conn.call(UiCommand::FsListFolders { path: "/x".into() }, None)).await;
+    assert!(listed.is_ok());
+    let again = conn.open(StreamRequest::Shell { after: None });
+    read_snapshot(&again, &mut Seen::default(), "snapshot Initial").await;
+    assert_eq!(server.fake.connections.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn an_unreadable_result_fails_only_its_call() {
+    let server = serve().await;
+    let conn = connect(&server);
+    let newer = within("the unreadable result", conn.call(UiCommand::FsListFolders { path: NEWER.into() }, None)).await;
+    let error = newer.expect_err("a result this build can't read");
+    assert_eq!(error.code, "protocol.unreadable");
+    assert!(error.message.contains("fs.list_folders_v2"), "{}", error.message);
+    let listed = within("a call", conn.call(UiCommand::FsListFolders { path: "/x".into() }, None)).await;
+    assert!(listed.is_ok());
     assert_eq!(server.fake.connections.load(Ordering::SeqCst), 1);
 }
 

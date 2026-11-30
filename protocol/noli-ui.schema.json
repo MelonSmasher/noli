@@ -1257,7 +1257,8 @@
         "internal",
         "main-only-v1",
         "session-v1",
-        "native-provenance-v1"
+        "native-provenance-v1",
+        "unknown"
       ]
     },
     "BridgeCapability": {
@@ -1296,7 +1297,8 @@
         "tool_missing",
         "hook_changed",
         "runtime_failure",
-        "not_ready"
+        "not_ready",
+        "unknown"
       ]
     },
     "CapabilityOverrides": {
@@ -2627,7 +2629,8 @@
         "no_scan_evidence",
         "lookup_failed",
         "capability_unavailable",
-        "no_root"
+        "no_root",
+        "unknown"
       ]
     },
     "DiscoveryReport": {
@@ -2677,7 +2680,8 @@
         "inconclusive",
         "unavailable",
         "none",
-        "not_requested"
+        "not_requested",
+        "unknown"
       ]
     },
     "EntryInfo": {
@@ -28211,7 +28215,8 @@
       "type": "string",
       "enum": [
         "live",
-        "parked"
+        "parked",
+        "unknown"
       ]
     },
     "LabelResource": {

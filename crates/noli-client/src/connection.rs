@@ -1347,12 +1347,10 @@ impl<'a> Session<'a> {
     }
 
     fn receive(&mut self, text: &str) -> Result<(), ConnectError> {
-        let message = protocol::decode(text).map_err(|e| {
-            ConnectError::transient(
-                "protocol_error",
-                format!("The server sent an invalid message: {e}"),
-            )
-        })?;
+        let message = match protocol::decode(text) {
+            Ok(message) => message,
+            Err(error) => return self.unreadable(text, &error),
+        };
         match message {
             ServerMessage::Result { id, outcome } => {
                 if let Some(pending) = self.pending.remove(&id) {
@@ -1431,6 +1429,72 @@ impl<'a> Session<'a> {
                     "The server sent a second handshake.",
                 ));
             }
+        }
+        Ok(())
+    }
+
+    /// A frame that doesn't decode as this client's protocol, most likely
+    /// from a newer server with a value this build doesn't know. Only the
+    /// request or stream it belongs to fails; the connection and everything
+    /// else on it carry on. A frame of any other kind still closes the
+    /// connection.
+    fn unreadable(&mut self, text: &str, error: &serde_json::Error) -> Result<(), ConnectError> {
+        #[derive(serde::Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        enum Frame {
+            Result { id: RequestId },
+            Items { id: RequestId },
+            End { id: RequestId },
+        }
+        let Ok(frame) = serde_json::from_str::<Frame>(text) else {
+            return Err(ConnectError::transient(
+                "protocol_error",
+                format!("The server sent an invalid message: {error}"),
+            ));
+        };
+        let failure = || {
+            client_error(
+                ErrorClass::Capability,
+                "protocol.unreadable",
+                format!(
+                    "{} sent something this version of Noli can't read ({error}). Update Noli on this device to see it.",
+                    self.shared.machine.label
+                ),
+            )
+        };
+        let (id, ended) = match frame {
+            Frame::Result { id } => {
+                if let Some(pending) = self.pending.remove(&id) {
+                    if let Some(key) = pending.cancel_key { self.cancellable.remove(&key); }
+                    let _ = pending.reply.send(Outcome::Err { error: failure() });
+                }
+                return Ok(());
+            }
+            Frame::Items { id } => (id, false),
+            Frame::End { id } => (id, true),
+        };
+        let key = if ended { self.by_wire.remove(&id) } else { self.by_wire.get(&id).copied() };
+        let Some(key) = key else {
+            return if ended {
+                Ok(())
+            } else {
+                Err(ConnectError::transient(
+                    "protocol_error",
+                    "The server sent items for a stream that isn't open.",
+                ))
+            };
+        };
+        if !self.by_key.get(&key).is_some_and(|wire| wire.id == id) {
+            // Closed by the consumer; the `end` is on its way or was this.
+            return Ok(());
+        }
+        self.by_key.remove(&key);
+        if !ended {
+            // `by_wire` keeps the id until `end` so late items are dropped.
+            self.outbox.push(ClientMessage::Cancel { id });
+        }
+        if let Some(entry) = self.shared.streams.lock().remove(&key) {
+            entry.queue.ended(StreamEnd::Failed { error: failure() });
         }
         Ok(())
     }

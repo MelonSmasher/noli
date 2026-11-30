@@ -1722,6 +1722,7 @@ impl Agent for OmpAdapter {
                 let value = bridge
                     .request(rpc, "agents.kill", json!({"agentId":agent_id}), false)
                     .await?;
+                bridge::known_vocabulary::<noli_protocol::KillMode>(&value["mode"], "kill mode")?;
                 Ok(OperationResult::AgentsKill {
                     kill: serde_json::from_value(value).map_err(|e| AgentError::Transport {
                         message: e.to_string(),

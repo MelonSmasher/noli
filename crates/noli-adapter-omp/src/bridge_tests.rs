@@ -590,6 +590,57 @@ async fn a_roster_larger_than_the_write_limit_loads_on_connect() {
     fixture.close().await;
 }
 
+/// Clients read a bridge value they don't know as `unknown`; the server pins
+/// its bridge, so it refuses such a value instead of acting on, or keeping,
+/// an `unknown` in its place.
+#[tokio::test]
+async fn a_roster_with_a_value_this_server_doesnt_know_is_refused() {
+    let fixture = Fixture::new().await;
+    let mut events = fixture.rpc.hub.subscribe();
+    fixture.bridge.refresh_work(&fixture.rpc);
+    let mut peer = fixture.accept("parked").await;
+    next_controls(&mut events).await;
+    let request = peer.request("work.get").await;
+    peer.reply(&request, work(true)).await;
+    let registry = json!({"agents.list":{"available":true,"api":"public","detail":"registry"}});
+    let mut capabilities = registry.clone();
+    capabilities["agents.kill.live"] = json!({"available":true,"api":"public-v2","detail":"kill"});
+    let mut hibernating = row("parked");
+    hibernating["state"] = json!("hibernating");
+    let complete = json!({"status":"complete","detail":"registry","restored":[],"pending":[]});
+    let mut deferred = complete.clone();
+    deferred["status"] = json!("deferred");
+    let cases = [
+        (capabilities, json!([row("parked")]), complete.clone(), "public-v2"),
+        (registry.clone(), json!([hibernating]), complete, "hibernating"),
+        (registry, json!([row("parked")]), deferred, "deferred"),
+    ];
+    for (capabilities, agents, discovery, value) in cases {
+        let bridge = fixture.bridge.clone();
+        let rpc = fixture.rpc.clone();
+        let listed = tokio::spawn(async move { bridge.list(&rpc, None).await });
+        let request = peer.request("capabilities.get").await;
+        peer.reply(&request, json!({"capabilities":capabilities})).await;
+        if capabilities.get("agents.kill.live").is_none() {
+            let request = peer.request("agents.list").await;
+            peer.reply(&request, json!({"agents":agents,"discovery":discovery})).await;
+        }
+        match timeout(listed).await.unwrap() {
+            Err(AgentError::Transport { message }) => assert!(message.contains(value), "{message}"),
+            other => panic!("expected the roster with {value} to be refused, got {other:?}"),
+        }
+    }
+    // A change event with such a value is dropped: the child stays parked
+    // instead of turning `unknown`, and the next known change applies.
+    let mut hibernating = row("running");
+    hibernating["state"] = json!("hibernating");
+    for (agent, state) in [(hibernating, ChildState::Parked), (row("running"), ChildState::Running)] {
+        write_frame(&mut peer.writer, &json!({"type":"event","sessionId":"session-a","event":"agent.changed","agent":agent})).await.unwrap();
+        assert_eq!(next_controls(&mut events).await.agents[0].state, state);
+    }
+    fixture.close().await;
+}
+
 #[tokio::test]
 async fn authoritative_roster_state_is_not_replaced_by_old_progress_status() {
     let fixture = Fixture::new().await;
