@@ -4006,6 +4006,40 @@ async fn accept_then_execute_compact_returns_before_native_compaction() {
 }
 
 #[tokio::test]
+async fn compact_runs_while_the_idle_parent_awaits_background_work() {
+    let f = Fixture::new();
+    let sup = f.start().await;
+    let work = p::WorkState {
+        settled: false, streaming: false, admitted_submission: false,
+        queued: 0, hidden_queued: 0, pending_async_work: true,
+        jobs: vec![p::BackgroundJob { id: "lane".into(), kind: p::JobKind::Task,
+            label: "long lane".into(), started_ms: 1, agent_id: Some("child".into()) }],
+        undelivered_results: 0,
+    };
+    f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpWork { work: Some(work) } });
+    f.event(&sup, AgentEvent::SessionSettlement { settled: false });
+    let child: p::SubagentInfo = serde_json::from_value(serde_json::json!({
+        "id": "child", "agent": "task", "description": null, "status": "running",
+        "task": null, "current_tool": null, "last_intent": null,
+        "tool_count": 0, "tokens": 0, "cost": 0.0, "duration_ms": 0,
+        "kind": "sub", "state": "running", "live": true,
+    })).unwrap();
+    f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpSubagents { agents: vec![child] } });
+    assert_eq!(f.runtime.summary(&f.thread).unwrap().activity, ui::ThreadActivity::Waiting);
+    assert!(f.runtime.handoff(&f.thread).await.is_err(), "handoff still needs a settled agent");
+    tokio::time::timeout(Duration::from_secs(2), f.runtime.compact(&f.thread)).await.unwrap().unwrap();
+    accepted_effects_finished(&f).await;
+    assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Compact { .. })));
+    assert!(sup.state.lock().busy(), "compaction leaves the background work running");
+
+    // A parent turn still blocks compaction.
+    f.event(&sup, AgentEvent::TurnStarted { turn: None });
+    f.event(&sup, AgentEvent::SessionStatus { status: p::SessionStatus::Running });
+    let blocked = f.runtime.compact(&f.thread).await.unwrap_err();
+    assert!(blocked.to_string().contains("before compacting"), "{blocked}");
+}
+
+#[tokio::test]
 async fn accepted_compact_runs_once_across_stop_and_resume() {
     let f = Fixture::new();
     f.start().await;
