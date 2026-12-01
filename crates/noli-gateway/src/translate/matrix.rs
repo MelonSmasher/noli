@@ -79,13 +79,9 @@ fn discover_needs(req: &CanonicalRequest, projected_replay: bool) -> Result<Capa
         parts(p, n, m, projected_replay)
     }
     parts(&req.system, &mut needs, &req.model, projected_replay)?;
+    // Past multi-call turns are replayable history, not a request to generate
+    // parallel calls: only `parallel_tool_calls: true` needs the capability.
     for msg in &req.messages {
-        needs.parallel_tools |= msg
-            .content
-            .iter()
-            .filter(|part| matches!(part, ContentPart::ToolCall { .. }))
-            .count()
-            > 1;
         parts(&msg.content, &mut needs, &req.model, projected_replay)?;
     }
     for tool in &req.tools {

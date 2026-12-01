@@ -656,13 +656,33 @@ fn model_budget_and_level_profiles_apply_through_public_translation() {
     }
 }
 
+/// #131: a thread handed to a model without parallel tool calls keeps working.
+/// Past multi-call turns are history; only `parallel_tool_calls: true` asks for
+/// parallel generation.
 #[test]
-fn parallel_history_is_capability_checked() {
-    let body = Bytes::from_static(br#"{"model":"m","messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"a","type":"function","function":{"name":"f","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"f","arguments":"{}"}}]}]}"#);
+fn parallel_history_is_replayable_but_parallel_requests_are_capability_checked() {
     let mut capabilities = caps();
     capabilities.parallel_tools = false;
+    let body = |parallel: Option<bool>| {
+        let mut body = json!({"model":"m","tools":[{"type":"function","name":"f","parameters":{"type":"object","properties":{}}}],"input":[
+            {"type":"message","role":"user","content":[{"type":"input_text","text":"call f twice"}]},
+            {"type":"function_call","call_id":"a","name":"f","arguments":"{}"},
+            {"type":"function_call","call_id":"b","name":"f","arguments":"{}"},
+            {"type":"function_call_output","call_id":"a","output":"one"},
+            {"type":"function_call_output","call_id":"b","output":"two"},
+            {"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}]});
+        if let Some(parallel) = parallel { body["parallel_tool_calls"] = json!(parallel); }
+        Bytes::from(body.to_string())
+    };
+    let sent: Value = serde_json::from_slice(&translate::translate_request(WireProtocol::OpenAiResponses, WireProtocol::OpenAiResponses, body(None), None, &capabilities).unwrap()).unwrap();
+    assert_eq!(sent["input"].as_array().unwrap().iter().filter(|item| item["type"] == "function_call").count(), 2);
+    assert!(sent.get("parallel_tool_calls").is_none());
+    let anthropic: Value = serde_json::from_slice(&translate::translate_request(WireProtocol::OpenAiChat, WireProtocol::AnthropicMessages,
+        Bytes::from_static(br#"{"model":"m","max_tokens":16,"messages":[{"role":"assistant","content":null,"tool_calls":[{"id":"a","type":"function","function":{"name":"f","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"a","content":"one"},{"role":"tool","tool_call_id":"b","content":"two"}]}"#),
+        None, &capabilities).unwrap()).unwrap();
+    assert_eq!(anthropic["messages"][0]["content"].as_array().unwrap().iter().filter(|part| part["type"] == "tool_use").count(), 2);
     assert!(
-        matches!(translate::translate_request(WireProtocol::OpenAiChat, WireProtocol::AnthropicMessages, body, None, &capabilities), Err(GatewayError::Capability { feature, .. }) if feature == "parallel tools")
+        matches!(translate::translate_request(WireProtocol::OpenAiResponses, WireProtocol::OpenAiResponses, body(Some(true)), None, &capabilities), Err(GatewayError::Capability { feature, .. }) if feature == "parallel tools")
     );
 }
 
