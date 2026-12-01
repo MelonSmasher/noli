@@ -278,6 +278,7 @@ test("a machine save accepted for background application is confirmed", () => {
   expect(confirmMachineSave({ ...pending, status: "applied", value: "web/searxng", saved: "web/searxng" }, change)).toBe("web/searxng");
   expect(confirmMachineSave({ ...pending, source: "project", value: "web/exa" }, change)).toBe("web/exa");
   expect(() => confirmMachineSave({ ...pending, machine: "web/exa" }, change)).toThrow("not persisted");
+  expect(() => confirmMachineSave({ ...pending, machine: null, default: "web/searxng" }, change)).toThrow("not persisted");
   expect(() => confirmMachineSave({ ...pending, status: "incompatible", error: "Rejected by the installed runtime." }, change)).toThrow("Rejected by the installed runtime.");
 });
 

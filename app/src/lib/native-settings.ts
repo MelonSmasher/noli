@@ -90,7 +90,7 @@ export function supportsSetting(setting: NativeSetting): boolean {
 export function confirmMachineSave(setting: NativeSetting | undefined, change: NativeSettingChange): unknown {
   if (!setting || setting.error || setting.status === "drift" || setting.status === "incompatible") throw new Error(setting?.error || "The setting was not applied; refresh to inspect its status.");
   const pending = setting.status === "pending";
-  if (change.op === "set" && !setting.sensitive && JSON.stringify((pending ? setting.machine : setting.saved) ?? setting.default) !== JSON.stringify(change.value)) throw new Error("The requested value was not persisted.");
+  if (change.op === "set" && !setting.sensitive && JSON.stringify(pending ? setting.machine : setting.saved ?? setting.default) !== JSON.stringify(change.value)) throw new Error("The requested value was not persisted.");
   return pending && setting.source === "machine" ? setting.machine : setting.value;
 }
 /** Mirror native executable classification for local confirmation; the server remains authoritative. */
