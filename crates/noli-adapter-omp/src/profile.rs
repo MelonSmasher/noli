@@ -94,7 +94,7 @@ fn home_dir() -> Option<PathBuf> {
 /// Where `gh` keeps its login when Noli doesn't pin `XDG_CONFIG_HOME`: gh
 /// reads `$XDG_CONFIG_HOME/gh` before its platform default, so the private pin
 /// would hide the user's existing login (#134). `None` when the user already
-/// chose `GH_CONFIG_DIR` (it passes through) or no default can be resolved.
+/// chose `GH_CONFIG_DIR`, which then passes through.
 fn gh_config_dir(
     chosen: bool,
     xdg_config: Option<OsString>,
@@ -107,13 +107,11 @@ fn gh_config_dir(
     if let Some(xdg) = xdg_config.filter(|xdg| !xdg.is_empty()) {
         return Some(PathBuf::from(xdg).join("gh"));
     }
-    if cfg!(windows) {
-        app_data
-            .filter(|dir| !dir.is_empty())
-            .map(|dir| PathBuf::from(dir).join("GitHub CLI"))
-    } else {
-        Some(home.join(".config/gh"))
-    }
+    let app_data = app_data.filter(|dir| cfg!(windows) && !dir.is_empty());
+    Some(match app_data {
+        Some(dir) => PathBuf::from(dir).join("GitHub CLI"),
+        None => home.join(".config/gh"),
+    })
 }
 
 /// Express a private absolute directory relative to HOME without changing HOME.
@@ -533,8 +531,9 @@ impl ProfileLauncher {
         ] {
             command.env.push((key.into(), value));
         }
-        if let Some(dir) = gh_config {
-            command.env.push(("GH_CONFIG_DIR".into(), text(&dir)?));
+        // A path that isn't Unicode can't be passed; gh then sees the pin.
+        if let Some(dir) = gh_config.as_deref().and_then(Path::to_str) {
+            command.env.push(("GH_CONFIG_DIR".into(), dir.into()));
         }
         noli_platform::fs::create_private_dir_all(&agent)
             .map_err(|_| input("Cannot prepare private profile directory"))?;
@@ -697,7 +696,12 @@ mod tests {
             let last = |name: &str| command.env.iter().rev().find(|(key, _)| key == name).map(|(_, value)| value.clone());
             (last("GH_CONFIG_DIR"), last("XDG_CONFIG_HOME"))
         };
-        let (gh, xdg) = launch(vec![("XDG_CONFIG_HOME".into(), user_config.to_str().unwrap().into())]);
+        // An empty launch value isn't a choice, and shields the test from an
+        // ambient GH_CONFIG_DIR.
+        let (gh, xdg) = launch(vec![
+            ("XDG_CONFIG_HOME".into(), user_config.to_str().unwrap().into()),
+            ("GH_CONFIG_DIR".into(), String::new()),
+        ]);
         assert_eq!(gh.as_deref(), user_config.join("gh").to_str());
         assert_eq!(xdg.as_deref(), root.path().join("xdg/config").to_str());
         let chosen = root.path().join("chosen-gh").to_str().unwrap().to_owned();
@@ -714,6 +718,7 @@ mod tests {
         let expected = if cfg!(windows) { PathBuf::from("/appdata/GitHub CLI") } else { home.join(".config/gh") };
         assert_eq!(gh_config_dir(false, None, home, app_data.clone()), Some(expected.clone()));
         assert_eq!(gh_config_dir(false, Some("".into()), home, app_data.clone()), Some(expected));
+        assert_eq!(gh_config_dir(false, None, home, Some("".into())), Some(home.join(".config/gh")));
         assert_eq!(gh_config_dir(true, None, home, app_data), None);
     }
     #[test]
