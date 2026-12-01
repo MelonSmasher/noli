@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { compileModule } from "svelte/compiler";
 import type { NativeSetting } from "@melonsmasher/noli-contracts";
-import { filterSettings, inputValue, isGatewayManagedSetting, isModelSetting, nativeApprovalMode, parseSetting, resolveApprovalMode, settingPage, settingValue } from "./native-settings";
+import { confirmMachineSave, filterSettings, inputValue, isGatewayManagedSetting, isModelSetting, nativeApprovalMode, parseSetting, resolveApprovalMode, settingPage, settingValue } from "./native-settings";
 
 test("memory backend and other native enum selections persist as strings", () => {
   const setting = { key: "memory.backend", value_type: "enum", choices: ["off", "local", "hindsight"] } as NativeSetting;
@@ -54,9 +54,12 @@ async function controllerHarness(dev = false) {
   const toolReportSource = await readFile(new URL("./components/settings/ToolReportSettings.svelte", import.meta.url), "utf8");
   const toolReportScript = toolReportSource.slice(toolReportSource.indexOf("<script lang=\"ts\">") + "<script lang=\"ts\">".length, toolReportSource.indexOf("</script>"))
     .replace(/^\s*import .*;$/gm, "");
+  const memorySource = await readFile(new URL("./components/settings/native/MemorySetup.svelte", import.meta.url), "utf8");
+  const memoryScript = memorySource.slice(memorySource.indexOf("<script lang=\"ts\">") + "<script lang=\"ts\">".length, memorySource.indexOf("</script>"))
+    .replace(/^\s*import .*;$/gm, "").replace("$props()", "$state(seed)");
   const code = `
     import { onDestroy, untrack } from "svelte";
-    import { inputValue, isGatewayManagedSetting, isModelSetting, parseSetting, requiresSettingTrust, settingValue, supportsSetting } from ${JSON.stringify(new URL("./native-settings.ts", import.meta.url).href)};
+    import { confirmMachineSave, inputValue, isGatewayManagedSetting, isModelSetting, parseSetting, requiresSettingTrust, settingValue, supportsSetting } from ${JSON.stringify(new URL("./native-settings.ts", import.meta.url).href)};
     import { nativeModelValue } from ${JSON.stringify(new URL("./components/gateway/native-model-form.ts", import.meta.url).href)};
     import { APPROVAL_DESCRIPTION, APPROVAL_LABEL } from ${JSON.stringify(new URL("./labels.ts", import.meta.url).href)};
     import { TOOL_REPORT_CHOICES, TOOL_REPORT_SETTING_KEY, toolReportConsent } from ${JSON.stringify(new URL("./components/settings/tool-report-settings.ts", import.meta.url).href)};
@@ -130,6 +133,18 @@ async function controllerHarness(dev = false) {
         api = {
           snapshot() { return { selection, saveError, disabled, results: scope.results, problems: machines.map(machine => machine.problem) }; },
           choose(value) { selection = value; return save(value); },
+        };
+      });
+      return { api: () => api, dispose };
+    }
+    export function memorySetup(seed) {
+      let api;
+      const dispose = $effect.root(() => {
+        ${memoryScript}
+        api = {
+          snapshot() { return { busy, error, notice }; },
+          hindsight(url, scope) { backend = "hindsight"; apiUrl = url; bankId = ""; scoping = scope; return saveMemory(); },
+          useSearch, controller,
         };
       });
       return { api: () => api, dispose };
@@ -253,6 +268,48 @@ test("search role remains a native tools preference rather than a chat routing c
   expect(settingPage(setting)).toBe("tools");
   expect(filterSettings([setting], "advanced", "Search", true)).toEqual([setting]);
   expect(isModelSetting({ key: "minP" } as NativeSetting)).toBe(true);
+});
+
+test("a machine save accepted for background application is confirmed", () => {
+  // The server's reply to an accepted save: the native file is not written yet.
+  const change = { op: "set", key: "modelRoles.web", value: "web/searxng" } as const;
+  const pending = { key: "modelRoles.web", value_type: "enum", status: "pending", source: "machine", value: null, saved: null, machine: "web/searxng", machine_override: true } as unknown as NativeSetting;
+  expect(confirmMachineSave(pending, change)).toBe("web/searxng");
+  expect(confirmMachineSave({ ...pending, status: "applied", value: "web/searxng", saved: "web/searxng" }, change)).toBe("web/searxng");
+  expect(confirmMachineSave({ ...pending, source: "project", value: "web/exa" }, change)).toBe("web/exa");
+  expect(() => confirmMachineSave({ ...pending, machine: "web/exa" }, change)).toThrow("not persisted");
+  expect(() => confirmMachineSave({ ...pending, machine: null, default: "web/searxng" }, change)).toThrow("not persisted");
+  expect(() => confirmMachineSave({ ...pending, status: "incompatible", error: "Rejected by the installed runtime." }, change)).toThrow("Rejected by the installed runtime.");
+});
+
+test("memory setup saves each field and the search provider while earlier saves are still applying", async () => {
+  const harness = await controllerHarness();
+  const setting = (key: string, value: unknown) => ({ key, value_type: "string", value, saved: value, default: null, status: "applied", source: "machine", portable: true, choices: [], candidates: [], machine_override: false, global_override: false });
+  const keys = { "hindsight.apiUrl": "https://memory.example", "hindsight.bankId": null, "hindsight.scoping": "per-project-tagged", "memory.backend": "hindsight", "modelRoles.web": "web/searxng" };
+  harness.response({ profile: "native", revision: "1", settings: Object.keys(keys).map(key => setting(key, null)) });
+  const mounted = harness.memorySetup({ machineId: "memory-machine", profile: "native" });
+  const settle = async () => { for (let index = 0; index < 8; index++) { harness.flush(); await Promise.resolve(); } };
+  try {
+    await settle();
+    // Every save is accepted and applied in the background, so each one starts a follow-up reload.
+    harness.response({ profile: "native", revision: "2", settings: Object.entries(keys).map(([key, value]) => ({ ...setting(key, null), status: "pending", machine: value, machine_override: true })) });
+    await mounted.api().hindsight("https://memory.example", "per-project-tagged"); await settle();
+    expect(mounted.api().snapshot()).toMatchObject({ busy: false, error: "", notice: "Saved. Start a new session to use it." });
+    await mounted.api().useSearch("searxng"); await settle();
+    expect(mounted.api().snapshot()).toMatchObject({ busy: false, error: "", notice: "SearXNG selected. Start a new session to use it." });
+    // The followed save's status changes while the next save's read is in flight: its newer follow-up read must not block that save.
+    const read = Promise.withResolvers<void>(), followUp = Promise.withResolvers<void>();
+    harness.hold(read.promise);
+    const saving = mounted.api().useSearch("searxng"); await settle();
+    harness.hold(followUp.promise);
+    harness.publishSync("memory-machine", { group_id: null, pending_profiles: [], pending_keys: [], application_errors: {} }); await settle();
+    // The save's own read answers first; the newer follow-up read is still outstanding.
+    harness.hold(null); read.resolve(); await saving; await settle();
+    followUp.resolve(); await settle();
+    expect(mounted.api().snapshot()).toMatchObject({ busy: false, error: "", notice: "SearXNG selected. Start a new session to use it." });
+    const applied = harness.requests.filter((request: { machineId: string; request: { action: string } }) => request.machineId === "memory-machine" && request.request.action === "apply");
+    expect(applied.map((request: { request: { changes: { key: string }[] } }) => request.request.changes[0]!.key)).toEqual(["hindsight.apiUrl", "hindsight.bankId", "hindsight.scoping", "memory.backend", "modelRoles.web", "modelRoles.web"]);
+  } finally { mounted.api().controller.dispose(); mounted.dispose(); }
 });
 
 test("failed auto-save toggles restore native state while text drafts remain retryable", async () => {
