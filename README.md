@@ -98,7 +98,9 @@ Builds target the host platform; cross-compilation is not supported. The pinned 
 
 ## Contributing
 
-Read [PERFORMANCE.md](PERFORMANCE.md) before changing server, client, Gateway, Mesh or UI code: its rules are mandatory. [AGENTS.md](AGENTS.md) holds the rules for coding agents working in this repository. Pull requests run the GitHub Actions workflows in `.github/workflows/`.
+Read [PERFORMANCE.md](PERFORMANCE.md) before changing server, client, Gateway, Mesh or UI code: its rules are mandatory. [AGENTS.md](AGENTS.md) holds the rules for coding agents working in this repository.
+
+Target feature pull requests at `staging`. They do not run automatic CI, so run the relevant tests locally before merging. When a batch is ready, open one `staging` → `main` pull request (or mark a draft ready) and hold further staging merges until it lands. The promotion runs CI on the combined changes; merge it with a merge commit, not squash or rebase, to preserve staging history.
 
 ## Documentation
 

@@ -1,11 +1,10 @@
 name: CI
 on:
   pull_request:
-    branches: [main]
-  push:
-    branches: [main]
+    branches: [main, master]
+    types: [opened, reopened, synchronize, edited, ready_for_review]
   workflow_dispatch:
-  # Nightly: the full Rust suite on every platform (pushes run it on Linux only).
+  # Nightly: the full Rust suite on every platform (promotions run it on Linux only).
   schedule:
     - cron: '17 6 * * *'
 permissions:
@@ -16,11 +15,37 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 jobs:
+  authorize:
+    name: Authorize batch CI
+    # Manual runs are for the production branches, never staging.
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    env:
+      EVENT: ${{ github.event_name }}
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+      DRAFT: ${{ github.event.pull_request.draft }}
+    steps:
+      - name: Require a same-repository staging promotion
+        run: |
+          if [[ "$EVENT" == pull_request ]]; then
+            if [[ "$HEAD_REF" != staging || "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
+              echo '::error::Retarget feature PRs to staging; only this repository’s staging branch can promote to production.'
+              exit 1
+            fi
+            if [[ "$DRAFT" == true ]]; then
+              echo '::error::Mark the batch ready for review when staging is ready for CI.'
+              exit 1
+            fi
+          fi
   packages:
+    needs: authorize
     uses: ./.github/workflows/shared-packages.yml
   mobile:
+    needs: authorize
     uses: ./.github/workflows/mobile-artifacts.yml
   desktop:
+    needs: authorize
     uses: ./.github/workflows/desktop-artifacts.yml
     with:
       full_tests: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
@@ -28,3 +53,21 @@ jobs:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+  promotion:
+    # Required by the production branch ruleset. Never skip a PR's verdict.
+    name: Staging batch verified
+    if: always() && github.event_name == 'pull_request'
+    needs: [authorize, packages, mobile, desktop]
+    runs-on: ubuntu-latest
+    env:
+      AUTHORIZE: ${{ needs.authorize.result }}
+      PACKAGES: ${{ needs.packages.result }}
+      MOBILE: ${{ needs.mobile.result }}
+      DESKTOP: ${{ needs.desktop.result }}
+    steps:
+      - name: Require every batch job to succeed
+        run: |
+          if [[ "$AUTHORIZE" != success || "$PACKAGES" != success || "$MOBILE" != success || "$DESKTOP" != success ]]; then
+            echo '::error::Staging promotion requires authorization and successful packages, mobile, and desktop CI.'
+            exit 1
+          fi
