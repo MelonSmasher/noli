@@ -342,7 +342,7 @@ async fn github_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha:
         Ok(v) => {
             if let Some(checks) = v["checks"].as_array() { for c in checks { out.requirements.checks.push(ForgeCiRequirement{name:text(c,"context")?.into(),app_id:c["app_id"].as_u64().map(|n|n.to_string()),kind:None}); } }
             else { complete = false; }
-        }, Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) if classic_disabled(client,base,target_ref,cancel).await? => {},
+        }, Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) if no_classic_checks(client,base,target_ref,cancel).await? => {},
         Err(e) => { complete = false; limit_error(e,out,"Branch protection requirements")?; },
     }
     match page(client,format!("{base}/rules/branches/{}",encoded(target_ref)),"",vec![],out,cancel).await {
@@ -361,10 +361,10 @@ async fn github_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha:
     Ok(())
 }
 
-/// Ruleset-only branches have no classic required checks; their requirements come from rules.
-async fn classic_disabled(client: &(impl ForgeRequester + ?Sized), base: &str, target_ref: &str, cancel: &CancellationToken) -> Result<bool,ForgeError> {
+/// Ruleset-only branches, or classic protection without required checks, have no classic required checks.
+async fn no_classic_checks(client: &(impl ForgeRequester + ?Sized), base: &str, target_ref: &str, cancel: &CancellationToken) -> Result<bool,ForgeError> {
     match object(client,format!("{base}/branches/{}",encoded(target_ref)),cancel).await {
-        Ok(v) => Ok(v["protection"]["enabled"].as_bool()==Some(false)),
+        Ok(v) => Ok(v["protection"]["enabled"].as_bool()==Some(false) || v["protection"]["required_status_checks"]["enforcement_level"].as_str()==Some("off")),
         Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) => Ok(false),
         Err(e) => Err(e),
     }

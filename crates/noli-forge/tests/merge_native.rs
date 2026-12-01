@@ -419,6 +419,12 @@ async fn github_ruleset_only_branch_merges_when_classic_protection_is_forbidden(
     // Classic protection that is enabled but unreadable still refuses.
     f.mutate(&format!("{root}/branches/main"),|v|v["protection"]["enabled"]=json!(true));
     assert!(merge::inspect(&c,&f.context(),&f.handle(),&action,&cancel).await.is_err());
+    // Classic protection without required checks 404s that endpoint; checks enforcement "off" means none are required.
+    f.set(&format!("{root}/rules/branches/main"),json!([]));
+    f.mutate(&format!("{root}/branches/main"),|v|v["protection"]["required_status_checks"]["enforcement_level"]=json!("off"));
+    f.rows.lock().insert(format!("{root}/branches/main/protection/required_status_checks"),Reply{status:404,value:json!({"message":"Required status checks not enabled"})});
+    let ci=forge_ci::read(&c,&f.context(),&request,&cancel).await?;
+    assert!(ci.requirements.complete);assert_eq!(ci.requirements.pipeline_required,Some(false));
     Ok(())
 }
 
