@@ -852,6 +852,10 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
             continue;
           }
           const auth = ['authentication_failed', 'oauth_org_not_allowed'].includes(frame.error);
+          // The rejection's own record: the client sends a separate
+          // rate_limit_event only when its cached limits change.
+          const rejection = frame.error === 'rate_limit' && frame.api_error_params?.rate_limit_info;
+          if (state.boundary && rejection && typeof rejection === 'object') await emit({ type: 'quota', data: rejection });
           if (state.boundary && !state.outputStarted && (auth || frame.error === 'rate_limit')) {
             await emit({ type: 'input_status', id: state.requestId, status: 'rejected' });
           }

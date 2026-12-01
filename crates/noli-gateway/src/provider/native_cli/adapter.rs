@@ -118,7 +118,7 @@ impl ProviderAdapter for NativeAdapter {
                     Some(Ok(value)) if value.pointer("/event/type").and_then(Value::as_str) == Some("quota") => observe_native_quota(&ctx.progress, self.family(), &value),
                     Some(Ok(value)) if value.get("result").is_some() => return Err(ProviderError::Decode("native inference ended without output".into())),
                     Some(Ok(_)) => {},
-                    Some(Err(error)) => return Err(error),
+                    Some(Err(error)) => return Err(scope_quota(self.family(), &ctx.progress, error)),
                     None => return Err(ProviderError::Transport("official client exited".into())),
                 }
             }
@@ -195,7 +195,7 @@ impl ProviderAdapter for NativeAdapter {
                         }
                         _ => {},
                     },
-                    Some(Err(error)) => { state.done = true; return Some((Err(error), state)); }
+                    Some(Err(error)) => { state.done = true; let error = scope_quota(state.family, &state.progress, error); return Some((Err(error), state)); }
                     None => { state.done = true; return Some((Err(ProviderError::Transport("official client exited".into())), state)); }
                 }
             }
@@ -250,6 +250,21 @@ fn observe_native_quota(progress: &crate::provider::AttemptProgress, family: Pro
     let Some(data) = value.pointer("/event/data") else { return; };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis().min(i64::MAX as u128) as i64;
     if let Some(snapshot) = crate::quota::native::parse(family, data, at) { progress.set_quota(snapshot.observation); }
+}
+/// The official client's usage-limit failure carries no scope. The rejection
+/// it reported just before, in this attempt, names the spent bucket: a model
+/// bucket (Claude's Fable weekly limit) must not close the account to others.
+fn scope_quota(family: ProviderFamily, progress: &crate::provider::AttemptProgress, error: ProviderError) -> ProviderError {
+    if let ProviderError::Upstream { class: ErrorClass::QuotaExhausted { .. }, status, retry_after_ms, diagnostic } = &error
+        && family == ProviderFamily::Anthropic
+        && let Some(resets_ms) = progress.with_quota(|quota| {
+            quota.and_then(|quota| quota.unified.as_ref()).and_then(crate::provider::anthropic::quota::native_model_rejection)
+        })
+    {
+        return ProviderError::Upstream { class: ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Model, resets_ms }, status: *status,
+            retry_after_ms: *retry_after_ms, diagnostic: *diagnostic };
+    }
+    error
 }
 fn discovered_model(family: ProviderFamily, model: &Value) -> Result<DiscoveredModel, ProviderError> {
     use crate::provider::{ModelMetadata, ModelServiceTier};
@@ -345,4 +360,39 @@ fn native_header_betas(headers: &HeaderMap) -> Result<Vec<String>, ProviderError
         }
     }
     Ok(betas)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::canonical::QuotaScope;
+
+    fn rejected(info: Value) -> ProviderError {
+        let progress = crate::provider::AttemptProgress::default();
+        observe_native_quota(&progress, ProviderFamily::Anthropic, &json!({"event": {"type": "quota", "data": info}}));
+        // The official client's in-band rate-limit failure, as host.rs maps it.
+        let error = ProviderError::Upstream { class: ErrorClass::QuotaExhausted { scope: QuotaScope::Credential, resets_ms: None },
+            status: 429, retry_after_ms: None, diagnostic: None };
+        scope_quota(ProviderFamily::Anthropic, &progress, error)
+    }
+    fn class(error: ProviderError) -> ErrorClass {
+        let ProviderError::Upstream { class, .. } = error else { panic!("upstream error expected") };
+        class
+    }
+
+    /// #129: a spent Fable weekly bucket with extra usage off closed the whole
+    /// account, so Opus found no account despite healthy shared windows.
+    #[test]
+    fn fable_bucket_rejection_closes_only_the_model() {
+        let fable = rejected(json!({"status": "rejected", "rateLimitType": "seven_day_overage_included", "resetsAt": 1_794_563_940,
+            "utilization": 1, "overageStatus": "rejected", "overageDisabledReason": "org_level_disabled", "isUsingOverage": false}));
+        assert_eq!(class(fable), ErrorClass::QuotaExhausted { scope: QuotaScope::Model, resets_ms: Some(1_794_563_940_000) });
+        for shared in ["five_hour", "seven_day", "overage"] {
+            let error = rejected(json!({"status": "rejected", "rateLimitType": shared, "resetsAt": 1_794_563_940}));
+            assert_eq!(class(error), ErrorClass::QuotaExhausted { scope: QuotaScope::Credential, resets_ms: None }, "{shared}");
+        }
+        let warning = rejected(json!({"status": "allowed_warning", "rateLimitType": "seven_day_overage_included", "resetsAt": 1_794_563_940}));
+        assert_eq!(class(warning), ErrorClass::QuotaExhausted { scope: QuotaScope::Credential, resets_ms: None }, "only a reported rejection scopes it");
+    }
 }

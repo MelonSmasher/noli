@@ -105,6 +105,19 @@ pub fn rejection(headers: &HeaderMap) -> Option<(QuotaScope, Option<i64>)> {
     }
     Some((scope, reset))
 }
+/// The official client reports a usage-limit rejection as its binding bucket
+/// (`rateLimitType`, the representative claim) and `resetsAt`, with no
+/// per-window statuses. A model bucket closes only that model: shared windows
+/// keep gating other models through their own readings, and extra usage being
+/// off or spent does not widen a model bucket to the whole account. Returns
+/// the model bucket's reset when the rejection names one.
+pub(crate) fn native_model_rejection(unified: &UnifiedRateLimit) -> Option<Option<i64>> {
+    let rejected = unified.status.as_deref().is_some_and(|status| status.eq_ignore_ascii_case("rejected"));
+    let model = unified.representative_claim.as_deref().is_some_and(|claim| {
+        ["seven_day_overage_included", "seven_day_opus", "seven_day_sonnet"].iter().any(|bucket| claim.eq_ignore_ascii_case(bucket))
+    });
+    (rejected && model).then_some(unified.resets_ms)
+}
 /// Missing, malformed and non-finite utilization stays unknown, never zero.
 /// Observations come only from an actual API response, never a usage request.
 pub fn observe(headers: &HeaderMap, now_ms: i64) -> Option<QuotaObservation> {

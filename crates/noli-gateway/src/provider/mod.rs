@@ -489,6 +489,10 @@ impl AttemptProgress {
         }
     }
     pub fn take_quota(&self) -> Option<QuotaObservation> { self.0.lock().native_quota.take() }
+    /// Reads this attempt's official-client usage in place, without taking it.
+    pub(crate) fn with_quota<R>(&self, read: impl FnOnce(Option<&QuotaObservation>) -> R) -> R {
+        read(self.0.lock().native_quota.as_ref())
+    }
 }
 
 /// Header/first-event admission and an optional nonstream total bound.
