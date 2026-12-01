@@ -342,7 +342,8 @@ async fn github_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha:
         Ok(v) => {
             if let Some(checks) = v["checks"].as_array() { for c in checks { out.requirements.checks.push(ForgeCiRequirement{name:text(c,"context")?.into(),app_id:c["app_id"].as_u64().map(|n|n.to_string()),kind:None}); } }
             else { complete = false; }
-        }, Err(e) => { complete = false; limit_error(e,out,"Branch protection requirements")?; },
+        }, Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) if classic_disabled(client,base,target_ref,cancel).await? => {},
+        Err(e) => { complete = false; limit_error(e,out,"Branch protection requirements")?; },
     }
     match page(client,format!("{base}/rules/branches/{}",encoded(target_ref)),"",vec![],out,cancel).await {
         Ok(rows) => for rule in rows {
@@ -353,7 +354,18 @@ async fn github_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha:
         }, Err(e) => { complete = false; limit_error(e,out,"Repository rule requirements")?; },
     }
     out.requirements.complete = complete && out.complete;
+    // GitHub gates merges only through required checks; a complete empty set requires none.
+    if out.requirements.complete { out.requirements.pipeline_required = Some(false); }
     Ok(())
+}
+
+/// Ruleset-only branches have no classic required checks; their requirements come from rules.
+async fn classic_disabled(client: &(impl ForgeRequester + ?Sized), base: &str, target_ref: &str, cancel: &CancellationToken) -> Result<bool,ForgeError> {
+    match object(client,format!("{base}/branches/{}",encoded(target_ref)),cancel).await {
+        Ok(v) => Ok(v["protection"]["enabled"].as_bool()==Some(false)),
+        Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 async fn gitlab_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha: &str, merge_source:Option<&MergeSource<'_>>, out: &mut ForgeCiObservation, cancel: &CancellationToken) -> Result<(),ForgeError> {

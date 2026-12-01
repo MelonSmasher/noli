@@ -401,6 +401,24 @@ async fn github_changes_requested_after_approval_refuse_a_merge_without_required
 }
 
 #[tokio::test]
+async fn github_ruleset_only_branch_merges_when_classic_protection_is_forbidden()->Result<()> {
+    let f=Fixture::start(ForgeKind::Github).await?;let c=f.client()?;let cancel=CancellationToken::new();let action=action();let root=f.root();
+    // Ruleset-only target: `protected` is true, classic protection is disabled and its endpoints refuse non-admin tokens.
+    f.mutate(&format!("{root}/branches/main"),|v|v["protection"]=json!({"enabled":false,"required_status_checks":{"checks":[],"contexts":[],"enforcement_level":"off"}}));
+    for path in ["protection","protection/required_status_checks"] {f.rows.lock().insert(format!("{root}/branches/main/{path}"),Reply{status:403,value:json!({"message":"Resource not accessible by integration"})});}
+    f.set(&format!("{root}/rules/branches/main"),json!([{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request","parameters":{"required_approving_review_count":0}}]));
+    let approved=merge::inspect(&c,&f.context(),&f.handle(),&action,&cancel).await?;
+    assert!(approved.blockers.is_empty(),"{:?}",approved.blockers);
+    let intent=merge::admission_intent(&c,&f.context(),&f.handle(),&action,&approved.snapshot,&cancel).await?;
+    c.request_with_before_send(intent,&cancel,||async {merge::prepare(&c,&f.context(),&f.handle(),&action,&approved.snapshot,&cancel).await.map(|_|())}).await?;
+    assert_eq!(f.writes.lock().len(),1);
+    // Classic protection that is enabled but unreadable still refuses.
+    f.mutate(&format!("{root}/branches/main"),|v|v["protection"]["enabled"]=json!(true));
+    assert!(merge::inspect(&c,&f.context(),&f.handle(),&action,&cancel).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn terminal_review_states_stop_before_ci_and_protection()->Result<()> {
     for provider in [ForgeKind::Github,ForgeKind::Gitlab] {
         let f=Fixture::start(provider).await?;let c=f.client()?;let cancel=CancellationToken::new();
