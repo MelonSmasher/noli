@@ -337,16 +337,16 @@ impl ForgeClient {
                     rate.reset_at.as_deref(),
                 );
             }
-            // GitHub also reports secondary limits as GraphQL errors on HTTP 200.
-            let names_secondary = response.body.bytes()?
-                .windows(b"secondary rate limit".len())
-                .any(|s| s.eq_ignore_ascii_case(b"secondary rate limit"))
-                || response.body.bytes()?
-                    .windows(b"abuse detection".len())
-                    .any(|s| s.eq_ignore_ascii_case(b"abuse detection"));
             let secondary = matches!(response.status, 403 | 429)
                 && ((response.status == 403 && response.headers.contains_key("retry-after"))
-                    || names_secondary);
+                    || response
+                        .body.bytes()?
+                        .windows(b"secondary rate limit".len())
+                        .any(|s| s.eq_ignore_ascii_case(b"secondary rate limit"))
+                    || response
+                        .body.bytes()?
+                        .windows(b"abuse detection".len())
+                        .any(|s| s.eq_ignore_ascii_case(b"abuse detection")));
             let primary = response.status == 403
                 && text(&response.headers, "x-ratelimit-remaining") == Some("0");
             let graphql_limited = json.as_ref().is_some_and(graphql_rate_limited);
@@ -356,10 +356,15 @@ impl ForgeClient {
             // or as GraphQL `RATE_LIMITED`. An actor-wide backoff would also hold
             // requests that spend other budgets, such as REST writes behind a
             // spent GraphQL window. Secondary limits and throttling keep it.
-            let throttled = json.as_ref().is_some_and(|json| json.errors.iter().any(|error| error.code() == Some("THROTTLED")));
+            // GitHub also reports secondary limits as GraphQL errors on HTTP 200;
+            // read the decoded error messages, never partial data.
+            let graphql_secondary = json.as_ref().is_some_and(|json| json.errors.iter().any(|error| {
+                let message = error.message.to_ascii_lowercase();
+                error.code() == Some("THROTTLED") || message.contains("secondary rate limit") || message.contains("abuse detection")
+            }));
             // Same-origin requests observe every hop's headers; a signed
             // download target's limit never reached the actor's budgets.
-            let budget_only = limited && !secondary && !names_secondary && !throttled
+            let budget_only = limited && !secondary && !graphql_secondary
                 && matches!(request.redirects, RedirectPolicy::SameOrigin)
                 && !response.headers.contains_key("retry-after")
                 && text(&response.headers, "x-ratelimit-remaining") == Some("0");
