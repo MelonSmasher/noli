@@ -227,6 +227,17 @@ async fn native_compaction_uses_typed_command_not_prompt() {
 }
 
 #[tokio::test]
+async fn a_native_compaction_rejection_does_not_abort_the_session() {
+    // Abort would interrupt a run awaiting background work; a native answer
+    // already means compaction ended.
+    let (adapter, _) = start("compact_rejected").await;
+    let result = adapter.execute(Operation::NativeControl { action: Action::Compact { instructions: None } }).await;
+    assert!(matches!(&result, Err(AgentError::Agent { message }) if message.contains("Already compacted")), "{result:?}");
+    assert_eq!(control(&adapter, Action::GetSessionStats).await["aborted"], false);
+    adapter.execute(Operation::Stop).await.unwrap();
+}
+
+#[tokio::test]
 async fn independent_bridge_controls_fail_closed_without_a_bridge() {
     let (adapter, _) = start("normal").await;
     for action in [Action::MemoryStatus, Action::GoalBudget { token_budget: None }, Action::PlanPropose { title: "Review".into() }] {
@@ -352,6 +363,7 @@ fn native_rpc_fixture() {
     let mut session = "original";
     let mut goal = Value::Null;
     let mut compacted = false;
+    let mut aborted = false;
     let mut started = false;
     let mut thinking = "low";
     for line in std::io::stdin().lock().lines() {
@@ -362,6 +374,11 @@ fn native_rpc_fixture() {
             emit(json!({"type":"response","id":command["id"],"command":kind,"success":false,"error":"Native pause failed"}));
             continue;
         }
+        if scenario == "compact_rejected" && kind == "compact" {
+            emit(json!({"type":"response","id":command["id"],"command":kind,"success":false,"error":"Already compacted"}));
+            continue;
+        }
+        aborted |= kind == "abort";
         match kind {
             "new_session" => {
                 started = true; data = json!({"cancelled":false});
@@ -433,7 +450,7 @@ fn native_rpc_fixture() {
             }
             "abort" => if !goal.is_null() { goal["enabled"] = false.into(); goal["goal"]["status"] = "paused".into(); },
             "compact" => { compacted = true; data = json!({"nativeCommand":"compact","customInstructions":command["customInstructions"]}); }
-            "get_session_stats" => data = json!({"sessionId":session}),
+            "get_session_stats" => data = json!({"sessionId":session,"aborted":aborted}),
             "set_follow_up_mode" => data = json!({"nativeCommand":kind,"mode":command["mode"]}),
             "prompt" => panic!("Native control must not use a slash-prompt fallback"),
             "set_ask_dialog" => { assert_eq!(command["enabled"], true); data = json!({"enabled":true}); },

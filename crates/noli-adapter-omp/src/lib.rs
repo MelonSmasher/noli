@@ -571,9 +571,11 @@ impl Rpc {
                 })
             }
         };
-        // A failed/unknown response cannot release the checkout while native
+        // An unknown outcome cannot release the checkout while native
         // maintenance may still be running: corroborate cancellation first.
-        let result = if result.is_err() {
+        // A native answer (such as "Already compacted") means it has ended;
+        // aborting then would also interrupt a run awaiting background work.
+        let result = if matches!(result, Err(AgentError::Transport { .. })) {
             match self
                 .request_within(ABORT_TIMEOUT, json!({"type":"abort"}))
                 .await

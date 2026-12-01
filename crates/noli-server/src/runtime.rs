@@ -942,6 +942,42 @@ impl Session {
         self.starting || self.branching || self.admissions > 0 || self.active_work() || self.unsettled()
     }
 
+    /// Native compaction can run while the idle parent only awaits background
+    /// jobs or subagents: that work keeps running and its results arrive
+    /// afterwards. Native non-settlement is expected then (the work state
+    /// below says why); a turn, queued input or any other hold still blocks it.
+    fn compaction_blocked(&self) -> bool {
+        let awaiting_background_only = self.live.process == ui::ProcessState::Live
+            && !self.native_turn()
+            && !self.starting
+            && !self.branching
+            && self.admissions == 0
+            && !self.maintenance
+            && !self.committing
+            && self.child_turns == 0
+            && !self.admission_uncertain()
+            && self.cancelling == 0
+            && self.live.queue.steering.is_empty()
+            && self.live.queue.follow_up.is_empty()
+            && self.live.work.as_ref().is_some_and(|work| {
+                work.pending_async_work && work.queued == 0 && !work.admitted_submission && work.undelivered_results == 0
+            });
+        self.busy() && !awaiting_background_only
+    }
+
+    /// Handoff keeps requiring a settled agent; compaction only needs a parent
+    /// that is not itself working.
+    fn maintenance_admissible(&self, operation: &Operation) -> Result<()> {
+        let (blocked, action) = match operation {
+            Operation::Compact { .. } => (self.compaction_blocked(), "compacting"),
+            _ => (self.busy(), "handing off"),
+        };
+        if blocked {
+            return Err(p::AgentError::Conflict { message: format!("The agent is busy; finish or interrupt its current work before {action}.") }.into());
+        }
+        Ok(())
+    }
+
     fn work_event(&mut self) -> ui::LiveEvent {
         self.progress_dirty = None;
         self.live.progress_observed_ms = Some(crate::reactor::now_ms());
@@ -4425,9 +4461,7 @@ impl Runtime {
             if runtime.core.thread(&ThreadId::new(thread))?.state == ui::ThreadState::Archived {
                 return Err(Failure::conflict("thread_archived", "This thread is archived."));
             }
-            if sup.state.lock().busy() {
-                return Err(p::AgentError::Conflict { message: "The agent is busy; finish or interrupt its current work before handing off.".into() }.into());
-            }
+            sup.state.lock().maintenance_admissible(&operation)?;
             runtime.accept_effect(thread, &uuid::Uuid::now_v7().to_string(), &AcceptedEffect::Maintenance { operation }, None, Vec::new())?;
             runtime.wake_effects(thread, sup, running);
             Ok(())
@@ -4449,9 +4483,7 @@ impl Runtime {
         self.dispatch_pending(thread, sup, false).await?;
         let (binding, generation) = {
             let s = sup.state.lock();
-            if s.busy() {
-                return Err(p::AgentError::Conflict { message: "The agent is busy; finish or interrupt its current work before handing off.".into() }.into());
-            }
+            s.maintenance_admissible(&operation)?;
             (s.binding.clone(), s.generation)
         };
         let binding = binding
