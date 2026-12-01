@@ -33,7 +33,7 @@ use crate::ForgeError;
 use scheduler::Scheduler;
 use trust::ValidatedOrigin;
 
-/// Lower-priority traffic cannot spend the interactive reserve.
+/// Watcher traffic cannot spend the interactive reserve; agent reads and writes can.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Priority {
     Interactive,
@@ -932,6 +932,10 @@ pub struct LocalPressure {
     pub interactive_reserve: u32,
     pub backoff_in: Duration,
     pub mutation_ready_in: Duration,
+    /// Requests admitted in the current local window, by who asked for them.
+    pub window_interactive: u32,
+    pub window_mutations: u32,
+    pub window_watchers: u32,
 }
 
 /// Credential-bound native account evidence. Raw clients have no native record.

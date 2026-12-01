@@ -59,12 +59,18 @@ or cancellation clears only that call's notice. Automatic approval creates no
 approval prompt; decisions remain in the dock.
 
 `noli_forge_status` includes the header-independent `local` rate window and, when
-busy, bounded active/queued counts, reserve, backoff and mutation-slot pressure.
+busy, bounded active/queued counts, reserve, backoff and mutation-slot pressure,
+plus how many agent reads, writes and background (watch and refresh) reads the
+current local window admitted. Agent reads and writes may spend the interactive
+reserve; background reads cannot. A provider window counts a request's estimated
+cost only until its reply reports the provider's own remaining value.
 These are local scheduler observations, not measurements of provider HTTP or
-bridge/IPC latency. Admission and validation deadlines are classified separately.
+bridge/IPC latency. Admission and validation deadlines are classified separately;
+an admission deadline names each blocking budget with its reset.
 Rate-limit retry hints carry the longest applicable known blocking timer; when
-only occupied slots or unknown timing prevent admission, no numeric retry time
-is invented. A retry hint never authorizes replay of an uncertain write.
+only occupied slots, in-flight replies or unknown timing prevent admission, no
+numeric retry time is invented. A retry hint never authorizes replay of an
+uncertain write.
 
 Use a watch only for actual pending work. `ready` requires stable native CI
 success, no unresolved review threads and no behind/conflicted branch; it does

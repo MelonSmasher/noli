@@ -61,6 +61,11 @@ async fn review_regression_priority_only_blocks_for_admissible_requests() {
 }
 
 #[tokio::test]
+async fn primary_graphql_limit_does_not_hold_rest_writes() {
+    smoke::primary_limit_holds_only_its_budget().await.unwrap();
+}
+
+#[tokio::test]
 async fn review_regression_transport_applies_shared_origin_validation() {
     smoke::shared_origin_contract().await.unwrap();
 }
@@ -366,7 +371,7 @@ async fn local_pressure_without_provider_headers_explains_reserve_and_cleans_can
     assert!(u128::from(*delay) >= after_reset.as_nanos().div_ceil(1_000_000));
     assert!(u128::from(*delay) <= before_reset.as_nanos().div_ceil(1_000_000));
     let text = error.to_string();
-    assert!(text.contains("actor admission") && text.contains("local remaining=0") && text.contains("local reset in"), "{text}");
+    assert!(text.contains("actor admission") && text.contains("local request window, 0 of 4 left") && text.contains("resets in"), "{text}");
     assert!(!text.contains("secret-resource-canary") && !text.contains("admission-credential-canary"));
     assert!(text.len() < 512);
     assert_eq!(transport.local_pressure(&fixture.origin.id, &account).unwrap().queued_requests, 0);
