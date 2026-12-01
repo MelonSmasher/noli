@@ -352,10 +352,17 @@ impl ForgeClient {
             let graphql_limited = json.as_ref().is_some_and(graphql_rate_limited);
             let limited = response.status == 429 || secondary || primary || graphql_limited;
             // A primary limit's headers already closed that one provider budget
-            // until its reset (observed in `send`). An actor-wide backoff would
-            // also hold requests that spend other budgets, such as REST writes
-            // behind a spent GraphQL window.
-            let budget_only = primary && !secondary && !graphql_limited;
+            // until its reset (observed in `send`), whether it came as a 403/429
+            // or as GraphQL `RATE_LIMITED`. An actor-wide backoff would also hold
+            // requests that spend other budgets, such as REST writes behind a
+            // spent GraphQL window. Secondary limits and throttling keep it.
+            let throttled = json.as_ref().is_some_and(|json| json.errors.iter().any(|error| error.code() == Some("THROTTLED")));
+            // Same-origin requests observe every hop's headers; a signed
+            // download target's limit never reached the actor's budgets.
+            let budget_only = limited && !secondary && !throttled
+                && matches!(request.redirects, RedirectPolicy::SameOrigin)
+                && !response.headers.contains_key("retry-after")
+                && text(&response.headers, "x-ratelimit-remaining") == Some("0");
             let retry_after = if limited && !budget_only {
                 self.scheduler.backoff(&response.headers, attempt, secondary || graphql_limited)
             } else { Duration::ZERO };
@@ -388,7 +395,11 @@ impl ForgeClient {
                 let retry_delay = self.scheduler.retry_delay(request.priority, mutation, kind, cost);
                 return Err(ForgeError::RateLimited {
                     message: if budget_only {
-                        format!("Provider rate budget exhausted; it resets in {} ms. Other budgets stay available. Mutations are never replayed automatically.", retry_after_ms(retry_delay))
+                        // GitHub names REST `core`; keep provider text to a short token.
+                        let budget = text(&response.headers, "x-ratelimit-resource")
+                            .filter(|name| name.len() <= 32 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+                            .unwrap_or(kind.name());
+                        format!("Provider {budget} rate budget exhausted; retry in {} ms. Other budgets stay available. Mutations are never replayed automatically.", retry_after_ms(retry_delay))
                     } else {
                         format!("Forge actor budget exhausted; shared backoff remaining {} ms. Mutations are never replayed automatically.", retry_after_ms(retry_after))
                     },

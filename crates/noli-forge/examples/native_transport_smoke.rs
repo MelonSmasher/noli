@@ -1537,43 +1537,61 @@ pub async fn admissible_priority() -> SmokeResult {
 /// A spent GraphQL window must not hold REST writes behind an actor-wide backoff (#154).
 pub async fn primary_limit_holds_only_its_budget() -> SmokeResult {
     let reset = (SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 3600).to_string();
-    let fixture = Fixture::start(move |request| {
-        if request.target == "/api/graphql" {
-            Reply::json(403, json!({"message":"API rate limit exceeded"}))
-                .header("x-ratelimit-resource", "graphql")
+    // GitHub reports a spent primary budget as 403 or as GraphQL `RATE_LIMITED`.
+    for graphql_error in [false, true] {
+        let reset = reset.clone();
+        let fixture = Fixture::start(move |request| {
+            let spent = |reply: Reply, resource: &str| reply
+                .header("x-ratelimit-resource", resource)
                 .header("x-ratelimit-remaining", "0")
                 .header("x-ratelimit-limit", "5000")
-                .header("x-ratelimit-reset", reset.clone())
-        } else {
-            Reply::json(200, json!({"ok":true}))
+                .header("x-ratelimit-reset", reset.clone());
+            if request.target == "/api/graphql" {
+                spent(if graphql_error {
+                    Reply::json(200, json!({"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}))
+                } else {
+                    Reply::json(403, json!({"message":"API rate limit exceeded"}))
+                }, "graphql")
+            } else if request.target.ends_with("/limited-write") {
+                spent(Reply::json(403, json!({"message":"API rate limit exceeded"})), "core")
+            } else {
+                Reply::json(200, json!({"ok":true}))
+            }
+        })
+        .await;
+        let transport = NativeTransport::new(TransportConfig {
+            request_timeout: Duration::from_millis(500),
+            mutation_spacing: Duration::ZERO,
+            ..config()
+        })?;
+        let mut origin = fixture.origin();
+        origin.provider = ForgeKind::Github;
+        let client = transport.client(origin, None, actor("primary-limit"))?;
+        let cancel = CancellationToken::new();
+        let error = match client.request(ApiRequest::graphql_query("query { viewer { id } }", json!({}), 1)?, &cancel).await {
+            Ok(_) => return Err("A spent GraphQL window returned a response".into()),
+            Err(error) => error,
+        };
+        if !matches!(error, ForgeError::RateLimited { .. }) || !error.to_string().contains("provider graphql budget, 0 of 5000 left") {
+            return Err(format!("GraphQL limit was not named (graphql_error={graphql_error}): {error}").into());
         }
-    })
-    .await;
-    let transport = NativeTransport::new(TransportConfig {
-        request_timeout: Duration::from_millis(500),
-        mutation_spacing: Duration::ZERO,
-        ..config()
-    })?;
-    let mut origin = fixture.origin();
-    origin.provider = ForgeKind::Github;
-    let client = transport.client(origin, None, actor("primary-limit"))?;
-    let cancel = CancellationToken::new();
-    let error = match client.request(ApiRequest::graphql_query("query { viewer { id } }", json!({}), 1)?, &cancel).await {
-        Ok(_) => return Err("A spent GraphQL window returned a response".into()),
-        Err(error) => error,
-    };
-    if !matches!(error, ForgeError::RateLimited { .. }) || !error.to_string().contains("provider graphql budget, 0 of 5000 left") {
-        return Err(format!("GraphQL limit was not named: {error}").into());
+        let graphql = fixture.seen.lock().iter().filter(|r| r.target == "/api/graphql").count();
+        if graphql != 1 {
+            return Err(format!("A spent GraphQL window was retried {graphql} times").into());
+        }
+        let write = client.request(ApiRequest::mutation(MutationMethod::Post, "labels", Some(b"{}".to_vec())), &cancel).await;
+        if !matches!(&write, Ok(response) if response.status == 200) {
+            return Err(format!("A REST write waited on the spent GraphQL budget (graphql_error={graphql_error}): {write:?}").into());
+        }
+        // A write that hits its own spent budget is not replayed and names it.
+        let limited = client.request(ApiRequest::mutation(MutationMethod::Post, "limited-write", Some(b"{}".to_vec())), &cancel).await;
+        match limited {
+            Err(ForgeError::RateLimited { message, retry_after_ms: Some(delay) })
+                if message.contains("Provider core rate budget exhausted") && delay > 3_500_000 => {},
+            other => return Err(format!("A spent REST budget was not named: {other:?}").into()),
+        }
     }
-    let graphql = fixture.seen.lock().iter().filter(|r| r.target == "/api/graphql").count();
-    if graphql != 1 {
-        return Err(format!("A spent GraphQL window was retried {graphql} times").into());
-    }
-    let write = client.request(ApiRequest::mutation(MutationMethod::Post, "labels", Some(b"{}".to_vec())), &cancel).await;
-    if !matches!(&write, Ok(response) if response.status == 200) {
-        return Err(format!("A REST write waited on the spent GraphQL budget: {write:?}").into());
-    }
-    println!("PASS primary GraphQL limit closes only its budget; REST write admitted");
+    println!("PASS primary limits (403 and GraphQL RATE_LIMITED) close only their budget; REST writes admitted; spent budget named");
     Ok(())
 }
 

@@ -26,6 +26,10 @@ impl BudgetKind {
             Self::Graphql => 2,
         }
     }
+
+    pub(super) fn name(self) -> &'static str {
+        BUDGET_NAMES[self.index()]
+    }
 }
 
 const BUDGET_NAMES: [&str; 3] = ["rest", "search", "graphql"];
