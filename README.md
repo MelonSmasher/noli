@@ -39,6 +39,8 @@ Windows builds are unsigned (SmartScreen: **More info → Run anyway**) and requ
 
 On first setup, Noli installs its own copy of the official OMP release, its SDK and the `omp-noli` bridge when you approve it from the app. No separate OMP, Node or Bun installation is needed.
 
+That copy keeps its own settings and credentials. It does not read a system OMP's `~/.omp` directory or its `agent/.env`. Enter service credentials on each machine from its local Noli connection: the Hindsight API token under **Settings → Agent runtime → Memory**, and Firecrawl's key under **Tools & services**. These service credentials are not synchronized over Mesh.
+
 ### Headless server
 
 ```sh

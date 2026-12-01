@@ -1143,6 +1143,8 @@ mod provider_settings_tests {
             assert!(setting.value.as_ref() == Some(&value));
             assert!(setting.error.is_none());
         }
+        // Memory setup reports a missing token from `source`, the only presence signal a redacted setting keeps.
+        assert_eq!(snapshot.settings.iter().find(|s| s.key == "hindsight.apiToken").expect("token schema").source, "default");
         snapshot = store.apply(&target, NativeSettingScope::Machine, vec![NativeSettingChange::Set { key: "hindsight.apiToken".into(), value: json!(secret) }], &snapshot.revision).await.expect("native token save");
         assert!(!serde_json::to_string(&snapshot).expect("safe response").contains(&secret));
         drop(store);
@@ -1150,7 +1152,7 @@ mod provider_settings_tests {
         let persisted = reopened.snapshot(&target).await.expect("effective persisted settings");
         assert!(persisted.settings.iter().any(|s| s.key == "memory.backend" && s.value == Some(json!("hindsight")) && s.saved == Some(json!("hindsight"))));
         let token_setting = persisted.settings.iter().find(|s| s.key == "hindsight.apiToken").expect("token schema");
-        assert!(token_setting.sensitive && token_setting.value.is_none() && token_setting.saved.is_none());
+        assert!(token_setting.sensitive && token_setting.value.is_none() && token_setting.saved.is_none() && token_setting.source != "default");
         let connection = workflows.execute("memory.check", &BTreeMap::new(), true).await.expect("authenticated native Hindsight client connection");
         assert!(connection["connected"] == true && connection["bankAccessible"] == true);
         assert!(!connection.to_string().contains(&secret));
