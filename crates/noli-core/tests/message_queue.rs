@@ -191,7 +191,7 @@ fn queue_holds_resume_and_clear_when_the_last_item_is_removed_or_started() {
     assert_eq!(ids(&core.message_queue(&thread).unwrap()), ["start"]);
     apply(&core, &thread, vec![started, DecidedEvent::TurnSubmitted {
         turn_id, binding_id: binding, text: message("start").text, images: message("start").images,
-        delivery: PromptDelivery::Prompt, context_source: message("start").context_source,
+        delivery: PromptDelivery::Prompt, context_source: message("start").context_source, origin: None,
     }]);
     let empty = core.message_queue(&thread).unwrap();
     assert!(empty.items.is_empty() && empty.held.is_none());
@@ -313,7 +313,7 @@ fn transfer_prompt(core: &Core, thread: &ThreadId, binding: &BindingId, id: &str
     op.process_generation = Some(LIVE_GENERATION);
     op.turn_id = Some(turn.clone());
     core.apply(Some(thread), &CommandId::generate(), vec![
-        DecidedEvent::TurnSubmitted { turn_id: turn, binding_id: binding.clone(), text: "identical text".into(), images: message(id).images, delivery, context_source: None },
+        DecidedEvent::TurnSubmitted { turn_id: turn, binding_id: binding.clone(), text: "identical text".into(), images: message(id).images, delivery, context_source: None, origin: None },
         DecidedEvent::EffectCompleted { id: id.into(), failed: false },
     ], vec![op])
 }
@@ -390,7 +390,7 @@ fn stale_queue_revision_rolls_back_content_order_removal_and_promotion() {
     let result = core.apply(Some(&thread), &CommandId::generate(), vec![
         DecidedEvent::MessageQueueRevisionChecked { expected_revision: first_client.revision },
         DecidedEvent::QueuedMessageStarted { id: "first".into(), turn_id: TurnId::new("first") },
-        DecidedEvent::TurnSubmitted { turn_id: TurnId::new("first"), binding_id: binding, text: "stale promotion".into(), images: vec![], delivery: PromptDelivery::Steer, context_source: None },
+        DecidedEvent::TurnSubmitted { turn_id: TurnId::new("first"), binding_id: binding, text: "stale promotion".into(), images: vec![], delivery: PromptDelivery::Steer, context_source: None, origin: None },
     ], vec![]);
     assert!(matches!(result, Err(CoreError::Conflict { code: "queued.changed", .. })));
     assert_eq!(core.head().unwrap(), before);

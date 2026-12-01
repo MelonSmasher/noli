@@ -126,7 +126,7 @@ impl Runtime {
             let _action = Self::lock_settled(&sup).await;
             if self.core.has_turns(&ThreadId::new(&child)).unwrap_or(true) { continue; }
             // Automatic text must never become a user authorization source.
-            if let Err(error) = self.send_locked(&child,&sup,problem,Some(String::new()),Vec::new(),ui::PromptDelivery::Prompt,false,None,None,None).await {
+            if let Err(error) = self.send_locked(&child,&sup,problem,Some(String::new()),Vec::new(),ui::PromptDelivery::Prompt,false,None,None,None,None).await {
                 tracing::debug!(thread_id=%child,error=%error,"new-thread first prompt awaits workspace admission");
             }
         }
@@ -162,7 +162,7 @@ mod tests {
         let text = "okay, open up a new thread with this problem";
         f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnSubmitted {
             turn_id: p::TurnId::new("source"), binding_id: binding.id.clone(), text: text.into(),
-            context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt,
+            context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt, origin: None,
         }]).unwrap();
         f.runtime.core.decide(&ThreadId::new(&f.thread),&[DecidedEvent::TurnDispatched { turn_id:p::TurnId::new("source") }]).unwrap();
         sup.state.lock().running = true;
@@ -215,7 +215,7 @@ mod tests {
         for failed in [false,true] {
             let f = Fixture::new_with_server("thread-open"); let sup = f.start().await;
             let binding = f.runtime.core.active_binding(&ThreadId::new(&f.thread)).unwrap().unwrap();
-            f.runtime.core.decide(&ThreadId::new(&f.thread),&[DecidedEvent::TurnSubmitted { turn_id:p::TurnId::new("source"),binding_id:binding.id,text:"Fix the bug".into(),context_source:None,images:vec![],delivery:ui::PromptDelivery::Prompt },DecidedEvent::TurnDispatched { turn_id:p::TurnId::new("source") }]).unwrap();
+            f.runtime.core.decide(&ThreadId::new(&f.thread),&[DecidedEvent::TurnSubmitted { turn_id:p::TurnId::new("source"),binding_id:binding.id,text:"Fix the bug".into(),context_source:None,images:vec![],delivery:ui::PromptDelivery::Prompt,origin:None },DecidedEvent::TurnDispatched { turn_id:p::TurnId::new("source") }]).unwrap();
             sup.state.lock().running=true;
             let request = p::ThreadControlRequest { id:"proposal".into(),session:binding.session,tool:"noli_thread_open".into(),arguments:json!({"title":"Child","problem":"Fix another bug","mode":"propose"}), requester: None };
             assert!(!f.runtime.accept_thread_open(&f.thread,&sup,&request).unwrap());

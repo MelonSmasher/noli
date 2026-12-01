@@ -1147,6 +1147,10 @@ pub enum TimelineBody {
         delivery: PromptDelivery,
         state: PromptState,
         error: Option<String>,
+        /// Set when Noli, not the human, started this turn. Such a prompt is
+        /// never human input, recall material or user authorization.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<TurnOrigin>,
     },
     /// A user message the agent recorded that Noli didn't send itself.
     UserMessage {
@@ -1210,6 +1214,33 @@ pub enum TimelineBody {
     Unrecognized {
         native_kind: String,
     },
+}
+
+/// Who started a turn that the human did not send.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TurnOrigin {
+    /// A forge watch woke the agent with the events of one claimed wake.
+    /// The agent received only local identifiers; these rows are for people.
+    ForgeWatch {
+        wake_id: String,
+        events: Vec<WatchWakeEvent>,
+    },
+}
+
+/// One journal event a watch wake delivered, as shown in the timeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WatchWakeEvent {
+    pub watch_id: String,
+    pub event_id: i64,
+    pub class: EventClass,
+    pub count: u32,
+    /// The watch's bounded status line, when the event came from a native read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// The web page of the observed run or review, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

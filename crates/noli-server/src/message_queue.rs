@@ -201,7 +201,7 @@ impl Runtime {
         let queue = self.queue_core(move |core| core.message_queue(&id)).await?;
         if queue.held.is_some() || queue.items.is_empty() || !self.message_queue_eligible(thread, sup, allow_start).await? { return Ok(()); }
         let Some(item) = queue.items.into_iter().next() else { return Ok(()); };
-        if let Err(error) = self.send_locked(thread, sup, item.text, item.context_source, item.images, ui::PromptDelivery::Prompt, false, None, Some(&item.id), None).await {
+        if let Err(error) = self.send_locked(thread, sup, item.text, item.context_source, item.images, ui::PromptDelivery::Prompt, false, None, None, Some(&item.id), None).await {
             // Admission errors leave the durable head intact for the next kick.
             tracing::debug!(thread_id = %thread, error = %error, "queued message awaits admission");
         }

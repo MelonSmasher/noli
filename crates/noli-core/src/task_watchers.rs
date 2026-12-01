@@ -1255,7 +1255,7 @@ mod tests {
         let mut previous=None;
         for id in ["z-first","a-second"] {
             let turn=noli_protocol::TurnId::new(id);
-            core.decide(&thread,&[DecidedEvent::TurnSubmitted {turn_id:turn.clone(),binding_id:binding.clone(),text:"native prompt".into(),images:vec![],delivery:PromptDelivery::Prompt,context_source:None}]).unwrap();
+            core.decide(&thread,&[DecidedEvent::TurnSubmitted {turn_id:turn.clone(),binding_id:binding.clone(),text:"native prompt".into(),images:vec![],delivery:PromptDelivery::Prompt,context_source:None,origin:None}]).unwrap();
             core.record_observed(&thread,&[crate::ObservedEvent {binding_id:binding.clone(),generation:None,event:noli_protocol::AgentEvent::TurnEnded {turn:Some(turn.clone()),end:noli_protocol::TurnEnd::Completed,error:None}}]).unwrap();
             assert!(core.open_turns(&thread).unwrap().is_empty());assert!(!core.last_turn_failed(&thread).unwrap());
             let current=core.task_watch_latest_prompt(&thread).unwrap();

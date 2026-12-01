@@ -18,6 +18,7 @@
   import TaskSnapshotDiff from "./TaskSnapshotDiff.svelte";
   import { longPrompt, type TurnFiles as TurnFilesData } from "@melonsmasher/noli-presentation/timeline";
   import TurnFiles from "./TurnFiles.svelte";
+  import { watchWake, watchWakeEvents } from "$lib/watch-wake";
 
   let {
     item,
@@ -113,6 +114,18 @@
     <header><Icon name={item.presentation === "brief" ? "book-open" : "check"} size={15} /><strong>{item.presentation === "brief" ? "Brief" : "Report"}</strong></header>
     {#each item.body.blocks as block}{#if block.type === "text"}{#if item.presentation === "report"}<SubagentReport source={block.text} />{:else}<Markdown source={block.text} message />{/if}{/if}{/each}
   </article>
+{:else if item.body.kind === "prompt" && watchWake(item.body)}
+  <!-- Noli woke the agent for a forge watch: a read-only system row, never the human's bubble or the agent's envelope. -->
+  {@const wake = watchWake(item.body)!}
+  {@const undelivered = item.body.state === "failed" || item.body.state === "unknown" || item.body.state === "cancelled"}
+  <div class="divider watch-wake" role="note" aria-label="Forge watch update">
+    <span class="line"></span>
+    <span class="divider-label">
+      <Icon name="radio" size={12} /><strong>Forge watch</strong>
+      <span class="detail">·&nbsp;{#each watchWakeEvents(wake) as event, index (index)}{#if index > 0}; {/if}{#if event.link}<a href={event.link} onclick={(click) => { click.preventDefault(); void store.openLink(event.link!); }}>{event.text}</a>{:else}{event.text}{/if}{:else}update{/each}{#if undelivered}&nbsp;· not delivered{/if}</span>
+    </span>
+    <span class="line"></span>
+  </div>
 {:else if item.body.kind === "prompt"}
   {@const body = item.body}
   {@const delivery = deliveryLabel(body.delivery, body.state)}
@@ -451,6 +464,8 @@
   .divider-label[aria-expanded="true"] .caret { transform: none; }
   .divider.interrupted { color: var(--bad); }
   .divider-label strong { font-weight: 500; }
+  .watch-wake .detail a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .watch-wake .detail a:hover { color: var(--text); }
   .divider-label .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
   @media (prefers-reduced-motion: reduce) { .divider-label .caret { transition: none; } }
   .compaction-summary {

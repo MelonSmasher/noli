@@ -270,7 +270,7 @@ mod tests {
         let turn = TurnId::new(uuid::Uuid::now_v7().to_string());
         apply(core, &ThreadId::new(&grant.destination.thread_id), DecidedEvent::TurnSubmitted {
             turn_id: turn.clone(), binding_id: BindingId::new(&grant.destination.binding_id), text,
-            images: vec![], delivery: PromptDelivery::Prompt, context_source,
+            images: vec![], delivery: PromptDelivery::Prompt, context_source, origin: None,
         });
         turn
     }

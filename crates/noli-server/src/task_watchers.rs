@@ -747,10 +747,17 @@ impl Runtime {
         }).await?;
         let Some(wake)=wake else {return Ok(())};
         // Each value is a locally generated ID, closed enum or count. No title, body, URL or label.
+        // The human-facing origin carries the journal's bounded status and link
+        // instead, so the timeline shows a system row, never this envelope.
         let sent=async {
             let summaries=wake.events.iter().map(|event|serde_json::json!({"watch_id":event.watch_id,"event_id":event.sequence,"class":event.event_class,"author_role":event.author_role,"count":event.count})).collect::<Vec<_>>();
             let text=serde_json::to_string(&summaries).map_err(|_|Failure::internal("task_watch_prompt","Watch summary encoding failed."))?;
-            self.send_locked(thread,&sup,text,Some(String::new()),Vec::new(),PromptDelivery::Prompt,true,None,None,None).await
+            let origin=TurnOrigin::ForgeWatch {wake_id:wake.id.clone(),events:wake.events.iter().map(|event|WatchWakeEvent {
+                watch_id:event.watch_id.clone(),event_id:event.sequence,class:event.event_class,count:event.count,
+                summary:event.native.as_ref().map(|native|native.summary.clone()),
+                link:event.native.as_ref().and_then(|native|native.link.clone()),
+            }).collect()};
+            self.send_locked(thread,&sup,text,Some(String::new()),Vec::new(),PromptDelivery::Prompt,true,Some(origin),None,None,None).await
         }.await;
         let (runtime,owner,delivered)=(self.clone(),thread.to_owned(),sent.is_ok());
         on_blocking(move||{

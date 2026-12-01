@@ -114,7 +114,7 @@ async fn native_thread_with_live(root: &Path, origin: &ForgeOrigin, pem: &str, t
     let turn = noli_protocol::TurnId::new("native-forge-write-turn");
     runtime.core().decide(&thread, &[DecidedEvent::TurnSubmitted {
         turn_id: turn.clone(), binding_id, text: "Write through the fixture provider".into(), images: vec![],
-        delivery: PromptDelivery::Prompt, context_source: None,
+        delivery: PromptDelivery::Prompt, context_source: None, origin: None,
     }]).unwrap();
     agent.push_event(noli_protocol::AgentEvent::TurnStarted { turn: Some(turn) });
     runtime.synchronize(thread.as_str(), &supervisor).await.unwrap();
