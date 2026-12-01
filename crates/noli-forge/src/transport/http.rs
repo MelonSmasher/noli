@@ -358,7 +358,7 @@ impl ForgeClient {
             // spent GraphQL window. Secondary limits and throttling keep it.
             // GitHub also reports secondary limits as GraphQL errors on HTTP 200;
             // read the decoded error messages, never partial data.
-            let graphql_secondary = json.as_ref().is_some_and(|json| json.errors.iter().any(|error| {
+            let graphql_secondary = limited && json.as_ref().is_some_and(|json| json.errors.iter().any(|error| {
                 let message = error.message.to_ascii_lowercase();
                 error.code() == Some("THROTTLED") || message.contains("secondary rate limit") || message.contains("abuse detection")
             }));
