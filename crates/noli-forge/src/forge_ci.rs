@@ -337,15 +337,18 @@ async fn github_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha:
         }, Err(e) => limit_error(e,out,"Commit statuses")?,
     }
     let Some(target_ref) = target_ref else { out.limitations.push("Select a review or target ref to inspect required checks.".into()); return Ok(()); };
-    let mut complete = true;
+    let (mut complete, mut unqualified) = (true, false);
     match object(client,format!("{base}/branches/{}/protection/required_status_checks",encoded(target_ref)),cancel).await {
         Ok(v) => {
             if let Some(checks) = v["checks"].as_array() { for c in checks { out.requirements.checks.push(ForgeCiRequirement{name:text(c,"context")?.into(),app_id:c["app_id"].as_u64().map(|n|n.to_string()),kind:None}); } }
             else { complete = false; }
-        }, Err(e) => { complete = false; limit_error(e,out,"Branch protection requirements")?; },
+        }, Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) if no_classic_checks(client,base,target_ref,cancel).await? => {},
+        Err(e) => { complete = false; limit_error(e,out,"Branch protection requirements")?; },
     }
     match page(client,format!("{base}/rules/branches/{}",encoded(target_ref)),"",vec![],out,cancel).await {
         Ok(rows) => for rule in rows {
+            // Unknown rules (e.g. required workflows) may gate on CI, so an empty check set no longer proves none.
+            if !matches!(rule["type"].as_str(),Some("required_status_checks"|"deletion"|"non_fast_forward"|"pull_request"|"merge_queue")) { unqualified = true; }
             if rule["type"].as_str() == Some("required_status_checks") {
                 let checks = rule["parameters"]["required_status_checks"].as_array().ok_or_else(|| invalid("Required rule checks are missing."))?;
                 for c in checks { out.requirements.checks.push(ForgeCiRequirement{name:text(c,"context")?.into(),app_id:c["integration_id"].as_u64().map(|n|n.to_string()),kind:None}); }
@@ -353,7 +356,18 @@ async fn github_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha:
         }, Err(e) => { complete = false; limit_error(e,out,"Repository rule requirements")?; },
     }
     out.requirements.complete = complete && out.complete;
+    // GitHub gates merges through required checks; a complete empty set of known rules requires none.
+    if out.requirements.complete && !unqualified { out.requirements.pipeline_required = Some(false); }
     Ok(())
+}
+
+/// Ruleset-only branches, or classic protection without required checks, have no classic required checks.
+async fn no_classic_checks(client: &(impl ForgeRequester + ?Sized), base: &str, target_ref: &str, cancel: &CancellationToken) -> Result<bool,ForgeError> {
+    match object(client,format!("{base}/branches/{}",encoded(target_ref)),cancel).await {
+        Ok(v) => Ok(v["protection"]["enabled"].as_bool()==Some(false) || v["protection"]["required_status_checks"]["enforcement_level"].as_str()==Some("off")),
+        Err(ForgeError::NotFound(_) | ForgeError::PermissionDenied(_)) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 async fn gitlab_checks(client: &(impl ForgeRequester + ?Sized), base: &str, sha: &str, merge_source:Option<&MergeSource<'_>>, out: &mut ForgeCiObservation, cancel: &CancellationToken) -> Result<(),ForgeError> {

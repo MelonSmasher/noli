@@ -127,7 +127,10 @@ async fn protection(c: &(impl ForgeRequester + ?Sized), t: &Target, r: &ForgeMer
     if t.github {
         let branch = get(c,format!("{}/branches/{}",t.base,enc(&r.target_ref)),cancel).await?;
         let protected = branch["protected"].as_bool().ok_or_else(|| invalid("Branch protection state is unknown."))?;
-        let classic = if protected { get(c,format!("{}/branches/{}/protection",t.base,enc(&r.target_ref)),cancel).await? } else { Value::Null };
+        // Ruleset-only branches report `protected` with classic protection disabled;
+        // the classic endpoint then 404s, or 403s for accounts without admin access.
+        let classic_enabled = branch["protection"]["enabled"].as_bool().unwrap_or(protected);
+        let classic = if protected && classic_enabled { get(c,format!("{}/branches/{}/protection",t.base,enc(&r.target_ref)),cancel).await? } else { Value::Null };
         let rules = list(c,format!("{}/rules/branches/{}",t.base,enc(&r.target_ref)),cancel).await?;
         let query = graphql(c,"query($id:ID!){node(id:$id){... on PullRequest{id headRefOid baseRefName mergeable mergeStateStatus reviewDecision viewerCanMergeAsAdmin reviews(last:100){nodes{id state submittedAt commit{oid} author{login}} pageInfo{hasPreviousPage}} mergeQueue{configuration{mergeMethod}} mergeQueueEntry{id state baseCommit{oid} headCommit{oid} pullRequest{id headRefOid baseRefName}}}}}",json!({"id":text(&t.value,"node_id")?}),cancel).await?;
         let pr=&query["data"]["node"];
