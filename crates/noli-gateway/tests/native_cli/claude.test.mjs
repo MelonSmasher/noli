@@ -441,6 +441,15 @@ test('native errors cannot leak stderr or trigger synthetic fallback responses',
   assert.equal(harness.queries[0].closed, true);
 });
 
+test('a usage-limit rejection carries its own rate-limit record without publishing it as quota', async t => {
+  const info = { status: 'rejected', rateLimitType: 'seven_day_overage_included', resetsAt: 1794563940, overageDisabledReason: 'org_level_disabled' };
+  const { provider, events } = await setup(t, { onPrompt(query) {
+    query.push({ type: 'assistant', error: 'rate_limit', api_error_params: { rate_limit_info: info }, message: { content: 'limit' } });
+  } });
+  await assert.rejects(request(provider, body([user('fable')])), error => error.code === 'native_quota' && error.rateLimit === info);
+  assert.equal(events.some(event => event.type === 'quota'), false);
+});
+
 test('native retry and incomplete stream fail visibly rather than completing or starting fallback', async t => {
   const { provider, harness, events } = await setup(t, { onPrompt(query) {
     query.push({ type: 'system', subtype: 'api_retry', error: 'synthetic' });

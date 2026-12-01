@@ -852,12 +852,15 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
             continue;
           }
           const auth = ['authentication_failed', 'oauth_org_not_allowed'].includes(frame.error);
+          // The rejection's own record names the spent bucket. It only
+          // classifies this failure; it is sparse, never a quota reading.
+          const limit = frame.error === 'rate_limit' ? frame.api_error_params?.rate_limit_info : undefined;
           if (state.boundary && !state.outputStarted && (auth || frame.error === 'rate_limit')) {
             await emit({ type: 'input_status', id: state.requestId, status: 'rejected' });
           }
           throw Object.assign(safe(auth && !allowRefresh ? 'refresh_required' : `native_${frame.error === 'rate_limit' ? 'quota' : 'inference_failed'}`,
             auth ? 'Claude authentication requires renewal.' : 'Claude native inference failed.', auth ? 'auth' : frame.error === 'rate_limit' ? 'quota' : 'transient', auth ? 401 : frame.error === 'rate_limit' ? 429 : undefined),
-            { nativeError: frame.error });
+            { nativeError: frame.error, ...(limit?.status === 'rejected' && { rateLimit: limit }) });
         }
         if (frame.type === 'result') {
           if (state.boundary && ['prompt_too_long', 'blocking_limit'].includes(frame.terminal_reason)) {

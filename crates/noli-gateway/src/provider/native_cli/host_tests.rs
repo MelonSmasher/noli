@@ -628,6 +628,40 @@ async fn adversarial_native_invalid_and_overflow_errors_keep_deterministic_class
     }
 }
 
+/// #129: Claude reported a spent Fable weekly bucket (extra usage off), and the
+/// failure cooled the whole account, so Opus found no account. Both JSONL ends
+/// are production code; only the official client's rejection is synthetic.
+#[tokio::test]
+async fn native_usage_limit_scopes_to_the_bucket_the_client_reported() {
+    use crate::canonical::{ErrorClass, QuotaScope};
+    let fable = json!({"status":"rejected","rateLimitType":"seven_day_overage_included","resetsAt":1_794_563_940,"overageDisabledReason":"org_level_disabled"});
+    let mut paused = fable.clone();
+    paused["dailyCapPaused"] = json!(true);
+    for (limit, expected) in [
+        (fable, ErrorClass::QuotaExhausted { scope: QuotaScope::Model, resets_ms: Some(1_794_563_940_000) }),
+        (paused, ErrorClass::QuotaExhausted { scope: QuotaScope::Credential, resets_ms: None }),
+        (json!({"status":"rejected","rateLimitType":"five_hour","resetsAt":1_794_563_940}), ErrorClass::QuotaExhausted { scope: QuotaScope::Credential, resets_ms: None }),
+    ] {
+        let fixture = Fixture::new().await;
+        let provider = format!(r#"export async function createProvider() {{
+          return {{
+            async importCredentials() {{}},
+            async infer() {{
+              throw Object.assign(new Error('limit'), {{code:'native_quota',class:'quota',status:429,nativeError:'rate_limit',rateLimit:{limit}}});
+            }}
+          }};
+        }}"#);
+        let host = real_worker_host(&fixture, &provider);
+        let context = RequestContext { omit_omp_session_metadata: false, session: "limit".into(), purpose: super::super::RequestPurpose::Main, omit_omp_cache_key: false };
+        let mut output = host.call(&fixture.account, &fixture.account.access, &context, None, "infer", json!({"id":"limit","body":{}}),
+            CancellationToken::new(), Some((Arc::new(AtomicBool::new(false)), AttemptProgress::default()))).await.unwrap();
+        fixture.entered.notified().await; fixture.release.notify_one();
+        let error = tokio::time::timeout(Duration::from_secs(15), output.recv()).await.unwrap().unwrap().unwrap_err();
+        let ProviderError::Upstream { class, status: 429, .. } = error else { panic!("{error:?}") };
+        assert_eq!(class, expected, "{limit}");
+    }
+}
+
 #[tokio::test]
 async fn adversarial_rotated_export_survives_native_refresh_discovery_failure() {
     use crate::auth::native::NativeRefreshContext;

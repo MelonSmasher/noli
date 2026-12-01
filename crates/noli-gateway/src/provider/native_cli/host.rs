@@ -730,7 +730,10 @@ fn native_error(error: &Value) -> ProviderError {
     if code == Some("cancelled") { return ProviderError::Cancelled; }
     let class = match (code, class) {
         (Some("context_length_exceeded"), _) => crate::canonical::ErrorClass::ContextTooLong,
-        (Some("quota_exceeded" | "quota_exhausted" | "native_quota"), _) => crate::canonical::ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Credential, resets_ms: None },
+        (Some("quota_exceeded" | "quota_exhausted" | "native_quota"), _) => {
+            let (scope, resets_ms) = quota_scope(error.get("rateLimit"));
+            crate::canonical::ErrorClass::QuotaExhausted { scope, resets_ms }
+        }
         (Some("auth_required"), _) => crate::canonical::ErrorClass::AuthRevoked,
         (_, Some("auth")) | (Some("refresh_required"), _) => crate::canonical::ErrorClass::AuthExpired,
         (_, Some("quota")) => crate::canonical::ErrorClass::RateLimited,
@@ -757,6 +760,21 @@ fn native_error(error: &Value) -> ProviderError {
         diagnostic.code = Some(crate::canonical::UpstreamErrorCode::from_token(native));
     }
     ProviderError::Upstream { class, status: reported_status.unwrap_or(default_status), retry_after_ms: error.get("retryAfterMs").and_then(Value::as_u64), diagnostic: Some(diagnostic) }
+}
+/// The official client's own rejection record names the spent bucket. A model
+/// bucket (Claude's Fable, Opus or Sonnet weekly limit) closes only that
+/// model; shared windows keep gating the others through their own readings.
+/// An organization pause takes precedence, as it does in the client itself.
+fn quota_scope(limit: Option<&Value>) -> (crate::canonical::QuotaScope, Option<i64>) {
+    let field = |name: &str| limit.and_then(|limit| limit.get(name));
+    let model = field("type").and_then(Value::as_str)
+        .is_some_and(|bucket| matches!(bucket, "seven_day_overage_included" | "seven_day_opus" | "seven_day_sonnet"));
+    if !model || field("paused").and_then(Value::as_bool) == Some(true) {
+        return (crate::canonical::QuotaScope::Credential, None);
+    }
+    let resets_ms = field("resetsAt").and_then(Value::as_f64).map(|seconds| seconds * 1000.0)
+        .filter(|ms| ms.is_finite() && *ms >= 0.0 && *ms < i64::MAX as f64).map(|ms| ms as i64);
+    (crate::canonical::QuotaScope::Model, resets_ms)
 }
 fn oauth_error(error: ProviderError) -> OAuthError {
     match error {
