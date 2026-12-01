@@ -2,7 +2,7 @@
   import { styledSelect } from "$lib/styled-select";
   import { store } from "$lib/store.svelte";
   import { NativeSettingsController } from "$lib/native-settings.svelte";
-  import { inputValue } from "$lib/native-settings";
+  import { confirmMachineSave, inputValue } from "$lib/native-settings";
   import type { NativeSettingChange } from "@melonsmasher/noli-contracts";
   import SettingRow from "./SettingRow.svelte";
   let { machineId, profile, services = false }: { machineId: string; profile: string; services?: boolean } = $props();
@@ -62,19 +62,17 @@
   }
   $effect(() => { machineId; profile; services; token = ""; firecrawlKey = ""; void load(); });
   async function apply(change: NativeSettingChange) {
-    checkTarget();
+    // An earlier save's follower may be reloading, which blocks the controller; a fresh read
+    // supersedes it. Read again if a newer follower read started meanwhile.
+    do await refresh(); while (controller.loading);
     if (!await controller.apply("machine", change)) throw new Error(controller.error || "Native save failed.");
     checkTarget();
-    const setting = controller.snapshot?.settings.find(item => item.key === change.key);
-    if (!setting || setting.error || ["pending", "drift", "incompatible"].includes(setting.status)) throw new Error(setting?.error || "The setting was not applied; refresh to inspect its status.");
-    if (change.op === "set" && !setting.sensitive && JSON.stringify(setting.saved ?? setting.default) !== JSON.stringify(change.value)) throw new Error("The requested value was not persisted.");
-    return setting;
+    return confirmMachineSave(controller.snapshot?.settings.find(item => item.key === change.key), change);
   }
   async function saveMemory() {
     if (busy) return;
     busy = true; error = ""; notice = "";
     try {
-      await refresh();
       if (backend === "hindsight") {
         const url = new URL(apiUrl);
         if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error("Invalid endpoint");
@@ -84,7 +82,7 @@
         if (token) { if (!local) throw new Error("Local only"); await apply({ op: "set", key: "hindsight.apiToken", value: token }); token = ""; }
       }
       const effective = await apply({ op: "set", key: "memory.backend", value: backend });
-      notice = effective.value === backend ? "Saved. Start a new session to use it." : "Saved, but another setting overrides it. See its source below.";
+      notice = effective === backend ? "Saved. Start a new session to use it." : "Saved, but another setting overrides it. See its source below.";
       memoryStatus = "";
     } catch (cause) { if (active) error = failure("Native memory save did not complete; earlier fields may already be saved.", cause); }
     finally { token = ""; busy = false; }
@@ -129,10 +127,9 @@
     if (searchBlocked) return;
     busy = true; error = ""; notice = "";
     try {
-      await refresh();
-      const setting = await apply({ op: "set", key: "modelRoles.web", value: `web/${engine}` });
+      const effective = await apply({ op: "set", key: "modelRoles.web", value: `web/${engine}` });
       const label = engine === "firecrawl" ? "Firecrawl" : engine === "exa" ? "Exa" : "SearXNG";
-      notice = setting.value === `web/${engine}` ? `${label} selected. Start a new session to use it.` : "Saved, but another setting overrides it.";
+      notice = effective === `web/${engine}` ? `${label} selected. Start a new session to use it.` : "Saved, but another setting overrides it.";
     } catch (cause) { if (active) error = failure("Could not save the native web search provider.", cause); }
     finally { busy = false; }
   }
