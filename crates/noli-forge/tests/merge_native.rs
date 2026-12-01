@@ -1,7 +1,7 @@
 //! Controlled native HTTP campaign. This is not live forge or packaged qualification.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicUsize, Ordering}}, time::Duration};
-use noli_forge::{merge, ForgeError, transport::{ActorContext, BearerCredential, ForgeClient, NativeTransport, TransportConfig}};
+use noli_forge::{forge_ci, merge, ForgeError, transport::{ActorContext, BearerCredential, ForgeClient, NativeTransport, TransportConfig}};
 use noli_ui_api::*;
 use parking_lot::Mutex;
 use serde_json::{Value,json};
@@ -412,6 +412,10 @@ async fn github_ruleset_only_branch_merges_when_classic_protection_is_forbidden(
     let intent=merge::admission_intent(&c,&f.context(),&f.handle(),&action,&approved.snapshot,&cancel).await?;
     c.request_with_before_send(intent,&cancel,||async {merge::prepare(&c,&f.context(),&f.handle(),&action,&approved.snapshot,&cancel).await.map(|_|())}).await?;
     assert_eq!(f.writes.lock().len(),1);
+    // A rule Noli cannot qualify (required workflows) never proves that no CI is required.
+    f.set(&format!("{root}/rules/branches/main"),json!([{"type":"workflows","parameters":{"workflows":[]}}]));
+    let request=ForgeCiRequest{selection:ForgeCiSelection{review:Some(f.handle()),..Default::default()},include_retried:false,offline:false};
+    assert_eq!(forge_ci::read(&c,&f.context(),&request,&cancel).await?.summary,None);
     // Classic protection that is enabled but unreadable still refuses.
     f.mutate(&format!("{root}/branches/main"),|v|v["protection"]["enabled"]=json!(true));
     assert!(merge::inspect(&c,&f.context(),&f.handle(),&action,&cancel).await.is_err());
