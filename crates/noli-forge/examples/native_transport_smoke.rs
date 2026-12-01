@@ -1164,6 +1164,7 @@ pub async fn gitlab_oauth_lifecycle() -> SmokeResult {
     }
 
     // OAuth shares the same actor budget even after origin revision changes.
+    // Writes may spend the interactive reserve, so spend the whole window.
     let fixture = Fixture::start(|_| Reply::json(200, json!({}))).await;
     let transport = NativeTransport::new(TransportConfig {
         requests_per_window: 3,
@@ -1179,6 +1180,7 @@ pub async fn gitlab_oauth_lifecycle() -> SmokeResult {
             &cancel,
         )
         .await?;
+    client.request(ApiRequest::get("user"), &cancel).await?;
     let mut revised = fixture.origin();
     revised.revision += 1;
     let revised = transport.client(revised, None, actor("budget"))?;
@@ -1189,7 +1191,7 @@ pub async fn gitlab_oauth_lifecycle() -> SmokeResult {
     );
     tokio::pin!(queued);
     tokio::select! {
-        result = &mut queued => panic!("OAuth bypassed shared actor reserve: {result:?}"),
+        result = &mut queued => panic!("OAuth bypassed the shared actor budget: {result:?}"),
         _ = tokio::time::sleep(Duration::from_millis(60)) => {},
     }
     fixture
@@ -1198,7 +1200,7 @@ pub async fn gitlab_oauth_lifecycle() -> SmokeResult {
         .await?;
     queued_cancel.cancel();
     assert!(matches!(queued.await, Err(ForgeError::Cancelled(_))));
-    assert_eq!(fixture.seen.lock().len(), 3);
+    assert_eq!(fixture.seen.lock().len(), 4);
 
     let target = Fixture::start(|_| Reply::json(200, json!({}))).await;
     for revoke in [false, true] {

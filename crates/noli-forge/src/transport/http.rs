@@ -335,7 +335,6 @@ impl ForgeClient {
                     rate.remaining,
                     rate.limit,
                     rate.reset_at.as_deref(),
-                    cost,
                 );
             }
             let secondary = matches!(response.status, 403 | 429)
