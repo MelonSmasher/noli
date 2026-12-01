@@ -337,16 +337,16 @@ impl ForgeClient {
                     rate.reset_at.as_deref(),
                 );
             }
+            // GitHub also reports secondary limits as GraphQL errors on HTTP 200.
+            let names_secondary = response.body.bytes()?
+                .windows(b"secondary rate limit".len())
+                .any(|s| s.eq_ignore_ascii_case(b"secondary rate limit"))
+                || response.body.bytes()?
+                    .windows(b"abuse detection".len())
+                    .any(|s| s.eq_ignore_ascii_case(b"abuse detection"));
             let secondary = matches!(response.status, 403 | 429)
                 && ((response.status == 403 && response.headers.contains_key("retry-after"))
-                    || response
-                        .body.bytes()?
-                        .windows(b"secondary rate limit".len())
-                        .any(|s| s.eq_ignore_ascii_case(b"secondary rate limit"))
-                    || response
-                        .body.bytes()?
-                        .windows(b"abuse detection".len())
-                        .any(|s| s.eq_ignore_ascii_case(b"abuse detection")));
+                    || names_secondary);
             let primary = response.status == 403
                 && text(&response.headers, "x-ratelimit-remaining") == Some("0");
             let graphql_limited = json.as_ref().is_some_and(graphql_rate_limited);
@@ -359,7 +359,7 @@ impl ForgeClient {
             let throttled = json.as_ref().is_some_and(|json| json.errors.iter().any(|error| error.code() == Some("THROTTLED")));
             // Same-origin requests observe every hop's headers; a signed
             // download target's limit never reached the actor's budgets.
-            let budget_only = limited && !secondary && !throttled
+            let budget_only = limited && !secondary && !names_secondary && !throttled
                 && matches!(request.redirects, RedirectPolicy::SameOrigin)
                 && !response.headers.contains_key("retry-after")
                 && text(&response.headers, "x-ratelimit-remaining") == Some("0");
@@ -395,10 +395,8 @@ impl ForgeClient {
                 let retry_delay = self.scheduler.retry_delay(request.priority, mutation, kind, cost);
                 return Err(ForgeError::RateLimited {
                     message: if budget_only {
-                        // GitHub names REST `core`; keep provider text to a short token.
-                        let budget = text(&response.headers, "x-ratelimit-resource")
-                            .filter(|name| name.len() <= 32 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-                            .unwrap_or(kind.name());
+                        // A local label, never provider header text: the budget `send` observed.
+                        let budget = super::scheduler::observed_kind(kind, &response.headers).name();
                         format!("Provider {budget} rate budget exhausted; retry in {} ms. Other budgets stay available. Mutations are never replayed automatically.", retry_after_ms(retry_delay))
                     } else {
                         format!("Forge actor budget exhausted; shared backoff remaining {} ms. Mutations are never replayed automatically.", retry_after_ms(retry_after))

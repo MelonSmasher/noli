@@ -408,11 +408,7 @@ impl Scheduler {
 
     /// Provider headers update the shared actor budget, including 304 responses.
     pub fn observe_headers(&self, kind: BudgetKind, headers: &HeaderMap) {
-        let kind = match text(headers, "x-ratelimit-resource") {
-            Some("graphql") => BudgetKind::Graphql,
-            Some("search") => BudgetKind::Search,
-            _ => kind,
-        };
+        let kind = observed_kind(kind, headers);
         let number = |first, second| {
             text(headers, first)
                 .or_else(|| text(headers, second))
@@ -509,6 +505,15 @@ impl Scheduler {
         drop(state);
         self.changed.notify_waiters();
         delay
+    }
+}
+
+/// The budget a provider reply's rate headers describe.
+pub(super) fn observed_kind(kind: BudgetKind, headers: &HeaderMap) -> BudgetKind {
+    match text(headers, "x-ratelimit-resource") {
+        Some("graphql") => BudgetKind::Graphql,
+        Some("search") => BudgetKind::Search,
+        _ => kind,
     }
 }
 

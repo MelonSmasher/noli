@@ -1537,8 +1537,13 @@ pub async fn admissible_priority() -> SmokeResult {
 /// A spent GraphQL window must not hold REST writes behind an actor-wide backoff (#154).
 pub async fn primary_limit_holds_only_its_budget() -> SmokeResult {
     let reset = (SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 3600).to_string();
-    // GitHub reports a spent primary budget as 403 or as GraphQL `RATE_LIMITED`.
-    for graphql_error in [false, true] {
+    // GitHub reports a spent primary budget as 403 or as GraphQL `RATE_LIMITED`;
+    // a secondary limit can also arrive as GraphQL on HTTP 200 and keeps the shared backoff.
+    for (form, message, secondary) in [
+        ("403", "API rate limit exceeded", false),
+        ("graphql", "API rate limit exceeded", false),
+        ("graphql", "You have exceeded a secondary rate limit", true),
+    ] {
         let reset = reset.clone();
         let fixture = Fixture::start(move |request| {
             let spent = |reply: Reply, resource: &str| reply
@@ -1547,10 +1552,10 @@ pub async fn primary_limit_holds_only_its_budget() -> SmokeResult {
                 .header("x-ratelimit-limit", "5000")
                 .header("x-ratelimit-reset", reset.clone());
             if request.target == "/api/graphql" {
-                spent(if graphql_error {
-                    Reply::json(200, json!({"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}))
+                spent(if form == "graphql" {
+                    Reply::json(200, json!({"data":null,"errors":[{"type":"RATE_LIMITED","message":message}]}))
                 } else {
-                    Reply::json(403, json!({"message":"API rate limit exceeded"}))
+                    Reply::json(403, json!({"message":message}))
                 }, "graphql")
             } else if request.target.ends_with("/limited-write") {
                 spent(Reply::json(403, json!({"message":"API rate limit exceeded"})), "core")
@@ -1562,6 +1567,7 @@ pub async fn primary_limit_holds_only_its_budget() -> SmokeResult {
         let transport = NativeTransport::new(TransportConfig {
             request_timeout: Duration::from_millis(500),
             mutation_spacing: Duration::ZERO,
+            secondary_backoff: Duration::from_secs(60),
             ..config()
         })?;
         let mut origin = fixture.origin();
@@ -1573,25 +1579,31 @@ pub async fn primary_limit_holds_only_its_budget() -> SmokeResult {
             Err(error) => error,
         };
         if !matches!(error, ForgeError::RateLimited { .. }) || !error.to_string().contains("provider graphql budget, 0 of 5000 left") {
-            return Err(format!("GraphQL limit was not named (graphql_error={graphql_error}): {error}").into());
+            return Err(format!("GraphQL limit was not named ({form}, secondary={secondary}): {error}").into());
         }
         let graphql = fixture.seen.lock().iter().filter(|r| r.target == "/api/graphql").count();
         if graphql != 1 {
             return Err(format!("A spent GraphQL window was retried {graphql} times").into());
         }
         let write = client.request(ApiRequest::mutation(MutationMethod::Post, "labels", Some(b"{}".to_vec())), &cancel).await;
+        if secondary {
+            if !matches!(&write, Err(ForgeError::RateLimited { message, .. }) if message.contains("provider backoff")) {
+                return Err(format!("A secondary limit skipped the shared backoff: {write:?}").into());
+            }
+            continue;
+        }
         if !matches!(&write, Ok(response) if response.status == 200) {
-            return Err(format!("A REST write waited on the spent GraphQL budget (graphql_error={graphql_error}): {write:?}").into());
+            return Err(format!("A REST write waited on the spent GraphQL budget ({form}): {write:?}").into());
         }
         // A write that hits its own spent budget is not replayed and names it.
         let limited = client.request(ApiRequest::mutation(MutationMethod::Post, "limited-write", Some(b"{}".to_vec())), &cancel).await;
         match limited {
             Err(ForgeError::RateLimited { message, retry_after_ms: Some(delay) })
-                if message.contains("Provider core rate budget exhausted") && delay > 3_500_000 => {},
+                if message.contains("Provider rest rate budget exhausted") && delay > 3_500_000 => {},
             other => return Err(format!("A spent REST budget was not named: {other:?}").into()),
         }
     }
-    println!("PASS primary limits (403 and GraphQL RATE_LIMITED) close only their budget; REST writes admitted; spent budget named");
+    println!("PASS primary limits (403 and GraphQL RATE_LIMITED) close only their budget; secondary keeps the shared backoff; spent budget named");
     Ok(())
 }
 
