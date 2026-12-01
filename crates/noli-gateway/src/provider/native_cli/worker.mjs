@@ -15,6 +15,8 @@ let bufferedBytes = 0;
 
 // The official SDK's closed assistant-error enum; any other value is dropped.
 const NATIVE_ERRORS = new Set(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required', 'billing_error', 'rate_limit', 'overloaded', 'invalid_request', 'model_not_found', 'server_error', 'unknown', 'max_output_tokens', 'cloud_credential_error']);
+// The official SDK's closed rateLimitType enum.
+const RATE_LIMIT_TYPES = new Set(['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet', 'seven_day_overage_included', 'overage']);
 
 function failure(error) {
   const codes = new Set(['refresh_required', 'native_refresh_unavailable', 'native_capability_unavailable', 'unsupported', 'cancelled', 'auth_required', 'quota_exhausted', 'quota_exceeded', 'native_quota', 'context_length_exceeded']);
@@ -24,7 +26,10 @@ function failure(error) {
     ...(classes.has(error?.class) ? { class: error.class } : {}),
     ...(Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? { status: error.status } : {}),
     ...(NATIVE_ERRORS.has(error?.nativeError) ? { nativeError: error.nativeError } : {}),
-    ...(Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0 ? { retryAfterMs: Math.min(error.retryAfterMs, 86400000) } : {}) };
+    ...(Number.isFinite(error?.retryAfterMs) && error.retryAfterMs >= 0 ? { retryAfterMs: Math.min(error.retryAfterMs, 86400000) } : {}),
+    ...(RATE_LIMIT_TYPES.has(error?.rateLimit?.rateLimitType) ? { rateLimit: { type: error.rateLimit.rateLimitType,
+      ...(Number.isFinite(error.rateLimit.resetsAt) && error.rateLimit.resetsAt >= 0 ? { resetsAt: error.rateLimit.resetsAt } : {}),
+      ...(error.rateLimit.dailyCapPaused === true ? { paused: true } : {}) } } : {}) };
 }
 
 async function send(value) {
