@@ -12,6 +12,8 @@
   let bankId = $state("");
   let scoping = $state("");
   let token = $state("");
+  // A credential save replies with pre-write definitions; until the revision moves on, that reply reports the old source.
+  let tokenStoredAt = $state<string | null>(null);
   let firecrawlKey = $state("");
   let firecrawlEndpoint = $state("");
   let firecrawlConfigured = $state(false);
@@ -37,6 +39,10 @@
   const settings = $derived(controller.snapshot?.settings ?? []);
   const backendSetting = $derived(settings.find(item => item.key === "memory.backend"));
   const scopingSetting = $derived(settings.find(item => item.key === "hindsight.scoping"));
+  // Redacted, so `source` is the only presence signal: "default" means no layer supplies a token.
+  // A rejected save still reports its machine source, alongside its error.
+  const tokenSetting = $derived(settings.find(item => item.key === "hindsight.apiToken"));
+  const tokenSaved = $derived(!!tokenSetting && !tokenSetting.error && (tokenSetting.source !== "default" || controller.snapshot?.revision === tokenStoredAt));
   const searchSetting = $derived(settings.find(item => item.key === "modelRoles.web"));
   const searchBlocked = $derived(busy || controller.saving || !searchSetting || !!searchSetting.locked);
   const serviceSettings = $derived(settings.filter(item => !["object", "record", "array"].includes(item.value_type) && (service === "reader" ? item.key === "web_search.enabled" || item.key === "providers.fetch" || item.key === "modelRoles.web" : item.key.startsWith(`${service}.`))));
@@ -60,7 +66,7 @@
     } catch (cause) { if (active) error = failure("Could not read this machine’s native service configuration.", cause); }
     finally { busy = false; }
   }
-  $effect(() => { machineId; profile; services; token = ""; firecrawlKey = ""; void load(); });
+  $effect(() => { machineId; profile; services; token = ""; tokenStoredAt = null; firecrawlKey = ""; void load(); });
   async function apply(change: NativeSettingChange) {
     // An earlier save's follower may be reloading, which blocks the controller; a fresh read
     // supersedes it. Read again if a newer follower read started meanwhile.
@@ -79,7 +85,7 @@
         await apply({ op: "set", key: "hindsight.apiUrl", value: apiUrl });
         await apply(bankId.trim() ? { op: "set", key: "hindsight.bankId", value: bankId.trim() } : { op: "inherit", key: "hindsight.bankId" });
         await apply({ op: "set", key: "hindsight.scoping", value: scoping });
-        if (token) { if (!local) throw new Error("Local only"); await apply({ op: "set", key: "hindsight.apiToken", value: token }); token = ""; }
+        if (token) { if (!local) throw new Error("Local only"); await apply({ op: "set", key: "hindsight.apiToken", value: token }); tokenStoredAt = controller.snapshot?.revision ?? null; token = ""; }
       }
       const effective = await apply({ op: "set", key: "memory.backend", value: backend });
       notice = effective === backend ? "Saved. Start a new session to use it." : "Saved, but another setting overrides it. See its source below.";
@@ -163,7 +169,8 @@
       <label>Hindsight API URL<input class="input" type="url" bind:value={apiUrl} disabled={busy} placeholder="https://memory.example.com" /></label>
       <label>Bank ID<input class="input" bind:value={bankId} disabled={busy} placeholder="Use native default bank" /></label>
       {#if scopingSetting}<label>Bank scoping<select use:styledSelect class="select" bind:value={scoping} disabled={busy}>{#each scopingSetting.choices as choice}{#if typeof choice === "string"}<option value={choice}>{choice}</option>{/if}{/each}</select></label><p>{scopingSetting.description}</p>{/if}
-      <label>API token<input class="input" type="password" bind:value={token} disabled={busy || !local} autocomplete="new-password" placeholder="Leave empty to keep the saved token" /></label>
+      <label>API token<input class="input" type="password" bind:value={token} disabled={busy || !local} autocomplete="new-password" placeholder={tokenSaved ? "Leave empty to keep the saved token" : "Enter API token"} /></label>
+      {#if tokenSetting}<p role="status">{tokenSetting.error ? `The last token change was rejected: ${tokenSetting.error}` : tokenSaved ? "A token is configured for this machine." : `No token is configured for this machine. Noli’s Oh My Pi does not read ~/.omp/agent/.env, and tokens do not sync between machines${local ? ": enter it here if your Hindsight server requires one." : "."}`}</p>{/if}
       {#if !local}<p>Set tokens from this machine’s local Noli connection. Non-secret memory preferences remain editable remotely.</p>{/if}
     {/if}
     <div class="actions"><button class="btn primary" disabled={busy || !!backendSetting.locked} onclick={saveMemory}>Save memory</button>{#if backendSetting.value === "hindsight"}<button class="btn ghost" disabled={busy} onclick={checkHindsight}>Check connection</button>{/if}</div>
