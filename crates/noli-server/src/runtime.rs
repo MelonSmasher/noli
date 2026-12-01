@@ -950,6 +950,7 @@ impl Session {
         let awaiting_background_only = self.live.process == ui::ProcessState::Live
             && !self.native_turn()
             && !self.starting
+            && !self.stopping
             && !self.branching
             && self.admissions == 0
             && !self.maintenance
