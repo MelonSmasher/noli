@@ -61,6 +61,11 @@ async fn review_regression_priority_only_blocks_for_admissible_requests() {
 }
 
 #[tokio::test]
+async fn primary_graphql_limit_does_not_hold_rest_writes() {
+    smoke::primary_limit_holds_only_its_budget().await.unwrap();
+}
+
+#[tokio::test]
 async fn review_regression_transport_applies_shared_origin_validation() {
     smoke::shared_origin_contract().await.unwrap();
 }

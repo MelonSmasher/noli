@@ -1534,6 +1534,49 @@ pub async fn admissible_priority() -> SmokeResult {
     Ok(())
 }
 
+/// A spent GraphQL window must not hold REST writes behind an actor-wide backoff (#154).
+pub async fn primary_limit_holds_only_its_budget() -> SmokeResult {
+    let reset = (SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + 3600).to_string();
+    let fixture = Fixture::start(move |request| {
+        if request.target == "/api/graphql" {
+            Reply::json(403, json!({"message":"API rate limit exceeded"}))
+                .header("x-ratelimit-resource", "graphql")
+                .header("x-ratelimit-remaining", "0")
+                .header("x-ratelimit-limit", "5000")
+                .header("x-ratelimit-reset", reset.clone())
+        } else {
+            Reply::json(200, json!({"ok":true}))
+        }
+    })
+    .await;
+    let transport = NativeTransport::new(TransportConfig {
+        request_timeout: Duration::from_millis(500),
+        mutation_spacing: Duration::ZERO,
+        ..config()
+    })?;
+    let mut origin = fixture.origin();
+    origin.provider = ForgeKind::Github;
+    let client = transport.client(origin, None, actor("primary-limit"))?;
+    let cancel = CancellationToken::new();
+    let error = match client.request(ApiRequest::graphql_query("query { viewer { id } }", json!({}), 1)?, &cancel).await {
+        Ok(_) => return Err("A spent GraphQL window returned a response".into()),
+        Err(error) => error,
+    };
+    if !matches!(error, ForgeError::RateLimited { .. }) || !error.to_string().contains("provider graphql budget, 0 of 5000 left") {
+        return Err(format!("GraphQL limit was not named: {error}").into());
+    }
+    let graphql = fixture.seen.lock().iter().filter(|r| r.target == "/api/graphql").count();
+    if graphql != 1 {
+        return Err(format!("A spent GraphQL window was retried {graphql} times").into());
+    }
+    let write = client.request(ApiRequest::mutation(MutationMethod::Post, "labels", Some(b"{}".to_vec())), &cancel).await;
+    if !matches!(&write, Ok(response) if response.status == 200) {
+        return Err(format!("A REST write waited on the spent GraphQL budget: {write:?}").into());
+    }
+    println!("PASS primary GraphQL limit closes only its budget; REST write admitted");
+    Ok(())
+}
+
 pub async fn shared_origin_contract() -> SmokeResult {
     let fixture = Fixture::start(|_| Reply::json(200, json!({"ok":true}))).await;
     let transport = NativeTransport::new(config())?;

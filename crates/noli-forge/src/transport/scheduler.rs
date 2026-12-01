@@ -78,8 +78,9 @@ impl Admission {
         !self.remote_fits(state, config, 0)
     }
 
+    /// One lane always stays free for agent reads, even while a write runs.
     fn lanes(self, config: &TransportConfig) -> usize {
-        config.concurrent_requests - usize::from(!self.foreground())
+        config.concurrent_requests - usize::from(self.priority != Priority::Interactive.index())
     }
 
     fn mutation_ready(self, state: &State, now: Instant) -> bool {
@@ -243,10 +244,14 @@ impl Scheduler {
         if let Some(window) = state.remote[admission.kind].filter(|window| window.reset > now)
             && !admission.remote_ready(&state, &self.config)
         {
+            let wait = if admission.remote_exhausted(&state, &self.config) {
+                format!("resets in {} ms", retry_after_ms(window.reset.saturating_duration_since(now)))
+            } else {
+                "waiting for in-flight replies".into()
+            };
             blockers.push(format!(
-                "provider {} budget, {} of {} left, {} in flight, needs {cost}, resets in {} ms",
+                "provider {} budget, {} of {} left, {} in flight, needs {cost}, {wait}",
                 BUDGET_NAMES[admission.kind], window.remaining, window.limit, state.in_flight[admission.kind],
-                retry_after_ms(window.reset.saturating_duration_since(now)),
             ));
         }
         if mutation && state.mutation_active {
@@ -373,7 +378,9 @@ impl Scheduler {
                 if state.local.remaining <= admission.reserve(&self.config) {
                     consider(state.local.reset);
                 }
-                if admission.remote_exhausted(&state, &self.config)
+                // Also wake at the reset when in-flight estimates block: their
+                // replies may outlast the window.
+                if !admission.remote_ready(&state, &self.config)
                     && let Some(window) = state.remote[admission.kind]
                 {
                     consider(window.reset);
@@ -629,7 +636,7 @@ mod tests {
         assert!((&mut third).now_or_never().is_none(), "two replies in flight leave no room for a third estimate");
         let error = scheduler.admission_deadline(Priority::Interactive, false, BudgetKind::Graphql, 100);
         let ForgeError::RateLimited { message, retry_after_ms } = error else { unreachable!() };
-        assert!(message.contains("provider graphql budget, 250 of 5000 left, 200 in flight, needs 100"), "{message}");
+        assert!(message.contains("provider graphql budget, 250 of 5000 left, 200 in flight, needs 100, waiting for in-flight replies"), "{message}");
         // In-flight estimates clear when replies settle, not at the provider reset.
         assert_eq!(retry_after_ms, None, "{message}");
         drop(first);
