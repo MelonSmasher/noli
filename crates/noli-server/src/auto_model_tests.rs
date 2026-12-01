@@ -474,6 +474,57 @@ async fn auto_model_disabled_model_and_effort_follow_real_projected_picker() {
     assert!(candidates.iter().all(|pair| pair.thinking == "low"));
 }
 
+#[tokio::test]
+async fn auto_model_compares_shared_claude_efforts_across_subscription_and_api_key_maps() {
+    // #156: subscription discovery declares adaptive levels only; the API-key
+    // profile also declares `none` and a raw budget range. The shared levels
+    // must reach Comparison and Auto; a selector with no shared level is listed.
+    let dir = tempfile::tempdir().unwrap();
+    let (runtime, _) = runtime_at(dir.path());
+    let store = runtime.gateway.store().unwrap();
+    let levels = [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max];
+    let claude = |id: &str, efforts: &[Effort], encode: fn(Effort) -> EffortEncoding, budget_range: Option<(u32, u32)>| {
+        let mut discovered = fixture::model(id);
+        let caps = discovered.capabilities.as_mut().unwrap();
+        caps.reasoning = true;
+        caps.max_output_tokens = Some(128_000);
+        caps.efforts = efforts.to_vec();
+        caps.effort_mapping = Some(EffortMapping { levels: efforts.iter().map(|effort| (*effort, encode(*effort))).collect(), budget_range });
+        discovered
+    };
+    let api_levels: Vec<_> = std::iter::once(Effort::None).chain(levels).collect();
+    for (account, channel, models) in [
+        ("api", Channel::ApiKey, vec![claude("claude-opus-5-5", &api_levels, EffortEncoding::Level, Some((1024, 127_999))),
+            claude("claude-sonnet-5-5", &[Effort::Low], |_| EffortEncoding::Budget(2048), Some((1024, 127_999)))]),
+        ("subscription", Channel::Subscription, vec![claude("claude-opus-5-5", &levels, EffortEncoding::Level, None),
+            claude("claude-sonnet-5-5", &[Effort::Low], EffortEncoding::Level, None)]),
+    ] {
+        let row = fixture::account(account, ProviderFamily::Anthropic, channel);
+        store.upsert(row.clone()).unwrap();
+        store.save_catalog_snapshot(&row.id, crate::reactor::now_ms(), Some(models)).unwrap();
+    }
+    let owner = runtime.clone();
+    let (picker, config, unavailable) = tokio::task::spawn_blocking(move || {
+        crate::gateway::omp_projection::picker_boundary(&owner.gateway)
+    }).await.unwrap().unwrap();
+    let opus = picker.models.iter().find(|model| model.id == "noli-anthropic/claude-opus-5-5").unwrap();
+    assert_eq!(opus.thinking_levels, ["low", "medium", "high", "xhigh", "max"]);
+    let feed = snapshot(AUTO_EFFORTS.iter().zip(0..).map(|(effort, rank)| {
+        record("claude-opus-5-5", Some(*effort), 60_000 + rank * 1_000, 30 + u64::from(rank) * 10)
+    }).collect());
+    let boundary = Boundary {
+        policy_revision: 0, config, picker, unavailable, snapshot: Some(feed.clone()),
+        data: BenchmarkDataStatus { source: feed.source.clone(), snapshot_id: Some(feed.snapshot_id.clone()), digest: Some(feed.digest.clone()), origin: "bundled".into(), checked_ms: None, published_ms: feed.published_ms, stale: true, status: "verified".into() },
+    };
+    let (comparison, judged) = comparison(&boundary, 100, 0);
+    let compared: BTreeSet<_> = comparison.pairs.iter()
+        .filter(|pair| pair.model == "noli-anthropic/claude-opus-5-5").map(|pair| pair.effort.as_str()).collect();
+    assert_eq!(compared, BTreeSet::from(["low", "medium", "high", "xhigh"]));
+    assert!(judged.iter().any(|pair| pair.model == "noli-anthropic/claude-opus-5-5"));
+    assert!(comparison.exclusions.iter().any(|exclusion| exclusion.model == "noli-anthropic/claude-sonnet-5-5"
+        && exclusion.reason == "Not available yet: thinking options are unavailable"), "{:?}", comparison.exclusions);
+}
+
 
 async fn accepted_prompt_failed(runtime: &Arc<Runtime>, thread: &str, accepted: &ui::TurnAccepted, text: &str, detail: &str) {
     runtime.wait_accepted_effects(thread).await.unwrap();

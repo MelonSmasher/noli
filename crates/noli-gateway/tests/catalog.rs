@@ -694,6 +694,59 @@ fn incompatible_account_effort_encodings_are_not_guessed_by_projection() {
 }
 
 #[test]
+fn mixed_channel_effort_maps_project_only_their_identically_encoded_levels() {
+    // Claude Code subscription discovery declares adaptive levels only; the
+    // API-key profile also declares `none` and a raw budget range. Both encode
+    // low..max identically, so the selector must stay pickable and routable.
+    let (_dir, db, catalog, _) = setup();
+    db.upsert(account("subscription", ProviderFamily::Anthropic, Channel::Subscription)).unwrap();
+    let levels = [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max];
+    let claude = |efforts: &[Effort], budget_range: Option<(u32, u32)>, max_as: Effort| {
+        let mut discovered = model("claude");
+        let caps = discovered.capabilities.as_mut().unwrap();
+        caps.reasoning = true;
+        caps.max_output_tokens = Some(128_000);
+        caps.efforts = efforts.to_vec();
+        caps.effort_mapping = Some(EffortMapping {
+            levels: efforts.iter().map(|effort| {
+                (*effort, EffortEncoding::Level(if *effort == Effort::Max { max_as } else { *effort }))
+            }).collect(),
+            budget_range,
+        });
+        discovered
+    };
+    let api: Vec<_> = std::iter::once(Effort::None).chain(levels).collect();
+    seed(&db, "a", vec![claude(&api, Some((1024, 127_999)), Effort::Max)]);
+    seed(&db, "subscription", vec![claude(&levels, None, Effort::Max)]);
+    let snapshot = catalog.snapshot(1001).unwrap();
+    let projection = snapshot.projection(&scope(None), 1001).unwrap();
+    assert!(projection.unavailable.is_empty(), "{:?}", projection.unavailable);
+    let provider = &projection.providers["noli-anthropic"];
+    assert_eq!(provider.allowed_efforts["claude"], levels);
+    let shared = provider.capabilities["claude"].effort_mapping.as_ref().unwrap();
+    assert_eq!(shared.levels.keys().copied().collect::<Vec<_>>(), levels);
+    // Raw budgets are accepted only where every source accepts them.
+    assert_eq!(shared.budget_range, None);
+    let thinking = provider.models[0].thinking.as_ref().unwrap();
+    assert_eq!((thinking.mode.as_str(), thinking.efforts.as_slice()), ("anthropic-adaptive", levels.as_slice()));
+    // A level both declare but encode differently is dropped; the rest stay.
+    seed(&db, "subscription", vec![claude(&levels, None, Effort::Xhigh)]);
+    let projection = catalog.snapshot(1001).unwrap().projection(&scope(None), 1001).unwrap();
+    assert!(projection.unavailable.is_empty(), "{:?}", projection.unavailable);
+    let provider = &projection.providers["noli-anthropic"];
+    assert_eq!(provider.allowed_efforts["claude"], levels[..4]);
+    assert_eq!(provider.models[0].thinking.as_ref().unwrap().efforts, levels[..4]);
+
+    let budgets = |range| EffortMapping { budget_range: Some(range), ..Default::default() };
+    let mut overlapping = budgets((1024, 63_999));
+    overlapping.retain_shared(&budgets((2048, 127_999)));
+    assert_eq!(overlapping.budget_range, Some((2048, 63_999)));
+    let mut disjoint = budgets((1024, 2047));
+    disjoint.retain_shared(&budgets((4096, 8191)));
+    assert_eq!(disjoint.budget_range, None);
+}
+
+#[test]
 fn resolved_alias_rewrites_only_model_and_rejects_each_unsupported_control() {
     let (_dir, db, catalog, _) = setup();
     let mut discovered = model("claude");

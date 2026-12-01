@@ -354,9 +354,15 @@ impl Catalog {
             let mut failed_keys = Vec::new();
             for (provider, entries) in groups {
                 let first = entries[0];
-                let incompatible = entries.iter().any(|entry| {
-                    entry.capabilities.effort_mapping != first.capabilities.effort_mapping
-                });
+                let transport = common_capabilities(entries.iter().copied());
+                // Sources may each declare levels the others lack (`none`, a
+                // budget range). Thinking is unsafe only when sources disagree on
+                // whether it is mapped, or share no identically encoded level.
+                let mapped = entries.iter().filter(|entry| entry.capabilities.effort_mapping.is_some()).count();
+                let thinks = |efforts: &[Effort]| efforts.iter().any(|effort| *effort != Effort::None);
+                let incompatible = (mapped != 0 && mapped != entries.len())
+                    || (mapped != 0 && !thinks(&transport.efforts)
+                        && entries.iter().any(|entry| thinks(&entry.capabilities.efforts)));
                 // A projected request can route to any candidate, even one in
                 // another protocol group. Never opt compatible endpoints into
                 // native Claude extensions based on an alias or one account.
@@ -378,7 +384,7 @@ impl Catalog {
                     id,
                     &first.name,
                     first.protocol,
-                    projection_capabilities(common_capabilities(entries.iter().copied()), common_capabilities(self.models[id].iter())),
+                    projection_capabilities(transport, common_capabilities(self.models[id].iter())),
                     incompatible,
                     entries.iter().all(|entry| {
                         entry.family == crate::provider::ProviderFamily::OpenAiCompatible
@@ -605,11 +611,22 @@ fn common_capabilities<'a>(
         caps.image_out &= other.image_out;
         caps.structured_output &= other.structured_output;
         caps.prompt_cache &= other.prompt_cache;
-        caps.efforts.retain(|e| other.efforts.contains(e));
-        if caps.effort_mapping != other.effort_mapping {
-            caps.effort_mapping = None;
-            caps.efforts.clear();
-        }
+        // Only levels every source encodes identically survive; one source's
+        // extra level (`none`, a budget range) must not hide the shared ones.
+        let mapping = match (caps.effort_mapping.take(), &other.effort_mapping) {
+            (Some(mut mapping), Some(theirs)) => {
+                mapping.retain_shared(theirs);
+                Some(mapping)
+            }
+            (None, None) => None,
+            _ => {
+                caps.efforts.clear();
+                None
+            }
+        };
+        caps.efforts.retain(|effort| other.efforts.contains(effort)
+            && mapping.as_ref().is_none_or(|mapping| mapping.levels.contains_key(effort)));
+        caps.effort_mapping = mapping;
         caps.controls = caps
             .controls
             .zip(other.controls)

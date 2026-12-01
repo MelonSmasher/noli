@@ -316,7 +316,7 @@ pub(crate) fn write_prewalk(service: &GatewayService, dir: &Path, choice: Option
 
 pub(crate) fn picker(service: &GatewayService) -> noli_ui_api::ModelCatalog {
     match picker_boundary(service) {
-        Ok((picker, _)) => picker,
+        Ok((picker, _, _)) => picker,
         Err(error) => noli_ui_api::ModelCatalog {
             auto_model_enabled: service.effective_policy().is_ok_and(|snapshot| snapshot.policy.auto_model.enabled),
             auto_model_default_for_new_threads: service.effective_policy()
@@ -330,8 +330,10 @@ pub(crate) fn picker(service: &GatewayService) -> noli_ui_api::ModelCatalog {
     }
 }
 
-pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::ModelCatalog, Arc<noli_gateway::policy::project_router::RouterConfig>), AgentError> {
-    let (policy, projection, source_config) = snapshot(service)?;
+/// The picker, its execution config and the selectors the projection could not
+/// offer, each with the projection's own reason.
+pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::ModelCatalog, Arc<noli_gateway::policy::project_router::RouterConfig>, BTreeMap<String, String>), AgentError> {
+    let (policy, mut projection, source_config) = snapshot(service)?;
     let source_labels: BTreeMap<_, _> = source_config.models.iter().map(|(id, sources)| {
         let families: BTreeSet<_> = sources.iter()
             .map(|source| noli_gateway::catalog::resolve::provider_label(source.family)).collect();
@@ -401,16 +403,20 @@ pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::
         fetched_ms: Some(tokens::now_ms()),
         refreshing: false,
         error: projection.unavailable.values().next().map(|reason| {
-            let detail = serde_json::to_value(reason)
-                .ok()
-                .and_then(|value| value.as_str().map(str::to_owned));
-            detail.map_or_else(
+            unavailable_reason(*reason).map_or_else(
                 || "Models are waiting for setup.".into(),
                 |detail| format!("Some models are waiting for setup. {detail}."),
             )
         }),
     };
-    Ok((picker, source_config))
+    let unavailable = std::mem::take(&mut projection.unavailable).into_iter()
+        .filter_map(|(selector, reason)| Some((selector, unavailable_reason(reason)?)))
+        .collect();
+    Ok((picker, source_config, unavailable))
+}
+
+fn unavailable_reason(reason: noli_gateway::catalog::list::ProjectionUnavailable) -> Option<String> {
+    serde_json::to_value(reason).ok().and_then(|value| value.as_str().map(str::to_owned))
 }
 
 /// One managed OMP process launch's gateway binding.
