@@ -98,7 +98,14 @@ enum MeshCommand {
     /// Confirm the outgoing request once the target server's emoji match these.
     Confirm { request_id: String },
     /// Allow the incoming controller after comparing its emoji on both devices.
-    Approve { request_id: String },
+    Approve {
+        request_id: String,
+        /// Also let it sync fleet settings, provider accounts and forge
+        /// accounts with this server once it confirms the pairing. Only for
+        /// your own computers; phones never sync the fleet.
+        #[arg(long)]
+        fleet_sync: bool,
+    },
     /// Cancel or deny a pending request; creates no grant.
     Reject { request_id: String },
     /// Revoke a controller and immediately close its active tunnels.
@@ -124,6 +131,8 @@ enum MeshAction {
     Helper(noli_mesh::MeshRequest),
     /// `None` lists; `Some((controller, replicate))` decides.
     Replica(Option<(String, bool)>),
+    /// Approves a pairing request and allows the controller's fleet sync.
+    ApproveFleetSync(String),
     /// Reads status only; changes nothing.
     Hint,
 }
@@ -140,7 +149,8 @@ impl From<MeshCommand> for MeshAction {
             MeshCommand::Hint => return Self::Hint,
             MeshCommand::Pair { peer_id } => MeshRequest::PairStart { peer_id },
             MeshCommand::Confirm { request_id } => MeshRequest::PairConfirm { request_id },
-            MeshCommand::Approve { request_id } => MeshRequest::PairApprove { request_id },
+            MeshCommand::Approve { request_id, fleet_sync: true } => return Self::ApproveFleetSync(request_id),
+            MeshCommand::Approve { request_id, fleet_sync: false } => MeshRequest::PairApprove { request_id },
             MeshCommand::Reject { request_id } => MeshRequest::PairReject { request_id },
             MeshCommand::Revoke { controller_id } => MeshRequest::Revoke { controller_id },
             MeshCommand::Forget { instance_id } => MeshRequest::Forget { instance_id },
@@ -253,6 +263,7 @@ fn main() -> ExitCode {
             .and_then(|runtime| match command.into() {
                 MeshAction::Helper(request) => runtime.block_on(noli_server::mesh::command(&paths, request)),
                 MeshAction::Replica(change) => runtime.block_on(noli_server::mesh::replica_command(&paths, change)),
+                MeshAction::ApproveFleetSync(request_id) => runtime.block_on(noli_server::mesh::approve_fleet_sync_command(&paths, request_id)),
                 MeshAction::Hint => runtime.block_on(noli_server::mesh::hint_command(&paths)),
             }),
     };

@@ -53,6 +53,8 @@ State lives in `~/.noli/server` (`%LOCALAPPDATA%\Noli\server` on Windows); set `
 
 On Linux, `./install-user.sh` from the archive installs the server for the current user under `~/.local` and enables a systemd user service, without sudo. For a system-wide install use `sudo apt install ./noli-server_<version>_amd64.deb`, then run `/usr/lib/noli-server/setup-user-service.sh --system` as each user that should run a server.
 
+To control it from the desktop app, pair from **Settings → Noli Mesh** there, compare the emoji `./noli-server mesh status` prints, and approve with `./noli-server mesh approve <request>`. Approval grants control only. Add `--fleet-sync` to also sync fleet settings, provider accounts and forge accounts with that desktop, or allow it later with `./noli-server mesh replica <controller> --allow`.
+
 ## Build from source
 
 Requirements:

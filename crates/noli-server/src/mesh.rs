@@ -214,6 +214,7 @@ pub(crate) async fn supervise(paths: ServerPaths, stop: CancellationToken) {
 /// (noli#328) on stderr, so stdout stays the helper's JSON for scripts.
 pub async fn command(paths: &ServerPaths, request: noli_mesh::MeshRequest) -> Result<(), String> {
     let login = matches!(&request, noli_mesh::MeshRequest::Login);
+    let status = matches!(&request, noli_mesh::MeshRequest::Status);
     let client = noli_mesh::MeshClient::new(control_path(paths));
     let mut value = client.request(request).await.map_err(|e| {
         format!("mesh: {e}; ensure noli-server is running with its packaged helper")
@@ -228,6 +229,16 @@ pub async fn command(paths: &ServerPaths, request: noli_mesh::MeshRequest) -> Re
     let comparison = crate::mesh_comparison::comparison_text(&value, crate::reactor::now_ms(), 80);
     if !comparison.is_empty() {
         eprint!("\n{comparison}");
+    }
+    // Best effort: controllers this server refuses while they try to sync (noli#142).
+    if status
+        && value["controllers"].as_array().is_some_and(|controllers| !controllers.is_empty())
+        && let Ok(views) = fleet_replicas(paths, noli_ui_api::gateway::GatewayRequest::FleetReplicas).await
+    {
+        let refused = refused_text(&views);
+        if !refused.is_empty() {
+            eprint!("\n{refused}");
+        }
     }
     if login {
         // Interactive enrollment URLs can arrive asynchronously from the
@@ -269,11 +280,26 @@ pub(crate) fn remove_socket(path: &Path) {
 /// server over its local socket only, never the Mesh: the server refuses this
 /// change from Mesh callers.
 pub async fn replica_command(paths: &ServerPaths, change: Option<(String, bool)>) -> Result<(), String> {
-    use noli_ui_api::gateway::{GatewayRequest, GatewayResponse};
+    use noli_ui_api::gateway::GatewayRequest;
+    let list = change.is_none();
     let request = match change {
         Some((peer, replicate)) => GatewayRequest::FleetReplica { peer, replicate },
         None => GatewayRequest::FleetReplicas,
     };
+    let views = fleet_replicas(paths, request).await?;
+    println!("{}", serde_json::to_string_pretty(&views).map_err(|e| e.to_string())?);
+    let refused = refused_text(&views);
+    if list && !refused.is_empty() {
+        eprint!("\n{refused}");
+    }
+    Ok(())
+}
+
+async fn fleet_replicas(
+    paths: &ServerPaths,
+    request: noli_ui_api::gateway::GatewayRequest,
+) -> Result<Vec<noli_ui_api::gateway::FleetReplicaView>, String> {
+    use noli_ui_api::gateway::GatewayResponse;
     let machine = noli_client::Machine { id: noli_client::THIS_DEVICE.into(), label: "This device".into(),
         name_override: None, hostname: None, transport: noli_client::TransportSpec::Local };
     let connection = noli_client::ServerConnection::start(machine,
@@ -282,14 +308,100 @@ pub async fn replica_command(paths: &ServerPaths, change: Option<(String, bool)>
     let result = tokio::time::timeout(Duration::from_secs(30),
         connection.call(noli_ui_api::UiCommand::Gateway { request }, None)).await;
     connection.shutdown().await;
-    let views = match result {
-        Err(_) => return Err("mesh: the local server did not answer; ensure noli-server is running".into()),
-        Ok(Err(error)) => return Err(format!("mesh: {}", error.message)),
-        Ok(Ok(noli_ui_api::UiCommandResult::Gateway(GatewayResponse::FleetReplicas(views) | GatewayResponse::FleetReplica(views)))) => views,
-        Ok(Ok(_)) => return Err("mesh: the local server returned an unexpected result".into()),
-    };
-    println!("{}", serde_json::to_string_pretty(&views).map_err(|e| e.to_string())?);
-    Ok(())
+    match result {
+        Err(_) => Err("mesh: the local server did not answer; ensure noli-server is running".into()),
+        Ok(Err(error)) => Err(format!("mesh: {}", error.message)),
+        Ok(Ok(noli_ui_api::UiCommandResult::Gateway(GatewayResponse::FleetReplicas(views) | GatewayResponse::FleetReplica(views)))) => Ok(views),
+        Ok(Ok(_)) => Err("mesh: the local server returned an unexpected result".into()),
+    }
+}
+
+/// One line per controller this server refused while it tries to sync the
+/// fleet (noli#142), with the command that allows it. Empty when none.
+fn refused_text(views: &[noli_ui_api::gateway::FleetReplicaView]) -> String {
+    let printable = |text: &str| -> String { text.chars().filter(|c| !c.is_control()).collect() };
+    views
+        .iter()
+        .filter(|view| view.refused && view.basis == noli_ui_api::gateway::FleetReplicaBasis::ControllerOnly)
+        .map(|view| format!(
+            "{} is trying to sync fleet settings, provider accounts and forge accounts with this server, but it is not allowed. If it is your own computer, allow it: noli-server mesh replica {} --allow\n",
+            printable(&view.machine_label),
+            printable(&view.peer),
+        ))
+        .collect()
+}
+
+/// `mesh approve --fleet-sync` (noli#142): approves the request, waits for the
+/// controller to confirm it, then allows fleet sync for that new grant, so no
+/// separate `mesh replica --allow` is needed. Stdout is only the resulting
+/// fleet sync views, as `mesh replica` prints them.
+pub async fn approve_fleet_sync_command(paths: &ServerPaths, request_id: String) -> Result<(), String> {
+    let controller = approve_and_await_grant(paths, &request_id).await?;
+    replica_command(paths, Some((controller, true))).await
+}
+
+/// Approves an incoming request and returns its controller once its new grant
+/// exists. Refused before approving when this host never discovered the
+/// requester as a Noli server: phones never sync the fleet. The wait is
+/// bounded by the request's own expiry, like `mesh login`'s.
+async fn approve_and_await_grant(paths: &ServerPaths, request_id: &str) -> Result<String, String> {
+    let client = noli_mesh::MeshClient::new(control_path(paths));
+    let unavailable = |e: noli_mesh::MeshError| format!("mesh: {e}; ensure noli-server is running with its packaged helper");
+    let status = client.status().await.map_err(unavailable)?;
+    let pairing = status.pairings.iter()
+        .find(|pairing| pairing.request_id == request_id && pairing.direction == "incoming")
+        .cloned()
+        .ok_or_else(|| format!("mesh: no incoming pairing request {request_id}; see noli-server mesh status"))?;
+    let name: String = pairing.name.chars().filter(|c| !c.is_control()).collect();
+    if !crate::mesh_comparison::offers_fleet_sync(&status.peers, &pairing) {
+        return Err(format!("mesh: {name} is not a Noli server this device discovered, so it cannot sync the fleet (phones never do). Approve it without --fleet-sync, or run noli-server mesh discover and try again."));
+    }
+    let controller = pairing.instance_id;
+    let previous = grant_generation(&status, &controller).map(str::to_owned);
+    client.request(noli_mesh::MeshRequest::PairApprove { request_id: request_id.into() }).await.map_err(unavailable)?;
+    eprintln!("Approved. Waiting for {name} to confirm the pairing; fleet sync turns on once it does.");
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let value = client.request(noli_mesh::MeshRequest::Status).await.map_err(unavailable)?;
+        if granted(&value, &controller, request_id, previous.as_deref()) {
+            return Ok(controller);
+        }
+        let status: noli_mesh::MeshStatus = serde_json::from_value(value).map_err(|_| unavailable(noli_mesh::MeshError::InvalidResponse))?;
+        let waiting = status.pairings.iter().find(|pairing| pairing.request_id == request_id).is_some_and(|pairing| {
+            matches!(pairing.state.as_str(), "pending" | "approved" | "complete") && pairing.expires_ms > crate::reactor::now_ms()
+        });
+        if !waiting {
+            return Err(format!("mesh: the pairing with {name} did not complete, so fleet sync stays off. Once it is paired, run: noli-server mesh replica {controller} --allow"));
+        }
+    }
+}
+
+/// The controller's current Mesh grant generation, if it is paired.
+fn grant_generation<'a>(status: &'a noli_mesh::MeshStatus, controller: &str) -> Option<&'a str> {
+    status.controllers.iter().find(|grant| grant.controller_id == controller).map(|grant| grant.generation.as_str())
+}
+
+/// One grant in the helper's status. The pinned Mesh Core also names the
+/// pairing request that created it; an older helper leaves that empty.
+#[derive(Deserialize)]
+struct Grant {
+    controller_id: String,
+    #[serde(default)]
+    generation: String,
+    #[serde(default)]
+    request_id: String,
+}
+
+/// Whether `status` holds the grant `request_id` created for `controller`:
+/// that request's own grant when the helper names it (another request's
+/// grant never counts), else any generation other than `previous`.
+fn granted(status: &serde_json::Value, controller: &str, request_id: &str, previous: Option<&str>) -> bool {
+    let grants: Vec<Grant> = status.get("controllers").and_then(|grants| serde_json::from_value(grants.clone()).ok()).unwrap_or_default();
+    grants.iter().any(|grant| {
+        grant.controller_id == controller
+            && !grant.generation.is_empty()
+            && if grant.request_id.is_empty() { Some(grant.generation.as_str()) != previous } else { grant.request_id == request_id }
+    })
 }
 
 /// Exports this server's pairing hint (noli#27): the payload on stdout for
@@ -423,6 +535,11 @@ mod tests {
 
     /// Answers each control connection with `status` and records the requests.
     fn fake_helper(paths: &ServerPaths, status: serde_json::Value) -> std::sync::Arc<parking_lot::Mutex<Vec<String>>> {
+        fake_helper_then(paths, status.clone(), status)
+    }
+
+    /// Like [`fake_helper`], but answers `after` once a `pair_approve` arrived.
+    fn fake_helper_then(paths: &ServerPaths, before: serde_json::Value, after: serde_json::Value) -> std::sync::Arc<parking_lot::Mutex<Vec<String>>> {
         use tokio::io::AsyncBufReadExt;
         let mut listener = noli_platform::ipc::LocalListener::bind(noli_platform::ipc::Endpoint::new(control_path(paths))).unwrap();
         let requests = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
@@ -433,6 +550,7 @@ mod tests {
                 let mut line = String::new();
                 reader.read_line(&mut line).await.unwrap();
                 let request: noli_mesh::MeshRequest = serde_json::from_str(&line).unwrap();
+                let status = if seen.lock().iter().any(|op| op == "pair_approve") { &after } else { &before };
                 seen.lock().push(serde_json::to_value(request).unwrap()["op"].as_str().unwrap().to_owned());
                 let mut reply = serde_json::to_vec(&serde_json::json!({"ok": true, "value": status})).unwrap();
                 reply.push(b'\n');
@@ -440,6 +558,50 @@ mod tests {
             }
         });
         requests
+    }
+
+    /// A status with one incoming request `r1` from the desktop `d…d`.
+    fn requested(peers: serde_json::Value, controllers: serde_json::Value, state: &str, expires_ms: i64) -> serde_json::Value {
+        let mut status = helper_status("online", "noli-host");
+        status["peers"] = peers;
+        status["controllers"] = controllers;
+        status["pairings"] = serde_json::json!([{"request_id": "r1", "peer_id": "node-desk", "instance_id": "d".repeat(64), "name": "Desk",
+            "direction": "incoming", "code": "0000-0000-0000-0000", "state": state, "expires_ms": expires_ms, "error": null}]);
+        status
+    }
+
+    /// noli#142: `mesh approve --fleet-sync` never approves a requester this
+    /// host did not discover as a Noli server (a phone), returns the
+    /// controller only once the approved request's own grant exists, and gives
+    /// up, with the command for later, when the request expires unconfirmed.
+    #[tokio::test]
+    async fn fleet_sync_approval_waits_for_the_new_grant_and_never_approves_a_phone() {
+        let desk = "d".repeat(64);
+        let discovered = serde_json::json!([{"peer_id": "node-desk", "instance_id": desk, "name": "Desk", "online": true, "paired": false}]);
+        let grant = |generation: &str, request: &str| serde_json::json!([{"controller_id": desk, "name": "Desk", "created_ms": 0, "generation": generation, "request_id": request}]);
+        let later = crate::reactor::now_ms() + 60_000;
+        let approved = &["status", "pair_approve", "status"][..];
+        let cases = [
+            // Undiscovered, as a phone is: only status reaches the helper.
+            (requested(serde_json::json!([]), serde_json::json!([]), "pending", later), None, Err("cannot sync the fleet"), &["status"][..]),
+            // Paired again: the old grant doesn't count, this request's confirmed one does.
+            (requested(discovered.clone(), grant("g1", "r0"), "pending", later), Some(requested(discovered.clone(), grant("g2", "r1"), "complete", later)), Ok(()), approved),
+            // A grant another request created never counts; this one expired unconfirmed.
+            (requested(discovered.clone(), serde_json::json!([]), "pending", later), Some(requested(discovered.clone(), grant("g2", "r2"), "approved", 1)), Err("did not complete"), approved),
+            // An older helper names no request: a new generation counts.
+            (requested(discovered.clone(), grant("g1", ""), "pending", later), Some(requested(discovered.clone(), grant("g2", ""), "complete", later)), Ok(()), approved),
+        ];
+        for (before, after, expected, sent) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = ServerPaths::new(dir.path().into(), dir.path().into());
+            let requests = fake_helper_then(&paths, before.clone(), after.unwrap_or(before));
+            let result = tokio::time::timeout(Duration::from_secs(10), approve_and_await_grant(&paths, "r1")).await.unwrap();
+            match expected {
+                Ok(()) => assert_eq!(result, Ok(desk.clone())),
+                Err(text) => assert!(result.as_ref().is_err_and(|error| error.contains(text)), "{result:?}"),
+            }
+            assert_eq!(*requests.lock(), sent);
+        }
     }
 
     #[tokio::test]

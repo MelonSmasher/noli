@@ -44,6 +44,8 @@ export class ReplicaDecisions {
 /** Describes one peer's Gateway fleet sync; access to the host itself is separate. */
 export function replicaLabel(view: FleetReplicaView | undefined, error: string | null): string {
   if (!view) return error ? "Fleet sync unknown" : "Loading fleet sync…";
+  // A refused peer is never shown as syncing (noli#142).
+  if (view.refused) return view.basis === "outgoing_server" ? `Fleet sync off: ${view.machine_label} has not allowed this device` : "Control only: wants fleet sync, not allowed here";
   return ({
     outgoing_server: "Fleet sync on: this device also controls it",
     host_approved: "Fleet sync on: allowed here",

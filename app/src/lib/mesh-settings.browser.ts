@@ -80,8 +80,12 @@ const meshShell = `(() => {
     { controller_id: id("2"), role: "server_capable", kind: "desktop", client: "Noli 0.9.0 on work-laptop", connected: false, last_seen_ms: now - 5 * minute },
     { controller_id: id("6"), role: "unknown", kind: null, client: null, connected: false, last_seen_ms: null },
   ];
+  // ?refusedServer: the rack server's host has not allowed this device's fleet sync, and nothing
+  // controls this device, so only the paired server makes the page read fleet sync (noli#142).
+  const refusedServer = new URLSearchParams(location.search).has("refusedServer");
+  if (refusedServer) status.controllers = [];
   const replicas = [
-    { peer: "fixture-remote", machine_label: "Rack server", basis: "outgoing_server", controller: false },
+    { peer: "fixture-remote", machine_label: "Rack server", basis: "outgoing_server", controller: false, refused: refusedServer },
     { peer: id("4"), machine_label: "Pixel 9", basis: "controller_only", controller: true },
     { peer: id("5"), machine_label: "iPad Air", basis: "controller_only", controller: true },
     { peer: id("2"), machine_label: "Work laptop", basis: "controller_only", controller: true },
@@ -141,7 +145,7 @@ async function openMesh(query = "") {
   await waitFor(`!!document.querySelector('.settings, #inbox-sidebar .app-nav [data-view="settings"]')?.checkVisibility()`);
   if (!(await evaluate<boolean>(`!!document.querySelector('.settings')?.checkVisibility()`))) await click('#inbox-sidebar .app-nav [data-view="settings"]');
   await click('.settings nav [aria-label="Mesh"]');
-  await waitFor(`!!document.querySelector('#clients [data-slot="settings-row"]')`);
+  await waitFor(`!!document.querySelector('#servers [data-slot="settings-row"]')`);
 }
 
 test.skipIf(!view)("Noli Mesh lists this device, servers and controllers, and never offers to pair with a phone", async () => {
@@ -301,4 +305,17 @@ test.skipIf(!view)("with a server that doesn't advertise mesh.controllers@1, the
   await evaluate(`[...document.querySelectorAll('#servers button')].find(b => b.textContent.trim() === 'Pair').click()`);
   await waitFor(`window.__meshFixture.requests.length === 1`);
   expect(await evaluate<number>(`window.__meshFixture.controllerCalls`)).toBe(0);
+}, 120_000);
+
+// noli#142: a server this device controls refused its fleet sync. The row says so, with the
+// command its host runs to allow this device, and never claims fleet sync is on.
+test.skipIf(!view)("a paired server that refused this device's fleet sync shows how its host allows it", async () => {
+  await openMesh("&refusedServer");
+  await waitFor(`!!document.querySelector('#servers')?.textContent.includes('Fleet sync is off')`);
+  const rack = (await row("servers", "Rack server"))!;
+  expect(rack.text).toContain("Rack server has not allowed this device to sync fleet settings, provider accounts and forge accounts");
+  expect(rack.text).toContain(`noli-server mesh replica ${"0".repeat(64)} --allow`);
+  expect(rack.text).not.toContain("Fleet sync on");
+  expect(rack.buttons.map(b => b.label)).toEqual(["Open", "Unpair"]);
+  await capture("05-mesh-refused-server", "#servers");
 }, 120_000);

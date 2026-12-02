@@ -65,6 +65,50 @@ struct PeerUpdate {
     sender: tokio::sync::watch::Sender<u64>,
 }
 
+/// How often a continuing fleet sync refusal is logged again (PERFORMANCE.md §10).
+const REFUSAL_LOG_INTERVAL: Duration = Duration::from_secs(3600);
+/// A refused controller still counts as trying for three of its longest
+/// retry waits (`run_peer` backs off to 300 s).
+const REFUSAL_ATTEMPT_WINDOW: Duration = Duration::from_secs(900);
+
+/// One peer's refused fleet sync (noli#142).
+#[derive(Debug, Clone, Copy)]
+struct Refusal {
+    /// The latest refused attempt.
+    seen: std::time::Instant,
+    /// When it was last logged.
+    logged: std::time::Instant,
+}
+
+/// Refused fleet sync in both directions, kept in memory for status views and
+/// the log's rate limit. Each map holds at most one entry per paired peer.
+#[derive(Debug, Default)]
+struct Refusals {
+    /// Outgoing servers that refused this device's bootstrap, until one admits it.
+    hosts: BTreeMap<String, Refusal>,
+    /// Incoming controllers this host refused, until one is admitted.
+    controllers: BTreeMap<String, Refusal>,
+}
+
+/// Records a refused attempt and returns whether to log it: the first time,
+/// then at most hourly while it continues.
+fn note_refusal(
+    refusals: &mut BTreeMap<String, Refusal>,
+    peer: &str,
+    now: std::time::Instant,
+) -> bool {
+    if let Some(refusal) = refusals.get_mut(peer) {
+        refusal.seen = now;
+        if now.saturating_duration_since(refusal.logged) < REFUSAL_LOG_INTERVAL {
+            return false;
+        }
+        refusal.logged = now;
+        return true;
+    }
+    refusals.insert(peer.into(), Refusal { seen: now, logged: now });
+    true
+}
+
 #[derive(Debug)]
 pub struct ReplicaService {
     store: Arc<GatewayStore>,
@@ -82,6 +126,10 @@ pub struct ReplicaService {
     pub(super) telemetry_revisions: parking_lot::Mutex<BTreeMap<String, (InputStamp, String)>>,
     peer_telemetry: parking_lot::Mutex<BTreeMap<String, String>>,
     retained_peers: parking_lot::Mutex<BTreeMap<String, RetainedPeer>>,
+    refusals: parking_lot::Mutex<Refusals>,
+    /// Refusals logged, both directions.
+    #[cfg(test)]
+    pub(super) refusal_warnings: std::sync::atomic::AtomicUsize,
     /// Whether each retained peer connection answered the forge renewal probe,
     /// keyed by transport with the connection's identity; reconnects probe again.
     forge_renewal_peers: parking_lot::Mutex<BTreeMap<String, (usize, bool)>>,
@@ -200,6 +248,18 @@ fn failure(error: ReplicaError) -> Failure {
         ),
         _ => Failure::input("gateway.sync_invalid", error.to_string()),
     }
+}
+
+/// The host's replica eligibility refused the peer: it has not allowed it to
+/// sync (noli#205). Its own code lets the peer tell this apart from other
+/// authorization failures, which an allow would not fix (noli#142). Older
+/// peers treat any unknown code as unavailable.
+fn not_allowed() -> Failure {
+    Failure::other(
+        noli_ui_api::ErrorClass::Auth,
+        "gateway.sync_not_allowed",
+        "This host has not allowed this device to sync the fleet.",
+    )
 }
 
 fn authority(state: &GatewayMembership) -> Result<Authority> {
@@ -428,6 +488,8 @@ impl ReplicaPeers {
 fn replica_views(
     status: &noli_mesh::MeshStatus,
     approvals: &BTreeMap<String, crate::native_settings::ReplicaApproval>,
+    refusals: &Refusals,
+    now: std::time::Instant,
 ) -> Vec<noli_ui_api::gateway::FleetReplicaView> {
     use noli_ui_api::gateway::{FleetReplicaBasis, FleetReplicaView};
     let mut views = BTreeMap::new();
@@ -439,6 +501,7 @@ fn replica_views(
                 machine_label: server.name.clone(),
                 basis: FleetReplicaBasis::OutgoingServer,
                 controller: false,
+                refused: refusals.hosts.contains_key(&server.instance_id),
             },
         );
     }
@@ -456,6 +519,13 @@ fn replica_views(
             }
             _ => FleetReplicaBasis::ControllerOnly,
         };
+        let refused = basis == FleetReplicaBasis::ControllerOnly
+            && refusals
+                .controllers
+                .get(&controller.controller_id)
+                .is_some_and(|refusal| {
+                    now.saturating_duration_since(refusal.seen) < REFUSAL_ATTEMPT_WINDOW
+                });
         views.insert(
             controller.controller_id.clone(),
             FleetReplicaView {
@@ -463,6 +533,7 @@ fn replica_views(
                 machine_label: controller.name.clone(),
                 basis,
                 controller: true,
+                refused,
             },
         );
     }
@@ -481,6 +552,54 @@ impl ReplicaService {
         self.mesh_status_reads
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         mesh.status().await.map_err(|_| unavailable_sync())
+    }
+    /// An outgoing server refused this device's bootstrap: its host has not
+    /// allowed this device to sync (noli#142). Status shows the refusal until
+    /// a bootstrap succeeds; the log names the command that host runs.
+    async fn host_refused(&self, peer: &str, name: &str) {
+        if !note_refusal(&mut self.refusals.lock().hosts, peer, std::time::Instant::now()) {
+            return;
+        }
+        #[cfg(test)]
+        self.refusal_warnings
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        // Read only to log, so at most hourly per server.
+        let this = self.mesh_status().await.map_or_else(
+            |_| "<this device's Mesh ID>".into(),
+            |status| status.instance_id,
+        );
+        tracing::warn!(
+            server = %peer,
+            "Fleet sync refused: {name:?} has not allowed this device to sync fleet settings, provider accounts and forge accounts. To allow it, run on {name:?}: noli-server mesh replica {this} --allow"
+        );
+    }
+    /// This host refused fleet sync from an incoming controller it has not
+    /// allowed (noli#142). `mesh replicas` shows it while it keeps trying.
+    /// Returns the refusal, or the generic one for a peer no longer paired,
+    /// which needs to pair again rather than an allow.
+    fn controller_refused(&self, status: &noli_mesh::MeshStatus, peer: &str) -> Failure {
+        let Some(controller) = status
+            .controllers
+            .iter()
+            .find(|controller| controller.controller_id == peer)
+        else {
+            return failure(ReplicaError::Unauthorized);
+        };
+        if note_refusal(
+            &mut self.refusals.lock().controllers,
+            peer,
+            std::time::Instant::now(),
+        ) {
+            #[cfg(test)]
+            self.refusal_warnings
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            tracing::warn!(
+                controller = %peer,
+                "Fleet sync refused: {:?} tried to sync fleet settings, provider accounts and forge accounts, but this host has not allowed it. If it is your own computer, run: noli-server mesh replica {peer} --allow",
+                controller.name
+            );
+        }
+        not_allowed()
     }
     /// Revokes Gateway grants and retained sessions of every peer that is not
     /// (or no longer) a replica, and returns the peers that are.
@@ -699,6 +818,9 @@ impl ReplicaService {
             telemetry_revisions: parking_lot::Mutex::new(BTreeMap::new()),
             peer_telemetry: parking_lot::Mutex::new(BTreeMap::new()),
             retained_peers: parking_lot::Mutex::new(BTreeMap::new()),
+            refusals: parking_lot::Mutex::new(Refusals::default()),
+            #[cfg(test)]
+            refusal_warnings: std::sync::atomic::AtomicUsize::new(0),
             forge_renewal_peers: parking_lot::Mutex::new(BTreeMap::new()),
             prepared_membership: Arc::new(parking_lot::Mutex::new(None)),
             cancel,
@@ -1297,9 +1419,12 @@ impl ReplicaService {
     /// A pure read: decisions are applied by the next reconcile, not here.
     pub async fn replicas(&self) -> Result<Vec<noli_ui_api::gateway::FleetReplicaView>> {
         let status = self.mesh_status().await?;
+        let approvals = self.settings.gateway_replica_approvals().await;
         Ok(replica_views(
             &status,
-            &self.settings.gateway_replica_approvals().await,
+            &approvals,
+            &self.refusals.lock(),
+            std::time::Instant::now(),
         ))
     }
 
@@ -1361,8 +1486,9 @@ impl ReplicaService {
         let peers = if self.runtime.upgrade().is_some() {
             let peers = self.reconcile_pairs().await?;
             if !peers.admits(&peer) {
-                return Err(failure(ReplicaError::Unauthorized));
+                return Err(self.controller_refused(&peers.status, &peer));
             }
+            self.refusals.lock().controllers.remove(&peer);
             Some(peers)
         } else {
             None
@@ -2351,6 +2477,13 @@ pub(super) async fn run(replica: Arc<ReplicaService>, runtime: Weak<Runtime>, ti
         let Some(status) = status else {
             continue;
         };
+        // Refusals of controllers no longer paired here are forgotten (noli#142).
+        replica.refusals.lock().controllers.retain(|id, _| {
+            status
+                .controllers
+                .iter()
+                .any(|controller| &controller.controller_id == id)
+        });
         let Some(mesh) = mesh else {
             continue;
         };
@@ -2364,6 +2497,7 @@ pub(super) async fn run(replica: Arc<ReplicaService>, runtime: Weak<Runtime>, ti
                 cancel.cancel();
                 let _ = worker.await;
             }
+            replica.refusals.lock().hosts.remove(&id);
         }
         for peer in status.servers {
             if peers.contains_key(&peer.instance_id) {
@@ -2400,6 +2534,8 @@ async fn sync_call(
         Ok(Err(error)) if error.code == "gateway.sync_invalid" => {
             Err(failure(ReplicaError::Invalid))
         }
+        // The peer has not allowed this device to sync (noli#142).
+        Ok(Err(error)) if error.code == "gateway.sync_not_allowed" => Err(not_allowed()),
         _ => Err(unavailable_sync()),
     }
 }
@@ -2607,7 +2743,18 @@ async fn bootstrap_peer_session(
     connection: &noli_client::ServerConnection,
     peer: &str,
 ) -> Result<bool> {
-    let bootstrap = sync_call(connection, sync_payload(&replica.bootstrap().await?)?).await?;
+    let bootstrap = match sync_call(connection, sync_payload(&replica.bootstrap().await?)?).await {
+        Ok(payload) => payload,
+        // The host has not allowed this device (noli#142).
+        Err(error @ Failure::Other { code: "gateway.sync_not_allowed", .. }) => {
+            replica
+                .host_refused(peer, &connection.machine().label)
+                .await;
+            return Err(error);
+        }
+        Err(error) => return Err(error),
+    };
+    replica.refusals.lock().hosts.remove(peer);
     let peers = replica.reconcile_pairs().await?;
     replica
         .admit_bootstrap(
@@ -4900,6 +5047,22 @@ mod tests {
             .unwrap();
             assert_eq!(only.totals.input.value, Some(20));
         }
+    }
+
+    /// PERFORMANCE.md §10: a continuing refusal is logged once, then at most
+    /// hourly, and each peer is limited on its own (noli#142).
+    #[test]
+    fn a_continuing_refusal_is_logged_once_then_hourly() {
+        let mut refusals = BTreeMap::new();
+        let start = std::time::Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert!(note_refusal(&mut refusals, "desktop", at(0)));
+        assert!(!note_refusal(&mut refusals, "desktop", at(300)));
+        assert!(!note_refusal(&mut refusals, "desktop", at(3_599)));
+        assert!(note_refusal(&mut refusals, "laptop", at(3_599)), "another peer is logged on its own");
+        assert_eq!(refusals["desktop"].seen, at(3_599), "every attempt is still recorded");
+        assert!(note_refusal(&mut refusals, "desktop", at(3_600)));
+        assert!(!note_refusal(&mut refusals, "desktop", at(3_700)));
     }
 }
 

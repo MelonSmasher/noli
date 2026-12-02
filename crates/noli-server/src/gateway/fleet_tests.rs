@@ -1464,7 +1464,7 @@ async fn controller_only_peer_is_refused_every_gateway_sync_payload() {
     let identity = p.runtime.native_settings.identity().await.unwrap();
     for (kind, payload) in sync_payloads(&identity, &group, &p.controller) {
         let error = sync(&phone, payload).await.expect_err(kind);
-        assert_eq!(error.code, "gateway.sync_authorization", "{kind} must be refused as unauthorized, not merely invalid");
+        assert_eq!((error.code.as_str(), error.class), ("gateway.sync_not_allowed", noli_ui_api::ErrorClass::Auth), "{kind} must be refused as not allowed, not merely invalid");
     }
     // The host's own decision cannot be made by the controller it governs.
     let request = noli_ui_api::gateway::GatewayRequest::FleetReplica { peer: p.controller.clone(), replicate: true };
@@ -1510,7 +1510,7 @@ async fn host_replica_decision_binds_the_grant_and_withdrawal_revokes_membership
     let connection = dial(&d, &a, "decision");
     let identity = d.runtime.native_settings.identity().await.unwrap();
     let bootstrap = serde_json::json!({"paired_credentials": 1, "identity": identity, "group": "gateway.paired.v1"});
-    assert_eq!(sync(&connection, bootstrap.clone()).await.unwrap_err().code, "gateway.sync_authorization", "newly paired controllers do not replicate");
+    assert_eq!(sync(&connection, bootstrap.clone()).await.unwrap_err().code, "gateway.sync_not_allowed", "newly paired controllers do not replicate");
     assert_eq!(basis(&replicas(&a).await, &d), FleetReplicaBasis::ControllerOnly);
 
     assert_eq!(basis(&decide(&a, &d, true).await, &d), FleetReplicaBasis::HostApproved);
@@ -1526,7 +1526,7 @@ async fn host_replica_decision_binds_the_grant_and_withdrawal_revokes_membership
 
     // Revoked and paired again: same controller id, new grant generation.
     a.generations.lock().insert(d.controller.clone(), "generation-2".into());
-    assert_eq!(sync(&connection, bootstrap.clone()).await.unwrap_err().code, "gateway.sync_authorization");
+    assert_eq!(sync(&connection, bootstrap.clone()).await.unwrap_err().code, "gateway.sync_not_allowed");
     assert!(members(&a).await.contains(&(d.controller.clone(), false)), "the old decision no longer covers the new grant");
     assert_eq!(basis(&replicas(&a).await, &d), FleetReplicaBasis::ControllerOnly);
 
@@ -1536,7 +1536,7 @@ async fn host_replica_decision_binds_the_grant_and_withdrawal_revokes_membership
     assert_eq!(basis(&decide(&a, &d, false).await, &d), FleetReplicaBasis::ControllerOnly);
     assert!(members(&a).await.contains(&(d.controller.clone(), false)), "withdrawal revokes before returning");
     assert!(!a.gateway().replica().unwrap().retained_peer_ids().contains(&d.controller));
-    assert_eq!(sync(&connection, bootstrap).await.unwrap_err().code, "gateway.sync_authorization");
+    assert_eq!(sync(&connection, bootstrap).await.unwrap_err().code, "gateway.sync_not_allowed");
     // When this host also controls D, outgoing pairing decides; an incoming
     // decision would change nothing, so it is refused with an explanation.
     *a.pairing.lock() = Some((vec![d.controller.clone()], vec![d.controller.clone()]));
@@ -1546,4 +1546,53 @@ async fn host_replica_decision_binds_the_grant_and_withdrawal_revokes_membership
     assert_eq!(basis(&replicas(&a).await, &d), FleetReplicaBasis::OutgoingServer);
     connection.shutdown().await;
     d.stop().await; a.stop().await;
+}
+
+/// noli#142: a desktop controls a headless host that never allowed it to
+/// sync. Both sides show the refusal, never fleet sync on, and each logs it
+/// once while the desktop keeps retrying. The host's own decision then turns
+/// fleet sync on without pairing again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refused_fleet_sync_is_shown_on_both_sides_until_the_host_allows_it() {
+    use noli_ui_api::gateway::{FleetReplicaBasis, FleetReplicaView};
+    let routes = Routes::default();
+    let host = Node::start("headless-host", 'a', &routes).await;
+    let desktop = Node::start("desktop", 'd', &routes).await;
+    // Directional pairing: the host only ever is controlled.
+    *host.pairing.lock() = Some((vec![], vec![desktop.controller.clone()]));
+    *desktop.pairing.lock() = Some((vec![host.controller.clone()], vec![]));
+    let account = fleet_account(&host);
+    host.gateway().vault().unwrap().put(&SecretRef::for_account(&account.id), &SecretMaterial::ApiKey(CANARY.to_owned().into())).await.unwrap();
+    let state = |views: &[FleetReplicaView], peer: &Node| views.iter().find(|view| view.peer == peer.controller).map(|view| (view.basis, view.refused));
+    let warnings = |node: &Node| node.gateway().replica().unwrap().refusal_warnings.load(std::sync::atomic::Ordering::SeqCst);
+    host.start_replica();
+    desktop.start_replica();
+    tokio::time::timeout(WAIT, async {
+        while state(&replicas(&desktop).await, &host) != Some((FleetReplicaBasis::OutgoingServer, true))
+            || state(&replicas(&host).await, &desktop) != Some((FleetReplicaBasis::ControllerOnly, true))
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("the desktop and the host both show the refused fleet sync");
+    // Another refused attempt is recorded, not logged again.
+    let connection = dial(&desktop, &host, "desktop");
+    let identity = desktop.runtime.native_settings.identity().await.unwrap();
+    let bootstrap = serde_json::json!({"paired_credentials": 1, "identity": identity, "group": "gateway.paired.v1"});
+    assert_eq!(sync(&connection, bootstrap).await.unwrap_err().code, "gateway.sync_not_allowed");
+    connection.shutdown().await;
+    assert_eq!((warnings(&host), warnings(&desktop)), (1, 1), "each side logs the refusal once");
+    assert!(desktop.gateway().store().unwrap().get(&account.id).is_none());
+
+    assert_eq!(state(&decide(&host, &desktop, true).await, &desktop), Some((FleetReplicaBasis::HostApproved, false)));
+    tokio::time::timeout(WAIT, async {
+        while desktop.gateway().store().unwrap().get(&account.id).is_none() {
+            host.wake(); desktop.wake();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("the desktop's next retry replicates the fleet credential");
+    let material = desktop.gateway().vault().unwrap().get(&SecretRef::for_account(&account.id)).await.unwrap();
+    assert!(matches!(material, Some(SecretMaterial::ApiKey(value)) if value.as_str() == CANARY), "the credential itself arrives, not only its account");
+    assert_eq!(state(&replicas(&desktop).await, &host), Some((FleetReplicaBasis::OutgoingServer, false)));
+    assert_eq!((warnings(&host), warnings(&desktop)), (1, 1));
+    desktop.stop().await; host.stop().await;
 }
