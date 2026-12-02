@@ -347,7 +347,11 @@ impl GatewayExecutor {
             let mut incompatible = Vec::new();
             let mut unsupported: Vec<(&AccountId, String)> = Vec::new();
             let mut tried = Vec::new();
-            let mut model_native = true;
+            // Accounts whose attempt failed retryably, and whether the planner
+            // reported a real availability blocker for this model.
+            let mut failed = Vec::new();
+            let mut blocked = false;
+            let mut model_native = native_only;
             let mut model_spent = false;
             // Gateway policy owns every retry and records every attempt. Native
             // clients disable their independent retry loops.
@@ -406,6 +410,7 @@ impl GatewayExecutor {
                             }
                             if failures.is_empty() && incompatible.len() != available.len() {
                                 failures.observe(error, now_ms());
+                                blocked = true;
                             }
                             break;
                         }
@@ -620,6 +625,7 @@ impl GatewayExecutor {
                             if !error::retryable(&error) {
                                 return Err(error);
                             }
+                            failed.push(&model.account);
                             failures.observe(error, now_ms());
                         }
                     }
@@ -654,16 +660,20 @@ impl GatewayExecutor {
                 }
             }
             // A fallback cannot serve this request when every account refused
-            // it, or when only refusals happened (no failure, blocker or lost
-            // admission): the outcome that sent the request here stands, and
-            // later fallbacks keep their turn.
+            // it, or when only refusals happened: no planner blocker, and every
+            // account that was tried or failed has since refused (a failure on
+            // an account that later refused stands for that refusal). The
+            // outcome that sent the request here stands, and later fallbacks
+            // keep their turn.
             if model_index > 0
                 && (incompatible.len() == available.len()
-                    || failures.is_empty() && tried.iter().all(|account| incompatible.contains(&account)))
+                    || !blocked
+                        && tried.iter().all(|account| incompatible.contains(&account))
+                        && failed.iter().all(|account| incompatible.contains(account)))
             {
                 continue;
             }
-            native_only = native_only && model_native;
+            native_only = model_native;
             spent_native_retry = spent_native_retry || model_spent;
             last = match rejection {
                 // Every account now refuses this body, including any that failed

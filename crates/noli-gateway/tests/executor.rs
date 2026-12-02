@@ -2640,7 +2640,11 @@ async fn fallback_that_cannot_serve_lets_a_later_fallback_serve() {
     for unusable in ["gpt-5.3-codex", "gpt-missing"] {
         let mock = MockUpstream::start().await;
         mock.push(Method::POST, "/responses", success());
-        let (fixture, _) = cooling_primary(&mock, &[unusable, "gpt-5.2"], false, false, &[], |_| {}).await;
+        // Only the primary's usage limit triggers fallbacks: a fallback that
+        // replaced it with its own refusal or 404 would end the walk.
+        let (fixture, _) = cooling_primary(&mock, &[unusable, "gpt-5.2"], false, false, &[], |policy| {
+            policy.switch_models_when.unavailable = false;
+        }).await;
         let chunks = collect(&fixture, main_role_request(true)).await;
         assert!(matches!(chunks.as_slice(), [ClientChunk::Raw(_)]), "{unusable}: {chunks:?}");
         assert_eq!(fixture.rows(), vec![("succeeded".into(), Some(200))], "{unusable}");
@@ -2726,14 +2730,18 @@ async fn skipped_metered_fallback_keeps_native_retry_exhaustion() {
 /// official client, or cannot take its authenticated history, is skipped
 /// and the cooling primary's 429 stands, even when a sibling first failed
 /// to sign in (that account would refuse the same body once signed in) and
-/// another account offering the fallback is never planned ("unplanned").
+/// another account offering the fallback is never planned ("unplanned"),
+/// whether a re-plan or the per-round attempt cap ("capped") ends the round.
 #[cfg(unix)]
 #[tokio::test]
 async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
-    for case in ["refusal", "preflight", "unplanned", "projection"] {
+    for case in ["refusal", "preflight", "unplanned", "capped", "projection"] {
         let mock = MockUpstream::start().await;
         let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
         policy.patience.max_wait_s = 0;
+        if case == "capped" {
+            policy.patience.accounts_per_round = Some(2);
+        }
         policy.roles.insert(RoleName::new("default"), RoleRoute {
             primary: ModelRef::new("gpt-5.4"),
             effort: None,
@@ -2754,11 +2762,11 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
                 {"role":"user","content":"continue"}
             ]);
         }
-        if matches!(case, "preflight" | "unplanned") {
+        if matches!(case, "preflight" | "unplanned" | "capped") {
             let account = AccountId::new("account-0");
             fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
         }
-        if case == "unplanned" {
+        if matches!(case, "unplanned" | "capped") {
             // A metered account-2 offers the fallback at weight 0.
             let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
             let id = AccountId::new("account-2");
@@ -2791,7 +2799,7 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
         let chunks = collect(&fixture, request).await;
         assert_primary_cooling(&chunks, until, &["account-0", "account-1"], case);
         assert_eq!(mock.requests().len(), usize::from(case == "projection"), "{case}");
-        if matches!(case, "preflight" | "unplanned") {
+        if matches!(case, "preflight" | "unplanned" | "capped") {
             assert_eq!(fixture.access.calls.lock().first(), Some(&AccountId::new("account-0")), "the sibling failed to sign in before the refusal");
         }
     }
