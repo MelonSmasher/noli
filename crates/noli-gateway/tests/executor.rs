@@ -2637,15 +2637,17 @@ async fn fallback_with_its_own_outcome_reports_it_despite_a_refusing_account() {
 
 #[tokio::test]
 async fn fallback_that_cannot_serve_lets_a_later_fallback_serve() {
-    let mock = MockUpstream::start().await;
-    mock.push(Method::POST, "/responses", success());
-    let (fixture, _) = cooling_primary(&mock, &["gpt-5.3-codex", "gpt-5.2"], false, false, &[], |_| {}).await;
-    let chunks = collect(&fixture, main_role_request(true)).await;
-    assert!(matches!(chunks.as_slice(), [ClientChunk::Raw(_)]), "{chunks:?}");
-    assert_eq!(fixture.rows(), vec![("succeeded".into(), Some(200))]);
-    let sent = mock.requests();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].json()["model"], "gpt-5.2");
+    for unusable in ["gpt-5.3-codex", "gpt-missing"] {
+        let mock = MockUpstream::start().await;
+        mock.push(Method::POST, "/responses", success());
+        let (fixture, _) = cooling_primary(&mock, &[unusable, "gpt-5.2"], false, false, &[], |_| {}).await;
+        let chunks = collect(&fixture, main_role_request(true)).await;
+        assert!(matches!(chunks.as_slice(), [ClientChunk::Raw(_)]), "{unusable}: {chunks:?}");
+        assert_eq!(fixture.rows(), vec![("succeeded".into(), Some(200))], "{unusable}");
+        let sent = mock.requests();
+        assert_eq!(sent.len(), 1, "{unusable}");
+        assert_eq!(sent[0].json()["model"], "gpt-5.2", "{unusable}");
+    }
 }
 
 #[tokio::test]
@@ -2723,11 +2725,12 @@ async fn skipped_metered_fallback_keeps_native_retry_exhaustion() {
 /// #158: a fallback whose every account refuses the request through the
 /// official client, or cannot take its authenticated history, is skipped
 /// and the cooling primary's 429 stands, even when a sibling first failed
-/// to sign in (that account would refuse the same body once signed in).
+/// to sign in (that account would refuse the same body once signed in) and
+/// another account offering the fallback is never planned ("unplanned").
 #[cfg(unix)]
 #[tokio::test]
 async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
-    for case in ["refusal", "preflight", "projection"] {
+    for case in ["refusal", "preflight", "unplanned", "projection"] {
         let mock = MockUpstream::start().await;
         let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
         policy.patience.max_wait_s = 0;
@@ -2736,7 +2739,7 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
             effort: None,
             fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
         });
-        let (mut fixture, _) = native_fixture::create(&mock, policy).await;
+        let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
         let mut input = json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]);
         if case == "projection" {
             // account-0 authenticates reasoning as `gpt-5.4`. Moving it to
@@ -2751,9 +2754,33 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
                 {"role":"user","content":"continue"}
             ]);
         }
-        if case == "preflight" {
+        if matches!(case, "preflight" | "unplanned") {
             let account = AccountId::new("account-0");
             fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        if case == "unplanned" {
+            // A metered account-2 offers the fallback at weight 0.
+            let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+            let id = AccountId::new("account-2");
+            let mut record = snapshot.accounts[&AccountId::new("account-1")].clone();
+            record.id = id.clone();
+            record.label = "account-2".into();
+            record.secret = SecretRef::for_account(&id);
+            record.channel = Channel::ApiKey { workspace_id: None };
+            fixture.store.upsert(record.clone()).unwrap();
+            let capabilities = snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap()[0].capabilities.clone();
+            fixture.store.save_catalog_snapshot(&id, 1, Some(vec![DiscoveredModel {
+                id: "gpt-5.3-codex".into(), display_name: None, capabilities: Some(capabilities),
+            }])).unwrap();
+            snapshot.accounts.insert(id.clone(), record);
+            let mut policy = (*snapshot.policy).clone();
+            policy.accounts.insert(id, noli_gateway::policy::AccountRule { weight: 0, ..Default::default() });
+            snapshot.policy = Arc::new(policy);
+            let catalog = CatalogStore::new(fixture.store.clone());
+            catalog.register(adapter).unwrap();
+            snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+            assert_eq!(snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap().len(), 3);
+            fixture.executor.source = Arc::new(Source(snapshot));
         }
         let until = route_with_cooldowns(&mut fixture, &[
             ("account-0", "gpt-5.4", ErrorClass::Transient),
@@ -2764,7 +2791,7 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
         let chunks = collect(&fixture, request).await;
         assert_primary_cooling(&chunks, until, &["account-0", "account-1"], case);
         assert_eq!(mock.requests().len(), usize::from(case == "projection"), "{case}");
-        if case == "preflight" {
+        if matches!(case, "preflight" | "unplanned") {
             assert_eq!(fixture.access.calls.lock().first(), Some(&AccountId::new("account-0")), "the sibling failed to sign in before the refusal");
         }
     }

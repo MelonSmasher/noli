@@ -23,7 +23,7 @@ use crate::ids::{AccountId, AttemptId, MachineId, RequestId};
 use crate::ledger::{Ledger, NewRequest, RequestOutcome, RequestStatus};
 use crate::policy::RoutingPolicy;
 use crate::provider::ProviderRegistry;
-use crate::router::{RouteRequest, Router};
+use crate::router::{RouteError, RouteRequest, Router};
 
 /// One coherent view of policy and catalog for the lifetime of a request.
 #[derive(Clone)]
@@ -320,7 +320,7 @@ impl GatewayExecutor {
         let mut last = GatewayError::ModelNotFound {
             model: primary.into(),
         };
-        for (model_index, model) in models.iter().copied().enumerate() {
+        'models: for (model_index, model) in models.iter().copied().enumerate() {
             if model != primary && !substitute(&last, &snapshot.policy) {
                 break;
             }
@@ -348,10 +348,11 @@ impl GatewayExecutor {
             let mut unsupported: Vec<(&AccountId, String)> = Vec::new();
             let mut tried = Vec::new();
             let mut model_native = true;
+            let mut model_spent = false;
             // Gateway policy owns every retry and records every attempt. Native
             // clients disable their independent retry loops.
             let rounds = snapshot.rounds.max(1);
-            'rounds: for round in 0..rounds {
+            for round in 0..rounds {
                 if round > 0 && patience.is_zero() {
                     break;
                 }
@@ -376,8 +377,6 @@ impl GatewayExecutor {
                     }) {
                         Ok(candidates) => candidates,
                         Err(error) => {
-                            let all_tried = matches!(error, crate::router::RouteError::AllTried);
-                            let error = error::route(error, model, request.protocol, now_ms());
                             if chain {
                                 return Err(GatewayError::StaleChain {
                                     reason: "original account is no longer policy-eligible or available".into(),
@@ -388,11 +387,13 @@ impl GatewayExecutor {
                             // (none routable, none with the needed features, or
                             // every one left already refused it): skip it.
                             if model_index > 0
-                                && (matches!(error, GatewayError::Capability { .. } | GatewayError::ModelNotFound { .. })
-                                    || all_tried && tried.iter().all(|account| incompatible.contains(&account)))
+                                && (matches!(error, RouteError::Capability { .. } | RouteError::ModelNotFound)
+                                    || matches!(error, RouteError::AllTried)
+                                        && tried.iter().all(|account| incompatible.contains(&account)))
                             {
-                                break 'rounds;
+                                continue 'models;
                             }
+                            let error = error::route(error, model, request.protocol, now_ms());
                             if !matches!(
                                 error,
                                 GatewayError::PoolExhausted { .. }
@@ -540,7 +541,7 @@ impl GatewayExecutor {
                         request_id: id,
                         number,
                         image_surface: final_image_surface,
-                    }.run(delivery, body, applicability, &mut number, &mut spent_native_retry).await;
+                    }.run(delivery, body, applicability, &mut number, &mut model_spent).await;
                     drop(permit);
                     match result {
                         Ok(()) => {
@@ -663,6 +664,7 @@ impl GatewayExecutor {
                 continue;
             }
             native_only = native_only && model_native;
+            spent_native_retry = spent_native_retry || model_spent;
             last = match rejection {
                 // Every account now refuses this body, including any that failed
                 // earlier for another reason: the refusal is the real answer.
