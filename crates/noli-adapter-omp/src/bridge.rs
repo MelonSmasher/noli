@@ -659,18 +659,26 @@ impl Bridge {
         let c = self.current_connection(rpc).await?;
         self.request_on(&c, method, params, long).await
     }
+    /// The connection for the native session this process serves. It costs
+    /// no native round trip: the adapter tracks that session
+    /// (`RpcState::session_id`, set by the handshake and every session
+    /// change), `hello` and `session.adopt` confirm it whenever the
+    /// connection is (re)bound, the bridge refuses a frame naming a session it
+    /// no longer serves (`stale_session`), and readers re-check generation and
+    /// session after each reply. A `get_state` here queued every bridge read
+    /// behind OMP's stdout and its costliest command (#167).
     async fn current_connection(
         self: &Arc<Self>,
         rpc: &Arc<Rpc>,
     ) -> Result<Arc<Connection>, AgentError> {
-        let data = rpc
-            .request_within(Duration::from_secs(5), json!({"type":"get_state"}))
-            .await?;
-        let session = data["sessionId"].as_str().ok_or_else(unavailable)?;
-        if rpc.state.lock().session_id.as_deref() != Some(session) {
-            return Err(transport("Bridge session changed during state read"));
-        }
-        self.connect(rpc, session).await
+        let session = {
+            let native = rpc.state.lock();
+            if let Some(reason) = &native.closed {
+                return Err(transport(reason.clone()));
+            }
+            native.session_id.clone().ok_or_else(unavailable)?
+        };
+        self.connect(rpc, &session).await
     }
     async fn request_on(
         &self,

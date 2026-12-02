@@ -50,6 +50,8 @@ struct Fixture {
     history_worker: tokio::task::JoinHandle<()>,
     exit: watch::Sender<bool>,
     settled: Arc<Mutex<bool>>,
+    /// `get_state` commands OMP's stdin received.
+    states: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// A child that echoes each stdin line to stdout at once, standing in for
@@ -88,6 +90,8 @@ impl Fixture {
         let (history, history_requests) = mpsc::unbounded_channel();
         let (exit, exited) = watch::channel(false);
         let settled = Arc::new(Mutex::new(true));
+        let states = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let native_states = states.clone();
         let rpc = Arc::new(Rpc {
             hub: Arc::new(Hub::default()),
             state: Mutex::new(RpcState {
@@ -110,6 +114,7 @@ impl Fixture {
                 let command: Value = serde_json::from_str(&line).unwrap();
                 let data = match command["type"].as_str().unwrap() {
                     "get_state" => {
+                        native_states.fetch_add(1, Ordering::Relaxed);
                         let session = native_rpc.state.lock().session_id.clone().unwrap();
                         json!({"sessionId":session,"isStreaming":false,"isSettled":*native_settled.lock()})
                     }
@@ -132,6 +137,7 @@ impl Fixture {
             history_worker,
             exit,
             settled,
+            states,
         }
     }
 
@@ -293,6 +299,64 @@ async fn delayed_work_read_cannot_publish_across_status_epoch() {
     assert!(events.next().now_or_never().is_none());
     peer.reply(&second, work(true)).await;
     assert!(next_work(&mut events).await.settled);
+    fixture.close().await;
+}
+
+/// #167: every bridge read on the session the adapter already tracks goes
+/// straight to the bridge socket, never behind a native `get_state` on OMP's
+/// stdout; a session switch still reconnects, and `hello` confirms the new
+/// session.
+#[tokio::test]
+async fn bridge_reads_send_no_native_state_read_and_a_session_switch_reconnects() {
+    let fixture = Fixture::new().await;
+    let output = Some(json!({"available":true,"api":"public","detail":"transcript"}));
+    let page = json!({"agentId":"child","text":"line","spans":[],"nextOffset":null,"revision":"sha256:abc"});
+    let read = |fixture: &Fixture| {
+        let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
+        tokio::spawn(async move { bridge.output(&rpc, "child".into(), None, Some(1), None).await })
+    };
+    let first = read(&fixture);
+    let mut peer = fixture.accept_with_output("running", output.clone()).await;
+    let request = peer.request("agents.output").await;
+    peer.reply(&request, page.clone()).await;
+    timeout(first).await.unwrap().unwrap();
+    // Later reads reuse the connection, each with no native round trip.
+    for _ in 0..3 {
+        let again = read(&fixture);
+        let request = peer.request("agents.output").await;
+        assert_eq!(request["sessionId"], "session-a");
+        peer.reply(&request, page.clone()).await;
+        timeout(again).await.unwrap().unwrap();
+    }
+    // The roster reload also advertises paged history.
+    let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
+    let list = tokio::spawn(async move { bridge.list(&rpc, None).await });
+    peer.baseline_with("running", json!({
+        "agents.list":{"available":true,"api":"public","detail":"registry"},
+        "agents.output":{"available":true,"api":"public","detail":"transcript"},
+        "history.entries":{"available":true,"api":"main-only-v1","detail":"paged"},
+    })).await;
+    timeout(list).await.unwrap().unwrap();
+    let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
+    let work_read = tokio::spawn(async move { bridge.request(&rpc, "work.get", json!({}), false).await });
+    let request = peer.request("work.get").await;
+    peer.reply(&request, work(true)).await;
+    timeout(work_read).await.unwrap().unwrap();
+    let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
+    let history = tokio::spawn(async move { bridge.history_entries(&rpc, None, 0).await });
+    let request = peer.request("history.entries").await;
+    peer.reply(&request, json!({"sessionId":"session-a","leafId":null,"entries":[],"more":false})).await;
+    assert!(timeout(history).await.unwrap().unwrap().is_some());
+    assert_eq!(fixture.states.load(Ordering::Relaxed), 0);
+    // A session switch reconnects; the new `hello` names the new session.
+    fixture.rpc.state.lock().session_id = Some("session-b".into());
+    let switched = read(&fixture);
+    let mut current = fixture.accept_with_output("idle", output).await;
+    let request = current.request("agents.output").await;
+    assert_eq!(request["sessionId"], "session-b");
+    current.reply(&request, page).await;
+    timeout(switched).await.unwrap().unwrap();
+    assert_eq!(fixture.states.load(Ordering::Relaxed), 0);
     fixture.close().await;
 }
 
