@@ -293,7 +293,7 @@ fn snapshot(conn: &Connection, attempt: &str) -> std::result::Result<UsageRecord
         response_id: row.get(40).map_err(store_error)?,
         http_status: row.get(41).map_err(store_error)?,
         failure: row.get::<_, Option<String>>(42).map_err(store_error)?
-            .map(|json| serde_json::from_str(&json).map_err(store_error)).transpose()?,
+            .map(|json| serde_json::from_str(&json).map(crate::ledger::AttemptFailure::replicated).map_err(store_error)).transpose()?,
     })
 }
 

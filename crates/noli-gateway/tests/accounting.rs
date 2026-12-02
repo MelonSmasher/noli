@@ -1997,7 +1997,7 @@ async fn upstream_diagnostic_survives_ledger_restart_without_overwriting_http_st
         phase: UpstreamPhase::SseStream, event: Some(UpstreamEvent::ResponseFailed),
         code: Some(UpstreamErrorCode::ServerError), error_type: Some(UpstreamErrorCode::Unrecognized),
         status_source: UpstreamStatusSource::InBand, reported_status: Some(502),
-        transport_category: None, websocket_close_code: None, context_tokens: None,
+        transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None,
     };
     let transport_diagnostic = UpstreamDiagnostic {
         event: Some(UpstreamEvent::ConnectionClosed),

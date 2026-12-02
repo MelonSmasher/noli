@@ -112,6 +112,98 @@ impl UpstreamTransportCategory {
     } }
 }
 
+macro_rules! detail_codes {
+    ($($variant:ident => $token:literal,)+) => {
+        /// Anthropic's `error.details.error_code` for `POST /v1/messages`, an exact
+        /// allowlist of the documented codes. Unknown values are marked, never copied.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+        #[serde(rename_all = "snake_case")]
+        pub enum UpstreamErrorDetail { $($variant,)+ Unrecognized }
+        impl UpstreamErrorDetail {
+            pub fn from_token(value: &str) -> Self { match value { $($token => Self::$variant,)+ _ => Self::Unrecognized } }
+            pub fn as_str(self) -> &'static str { match self { $(Self::$variant => $token,)+ Self::Unrecognized => "unrecognized" } }
+            #[cfg(test)]
+            const KNOWN: &[Self] = &[$(Self::$variant,)+];
+        }
+    };
+}
+detail_codes! {
+    AvailableToolsLimitExceeded => "available_tools_limit_exceeded",
+    ClaudeCodeKeyCreatorNotMember => "claude_code_key_creator_not_member",
+    ClaudeCodeVersionTooOld => "claude_code_version_too_old",
+    CmekKeyDisabled => "cmek_key_disabled",
+    CmekKeyNetworkBlocked => "cmek_key_network_blocked",
+    CmekKeyUnreachable => "cmek_key_unreachable",
+    CompactionBlockAmbiguous => "compaction_block_ambiguous",
+    CompactionBlockMisplaced => "compaction_block_misplaced",
+    CompactionContentMismatch => "compaction_content_mismatch",
+    CompactionIncompleteTurn => "compaction_incomplete_turn",
+    CompactionNothingToSummarize => "compaction_nothing_to_summarize",
+    CompactionSignatureInvalid => "compaction_signature_invalid",
+    CompactionTooManyToolReferences => "compaction_too_many_tool_references",
+    CompactionToolChangesMismatch => "compaction_tool_changes_mismatch",
+    CompactionUnavailable => "compaction_unavailable",
+    ContractSpendLimitReached => "contract_spend_limit_reached",
+    EnforcedSpendLimitReached => "enforced_spend_limit_reached",
+    ImageDimensionsTooLarge => "image_dimensions_too_large",
+    LinkedOrganizationBillingUnavailable => "linked_organization_billing_unavailable",
+    LinkedOrganizationSpendLimitReached => "linked_organization_spend_limit_reached",
+    OrganizationOnHold => "organization_on_hold",
+    RampLimitExceeded => "ramp_limit_exceeded",
+    RequestBodyEncodingInvalid => "request_body_encoding_invalid",
+    RequestBodyEncodingUnsupported => "request_body_encoding_unsupported",
+    RequestBodyTooLargeAfterDecoding => "request_body_too_large_after_decoding",
+    SkillReadBlockedUndecryptable => "skill_read_blocked_undecryptable",
+    StorageNotReady => "storage_not_ready",
+    ThreadAlreadyContinued => "thread_already_continued",
+    ThreadContinueInFlight => "thread_continue_in_flight",
+    ThreadFingerprintMismatch => "thread_fingerprint_mismatch",
+    ThreadNotFound => "thread_not_found",
+    ThreadUnsupportedRequest => "thread_unsupported_request",
+    ToolNameConflict => "tool_name_conflict",
+    ToolReferenceUnresolved => "tool_reference_unresolved",
+    UserProfileBillingNotAuthorized => "user_profile_billing_not_authorized",
+    UserProfileNotBillable => "user_profile_not_billable",
+    UserProfileRequired => "user_profile_required",
+}
+
+/// Anthropic's `req_…` correlation id, kept inline so diagnostics stay `Copy` and
+/// small (only the part after `req_` is stored). Anything but `req_` and ASCII
+/// alphanumerics within the bound is dropped, never truncated.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ProviderRequestId { len: std::num::NonZeroU8, bytes: [u8; ProviderRequestId::MAX - ProviderRequestId::PREFIX.len()] }
+impl ProviderRequestId {
+    const PREFIX: &str = "req_";
+    /// The bound `ledger/claude_responses.rs` also applies.
+    const MAX: usize = 36;
+    pub fn parse(value: &str) -> Option<Self> {
+        let rest = value.strip_prefix(Self::PREFIX)?;
+        if value.len() > Self::MAX || !rest.bytes().all(|b| b.is_ascii_alphanumeric()) { return None; }
+        let mut bytes = [0; Self::MAX - Self::PREFIX.len()];
+        bytes[..rest.len()].copy_from_slice(rest.as_bytes());
+        Some(Self { len: std::num::NonZeroU8::new(u8::try_from(rest.len()).ok()?)?, bytes })
+    }
+    fn rest(&self) -> &str {
+        // Only `parse` constructs this, from validated ASCII.
+        std::str::from_utf8(&self.bytes[..usize::from(self.len.get())]).unwrap_or_default()
+    }
+}
+impl fmt::Display for ProviderRequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}{}", Self::PREFIX, self.rest()) }
+}
+impl fmt::Debug for ProviderRequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "\"{self}\"") }
+}
+impl Serialize for ProviderRequestId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { serializer.collect_str(self) }
+}
+impl<'de> Deserialize<'de> for ProviderRequestId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        Self::parse(&value).ok_or_else(|| serde::de::Error::custom("invalid provider request id"))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpstreamDiagnostic {
@@ -129,6 +221,15 @@ pub struct UpstreamDiagnostic {
     /// Numeric prompt-too-long evidence (`N tokens > M maximum`); the provider text is discarded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_tokens: Option<ContextTokens>,
+    /// The provider's machine-readable rejection reason (`error.details.error_code`).
+    /// Local ledger only: fleet usage strips it (`AttemptFailure::replicated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<UpstreamErrorDetail>,
+    /// The provider's request id, for correlating a rejection with its support logs.
+    /// Local ledger only: fleet usage strips it (`AttemptFailure::replicated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub request_id: Option<ProviderRequestId>,
 }
 /// The prompt size and the limit a context-length rejection reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -155,7 +256,7 @@ impl ContextTokens {
 }
 impl UpstreamDiagnostic {
     pub fn inferred(phase: UpstreamPhase) -> Self {
-        Self { phase, event: None, code: None, error_type: None, status_source: UpstreamStatusSource::Inferred, reported_status: None, transport_category: None, websocket_close_code: None, context_tokens: None }
+        Self { phase, event: None, code: None, error_type: None, status_source: UpstreamStatusSource::Inferred, reported_status: None, transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None }
     }
     pub fn http_status(self) -> Option<u16> {
         if self.status_source == UpstreamStatusSource::Http { self.reported_status } else { None }
@@ -168,12 +269,14 @@ impl fmt::Display for UpstreamDiagnostic {
         // Diagnostic metadata must not impersonate the native `(code=...)`
         // control marker used by OMP's steering-rejection retry classifier.
         if let Some(code) = self.code { write!(f, "; code: {}", code.as_str())?; }
+        if let Some(detail) = self.detail { write!(f, "; detail={}", detail.as_str())?; }
         if let Some(kind) = self.error_type { write!(f, "; type={}", kind.as_str())?; }
         if let Some(category) = self.transport_category { write!(f, "; transport={}", category.as_str())?; }
         if let Some(code) = self.websocket_close_code { write!(f, "; websocket_close={code}")?; }
         let source = match self.status_source { UpstreamStatusSource::Http => "http", UpstreamStatusSource::InBand => "in_band", UpstreamStatusSource::Inferred => "inferred" };
         write!(f, "; status={source}")?;
         if let Some(status) = self.reported_status { write!(f, ":{status}")?; }
+        if let Some(id) = &self.request_id { write!(f, "; request_id={id}")?; }
         Ok(())
     }
 }
@@ -191,6 +294,22 @@ mod tests {
             assert_eq!(serde_json::from_value::<UpstreamErrorCode>(serde_json::json!(token)).unwrap(), expected);
         }
         assert_eq!(UpstreamErrorCode::from_token("api_error private"), UpstreamErrorCode::Unrecognized);
+    }
+
+    #[test]
+    fn anthropic_rejection_details_and_request_ids_are_exact_closed_values() {
+        for &detail in UpstreamErrorDetail::KNOWN.iter().chain([&UpstreamErrorDetail::Unrecognized]) {
+            let token = detail.as_str();
+            assert_eq!(serde_json::to_value(detail).unwrap(), token);
+            assert_eq!(serde_json::from_value::<UpstreamErrorDetail>(serde_json::json!(token)).unwrap(), detail);
+            if detail != UpstreamErrorDetail::Unrecognized { assert_eq!(UpstreamErrorDetail::from_token(token), detail); }
+        }
+        assert_eq!(UpstreamErrorDetail::from_token("image_dimensions_too_large "), UpstreamErrorDetail::Unrecognized);
+        let id = ProviderRequestId::parse("req_011CSHoEeqs5C35K2UUqR7Fy").unwrap();
+        assert_eq!(serde_json::from_value::<ProviderRequestId>(serde_json::to_value(id).unwrap()).unwrap(), id);
+        assert!(serde_json::from_value::<ProviderRequestId>(serde_json::json!("req_x/../secret")).is_err());
+        let diagnostic = UpstreamDiagnostic { detail: Some(UpstreamErrorDetail::RequestBodyTooLargeAfterDecoding), request_id: Some(id), ..UpstreamDiagnostic::inferred(UpstreamPhase::HttpResponse) };
+        assert_eq!(serde_json::from_value::<UpstreamDiagnostic>(serde_json::to_value(diagnostic).unwrap()).unwrap(), diagnostic);
     }
 
     #[test]
