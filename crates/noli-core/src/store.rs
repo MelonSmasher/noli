@@ -2802,6 +2802,7 @@ mod recency_tests {
                 images: Vec::new(),
                 delivery: PromptDelivery::Prompt,
                 context_source: None,
+                origin: None,
             },
         );
         assert_eq!(order(&core), ["old", "new"]);
@@ -2877,7 +2878,7 @@ mod recency_tests {
             binding_id: binding.clone(), session: NativeSessionId::new("storage-session"), handle: ResumeHandle(serde_json::json!({})), parent: None, branched_from: None,
         });
         decide(&core, Some(&thread), 30, DecidedEvent::TurnSubmitted {
-            turn_id: TurnId::new("storage-turn"), binding_id: binding.clone(), text: "work".into(), images: vec![], delivery: PromptDelivery::Prompt, context_source: None,
+            turn_id: TurnId::new("storage-turn"), binding_id: binding.clone(), text: "work".into(), images: vec![], delivery: PromptDelivery::Prompt, context_source: None, origin: None,
         });
         assert!(core.worktree_cleanup_candidates().unwrap()[0].pending_work);
         decide(&core, Some(&thread), 40, DecidedEvent::TurnDispatched { turn_id: TurnId::new("storage-turn") });
@@ -2901,7 +2902,7 @@ mod recency_tests {
         assert!(core.list_threads().unwrap().is_empty());
         decide(&core, Some(&thread), 750, DecidedEvent::TurnSubmitted {
             turn_id: TurnId::new("abandoned-storage-turn"), binding_id: BindingId::new("storage-binding"),
-            text: "queued work".into(), images: vec![], delivery: PromptDelivery::Prompt, context_source: None,
+            text: "queued work".into(), images: vec![], delivery: PromptDelivery::Prompt, context_source: None, origin: None,
         });
         assert!(core.worktree_cleanup_candidates().unwrap()[0].pending_work);
         decide(&core, Some(&thread), 800, DecidedEvent::ThreadDeleted);

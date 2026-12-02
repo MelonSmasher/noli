@@ -25,6 +25,7 @@
   import ThreadOpenDock from "./ThreadOpenDock.svelte";
   import ComposerInput from "./ComposerInput.svelte";
   import { captureThreadReference, threadCandidates, type ThreadCandidate } from "$lib/thread-picker";
+  import { humanText } from "$lib/watch-wake";
   import { clientCall, UiError } from "$lib/api";
   import ContextPicker from "./ContextPicker.svelte";
   import { CONTEXT_FILE_EVENT } from "$lib/context-navigation";
@@ -753,12 +754,10 @@
       return;
     }
     if (!child && event.key === "ArrowUp" && !event.altKey && !text && !input && !editing) {
-      const previous = store.timeline.findLast((item) =>
-        (item.body.kind === "prompt" || item.body.kind === "user_message") && !!item.body.text,
-      );
-      if (previous && (previous.body.kind === "prompt" || previous.body.kind === "user_message")) {
+      const previous = store.timeline.findLast((item) => !!humanText(item.body));
+      if (previous) {
         event.preventDefault();
-        store.setComposerText(draft, contextDisplayText(previous.body.text));
+        store.setComposerText(draft, contextDisplayText(humanText(previous.body)!));
         return;
       }
     }

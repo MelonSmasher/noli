@@ -3471,7 +3471,7 @@ async fn referenced_thread_reads_require_durable_scoped_grant_and_owning_session
     let record = serde_json::json!({"version":1,"kind":"thread","label":"Referenced","mode":"live","text":"","source":{"serverId":f.runtime.identity.server_id,"threadId":f.thread,"machineId":"ui-local-key","referenceId":grant.reference_id}});
     let token: String = record.to_string().bytes().map(|byte| format!("%{byte:02X}")).collect();
     let turn = p::TurnId::new("reference-grant");
-    f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: binding.id.clone(), text: format!("[Referenced](noli-context:{token})"), context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt }]).unwrap();
+    f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: binding.id.clone(), text: format!("[Referenced](noli-context:{token})"), context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt, origin: None }]).unwrap();
     assert!(read(request(FakeAgent::SESSION_ID, args.clone())).await.is_err());
     f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnDispatched { turn_id: turn.clone() }]).unwrap();
     let value = read(request(FakeAgent::SESSION_ID, args.clone())).await.unwrap();
@@ -3597,7 +3597,7 @@ async fn accept_then_execute_baseline_waits_for_launch() {
     let legacy = tokio::spawn(async move {
         let sup = runtime.supervisor(&thread);
         let _action = sup.action.lock().await;
-        runtime.send_locked(&thread, &sup, "baseline".into(), None, vec![], ui::PromptDelivery::Prompt, false, None, None, None).await.unwrap()
+        runtime.send_locked(&thread, &sup, "baseline".into(), None, vec![], ui::PromptDelivery::Prompt, false, None, None, None, None).await.unwrap()
     });
     notified(&launch.entered).await;
     tokio::time::sleep(Duration::from_secs(2)).await;

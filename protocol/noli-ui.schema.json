@@ -2763,6 +2763,28 @@
         }
       ]
     },
+    "EventClass": {
+      "type": "string",
+      "enum": [
+        "issue_state",
+        "issue_assignment",
+        "issue_labels",
+        "issue_milestone",
+        "issue_dependencies",
+        "issue_content",
+        "issue_closed",
+        "issue_reopened",
+        "issue_transferred",
+        "issue_unavailable",
+        "issue_permission_lost",
+        "issue_restored",
+        "comment",
+        "ci_state",
+        "attempt_state",
+        "review_state",
+        "review_conflict"
+      ]
+    },
     "FallbackTriggersDto": {
       "type": "object",
       "properties": {
@@ -40192,6 +40214,17 @@
               "type": "string",
               "const": "prompt"
             },
+            "origin": {
+              "description": "Set when Noli, not the human, started this turn. Such a prompt is\nnever human input, recall material or user authorization.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TurnOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "state": {
               "$ref": "#/$defs/PromptState"
             },
@@ -40723,6 +40756,35 @@
       "required": [
         "item_id",
         "preview"
+      ]
+    },
+    "TurnOrigin": {
+      "description": "Who started a turn that the human did not send.",
+      "oneOf": [
+        {
+          "description": "A forge watch woke the agent with the events of one claimed wake.\nThe agent received only local identifiers; these rows are for people.",
+          "type": "object",
+          "properties": {
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WatchWakeEvent"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "forge_watch"
+            },
+            "wake_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "wake_id",
+            "events"
+          ]
+        }
       ]
     },
     "TurnOutcome": {
@@ -46561,6 +46623,47 @@
             "query"
           ]
         }
+      ]
+    },
+    "WatchWakeEvent": {
+      "description": "One journal event a watch wake delivered, as shown in the timeline.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/EventClass"
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "event_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "link": {
+          "description": "The web page of the observed run or review, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "The watch's bounded status line, when the event came from a native read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watch_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "watch_id",
+        "event_id",
+        "class",
+        "count"
       ]
     },
     "Widget": {

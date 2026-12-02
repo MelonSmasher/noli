@@ -2979,7 +2979,7 @@ impl Runtime {
                 match effect {
                     AcceptedEffect::Send { text, context_source, images, delivery, settings } => {
                         *sup.execution_settings.lock() = Some(settings);
-                        self.send_locked(thread, sup, text, context_source, images, delivery, false, None, None, Some(p::TurnId::new(&id))).await?;
+                        self.send_locked(thread, sup, text, context_source, images, delivery, false, None, None, None, Some(p::TurnId::new(&id))).await?;
                         if delivery == ui::PromptDelivery::Prompt && let Err(error) = self.synchronize(thread, sup).await {
                             unreconciled = Some(error);
                         }
@@ -3190,7 +3190,7 @@ impl Runtime {
         p::validate_prompt(&text, &[]).map_err(|message| Failure::input("invalid_prompt", message))?;
         let sup = self.thread_supervisor(&run.thread_id)?;
         drop(Self::lock_settled(&sup).await);
-        self.send_locked(&run.thread_id, &sup, text, None, Vec::new(), ui::PromptDelivery::Prompt, false, Some(run), None, None).await
+        self.send_locked(&run.thread_id, &sup, text, None, Vec::new(), ui::PromptDelivery::Prompt, false, None, Some(run), None, None).await
     }
 
     pub(crate) async fn create_schedule_goal(self:&Arc<Self>,run:&ui::ScheduleRun,objective:String,token_budget:u64)->Result<()> {
@@ -3235,6 +3235,7 @@ impl Runtime {
         mut images: Vec<ui::ImageAttachment>,
         mut delivery: ui::PromptDelivery,
         automatic: bool,
+        origin: Option<ui::TurnOrigin>,
         schedule_run: Option<&ui::ScheduleRun>,
         queued_id: Option<&str>,
         accepted_turn: Option<p::TurnId>,
@@ -3502,6 +3503,7 @@ impl Runtime {
             context_source,
             images,
             delivery,
+            origin,
         }];
         if let Some(expected_revision) = queue_revision {
             events.insert(0, DecidedEvent::MessageQueueRevisionChecked { expected_revision });
@@ -4230,7 +4232,7 @@ impl Runtime {
             // identity is revalidated by submission; Stop can still preempt it.
             self.send_locked(thread, sup,
                 "Continue the work interrupted by the session settings change from the current session history. The new settings apply; do not repeat completed actions.".into(),
-                Some(String::new()), Vec::new(), ui::PromptDelivery::Prompt, false, None, None, None).await?;
+                Some(String::new()), Vec::new(), ui::PromptDelivery::Prompt, false, None, None, None, None).await?;
         } else {
             self.ensure_live(thread, sup).await?;
         }
@@ -5789,7 +5791,7 @@ impl Runtime {
                 };
                 runtime.send_locked(&thread, &sup,
                     format!("Review the following new advisor feedback against the current task and evidence. Address valid findings, verify any changes, and respond with what you changed or why you disagree. Do not repeat completed actions or expand the user's requested scope.\n\nAdvisor feedback:\n{text}"),
-                    Some(String::new()), Vec::new(), delivery, true, None, None, None).await?;
+                    Some(String::new()), Vec::new(), delivery, true, None, None, None, None).await?;
                 Ok::<(), Failure>(())
             }.await;
             if let Err(error) = result {

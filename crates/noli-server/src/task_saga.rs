@@ -451,7 +451,7 @@ impl Runtime {
         let admission = self.core.task_admission(&attempt.association.attempt_id)?.ok_or_else(|| blocked("The task has no writer admission."))?;
         self.core.task_admission_assert_active(&attempt.association.attempt_id, admission.revision)?;
         if self.core.has_turns(&ThreadId::new(thread))? { return Ok(()); }
-        self.send_locked(thread, &sup, seed(attempt)?, Some(String::new()), Vec::new(), ui::PromptDelivery::Prompt, false, None, None, None).await?;
+        self.send_locked(thread, &sup, seed(attempt)?, Some(String::new()), Vec::new(), ui::PromptDelivery::Prompt, false, None, None, None, None).await?;
         Ok(())
     }
 

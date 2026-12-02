@@ -28,7 +28,7 @@ fn attention(detail: &str) -> DecidedEvent {
 }
 
 fn submit(binding: &BindingId, delivery: PromptDelivery) -> DecidedEvent {
-    DecidedEvent::TurnSubmitted { turn_id: TurnId::new(CommandId::generate().as_str()), binding_id: binding.clone(), text: "Continue".into(), images: vec![], delivery, context_source: None }
+    DecidedEvent::TurnSubmitted { turn_id: TurnId::new(CommandId::generate().as_str()), binding_id: binding.clone(), text: "Continue".into(), images: vec![], delivery, context_source: None, origin: None }
 }
 
 #[test]

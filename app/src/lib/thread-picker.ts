@@ -1,6 +1,7 @@
 import type { HistoryPage, MachineView, ThreadSummary, UiCommand } from "@melonsmasher/noli-contracts";
 import { contextReferenceSource, type ContextReference, referenceSearchScore } from "@melonsmasher/noli-presentation/composer";
 import { isSnoozed } from "./snooze";
+import { watchWake } from "./watch-wake";
 
 export interface ThreadPickerServer {
   threads: Record<string, ThreadSummary>;
@@ -61,7 +62,9 @@ export function threadSnapshot(candidate: ThreadCandidate, history: HistoryPage)
     if (!item.on_path || item.binding_id !== bindingId) continue;
     const body = item.body;
     let text: string;
-    if (body.kind === "user_message" || (body.kind === "prompt" && body.state === "sent")) text = `User: ${body.text}`;
+    // A watch wake's text is its status; Noli, not the user, sent it.
+    if (body.kind === "prompt" && watchWake(body)) { if (body.state !== "sent") continue; text = `System: ${body.text}`; }
+    else if (body.kind === "user_message" || (body.kind === "prompt" && body.state === "sent")) text = `User: ${body.text}`;
     else if (body.kind === "assistant") text = `Assistant: ${body.blocks.filter(block => block.type === "text").map(block => block.text).join("\n")}`;
     else continue;
     if (!text.slice(text.indexOf(":") + 1).trim()) continue;

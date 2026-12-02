@@ -65,7 +65,7 @@ async fn native_two_server_scoped_reference_smoke() {
     picture.splice(picture.len()-12..picture.len()-12,chunk);
     let picture = base64::engine::general_purpose::STANDARD.encode(picture);
     source.runtime.core.decide(&ThreadId::new(&source.thread), &[
-        DecidedEvent::TurnSubmitted { turn_id: source_turn.clone(), binding_id: source_binding.id, text: "actual retained source history".into(), context_source: None, images: vec![ui::ImageAttachment { name:"retained-screenshot.png".into(),mime_type:"image/png".into(),data:picture.clone() }], delivery: ui::PromptDelivery::Prompt },
+        DecidedEvent::TurnSubmitted { turn_id: source_turn.clone(), binding_id: source_binding.id, text: "actual retained source history".into(), context_source: None, images: vec![ui::ImageAttachment { name:"retained-screenshot.png".into(),mime_type:"image/png".into(),data:picture.clone() }], delivery: ui::PromptDelivery::Prompt, origin: None },
         DecidedEvent::TurnDispatched { turn_id: source_turn },
     ]).unwrap();
     let destination_binding = destination.runtime.core.active_binding(&ThreadId::new(&destination.thread)).unwrap().unwrap();
@@ -73,7 +73,7 @@ async fn native_two_server_scoped_reference_smoke() {
     let encoded: String = record.to_string().bytes().map(|byte| format!("%{byte:02X}")).collect();
     let turn = p::TurnId::new("smoke-destination-activation");
     destination.runtime.core.decide(&ThreadId::new(&destination.thread), &[
-        DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: destination_binding.id, text: format!("[Source](noli-context:{encoded})"), context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt },
+        DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: destination_binding.id, text: format!("[Source](noli-context:{encoded})"), context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt, origin: None },
         DecidedEvent::TurnDispatched { turn_id: turn.clone() },
     ]).unwrap();
     destination.runtime.core.record_observed(&ThreadId::new(&destination.thread), &[noli_core::ObservedEvent {
