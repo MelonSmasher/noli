@@ -385,11 +385,18 @@ jobs:
           bun test src/lib/responsiveness-regressions.test.ts scripts/qualification/budgets.test.ts scripts/qualification/checks.test.ts scripts/qualification/native-allocation.test.ts
           bun run server:package
           bun run server:package:smoke
+      - name: Archive signed arm64 updater bundle
+        if: inputs.release
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          bundle=target/release/bundle/macos
+          tar -C "$bundle" -czf "$bundle/Noli_${version}_aarch64.app.tar.gz" Noli.app
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-macos-arm64
           path: |
             target/release/bundle/dmg/*.dmg
+            target/release/bundle/macos/*.app.tar.gz
             dist/headless/*-macos-aarch64.tar.gz
           retention-days: 30
           if-no-files-found: error
@@ -416,6 +423,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: .cache/webkit-runtime
@@ -491,6 +499,16 @@ jobs:
           bun run desktop:package:flatpak ../target/release/noli-app
           bun run server:package:deb
           bun run server:package:smoke
+      - name: Qualify the exact stable AppImage with an older packaged build
+        if: inputs.release && !contains(github.ref_name, '-')
+        run: bash .github/workflows/qualify-desktop-release.sh amd64 linux-x86_64-appimage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.release && !contains(github.ref_name, '-')
+        with:
+          name: update-qualification-linux-x86_64-appimage
+          path: update-qualification.json
+          retention-days: 30
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-linux-amd64
@@ -520,6 +538,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: .cache/webkit-runtime
@@ -592,6 +611,16 @@ jobs:
           WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 bun run desktop:package:render:smoke
           bun run server:package
           bun run server:package:smoke
+      - name: Qualify the exact stable AppImage with an older packaged build
+        if: inputs.release && !contains(github.ref_name, '-')
+        run: bash .github/workflows/qualify-desktop-release.sh aarch64 linux-aarch64-appimage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.release && !contains(github.ref_name, '-')
+        with:
+          name: update-qualification-linux-aarch64-appimage
+          path: update-qualification.json
+          retention-days: 30
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-linux-arm64
@@ -778,6 +807,14 @@ jobs:
       - name: Install and smoke Windows desktop as a standard user
         if: matrix.task == 'desktop'
         run: ./app/scripts/windows-mesh-smoke.ps1 -Action Desktop -Directory target/release/bundle/nsis
+      - name: Require the canonical NSIS payload name
+        if: inputs.release && matrix.task == 'desktop'
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          $installers = @(Get-ChildItem target/release/bundle/nsis -File -Filter '*.exe')
+          if ($installers.Count -ne 1 -or $installers[0].Name -cne "Noli_${version}_x64-setup.exe") {
+            throw "Expected one NSIS payload named Noli_${version}_x64-setup.exe"
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.task == 'desktop'
         with:
@@ -923,11 +960,18 @@ jobs:
           bun test src/lib/responsiveness-regressions.test.ts scripts/qualification/budgets.test.ts scripts/qualification/checks.test.ts scripts/qualification/native-allocation.test.ts
           bun run server:package
           bun run server:package:smoke
+      - name: Archive signed Intel updater bundle
+        if: inputs.release
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          bundle=target/release/bundle/macos
+          tar -C "$bundle" -czf "$bundle/Noli_${version}_x86_64.app.tar.gz" Noli.app
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-macos-x86_64
           path: |
             target/release/bundle/dmg/*_x86_64.dmg
+            target/release/bundle/macos/*.app.tar.gz
             dist/headless/*-macos-x86_64.tar.gz
           retention-days: 30
           if-no-files-found: error

@@ -94,6 +94,7 @@ Each persistent SQLite database Noli owns follows one shape. Core (`crates/noli-
 - Frontend polling only while the surface is visible (`pollWhileVisible`), never per item, and stops when hidden.
 - **Recorded exception: PTY unread-input counting** (`crates/noli-server/src/terminal.rs`, #322). No PTY API signals that a program has read its input, so while a raw-mode frame's read is unknown, the terminal's own writer thread (`noli-pty-input`, never a Tokio worker, never holding the input lock across the count) counts the slave's input queue every 4 ms through a slave descriptor it opened once (`O_NOCTTY`). It stops once every frame is counted read, cooked or settled, and each frame waits at most 1 s. At rest it counts nothing (`nothing_is_counted_at_rest`). Budget, measured by `terminal::tests::unread_probe_cost`: one count takes about 0.5 µs on Linux and macOS, so 16 terminals stalled at once cost about 0.2% of one core. A change must keep 16 stalled terminals under 1% of one core.
 - **Recorded exception: upstream release discovery** (`omp_setup.rs`, `provider_cli_updates.rs`). Each server checks OMP, omp-noli, Codex and Claude Code availability at startup and every 15 minutes because upstream registries provide no change watch; explicit checks may run sooner. Scheduled work reads bounded HTTPS release metadata and verifies the selected local installation, with filesystem work off async workers. It never downloads release archives, installs, activates, restarts sessions or accesses provider credentials. Per-component admission coalesces checks; timers sleep between checks and stop on shutdown. Guards: `discovery_is_read_only_for_both_providers`, `check_scheduler_sleeps_until_cadence_and_cancels`, and command-level independent-update regressions.
+  The native desktop process (`app/src-tauri/src/desktop_update/`) checks GitHub's latest stable release shortly after startup and every six hours, or on explicit request. It reads bounded HTTPS metadata only: no disk writes, subprocesses or payload downloads before an explicit install click. Explicit checks coalesce with any in-flight check and failures use bounded backoff. Guards: `discovery_only_reads_metadata_and_check_waits_idle_until_notified` and `blocked_download_does_not_block_acceptance_or_admit_twice_and_quit_cancels`.
 
 ## 7. Fleet replication and mesh
 
@@ -170,6 +171,7 @@ Field diagnosis on Linux:
 - [ ] Is every recurring path O(change)? Is every hot query indexed and free of payload sorts? Does the query-plan guard pass without a new allowlist entry, or is the new entry justified?
 - [ ] Are writes conditional (no-op free) and batched? Does every growing table have retention?
 - [ ] Is the loop event-driven, idle at rest, backed off on retry, and coalesced?
+- [ ] Do desktop checks stay read-only and idle between deadlines, and does installation return acceptance before download, draft flush or shutdown completes?
 - [ ] Are new mesh fields capability-gated, with connections reused?
 - [ ] Does the change keep the cached prompt prefix intact (no rewritten system/tools/history, byte-stable serialization, native envelopes preserved)?
 - [ ] Is every log bounded?

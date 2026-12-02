@@ -150,7 +150,7 @@ pub struct Running {
     pub socket: PathBuf,
     pub server_id: String,
     shutdown: CancellationToken,
-    done: tokio::task::JoinHandle<std::io::Result<()>>,
+    done: tokio::task::JoinHandle<std::io::Result<bool>>,
     #[cfg(feature = "snapshot-profile")]
     profile_runtime: Arc<Runtime>,
 }
@@ -167,6 +167,11 @@ impl Running {
 
     /// Waits until the server has stopped (after [`Running::shutdown`]).
     pub async fn wait(self) -> std::io::Result<()> {
+        self.wait_for_drain().await.map(drop)
+    }
+
+    /// Waits for shutdown, returning whether the runtime drained cleanly.
+    pub async fn wait_for_drain(self) -> std::io::Result<bool> {
         self.done
             .await
             .map_err(|e| std::io::Error::other(e.to_string()))?
@@ -198,6 +203,9 @@ async fn start_inner(
     let lock_paths = paths.clone();
     let (lock, startup) = tokio::task::spawn_blocking(move || {
         let (lock, mut startup) = InstanceLock::acquire_for_startup(&lock_paths, instance::PREVIOUS_SERVER_WAIT)?;
+        // Stale receipts never authorize later launches, and only the new
+        // lock holder may clear one: a contender might see a live receipt.
+        let _ = std::fs::remove_file(lock_paths.dir.join("server.drain"));
         // Migrations can outlast the owning client's socket deadline on large databases.
         let phase = if Core::needs_migration(&lock_paths.database()) || noli_gateway::ledger::store::GatewayStore::needs_migration(&lock_paths.data) {
             instance::StartupPhase::UpgradingDatabase
@@ -344,11 +352,11 @@ async fn start_inner(
         }
         expiry.abort();
         tracing::info!("stopping agents");
-        runtime.shutdown().await;
+        let drained = runtime.shutdown().await;
         let _ = std::fs::remove_file(paths.socket());
         drop(lock);
         tracing::info!("stopped");
-        served
+        served.map(|()| drained)
     });
     Ok(Running {
         socket,

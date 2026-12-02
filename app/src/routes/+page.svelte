@@ -14,7 +14,7 @@
   import TasksView from "$lib/components/issues/TasksView.svelte";
   import OmpSetupDialog from "$lib/components/OmpSetupDialog.svelte";
   import DeleteThreadDialog from "$lib/components/DeleteThreadDialog.svelte";
-  import OmpUpdateNotice from "$lib/components/OmpUpdateNotice.svelte";
+  import SoftwareUpdateNotice from "$lib/components/SoftwareUpdateNotice.svelte";
   import StatusBar from "$lib/components/StatusBar.svelte";
   import TerminalPanel from "$lib/components/TerminalPanel.svelte";
   import AgentHub from "$lib/components/AgentHub.svelte";
@@ -412,7 +412,6 @@
         </div>
       {/if}
     {/each}
-    <OmpUpdateNotice />
     <div class="workspace-content">
       {#if store.view === "settings"}<SettingsView />{/if}
       {#if store.view === "usage"}<UsageView />{/if}
@@ -444,6 +443,7 @@
 </div>
 </div>
 {/if}
+<SoftwareUpdateNotice />
 <Toasts />
 <DeleteThreadDialog />
 {#each store.ompSetup ? [store.ompSetup.machineId] : [] as machineId (machineId)}

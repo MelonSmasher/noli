@@ -26,6 +26,7 @@ noli-ui-api.workspace = true
 noli-mesh.workspace = true
 noli-diagnostics.workspace = true
 noli-platform.workspace = true
+noli-update-manifest.workspace = true
 serde_json.workspace = true
 parking_lot.workspace = true
 base64 = "0.22.1"
@@ -42,18 +43,23 @@ tempfile.workspace = true
 
 tauri-plugin-dialog = "2.8.1"
 tauri-plugin-opener = "2.7.0"
+tauri-plugin-updater = { version = "2.14.1", default-features = false }
 tauri = { version = "2.12.1", features = [] }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+semver = "1.0.28"
+time = { version = "0.3", features = ["parsing"] }
+httpdate = "1.0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs", "user"] }
 gtk = "0.18.2"
 webkit2gtk = { version = "2.0.2", features = ["v2_34"] }
 
 [dev-dependencies]
-semver = "1.0.28"
+minisign = "0.9"
 
 [lints]
 workspace = true

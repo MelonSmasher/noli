@@ -32321,6 +32321,28 @@
           ],
           "default": null
         },
+        "offer": {
+          "description": "The exact provider release a click would install. Present with `available_version` for providers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderUpdateOffer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation": {
+          "description": "The latest admitted explicit provider update, kept until replaced.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderUpdateOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "phase": {
           "description": "Observed update work; absent after completion or failure. Downloading is\nreported only when the updater announces a download, not from a timer.",
           "anyOf": [
@@ -34156,6 +34178,91 @@
         "name",
         "state",
         "detail"
+      ]
+    },
+    "ProviderUpdateOffer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Lowercase 128-bit fingerprint of the exact platform-specific candidate.",
+          "type": "string"
+        },
+        "sdk_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "ProviderUpdateOperation": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "finished_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "offer": {
+          "type": "string"
+        },
+        "sdk_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "started_ms": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "$ref": "#/$defs/ProviderUpdateOperationState"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "offer",
+        "state",
+        "started_ms"
+      ]
+    },
+    "ProviderUpdateOperationState": {
+      "type": "string",
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "stale"
       ]
     },
     "PublicationKind": {
@@ -42025,6 +42132,18 @@
             "command": {
               "type": "string",
               "const": "codex.update"
+            },
+            "offer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "operation_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -42051,6 +42170,18 @@
             "command": {
               "type": "string",
               "const": "claude_code.update"
+            },
+            "offer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "operation_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

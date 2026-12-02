@@ -25,6 +25,8 @@ pub(crate) struct WatchService {
     /// commit to its settlement. Finished tasks leave the tracker on their own;
     /// shutdown closes it under `admission` and waits for the rest.
     requests:tokio_util::task::TaskTracker,
+    /// Every started poller, so shutdown can wait for each to exit.
+    workers:Mutex<Vec<tokio::task::JoinHandle<()>>>,
     admission:Mutex<()>,
     /// Bounds install and Resume requests between admission and settlement.
     /// Pause and Stop never take a slot, so they always preempt.
@@ -41,18 +43,22 @@ pub(crate) struct WatchService {
 }
 impl WatchService {
     pub(super) fn new()->Self {Self {shutdown:CancellationToken::new(),changed:watch::channel(0).0,kick:Notify::new(),active:Mutex::new(HashMap::new()),waiting:Mutex::new(HashSet::new()),
-        requests:tokio_util::task::TaskTracker::new(),admission:Mutex::new(()),validations:Arc::new(tokio::sync::Semaphore::new(MAX_WATCH_VALIDATIONS)),recovery:tokio::sync::OnceCell::new(),
+        requests:tokio_util::task::TaskTracker::new(),workers:Mutex::new(Vec::new()),admission:Mutex::new(()),validations:Arc::new(tokio::sync::Semaphore::new(MAX_WATCH_VALIDATIONS)),recovery:tokio::sync::OnceCell::new(),
         #[cfg(test)] traversal_control:Mutex::new(None),#[cfg(test)] sweeps:std::sync::atomic::AtomicU64::new(0),#[cfg(test)] probes:Mutex::new(HashMap::new())}}
     pub(super) fn cancel_thread(&self,thread:&str) {
         self.waiting.lock().remove(thread);
         for (owner,cancel) in self.active.lock().values() {if owner.as_deref()==Some(thread) {cancel.cancel();}}
         self.kick.notify_one();
     }
-    /// Cancels the watcher service and waits for every owned install or Resume
-    /// request: each settles its commit (promotion or rollback) before this returns.
-    pub(super) async fn stop(&self) {
-        {let _admission=self.admission.lock();self.shutdown.cancel();self.requests.close();}
+    /// Cancels the pollers and waits for them and every owned watch request.
+    pub(super) async fn stop(&self)->bool {
+        let workers={let _admission=self.admission.lock();self.shutdown.cancel();self.requests.close();std::mem::take(&mut *self.workers.lock())};
         self.requests.wait().await;
+        let mut stopped=true;
+        for worker in workers {
+            if let Err(error)=worker.await {tracing::warn!(%error,"watcher shutdown did not complete");stopped=false;}
+        }
+        stopped
     }
     #[cfg(test)]
     pub(super) fn owned_requests(&self)->(usize,usize) {(self.requests.len(),self.validations.available_permits())}
@@ -297,8 +303,9 @@ impl ForgeRequester for WatchClient<'_> {
 impl Runtime {
     pub(crate) fn task_watch_revision(&self)->watch::Receiver<u64> {self.task_watchers.changed.subscribe()}
     pub(super) fn start_task_watchers(self:&Arc<Self>) {
+        // Recovery still seeds Waiting when the poller is already cancelled.
         let recovering=self.clone();
-        tokio::spawn(async move {
+        self.task_watchers.workers.lock().push(tokio::spawn(async move {
             // Recovery also seeds the Waiting mirror: a thread whose agent watch
             // survived the restart reports Waiting before that watch's next poll.
             let wakes={let runtime=recovering.clone();tokio::task::spawn_blocking(move||{
@@ -309,7 +316,7 @@ impl Runtime {
             if !matches!(wakes,Ok(Ok(()))) || recovering.task_watch_recovered().await.is_err() {tracing::warn!("Watcher recovery requires attention");return;}
             let runtime=Arc::downgrade(&recovering);drop(recovering);
             Self::run_task_watchers(runtime).await;
-        });
+        }));
     }
     /// Startup recovery of interrupted validations, once, on the blocking pool,
     /// before the first sweep and before any install or Resume commits. No

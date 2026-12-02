@@ -73,6 +73,28 @@ async fn exit_reason(server_dir: &std::path::Path, launch: &str) -> Option<Strin
     (!message.is_empty()).then(|| message.to_owned())
 }
 
+/// Read the post-EOF result for this exact child. Exit status (even 0) is
+/// not an acknowledgement; on Unix the server sweeps its own process group.
+async fn drain_receipt(server_dir: &std::path::Path, launch: &str) -> std::io::Result<()> {
+    let path = server_dir.join("server.drain");
+    let missing = || std::io::Error::other(
+        "The bundled server could not confirm a safe shutdown. Wait for it to reconnect, then retry the update. See logs/server.log if this persists.",
+    );
+    let mut text = String::new();
+    tokio::fs::File::open(&path).await.map_err(|_| missing())?
+        .take(64).read_to_string(&mut text).await.map_err(|_| missing())?;
+    let (written, outcome) = text.split_once('\n').ok_or_else(missing)?;
+    if launch.is_empty() || written != launch { return Err(missing()); }
+    let _ = tokio::fs::remove_file(path).await;
+    match outcome {
+        "clean\n" => Ok(()),
+        "unclean\n" => Err(std::io::Error::other(
+            "The bundled server could not finish shutting down safely. Wait for it to reconnect, finish active agent and terminal work, then retry the update. See logs/server.log for details.",
+        )),
+        _ => Err(missing()),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // This device
 // ---------------------------------------------------------------------------
@@ -93,12 +115,14 @@ struct OwnedLocal {
     bundles: Arc<BundledServers>,
     child: tokio::sync::Mutex<Option<OwnedProcess>>,
     stopped: std::sync::atomic::AtomicBool,
+    updating: std::sync::atomic::AtomicBool,
     stop: tokio::sync::Notify,
 }
 
 #[derive(Debug)]
 struct OwnedProcess {
     process: Child,
+    launch: String,
     /// The server and everything it starts, when this process started it
     /// directly. A Flatpak host server is in flatpak-spawn's group instead.
     group: Option<ProcessGroup>,
@@ -133,6 +157,7 @@ impl LocalSocket {
                 bundles,
                 child: tokio::sync::Mutex::new(None),
                 stopped: std::sync::atomic::AtomicBool::new(false),
+                updating: std::sync::atomic::AtomicBool::new(false),
                 stop: tokio::sync::Notify::new(),
             }),
         }
@@ -148,6 +173,47 @@ impl LocalSocket {
 
     pub fn socket_path(&self) -> PathBuf {
         self.socket.path().to_owned()
+    }
+
+    pub(crate) fn update_fenced(&self) -> bool {
+        self.owned.as_ref().is_some_and(|owned| owned.updating.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    pub(crate) fn fence_update(&self) {
+        if let Some(owned) = &self.owned {
+            owned.updating.store(true, std::sync::atomic::Ordering::SeqCst);
+            owned.stop.notify_one();
+        }
+    }
+
+    /// EOF requests shutdown. Only the exited child's matching clean receipt
+    /// acknowledges the drain; unlike ordinary quit this never sends a kill.
+    pub(crate) async fn drain_for_update(&self, budget: Duration) -> std::io::Result<()> {
+        let Some(owned) = &self.owned else { return Ok(()); };
+        self.fence_update();
+        let deadline = tokio::time::Instant::now() + budget;
+        let timed_out = || std::io::Error::other("The bundled server did not acknowledge safe shutdown before the deadline.");
+        let child = tokio::time::timeout_at(deadline, async { owned.child.lock().await.take() }).await.map_err(|_| timed_out())?;
+        let Some(mut running) = child else {
+            return Err(std::io::Error::other("The bundled server is not running. Wait for it to reconnect, then retry the update."));
+        };
+        running.process.stdin.take();
+        match tokio::time::timeout_at(deadline, running.process.wait()).await {
+            Ok(Ok(_)) => tokio::time::timeout_at(deadline, drain_receipt(&owned.server_dir, &running.launch))
+                .await.map_err(|_| timed_out())?,
+            waited => {
+                // No replacement or force-kill. Normal reconnect can reap
+                // and restart it after it finishes quiescing on its own.
+                owned.child.lock().await.replace(running);
+                Err(match waited { Ok(Err(error)) => error, _ => timed_out() })
+            }
+        }
+    }
+
+    pub(crate) fn resume_after_update(&self) {
+        if let Some(owned) = &self.owned {
+            owned.updating.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
     }
 }
 
@@ -182,6 +248,9 @@ impl Transport for LocalSocket {
             return Ok(());
         };
         let mut child = owned.child.lock().await;
+        if self.update_fenced() {
+            return Err(ConnectError::fatal("update_fence", "The app is preparing a desktop update."));
+        }
         if owned.stopped.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(ConnectError::fatal(
                 "stopped",
@@ -190,7 +259,8 @@ impl Transport for LocalSocket {
         }
         if let Some(running) = child.as_mut() {
             match running.process.try_wait() {
-                Ok(None) => return Ok(()),
+                Ok(None) if running.process.stdin.is_some() => return Ok(()),
+                Ok(None) => return Err(ConnectError::transient("local_draining", "The bundled server is still finishing its shutdown.")),
                 Ok(Some(_)) => {
                     child.take();
                 }
@@ -253,7 +323,7 @@ impl Transport for LocalSocket {
         };
         let process = process.map_err(|e| ConnectError::transient("start_failed", e.to_string()))?;
         let server_pid = if host { None } else { process.id() };
-        *child = Some(OwnedProcess { process, group, server_pid });
+        *child = Some(OwnedProcess { process, launch, group, server_pid });
         if host {
             let handshake = async {
                 let stdout = child.as_mut().and_then(|running| running.process.stdout.take())
@@ -280,6 +350,9 @@ impl Transport for LocalSocket {
         let mut shown = ConnectStage::StartingServer;
         let mut delays = readiness_backoff();
         loop {
+            if self.update_fenced() {
+                return Err(ConnectError::fatal("update_fence", "The app is preparing a desktop update."));
+            }
             if owned.stopped.load(std::sync::atomic::Ordering::SeqCst) {
                 stop_local_child(&mut child).await;
                 return Err(ConnectError::fatal(
@@ -290,7 +363,7 @@ impl Transport for LocalSocket {
             if let Some(running) = child.as_mut() {
                 match running.process.try_wait() {
                     Ok(Some(status)) => {
-                        let reason = match exit_reason(&owned.server_dir, &launch).await {
+                        let reason = match exit_reason(&owned.server_dir, &running.launch).await {
                             Some(message) => format!("Owned server failed: {message}"),
                             None => format!("Owned server exited ({status}); see logs/server.log."),
                         };
@@ -410,11 +483,72 @@ mod flatpak_tests {
             .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
             .spawn().unwrap();
         // Announced IDs are readiness evidence only, not a signalling handle.
-        let mut owned = Some(OwnedProcess { process, group: None, server_pid: independent.id() });
+        let mut owned = Some(OwnedProcess { process, launch: String::new(), group: None, server_pid: independent.id() });
         tokio::time::timeout(Duration::from_secs(5), stop_local_child(&mut owned)).await.unwrap();
         assert!(owned.is_none());
         assert!(independent.try_wait().unwrap().is_none());
         independent.kill().await.unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn update_drain_never_kills_a_stuck_child_or_stops_an_external_process() {
+        let temp = tempfile::tempdir().unwrap();
+        let start = || tokio::process::Command::new("/bin/sh")
+            .args(["-c", "exec sleep 60"])
+            .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true).spawn().unwrap();
+        let mut external = start();
+        let independent = LocalSocket::connect_only(temp.path().join("external.sock"));
+        assert!(independent.drain_for_update(Duration::ZERO).await.is_ok());
+        assert!(external.try_wait().unwrap().is_none());
+
+        let socket = LocalSocket::owned(temp.path().into(), temp.path().into(), Arc::new(BundledServers::new(temp.path())));
+        let slot = &socket.owned.as_ref().unwrap().child;
+        let process = start();
+        slot.lock().await.replace(OwnedProcess { server_pid: process.id(), process, launch: String::new(), group: None });
+        assert!(socket.drain_for_update(Duration::from_millis(20)).await.is_err());
+        assert!(socket.update_fenced());
+        assert!(slot.lock().await.as_mut().unwrap().process.try_wait().unwrap().is_none());
+        socket.resume_after_update();
+        assert!(!socket.update_fenced());
+        assert!(external.try_wait().unwrap().is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn update_drain_requires_its_own_clean_receipt_and_leaves_external_server_running() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut external = tokio::process::Command::new("/bin/sh")
+            .args(["-c", "while IFS= read -r line; do :; done"])
+            .stdin(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let independent = LocalSocket::connect_only(temp.path().join("external.sock"));
+        let socket = LocalSocket::owned(temp.path().into(), temp.path().into(), Arc::new(BundledServers::new(temp.path())));
+        let slot = &socket.owned.as_ref().unwrap().child;
+        for (script, expected_error) in [
+            ("exit 0", Some("could not confirm a safe shutdown")),
+            ("printf 'this-launch\\nunclean\\n' > server.drain", Some("could not finish shutting down safely")),
+            ("printf 'earlier-launch\\nclean\\n' > server.drain", Some("could not confirm a safe shutdown")),
+            ("printf 'this-launch\\nclean\\n' > server.drain; kill -KILL $$", None),
+        ] {
+            let process = tokio::process::Command::new("/bin/sh")
+                .args(["-c", &format!("while IFS= read -r line; do :; done; {script}")])
+                .current_dir(temp.path()).stdin(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+            slot.lock().await.replace(OwnedProcess { server_pid: external.id(), process, launch: "this-launch".into(), group: None });
+            let result = socket.drain_for_update(Duration::from_secs(5)).await;
+            if let Some(expected) = expected_error {
+                assert!(result.unwrap_err().to_string().contains(expected), "{script}");
+                // A quick retry before reconnect cannot skip a failed drain.
+                assert!(socket.drain_for_update(Duration::from_secs(5)).await.unwrap_err().to_string().contains("is not running"));
+            } else {
+                result.unwrap();
+            }
+            assert!(slot.lock().await.is_none(), "the owned child was reaped");
+            socket.resume_after_update();
+            assert!(!socket.update_fenced());
+            assert!(independent.drain_for_update(Duration::ZERO).await.is_ok());
+            assert!(external.try_wait().unwrap().is_none());
+        }
+        assert!(!temp.path().join("server.drain").exists());
     }
 }
 

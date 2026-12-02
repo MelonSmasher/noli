@@ -10,23 +10,28 @@
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { store } from "$lib/store.svelte";
+  import { desktopProgress, desktopUpdates } from "$lib/software-updates.svelte";
   import TooltipLayer from "$lib/components/TooltipLayer.svelte";
   import { observeUiFailures } from "$lib/ui-diagnostics";
-  let shutdownRequest: string | null = null;
+  type DraftFlush = { request_id: string; intent: "quit" | "update" };
+  type DraftFlushCancelled = { request_id: string; reason: "drafts" | "update" };
+  let shutdownRequest = $state<DraftFlush | null>(null);
+  const desktopUpdate = $derived(desktopUpdates.view);
 
-  async function prepareShutdown(requestId: string) {
-    shutdownRequest = requestId;
+  async function prepareShutdown(request: DraftFlush) {
+    const { request_id: requestId, intent } = request;
+    shutdownRequest = request;
     store.closing = true;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     store.shutdownError = null;
     try {
-      // The thread cache is best effort (its writes never throw); drafts decide whether quitting is safe.
+      // The thread cache is best effort (its writes never throw); drafts decide whether shutdown is safe.
       await Promise.all([store.flushComposerDrafts(), store.flushThreadCache()]);
-      if (shutdownRequest !== requestId) return;
+      if (shutdownRequest?.request_id !== requestId) return;
       await invoke("drafts_shutdown_complete", { requestId, saved: true });
     } catch (error) {
-      if (shutdownRequest !== requestId) return;
-      store.shutdownError = `Could not safely quit: ${error instanceof Error ? error.message : String(error)}`;
+      if (shutdownRequest?.request_id !== requestId) return;
+      store.shutdownError = `Could not safely ${intent === "update" ? "update Noli" : "quit"}: ${error instanceof Error ? error.message : String(error)}`;
       store.closing = false;
       await invoke("drafts_shutdown_complete", { requestId, saved: false });
     }
@@ -37,12 +42,17 @@
     const listeners: (() => void)[] = [];
     let disposed = false;
     if (isTauri()) void (async () => {
-      listeners.push(await listen<string>("noli://drafts-flush", (event) => { void prepareShutdown(event.payload); }));
-      listeners.push(await listen<string>("noli://drafts-flush-cancelled", (event) => {
-        if (shutdownRequest !== event.payload) return;
+      listeners.push(await listen<DraftFlush>("noli://drafts-flush", (event) => { void prepareShutdown(event.payload); }));
+      listeners.push(await listen<DraftFlushCancelled>("noli://drafts-flush-cancelled", ({ payload }) => {
+        if (shutdownRequest?.request_id !== payload.request_id) return;
+        const { intent } = shutdownRequest;
         shutdownRequest = null;
         store.closing = false;
-        store.shutdownError ??= "Draft saving did not complete. Noli stayed open; retry storage and quit again.";
+        if (payload.reason === "drafts") {
+          store.shutdownError ??= intent === "update"
+            ? "Draft saving did not complete. Noli stayed open; retry storage and try the update again."
+            : "Draft saving did not complete. Noli stayed open; retry storage and quit again.";
+        }
       }));
       if (disposed) { for (const stop of listeners) stop(); return; }
       await invoke("drafts_shutdown_ready");
@@ -71,7 +81,14 @@
   <aside class="draft-lifecycle-notice" role="alert"><span>{store.shutdownError}</span><button type="button" class="btn sm" onclick={() => { store.shutdownError = null; }}>Dismiss</button></aside>
 {/if}
 {#if store.closing}
-  <div class="draft-shutdown-overlay" role="status">Saving drafts before quitting…</div>
+  <div class="draft-shutdown-overlay" role="status">
+    {#if shutdownRequest?.intent !== "update"}Saving drafts before quitting…
+    {:else if desktopUpdate?.operation && ["installing", "restarting", "confirming"].includes(desktopUpdate.operation.phase)}
+      {desktopProgress(desktopUpdate.operation)}
+    {:else}
+      {desktopUpdate?.recovery?.message ?? desktopUpdate?.failure?.message ?? "Saving drafts before updating Noli…"}
+    {/if}
+  </div>
 {/if}
 
 <style>

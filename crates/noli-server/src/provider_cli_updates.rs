@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::paths::{create_private_dir, write_atomic};
 use crate::release_http::Releases;
-use crate::runtime::{Result as RuntimeResult, Runtime};
+use crate::runtime::{Failure, Result as RuntimeResult, Runtime};
 type Result<T, E = String> = std::result::Result<T, E>;
 mod sdk;
 mod retention;
@@ -38,6 +38,7 @@ const VERIFIED_RELEASE_LIMIT: usize = 128;
 enum Kind { Codex, Claude }
 impl Kind {
     fn key(self) -> &'static str { match self { Self::Codex => "codex", Self::Claude => "claude-code" } }
+    fn label(self) -> &'static str { match self { Self::Codex => "Codex", Self::Claude => "Claude Code" } }
     fn package(self) -> &'static str { match self { Self::Codex => "@openai/codex", Self::Claude => "@anthropic-ai/claude-code" } }
     fn state(self, setup: &mut ui::OmpSetup) -> &mut ui::OmpUpdate {
         match self { Self::Codex => &mut setup.codex_update, Self::Claude => &mut setup.claude_code_update }
@@ -51,13 +52,12 @@ struct ComponentState {
     /// Admission, not a data lock: one check/install owns a component's active
     /// pointer. At most one explicit intent waits behind an in-flight check.
     admission: Arc<tokio::sync::Semaphore>,
-    explicit_install: AtomicBool,
     loaded: tokio::sync::OnceCell<()>,
     selected: Mutex<Option<SelectedCli>>,
     verified: Arc<VerifiedExecutable>,
 }
 impl Default for ComponentState {
-    fn default() -> Self { Self { admission: Arc::new(tokio::sync::Semaphore::new(1)), explicit_install: AtomicBool::new(false), loaded: Default::default(), selected: Default::default(), verified: Default::default() } }
+    fn default() -> Self { Self { admission: Arc::new(tokio::sync::Semaphore::new(1)), loaded: Default::default(), selected: Default::default(), verified: Default::default() } }
 }
 pub(crate) struct ProviderClis {
     directory: PathBuf,
@@ -108,6 +108,27 @@ struct Release {
     executable: String,
     sdk: Option<sdk::Release>,
 }
+impl Release {
+    fn offer(&self, kind: Kind) -> ui::ProviderUpdateOffer {
+        let mut hash = Sha256::new();
+        for field in [kind.key(), &self.version, &self.wrapper_integrity, &self.native_package, &self.native_version, &self.integrity] {
+            hash_offer_field(&mut hash, field);
+        }
+        if let Some(sdk) = &self.sdk { sdk.hash_offer(&mut hash); }
+        let mut fingerprint = [0; 16];
+        fingerprint.copy_from_slice(&hash.finalize()[..16]);
+        ui::ProviderUpdateOffer {
+            id: format!("{:032x}", u128::from_be_bytes(fingerprint)),
+            version: self.version.clone(),
+            sdk_version: self.sdk.as_ref().map(|sdk| sdk.version.clone()),
+        }
+    }
+}
+fn hash_offer_field(hash: &mut Sha256, field: &str) {
+    hash.update((field.len() as u64).to_be_bytes());
+    hash.update(field);
+}
+enum InstallOutcome { Succeeded, Stale(Option<ui::ProviderUpdateOffer>) }
 struct Candidate { staging: Staging, selected: SelectedCli }
 /// Large recursive cleanup runs off async workers and touches only this attempt.
 struct Staging { path: PathBuf }
@@ -121,10 +142,6 @@ impl Drop for Staging {
             runtime.spawn_blocking(move || { let _ = std::fs::remove_dir_all(path); });
         } else { let _ = std::fs::remove_dir_all(path); }
     }
-}
-struct ExplicitIntent { clis: Arc<ProviderClis>, kind: Kind }
-impl Drop for ExplicitIntent {
-    fn drop(&mut self) { self.clis.component(self.kind).explicit_install.store(false, Ordering::Release); }
 }
 
 #[derive(Default)]
@@ -195,9 +212,6 @@ impl ProviderClis {
     }
     fn component(&self, kind: Kind) -> &ComponentState { match kind { Kind::Codex => &self.codex, Kind::Claude => &self.claude } }
     fn root(&self, kind: Kind) -> PathBuf { self.directory.join(kind.key()) }
-    fn admit_install(self: &Arc<Self>, kind: Kind) -> Option<ExplicitIntent> {
-        (!self.component(kind).explicit_install.swap(true, Ordering::AcqRel)).then(|| ExplicitIntent { clis: self.clone(), kind })
-    }
     async fn load(&self, kind: Kind, cancel: &CancellationToken) -> Result<()> {
         let component = self.component(kind);
         component.loaded.get_or_try_init(|| async {
@@ -244,24 +258,27 @@ impl ProviderClis {
         let sdk = if matches!(kind, Kind::Claude) { Some(sdk::discover(&self.sdk_discovery, &self.releases, &client, &version, cancel).await?) } else { None };
         Ok(Release { version, wrapper_integrity, native_package, native_version, tarball, integrity, digest, executable, sdk })
     }
-    async fn check(&self, kind: Kind, cancel: &CancellationToken) -> Result<(Release, Option<String>)> {
+    async fn check(&self, kind: Kind, cancel: &CancellationToken) -> Result<(Release, Option<ui::ProviderUpdateOffer>)> {
         self.load(kind, cancel).await?;
         let release = self.discover(kind, cancel).await?;
-        let current = self.component(kind).selected.lock().clone();
-        let mut available = available_release(current.as_ref(), &release);
+        let (mut available, same_version) = {
+            let selected = self.component(kind).selected.lock();
+            (needs_release(selected.as_ref(), &release), selected.as_ref().is_some_and(|s| s.version == release.version))
+        };
         // Intact authority can outlive its executable or SDK dependencies. Repair
         // the same version only; normal availability already covers upgrades.
-        if available.is_none() && current.as_ref().is_some_and(|current| current.version == release.version) {
+        if !available && same_version {
             let health = async {
                 let (selected, _) = self.verified_selection(kind, cancel).await?;
                 self.verified_sdk(kind, &selected, cancel).await
             }.await;
             if health.is_err() {
                 cancelled(cancel)?;
-                available = Some(release.version.clone());
+                available = true;
             }
         }
-        Ok((release, available))
+        let offer = available.then(|| release.offer(kind));
+        Ok((release, offer))
     }
     async fn install(&self, kind: Kind, mut release: Release, cancel: &CancellationToken, phase: impl Fn(ui::OmpUpdatePhase)) -> Result<SelectedCli> {
         cancelled(cancel)?;
@@ -409,72 +426,143 @@ impl Runtime {
             }
         });
     }
-    pub(crate) async fn check_codex_update(self: &Arc<Self>) -> RuntimeResult<()> { self.schedule_provider_cli(Kind::Codex, false) }
-    pub(crate) async fn update_codex(self: &Arc<Self>) -> RuntimeResult<()> { self.schedule_provider_cli(Kind::Codex, true) }
-    pub(crate) async fn check_claude_code_update(self: &Arc<Self>) -> RuntimeResult<()> { self.schedule_provider_cli(Kind::Claude, false) }
-    pub(crate) async fn update_claude_code(self: &Arc<Self>) -> RuntimeResult<()> { self.schedule_provider_cli(Kind::Claude, true) }
-    fn schedule_provider_cli(self: &Arc<Self>, kind: Kind, install: bool) -> RuntimeResult<()> {
+    pub(crate) async fn check_codex_update(self: &Arc<Self>) -> RuntimeResult<()> { self.schedule_provider_cli_check(Kind::Codex); Ok(()) }
+    pub(crate) async fn check_claude_code_update(self: &Arc<Self>) -> RuntimeResult<()> { self.schedule_provider_cli_check(Kind::Claude); Ok(()) }
+    pub(crate) fn update_codex(self: &Arc<Self>, offer: Option<String>, operation_id: Option<String>) -> RuntimeResult<()> {
+        self.schedule_provider_cli_install(Kind::Codex, offer, operation_id)
+    }
+    pub(crate) fn update_claude_code(self: &Arc<Self>, offer: Option<String>, operation_id: Option<String>) -> RuntimeResult<()> {
+        self.schedule_provider_cli_install(Kind::Claude, offer, operation_id)
+    }
+    fn schedule_provider_cli_check(self: &Arc<Self>, kind: Kind) {
         let clis = self.omp_setup.provider_clis.clone();
-        // A user update must not be silently consumed by an in-flight background
-        // check. One pending explicit intent coalesces behind that check without
-        // delaying the acknowledgement or allowing a second installer.
-        if self.omp_setup.shutdown.is_cancelled() { return Ok(()); }
-        let intent = if install {
-            let Some(intent) = clis.admit_install(kind) else { return Ok(()); };
-            Some(intent)
-        } else { None };
-        let permit = clis.component(kind).admission.clone().try_acquire_owned();
-        if permit.is_err() && !install { return Ok(()); }
-        self.update_setup(|setup| begin(kind.state(setup), install));
+        let cancel = self.omp_setup.shutdown.clone();
+        if cancel.is_cancelled() { return; }
+        let Ok(permit) = clis.component(kind).admission.clone().try_acquire_owned() else { return; };
+        if !self.update_setup_if(|setup| {
+            let state = kind.state(setup);
+            if state.updating { return false; }
+            begin(state, false);
+            true
+        }) { return; }
         let runtime = self.clone();
         tokio::spawn(async move {
-            let _intent = intent;
-            let permit = match permit {
-                Ok(permit) => permit,
-                Err(_) => {
-                    let permit = tokio::select! {
-                        biased;
-                        () = runtime.omp_setup.shutdown.cancelled() => {
-                            runtime.update_setup(|setup| { let state = kind.state(setup); state.updating = false; state.phase = None; });
-                            return;
-                        },
-                        permit = clis.component(kind).admission.clone().acquire_owned() => permit,
-                    };
-                    let Ok(permit) = permit else { return; };
-                    permit
+            let _permit = permit;
+            let result = clis.check(kind, &cancel).await.map(|(_, offer)| offer);
+            let current = clis.component(kind).selected.lock().as_ref().map(|s| s.version.clone());
+            runtime.update_setup(|setup| {
+                let state = kind.state(setup);
+                state.current_version = current;
+                state.checking = false;
+                state.can_update = platform(kind).is_ok();
+                // An intent admitted during discovery keeps the published offer
+                // stable until its own recheck resolves it.
+                if state.updating { return; }
+                match result {
+                    Ok(offer) => record_discovery(state, offer, false),
+                    Err(error) => {
+                        state.error = Some(error);
+                        state.error_kind = Some(ui::OmpUpdateErrorKind::Check);
+                    }
                 }
-            };
-            runtime.run_provider_cli(kind, install, clis, permit).await;
+            });
         });
+    }
+    fn schedule_provider_cli_install(self: &Arc<Self>, kind: Kind, offer: Option<String>, operation_id: Option<String>) -> RuntimeResult<()> {
+        let cancel = self.omp_setup.shutdown.clone();
+        let mut admission = Ok(None);
+        self.update_setup_if(|setup| {
+            let state = kind.state(setup);
+            if operation_id.as_ref().is_some_and(|id| state.operation.as_ref().is_some_and(|op| &op.id == id)) { return false; }
+            let published = state.offer.as_ref().map(|offer| &offer.id);
+            if offer.as_ref().is_some_and(|offer| Some(offer) != published) {
+                admission = Err(Failure::conflict("provider_update.offer_stale", format!("The {} update offer is no longer current. Check for updates and try again.", kind.label())));
+                return false;
+            }
+            if state.updating || cancel.is_cancelled() { return false; }
+            let expected = published.cloned();
+            state.operation = Some(ui::ProviderUpdateOperation {
+                id: operation_id.unwrap_or_else(|| uuid::Uuid::now_v7().to_string()),
+                offer: expected.clone().unwrap_or_default(),
+                state: ui::ProviderUpdateOperationState::Running,
+                version: None, sdk_version: None, error: None,
+                started_ms: crate::reactor::now_ms(), finished_ms: None,
+            });
+            begin(state, true);
+            admission = Ok(Some(expected));
+            true
+        });
+        let Some(expected) = admission? else { return Ok(()); };
+        let runtime = self.clone();
+        tokio::spawn(async move { runtime.run_provider_cli_install(kind, expected, cancel).await; });
         Ok(())
     }
-    async fn run_provider_cli(self: Arc<Self>, kind: Kind, install: bool, clis: Arc<ProviderClis>, _permit: tokio::sync::OwnedSemaphorePermit) {
-        let cancel = self.omp_setup.shutdown.clone();
-        self.update_setup(|setup| begin(kind.state(setup), install));
-        let result: Result<Option<String>> = async {
-            cancelled(&cancel)?;
-            let (release, available) = clis.check(kind, &cancel).await?;
-            if install && available.is_some() {
-                clis.install(kind, release, &cancel, |phase| self.update_setup(|setup| kind.state(setup).phase = Some(phase))).await?;
-            }
-            Ok(if install { None } else { available })
-        }.await;
-        let current = clis.component(kind).selected.lock().as_ref().map(|s| s.version.clone());
-        self.update_setup(|setup| {
-            let state = kind.state(setup);
-            state.current_version = current.clone();
-            state.checking = false;
-            state.updating = !install && clis.component(kind).explicit_install.load(Ordering::Acquire);
-            state.phase = state.updating.then_some(ui::OmpUpdatePhase::Preparing);
-            state.can_update = platform(kind).is_ok();
-            match result {
-                Ok(available) => record_discovery(state, available, install),
-                Err(error) => {
-                    state.error = Some(error);
-                    state.error_kind = Some(if install { ui::OmpUpdateErrorKind::Update } else { ui::OmpUpdateErrorKind::Check });
+    async fn run_provider_cli_install(&self, kind: Kind, expected: Option<String>, cancel: CancellationToken) {
+        let clis = &self.omp_setup.provider_clis;
+        let component = clis.component(kind);
+        // At most one intent waits behind an active discovery. It owns admission
+        // through publication, not any data lock across the slow work.
+        let permit = tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err("Provider CLI update cancelled; previous selection retained".into()),
+            permit = component.admission.acquire() => permit.map_err(|_| "Provider CLI update admission closed".to_owned()),
+        };
+        let result: Result<InstallOutcome> = match &permit {
+            Ok(_) => async {
+                let (release, offer) = clis.check(kind, &cancel).await?;
+                if expected.as_ref().is_some_and(|expected| offer.as_ref().is_none_or(|offer| &offer.id != expected)) {
+                    return Ok(InstallOutcome::Stale(offer));
                 }
+                let install = offer.is_some();
+                if expected.is_none() {
+                    // First-time legacy installs have nothing to bind to at
+                    // admission. Use the candidate from their own recheck.
+                    let id = offer.as_ref().map_or_else(|| release.offer(kind).id, |offer| offer.id.clone());
+                    self.update_setup(|setup| {
+                        let state = kind.state(setup);
+                        if let Some(op) = &mut state.operation { op.offer = id; }
+                        record_discovery(state, offer, true);
+                    });
+                }
+                if install {
+                    clis.install(kind, release, &cancel, |phase| self.update_setup(|setup| kind.state(setup).phase = Some(phase))).await?;
+                }
+                Ok(InstallOutcome::Succeeded)
+            }.await,
+            Err(error) => Err(error.clone()),
+        };
+        let (version, sdk_version) = component.selected.lock().as_ref().map(|s| (Some(s.version.clone()), s.sdk.as_ref().map(|sdk| sdk.version.clone()))).unwrap_or_default();
+        self.update_setup(|setup| {
+            use ui::ProviderUpdateOperationState::{Failed, Stale, Succeeded};
+            let state = kind.state(setup);
+            state.current_version = version.clone();
+            state.checking = false;
+            state.updating = false;
+            state.phase = None;
+            state.can_update = platform(kind).is_ok();
+            let (outcome, error) = match result {
+                Ok(InstallOutcome::Stale(offer)) => {
+                    let message = if offer.is_some() {
+                        format!("A different {} release appeared. Review the new offer and try again.", kind.label())
+                    } else {
+                        format!("The {} release is no longer available to install. Check for updates again.", kind.label())
+                    };
+                    record_discovery(state, offer, true);
+                    (Stale, Some(message))
+                }
+                Ok(InstallOutcome::Succeeded) => { record_discovery(state, None, true); (Succeeded, None) }
+                Err(error) => (Failed, Some(error)),
+            };
+            state.error = error.clone();
+            state.error_kind = error.as_ref().map(|_| ui::OmpUpdateErrorKind::Update);
+            if let Some(op) = &mut state.operation {
+                op.state = outcome;
+                if outcome == Succeeded { op.version = version; op.sdk_version = sdk_version; }
+                op.error = error;
+                op.finished_ms = Some(crate::reactor::now_ms());
             }
         });
+        drop(permit);
     }
 }
 fn begin(state: &mut ui::OmpUpdate, install: bool) {
@@ -486,19 +574,18 @@ fn begin(state: &mut ui::OmpUpdate, install: bool) {
 async fn next_check(cancel: &CancellationToken) -> bool {
     tokio::select! { biased; () = cancel.cancelled() => false, () = tokio::time::sleep(CHECK_CADENCE) => true }
 }
-fn newer_release(current: Option<&str>, latest: &str) -> Option<String> {
-    let latest_version = semver::Version::parse(latest).ok()?;
-    if current.and_then(|s| semver::Version::parse(s).ok()).is_none_or(|current| latest_version > current) { Some(latest.into()) } else { None }
+fn newer_release(current: Option<&str>, latest: &str) -> bool {
+    semver::Version::parse(latest).is_ok_and(|latest| {
+        current.and_then(|s| semver::Version::parse(s).ok()).is_none_or(|current| latest > current)
+    })
 }
 fn needs_release(current: Option<&SelectedCli>, release: &Release) -> bool {
-    newer_release(current.map(|current| current.version.as_str()), &release.version).is_some()
+    newer_release(current.map(|current| current.version.as_str()), &release.version)
         || current.is_some_and(|current| current.version == release.version && release.sdk.as_ref().is_some_and(|sdk| sdk::changed(current.sdk.as_ref(), sdk)))
 }
-fn available_release(current: Option<&SelectedCli>, release: &Release) -> Option<String> {
-    needs_release(current, release).then(|| release.version.clone())
-}
-fn record_discovery(state: &mut ui::OmpUpdate, available: Option<String>, install: bool) {
-    state.available_version = available;
+fn record_discovery(state: &mut ui::OmpUpdate, offer: Option<ui::ProviderUpdateOffer>, install: bool) {
+    state.available_version = offer.as_ref().map(|offer| offer.version.clone());
+    state.offer = offer;
     state.checked_ms = Some(crate::reactor::now_ms());
     if install || state.error_kind != Some(ui::OmpUpdateErrorKind::Update) { state.error = None; state.error_kind = None; }
 }
@@ -1053,9 +1140,9 @@ mod tests {
         assert!(platform_for(Kind::Codex, "freebsd", "x86_64", false).is_err());
         assert!(platform_for(Kind::Claude, "linux", "riscv64", false).is_err());
         assert_eq!(platform_for(Kind::Claude, "linux", "aarch64", true).unwrap().suffix, "linux-arm64-musl");
-        assert_eq!(newer_release(Some("2.0.0"), "1.0.0"), None);
-        assert_eq!(newer_release(Some("1.0.0"), "1.0.0"), None);
-        assert_eq!(newer_release(None, "1.0.0"), Some("1.0.0".into()));
+        assert!(!newer_release(Some("2.0.0"), "1.0.0"));
+        assert!(!newer_release(Some("1.0.0"), "1.0.0"));
+        assert!(newer_release(None, "1.0.0"));
     }
     #[test]
     fn registry_and_archive_paths_fail_closed() {
@@ -1226,20 +1313,167 @@ mod tests {
             assert_eq!(read_selection(&clis.root(kind), kind, &CancellationToken::new()).unwrap(), Some(selected));
         }
     }
+    #[cfg(unix)]
     #[tokio::test]
     async fn explicit_intents_coalesce_without_locking_identity_or_other_provider() {
-        let data = tempfile::tempdir().unwrap();
-        let clis = Arc::new(ProviderClis::new(data.path()));
-        let busy_check = clis.codex.admission.clone().try_acquire_owned().unwrap();
-        let intent = clis.admit_install(Kind::Codex).expect("explicit update accepted behind check");
-        assert!(clis.admit_install(Kind::Codex).is_none(), "duplicate update must coalesce");
+        let (_data, runtime) = update_runtime().await;
+        let clis = &runtime.omp_setup.provider_clis;
+        let release = script_codex(clis, "1.2.3");
+        let offer = discover_codex(&runtime).await;
+        let busy_check = clis.codex.admission.clone().acquire_owned().await.unwrap();
+        let command = || codex_intent(&offer, "first-click");
+        let accepted = tokio::time::timeout(Duration::from_secs(5), runtime.execute(command())).await.unwrap().unwrap();
+        assert!(matches!(accepted, ui::UiCommandResult::CodexUpdate));
+        let accepted = codex_status(&runtime).operation.unwrap();
+        assert_eq!(accepted.state, ui::ProviderUpdateOperationState::Running);
+        assert_eq!(accepted.id, "first-click");
+        assert_eq!(accepted.offer, offer.id);
+        runtime.execute(command()).await.unwrap();
+        runtime.execute(codex_intent(&offer, "second-click")).await.unwrap();
+        assert_eq!(codex_status(&runtime).operation, Some(accepted));
+        assert_eq!(clis.releases.requests(&release.tarball), 0);
         assert!(clis.codex.selected.try_lock().is_some(), "slow work holds no identity lock");
         assert!(clis.claude.admission.clone().try_acquire_owned().is_ok());
         drop(busy_check);
-        assert!(clis.codex.admission.clone().try_acquire_owned().is_ok());
-        drop(intent);
-        assert!(clis.admit_install(Kind::Codex).is_some());
-        assert!(!clis.directory.exists());
+        let terminal = settled_codex(&runtime).await;
+        assert_eq!(terminal.id, "first-click");
+        assert_eq!(terminal.state, ui::ProviderUpdateOperationState::Succeeded);
+        assert_eq!(terminal.version.as_deref(), Some("1.2.3"));
+        assert!(terminal.finished_ms.unwrap() >= terminal.started_ms);
+        assert_eq!(codex_status(&runtime).offer, None);
+        assert_eq!(codex_status(&runtime).available_version, None);
+        // The offer is gone now; a retry still succeeds without another install.
+        runtime.execute(command()).await.unwrap();
+        let ui::UiCommandResult::ServerInfo(snapshot) = runtime.execute(ui::UiCommand::ServerInfo).await.unwrap() else { panic!("server snapshot"); };
+        assert_eq!(snapshot.omp_setup.codex_update.operation, Some(terminal));
+        assert_eq!(clis.releases.requests(&release.tarball), 1);
+        assert_eq!(clis.releases.requests(&format!("{REGISTRY}/@openai/codex/latest")), 2);
+        assert_eq!(read_selection(&clis.root(Kind::Codex), Kind::Codex, &CancellationToken::new()).unwrap().unwrap().version, "1.2.3");
+        for update in [&snapshot.omp_setup.update, &snapshot.omp_setup.bridge_update] {
+            let json = serde_json::to_value(update).unwrap();
+            assert!(json.get("offer").is_none());
+            assert!(json.get("operation").is_none());
+        }
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn provider_cli_stale_offer_is_rejected_without_scheduling() {
+        let (_data, runtime) = update_runtime().await;
+        let clis = &runtime.omp_setup.provider_clis;
+        let release = script_codex(clis, "1.2.3");
+        let _ = discover_codex(&runtime).await;
+        let before = codex_status(&runtime);
+        let result = runtime.execute(ui::UiCommand::CodexUpdate { offer: Some("stale".into()), operation_id: Some("click".into()) }).await;
+        assert!(matches!(result, Err(Failure::Other { class: ui::ErrorClass::Conflict, code: "provider_update.offer_stale", message })
+            if message == "The Codex update offer is no longer current. Check for updates and try again."));
+        assert_eq!(codex_status(&runtime), before);
+        assert_eq!(clis.releases.requests(&release.tarball), 0);
+        assert_eq!(clis.releases.requests(&format!("{REGISTRY}/@openai/codex/latest")), 1);
+        assert!(!clis.root(Kind::Codex).exists());
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn provider_cli_recheck_publishes_the_new_offer_without_activation() {
+        let (_data, runtime) = update_runtime().await;
+        let clis = &runtime.omp_setup.provider_clis;
+        let first = script_codex(clis, "1.2.3");
+        let offer = discover_codex(&runtime).await;
+        let next = script_codex(clis, "1.2.4");
+        runtime.execute(codex_intent(&offer, "outdated-click")).await.unwrap();
+        let terminal = settled_codex(&runtime).await;
+        assert_eq!(terminal.id, "outdated-click");
+        assert_eq!(terminal.offer, offer.id);
+        assert_eq!(terminal.state, ui::ProviderUpdateOperationState::Stale);
+        assert!(terminal.error.unwrap().contains("Review the new offer"));
+        let status = codex_status(&runtime);
+        assert_eq!(status.available_version.as_deref(), Some("1.2.4"));
+        assert_eq!(status.offer, Some(next.offer(Kind::Codex)));
+        assert!(!clis.root(Kind::Codex).join("active.json").exists());
+        assert_eq!(clis.releases.requests(&first.tarball), 0);
+        assert_eq!(clis.releases.requests(&next.tarball), 0);
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn provider_cli_failed_install_preserves_the_offer_for_retry() {
+        let (_data, runtime) = update_runtime().await;
+        let clis = &runtime.omp_setup.provider_clis;
+        let release = script_codex(clis, "1.2.3");
+        let offer = discover_codex(&runtime).await;
+        clis.releases.script(&release.tarball, Reply::ok(b"not the verified archive".to_vec()));
+        runtime.execute(codex_intent(&offer, "failed-update")).await.unwrap();
+        let terminal = settled_codex(&runtime).await;
+        let status = codex_status(&runtime);
+        assert_eq!(terminal.state, ui::ProviderUpdateOperationState::Failed);
+        assert_eq!(terminal.offer, offer.id);
+        assert_eq!(terminal.version, None);
+        assert!(terminal.error.is_some());
+        assert_eq!(terminal.error, status.error);
+        assert_eq!(status.offer, Some(offer));
+        assert!(!status.updating);
+        assert!(!clis.root(Kind::Codex).join("active.json").exists());
+        runtime.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn provider_cli_legacy_unit_command_still_installs_and_gets_an_operation() {
+        let (_data, runtime) = update_runtime().await;
+        let clis = &runtime.omp_setup.provider_clis;
+        let release = script_codex(clis, "1.2.3");
+        assert_eq!(codex_status(&runtime).offer, None);
+        let command = serde_json::from_value(json!({"command":"codex.update"})).unwrap();
+        runtime.execute(command).await.unwrap();
+        let terminal = settled_codex(&runtime).await;
+        assert_eq!(uuid::Uuid::parse_str(&terminal.id).unwrap().get_version_num(), 7);
+        assert_eq!(terminal.offer, release.offer(Kind::Codex).id);
+        assert_eq!(terminal.state, ui::ProviderUpdateOperationState::Succeeded);
+        assert_eq!(terminal.version.as_deref(), Some("1.2.3"));
+        assert_eq!(clis.releases.requests(&release.tarball), 1);
+        runtime.shutdown().await;
+    }
+
+    async fn update_runtime() -> (tempfile::TempDir, Arc<Runtime>) {
+        use crate::runtime::{RuntimeConfig, ServerIdentity};
+        let data = tempfile::tempdir().unwrap();
+        let core = Arc::new(noli_core::Core::open(&data.path().join("noli.db")).unwrap());
+        let runtime = Runtime::new(core, RuntimeConfig {
+            identity: ServerIdentity { server_id: "update-test".into(), server_version: "0.0.0".into(), started_ms: 0 },
+            data_dir: data.path().to_owned(), host: noli_host::Host::local(),
+            launcher: Arc::new(noli_adapter_omp::LocalLauncher { binary: None, path: None }),
+            omp_path: None, secrets: Arc::new(crate::secrets::FileStore::new(data.path().join("secrets.json"))),
+            live: Arc::new(|_, _| {}),
+        }).unwrap();
+        runtime.probe_server(false).await.unwrap();
+        (data, runtime)
+    }
+    fn script_codex(clis: &ProviderClis, version: &str) -> Release {
+        let archive = native_archive(Kind::Codex, version, &format!("codex-cli {version}"));
+        script_metadata(clis, Kind::Codex, version, &archive)
+    }
+    fn codex_status(runtime: &Runtime) -> ui::OmpUpdate {
+        runtime.server_info().borrow().as_ref().unwrap().omp_setup.codex_update.clone()
+    }
+    async fn discover_codex(runtime: &Arc<Runtime>) -> ui::ProviderUpdateOffer {
+        let mut info = runtime.server_info();
+        runtime.execute(ui::UiCommand::CodexUpdateCheck).await.unwrap();
+        let info = tokio::time::timeout(Duration::from_secs(10), info.wait_for(|info| info.as_ref().is_some_and(|info| {
+            let status = &info.omp_setup.codex_update;
+            status.checked_ms.is_some() && !status.checking
+        }))).await.unwrap().unwrap();
+        info.as_ref().unwrap().omp_setup.codex_update.offer.clone().unwrap()
+    }
+    async fn settled_codex(runtime: &Runtime) -> ui::ProviderUpdateOperation {
+        let mut info = runtime.server_info();
+        let info = tokio::time::timeout(Duration::from_secs(10), info.wait_for(|info| info.as_ref().is_some_and(|info| {
+            info.omp_setup.codex_update.operation.as_ref().is_some_and(|op| op.finished_ms.is_some())
+        }))).await.unwrap().unwrap();
+        info.as_ref().unwrap().omp_setup.codex_update.operation.clone().unwrap()
+    }
+    fn codex_intent(offer: &ui::ProviderUpdateOffer, id: &str) -> ui::UiCommand {
+        ui::UiCommand::CodexUpdate { offer: Some(offer.id.clone()), operation_id: Some(id.into()) }
     }
     fn tree_snapshot(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>, std::time::SystemTime, std::fs::Permissions)> {
         fn visit(root: &Path, path: &Path, entries: &mut Vec<(PathBuf, Option<Vec<u8>>, std::time::SystemTime, std::fs::Permissions)>) {
@@ -1302,11 +1536,11 @@ mod tests {
                 assert_eq!(tree_snapshot(&clis.directory), before, "rejected downgrade leaves the retained installation unchanged");
                 let newer_archive = native_archive(kind, "1.2.4", "codex-cli 1.2.4");
                 script_metadata(&clis, kind, "1.2.4", &newer_archive);
-                assert_eq!(clis.check(kind, &token).await.unwrap().1.as_deref(), Some("1.2.4"), "damage must not block a genuine upgrade");
+                assert_eq!(clis.check(kind, &token).await.unwrap().1.unwrap().version, "1.2.4", "damage must not block a genuine upgrade");
                 let scripted = script_metadata(&clis, kind, "1.2.3", &archive);
                 let downloads = clis.releases.requests(&scripted.tarball);
                 let (_, available) = clis.check(kind, &token).await.unwrap();
-                assert_eq!(available.as_deref(), Some("1.2.3"), "same-version repair must be advertised");
+                assert_eq!(available, Some(scripted.offer(kind)), "same-version repair must be advertised");
                 assert_eq!(clis.releases.requests(&scripted.tarball), downloads, "check must not download an archive");
                 assert_eq!(tree_snapshot(&clis.directory), before, "execution rejection and read-only check must not change files");
 

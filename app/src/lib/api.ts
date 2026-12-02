@@ -1,6 +1,7 @@
 // Typed client for the app shell. Server values use generated protocol types;
 // desktop-only editor discovery has its own small native IPC contract.
 import type { EditorInfo } from "./editors";
+import type { DesktopUpdateView } from "./desktop-update";
 import { StreamDelivery, yieldFrame } from "./stream-delivery";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -258,6 +259,26 @@ export function pickFolder(create: boolean): Promise<string | null> {
 /** Opens an http(s) link in the system browser. */
 export function openLink(url: string): Promise<null> {
   return shell("links_open", { url });
+}
+
+export function desktopUpdateState(): Promise<DesktopUpdateView> {
+  return shell("desktop_update_state");
+}
+
+export function desktopUpdateCheck(): Promise<DesktopUpdateView> {
+  return shell("desktop_update_check");
+}
+
+export function desktopUpdateInstall(offerId: string): Promise<DesktopUpdateView> {
+  return shell("desktop_update_install", { offerId });
+}
+
+export function desktopUpdateResolve(attemptId: string): Promise<DesktopUpdateView> {
+  return shell("desktop_update_resolve", { attemptId });
+}
+
+export function onDesktopUpdate(handler: (view: DesktopUpdateView) => void): Promise<UnlistenFn> {
+  return listen<DesktopUpdateView>("noli://desktop-update", (event) => handler(event.payload));
 }
 
 /** Installed applications on this desktop, not on the selected server. */

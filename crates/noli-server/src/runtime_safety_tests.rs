@@ -156,7 +156,7 @@ impl Agent for Controlled {
 async fn shutdown_closes_diagnostics_after_stopping_agents() {
     let f = Fixture::new();
     f.start().await;
-    f.runtime.shutdown().await;
+    assert!(f.runtime.shutdown().await);
     assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Stop)));
     let event = f.runtime.diagnostics.event(ui::DiagnosticsSubsystem::Runtime, ui::DiagnosticsLayer::Runtime,
         ui::DiagnosticsOperation::ServerStart, ui::DiagnosticsOutcome::Started);
@@ -165,6 +165,43 @@ async fn shutdown_closes_diagnostics_after_stopping_agents() {
     let event = f.runtime.diagnostics.event(ui::DiagnosticsSubsystem::Runtime, ui::DiagnosticsLayer::Runtime,
         ui::DiagnosticsOperation::ServerStart, ui::DiagnosticsOutcome::Started);
     f.runtime.record_diagnostic(event);
+}
+
+#[tokio::test]
+async fn shutdown_drain_is_unclean_when_agent_stop_fails() {
+    let f = Fixture::new();
+    f.start().await;
+    f.agent.inner.queue_result(OpKind::Stop, Err(p::AgentError::Internal { message: "Stop failed".into() }));
+    assert!(!f.runtime.shutdown().await);
+    assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Stop)));
+}
+
+#[tokio::test]
+async fn shutdown_drain_is_unclean_when_agent_stop_times_out() {
+    let f = Fixture::new();
+    f.start().await;
+    let stop = f.agent.gate(OpKind::Stop);
+    let runtime = f.runtime.clone();
+    let shutdown = tokio::spawn(async move { runtime.shutdown().await });
+    notified(&stop.entered).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(25)).await;
+    assert!(!shutdown.await.unwrap());
+}
+
+#[tokio::test]
+async fn shutdown_drain_stays_clean_when_a_child_transcript_is_permanently_rejected() {
+    let f = Fixture::new();
+    let sup = f.start().await;
+    install_capture_roster(&sup);
+    let rejected = || p::AgentError::Child { code: "unknown_agent".into(), message: "output unavailable".into() };
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Err(rejected()));
+    assert!(f.runtime.capture_children(&f.thread, &sup).await.is_err());
+    // An idle child whose output can never be read must not block desktop
+    // updates: the final read is best effort, as for any quit.
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Err(rejected()));
+    assert!(f.runtime.shutdown().await);
+    assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Stop)));
 }
 
 pub(super) struct Fixture {

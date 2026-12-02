@@ -508,6 +508,40 @@ fn server_info_approval_inputs_are_projected_in_results_and_the_server_stream() 
 }
 
 #[test]
+fn provider_cli_offers_are_an_additive_negotiated_extension() {
+    use noli_ui_api::{ServerInfo, StreamItem, UiCommand};
+    use noli_wire::features::{FEATURE_PROVIDER_CLI_UPDATE_OFFERS as OFFERS, Projection, command_feature, feature_names, grant, negotiated};
+    let base = "provider_cli_updates@1";
+    assert!(negotiated(&feature_names(), &grant(vec![base.to_owned(), OFFERS.to_owned()], &feature_names())).iter().any(|feature| feature.name == OFFERS));
+    for name in ["codex.update", "claude_code.update"] {
+        let legacy = serde_json::json!({"command": name});
+        let command: UiCommand = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(command_feature(&command).unwrap().name, base);
+        assert_eq!(serde_json::to_value(command).unwrap(), legacy);
+        let extended = serde_json::json!({"command": name, "offer": "fingerprint", "operation_id": "op"});
+        let command: UiCommand = serde_json::from_value(extended.clone()).unwrap();
+        assert_eq!(command_feature(&command).unwrap().name, OFFERS);
+        assert_eq!(serde_json::to_value(command).unwrap(), extended);
+    }
+    let schema: serde_json::Value = serde_json::from_str(&noli_ui_api::schema_json()).unwrap();
+    let defs = &schema["$defs"];
+    let mut info: ServerInfo = serde_json::from_value(minimal(defs, &defs["ServerInfo"], None)).unwrap();
+    let provider = &mut info.omp_setup.claude_code_update;
+    provider.available_version = Some("2.1.327".into());
+    provider.offer = serde_json::from_value(serde_json::json!({"id": "new", "version": "2.1.327", "sdk_version": "0.3.327"})).unwrap();
+    provider.operation = serde_json::from_value(serde_json::json!({"id": "op", "offer": "previous", "state": "stale", "started_ms": 1, "finished_ms": 2})).unwrap();
+    let mut published = StreamItem::Server(info.clone());
+    assert!(Projection::for_granted(&[base.to_owned(), OFFERS.to_owned()]).stream_item(&mut published));
+    assert_eq!(published, StreamItem::Server(info));
+    assert!(Projection::for_granted(&[base.to_owned()]).stream_item(&mut published));
+    let StreamItem::Server(info) = published else { unreachable!() };
+    let legacy = serde_json::to_value(info.omp_setup.claude_code_update).unwrap();
+    assert_eq!(legacy["available_version"], "2.1.327");
+    assert!(legacy.get("offer").is_none());
+    assert!(legacy.get("operation").is_none());
+}
+
+#[test]
 fn ci_content_consent_requires_its_negotiated_prompt_feature() {
     use noli_wire::features::Projection;
     let consent = timeline("input", Some("forge_read_consent"));

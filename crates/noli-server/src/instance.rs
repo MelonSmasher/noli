@@ -177,6 +177,15 @@ pub fn record_exit_reason(paths: &ServerPaths, launch: &str, message: &str) -> s
     crate::paths::write_atomic(&paths.exit_reason(), contents.as_bytes(), 0o600)
 }
 
+/// Owner-stdin EOF receipt read by `noli_client::transport::local` after the
+/// process exits. `server.drain` is separate from crash diagnostics: it holds
+/// the launch id and `clean` or `unclean`, one line each, written before the
+/// process-group sweep (which prevents using the exit status on Unix).
+pub fn record_drain_receipt(paths: &ServerPaths, launch: &str, clean: bool) -> std::io::Result<()> {
+    let outcome = if clean { "clean" } else { "unclean" };
+    crate::paths::write_atomic(&paths.dir.join("server.drain"), format!("{launch}\n{outcome}\n").as_bytes(), 0o600)
+}
+
 impl Drop for InstanceLock {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.pidfile);
