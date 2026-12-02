@@ -43,6 +43,9 @@ impl std::fmt::Debug for NativeRuntime {
 pub trait NativeRuntimeResolver: Send + Sync {
     async fn resolve(&self, family: ProviderFamily, cancel: &CancellationToken) -> Result<NativeRuntime, ProviderError>;
     async fn verify(&self, family: ProviderFamily, pinned: &NativeRuntime, cancel: &CancellationToken) -> Result<(), ProviderError>;
+    /// Whether the official client for `family` may be usable here. Unknown
+    /// counts as usable; the first resolve settles it.
+    fn available(&self, _family: ProviderFamily) -> bool { true }
 }
 
 struct Slot {
@@ -207,6 +210,8 @@ impl NativeClientHost {
             None => Err(ProviderError::Unsupported("official client quota discovery".into())),
         }
     }
+    /// Whether this machine may have the official client for `family`.
+    pub fn available(&self, family: ProviderFamily) -> bool { self.resolver.available(family) }
 
     async fn auth_worker(&self, family: ProviderFamily, proxy: Option<&ProxySpec>, cancel: &CancellationToken) -> Result<Worker, ProviderError> {
         ensure_scratch(&self.root, &self.scratch_ready).await?;

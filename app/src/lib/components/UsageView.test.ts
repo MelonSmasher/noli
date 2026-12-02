@@ -70,6 +70,7 @@ async function usageView() {
     "./gateway/QuotaWindows.svelte": component,
     "./gateway/RateLimitStatus.svelte": component,
     "./gateway/CheckNow.svelte": component,
+    "./gateway/UsageChecksOff.svelte": component,
     "$lib/rate-limit": import.meta.resolve("../rate-limit"),
     "./gateway/ProviderMark.svelte": provider,
   };

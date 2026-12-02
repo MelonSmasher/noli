@@ -15,11 +15,16 @@ use tokio_util::sync::CancellationToken;
 #[async_trait::async_trait]
 pub trait NativeQuotaClient: Send + Sync {
     async fn quota(&self, account: &AccountCtx, cancel: &CancellationToken) -> Result<Value, ProviderError>;
+    /// A machine without the official client never stands for election.
+    fn available(&self, _family: ProviderFamily) -> bool { true }
 }
 #[async_trait::async_trait]
 impl NativeQuotaClient for crate::provider::native_cli::NativeClientHost {
     async fn quota(&self, account: &AccountCtx, cancel: &CancellationToken) -> Result<Value, ProviderError> {
         crate::provider::native_cli::NativeClientHost::quota(self, account, cancel).await
+    }
+    fn available(&self, family: ProviderFamily) -> bool {
+        crate::provider::native_cli::NativeClientHost::available(self, family)
     }
 }
 /// Only parsed allowlisted metadata crosses the fleet boundary, never provider JSON.
@@ -169,26 +174,34 @@ impl ProbeWorker {
                 && generation.is_none_or(|generation| access.current_generation(&account.id).is_none_or(|current| current == generation)))
         }).await.map_err(|_| StoreError::Closed)?
     }
+    /// Reads usage itself: Codex always, Claude unless its checks are off,
+    /// and only with the official client on this machine.
     pub fn enabled(&self, account: &AccountRecord) -> Result<bool, StoreError> {
-        enabled(&self.store, self.settings.as_ref(), account)
+        Ok(enabled(&self.store, self.settings.as_ref(), account)? && self.native.available(account.family))
+    }
+    pub fn accepts(&self, account: &AccountRecord) -> Result<bool, StoreError> {
+        accepts(&self.store, self.settings.as_ref(), account)
     }
 }
 
-/// Claude background usage remains opt-in; otherwise only native response observations apply.
-fn enabled(store: &GatewayStore, settings: &dyn AccountSettings, account: &AccountRecord) -> Result<bool, StoreError> {
+/// Whether this machine may store and show usage results for the account,
+/// whichever machine read them. The Claude usage-check setting never hides them.
+fn accepts(store: &GatewayStore, settings: &dyn AccountSettings, account: &AccountRecord) -> Result<bool, StoreError> {
     let Some(current) = store.get(&account.id) else { return Ok(false); };
-    let family = match current.family {
-        ProviderFamily::OpenAi => true,
-        ProviderFamily::Anthropic => store.with_policy(|policy| policy.policy.background_usage_polling),
-        _ => false,
-    };
-    Ok(family
+    Ok(matches!(current.family, ProviderFamily::OpenAi | ProviderFamily::Anthropic)
         && current.state == AccountState::Ready
         && current.channel == Channel::Subscription
         && current.family == account.family
         && current.sync == account.sync
         && current.secret == account.secret
         && settings.rule(&account.id)?.enabled)
+}
+
+/// Whether this machine may read usage itself: Codex always, Claude unless
+/// its background usage checks are turned off for this machine.
+fn enabled(store: &GatewayStore, settings: &dyn AccountSettings, account: &AccountRecord) -> Result<bool, StoreError> {
+    Ok(accepts(store, settings, account)?
+        && (account.family != ProviderFamily::Anthropic || store.with_policy(|policy| policy.policy.background_usage_polling)))
 }
 
 fn observe(reader: &QuotaReader, account: &AccountRecord, snapshot: ProbeSnapshot) -> Result<(), StoreError> {

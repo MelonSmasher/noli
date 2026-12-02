@@ -20,7 +20,8 @@
   import QuotaWindows from "./gateway/QuotaWindows.svelte";
   import RateLimitStatus from "./gateway/RateLimitStatus.svelte";
   import CheckNow from "./gateway/CheckNow.svelte";
-  import { claudeSubscription, usageLimited } from "$lib/rate-limit";
+  import UsageChecksOff from "./gateway/UsageChecksOff.svelte";
+  import { claudeSubscription, usageChecksOff, usageLimited } from "$lib/rate-limit";
   import { roving } from "$lib/roving";
   import Skeleton from "./loading/Skeleton.svelte";
   import ProgressLine from "./loading/ProgressLine.svelte";
@@ -625,7 +626,7 @@
                         <div class="plan-identity"><strong>{account.account_label}</strong><span class="plan-tier" data-testid={costs ? undefined : "account-tier"} data-tooltip={costs ? undefined : account.plan ? `Tier: ${account.plan}` : "Tier not reported"}>{accountPlanLabel(account.plan, account.kind)}</span></div>
                       </header>
                       {#if costs}<CreditBalances credits={account.credits ?? []} {now} />
-                      {:else if claudeSubscription(account.provider, account.kind)}<RateLimitStatus rateLimit={account.rate_limit} hasWindows={account.windows.length > 0} {now} /><QuotaWindows windows={account.windows} {now} empty={!account.rate_limit} />{#if account.account_id && usageLimited(account.rate_limit, now)}<CheckNow {machineId} accountId={account.account_id} label={account.account_label} />{/if}
+                      {:else if claudeSubscription(account.provider, account.kind)}{@const checksOff = usageChecksOff(account.provider, account.kind, account.windows, gatewayFor(machineId).policy?.policy.background_usage_polling)}<RateLimitStatus rateLimit={account.rate_limit} hasWindows={account.windows.length > 0} {now} /><QuotaWindows windows={account.windows} {now} empty={!account.rate_limit && !checksOff} />{#if checksOff}<UsageChecksOff {machineId} />{/if}{#if account.account_id && usageLimited(account.rate_limit, now)}<CheckNow {machineId} accountId={account.account_id} label={account.account_label} />{/if}
                       {:else}<QuotaWindows windows={account.windows} {now} />{/if}
                     </article>
                   </li>

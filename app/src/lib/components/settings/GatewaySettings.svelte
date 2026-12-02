@@ -18,13 +18,14 @@
   import CreditBalances from "../gateway/CreditBalances.svelte";
   import QuotaWindows from "../gateway/QuotaWindows.svelte";
   import RateLimitStatus from "../gateway/RateLimitStatus.svelte";
-  import { claudeSubscription, usageLimited } from "$lib/rate-limit";
+  import { claudeSubscription, usageChecksOff, usageLimited } from "$lib/rate-limit";
   import ModelMetadata from "../gateway/ModelMetadata.svelte";
   import ModelDetails from "../gateway/ModelDetails.svelte";
   import AvailabilityDefaults from "../gateway/AvailabilityDefaults.svelte";
   import EffortAvailability from "../gateway/EffortAvailability.svelte";
   import ContextControls from "../gateway/ContextControls.svelte";
   import CheckNow from "../gateway/CheckNow.svelte";
+  import UsageChecksOff from "../gateway/UsageChecksOff.svelte";
   import Prewalk from "../gateway/Prewalk.svelte";
   import ApprovalDefault from "../gateway/ApprovalDefault.svelte";
   import AutoModelSettings from "../gateway/AutoModelSettings.svelte";
@@ -37,7 +38,7 @@
   import SettingsNotice from "./SettingsNotice.svelte";
   import StatusChip from "./StatusChip.svelte";
 
-  import { openSetting, type RouteRepair } from "$lib/settings-navigation.svelte";
+  import { openSetting, providerRulesRequest, type RouteRepair } from "$lib/settings-navigation.svelte";
   let { mode = "routing", providerScope = routingScope, repair = $bindable(null) }: { mode?: "routing" | "providers"; providerScope?: SettingsScope; repair?: RouteRepair | null } = $props();
   const scope = $derived(mode === "routing" ? routingScope : providerScope);
   let providerRulesTarget = $state("all");
@@ -68,6 +69,12 @@
   export function showTarget(id: string) {
     if (id === "provider-models" || id === "device-picker") providerPage = "models";
     if (id === "models-accounts") providerPage = "accounts";
+    if (id === "claude-usage-checks") {
+      providerPage = "accounts";
+      selectedProvider = "anthropic";
+      if (providerRulesRequest.target) providerRulesTarget = providerRulesRequest.target;
+      providerRulesRequest.target = null;
+    }
     if (["models-routing", "effort-levels", "model-availability", "models-context", "prewalk", "auto-inference"].includes(id)) routingPage = "policy";
     if (id === "models-roles") { routingPage = "roles"; role = "default"; }
     if (id === "commit-messages") { routingPage = "roles"; role = "commit"; }
@@ -545,7 +552,6 @@
         <p class="note order-note">Order does not make an unavailable account eligible.</p>
       {/if}
       <SettingsRow title="Keep conversations together">{#snippet description()}Steadier replies and better prompt caching.{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {view?.fleet_policy.keep_conversations_together ? "On" : "Off"}</small>{/if}{#if overridden.has("keep_conversations_together")}<button class="reset" type="button" disabled={fieldDisabled("keep_conversations_together")} onclick={() => void edit("keep_conversations_together", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<input {id} type="checkbox" role="switch" aria-label="Keep conversations together" checked={policy.keep_conversations_together} disabled={fieldDisabled("keep_conversations_together")} onchange={event => void edit("keep_conversations_together", event.currentTarget.checked)} />{/snippet}</SettingsRow>
-      <SettingsRow title="Background usage polling">{#snippet description()}Opt in to background Claude usage checks when the official client supports them. Codex native usage is checked separately. One machine checks each shared account and shares the result with your authorized machines.{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {view?.fleet_policy.background_usage_polling ? "On" : "Off"}</small>{/if}{#if overridden.has("background_usage_polling")}<button class="reset" type="button" disabled={fieldDisabled("background_usage_polling")} onclick={() => void edit("background_usage_polling", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<input {id} type="checkbox" role="switch" aria-label="Background usage polling" checked={policy.background_usage_polling ?? false} disabled={fieldDisabled("background_usage_polling")} onchange={event => void edit("background_usage_polling", event.currentTarget.checked)} />{/snippet}</SettingsRow>
       {/if}
     </SettingsSection>
     {#if policy}
@@ -604,6 +610,11 @@
         {#if providerTab.provider === tab.provider}
           <button class="btn ghost sm compact-entity compact-back" type="button" onclick={() => focus(`${tabId}-choose-provider`)}>Back to provider picker</button>
           {#if providerPage === "accounts"}
+          {#if tab.provider === "anthropic" && policy}
+          <SettingsSection title="Usage">
+            <SettingsRow id="claude-usage-checks" title="Check Claude usage in the background">{#snippet description()}One machine reads each Claude subscription’s usage about once a minute and shares it with your authorized machines. When off, Claude accounts show no usage unless another machine still checks them.{/snippet}{#snippet preference()}{#if !fleetPolicy}<small>All machines: {view?.fleet_policy.background_usage_polling ? "On" : "Off"}</small>{/if}{#if overridden.has("background_usage_polling")}<button class="reset" type="button" disabled={fieldDisabled("background_usage_polling")} onclick={() => void edit("background_usage_polling", null, "inherit")}>Use fleet default</button>{/if}{/snippet}{#snippet control({ id })}<input {id} type="checkbox" role="switch" aria-label="Check Claude usage in the background" checked={policy.background_usage_polling} disabled={fieldDisabled("background_usage_polling")} onchange={event => void edit("background_usage_polling", event.currentTarget.checked)} />{/snippet}</SettingsRow>
+          </SettingsSection>
+          {/if}
           <SettingsSection title={`${tab.label} accounts`}>{#snippet headerAction()}<span class="count">{providerAccounts.length} account{providerAccounts.length === 1 ? "" : "s"}</span>{/snippet}
           {#each providerAccounts as account (account.id)}
       {@const state = status(account)}
@@ -639,7 +650,8 @@
           </div>
         {/if}
         {#if claudeSubscription(account.provider, account.kind)}
-          <div class="account-meters"><RateLimitStatus rateLimit={account.rate_limit} hasWindows={account.quota.length > 0} {now} /><QuotaWindows windows={account.quota} {now} empty={!account.rate_limit} /></div>
+          {@const checksOff = usageChecksOff(account.provider, account.kind, account.quota, gatewayFor(observedOn).policy?.policy.background_usage_polling)}
+          <div class="account-meters"><RateLimitStatus rateLimit={account.rate_limit} hasWindows={account.quota.length > 0} {now} /><QuotaWindows windows={account.quota} {now} empty={!account.rate_limit && !checksOff} />{#if checksOff}<UsageChecksOff machineId={observedOn} />{/if}</div>
           {#if usageLimited(account.rate_limit, now) || account.status.status === "limit_reached"}<CheckNow machineId={observedOn} accountId={account.id} label={account.label} />{/if}
         {:else if account.kind === "subscription" || account.quota.length || account.credits?.length}
           <div class="account-meters" class:has-both={account.quota.length > 0 && (account.credits?.length ?? 0) > 0}>

@@ -5349,9 +5349,10 @@ impl ReplicaService {
         })
     }
     /// Applies a fleet member's quota reading under the current membership:
-    /// a signed probe result (`passive: false`, gated by local probe
-    /// eligibility) or a peer's header-derived observation (`passive: true`,
-    /// any fleet-shared Claude account). Newer readings always win.
+    /// a signed probe result (`passive: false`, applied whenever this machine
+    /// accepts results for the account, whether or not it reads usage itself)
+    /// or a peer's header-derived observation (`passive: true`, any
+    /// fleet-shared Claude account). Newer readings always win.
     pub(super) async fn telemetry_apply_as(
         &self,
         account: noli_gateway::ids::AccountId,
@@ -5400,7 +5401,7 @@ impl ReplicaService {
                             current.family == noli_gateway::provider::ProviderFamily::Anthropic
                                 && current.sync == noli_gateway::accounts::SecretSyncScope::Fleet
                         } else {
-                            service.enabled(&current).map_err(|_| StoreError::Closed)?
+                            service.accepts(&current).map_err(|_| StoreError::Closed)?
                         };
                         if !eligible {
                             return Err(StoreError::Closed);

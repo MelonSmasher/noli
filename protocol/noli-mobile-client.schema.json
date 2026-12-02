@@ -35195,8 +35195,8 @@
           }
         },
         "background_usage_polling": {
-          "default": false,
-          "description": "Claude subscriptions: one elected machine reads Anthropic's usage\nendpoint in the background and shares it. Claude Code never does this.",
+          "default": true,
+          "description": "Claude subscriptions: one elected machine asks the official client for\neach account's usage and shares it. On by default. Off stops this\nmachine reading usage; it still shows results from machines that read.",
           "type": "boolean"
         },
         "default_effort": {

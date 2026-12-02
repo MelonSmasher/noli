@@ -784,14 +784,14 @@ async fn solo_fleet_and_host_only_probe_locally_but_private_never_enters_mesh() 
     assert!(b.quota(&private).is_empty());
     assert_eq!(upstream.count(), 2);
 }
-/// Native Claude Code sends no `/api/oauth/usage` and no periodic profile
-/// request under essential-traffic mode: a week of 10 s telemetry ticks over
-/// idle Claude subscriptions sends nothing and records nothing, while a Codex
-/// subscription on the same node is still probed.
+/// With Claude usage checks off, a week of 10 s telemetry ticks over idle
+/// Claude subscriptions sends no `/api/oauth/usage` or profile request and
+/// records nothing, while a Codex subscription on the same node is still probed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn claude_subscriptions_are_never_probed_over_a_simulated_idle_week() {
+async fn claude_subscriptions_with_usage_checks_off_are_never_probed_over_a_simulated_idle_week() {
     let upstream = Upstream::new().await;
     let a = Node::new("a", &upstream);
+    polling(&a, false);
     let claude = [SecretSyncScope::ThisMachine, SecretSyncScope::Fleet].map(|scope| {
         let mut record = account(&a, scope);
         record.family = ProviderFamily::Anthropic;
@@ -1492,7 +1492,7 @@ async fn persisted_capability_is_not_reused_after_actual_native_verification_key
     );
 }
 
-// ---- Native telemetry: sparse quota sharing, opt-in polling and rechecks.
+// ---- Native telemetry: sparse quota sharing, usage polling and rechecks.
 
 struct ClaudeAccess;
 #[async_trait::async_trait]
@@ -1505,9 +1505,9 @@ impl AccessProvider for ClaudeAccess {
 }
 /// Synthetic Claude quota snapshots exercise the real persisted mesh consumers.
 #[derive(Clone)]
-struct ClaudeUsage { count: Arc<AtomicUsize>, used_percent: Arc<AtomicUsize>, model_windows_complete: Arc<std::sync::atomic::AtomicBool> }
+struct ClaudeUsage { count: Arc<AtomicUsize>, used_percent: Arc<AtomicUsize>, model_windows_complete: Arc<std::sync::atomic::AtomicBool>, installed: bool }
 impl ClaudeUsage {
-    async fn new() -> Self { Self { count: Arc::new(AtomicUsize::new(0)), used_percent: Arc::new(AtomicUsize::new(35)), model_windows_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)) } }
+    async fn new() -> Self { Self { count: Arc::new(AtomicUsize::new(0)), used_percent: Arc::new(AtomicUsize::new(35)), model_windows_complete: Arc::new(std::sync::atomic::AtomicBool::new(false)), installed: true } }
     fn count(&self) -> usize { self.count.load(Ordering::SeqCst) }
 }
 #[async_trait::async_trait]
@@ -1520,6 +1520,7 @@ impl noli_gateway::quota::probe::NativeQuotaClient for ClaudeUsage {
         if self.model_windows_complete.load(Ordering::SeqCst) { rates["model_scoped"] = serde_json::json!([]); }
         Ok(serde_json::json!({"rate_limits_available":true,"rate_limits":rates}))
     }
+    fn available(&self, _: ProviderFamily) -> bool { self.installed }
 }
 fn claude_node(id: &str, usage: &ClaudeUsage) -> Node {
     let dir = tempfile::tempdir().unwrap();
@@ -1536,6 +1537,10 @@ fn polling(node: &Node, on: bool) {
     policy.policy.background_usage_polling = on;
     node.store.set_policy(policy.revision, policy.policy).unwrap();
 }
+/// Telemetry database jobs (and so mesh inspections) across the given nodes.
+fn db_jobs(nodes: &[&Node]) -> usize {
+    nodes.iter().map(|node| node.replica.db_jobs.load(Ordering::Relaxed)).sum()
+}
 fn claude_record(origin: &str, scope: SecretSyncScope) -> AccountRecord {
     let id = AccountId::generate();
     AccountRecord { secret: SecretRef::for_account(&id), id, family: ProviderFamily::Anthropic, channel: Channel::Subscription,
@@ -1544,6 +1549,10 @@ fn claude_record(origin: &str, scope: SecretSyncScope) -> AccountRecord {
 /// A fleet-shared Claude account whose signed head names every node.
 async fn shared_claude(nodes: &[&Node]) -> AccountRecord {
     for node in nodes { for peer in nodes { if node.id != peer.id { node.authorize(peer).await; } } }
+    claude_head(nodes)
+}
+/// A fleet-shared Claude account whose signed head names every node; callers authorize peers.
+fn claude_head(nodes: &[&Node]) -> AccountRecord {
     let record = claude_record(&nodes[0].id, SecretSyncScope::Fleet);
     let recipients = nodes.iter().map(|node| (node.id.clone(), MachineKey::generate().unwrap().public())).collect();
     let envelope = seal::seal("fleet", &nodes[0].id, Version { epoch: 1, sequence: 1 }, seal::SecretPayload::<()>::Inference { account: &record, material: &noli_gateway::auth::SecretMaterial::NoKey }, &recipients).unwrap();
@@ -1684,17 +1693,13 @@ async fn passive_sharing_is_coalesced_per_account() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn claude_polling_is_off_by_default_elects_one_owner_when_on_and_stops_when_off() {
+async fn claude_polling_is_on_by_default_elects_one_owner_and_stops_when_off() {
     let usage = ClaudeUsage::new().await;
     let (a, b, c) = (claude_node("a", &usage), claude_node("b", &usage), claude_node("c", &usage));
     let record = shared_claude(&[&a, &b, &c]).await;
     let second = shared_claude(&[&a, &b, &c]).await;
     for node in [&a, &b, &c] { for account in [&record, &second] { bounded_step(node, account).await; } }
-    for node in [&a, &b, &c] { node.worker.check_now(&record).await.unwrap(); }
-    assert_eq!(usage.count(), 0, "off: no node sends /api/oauth/usage, even on check now");
-    for node in [&a, &b, &c] { polling(node, true); }
-    for node in [&a, &b, &c] { for account in [&record, &second] { bounded_step(node, account).await; } }
-    assert_eq!(usage.count(), 2, "exactly one poll per account across three nodes");
+    assert_eq!(usage.count(), 2, "default policy: exactly one poll per account across three nodes");
     for account in [&record, &second] {
         assert_eq!(a.last(account).owner, "a");
         let expected = five_hour(&a, account);
@@ -1705,11 +1710,80 @@ async fn claude_polling_is_off_by_default_elects_one_owner_when_on_and_stops_whe
     a.worker.check_now(&record).await.unwrap();
     for node in [&a, &b, &c] { bounded_step(node, &record).await; }
     assert_eq!(usage.count(), 2);
-    // Turning the setting off stops the owner.
+    // Turning the setting off stops the owner, even on check now.
     for node in [&a, &b, &c] { polling(node, false); }
     expire_shared_cooldown(&a, &[&a, &b, &c], &record).await;
+    for node in [&a, &b, &c] { node.worker.check_now(&record).await.unwrap(); }
     for node in [&a, &b, &c] { bounded_step(node, &record).await; }
-    assert_eq!(usage.count(), 2, "off stops polling on the owner");
+    assert_eq!(usage.count(), 2, "off: no node sends /api/oauth/usage, even on check now");
+    // Another account's telemetry write changes the shared epoch, not the follower's backoff.
+    expire_shared_cooldown(&a, &[&a, &b, &c], &second).await;
+    let before = db_jobs(&[&a, &b, &c]);
+    for node in [&a, &b, &c] { bounded_step(node, &record).await; }
+    assert_eq!(db_jobs(&[&a, &b, &c]), before, "with no machine reading, followers stay idle");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn machines_that_do_not_read_claude_usage_show_the_owners_reading() {
+    let usage = ClaudeUsage::new().await;
+    // a has no official Claude client; c has usage checks off.
+    let (a, b, c) = (claude_node("a", &ClaudeUsage { installed: false, ..usage.clone() }), claude_node("b", &usage), claude_node("c", &usage));
+    let record = shared_claude(&[&a, &b, &c]).await;
+    polling(&c, false);
+    bounded_step(&a, &record).await;
+    assert_eq!(usage.count(), 0, "a sorts first but never stands for election without the official client");
+    bounded_step(&b, &record).await;
+    assert_eq!(usage.count(), 1);
+    assert_eq!(b.last(&record).owner, "b");
+    let expected = five_hour(&b, &record);
+    assert_eq!(expected.map(|(used, _)| used), Some(Some(3_500)));
+    // Hand off: b stops reading and c starts. b's signed cooldown spaces c's first read.
+    polling(&b, false);
+    polling(&c, true);
+    bounded_step(&c, &record).await;
+    assert_eq!(usage.count(), 1, "the former owner's signed cooldown holds across a handoff");
+    assert_eq!(five_hour(&c, &record), expected, "the step collects the reading from a peer that no longer votes");
+    a.replica.telemetry_catchup("b").await.unwrap();
+    assert_eq!(five_hour(&a, &record), expected, "catch-up delivers the former owner's fresh reading");
+    for node in [&a, &b, &c] { bounded_step(node, &record).await; }
+    assert_eq!(usage.count(), 1, "following never reads usage");
+    let before = db_jobs(&[&a, &b]);
+    for node in [&a, &b] { bounded_step(node, &record).await; }
+    assert_eq!(db_jobs(&[&a, &b]), before, "followers keep their spacing");
+    // Once a follower's spacing lapses, a newer stored result renews it from the cached
+    // inspection; another account's telemetry write then never wakes a follower early.
+    a.worker.state.lock().follow.remove(record.id.as_str());
+    bounded_step(&a, &record).await;
+    let epochs = [a.replica.telemetry_epoch().unwrap(), b.replica.telemetry_epoch().unwrap()];
+    for node in [&a, &b] {
+        node.store.write_blocking(|db| {
+            db.execute("INSERT INTO gateway_telemetry(group_id,account_id,electorate_json) VALUES ('fleet','unrelated','[]')", []).unwrap();
+            Ok(())
+        }).unwrap();
+    }
+    assert_ne!([a.replica.telemetry_epoch().unwrap(), b.replica.telemetry_epoch().unwrap()], epochs);
+    let before = db_jobs(&[&a, &b]);
+    for node in [&a, &b] { bounded_step(node, &record).await; }
+    assert_eq!(db_jobs(&[&a, &b]), before, "unrelated telemetry never wakes a follower early");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn relayed_results_signed_outside_a_machines_grants_are_skipped() {
+    let usage = ClaudeUsage::new().await;
+    let (a, b, c) = (claude_node("a", &usage), claude_node("b", &usage), claude_node("c", &usage));
+    // c shares the account with a but never authorized b.
+    for (node, peer) in [(&a, &b), (&b, &a), (&a, &c), (&c, &a)] { node.authorize(peer).await; }
+    let record = claude_head(&[&a, &b, &c]);
+    polling(&a, false);
+    bounded_step(&b, &record).await;
+    assert_eq!(usage.count(), 1);
+    bounded_step(&a, &record).await;
+    assert!(five_hour(&a, &record).is_some(), "a follows b");
+    c.replica.telemetry_catchup("a").await.unwrap();
+    assert!(five_hour(&c, &record).is_none(), "c cannot verify b's signature, so a's relay is skipped");
+    bounded_step(&c, &record).await;
+    assert_eq!(usage.count(), 2, "c reads for itself instead of failing on a result it cannot verify");
+    assert_eq!(c.last(&record).owner, "c");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

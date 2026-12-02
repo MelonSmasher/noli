@@ -52,6 +52,9 @@ pub(super) const RECHECK_MS: i64 = 30 * 60_000;
 const RECHECK_RACE_MS: i64 = 15_000;
 /// A peer that rejected Inspect is asked again after this long.
 const UNSUPPORTED_RETRY: Duration = Duration::from_secs(600);
+/// A machine that does not read usage asks peers again this long after a
+/// round while no peer reads usage; catch-up delivers new results sooner.
+const FOLLOW_IDLE: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -182,6 +185,9 @@ struct State {
     local_rechecks: BTreeMap<String, Instant>,
     /// Account -> the lease token this machine's router was armed with.
     armed: BTreeMap<String, String>,
+    /// Account -> when a machine that does not read usage next asks peers.
+    /// Unlike `deadlines`, other accounts' telemetry changes never move it.
+    follow: BTreeMap<String, Instant>,
 }
 pub(super) struct Telemetry {
     pub(super) store: Arc<GatewayStore>,
@@ -346,6 +352,9 @@ impl Telemetry {
     pub(super) fn enabled(&self, account: &AccountRecord) -> Result<bool> {
         self.probe.enabled(account).map_err(storage)
     }
+    pub(super) fn accepts(&self, account: &AccountRecord) -> Result<bool> {
+        self.probe.accepts(account).map_err(storage)
+    }
     /// Called only by the executing durable owner, never before a queue wait.
     pub(super) fn try_lock_account(&self, account: &AccountId) -> Result<Option<tokio::sync::OwnedMutexGuard<()>>> {
         match &self.auth {
@@ -495,14 +504,17 @@ impl Telemetry {
             },
         }
         let current = row(db, context, id)?;
-        Ok(self.inspection_reply(context, id, current, now, eligible, acknowledged, fence))
+        let accepts = self.accepts(account)?;
+        Ok(self.inspection_reply(context, id, current, now, eligible, accepts, acknowledged, fence))
     }
+    /// `eligible` is election standing; results read elsewhere are disclosed
+    /// whenever this machine `accepts` them, whether or not it reads usage.
     #[allow(clippy::too_many_arguments)]
-    fn inspection_reply(&self, context: &Context, id: &str, current: Option<Row>, now: i64, eligible: bool, acknowledged: bool, fence: bool) -> Reply {
+    fn inspection_reply(&self, context: &Context, id: &str, current: Option<Row>, now: i64, eligible: bool, accepts: bool, acknowledged: bool, fence: bool) -> Reply {
         Reply { account_telemetry: 1, author: context.local.clone(), eligible, acknowledged,
             reserved_until_ms: if fence || current.as_ref().is_some_and(|row| self.lease_live(id, row.token.as_ref())) { now.saturating_add(LEASE_MS) } else { current.as_ref().map_or(0, |r| r.reserved) },
             next_probe_ms: current.as_ref().map_or(0, |r| r.next).max(self.cooldown_until(id, now)),
-            result: current.and_then(|r| r.result).filter(|result| eligible && valid_result_owner(context, &result.owner) && result.generation == context.generation && now.saturating_sub(result.completed_ms) <= FRESH_MS),
+            result: current.and_then(|r| r.result).filter(|result| accepts && valid_result_owner(context, &result.owner) && result.generation == context.generation && now.saturating_sub(result.completed_ms) <= FRESH_MS),
         }
     }
     async fn send(&self, peer: &str, session: &super::replica::TelemetryPeer, value: Request) -> Result<Reply> {
@@ -587,7 +599,14 @@ impl Telemetry {
     }
     pub(super) async fn step(&self, account: &AccountRecord, now: i64, cancel: &CancellationToken) -> Result<()> {
         let _turn = self.turn.lock().await;
-        if cancel.is_cancelled() || !self.probe.enabled(account).map_err(storage)? { return Ok(()); }
+        // Every machine holding the account follows the elected owner's
+        // results; only machines with usage checks on stand for election.
+        if cancel.is_cancelled() || !self.probe.accepts(account).map_err(storage)? { return Ok(()); }
+        let probing = self.probe.enabled(account).map_err(storage)?;
+        // A machine-only account has no other reader to follow; a follower
+        // keeps its own spacing whatever other accounts' telemetry does.
+        if !probing && (account.sync == SecretSyncScope::ThisMachine
+            || self.state.lock().follow.get(account.id.as_str()).is_some_and(|until| Instant::now() < *until)) { return Ok(()); }
         let replica = self.replica.upgrade().ok_or_else(unavailable)?;
         let epoch = replica.telemetry_epoch()?;
         let key = serde_json::to_string(account).map_err(|_| invalid())?;
@@ -609,7 +628,11 @@ impl Telemetry {
                 if applied.is_err() { eprintln!("telemetry step failed: cached apply"); }
                 applied?;
             }
-            self.remember_deadline(account, epoch, local.next_probe_ms.max(local.reserved_until_ms), now)?;
+            let next = local.next_probe_ms.max(local.reserved_until_ms);
+            if !probing {
+                self.state.lock().follow.insert(account.id.to_string(), Instant::now() + Duration::from_millis(next.saturating_sub(now) as u64));
+            }
+            self.remember_deadline(account, epoch, next, now)?;
             return Ok(());
         }
         let responses = join_all(context.peers.iter().map(|(peer, expected)| {
@@ -648,16 +671,17 @@ impl Telemetry {
             match response {
                 Ok((reply, session)) if reply.author == expected => {
                     self.missing_ready(&peer, true);
+                    // Any peer's result signed within this context counts, and
+                    // its deadline spaces the next read; only readers vote.
+                    if reply.result.as_ref().is_some_and(|value| {
+                        value.generation == context.generation && valid_result_owner(&context, &value.owner)
+                            && latest.as_ref().is_none_or(|old| value.completed_ms > old.completed_ms)
+                    }) {
+                        latest = reply.result;
+                    }
                     if reply.eligible {
                         participants.insert(reply.author.clone());
                         blocked |= reply.reserved_until_ms > now || reply.next_probe_ms > now;
-                        if reply.result.as_ref().is_some_and(|value| {
-                            latest
-                                .as_ref()
-                                .is_none_or(|old| value.completed_ms > old.completed_ms)
-                        }) {
-                            latest = reply.result;
-                        }
                         peers.push((peer, session));
                     }
                 },
@@ -678,6 +702,19 @@ impl Telemetry {
             applied?;
             blocked |= value.next_probe_ms > now;
             self.remember_deadline(account, epoch, value.next_probe_ms, now)?;
+        }
+        if !probing {
+            // Never reserve or read usage here. Ask again after the owner's
+            // next read, or rarely while no peer reads: a peer that turns
+            // checks on delivers its first result through catch-up.
+            let wait = if participants.len() > 1 {
+                let next = latest.as_ref().map_or(0, |value| value.next_probe_ms).saturating_sub(now).max(INTERVAL_MS);
+                Duration::from_millis(next as u64)
+            } else {
+                FOLLOW_IDLE
+            };
+            self.state.lock().follow.insert(account.id.to_string(), Instant::now() + wait);
+            return Ok(());
         }
         if blocked || participants.first() != Some(&context.local) || cancel.is_cancelled() { return Ok(()); }
         let token = uuid::Uuid::new_v4().to_string();
@@ -1092,6 +1129,7 @@ impl Telemetry {
         let mut state = self.state.lock();
         state.deadlines.remove(id);
         state.inspected.remove(id);
+        state.follow.remove(id);
         let Some(next) = next else { return };
         let until = Instant::now() + Duration::from_millis(next.saturating_sub(now).max(0) as u64);
         if let Some((_, current)) = state.cooldowns.get_mut(id) && until < *current { *current = until; }
@@ -1193,7 +1231,7 @@ impl ReplicaService {
             .get()
             .and_then(Weak::upgrade)
             .ok_or_else(unavailable)?;
-        let (service, context, current, eligible) = self
+        let (service, context, current, eligible, record) = self
             .telemetry_read(account.clone(), move |db, context, record, eligible| {
                 let author = match &peer {
                     Some(peer) => Self::telemetry_peer_author(&context, peer)?,
@@ -1207,18 +1245,20 @@ impl ReplicaService {
                     return Err(invalid());
                 }
                 let current = row(db, &context, record.id.as_str())?;
-                Ok((service, context, current, eligible))
+                Ok((service, context, current, eligible, record.clone()))
             })
             .await?;
         tokio::task::spawn_blocking(move || {
             let now = local_now.unwrap_or_else(crate::reactor::now_ms);
             let fence = service.restored_fence(&context, account.as_str(), current.is_some());
+            let accepts = service.accepts(&record)?;
             let reply = service.inspection_reply(
                 &context,
                 account.as_str(),
                 current,
                 now,
                 eligible,
+                accepts,
                 false,
                 fence,
             );
@@ -1235,14 +1275,14 @@ impl ReplicaService {
         let Some(service) = self.telemetry.get().and_then(Weak::upgrade) else { return Ok(()); };
         for account in service.store.list() {
             if account.sync != SecretSyncScope::Fleet { continue; }
-            let context = self.telemetry_read(account.id.clone(), |_, context, _, eligible| {
-                Ok(eligible.then_some(context))
-            }).await;
+            // Usage checks off stop this machine reading, never catching up.
+            if !service.accepts(&account)? { continue; }
+            let context = self.telemetry_read(account.id.clone(), |_, context, _, _| Ok(context)).await;
             #[cfg(test)]
             if context.is_err() { eprintln!("telemetry catch-up failed: context"); }
             let context = match context {
-                Ok(Some(context)) => context,
-                Ok(None) | Err(Failure::Other { class: noli_ui_api::ErrorClass::Auth, .. }) => continue,
+                Ok(context) => context,
+                Err(Failure::Other { class: noli_ui_api::ErrorClass::Auth, .. }) => continue,
                 Err(error) => return Err(error),
             };
             let Some(expected) = context.peers.get(peer) else { continue; };
@@ -1266,7 +1306,9 @@ impl ReplicaService {
             if &reply.author != expected {
                 return Err(invalid());
             }
-            if let Some(value) = reply.result {
+            // A relayed result signed outside this machine's current context is
+            // not ours to use; admission would reject it and stall the watch.
+            if let Some(value) = reply.result.filter(|value| value.generation == context.generation && valid_result_owner(&context, &value.owner)) {
                 // Eligibility can change while Inspect is in flight. Admission
                 // rechecks current local policy without accepting a stale vote.
                 let admitted = self.telemetry_admit(account.id.clone(), context.generation.clone(), value.owner.clone(), encode(&value)?, crate::reactor::now_ms(), true).await;
@@ -1293,10 +1335,11 @@ impl ReplicaService {
         }
         let mut revisions = Vec::new();
         for account in service.store.list() {
-            if account.sync != SecretSyncScope::Fleet { continue; }
+            // Advertise every accepted result, whether or not this machine reads usage.
+            if account.sync != SecretSyncScope::Fleet || !service.accepts(&account)? { continue; }
             let target = peer.to_owned();
-            let revision = self.telemetry_read(account.id.clone(), move |db, context, record, eligible| {
-                if !eligible || !context.peers.contains_key(&target) { return Ok(None); }
+            let revision = self.telemetry_read(account.id.clone(), move |db, context, record, _| {
+                if !context.peers.contains_key(&target) { return Ok(None); }
                 row(db, &context, record.id.as_str())?.and_then(|row| row.result)
                     .filter(|value| value.generation == context.generation && valid_result_owner(&context, &value.owner))
                     .map(|mut value| {
@@ -1410,7 +1453,7 @@ impl ReplicaService {
     }
     async fn telemetry_admit(&self, account: AccountId, generation: Option<Generation>, owner: String, payload: GatewaySyncPayload, now: i64, skip_disabled: bool) -> Result<bool> {
         let value: Completed = serde_json::from_value(payload.0).map_err(|_| invalid())?;
-        let admitted = self.telemetry_with(account, move |service, db, context, record, eligible| {
+        let admitted = self.telemetry_with(account, move |service, db, context, record, _| {
             if generation != context.generation || owner != value.owner || !valid_result_owner(context, &owner)
                 || uuid::Uuid::parse_str(&value.token).is_err()
                 || value.generation != generation || value.completed_ms < 0
@@ -1419,7 +1462,8 @@ impl ReplicaService {
                 || value.snapshot.as_ref().is_some_and(|snapshot| !valid_snapshot(snapshot, now))
             { return Err(invalid()); }
             value.verify(context, &record.id)?;
-            if !eligible {
+            // Results read elsewhere apply whether or not this machine reads usage.
+            if !service.accepts(record)? {
                 return if skip_disabled { Ok(false) } else { Err(invalid()) };
             }
             let previous = row(db, context, record.id.as_str())?;
