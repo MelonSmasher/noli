@@ -2145,6 +2145,43 @@ async fn child_capture_worker_backs_off_a_stuck_child_alone_and_names_it() {
     assert_eq!(scripted_reads(&f, "b").len(), 1);
 }
 
+/// #167: a bridge read that fails in transport (OMP too busy to answer) is
+/// retried after the child's own backoff like a timeout, never reported on
+/// the first miss; a failure that persists warns once under the worker's
+/// notice source, and the next clean pass retracts that warning.
+#[tokio::test]
+async fn child_capture_worker_retries_transport_failures_quietly_and_retracts_their_warning() {
+    let f = Fixture::persistent();
+    let sup = f.start().await;
+    let busy = || Err(p::AgentError::Transport { message: "omp did not answer get_state within 5s".into() });
+    let sourced = |f: &Fixture| f.live.lock().iter().filter_map(|event| match event {
+        ui::LiveEvent::Notice { level, message, source } => Some((*level, message.clone(), source.clone())), _ => None,
+    }).collect::<Vec<_>>();
+    tokio::time::pause();
+    // One miss, then success: no notice at all.
+    f.agent.inner.queue_result(OpKind::AgentsOutput, busy());
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Ok(child_page("First", None)));
+    f.event(&sup, controls(false));
+    assert!(until_paused(Duration::from_secs(30), || child_changes(&f, "child") == 1).await);
+    assert_eq!(output_reads(&f, "child"), 2);
+    assert!(sourced(&f).is_empty(), "{:?}", sourced(&f));
+    // A failure that persists is reported once, then retracted on recovery.
+    for _ in 0..child_history::TIMEOUTS_REPORTED_AFTER { f.agent.inner.queue_result(OpKind::AgentsOutput, busy()); }
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Ok(child_page("Second", None)));
+    set_child_tokens(&sup, 1);
+    sup.children_changed.notify_one();
+    let recovered = until_paused(Duration::from_secs(60), || child_changes(&f, "child") == 2).await;
+    tokio::time::resume();
+    assert!(recovered);
+    assert_eq!(output_reads(&f, "child"), 2 + child_history::TIMEOUTS_REPORTED_AFTER as usize + 1);
+    let source = Some(child_history::NOTICE_SOURCE.to_owned());
+    let notices = sourced(&f);
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!((notices[0].0, &notices[0].2), (ui::NoticeLevel::Warning, &source));
+    assert!(notices[0].1.contains("Reading child \"child\" keeps failing: omp did not answer"), "{}", notices[0].1);
+    assert_eq!((notices[1].1.as_str(), &notices[1].2), ("", &source));
+}
+
 /// Captures 32 finished two-page children, restarts OMP (forgetting in-memory
 /// observations as `synchronize` does), and captures again after one child
 /// grew and one had an older line rewritten with its newest page and line
