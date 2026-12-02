@@ -4797,6 +4797,7 @@ dependencies = [
  "hex",
  "minisign",
  "minisign-verify",
+ "noli-platform",
  "semver",
  "serde",
  "serde_json",

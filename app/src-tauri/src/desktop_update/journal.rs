@@ -177,7 +177,7 @@ impl Locked {
         let dir = backup_path.parent().ok_or_else(|| io::Error::other("Missing update backup directory"))?;
         create_private_dir(dir)?;
         if fs::hard_link(&install_path, &backup_path).is_err() {
-            let mut source = File::open(&install_path)?;
+            let mut source = noli_platform::fs::open(&install_path)?;
             let mut backup = PrivateOpenOptions::new().write(true).create_new(true).executable(true).open(&backup_path)?;
             io::copy(&mut source, &mut backup)?;
             backup.sync_all()?;

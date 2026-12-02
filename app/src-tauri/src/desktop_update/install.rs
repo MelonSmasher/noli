@@ -1,4 +1,4 @@
-use std::{fs::File, io::{self, Read}, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{io::{self, Read}, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
 use noli_client::Pool;
 use noli_update_manifest::{check_package, verify_payload};
@@ -44,7 +44,7 @@ pub(super) fn spawn(handle: AppHandle, id: uuid::Uuid, config: Arc<Config>, offe
 pub(super) async fn download(discovery: &Discovery, url: &str, size: u64, staged: &super::journal::Stage, mut progress: impl FnMut(u64)) -> Result<(), InstallError> {
     let mut response = discovery.get(url, size, Duration::from_secs(15 * 60)).await
         .map_err(|error| InstallError::new(Stage::Download, error.message))?;
-    let mut file = tokio::fs::OpenOptions::new().write(true).open(&staged.path).await
+    let mut file = tokio::fs::OpenOptions::from(noli_platform::fs::open_options()).write(true).open(&staged.path).await
         .map_err(|err| InstallError::new(Stage::Download, err))?;
     let mut bytes = 0;
     let mut last = tokio::time::Instant::now();
@@ -69,7 +69,7 @@ fn verify(handle: &AppHandle, offer: &Offer, path: &Path, staged: &super::journa
     let manifest_url = offer.manifest_url.as_ref().ok_or_else(|| fail(&"The offer has no update manifest."))?;
     if !payload.target.self_install_enabled() { return Err(fail(&"This package is not enabled for self-installation.")); }
     let mut bytes = Vec::with_capacity(usize::try_from(payload.platform.size).map_err(|err| fail(&err))?);
-    File::open(&staged.path).and_then(|file| file.take(payload.platform.size + 1).read_to_end(&mut bytes)).map_err(|err| fail(&err))?;
+    noli_platform::fs::open(&staged.path).and_then(|file| file.take(payload.platform.size + 1).read_to_end(&mut bytes)).map_err(|err| fail(&err))?;
     verify_download(&bytes, payload, &offer.version, public_key)?;
     // restore_update never does networking. Tauri rejects a non-HTTPS endpoint
     // on release builds even though it won't be used. For a qualification
@@ -224,7 +224,7 @@ async fn handoff(handle: &AppHandle, staged: Staged, id: uuid::Uuid, offer: Arc<
             let restored = files_match(&attempt.install_path, &attempt.backup_path).unwrap_or(false);
             return Err(fail_handoff(lock, attempt, InstallError::new(Stage::Install, err), restored));
         }
-        let persisted = File::open(&attempt.install_path).and_then(|file| file.sync_all()).and_then(|()| {
+        let persisted = noli_platform::fs::open(&attempt.install_path).and_then(|file| file.sync_all()).and_then(|()| {
             attempt.install_path.parent().map_or(Ok(()), super::journal::sync_dir)
         });
         if let Err(err) = persisted {
@@ -259,8 +259,8 @@ fn fail_handoff(lock: Locked, mut attempt: Attempt, error: InstallError, restore
 
 fn files_match(a: &Path, b: &Path) -> io::Result<bool> {
     use std::io::BufRead;
-    let mut a = io::BufReader::new(File::open(a)?);
-    let mut b = io::BufReader::new(File::open(b)?);
+    let mut a = io::BufReader::new(noli_platform::fs::open(a)?);
+    let mut b = io::BufReader::new(noli_platform::fs::open(b)?);
     loop {
         let (left, right) = (a.fill_buf()?, b.fill_buf()?);
         if left.is_empty() || right.is_empty() { return Ok(left.is_empty() && right.is_empty()); }
