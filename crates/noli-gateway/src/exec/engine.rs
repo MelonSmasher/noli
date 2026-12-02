@@ -17,7 +17,7 @@ use crate::accounts::AccountRecord;
 use crate::auth::AccessProvider;
 use crate::auth::lifecycle::now_ms;
 use crate::caller::{CallerIdentity, CallerKind};
-use crate::canonical::{AccountBlockCause, ErrorClass, GatewayError, StreamEvent};
+use crate::canonical::{ErrorClass, GatewayError, StreamEvent};
 use crate::catalog::Catalog;
 use crate::ids::{AccountId, AttemptId, MachineId, RequestId};
 use crate::ledger::{Ledger, NewRequest, RequestOutcome, RequestStatus};
@@ -376,6 +376,7 @@ impl GatewayExecutor {
                     }) {
                         Ok(candidates) => candidates,
                         Err(error) => {
+                            let all_tried = matches!(error, crate::router::RouteError::AllTried);
                             let error = error::route(error, model, request.protocol, now_ms());
                             if chain {
                                 return Err(GatewayError::StaleChain {
@@ -383,9 +384,13 @@ impl GatewayExecutor {
                                     diagnostic: None,
                                 });
                             }
-                            // No account of this fallback offers what the
-                            // request needs: skip it, never report it.
-                            if model_index > 0 && matches!(error, GatewayError::Capability { .. }) {
+                            // No account of this fallback can take the request
+                            // (none routable, none with the needed features, or
+                            // every one left already refused it): skip it.
+                            if model_index > 0
+                                && (matches!(error, GatewayError::Capability { .. } | GatewayError::ModelNotFound { .. })
+                                    || all_tried && tried.iter().all(|account| incompatible.contains(&account)))
+                            {
                                 break 'rounds;
                             }
                             if !matches!(
@@ -397,23 +402,6 @@ impl GatewayExecutor {
                                     }
                             ) {
                                 return Err(error);
-                            }
-                            // Once every account a fallback offered refused the
-                            // body, its re-plan reports an exhausted pool that
-                            // nothing is blocking: the fallback is unusable, not busy.
-                            if model_index > 0
-                                && !tried.is_empty()
-                                && tried.iter().all(|account| incompatible.contains(&account))
-                                && !available.iter().any(|other| {
-                                    !tried.contains(&other.account)
-                                        && snapshot.router.blocked(&other.account, &other.upstream_model, &needs, now_ms())
-                                            .is_some_and(|cause| matches!(cause,
-                                                AccountBlockCause::UsageLimit { .. } | AccountBlockCause::Credential
-                                                | AccountBlockCause::AwaitingRefresh | AccountBlockCause::Cooling { .. }
-                                                | AccountBlockCause::Busy))
-                                })
-                            {
-                                break 'rounds;
                             }
                             if failures.is_empty() && incompatible.len() != available.len() {
                                 failures.observe(error, now_ms());
@@ -664,10 +652,14 @@ impl GatewayExecutor {
                     patience = patience.saturating_sub(waiting.elapsed());
                 }
             }
-            // A fallback whose accounts recorded no failure or blocker, only
-            // refusals, cannot serve this request: the outcome that sent the
-            // request here stands, and later fallbacks keep their turn.
-            if model_index > 0 && failures.is_empty() {
+            // A fallback cannot serve this request when every account refused
+            // it, or when only refusals happened (no failure, blocker or lost
+            // admission): the outcome that sent the request here stands, and
+            // later fallbacks keep their turn.
+            if model_index > 0
+                && (incompatible.len() == available.len()
+                    || failures.is_empty() && tried.iter().all(|account| incompatible.contains(&account)))
+            {
                 continue;
             }
             native_only = native_only && model_native;
@@ -675,7 +667,8 @@ impl GatewayExecutor {
                 // Every account now refuses this body, including any that failed
                 // earlier for another reason: the refusal is the real answer.
                 Some(refusal @ GatewayError::NativeRefusal { .. }) if incompatible.len() == available.len() => refusal,
-                rejection if failures.is_empty() =>
+                // A fallback reports its own availability, never a sibling's refusal.
+                rejection if failures.is_empty() && model_index == 0 =>
                     rejection.unwrap_or_else(|| failures.outcome(model, request.protocol, now_ms())),
                 _ => failures.outcome(model, request.protocol, now_ms()),
             };

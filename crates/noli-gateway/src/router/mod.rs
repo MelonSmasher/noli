@@ -138,6 +138,10 @@ pub enum RouteError {
         /// When the earliest account becomes available (Unix ms).
         next_available_ms: Option<i64>,
     },
+    /// Every account that could take the request was already tried, and
+    /// none is cooling, limited or busy.
+    #[error("every account for the model was tried")]
+    AllTried,
     /// Every eligible account is cooling only because its provider is overloaded.
     #[error("all accounts for the model are overloaded")]
     AllOverloaded {
@@ -297,9 +301,7 @@ pub trait Router: Send + Sync {
     /// latency).
     fn observe(&self, candidate: &RouteCandidate, observation: &AttemptObservation);
     /// Why `account` cannot take `upstream_model` for a request with `needs`
-    /// now, for an exhausted pool's error text and to tell a fallback that is
-    /// really blocked from one whose accounts all refused the request. Never
-    /// consulted for scheduling.
+    /// now, for an exhausted pool's error text. Never consulted for scheduling.
     fn blocked(&self, _account: &AccountId, _upstream_model: &str, _needs: &crate::canonical::CapabilityNeeds, _now_ms: i64)
         -> Option<crate::canonical::AccountBlockCause>
     {

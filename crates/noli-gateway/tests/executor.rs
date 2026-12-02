@@ -2431,7 +2431,7 @@ async fn long_quota_reset_preserves_patience_for_ready_background_fallback() {
 /// offers `gpt-5.3-codex` through the OpenAI API. `adapter_rejects` keeps
 /// parallel tools in account-1's discovered capabilities but not in its
 /// adapter, so only the attempt itself refuses them. `cooldowns` cool more
-/// models until the same instant, which is returned.
+/// models alongside the primary; the instant they all end is returned.
 async fn cooling_primary(
     mock: &MockUpstream,
     fallbacks: &[&str],
@@ -2440,10 +2440,7 @@ async fn cooling_primary(
     cooldowns: &[(&str, &str, ErrorClass)],
     configure: impl FnOnce(&mut RoutingPolicy),
 ) -> (Fixture, i64) {
-    use noli_gateway::policy::project_router::RouterConfig;
     use noli_gateway::provider::openai_compat::{CompatibleModel, OpenAiCompatibleAdapter};
-    use noli_gateway::router::cooldown::{Cooldown, CooldownBinding, RoutingState, SqliteRoutingState};
-    use noli_gateway::router::{PolicyRouter, SystemClock};
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let compatible = |parallel_tools| {
         let mut adapter = OpenAiCompatibleAdapter::new().unwrap();
@@ -2476,10 +2473,27 @@ async fn cooling_primary(
     });
     configure(&mut policy);
     let mut fixture = Fixture::with_accounts(&entries, policy, 1);
+    if adapter_rejects {
+        let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+        snapshot.providers.replace(compatible(false));
+        fixture.executor.source = Arc::new(Source(snapshot));
+    }
+    let mut cooled = vec![("account-0", "gpt-5.4", ErrorClass::Transient)];
+    cooled.extend_from_slice(cooldowns);
+    let until = route_with_cooldowns(&mut fixture, &cooled).await;
+    (fixture, until)
+}
+/// Cools each `(account, model, class)` until a minute from now, then routes
+/// `fixture` through a PolicyRouter that loaded those cooldowns. Returns
+/// that instant.
+async fn route_with_cooldowns(fixture: &mut Fixture, cooldowns: &[(&str, &str, ErrorClass)]) -> i64 {
+    use noli_gateway::policy::project_router::RouterConfig;
+    use noli_gateway::router::cooldown::{Cooldown, CooldownBinding, RoutingState, SqliteRoutingState};
+    use noli_gateway::router::{PolicyRouter, SystemClock};
     let now = noli_gateway::auth::lifecycle::now_ms();
     let until = now + 60_000;
     let state = SqliteRoutingState(fixture.store.clone());
-    for (account, model, class) in [("account-0", "gpt-5.4", ErrorClass::Transient)].iter().chain(cooldowns) {
+    for (account, model, class) in cooldowns {
         state.save(&Cooldown {
             account: AccountId::new(*account),
             model: (*model).into(),
@@ -2500,11 +2514,8 @@ async fn cooling_primary(
         Arc::new(SystemClock),
         91,
     ).unwrap());
-    if adapter_rejects {
-        snapshot.providers.replace(compatible(false));
-    }
     fixture.executor.source = Arc::new(Source(snapshot));
-    (fixture, until)
+    until
 }
 /// A managed Main-role request: `parallel` asks for parallel tool calls,
 /// otherwise it sets a temperature.
@@ -2520,42 +2531,68 @@ fn main_role_request(parallel: bool) -> ClientRequest {
     req.role = Some(RoleName::new("default"));
     req
 }
-/// The cooling primary's own retryable 429, never a fallback's refusal.
-fn assert_primary_cooling(chunks: &[ClientChunk], until: i64, case: &str) {
+/// The cooling primary's own retryable 429 naming its cooling `accounts`,
+/// never a fallback's refusal.
+fn assert_primary_cooling(chunks: &[ClientChunk], until: i64, accounts: &[&str], case: &str) {
     use noli_gateway::canonical::{AccountBlock, AccountBlockCause, PoolExhaustionReason};
     let error = error(chunks);
-    let GatewayError::PoolExhausted { reason, model, next_available_ms, accounts } = error else {
+    let GatewayError::PoolExhausted { reason, model, next_available_ms, accounts: blocked } = error else {
         panic!("{case}: {chunks:?}");
     };
     assert_eq!((*reason, model.as_str()), (PoolExhaustionReason::BusyOrCooling, "gpt-5.4"), "{case}");
     assert!(next_available_ms.is_some_and(|at| at.abs_diff(until) <= 1_000), "{case}: {next_available_ms:?} vs {until}");
-    assert_eq!(accounts, &[AccountBlock { account: "account-0".into(), cause: AccountBlockCause::Cooling { until_ms: until } }], "{case}");
+    let cooling: Vec<_> = accounts.iter().map(|account| AccountBlock {
+        account: (*account).into(),
+        cause: AccountBlockCause::Cooling { until_ms: until },
+    }).collect();
+    assert_eq!(blocked, &cooling, "{case}");
     assert_eq!(noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error).0, 429, "{case}");
 }
 
 #[tokio::test]
 async fn fallback_that_cannot_serve_keeps_the_cooling_primarys_429() {
-    for case in ["router", "prepare", "adapter", "replan", "missing"] {
+    for case in ["router", "prepare", "adapter", "replan", "missing", "unroutable"] {
         let mock = MockUpstream::start().await;
         let fallbacks: &[&str] = if case == "missing" { &["gpt-missing", "gpt-5.3-codex"] } else { &["gpt-5.3-codex"] };
         let (fixture, until) = cooling_primary(&mock, fallbacks, case == "replan", case == "adapter", &[], |policy| {
-            // account-2 offers the fallback, but routing never plans it.
-            if case == "replan" {
-                policy.accounts.insert(AccountId::new("account-2"), noli_gateway::policy::AccountRule { weight: 0, ..Default::default() });
-            }
+            // Routing never plans a weight-0 account: account-2 sits beside
+            // a refusing account-1, or account-1 is the fallback's only account.
+            let unplanned = match case { "replan" => "account-2", "unroutable" => "account-1", _ => return };
+            policy.accounts.insert(AccountId::new(unplanned), noli_gateway::policy::AccountRule { weight: 0, ..Default::default() });
         }).await;
-        let chunks = collect(&fixture, main_role_request(matches!(case, "router" | "adapter" | "missing"))).await;
-        assert_primary_cooling(&chunks, until, case);
+        let chunks = collect(&fixture, main_role_request(matches!(case, "router" | "adapter" | "missing" | "unroutable"))).await;
+        assert_primary_cooling(&chunks, until, &["account-0"], case);
         let rows = if case == "adapter" { vec![("failed_before_delivery".into(), None)] } else { Vec::new() };
         assert_eq!(fixture.rows(), rows, "{case}");
         assert!(mock.requests().is_empty(), "{case}");
     }
 }
 
+/// Plans through `inner` but refuses every admission to `busy`, as when
+/// another request takes its last slot between planning and admission.
+struct LostAdmission {
+    inner: Arc<dyn Router>,
+    busy: AccountId,
+}
+impl Router for LostAdmission {
+    fn plan(&self, request: &RouteRequest<'_>) -> Result<Vec<RouteCandidate>, RouteError> {
+        self.inner.plan(request)
+    }
+    fn admit(&self, candidate: &RouteCandidate) -> Result<ConcurrencyPermit, Busy> {
+        if candidate.account == self.busy {
+            return Err(Busy);
+        }
+        self.inner.admit(candidate)
+    }
+    fn observe(&self, candidate: &RouteCandidate, observation: &AttemptObservation) {
+        self.inner.observe(candidate, observation);
+    }
+}
+
 #[tokio::test]
 async fn fallback_with_its_own_outcome_reports_it_despite_a_refusing_account() {
     use noli_gateway::canonical::{PoolExhaustionReason, QuotaScope};
-    for case in ["dispatched", "preflight", "quota", "overloaded"] {
+    for case in ["dispatched", "admission", "preflight", "quota", "overloaded"] {
         let mock = MockUpstream::start().await;
         mock.repeat(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS,
             &json!({"error":{"code":"rate_limit_exceeded"}})).header("retry-after", "7"));
@@ -2564,7 +2601,17 @@ async fn fallback_with_its_own_outcome_reports_it_despite_a_refusing_account() {
             "overloaded" => vec![("account-2", "gpt-5.3-codex", ErrorClass::Overloaded)],
             _ => Vec::new(),
         };
-        let (fixture, _) = cooling_primary(&mock, &["gpt-5.3-codex"], true, false, &blocked, |_| {}).await;
+        let (mut fixture, _) = cooling_primary(&mock, &["gpt-5.3-codex"], true, false, &blocked, |policy| {
+            // The lost admission ends the round: no re-plan sees the slot taken.
+            if case == "admission" {
+                policy.patience.accounts_per_round = Some(1);
+            }
+        }).await;
+        if case == "admission" {
+            let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+            snapshot.router = Arc::new(LostAdmission { inner: snapshot.router.clone(), busy: AccountId::new("account-2") });
+            fixture.executor.source = Arc::new(Source(snapshot));
+        }
         if case == "preflight" {
             let account = AccountId::new("account-2");
             fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
@@ -2573,7 +2620,7 @@ async fn fallback_with_its_own_outcome_reports_it_despite_a_refusing_account() {
         let chunks = collect(&fixture, main_role_request(false)).await;
         let error = error(&chunks);
         match case {
-            "dispatched" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, model, .. }
+            "dispatched" | "admission" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, model, .. }
                 if model == "gpt-5.3-codex"), "{case}: {chunks:?}"),
             "preflight" => assert!(matches!(error, GatewayError::Preflight { .. }), "{case}: {chunks:?}"),
             "quota" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::QuotaExhausted, model, .. }
@@ -2618,7 +2665,7 @@ async fn primary_refusal_and_fallbackless_cooling_keep_their_own_errors() {
     // A cooling primary without fallbacks reports its cooldown.
     let mock = MockUpstream::start().await;
     let (fixture, until) = cooling_primary(&mock, &[], false, false, &[], |_| {}).await;
-    assert_primary_cooling(&collect(&fixture, main_role_request(true)).await, until, "no fallbacks");
+    assert_primary_cooling(&collect(&fixture, main_role_request(true)).await, until, &["account-0"], "no fallbacks");
     assert!(fixture.rows().is_empty());
 }
 
@@ -2671,6 +2718,56 @@ async fn skipped_metered_fallback_keeps_native_retry_exhaustion() {
     assert_eq!(mock.requests().len(), 1);
     assert_eq!(*fixture.router.admitted.lock(), [AccountId::new("account-0")]);
     assert!(termination.native_retry_exhausted());
+}
+
+/// #158: a fallback whose every account refuses the request through the
+/// official client, or cannot take its authenticated history, is skipped
+/// and the cooling primary's 429 stands, even when a sibling first failed
+/// to sign in (that account would refuse the same body once signed in).
+#[cfg(unix)]
+#[tokio::test]
+async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
+    for case in ["refusal", "preflight", "projection"] {
+        let mock = MockUpstream::start().await;
+        let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
+        policy.patience.max_wait_s = 0;
+        policy.roles.insert(RoleName::new("default"), RoleRoute {
+            primary: ModelRef::new("gpt-5.4"),
+            effort: None,
+            fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
+        });
+        let (mut fixture, _) = native_fixture::create(&mock, policy).await;
+        let mut input = json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]);
+        if case == "projection" {
+            // account-0 authenticates reasoning as `gpt-5.4`. Moving it to
+            // any fallback target needs every replayed item complete.
+            mock.push(Method::POST, "/responses", replay_response("response-a", "reason-a", "cipher-a"));
+            let seed = collect(&fixture, replay_request(json!([{"role":"user","content":"first message"}]))).await;
+            assert!(!seed.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{seed:?}");
+            input = json!([
+                {"role":"user","content":"first message"},
+                {"type":"reasoning","id":"reason-a","encrypted_content":"cipher-a","summary":[]},
+                {"type":"function_call","call_id":"pending-call","name":"write_file","arguments":"{}","status":"in_progress"},
+                {"role":"user","content":"continue"}
+            ]);
+        }
+        if case == "preflight" {
+            let account = AccountId::new("account-0");
+            fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        let until = route_with_cooldowns(&mut fixture, &[
+            ("account-0", "gpt-5.4", ErrorClass::Transient),
+            ("account-1", "gpt-5.4", ErrorClass::Transient),
+        ]).await;
+        let mut request = replay_request(input);
+        request.role = Some(RoleName::new("default"));
+        let chunks = collect(&fixture, request).await;
+        assert_primary_cooling(&chunks, until, &["account-0", "account-1"], case);
+        assert_eq!(mock.requests().len(), usize::from(case == "projection"), "{case}");
+        if case == "preflight" {
+            assert_eq!(fixture.access.calls.lock().first(), Some(&AccountId::new("account-0")), "the sibling failed to sign in before the refusal");
+        }
+    }
 }
 
 #[tokio::test]
