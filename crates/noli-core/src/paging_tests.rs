@@ -760,10 +760,10 @@ fn unbound_thread_is_empty_and_lost_binding_remains_fully_browsable() {
     assert_eq!(cursor, None);
 }
 
-/// A watch wake is the agent's input, not the human's. Its prompt keeps the
-/// typed origin through the native echo and a replay, never becomes a turn
-/// mark or restores an older human request, and a human prompt with the same
-/// bytes stays a plain user prompt.
+/// A watch wake is the agent's input, not the human's. Its prompt row keeps the
+/// typed origin through the native echo and a replay, shows the watch status
+/// instead of the agent's envelope, and never restores an older human request.
+/// A human prompt with the same bytes stays a plain user prompt.
 #[test]
 fn watch_wake_prompts_keep_their_origin_and_never_become_human_turns() {
     let (core, project) = setup();
@@ -797,15 +797,21 @@ fn watch_wake_prompts_keep_their_origin_and_never_become_human_turns() {
     }
     let (_, items, _, _) = core.snapshot(&thread).unwrap();
     assert_eq!(ids(&items), ["turn:human", "entry:wake-binding:a-human", "turn:wake", "entry:wake-binding:a-wake"], "each echo joins its prompt row; no second user row");
-    let origins: Vec<_> = items.iter().filter_map(|item| match &item.body {
-        noli_ui_api::TimelineBody::Prompt { origin, .. } => Some((item.entry_id.clone(), origin.clone())),
+    let prompts: Vec<_> = items.iter().filter_map(|item| match &item.body {
+        noli_ui_api::TimelineBody::Prompt { text, origin, .. } => Some((item.entry_id.clone(), text.clone(), origin.clone())),
         _ => None,
     }).collect();
-    assert_eq!(origins, [(Some("u-human".to_owned()), None), (Some("u-wake".to_owned()), Some(origin))]);
+    let status = "Forge watch: Pipeline 46722176260: queued";
+    assert_eq!(prompts, [
+        (Some("u-human".to_owned()), envelope.to_owned(), None),
+        (Some("u-wake".to_owned()), status.to_owned(), Some(origin)),
+    ], "history shows the wake's status, never the envelope the agent received");
     core.rebuild_projections().unwrap();
     assert_eq!(core.snapshot(&thread).unwrap().1, items, "the origin is durable across replay");
+    let (history, _) = core.binding_history(&thread, &binding, None, 10).unwrap();
+    assert_eq!(history, items, "referenced history reads the same rows");
     let marks = core.turn_marks(&thread, Some(binding.as_str()), &format!("{}:~", i64::MAX)).unwrap();
-    assert_eq!(marks.into_iter().map(|mark| mark.item_id).collect::<Vec<_>>(), ["turn:human"]);
+    assert_eq!(marks.into_iter().map(|mark| mark.preview).collect::<Vec<_>>(), [envelope, status]);
     let directive = core.latest_user_directive(&thread, &binding).unwrap();
     assert!(directive.as_ref().is_none_or(|(turn, text)| turn == "wake" && text.is_empty()), "a wake never restores the human request: {directive:?}");
 }

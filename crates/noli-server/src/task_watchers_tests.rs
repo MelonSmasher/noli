@@ -1486,8 +1486,10 @@ async fn native_agent_watch_rpc_terminal_smoke()->provider::Result<()> {
         let sent=agent.received().into_iter().find_map(|op|match op {noli_protocol::Operation::Send {text,..} if text.contains(id)=>Some(text),_=>None}).expect("wake envelope");
         assert!(!sent.to_ascii_lowercase().contains("closed without merging"),"provider text stays out of the model envelope");
         let snapshot=runtime.thread_snapshot(thread.as_str())?;
-        let wakes=snapshot.items.iter().filter_map(|item|match &item.body {TimelineBody::Prompt {text,origin,..} if text==&sent=>Some(origin.clone()),_=>None}).collect::<Vec<_>>();
-        let [Some(TurnOrigin::ForgeWatch {events,..})]=wakes.as_slice() else {panic!("one watch-origin prompt row: {wakes:?}")};
+        assert!(snapshot.items.iter().all(|item|!matches!(&item.body,TimelineBody::Prompt {text,..}|TimelineBody::UserMessage {text} if text==&sent)),"the timeline never shows the envelope");
+        let wakes=snapshot.items.iter().filter_map(|item|match &item.body {TimelineBody::Prompt {text,origin:Some(origin),..}=>Some((text.clone(),origin.clone())),_=>None}).collect::<Vec<_>>();
+        let [(text,TurnOrigin::ForgeWatch {events,..})]=wakes.as_slice() else {panic!("one watch-origin prompt row: {wakes:?}")};
+        assert!(text.to_ascii_lowercase().contains("closed without merging"),"the row reads the watch status: {text}");
         assert!(events.iter().any(|event|event.watch_id==id && event.summary.as_deref().is_some_and(|summary|summary.to_ascii_lowercase().contains("closed without merging"))));
         let directive=runtime.core().latest_user_directive(&thread,&runtime.core().active_binding(&thread)?.unwrap().id)?;
         assert!(directive.as_ref().is_none_or(|(_,text)|text.is_empty()),"a wake is never a user request: {directive:?}");

@@ -1,6 +1,5 @@
 import type { TurnMark } from "@melonsmasher/noli-contracts";
 import type { TimelineRow } from "@melonsmasher/noli-presentation/timeline";
-import { humanText } from "./watch-wake";
 
 export type TurnTarget = { id: string; preview: string };
 export type TurnNavigation = { turns: readonly TurnTarget[]; current: number };
@@ -15,12 +14,11 @@ function preview(text: string): string {
 export function turnTarget(row: TimelineRow): TurnTarget | null {
   if (row.kind !== "message") return null;
   const body = row.item.body;
-  const text = humanText(body);
-  if (text === null) return null;
+  if (body.kind !== "prompt" && body.kind !== "user_message") return null;
   if (row.annotation && row.annotation.userSubmission === undefined) return null;
   const cached = targets.get(row.item);
   if (cached?.id === row.id) return cached;
-  const target = { id: row.id, preview: preview(text) };
+  const target = { id: row.id, preview: preview(body.text) };
   targets.set(row.item, target);
   return target;
 }

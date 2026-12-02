@@ -2199,7 +2199,8 @@ class AppStore {
    *  references on resend. */
   #offerFailedRestore(open: OpenThread, item: TimelineItem): void {
     const body = item.body;
-    if (body.kind !== "prompt" || body.state !== "failed") return;
+    // A prompt Noli started itself (a watch wake) is not the human's input to restore.
+    if (body.kind !== "prompt" || body.state !== "failed" || body.origin) return;
     const previous = open.snapshot.items.find(current => current.id === item.id);
     if (previous?.body.kind !== "prompt" || (previous.body.state !== "pending" && previous.body.state !== "delivering")) return;
     const draft = this.composerDraft(`${open.key}#${open.snapshot.thread.binding_id ?? ""}`);

@@ -768,8 +768,7 @@ impl Core {
     /// of a snapshot, oldest first: the newest [`MAX_TURN_MARKS`] of them,
     /// each with the start of its text. The same items `history` pages bring,
     /// so a client can mark turns it has not loaded yet. One seek of
-    /// `timeline_prompts`; only prompt bodies are read. Prompts Noli started
-    /// itself (a watch wake) are not the human's turns.
+    /// `timeline_prompts`; only prompt bodies are read.
     pub fn turn_marks(
         &self,
         thread: &ThreadId,
@@ -781,7 +780,7 @@ impl Core {
             let conn = self.read()?;
             let mut stmt = conn.prepare(
                 "SELECT item_id, substr(json_extract(body, '$.text'), 1, ?6) FROM timeline
-                 WHERE thread_id = ?1 AND json_extract(body, '$.kind') = 'prompt' AND json_extract(body, '$.origin') IS NULL AND on_path = 1
+                 WHERE thread_id = ?1 AND json_extract(body, '$.kind') = 'prompt' AND on_path = 1
                    AND (binding_id = ?2 OR (binding_id = '' AND json_extract(body, '$.state') IS NOT 'cancelled'))
                    AND (ord < ?3 OR (ord = ?3 AND item_id < ?4))
                  ORDER BY ord DESC, item_id DESC

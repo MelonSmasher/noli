@@ -1228,6 +1228,20 @@ pub enum TurnOrigin {
     },
 }
 
+impl TurnOrigin {
+    /// The prompt row's readable text, in place of what the agent received.
+    pub fn status(&self) -> String {
+        match self {
+            Self::ForgeWatch { events, .. } => {
+                let parts = events.iter().map(|event| event.summary.clone().unwrap_or_else(|| {
+                    serde_json::to_value(event.class).ok().and_then(|class| class.as_str().map(|class| class.replace('_', " "))).unwrap_or_default()
+                })).collect::<Vec<_>>();
+                if parts.is_empty() { "Forge watch: update".into() } else { format!("Forge watch: {}", parts.join("; ")) }
+            }
+        }
+    }
+}
+
 /// One journal event a watch wake delivered, as shown in the timeline.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WatchWakeEvent {

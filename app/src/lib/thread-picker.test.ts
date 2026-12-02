@@ -66,15 +66,17 @@ test("thread snapshot captures only readable on-path messages of the authenticat
   for (const excluded of ["private reasoning", "tool bytes", "other binding", "off branch", "not sent", "unverified preview"]) expect(snapshot).not.toContain(excluded);
 });
 
-test("a watch wake exports as a system row, never as the user or its raw envelope", () => {
-  const envelope = '[{"author_role":"system","class":"ci_state","count":1,"event_id":10,"watch_id":"w"}]';
+test("a watch wake exports as a system row, never as the user's message", () => {
+  const status = "Forge watch: Pipeline 4672: queued";
+  const origin = { kind: "forge_watch" as const, wake_id: "wake", events: [{ watch_id: "w", event_id: 10, class: "ci_state" as const, count: 1, summary: "Pipeline 4672: queued" }] };
   const history: HistoryPage = { items: [
-    item("human", { kind: "prompt", delivery: "prompt", state: "sent", text: envelope }),
-    item("wake", { kind: "prompt", delivery: "prompt", state: "sent", text: envelope, origin: { kind: "forge_watch", wake_id: "wake", events: [{ watch_id: "w", event_id: 10, class: "ci_state", count: 1, summary: "Pipeline 4672: queued" }] } }),
+    item("human", { kind: "prompt", delivery: "prompt", state: "sent", text: status }),
+    item("wake", { kind: "prompt", delivery: "prompt", state: "sent", text: status, origin }),
+    item("failed-wake", { kind: "prompt", delivery: "prompt", state: "failed", text: "Forge watch: retried", origin }),
   ] };
   const snapshot = threadSnapshot(candidate(), history);
-  expect(snapshot).toContain(`User: ${envelope}\n\nSystem: Forge watch: Pipeline 4672: queued`);
-  expect(snapshot.split(envelope)).toHaveLength(2);
+  expect(snapshot).toContain(`User: ${status}\n\nSystem: ${status}`);
+  expect(snapshot).not.toContain("retried");
 });
 
 test("captured snapshot bounds unicode bytes and token JSON escaping, retaining recent messages", () => {

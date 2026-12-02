@@ -763,7 +763,9 @@ pub(crate) fn project_decided(
                 Some(turn_id),
                 Placement::new(binding_id),
                 &TimelineBody::Prompt {
-                    text: text.clone(),
+                    // `turns.text` keeps what the agent received for echo
+                    // matching; people and referenced history read the status.
+                    text: origin.as_ref().map_or_else(|| text.clone(), noli_ui_api::TurnOrigin::status),
                     images: images.clone(),
                     delivery: *delivery,
                     state: PromptState::Delivering,
