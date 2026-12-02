@@ -523,6 +523,9 @@ impl PolicyRouter {
                     feature: capability.unwrap_or("model capability").into(),
                 });
             }
+            if !blocked {
+                return Err(RouteError::AllTried);
+            }
             if blocked && all_overloaded {
                 return Err(RouteError::AllOverloaded {
                     next_available_ms: next,

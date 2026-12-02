@@ -74,6 +74,13 @@ pub(super) fn route(
             next_available_ms,
             accounts: Vec::new(),
         },
+        // To callers, a pool whose every account was tried is transiently exhausted.
+        RouteError::AllTried => GatewayError::PoolExhausted {
+            model: model.into(),
+            reason: PoolExhaustionReason::BusyOrCooling,
+            next_available_ms: None,
+            accounts: Vec::new(),
+        },
         RouteError::AllOverloaded { next_available_ms } => GatewayError::Upstream { class: ErrorClass::Overloaded,
         status: if protocol == WireProtocol::AnthropicMessages {
             529

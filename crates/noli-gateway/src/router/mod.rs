@@ -138,6 +138,10 @@ pub enum RouteError {
         /// When the earliest account becomes available (Unix ms).
         next_available_ms: Option<i64>,
     },
+    /// Every account that could take the request was already tried, and
+    /// none is cooling, limited or busy.
+    #[error("every account for the model was tried")]
+    AllTried,
     /// Every eligible account is cooling only because its provider is overloaded.
     #[error("all accounts for the model are overloaded")]
     AllOverloaded {
