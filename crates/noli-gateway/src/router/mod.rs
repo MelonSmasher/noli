@@ -297,7 +297,9 @@ pub trait Router: Send + Sync {
     /// latency).
     fn observe(&self, candidate: &RouteCandidate, observation: &AttemptObservation);
     /// Why `account` cannot take `upstream_model` for a request with `needs`
-    /// now, for an exhausted pool's error text. Never consulted for scheduling.
+    /// now, for an exhausted pool's error text and to tell a fallback that is
+    /// really blocked from one whose accounts all refused the request. Never
+    /// consulted for scheduling.
     fn blocked(&self, _account: &AccountId, _upstream_model: &str, _needs: &crate::canonical::CapabilityNeeds, _now_ms: i64)
         -> Option<crate::canonical::AccountBlockCause>
     {

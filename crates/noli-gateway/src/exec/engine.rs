@@ -17,7 +17,7 @@ use crate::accounts::AccountRecord;
 use crate::auth::AccessProvider;
 use crate::auth::lifecycle::now_ms;
 use crate::caller::{CallerIdentity, CallerKind};
-use crate::canonical::{ErrorClass, GatewayError, StreamEvent};
+use crate::canonical::{AccountBlockCause, ErrorClass, GatewayError, StreamEvent};
 use crate::catalog::Catalog;
 use crate::ids::{AccountId, AttemptId, MachineId, RequestId};
 use crate::ledger::{Ledger, NewRequest, RequestOutcome, RequestStatus};
@@ -334,7 +334,11 @@ impl GatewayExecutor {
                             diagnostic: None,
                         });
                     }
-                    last = error;
+                    // A fallback that no longer resolves cannot serve: the
+                    // outcome that sent the request to it stands.
+                    if model_index == 0 {
+                        last = error;
+                    }
                     continue;
                 }
             };
@@ -343,10 +347,11 @@ impl GatewayExecutor {
             let mut incompatible = Vec::new();
             let mut unsupported: Vec<(&AccountId, String)> = Vec::new();
             let mut tried = Vec::new();
+            let mut model_native = true;
             // Gateway policy owns every retry and records every attempt. Native
             // clients disable their independent retry loops.
             let rounds = snapshot.rounds.max(1);
-            for round in 0..rounds {
+            'rounds: for round in 0..rounds {
                 if round > 0 && patience.is_zero() {
                     break;
                 }
@@ -378,6 +383,11 @@ impl GatewayExecutor {
                                     diagnostic: None,
                                 });
                             }
+                            // No account of this fallback offers what the
+                            // request needs: skip it, never report it.
+                            if model_index > 0 && matches!(error, GatewayError::Capability { .. }) {
+                                break 'rounds;
+                            }
                             if !matches!(
                                 error,
                                 GatewayError::PoolExhausted { .. }
@@ -387,6 +397,23 @@ impl GatewayExecutor {
                                     }
                             ) {
                                 return Err(error);
+                            }
+                            // Once every account a fallback offered refused the
+                            // body, its re-plan reports an exhausted pool that
+                            // nothing is blocking: the fallback is unusable, not busy.
+                            if model_index > 0
+                                && !tried.is_empty()
+                                && tried.iter().all(|account| incompatible.contains(&account))
+                                && !available.iter().any(|other| {
+                                    !tried.contains(&other.account)
+                                        && snapshot.router.blocked(&other.account, &other.upstream_model, &needs, now_ms())
+                                            .is_some_and(|cause| matches!(cause,
+                                                AccountBlockCause::UsageLimit { .. } | AccountBlockCause::Credential
+                                                | AccountBlockCause::AwaitingRefresh | AccountBlockCause::Cooling { .. }
+                                                | AccountBlockCause::Busy))
+                                })
+                            {
+                                break 'rounds;
                             }
                             if failures.is_empty() && incompatible.len() != available.len() {
                                 failures.observe(error, now_ms());
@@ -398,7 +425,7 @@ impl GatewayExecutor {
                     // one account. An untried metered candidate can recover on
                     // a later request even if this round spends only native
                     // attempts; it must not inherit terminal native replay.
-                    native_only = native_only && candidates.iter().all(|candidate| {
+                    model_native = model_native && candidates.iter().all(|candidate| {
                         snapshot.accounts.get(&candidate.account).is_some_and(|account| {
                             crate::auth::native::supported(account.family, &candidate.channel)
                         })
@@ -435,28 +462,40 @@ impl GatewayExecutor {
                         .accounts
                         .get(&candidate.account)
                         .ok_or(GatewayError::Internal)?;
-                    let mut projected = source_body.clone();
+                    let mut projected = Ok(source_body.clone());
                     if let Some(canonical) = request.operation.canonical() {
                         let target = crate::canonical::ReasoningOrigin {
                             family: model.family,
                             account: model.account.clone(),
                             upstream_model: model.upstream_model.clone(),
                         };
-                        if let Some(adapter) = history_adapter {
-                            projected = adapter.project_history(canonical, caller, Some(&target), request.protocol, projected).await
-                                .map_err(|error| error::provider(error, canonical.model.as_str()))?;
+                        if let Some(adapter) = history_adapter
+                            && let Ok(body) = projected
+                        {
+                            projected = match adapter.project_history(canonical, caller, Some(&target), request.protocol, body).await
+                                .map_err(|error| error::provider(error, canonical.model.as_str()))
+                            {
+                                // History from another origin may not project onto
+                                // this fallback account; its siblings may still serve.
+                                Err(error @ GatewayError::Capability { .. }) if model_index > 0 => Err(error),
+                                Err(error) => return Err(error),
+                                Ok(body) => Ok(body),
+                            };
                         }
-                        if model_index > 0 {
-                            projected = super::prepare::fit_output_cap(request.protocol, projected,
+                        if model_index > 0
+                            && let Ok(mut body) = projected
+                        {
+                            body = super::prepare::fit_output_cap(request.protocol, body,
                                 canonical.output.max_tokens, model.capabilities.max_output_tokens)?;
-                            projected = super::prepare::drop_transport_hints(request.protocol, model.protocol, canonical, projected)?;
-                            projected = super::prepare::strip_plaintext_reasoning(request.protocol, projected).await?;
+                            body = super::prepare::drop_transport_hints(request.protocol, model.protocol, canonical, body)?;
+                            body = super::prepare::strip_plaintext_reasoning(request.protocol, body).await?;
                             if managed(caller) {
-                                projected = super::prepare::relax_strict_tools(request.protocol, model.protocol, projected)?;
+                                body = super::prepare::relax_strict_tools(request.protocol, model.protocol, body)?;
                             }
+                            projected = Ok(body);
                         }
                     }
-                    let prepared = super::prepare::body(request, model, projected)
+                    let prepared = projected.and_then(|projected| super::prepare::body(request, model, projected))
                         .and_then(|body| {
                             let (applicability, surface) = super::prepare::applicability(
                                 &body,
@@ -625,6 +664,13 @@ impl GatewayExecutor {
                     patience = patience.saturating_sub(waiting.elapsed());
                 }
             }
+            // A fallback whose accounts recorded no failure or blocker, only
+            // refusals, cannot serve this request: the outcome that sent the
+            // request here stands, and later fallbacks keep their turn.
+            if model_index > 0 && failures.is_empty() {
+                continue;
+            }
+            native_only = native_only && model_native;
             last = match rejection {
                 // Every account now refuses this body, including any that failed
                 // earlier for another reason: the refusal is the real answer.

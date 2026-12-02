@@ -2424,6 +2424,255 @@ async fn long_quota_reset_preserves_patience_for_ready_background_fallback() {
     assert!(fixture.router.rounds.lock().iter().all(|round| *round == 0));
 }
 
+/// #158: OMP's Main role (`default`) behind a cooling primary. account-0
+/// serves the primary `gpt-5.4` and `gpt-5.2` through the OpenAI API;
+/// account-1 is a compatible endpoint whose `gpt-5.3-codex` takes neither
+/// parallel tool calls nor temperature. `codex_api` adds account-2, which
+/// offers `gpt-5.3-codex` through the OpenAI API. `adapter_rejects` keeps
+/// parallel tools in account-1's discovered capabilities but not in its
+/// adapter, so only the attempt itself refuses them. `cooldowns` cool more
+/// models until the same instant, which is returned.
+async fn cooling_primary(
+    mock: &MockUpstream,
+    fallbacks: &[&str],
+    codex_api: bool,
+    adapter_rejects: bool,
+    cooldowns: &[(&str, &str, ErrorClass)],
+    configure: impl FnOnce(&mut RoutingPolicy),
+) -> (Fixture, i64) {
+    use noli_gateway::policy::project_router::RouterConfig;
+    use noli_gateway::provider::openai_compat::{CompatibleModel, OpenAiCompatibleAdapter};
+    use noli_gateway::router::cooldown::{Cooldown, CooldownBinding, RoutingState, SqliteRoutingState};
+    use noli_gateway::router::{PolicyRouter, SystemClock};
+    let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
+    let compatible = |parallel_tools| {
+        let mut adapter = OpenAiCompatibleAdapter::new().unwrap();
+        adapter.set_models(url.clone(), vec![CompatibleModel {
+            id: "gpt-5.3-codex".into(),
+            protocol: WireProtocol::OpenAiResponses,
+            capabilities: noli_gateway::provider::ModelCapabilities {
+                parallel_tools,
+                controls: Some(controls(false)),
+                ..noli_gateway::provider::openai_compat::default_capabilities()
+            },
+        }]).unwrap();
+        Arc::new(adapter)
+    };
+    let openai: Arc<dyn ProviderAdapter> =
+        Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
+    let mut entries: Vec<(Arc<dyn ProviderAdapter>, Channel, &[&str])> = vec![
+        (openai.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4", "gpt-5.2"]),
+        (compatible(adapter_rejects), Channel::Custom { base_url: url.clone() }, &["gpt-5.3-codex"]),
+    ];
+    if codex_api {
+        entries.push((openai, Channel::ApiKey { workspace_id: None }, &["gpt-5.3-codex"]));
+    }
+    let mut policy = RoutingPolicy::default();
+    policy.patience.max_wait_s = 0;
+    policy.roles.insert(RoleName::new("default"), RoleRoute {
+        primary: ModelRef::new("gpt-5.4"),
+        effort: None,
+        fallbacks: fallbacks.iter().copied().map(ModelRef::new).collect(),
+    });
+    configure(&mut policy);
+    let mut fixture = Fixture::with_accounts(&entries, policy, 1);
+    let now = noli_gateway::auth::lifecycle::now_ms();
+    let until = now + 60_000;
+    let state = SqliteRoutingState(fixture.store.clone());
+    for (account, model, class) in [("account-0", "gpt-5.4", ErrorClass::Transient)].iter().chain(cooldowns) {
+        state.save(&Cooldown {
+            account: AccountId::new(*account),
+            model: (*model).into(),
+            until_ms: until,
+            failures: 1,
+            class: *class,
+            binding: CooldownBinding::Administrative,
+            quota: None,
+            observed_ms: now,
+        }).unwrap();
+    }
+    let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+    snapshot.router = Arc::new(PolicyRouter::new(
+        RouterConfig::from_catalog((*snapshot.policy).clone(), (*snapshot.catalog).clone(), now),
+        Arc::new(noli_gateway::quota::QuotaReader::new(fixture.store.clone())),
+        Arc::new(noli_gateway::pricing::Pricing::new(fixture.store.clone())),
+        Arc::new(state),
+        Arc::new(SystemClock),
+        91,
+    ).unwrap());
+    if adapter_rejects {
+        snapshot.providers.replace(compatible(false));
+    }
+    fixture.executor.source = Arc::new(Source(snapshot));
+    (fixture, until)
+}
+/// A managed Main-role request: `parallel` asks for parallel tool calls,
+/// otherwise it sets a temperature.
+fn main_role_request(parallel: bool) -> ClientRequest {
+    let mut req = if parallel { request(false) } else { sampling_request() };
+    if parallel {
+        req.body = Bytes::from(json!({"model":"gpt-5.4","input":"hello","stream":false,"parallel_tool_calls":true,
+            "tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}).to_string());
+        req.operation = ClientOperation::Generate(
+            noli_gateway::protocol::parse_request(req.protocol, &req.body, None).unwrap(),
+        );
+    }
+    req.role = Some(RoleName::new("default"));
+    req
+}
+/// The cooling primary's own retryable 429, never a fallback's refusal.
+fn assert_primary_cooling(chunks: &[ClientChunk], until: i64, case: &str) {
+    use noli_gateway::canonical::{AccountBlock, AccountBlockCause, PoolExhaustionReason};
+    let error = error(chunks);
+    let GatewayError::PoolExhausted { reason, model, next_available_ms, accounts } = error else {
+        panic!("{case}: {chunks:?}");
+    };
+    assert_eq!((*reason, model.as_str()), (PoolExhaustionReason::BusyOrCooling, "gpt-5.4"), "{case}");
+    assert!(next_available_ms.is_some_and(|at| at.abs_diff(until) <= 1_000), "{case}: {next_available_ms:?} vs {until}");
+    assert_eq!(accounts, &[AccountBlock { account: "account-0".into(), cause: AccountBlockCause::Cooling { until_ms: until } }], "{case}");
+    assert_eq!(noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error).0, 429, "{case}");
+}
+
+#[tokio::test]
+async fn fallback_that_cannot_serve_keeps_the_cooling_primarys_429() {
+    for case in ["router", "prepare", "adapter", "replan", "missing"] {
+        let mock = MockUpstream::start().await;
+        let fallbacks: &[&str] = if case == "missing" { &["gpt-missing", "gpt-5.3-codex"] } else { &["gpt-5.3-codex"] };
+        let (fixture, until) = cooling_primary(&mock, fallbacks, case == "replan", case == "adapter", &[], |policy| {
+            // account-2 offers the fallback, but routing never plans it.
+            if case == "replan" {
+                policy.accounts.insert(AccountId::new("account-2"), noli_gateway::policy::AccountRule { weight: 0, ..Default::default() });
+            }
+        }).await;
+        let chunks = collect(&fixture, main_role_request(matches!(case, "router" | "adapter" | "missing"))).await;
+        assert_primary_cooling(&chunks, until, case);
+        let rows = if case == "adapter" { vec![("failed_before_delivery".into(), None)] } else { Vec::new() };
+        assert_eq!(fixture.rows(), rows, "{case}");
+        assert!(mock.requests().is_empty(), "{case}");
+    }
+}
+
+#[tokio::test]
+async fn fallback_with_its_own_outcome_reports_it_despite_a_refusing_account() {
+    use noli_gateway::canonical::{PoolExhaustionReason, QuotaScope};
+    for case in ["dispatched", "preflight", "quota", "overloaded"] {
+        let mock = MockUpstream::start().await;
+        mock.repeat(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS,
+            &json!({"error":{"code":"rate_limit_exceeded"}})).header("retry-after", "7"));
+        let blocked = match case {
+            "quota" => vec![("account-2", "gpt-5.3-codex", ErrorClass::QuotaExhausted { scope: QuotaScope::Model, resets_ms: None })],
+            "overloaded" => vec![("account-2", "gpt-5.3-codex", ErrorClass::Overloaded)],
+            _ => Vec::new(),
+        };
+        let (fixture, _) = cooling_primary(&mock, &["gpt-5.3-codex"], true, false, &blocked, |_| {}).await;
+        if case == "preflight" {
+            let account = AccountId::new("account-2");
+            fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        // account-1 refuses the temperature; account-2 has its own outcome.
+        let chunks = collect(&fixture, main_role_request(false)).await;
+        let error = error(&chunks);
+        match case {
+            "dispatched" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, model, .. }
+                if model == "gpt-5.3-codex"), "{case}: {chunks:?}"),
+            "preflight" => assert!(matches!(error, GatewayError::Preflight { .. }), "{case}: {chunks:?}"),
+            "quota" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::QuotaExhausted, model, .. }
+                if model == "gpt-5.3-codex"), "{case}: {chunks:?}"),
+            _ => assert!(matches!(error, GatewayError::Upstream { class: ErrorClass::Overloaded, .. }), "{case}: {chunks:?}"),
+        }
+        let sent = mock.requests();
+        assert_eq!(sent.len(), usize::from(case == "dispatched"), "{case}");
+        if let Some(sent) = sent.first() {
+            assert_eq!(sent.json()["model"], "gpt-5.3-codex");
+        }
+    }
+}
+
+#[tokio::test]
+async fn fallback_that_cannot_serve_lets_a_later_fallback_serve() {
+    let mock = MockUpstream::start().await;
+    mock.push(Method::POST, "/responses", success());
+    let (fixture, _) = cooling_primary(&mock, &["gpt-5.3-codex", "gpt-5.2"], false, false, &[], |_| {}).await;
+    let chunks = collect(&fixture, main_role_request(true)).await;
+    assert!(matches!(chunks.as_slice(), [ClientChunk::Raw(_)]), "{chunks:?}");
+    assert_eq!(fixture.rows(), vec![("succeeded".into(), Some(200))]);
+    let sent = mock.requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].json()["model"], "gpt-5.2");
+}
+
+#[tokio::test]
+async fn primary_refusal_and_fallbackless_cooling_keep_their_own_errors() {
+    // A primary that cannot serve the request still refuses it.
+    let mock = MockUpstream::start().await;
+    let (fixture, _) = cooling_primary(&mock, &[], false, false, &[], |policy| {
+        policy.roles.insert(RoleName::new("default"), RoleRoute {
+            primary: ModelRef::new("gpt-5.3-codex"),
+            effort: None,
+            fallbacks: vec![ModelRef::new("gpt-5.2")],
+        });
+    }).await;
+    let chunks = collect(&fixture, main_role_request(true)).await;
+    assert!(matches!(error(&chunks), GatewayError::Capability { feature, model } if feature == "parallel tools" && model == "gpt-5.3-codex"), "{chunks:?}");
+    assert_eq!(noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks)).0, 400);
+    // A cooling primary without fallbacks reports its cooldown.
+    let mock = MockUpstream::start().await;
+    let (fixture, until) = cooling_primary(&mock, &[], false, false, &[], |_| {}).await;
+    assert_primary_cooling(&collect(&fixture, main_role_request(true)).await, until, "no fallbacks");
+    assert!(fixture.rows().is_empty());
+}
+
+/// #158: a metered fallback that refuses the request is skipped as if it
+/// were not configured, so the native primary's spent retry stays terminal.
+#[cfg(unix)]
+#[tokio::test]
+async fn skipped_metered_fallback_keeps_native_retry_exhaustion() {
+    let mock = MockUpstream::start().await;
+    mock.repeat(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS,
+        &json!({"error":{"code":"usage_limit_reached"}})));
+    let mut policy = RoutingPolicy::default();
+    policy.roles.insert(RoleName::new("default"), RoleRoute {
+        primary: ModelRef::new("gpt-5.4"),
+        effort: None,
+        fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
+    });
+    let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+    // account-0 serves only the primary through the official client;
+    // account-1 serves only the metered fallback, which refuses temperature.
+    let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+    let metered = snapshot.accounts.get_mut(&AccountId::new("account-1")).unwrap();
+    metered.channel = Channel::ApiKey { workspace_id: None };
+    fixture.store.upsert(metered.clone()).unwrap();
+    for (account, model) in [("account-0", "gpt-5.4"), ("account-1", "gpt-5.3-codex")] {
+        let record = &snapshot.accounts[&AccountId::new(account)];
+        let mut capabilities = snapshot.catalog.resolve(model, &caller(true).scope, 2).unwrap()
+            .iter().find(|resolved| resolved.account == record.id).unwrap().capabilities.clone();
+        if account == "account-1" {
+            capabilities.controls = Some(controls(false));
+        }
+        fixture.store.save_catalog_snapshot(&record.id, 1, Some(vec![DiscoveredModel {
+            id: model.into(), display_name: None, capabilities: Some(capabilities),
+        }])).unwrap();
+    }
+    let catalog = CatalogStore::new(fixture.store.clone());
+    catalog.register(adapter).unwrap();
+    snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+    fixture.router = Arc::new(FakeRouter { catalog: snapshot.catalog.clone(), rounds: Mutex::default(), admitted: Mutex::default(), observed: Mutex::default() });
+    snapshot.router = fixture.router.clone();
+    fixture.executor.source = Arc::new(Source(snapshot));
+    let mut request = replay_request(json!([{"role":"user","content":"fallback boundary"}]));
+    request.body = Bytes::from(json!({"model":"gpt-5.4","stream":true,"temperature":0.5,
+        "input":[{"role":"user","content":"fallback boundary"}]}).to_string());
+    request.operation = ClientOperation::Generate(noli_gateway::protocol::parse_request(request.protocol, &request.body, None).unwrap());
+    request.role = Some(RoleName::new("default"));
+    let termination = request.termination.clone();
+    let chunks = collect(&fixture, request).await;
+    assert!(matches!(error(&chunks), GatewayError::PoolExhausted { model, .. } if model == "gpt-5.4"), "{chunks:?}");
+    assert_eq!(mock.requests().len(), 1);
+    assert_eq!(*fixture.router.admitted.lock(), [AccountId::new("account-0")]);
+    assert!(termination.native_retry_exhausted());
+}
+
 #[tokio::test]
 async fn websocket_native_regression_after_delivery_never_reaches_client_or_replays() {
     use support::mock_upstream::{WsFrame, WsStep};
