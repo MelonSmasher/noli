@@ -18,7 +18,7 @@
   import TaskSnapshotDiff from "./TaskSnapshotDiff.svelte";
   import { longPrompt, type TurnFiles as TurnFilesData } from "@melonsmasher/noli-presentation/timeline";
   import TurnFiles from "./TurnFiles.svelte";
-  import { watchWake, watchWakeEvents } from "$lib/watch-wake";
+  import { SHOWN_WAKE_EVENTS, watchWake, watchWakeEvents } from "$lib/watch-wake";
 
   let {
     item,
@@ -116,13 +116,14 @@
   </article>
 {:else if item.body.kind === "prompt" && watchWake(item.body)}
   <!-- Noli woke the agent for a forge watch: a read-only system row, never the human's bubble or the agent's envelope. -->
-  {@const wake = watchWake(item.body)!}
+  {@const events = watchWakeEvents(watchWake(item.body)!)}
+  {@const more = opened("watch-wake") ? 0 : Math.max(0, events.length - SHOWN_WAKE_EVENTS)}
   {@const outcome = item.body.state === "failed" || item.body.state === "unknown" || item.body.state === "cancelled" ? PROMPT_STATE_LABEL[item.body.state] : null}
   <div class="divider watch-wake" role="note" aria-label="Forge watch update">
     <span class="line"></span>
     <span class="divider-label">
       <Icon name="radio" size={12} /><strong>Forge watch</strong>
-      <span class="detail">·&nbsp;{#each watchWakeEvents(wake) as event, index (index)}{#if index > 0}; {/if}{#if event.link}<a href={event.link} onclick={(click) => { click.preventDefault(); void store.openLink(event.link!); }}>{event.text}</a>{:else}{event.text}{/if}{:else}update{/each}{#if outcome}&nbsp;· {outcome}{/if}</span>
+      <span class="detail">·&nbsp;{#each more ? events.slice(0, SHOWN_WAKE_EVENTS) : events as event, index (index)}{#if index > 0}{"; "}{/if}{#if event.link}<a href={event.link} onclick={(click) => { click.preventDefault(); void store.openLink(event.link!); }}>{event.text}</a>{:else}{event.text}{/if}{:else}update{/each}{#if events.length > SHOWN_WAKE_EVENTS}{"; "}<button class="wake-more" type="button" aria-expanded={!more} onclick={() => setOpen("watch-wake", !!more)}>{more ? `${more} more` : "show less"}</button>{/if}{#if outcome}&nbsp;· {outcome}{/if}</span>
     </span>
     <span class="line"></span>
   </div>
@@ -469,6 +470,9 @@
   .divider-label .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
   /* A coalesced wake wraps so every run link stays reachable. */
   .watch-wake .divider-label .detail { white-space: normal; }
+  .watch-wake .divider-label strong { white-space: nowrap; }
+  .wake-more { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+  .wake-more:hover { color: var(--text); }
   @media (prefers-reduced-motion: reduce) { .divider-label .caret { transition: none; } }
   .compaction-summary {
     width: 100%;

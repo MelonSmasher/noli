@@ -14,7 +14,10 @@ export function humanText(body: TimelineBody): string | null {
   return body.kind === "prompt" && !body.origin ? body.text : null;
 }
 
-/** One readable status per delivered watch event, with its web page when it is one. */
+/** Events a wake row names before its disclosure (as `TurnOrigin::status`). */
+export const SHOWN_WAKE_EVENTS = 3;
+
+/** One readable status per watch event, with its web page when it is one. */
 export function watchWakeEvents(wake: WatchWake): { text: string; link: string | null }[] {
   return wake.events.map(event => ({
     text: event.summary || event.class.replaceAll("_", " "),

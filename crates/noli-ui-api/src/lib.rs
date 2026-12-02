@@ -1229,13 +1229,18 @@ pub enum TurnOrigin {
 }
 
 impl TurnOrigin {
+    /// Events a wake row names; a coalesced wake counts the rest. The app
+    /// row (`watch-wake.ts`) uses the same bound.
+    const SHOWN_EVENTS: usize = 3;
+
     /// The prompt row's readable text, in place of what the agent received.
     pub fn status(&self) -> String {
         match self {
             Self::ForgeWatch { events, .. } => {
-                let parts = events.iter().map(|event| event.summary.clone().unwrap_or_else(|| {
+                let mut parts = events.iter().take(Self::SHOWN_EVENTS).map(|event| event.summary.clone().unwrap_or_else(|| {
                     serde_json::to_value(event.class).ok().and_then(|class| class.as_str().map(|class| class.replace('_', " "))).unwrap_or_default()
                 })).collect::<Vec<_>>();
+                if events.len() > Self::SHOWN_EVENTS { parts.push(format!("{} more", events.len() - Self::SHOWN_EVENTS)); }
                 if parts.is_empty() { "Forge watch: update".into() } else { format!("Forge watch: {}", parts.join("; ")) }
             }
         }
@@ -4554,5 +4559,23 @@ mod workspace_search_tests {
         });
         assert_eq!(serde_json::to_value(&result).expect("encode"), value);
         assert_eq!(serde_json::from_value::<UiCommandResult>(value).expect("result"), result);
+    }
+}
+
+#[cfg(test)]
+mod turn_origin_tests {
+    use super::*;
+
+    /// A wake coalesces up to 128 events; its row stays one short line.
+    #[test]
+    fn watch_status_names_three_events_and_counts_the_rest() {
+        let event = |id: i64, summary: Option<&str>| WatchWakeEvent {
+            watch_id: "w".into(), event_id: id, class: EventClass::CiState, count: 1, summary: summary.map(Into::into), link: None,
+        };
+        let origin = |events| TurnOrigin::ForgeWatch { wake_id: "wake".into(), events };
+        assert_eq!(origin(vec![]).status(), "Forge watch: update");
+        assert_eq!(origin(vec![event(1, Some("Run 1: queued")), event(2, None)]).status(), "Forge watch: Run 1: queued; ci state");
+        let many = origin((0..128).map(|id| event(id, Some("Run: queued"))).collect());
+        assert_eq!(many.status(), "Forge watch: Run: queued; Run: queued; Run: queued; 125 more");
     }
 }
