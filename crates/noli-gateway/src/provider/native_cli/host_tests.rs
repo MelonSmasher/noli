@@ -844,15 +844,73 @@ fn native_rejection_records_the_official_error_enum() {
     assert_eq!(unknown.code, Some(UpstreamErrorCode::Unrecognized));
 }
 
-#[test]
-fn native_capability_errors_keep_only_allowlisted_reasons() {
-    let mut features = std::collections::BTreeSet::new();
-    for code in ["unsupported_metadata", "unsupported_system_prompt", "unsupported_beta", "unsupported_request_option"] {
-        let ProviderError::Unsupported(feature) = native_error(&json!({"code":code,"class":"unsupported","message":"synthetic-secret-do-not-expose"})) else { panic!("capability classification lost") };
-        assert!(feature.contains(code), "safe reason lost at native boundary");
-        assert!(!feature.contains("synthetic-secret"));
-        assert!(features.insert(feature), "distinct capability failures collapse together");
+/// #148: the worker rewrote every specific native code to
+/// `native_client_failed`, so the Gateway could not name a refusal and called
+/// a broken stream contract a missing model capability. Both JSONL ends are
+/// production code; only the provider is synthetic, raising errors shaped
+/// exactly as claude.mjs raises them.
+#[tokio::test]
+async fn native_refusals_and_broken_streams_keep_their_code_across_the_real_worker() {
+    let provider = r#"export async function createProvider({emit}) {
+      return {
+        async importCredentials() {},
+        async infer({id,body}) {
+          const fail = kind => Object.assign(new Error('synthetic-secret-do-not-expose'), {code: body.code, class: kind});
+          if (!body.stream) throw fail('unsupported');
+          await emit({type:'input_status',id,status:'dispatched'});
+          await emit({type:'sse',id,data:'event: ping\ndata: {"type":"ping"}\n\n'});
+          throw fail(body.kind);
+        }
+      };
+    }"#;
+    let context = RequestContext { omit_omp_session_metadata: false, session: "refusals".into(), purpose: super::super::RequestPurpose::Auxiliary, omit_omp_cache_key: false };
+    let mut reasons = std::collections::BTreeSet::new();
+    // (code, after output, class), each shaped exactly as claude.mjs raises it.
+    for (code, stream, kind) in [("unsupported_metadata", false, "unsupported"), ("unsupported_system_prompt", false, "unsupported"),
+        ("unsupported_beta", false, "unsupported"), ("unsupported_tool_name", false, "unsupported"),
+        ("unsupported_request_option", false, "unsupported"), ("synthetic-secret-do-not-expose", false, "unsupported"),
+        ("native_duplicate_response", true, "transient"), ("native_tool_identity_missing", true, "transient"),
+        ("native_historical_tool_replay", true, "unsupported")]
+    {
+        let fixture = Fixture::new().await;
+        let host = real_worker_host(&fixture, provider);
+        let params = json!({"id":"refusal","body":{"code":code,"stream":stream,"kind":kind}});
+        let mut output = host.call(&fixture.account, &fixture.account.access, &context, None, "infer", params,
+            CancellationToken::new(), Some((Arc::new(AtomicBool::new(false)), AttemptProgress::default()))).await.unwrap();
+        fixture.entered.notified().await; fixture.release.notify_one();
+        let error = tokio::time::timeout(Duration::from_secs(15), async {
+            loop { if let Err(error) = output.recv().await.expect("native call ended without a result") { break error; } }
+        }).await.unwrap();
+        match (code, error) {
+            ("native_duplicate_response" | "native_tool_identity_missing", ProviderError::Upstream { class: class @ crate::canonical::ErrorClass::Transient, status, retry_after_ms, diagnostic }) => {
+                assert_eq!(diagnostic.map(|diagnostic| diagnostic.event), Some(Some(crate::canonical::UpstreamEvent::InvalidFrame)), "no cooldown marker");
+                // OMP retries a mid-stream overloaded/5xx error; it ends the turn on a 400.
+                let gateway = crate::canonical::GatewayError::Upstream { class, status, retry_after_ms, diagnostic };
+                let (_, body) = crate::protocol::encode_error(crate::canonical::WireProtocol::AnthropicMessages, &gateway);
+                let body = String::from_utf8(body.to_vec()).unwrap();
+                assert!(body.contains("overloaded_error") && body.contains("gateway status 503"), "{body}");
+            }
+            // Codex option refusals can depend on the selected account's model, and a replayed
+            // imported tool recurs on the same transcript: both stay named capability failures.
+            ("unsupported_request_option" | "native_historical_tool_replay", ProviderError::Unsupported(feature)) => assert_eq!(feature, format!("official client capability ({code})")),
+            ("synthetic-secret-do-not-expose", ProviderError::Unsupported(feature)) => assert!(!feature.contains("secret"), "{feature}"),
+            (code, ProviderError::NativeRefusal(reason)) => {
+                assert!(reason.ends_with(&format!("({code})")), "{reason}");
+                assert!(!reason.contains("synthetic-secret"));
+                assert!(reasons.insert(reason), "distinct refusals collapse together");
+            }
+            (code, error) => panic!("{code} became {error:?}"),
+        }
     }
-    let ProviderError::Unsupported(feature) = native_error(&json!({"code":"synthetic-secret-do-not-expose","class":"unsupported","message":"another-secret"})) else { panic!("unknown unsupported code lost classification") };
-    assert!(!feature.contains("secret"));
+}
+
+#[test]
+fn native_failure_warnings_are_bounded_per_code_and_hour() {
+    let mut warned = HashMap::new();
+    let start = std::time::Instant::now();
+    assert!(first_this_hour(&mut warned, "native_invalid_stream", start));
+    assert!(!first_this_hour(&mut warned, "native_invalid_stream", start + Duration::from_secs(3599)), "repeat within the hour");
+    assert!(first_this_hour(&mut warned, "unsupported_metadata", start), "a different cause is named at once");
+    assert!(first_this_hour(&mut warned, "native_invalid_stream", start + Duration::from_secs(3600)));
+    assert_eq!(warned.len(), 2, "one entry per fixed code");
 }

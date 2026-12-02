@@ -135,9 +135,11 @@ readline.createInterface({{input:process.stdin}}).on('line',async line=>{{
  if(method==='initialize'){{send({{id,result:null}});return;}}
  if(method==='importCredentials'){{if(params.allowRefresh!==false||params.data.tokens.refresh_token)throw new Error();token=params.data.tokens.access_token;send({{id,result:null}});return;}}
  if(method!=='infer')throw new Error();
+ if(JSON.stringify(params.body).includes('NATIVE_BODY_REFUSAL')){{send({{id,error:{{code:'unsupported_metadata',class:'unsupported'}}}});return;}}
  const dispatched=new Promise(resolve=>acknowledgements.set(id,resolve));
  send({{id,event:{{type:'input_status',status:'dispatched'}}}});
  await dispatched;acknowledgements.delete(id);
+ if(JSON.stringify(params.body).includes('NATIVE_BROKEN_STREAM')){{send({{id,event:{{type:'sse',id:params.id,data:'data: '+JSON.stringify({{type:'response.created',response:{{id:'broken',model:'gpt-5.4',status:'in_progress',output:[]}}}})+'\n\n'}}}});send({{id,error:{{code:'native_duplicate_response',class:'transient'}}}});return;}}
  let response;
  try {{response=await fetch({endpoint},{{method:'POST',headers:{{'content-type':'application/json','authorization':'Bearer '+token}},body:JSON.stringify(params.body)}});}}
  catch {{send({{id,error:{{code:'transport_failed',class:'transient',status:502}}}});return;}}
@@ -986,6 +988,82 @@ async fn native_retry_exhaustion_never_poison_capped_mixed_routes() {
         assert_eq!(termination.native_retry_exhausted(), !mixed,
             "a metered candidate outside the attempt cap remains recoverable on a later request");
     }
+}
+
+/// #148: a body the official client refuses is refused on every account it
+/// serves; one refusal walked six Claude accounts. A metered account for the
+/// same model, or a native account whose own payload rule shapes the body
+/// differently, still gets its chance.
+#[cfg(unix)]
+#[tokio::test]
+async fn native_body_refusal_skips_other_native_accounts_but_not_metered_ones() {
+    for case in ["native", "mixed", "shaped", "preflight"] {
+        let mock = MockUpstream::start().await;
+        mock.repeat(Method::POST, "/responses", success());
+        let mut policy = RoutingPolicy::default();
+        if case == "shaped" {
+            policy.models.insert(noli_gateway::policy::ModelPattern::new("account:account-1/gpt-5.4"), noli_gateway::policy::ModelRule {
+                payload_filters: vec!["metadata".into()], ..Default::default() });
+        }
+        let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+        if case == "mixed" {
+            let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+            let account = snapshot.accounts.get_mut(&AccountId::new("account-1")).unwrap();
+            account.channel = Channel::ApiKey { workspace_id: None };
+            fixture.store.upsert(account.clone()).unwrap();
+            let catalog = CatalogStore::new(fixture.store.clone());
+            catalog.register(adapter).unwrap();
+            snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+            fixture.router = Arc::new(FakeRouter { catalog: snapshot.catalog.clone(), rounds: Mutex::default(), admitted: Mutex::default(), observed: Mutex::default() });
+            snapshot.router = fixture.router.clone();
+            fixture.executor.source = Arc::new(Source(snapshot));
+        }
+        if case == "preflight" {
+            // The first account cannot even sign in; its retryable preflight
+            // failure must not hide the refusal every account would return.
+            let account = AccountId::new("account-0");
+            fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        let chunks = collect(&fixture, replay_request(json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]))).await;
+        let admitted = fixture.router.admitted.lock().clone();
+        if case == "native" {
+            assert_eq!(admitted, [AccountId::new("account-0")], "the second native account would refuse the same body");
+        } else {
+            assert_eq!(admitted, [AccountId::new("account-0"), AccountId::new("account-1")], "{case}");
+        }
+        if case == "mixed" {
+            assert_eq!(mock.requests().len(), 1, "the metered account serves the refused body");
+            continue;
+        }
+        let GatewayError::NativeRefusal { reason } = error(&chunks) else { panic!("{chunks:?}") };
+        assert_eq!(reason, "caller request metadata (unsupported_metadata)");
+        let (status, body) = noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks));
+        assert_eq!(status, 400);
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains("the official client refused this request: caller request metadata (unsupported_metadata)"), "{body}");
+        assert!(!body.contains("does not support"), "{body}");
+        assert!(mock.requests().is_empty());
+    }
+}
+
+/// #148: a native client that breaks its own stream contract returns a
+/// retryable error, but every account runs the same client: the account
+/// keeps its health, so OMP's retry stays on its warm prompt cache. The
+/// fixture is Codex-family; the no-cooldown rule is family-agnostic, and the
+/// Claude-shaped path through the real worker is covered in host_tests.
+#[cfg(unix)]
+#[tokio::test]
+async fn native_broken_stream_is_retryable_without_cooling_the_account() {
+    let mock = MockUpstream::start().await;
+    let (fixture, _) = native_fixture::create(&mock, RoutingPolicy::default()).await;
+    let chunks = collect(&fixture, replay_request(json!([{"role":"user","content":"NATIVE_BROKEN_STREAM"}]))).await;
+    let GatewayError::Upstream { class: ErrorClass::Transient, status: 503, .. } = error(&chunks) else { panic!("{chunks:?}") };
+    let (_, body) = noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks));
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("overloaded_error") && body.contains("phase=sse_stream; event=invalid_frame"), "{body}");
+    assert_eq!(fixture.rows().len(), 1, "output was delivered, so no other account is tried");
+    let observed = fixture.router.observed.lock();
+    assert!(matches!(observed.as_slice(), [observation] if observation.result == noli_gateway::router::AttemptResult::Cancelled), "{observed:?}");
 }
 
 #[tokio::test]

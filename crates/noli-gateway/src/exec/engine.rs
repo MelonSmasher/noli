@@ -553,6 +553,31 @@ impl GatewayExecutor {
                             if chain {
                                 return Err(error);
                             }
+                            // The official client refused the body itself, so
+                            // every account it serves refuses the same body once
+                            // shaped by the same model rule (payload rules and
+                            // injected tools). Other routes keep their chance.
+                            if let GatewayError::NativeRefusal { reason } = &error {
+                                for other in available.iter().filter(|other| other.account == model.account
+                                    || other.family == model.family && crate::auth::native::supported(other.family, &other.channel)
+                                        && other.upstream_model == model.upstream_model && other.rule == model.rule)
+                                {
+                                    if !incompatible.contains(&&other.account) {
+                                        incompatible.push(&other.account);
+                                        unsupported.push((&other.account, reason.clone()));
+                                    }
+                                    if !tried.contains(&other.account) {
+                                        // Keep the real attempt last: routing reads it as the failover source.
+                                        tried.insert(tried.len().saturating_sub(1), other.account.clone());
+                                    }
+                                }
+                                // The named refusal outranks an earlier generic capability miss.
+                                rejection = Some(error);
+                                if incompatible.len() == available.len() {
+                                    break;
+                                }
+                                continue;
+                            }
                             // Adapter eligibility may be stricter than discovery.
                             // Invalid/forbidden upstream responses remain fatal.
                             if matches!(error, GatewayError::Capability { .. }) {
@@ -600,10 +625,13 @@ impl GatewayExecutor {
                     patience = patience.saturating_sub(waiting.elapsed());
                 }
             }
-            last = if failures.is_empty() {
-                rejection.unwrap_or_else(|| failures.outcome(model, request.protocol, now_ms()))
-            } else {
-                failures.outcome(model, request.protocol, now_ms())
+            last = match rejection {
+                // Every account now refuses this body, including any that failed
+                // earlier for another reason: the refusal is the real answer.
+                Some(refusal @ GatewayError::NativeRefusal { .. }) if incompatible.len() == available.len() => refusal,
+                rejection if failures.is_empty() =>
+                    rejection.unwrap_or_else(|| failures.outcome(model, request.protocol, now_ms())),
+                _ => failures.outcome(model, request.protocol, now_ms()),
             };
             if let GatewayError::PoolExhausted { accounts, .. } = &mut last {
                 *accounts = blocked_accounts(&snapshot, caller, model, &needs, available, &unsupported, now_ms());

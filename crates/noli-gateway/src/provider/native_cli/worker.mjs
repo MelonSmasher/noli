@@ -18,9 +18,16 @@ const NATIVE_ERRORS = new Set(['authentication_failed', 'oauth_org_not_allowed',
 // The official SDK's closed rateLimitType enum.
 const RATE_LIMIT_TYPES = new Set(['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet', 'seven_day_overage_included', 'overage']);
 
+// Fixed provider identifiers: they name a refusal or a broken stream contract
+// and carry no provider text, so Rust can classify, word and log the cause.
+const CODES = new Set(['refresh_required', 'native_refresh_unavailable', 'native_capability_unavailable', 'unsupported', 'cancelled', 'auth_required', 'quota_exhausted', 'quota_exceeded', 'native_quota', 'context_length_exceeded',
+  'unsupported_metadata', 'unsupported_system_prompt', 'unsupported_beta', 'unsupported_tool_name',
+  'unsupported_request_option', 'unsupported_tool', 'unsupported_tool_result',
+  'native_subagent_forbidden', 'native_generation_boundary_violation', 'native_nonstreaming_fallback', 'native_unrequested_generation',
+  'native_duplicate_response', 'native_invalid_stream', 'native_tool_forbidden', 'native_historical_tool_replay', 'native_tool_identity_missing']);
+
 function failure(error) {
-  const codes = new Set(['refresh_required', 'native_refresh_unavailable', 'native_capability_unavailable', 'unsupported', 'cancelled', 'auth_required', 'quota_exhausted', 'quota_exceeded', 'native_quota', 'context_length_exceeded']);
-  const code = codes.has(error?.code) ? error.code : 'native_client_failed';
+  const code = CODES.has(error?.code) ? error.code : 'native_client_failed';
   const classes = new Set(['auth', 'quota', 'transient', 'invalid', 'unsupported']);
   return { code, message: 'The official client could not complete this operation.',
     ...(classes.has(error?.class) ? { class: error.class } : {}),
