@@ -25,7 +25,7 @@ pub use content::{
     CacheControl, CacheTtl, ContentPart, ImageDetail, MediaRef, MediaSource, RawJson,
 };
 pub use error::{AccountBlock, AccountBlockCause, ErrorClass, GatewayError, PoolExhaustionReason, QuotaScope, TimeoutPhase};
-pub use diagnostic::{ContextTokens, UpstreamDiagnostic, UpstreamErrorCode, UpstreamEvent, UpstreamPhase, UpstreamStatusSource, UpstreamTransportCategory};
+pub use diagnostic::{ContextTokens, ProviderRequestId, UpstreamDiagnostic, UpstreamErrorCode, UpstreamErrorDetail, UpstreamEvent, UpstreamPhase, UpstreamStatusSource, UpstreamTransportCategory};
 pub use message::{Message, Role};
 pub use reasoning::{
     Effort, EncryptedReasoning, ReasoningConfig, ReasoningOrigin, ReasoningSummary, Signature,

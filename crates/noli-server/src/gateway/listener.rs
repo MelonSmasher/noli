@@ -495,10 +495,14 @@ async fn client_request(
         (body, operation, admission)
     };
     let mut forward_headers = HeaderMap::new();
-    for name in ["anthropic-version", "anthropic-beta", "openai-beta"] {
+    for name in ["anthropic-version", "openai-beta"] {
         if let Some(value) = headers.get(name) {
             forward_headers.insert(name, value.clone());
         }
+    }
+    // Betas are a list (RFC 9110): one on a second header line still applies.
+    for value in headers.get_all("anthropic-beta") {
+        forward_headers.append("anthropic-beta", value.clone());
     }
     let (native, hook) = if let Some((admission, exhaust, observer)) = admission {
         let mut context = admission.context;
@@ -572,7 +576,15 @@ async fn http_response(
         {
             caller.record_exhausted_claude_request(&producer, digest, error.clone());
         }
-        return gateway_error(protocol, error);
+        let mut response = gateway_error(protocol, error);
+        // A rejection keeps the provider's validated request id, as an accepted response does.
+        if let GatewayError::Upstream { diagnostic: Some(diagnostic), .. } = error
+            && let Some(id) = diagnostic.request_id
+            && let Ok(id) = HeaderValue::try_from(id.to_string())
+        {
+            response.headers_mut().insert("request-id", id);
+        }
+        return response;
     }
     let items = stream::once(async { first }).chain(response.items).boxed();
     let request_id = termination.claude_request_id();
@@ -1174,5 +1186,20 @@ mod tests {
         assert!(!client.nodelay().unwrap());
         let accepted = accept(&listener).await.unwrap().unwrap();
         assert!(accepted.nodelay().unwrap());
+    }
+
+    #[tokio::test]
+    async fn rejected_request_keeps_the_provider_request_id() {
+        use noli_gateway::canonical::{ErrorClass, ProviderRequestId, UpstreamDiagnostic, UpstreamPhase};
+        for (id, expected) in [(ProviderRequestId::parse("req_011CRejected"), Some("req_011CRejected")), (None, None)] {
+            let error = GatewayError::Upstream {
+                class: ErrorClass::InvalidRequest, status: 400, retry_after_ms: None,
+                diagnostic: Some(UpstreamDiagnostic { request_id: id, ..UpstreamDiagnostic::inferred(UpstreamPhase::HttpResponse) }),
+            };
+            let stream = ClientStream { items: stream::iter([ClientChunk::Event(StreamEvent::Error(error))]).boxed() };
+            let response = http_response(WireProtocol::AnthropicMessages, true, stream, Default::default(), None).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            assert_eq!(response.headers().get("request-id").and_then(|value| value.to_str().ok()), expected);
+        }
     }
 }

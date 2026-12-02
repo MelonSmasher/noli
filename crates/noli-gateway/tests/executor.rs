@@ -671,6 +671,81 @@ async fn mixed_family_count_tokens_skips_unsupported_provider_before_dispatch() 
     assert_eq!(sent[0].json()["model"], "claude-haiku-4-5");
 }
 
+fn anthropic_api_key_pair(mock: &MockUpstream) -> Fixture {
+    use noli_gateway::provider::anthropic::AnthropicAdapter;
+    let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AnthropicAdapter::with_base_url(url).unwrap());
+    Fixture::with_provider(adapter, &["claude-opus-5-5"], RoutingPolicy::default(), 3)
+}
+fn anthropic_body_request(body: &'static str, betas: Option<&'static str>) -> ClientRequest {
+    let mut req = request(false);
+    req.protocol = WireProtocol::AnthropicMessages;
+    req.body = Bytes::from_static(body.as_bytes());
+    req.operation = ClientOperation::Generate(
+        noli_gateway::protocol::parse_request(req.protocol, &req.body, None).unwrap(),
+    );
+    if let Some(betas) = betas {
+        req.forward_headers.insert("anthropic-beta", http::HeaderValue::from_static(betas));
+    }
+    req
+}
+
+#[tokio::test]
+async fn anthropic_rejection_is_one_correlated_terminal_failure_without_provider_text() {
+    use noli_gateway::canonical::UpstreamErrorDetail;
+    let mock = MockUpstream::start().await;
+    mock.repeat(Method::POST, "/v1/messages", Reply::json(StatusCode::BAD_REQUEST, &json!({
+        "type":"error","request_id":"req_body",
+        "error":{"type":"invalid_request_error","message":"secret https://private.invalid",
+            "details":{"error_code":"tool_reference_unresolved"}},
+    })).header("request-id", "req_011CExecutor400"));
+    let fixture = anthropic_api_key_pair(&mock);
+    let chunks = collect(&fixture, anthropic_body_request(
+        r#"{"model":"claude-opus-5-5","max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}"#, None)).await;
+    let GatewayError::Upstream { class: ErrorClass::InvalidRequest, status: 400, diagnostic: Some(diagnostic), .. } = error(&chunks)
+    else { panic!("{chunks:?}") };
+    assert_eq!(diagnostic.detail, Some(UpstreamErrorDetail::ToolReferenceUnresolved));
+    assert_eq!(diagnostic.request_id.map(|id| id.to_string()).as_deref(), Some("req_011CExecutor400"));
+    // A generic validation rejection is terminal: no replay, no second account.
+    assert_eq!(mock.requests().len(), 1);
+    assert_eq!(fixture.rows(), vec![("failed_before_delivery".into(), Some(400))]);
+    let conn = rusqlite::Connection::open(fixture.store.path()).unwrap();
+    let failure: String = conn.query_row("SELECT failure_json FROM attempts", [], |row| row.get(0)).unwrap();
+    assert!(failure.contains("tool_reference_unresolved") && failure.contains("req_011CExecutor400"), "{failure}");
+    assert!(!failure.contains("secret") && !failure.contains("private"), "{failure}");
+}
+
+#[tokio::test]
+async fn anthropic_api_key_route_forwards_per_message_effort_beta_with_native_bytes() {
+    let mock = MockUpstream::start().await;
+    mock.push(Method::POST, "/v1/messages", Reply::json(StatusCode::OK, &json!({
+        "id":"msg_fixture","type":"message","model":"claude-opus-5-5","role":"assistant",
+        "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":8,"output_tokens":1},
+    })));
+    let fixture = anthropic_api_key_pair(&mock);
+    // Saved history: a tool call and its result under a cache marker, then a
+    // positioned effort control below the request's top-level effort. Literal
+    // spacing and key order prove the bytes are forwarded, not re-serialized.
+    let body = r#"{"model": "claude-opus-5-5", "max_tokens": 1024, "output_config": {"effort": "high"},
+  "tools": [{"name": "read", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}}, "description": "Read a file"}],
+  "messages": [
+    {"role": "user", "content": "status"},
+    {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "read", "input": {"path": "a"}}]},
+    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok", "cache_control": {"type": "ephemeral"}}]},
+    {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
+    {"role": "user", "content": "again"},
+    {"role": "system", "content": [], "output_config": {"effort": "medium"}}
+  ]}"#;
+    let request = anthropic_body_request(body, Some("mid-conversation-output-config-2026-07-01,mid-conversation-tool-changes-2026-07-01"));
+    let sent_body = request.body.clone();
+    let chunks = collect(&fixture, request).await;
+    assert!(!matches!(chunks.last(), Some(ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
+    let sent = mock.requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].header("anthropic-beta"), Some("mid-conversation-output-config-2026-07-01,mid-conversation-tool-changes-2026-07-01"));
+    assert_eq!(sent[0].body, sent_body, "native control bytes changed");
+}
+
 #[tokio::test]
 async fn compact_streaming_rejects_before_account_admission_or_credentials() {
     let mock = MockUpstream::start().await;

@@ -1322,7 +1322,7 @@ async fn upstream_diagnostics_project_readable_status_without_inventing_http_sta
             code: Some(UpstreamErrorCode::ServerError),
             error_type: Some(UpstreamErrorCode::from_token("fixture-secret https://private.invalid")),
             status_source: source, reported_status,
-            transport_category: None, websocket_close_code: None, context_tokens: None,
+            transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None,
         };
         service.store().unwrap().write_blocking(move |conn| {
             conn.execute("UPDATE attempts SET status='failed_after_delivery',http_status=?1,failure_json=?2 WHERE id='a-local'", rusqlite::params![

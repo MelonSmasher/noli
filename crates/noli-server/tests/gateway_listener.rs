@@ -307,6 +307,8 @@ async fn token_headers_revocation_expiry_and_spoofed_attribution() {
             .header("x-task-id", "forged-task")
             .header("x-subagent-id", "forged-subagent")
             .header("anthropic-version", "2023-06-01")
+            .header("anthropic-beta", "fine-grained-tool-streaming-2025-05-14")
+            .header("anthropic-beta", "mid-conversation-output-config-2026-07-01")
             .body(r#"{"model":"m","messages":[]}"#)
             .send()
             .await
@@ -319,7 +321,9 @@ async fn token_headers_revocation_expiry_and_spoofed_attribution() {
         assert!(request.subagent_hint.is_none());
         let root = noli_gateway::router::AffinityKey::for_caller(&expected, "managed-root");
         assert_eq!(request.affinity.as_ref(), Some(&root));
-        assert_eq!(request.forward_headers.len(), 1);
+        assert_eq!(request.forward_headers.len(), 3);
+        assert_eq!(request.forward_headers.get_all("anthropic-beta").iter().collect::<Vec<_>>(),
+            ["fine-grained-tool-streaming-2025-05-14", "mid-conversation-output-config-2026-07-01"]);
         assert_eq!(request.forward_headers["anthropic-version"], "2023-06-01");
     }
     let response = harness
