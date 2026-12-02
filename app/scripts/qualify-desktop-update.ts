@@ -178,7 +178,8 @@ try {
     const picker=document.querySelector('dialog[aria-label="Choose a project"][open]'); if(picker){picker.querySelector('button[aria-label="Close project picker"]')?.click();return;}
     const row=document.querySelector(${JSON.stringify(row)}); if(!row)return;
     const b=row.getBoundingClientRect(); row.click(); return [Math.round(b.x+b.width/2),Math.round(b.y+b.height/2)];`));
-  const marker = `Draft survived desktop update ${crypto.randomUUID()}`;
+  // No spaces: WebKit stores typed spaces in the contenteditable composer as NBSP.
+  const marker = `draft-survived-desktop-update-${crypto.randomUUID()}`;
   const composer = await until("real composer ready", () => evaluate<[number, number] | undefined>(`
     const prompt=document.querySelector(${JSON.stringify(prompt)}); if (!prompt || prompt.textContent.trim()) return;
     const b=prompt.getBoundingClientRect(); prompt.focus(); return [Math.round(b.x+b.width/2),Math.round(b.y+b.height/2)];`));
