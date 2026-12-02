@@ -2732,10 +2732,12 @@ async fn skipped_metered_fallback_keeps_native_retry_exhaustion() {
 /// to sign in (that account would refuse the same body once signed in) and
 /// another account offering the fallback is never planned ("unplanned"),
 /// whether a re-plan or the per-round attempt cap ("capped") ends the round.
+/// A sibling the planner really blocks keeps the fallback's own outcome
+/// ("blocked").
 #[cfg(unix)]
 #[tokio::test]
-async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
-    for case in ["refusal", "preflight", "unplanned", "capped", "projection"] {
+async fn refused_native_fallback_is_skipped_unless_a_sibling_is_blocked() {
+    for case in ["refusal", "preflight", "unplanned", "capped", "blocked", "projection"] {
         let mock = MockUpstream::start().await;
         let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
         policy.patience.max_wait_s = 0;
@@ -2762,12 +2764,13 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
                 {"role":"user","content":"continue"}
             ]);
         }
-        if matches!(case, "preflight" | "unplanned" | "capped") {
+        if matches!(case, "preflight" | "unplanned" | "capped" | "blocked") {
             let account = AccountId::new("account-0");
             fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
         }
-        if matches!(case, "unplanned" | "capped") {
-            // A metered account-2 offers the fallback at weight 0.
+        if matches!(case, "unplanned" | "capped" | "blocked") {
+            // A metered account-2 offers the fallback, at weight 0 unless the
+            // planner is to block it on its usage limit.
             let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
             let id = AccountId::new("account-2");
             let mut record = snapshot.accounts[&AccountId::new("account-1")].clone();
@@ -2782,7 +2785,7 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
             }])).unwrap();
             snapshot.accounts.insert(id.clone(), record);
             let mut policy = (*snapshot.policy).clone();
-            policy.accounts.insert(id, noli_gateway::policy::AccountRule { weight: 0, ..Default::default() });
+            policy.accounts.insert(id, noli_gateway::policy::AccountRule { weight: u32::from(case == "blocked"), ..Default::default() });
             snapshot.policy = Arc::new(policy);
             let catalog = CatalogStore::new(fixture.store.clone());
             catalog.register(adapter).unwrap();
@@ -2790,16 +2793,28 @@ async fn refused_native_fallback_keeps_the_cooling_primarys_429() {
             assert_eq!(snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap().len(), 3);
             fixture.executor.source = Arc::new(Source(snapshot));
         }
-        let until = route_with_cooldowns(&mut fixture, &[
+        let mut cooldowns = vec![
             ("account-0", "gpt-5.4", ErrorClass::Transient),
             ("account-1", "gpt-5.4", ErrorClass::Transient),
-        ]).await;
+        ];
+        if case == "blocked" {
+            cooldowns.push(("account-2", "gpt-5.3-codex", ErrorClass::QuotaExhausted {
+                scope: noli_gateway::canonical::QuotaScope::Model, resets_ms: None,
+            }));
+        }
+        let until = route_with_cooldowns(&mut fixture, &cooldowns).await;
         let mut request = replay_request(input);
         request.role = Some(RoleName::new("default"));
         let chunks = collect(&fixture, request).await;
-        assert_primary_cooling(&chunks, until, &["account-0", "account-1"], case);
+        if case == "blocked" {
+            assert!(matches!(error(&chunks), GatewayError::PoolExhausted {
+                reason: noli_gateway::canonical::PoolExhaustionReason::QuotaExhausted, model, ..
+            } if model == "gpt-5.3-codex"), "{case}: {chunks:?}");
+        } else {
+            assert_primary_cooling(&chunks, until, &["account-0", "account-1"], case);
+        }
         assert_eq!(mock.requests().len(), usize::from(case == "projection"), "{case}");
-        if matches!(case, "preflight" | "unplanned" | "capped") {
+        if matches!(case, "preflight" | "unplanned" | "capped" | "blocked") {
             assert_eq!(fixture.access.calls.lock().first(), Some(&AccountId::new("account-0")), "the sibling failed to sign in before the refusal");
         }
     }

@@ -347,8 +347,9 @@ impl GatewayExecutor {
             let mut incompatible = Vec::new();
             let mut unsupported: Vec<(&AccountId, String)> = Vec::new();
             let mut tried = Vec::new();
-            // Accounts whose attempt failed retryably, and whether the planner
-            // reported a real availability blocker for this model.
+            // Fallback accounts that failed retryably or lost admission: every
+            // account a fallback tried has since refused or is listed here.
+            // `blocked`: the planner reported a real availability blocker.
             let mut failed = Vec::new();
             let mut blocked = false;
             let mut model_native = native_only;
@@ -389,14 +390,16 @@ impl GatewayExecutor {
                             }
                             // No account of this fallback can take the request
                             // (none routable, none with the needed features, or
-                            // every one left already refused it): skip it.
+                            // every one left refused, including any that failed
+                            // before a sibling's refusal covered it): skip it.
                             if model_index > 0
                                 && (matches!(error, RouteError::Capability { .. } | RouteError::ModelNotFound)
                                     || matches!(error, RouteError::AllTried)
-                                        && tried.iter().all(|account| incompatible.contains(&account)))
+                                        && failed.iter().all(|account| incompatible.contains(account)))
                             {
                                 continue 'models;
                             }
+                            let all_tried = matches!(error, RouteError::AllTried);
                             let error = error::route(error, model, request.protocol, now_ms());
                             if !matches!(
                                 error,
@@ -408,10 +411,18 @@ impl GatewayExecutor {
                             ) {
                                 return Err(error);
                             }
-                            if failures.is_empty() && incompatible.len() != available.len() {
+                            // A failure on an account that later refused stands
+                            // for that refusal: it cannot hide a fallback's real
+                            // blocker on another account.
+                            let record = if model_index == 0 {
+                                failures.is_empty()
+                            } else {
+                                !blocked && failed.iter().all(|account| incompatible.contains(account))
+                            };
+                            if record && incompatible.len() != available.len() {
                                 failures.observe(error, now_ms());
-                                blocked = true;
                             }
+                            blocked |= !all_tried;
                             break;
                         }
                     };
@@ -526,7 +537,12 @@ impl GatewayExecutor {
                     considered += 1;
                     let permit = match snapshot.router.admit(&candidate) {
                         Ok(permit) => permit,
-                        Err(_) => continue,
+                        Err(_) => {
+                            if model_index > 0 {
+                                failed.push(&model.account);
+                            }
+                            continue;
+                        }
                     };
                     let adapter = snapshot
                         .providers
@@ -625,7 +641,9 @@ impl GatewayExecutor {
                             if !error::retryable(&error) {
                                 return Err(error);
                             }
-                            failed.push(&model.account);
+                            if model_index > 0 {
+                                failed.push(&model.account);
+                            }
                             failures.observe(error, now_ms());
                         }
                     }
@@ -661,15 +679,12 @@ impl GatewayExecutor {
             }
             // A fallback cannot serve this request when every account refused
             // it, or when only refusals happened: no planner blocker, and every
-            // account that was tried or failed has since refused (a failure on
-            // an account that later refused stands for that refusal). The
-            // outcome that sent the request here stands, and later fallbacks
-            // keep their turn.
+            // account that failed or lost admission has since refused (its
+            // outcome stands for that refusal). The outcome that sent the
+            // request here stands, and later fallbacks keep their turn.
             if model_index > 0
                 && (incompatible.len() == available.len()
-                    || !blocked
-                        && tried.iter().all(|account| incompatible.contains(&account))
-                        && failed.iter().all(|account| incompatible.contains(account)))
+                    || !blocked && failed.iter().all(|account| incompatible.contains(account)))
             {
                 continue;
             }
