@@ -49,6 +49,12 @@ pub struct FleetReplicaView {
     pub basis: FleetReplicaBasis,
     /// The peer is an incoming controller, so the host may change its decision.
     pub controller: bool,
+    /// Fleet sync was attempted and refused because the host has not allowed
+    /// it (noli#142). On an outgoing server, that server refused this device;
+    /// on an incoming controller, this host refused it recently. Never shown
+    /// as fleet sync on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refused: bool,
 }
 
 /// Reserved replication envelope. GW-SYNC owns its signed, bounded payload.

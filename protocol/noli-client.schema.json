@@ -3116,6 +3116,10 @@
         },
         "peer": {
           "type": "string"
+        },
+        "refused": {
+          "description": "Fleet sync was attempted and refused because the host has not allowed\nit (noli#142). On an outgoing server, that server refused this device;\non an incoming controller, this host refused it recently. Never shown\nas fleet sync on.",
+          "type": "boolean"
         }
       },
       "required": [

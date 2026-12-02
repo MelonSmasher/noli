@@ -170,6 +170,16 @@ test("servers offer pairing until paired, then open and unpair", async () => {
   expect(laptop).toContain("Also controls this device");
 });
 
+test("a paired server that refused this device's fleet sync says so with the command its host runs (noli#142)", async () => {
+  const refused: FleetReplicaView[] = [{ peer: "rack", machine_label: "Rack server", basis: "outgoing_server", controller: false, refused: true }];
+  const rack = row(section((await renderSettings)(fleet(), fleetViews(), refused), "servers"), "Rack server");
+  expect(rack).toContain("Fleet sync is off: Rack server has not allowed this device");
+  expect(rack).toContain("<code>noli-server mesh replica local-device --allow</code>");
+  expect(rack).not.toContain("Fleet sync on");
+  const allowed = row(section((await renderSettings)(fleet(), fleetViews(), [{ ...refused[0]!, refused: false }]), "servers"), "Rack server");
+  expect(allowed).not.toContain("Fleet sync is off");
+});
+
 test("another desktop is listed as a server and as a controller", async () => {
   const replicas: FleetReplicaView[] = [{ peer: "laptop", machine_label: "Work laptop", basis: "controller_only", controller: true }];
   const laptop = row(section((await renderSettings)(fleet(), fleetViews(), replicas), "clients"), "Work laptop");

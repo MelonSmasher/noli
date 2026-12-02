@@ -125,6 +125,17 @@
   }
 
   /**
+   * Fleet sync for paired servers and controllers, and controller identities.
+   * Resolves whether each changed; nothing is fetched for an empty list.
+   */
+  function loadDeviceDetails(): Promise<[boolean, boolean]> {
+    return Promise.all([
+      status?.servers.length || status?.controllers.length ? loadReplicas() : false,
+      status?.controllers.length ? loadControllers() : false,
+    ]);
+  }
+
+  /**
    * Resolves whether the controller views changed. Sent only to a local
    * server that advertises `mesh.controllers@1`: an older one closes the
    * connection on an unknown command. Without views (an older or stopped
@@ -186,8 +197,8 @@
       if (request.op === "disconnect" || request.op === "logout") loginRequested = false;
       if (request.op === "logout") { openedAuthUrl = null; compared = {}; hint = null; }
       await refresh();
-      // Approval or revocation changes the controller list; show each one's role and fleet sync.
-      if (status?.controllers.length) await Promise.all([loadReplicas(), loadControllers()]);
+      // Approval, revocation or pairing changes the device lists; show each one's role and fleet sync.
+      await loadDeviceDetails();
     } catch (error) {
       actionError = error instanceof Error ? error.message : String(error);
       // A reset can commit locally even if persistence reports a later error.
@@ -256,7 +267,7 @@
       if (busy || openingSignIn) return true;
       const changed = await refresh();
       // Decisions and presence also change outside Mesh status (CLI, connections), so poll them too.
-      const [decided, identified] = status?.controllers.length ? await Promise.all([loadReplicas(), loadControllers()]) : [false, false];
+      const [decided, identified] = await loadDeviceDetails();
       // "Last seen 5m ago" ages while the panel stays open.
       if (clients.some(client => !client.connected && client.lastSeenMs !== null)) now = Date.now();
       return changed || decided || identified || replicaError !== null || loginRequested || (status !== null && meshStateSettling(status.state));
@@ -403,8 +414,10 @@
     {:else if !servers.length && !online}<SettingsEmpty icon="cloud-off" title="Not connected" description="Connect to Tailscale to discover servers." />
     {:else if !servers.length}<SettingsEmpty icon="server" title="No Noli servers found" description="Start Noli on the other device and connect it to Tailscale." />
     {/if}
+    {#if replicaError && !clients.length && servers.some(server => server.paired)}<SettingsNotice tone="bad">{replicaError}</SettingsNotice>{/if}
     {#each servers as server (server.instanceId)}
       {@const machine = store.machines.find(view => view.machine.transport.kind === "mesh" && view.machine.transport.instance_id === server.instanceId)}
+      {@const refused = server.paired && !!replicas?.find(view => view.peer === server.instanceId)?.refused}
       {#snippet serverTitle()}{@render deviceTitle(ROLE_ICON.server_capable, server.name, [
         { label: ROLE_LABEL.server_capable, tooltip: ROLE_DETAIL.server_capable },
         ...(server.paired ? [{ label: "Paired", tone: "ok" as const, tooltip: "This device can control it." }] : []),
@@ -421,7 +434,12 @@
         {/if}
       {/snippet}
       <SettingsRow title={serverTitle} labelled={false} status={serverState} control={serverControl}
-        description={[server.online === null ? "Not in the latest discovery" : server.online ? "Online" : "Offline", server.paired ? "This device controls it" : "Not paired"].join(" · ")} />
+        description={[server.online === null ? "Not in the latest discovery" : server.online ? "Online" : "Offline", server.paired ? "This device controls it" : "Not paired"].join(" · ")}>
+        <!-- Its host refused this device's fleet sync (noli#142); never shown as syncing. -->
+        {#if refused}
+          <SettingsNotice tone="warn">Fleet sync is off: {server.name} has not allowed this device to sync fleet settings, provider accounts and forge accounts. On {server.name}, choose Allow fleet sync for this device, or run <code>noli-server mesh replica {status.instance_id} --allow</code></SettingsNotice>
+        {/if}
+      </SettingsRow>
     {/each}
   </SettingsSection>
 
