@@ -494,7 +494,7 @@ async fn auto_model_compares_shared_claude_efforts_across_subscription_and_api_k
     };
     let api_levels: Vec<_> = std::iter::once(Effort::None).chain(levels).collect();
     for (account, channel, models) in [
-        ("api", Channel::ApiKey, vec![claude("claude-opus-5-5", &api_levels, EffortEncoding::Level, Some((1024, 127_999))),
+        ("api", Channel::ApiKey { workspace_id: None }, vec![claude("claude-opus-5-5", &api_levels, EffortEncoding::Level, Some((1024, 127_999))),
             claude("claude-sonnet-5-5", &[Effort::Low], |_| EffortEncoding::Budget(2048), Some((1024, 127_999)))]),
         ("subscription", Channel::Subscription, vec![claude("claude-opus-5-5", &levels, EffortEncoding::Level, None),
             claude("claude-sonnet-5-5", &[Effort::Low], EffortEncoding::Level, None)]),
