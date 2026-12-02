@@ -307,9 +307,10 @@ impl ChildRejections {
         recorded
     }
 
-    /// Records a read that timed out or failed in transport at `now`. Only this child backs off, on
-    /// every row; it is reported at its `TIMEOUTS_REPORTED_AFTER`th
-    /// consecutive timeout, and again only after a successful read. Beyond
+    /// Records a read that timed out or failed in transport at `now`. Only
+    /// this child backs off, on every row; it is reported at its
+    /// `TIMEOUTS_REPORTED_AFTER`th consecutive failure, and again only after a
+    /// successful read. Beyond
     /// `REJECTIONS_LIMIT` tracked children no per-child count is kept (that is
     /// what bounds the memory), so an overflowed timeout joins the shared
     /// overflow episode, which is reported at its first failure like an
@@ -357,6 +358,12 @@ impl ChildRejections {
     fn accept(&mut self, id: &str) {
         self.children.remove(id);
         self.invalidated.remove(id);
+    }
+
+    /// Whether a listed child still has an unresolved failed read, or the
+    /// overflow cooldown runs. Transcript-rewrite pacing is not a failure.
+    fn failing<'a>(&self, mut ids: impl Iterator<Item = &'a str>) -> bool {
+        self.overflow.is_some() || ids.any(|id| self.children.contains_key(id))
     }
 
     /// Replaces the wake with the deferrals planned at the start of a pass.
@@ -556,7 +563,7 @@ impl Runtime {
                 // keeps streaming.
                 let read = sup.agent.execute(Operation::AgentsOutput { agent_id: child.id.clone(), offset, limit: Some(PAGE_LINES), revision: offset.and(revision.clone()) });
                 // A transport failure is transient like a timeout (#167): OMP
-                // too busy to answer, or the bridge reconnecting.
+                // too busy to answer, or a dropped bridge connection.
                 let reply = match tokio::time::timeout(CHILD_READ_TIMEOUT, read).await {
                     Ok(Err(p::AgentError::Transport { message })) => Err(Some(message)),
                     Ok(reply) => Ok(reply),
@@ -827,12 +834,19 @@ impl Runtime {
                     Ok(()) => {
                         last_failure = None;
                         runtime.warnings.clear(&warning);
-                        // Retract the warning once a whole pass read or skipped
-                        // every child with none left deferred by a failure, so
-                        // a child still backing off keeps it showing.
-                        if warned && !more && sup.child_rejections.lock().wake().is_none() {
-                            warned = false;
-                            runtime.emit_live(&thread, ui::LiveEvent::Notice { level: ui::NoticeLevel::Warning, message: String::new(), source: Some(NOTICE_SOURCE.into()) });
+                        // Retract the warning once a whole pass leaves no
+                        // listed child with an unresolved failed read, so a
+                        // child still backing off keeps it showing.
+                        if warned && !more {
+                            let ids: Vec<String> = {
+                                let state = sup.state.lock();
+                                state.live.agent_controls.as_ref().map_or(&state.live.subagents, |controls| &controls.agents)
+                                    .iter().map(|child| child.id.clone()).collect()
+                            };
+                            if !sup.child_rejections.lock().failing(ids.iter().map(String::as_str)) {
+                                warned = false;
+                                runtime.emit_live(&thread, ui::LiveEvent::Notice { level: ui::NoticeLevel::Warning, message: String::new(), source: Some(NOTICE_SOURCE.into()) });
+                            }
                         }
                         continue;
                     }

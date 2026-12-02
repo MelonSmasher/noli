@@ -2153,7 +2153,7 @@ async fn child_capture_worker_backs_off_a_stuck_child_alone_and_names_it() {
 async fn child_capture_worker_retries_transport_failures_quietly_and_retracts_their_warning() {
     let f = Fixture::persistent();
     let sup = f.start().await;
-    let busy = || Err(p::AgentError::Transport { message: "omp did not answer get_state within 5s".into() });
+    let busy = || Err(p::AgentError::Transport { message: "Bridge request timed out; delivery may have occurred".into() });
     let sourced = |f: &Fixture| f.live.lock().iter().filter_map(|event| match event {
         ui::LiveEvent::Notice { level, message, source } => Some((*level, message.clone(), source.clone())), _ => None,
     }).collect::<Vec<_>>();
@@ -2170,7 +2170,8 @@ async fn child_capture_worker_retries_transport_failures_quietly_and_retracts_th
     f.agent.inner.queue_result(OpKind::AgentsOutput, Ok(child_page("Second", None)));
     set_child_tokens(&sup, 1);
     sup.children_changed.notify_one();
-    let recovered = until_paused(Duration::from_secs(60), || child_changes(&f, "child") == 2).await;
+    // The save announces the history before the worker retracts its warning.
+    let recovered = until_paused(Duration::from_secs(60), || child_changes(&f, "child") == 2 && sourced(&f).len() == 2).await;
     tokio::time::resume();
     assert!(recovered);
     assert_eq!(output_reads(&f, "child"), 2 + child_history::TIMEOUTS_REPORTED_AFTER as usize + 1);
@@ -2178,7 +2179,7 @@ async fn child_capture_worker_retries_transport_failures_quietly_and_retracts_th
     let notices = sourced(&f);
     assert_eq!(notices.len(), 2, "{notices:?}");
     assert_eq!((notices[0].0, &notices[0].2), (ui::NoticeLevel::Warning, &source));
-    assert!(notices[0].1.contains("Reading child \"child\" keeps failing: omp did not answer"), "{}", notices[0].1);
+    assert!(notices[0].1.contains("Reading child \"child\" keeps failing: Bridge request timed out"), "{}", notices[0].1);
     assert_eq!((notices[1].1.as_str(), &notices[1].2), ("", &source));
 }
 

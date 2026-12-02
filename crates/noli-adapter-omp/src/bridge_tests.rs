@@ -328,17 +328,25 @@ async fn bridge_reads_send_no_native_state_read_and_a_session_switch_reconnects(
         peer.reply(&request, page.clone()).await;
         timeout(again).await.unwrap().unwrap();
     }
+    // The roster reload also advertises paged history.
     let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
     let list = tokio::spawn(async move { bridge.list(&rpc, None).await });
-    peer.baseline_with_output("running", output.clone()).await;
+    peer.baseline_with("running", json!({
+        "agents.list":{"available":true,"api":"public","detail":"registry"},
+        "agents.output":{"available":true,"api":"public","detail":"transcript"},
+        "history.entries":{"available":true,"api":"main-only-v1","detail":"paged"},
+    })).await;
     timeout(list).await.unwrap().unwrap();
     let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
     let work_read = tokio::spawn(async move { bridge.request(&rpc, "work.get", json!({}), false).await });
     let request = peer.request("work.get").await;
     peer.reply(&request, work(true)).await;
     timeout(work_read).await.unwrap().unwrap();
-    // This bridge does not page history: answered from the loaded controls.
-    assert!(timeout(fixture.bridge.history_entries(&fixture.rpc, None, 0)).await.unwrap().is_none());
+    let (bridge, rpc) = (fixture.bridge.clone(), fixture.rpc.clone());
+    let history = tokio::spawn(async move { bridge.history_entries(&rpc, None, 0).await });
+    let request = peer.request("history.entries").await;
+    peer.reply(&request, json!({"sessionId":"session-a","leafId":null,"entries":[],"more":false})).await;
+    assert!(timeout(history).await.unwrap().unwrap().is_some());
     assert_eq!(fixture.states.load(Ordering::Relaxed), 0);
     // A session switch reconnects; the new `hello` names the new session.
     fixture.rpc.state.lock().session_id = Some("session-b".into());
