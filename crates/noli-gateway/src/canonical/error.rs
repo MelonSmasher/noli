@@ -128,6 +128,14 @@ pub enum GatewayError {
         /// The requested model.
         model: String,
     },
+    /// An official native client refused the request body itself. Every
+    /// account served through that client refuses the same body, so the
+    /// pool is not walked for it.
+    #[error("the official client refused this request: {reason}")]
+    NativeRefusal {
+        /// Gateway text naming the refusal and its fixed code.
+        reason: String,
+    },
     /// No enabled account offers the model.
     #[error("model `{model}` not found")]
     ModelNotFound {

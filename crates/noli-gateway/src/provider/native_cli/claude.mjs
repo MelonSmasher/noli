@@ -13,6 +13,10 @@ const safe = (code, message, kind = 'unsupported', status) => Object.assign(new 
   code, class: kind, ...(status && { status }),
 });
 const cancelled = () => safe('cancelled', 'Claude request cancelled.', 'transient');
+// The official client emitted a frame outside Noli's stream contract. That is
+// a client or transport anomaly, never a property of the model or request, so
+// the caller may retry the turn.
+const broken = (code, message) => safe(code, message, 'transient');
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
@@ -718,11 +722,12 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
       if (state.dead) throw safe('native_session_closed', 'Claude tool callback belongs to a closed native session.', 'invalid');
       const id = request.params._meta?.['claudecode/toolUseId'];
       if (state.importedToolIds?.has(id)) {
+        // Resuming this transcript replays the imported call again: permanent.
         const error = safe('native_historical_tool_replay', 'Claude attempted to replay an imported OMP tool.');
         closeState(state, error); throw error;
       }
       if (typeof id !== 'string' || !id || !byName.has(request.params.name)) {
-        const error = safe('native_tool_identity_missing', 'Claude omitted an OMP tool identity.');
+        const error = broken('native_tool_identity_missing', 'Claude omitted an OMP tool identity.');
         closeState(state, error); throw error;
       }
       const slot = state.calls.get(id) ?? deferred();
@@ -823,13 +828,13 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
     try {
       for await (const frame of state.query) {
         if (state.dead) break;
-        if (frame.parent_tool_use_id != null) throw safe('native_subagent_forbidden', 'Claude started a competing native subagent.');
+        if (frame.parent_tool_use_id != null) throw broken('native_subagent_forbidden', 'Claude started a competing native subagent.');
         if (frame.type === 'rate_limit_event') {
           if (state.boundary) await emit({ type: 'quota', data: frame.rate_limit_info });
           continue;
         }
         if (frame.type === 'system' && ['api_retry', 'compact_boundary', 'model_refusal_fallback'].includes(frame.subtype)) {
-          throw safe('native_generation_boundary_violation', 'Claude attempted an unaccounted retry or compaction.');
+          throw broken('native_generation_boundary_violation', 'Claude attempted an unaccounted retry or compaction.');
         }
         // With refusal retry and fallback disabled, Claude Code reports a
         // safeguard refusal as this frame, an assistant API error whose message
@@ -874,11 +879,12 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
         }
         if (frame.type === 'assistant' && frame.message?.stop_reason != null &&
             frame.message.id !== response?.message.id && frame.message.id !== state.lastResponseId) {
-          throw safe('native_nonstreaming_fallback', 'Claude attempted an unaccounted non-streaming response.');
+          throw broken('native_nonstreaming_fallback', 'Claude attempted an unaccounted non-streaming response.');
         }
         if (frame.type !== 'stream_event') continue;
-        if (invalidFailure) throw safe('native_generation_boundary_violation', 'Claude generated after rejecting the OMP request.');
-        if (!state.boundary) throw safe('native_unrequested_generation', 'Claude generated outside an OMP request boundary.');
+        // Claude already rejected this request: report that cause, not the late frame.
+        if (invalidFailure) throw invalidFailure;
+        if (!state.boundary) throw broken('native_unrequested_generation', 'Claude generated outside an OMP request boundary.');
         const event = frame.event;
         if (refusal) {
           // Only the refused response's own terminal may follow the refusal.
@@ -891,17 +897,17 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
             continue;
           }
           if (['content_block_stop', 'ping'].includes(event.type)) continue;
-          if (event.type !== 'message_delta') throw safe('native_generation_boundary_violation', 'Claude generated after refusing the OMP request.');
+          if (event.type !== 'message_delta') throw broken('native_generation_boundary_violation', 'Claude generated after refusing the OMP request.');
         }
         if (event.type === 'message_start') {
-          if (response) throw safe('native_duplicate_response', 'Claude started an additional native response.');
+          if (response) throw broken('native_duplicate_response', 'Claude started an additional native response.');
           response = { message: { ...event.message, content: [] }, blocks: new Map(), chars: 0, stopped: new Set() };
         } else if (event.type === 'content_block_start') {
-          if (!response) throw safe('native_invalid_stream', 'Claude emitted an invalid stream.');
+          if (!response) throw broken('native_invalid_stream', 'Claude emitted an invalid stream.');
           response.blocks.set(event.index, { value: structuredClone(event.content_block), json: '' });
         } else if (event.type === 'content_block_delta') {
           const block = response?.blocks.get(event.index);
-          if (!block) throw safe('native_invalid_stream', 'Claude emitted an invalid content delta.');
+          if (!block) throw broken('native_invalid_stream', 'Claude emitted an invalid content delta.');
           const delta = event.delta;
           if (delta.type === 'text_delta') block.value.text = (block.value.text ?? '') + delta.text;
           else if (delta.type === 'input_json_delta') block.json += delta.partial_json;
@@ -929,7 +935,7 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
               if (block.json) block.value.input = JSON.parse(block.json);
               if (typeof block.value.id !== 'string' || !block.value.id || typeof block.value.name !== 'string' ||
                   !(state.body.tools ?? []).some(tool => tool.name === block.value.name)) {
-                throw safe('native_tool_forbidden', 'Claude advertised a non-OMP tool.');
+                throw broken('native_tool_forbidden', 'Claude advertised a non-OMP tool.');
               }
               const slot = state.calls.get(block.value.id) ?? deferred();
               if (slot.admitted) throw safe('duplicate_tool_call', 'Claude repeated an OMP model tool ID.', 'invalid');
@@ -965,7 +971,13 @@ export async function createProvider({ executable, sdkModule, home, cwd, keychai
       if (invalidFailure) throw invalidFailure;
       if (state.boundary && !state.dead) throw safe('native_incomplete_response', 'Claude native stream ended early.', 'transient');
     } catch (error) {
-      closeState(state, error?.code && error?.class ? error : invalidFailure ?? safe('native_inference_failed', 'Claude native inference failed.', 'transient'));
+      const known = error?.code && error?.class ? error : undefined;
+      // Claude already rejected this request: a later client anomaly must not
+      // turn that permanent 400 into a retryable failure. Cancellation and
+      // the authoritative context-overflow result still win.
+      const superseded = !known || (known.class === 'transient' && known.code !== 'cancelled');
+      closeState(state, invalidFailure && superseded ? invalidFailure
+        : known ?? safe('native_inference_failed', 'Claude native inference failed.', 'transient'));
     }
   }
 

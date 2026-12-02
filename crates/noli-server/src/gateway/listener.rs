@@ -478,10 +478,15 @@ async fn client_request(
                 // (also valid for detached helpers), or the exact registered
                 // compaction bracket, authenticates the original dispatch.
                 // Shape matching permits only OMP's named conversation or
-                // Snowflake side forms with that owned reference.
-                admission.context.omit_omp_session_metadata = session_metadata
-                    && tag.as_ref().is_some_and(|tag| tag.reference.is_some()
-                        || admission.context.purpose == noli_gateway::provider::native_cli::RequestPurpose::Compaction);
+                // Snowflake side forms with that owned reference. An untagged
+                // helper (OMP's judgments) may omit only a hint naming exactly
+                // the registered producer its session header names: without
+                // the hint it is admitted the same way.
+                admission.context.omit_omp_session_metadata = session_metadata && match tag.as_ref() {
+                    Some(tag) => tag.reference.is_some()
+                        || admission.context.purpose == noli_gateway::provider::native_cli::RequestPurpose::Compaction,
+                    None => admission.registered_helper,
+                };
                 Some((admission, exhaust, observer))
             } else { None };
             Ok((body, canonical, admission))

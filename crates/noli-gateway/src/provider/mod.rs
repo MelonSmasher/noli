@@ -751,6 +751,10 @@ pub enum ProviderError {
     /// The request cannot be expressed in the adapter's protocol.
     #[error("{0} is not supported by this provider")]
     Unsupported(String),
+    /// An official native client refused the request body itself. Every
+    /// account served through that client refuses the same body.
+    #[error("the official client refused this request: {0}")]
+    NativeRefusal(String),
     /// A `previous_response_id` continuation lost its connection-local
     /// upstream state; the client must resend its full input.
     #[error("previous_response_id continuation is unavailable: {reason}")]

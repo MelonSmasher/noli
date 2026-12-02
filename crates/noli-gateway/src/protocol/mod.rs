@@ -93,7 +93,7 @@ pub fn retry_after_ms(error: &GatewayError, now_ms: i64) -> Option<u64> {
 pub fn encode_error(protocol: WireProtocol, error: &GatewayError) -> (u16, Bytes) {
     use serde_json::json;
     let (status, code) = match error {
-        GatewayError::Capability { .. } => (400, "unsupported_feature"),
+        GatewayError::Capability { .. } | GatewayError::NativeRefusal { .. } => (400, "unsupported_feature"),
         // OpenAI's WebSocket-mode code for an unresolvable chain. Clients
         // (OMP included) answer it by replaying full input without the id.
         GatewayError::StaleChain { .. } => (400, "previous_response_not_found"),

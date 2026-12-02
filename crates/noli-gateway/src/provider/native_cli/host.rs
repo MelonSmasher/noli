@@ -476,6 +476,7 @@ impl Worker {
         self.sequence += 1;
         let id = self.sequence.to_string();
         let requires_authority = method == "refresh" || (method == "importCredentials" && params["allowRefresh"] == true);
+        let attempt = if method == "infer" { params.get("id").and_then(Value::as_str).map(str::to_owned) } else { None };
         let message = json!({"id":id,"method":method,"params":params});
         let mut bytes = tokio::task::spawn_blocking(move || serde_json::to_vec(&message).map(zeroize::Zeroizing::new)).await.map_err(|_| unavailable())?.map_err(|_| unavailable())?;
         if bytes.len() >= MAX_LINE { return Err(ProviderError::Unsupported("native request size".into())); }
@@ -559,6 +560,7 @@ impl Worker {
                 self.refresh_export = Some(export.take());
             }
             if let Some(error) = value.get("error") {
+                if let Some(attempt) = &attempt { warn_native_failure(error, attempt, published, &self.runtime.executable); }
                 let error = native_error(error);
                 if !published && dispatched && rejected
                     && let Some((_, progress)) = &self.dispatch
@@ -714,14 +716,49 @@ pub(crate) fn reject_headers(headers: &HeaderMap) -> Result<(), ProviderError> {
 }
 fn capacity() -> ProviderError { ProviderError::Transport("native client capacity exceeded".into()) }
 fn unavailable() -> ProviderError { ProviderError::Transport("official client unavailable".into()) }
+/// Refusals a native client derives from the request body alone, with the
+/// Gateway's own wording. Every account served through that client refuses
+/// the same body identically.
+const BODY_REFUSALS: [(&str, &str); 4] = [
+    ("unsupported_metadata", "caller request metadata"),
+    ("unsupported_system_prompt", "system prompt blocks it cannot preserve"),
+    ("unsupported_beta", "beta controls it cannot honor"),
+    ("unsupported_tool_name", "tool names outside 1-64 letters, digits, '_' or '-'"),
+];
+/// The official client emitted frames outside Noli's stream contract.
+const BROKEN_STREAM: [&str; 8] = [
+    "native_subagent_forbidden", "native_generation_boundary_violation", "native_nonstreaming_fallback",
+    "native_unrequested_generation", "native_duplicate_response", "native_invalid_stream",
+    "native_tool_forbidden", "native_tool_identity_missing",
+];
+/// Resuming the retained transcript replayed an imported tool: the same body
+/// replays it again, so this stays a permanent capability failure.
+const HISTORICAL_REPLAY: &str = "native_historical_tool_replay";
+/// The code never reaches the attempt record, whose closed failure schema is
+/// replicated to older peers, so name each cause once, then at most hourly.
+fn warn_native_failure(error: &Value, attempt: &str, after_output: bool, client: &Path) {
+    static WARNED: std::sync::LazyLock<Mutex<HashMap<&'static str, std::time::Instant>>> = std::sync::LazyLock::new(Mutex::default);
+    let Some(code) = error.get("code").and_then(Value::as_str) else { return };
+    let Some(code) = BODY_REFUSALS.iter().map(|(code, _)| *code).chain(BROKEN_STREAM).chain([HISTORICAL_REPLAY])
+        .find(|known| *known == code) else { return };
+    if !first_this_hour(&mut WARNED.lock(), code, std::time::Instant::now()) { return; }
+    tracing::warn!(attempt, code, after_output, client = %client.display(), "official client refused the request or broke its stream contract");
+}
+fn first_this_hour(warned: &mut HashMap<&'static str, std::time::Instant>, code: &'static str, now: std::time::Instant) -> bool {
+    if warned.get(code).is_some_and(|at| now.saturating_duration_since(*at) < Duration::from_secs(3600)) { return false; }
+    warned.insert(code, now);
+    true
+}
 fn native_error(error: &Value) -> ProviderError {
     let code = error.get("code").and_then(Value::as_str);
     let class = error.get("class").and_then(Value::as_str);
     if class == Some("unsupported") || matches!(code, Some("unsupported" | "native_capability_unavailable"))
         || code == Some("native_refresh_unavailable") && class != Some("transient") {
+        if let Some((code, refused)) = BODY_REFUSALS.iter().find(|(known, _)| Some(*known) == code) {
+            return ProviderError::NativeRefusal(format!("{refused} ({code})"));
+        }
         let feature = match code {
-            Some(reason @ ("unsupported_metadata" | "unsupported_system_prompt" | "unsupported_beta"
-                | "unsupported_request_option" | "unsupported_tool" | "unsupported_tool_name" | "unsupported_tool_result"
+            Some(reason @ ("unsupported_request_option" | "unsupported_tool" | "unsupported_tool_result" | HISTORICAL_REPLAY
                 | "native_refresh_unavailable" | "native_capability_unavailable")) => format!("official client capability ({reason})"),
             _ => "official client capability".to_owned(),
         };
@@ -753,6 +790,13 @@ fn native_error(error: &Value) -> ProviderError {
     let mut diagnostic = crate::canonical::UpstreamDiagnostic::inferred(crate::canonical::UpstreamPhase::Transport);
     diagnostic.reported_status = reported_status;
     if reported_status.is_some() { diagnostic.status_source = crate::canonical::UpstreamStatusSource::InBand; }
+    // A broken stream contract is the official client's frame, not the
+    // account's health: the attempt records it without a cooldown.
+    if class == crate::canonical::ErrorClass::Transient && code.is_some_and(|code| BROKEN_STREAM.contains(&code)) {
+        diagnostic.phase = crate::canonical::UpstreamPhase::SseStream;
+        diagnostic.event = Some(crate::canonical::UpstreamEvent::InvalidFrame);
+        diagnostic.transport_category = Some(crate::canonical::UpstreamTransportCategory::Protocol);
+    }
     // The official client's assistant-error enum names what it reported. The
     // worker forwards only that closed enum; unknown members stay unrecognized.
     if let Some(native) = error.get("nativeError").and_then(Value::as_str) {
