@@ -191,9 +191,10 @@ pub struct RoutingPolicyDto {
     pub prewalk: PrewalkPolicyDto,
     #[serde(default)]
     pub auto_model: AutoModelPolicyDto,
-    /// Claude subscriptions: one elected machine reads Anthropic's usage
-    /// endpoint in the background and shares it. Claude Code never does this.
-    #[serde(default)]
+    /// Claude subscriptions: one elected machine asks the official client for
+    /// each account's usage and shares it. On by default. Off stops this
+    /// machine reading usage; it still shows results from machines that read.
+    #[serde(default = "crate::yes")]
     pub background_usage_polling: bool,
     pub accounts: BTreeMap<String, AccountRuleDto>,
     pub patience: PatienceDto,

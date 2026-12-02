@@ -247,7 +247,7 @@ async function settingsRenderer() {
   const stubs: Record<string, string> = {
     "svelte": import.meta.resolve("svelte"), "svelte/internal/server": import.meta.resolve("svelte/internal/server"),
     "$lib/gateway.svelte": fixtureUrl, "$lib/store.svelte": fixtureUrl, "$lib/settings-scope.svelte": fixtureUrl,
-    "$lib/settings-navigation.svelte": moduleUrl("export const openSetting = () => {};"),
+    "$lib/settings-navigation.svelte": moduleUrl("export const openSetting = () => {}; export const providerRulesRequest = { target: null };"),
     "$lib/api": moduleUrl("export class UiError extends Error {} export const openLink = () => { throw new Error('Unexpected native call'); };"),
     "$lib/toasts.svelte": moduleUrl("export const toasts = { push() { throw new Error('Unexpected render side effect'); } };"),
     "$lib/styled-select": moduleUrl("export const styledSelect = () => {};"),

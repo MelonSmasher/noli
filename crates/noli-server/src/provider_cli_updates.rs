@@ -379,6 +379,18 @@ impl noli_gateway::provider::native_cli::NativeRuntimeResolver for ProviderClis 
         if cancel.is_cancelled() { return Err(ProviderError::Cancelled); }
         result.map_err(ProviderError::Unsupported)
     }
+    fn available(&self, family: noli_gateway::ProviderFamily) -> bool {
+        let kind = match family {
+            noli_gateway::ProviderFamily::Anthropic => Kind::Claude,
+            noli_gateway::ProviderFamily::OpenAi => Kind::Codex,
+            _ => return false,
+        };
+        // Unloaded is unknown: the first resolve reads the selection. Claude
+        // also needs the official SDK its resolve requires.
+        let component = self.component(kind);
+        component.loaded.get().is_none()
+            || component.selected.lock().as_ref().is_some_and(|selected| selected.sdk.is_some() || !matches!(kind, Kind::Claude))
+    }
 }
 
 impl Runtime {
@@ -1070,6 +1082,20 @@ mod tests {
             assert!(!clis.directory.exists());
             assert!(clis.component(kind).selected.lock().is_none());
         }
+    }
+    #[tokio::test]
+    async fn only_a_usable_official_client_stands_for_background_usage_reads() {
+        use noli_gateway::{ProviderFamily, provider::native_cli::NativeRuntimeResolver};
+        let data = tempfile::tempdir().unwrap();
+        let clis = ProviderClis::new(data.path());
+        assert!(clis.available(ProviderFamily::Anthropic), "unknown until the selection is read");
+        for kind in [Kind::Codex, Kind::Claude] { clis.load(kind, &CancellationToken::new()).await.unwrap(); }
+        assert!(!clis.available(ProviderFamily::Anthropic) && !clis.available(ProviderFamily::OpenAi), "nothing installed");
+        let selected: SelectedCli = serde_json::from_value(json!({"version": "1.2.3", "release": "r", "executable": "e", "sha256": "s", "wrapper_package": "w",
+            "wrapper_integrity": "i", "native_package": "n", "native_version": "1.2.3", "tarball": "t", "integrity": "i"})).unwrap();
+        for kind in [Kind::Codex, Kind::Claude] { *clis.component(kind).selected.lock() = Some(selected.clone()); }
+        assert!(clis.available(ProviderFamily::OpenAi));
+        assert!(!clis.available(ProviderFamily::Anthropic), "Claude without its official SDK cannot read usage");
     }
     #[tokio::test(start_paused = true)]
     async fn check_scheduler_sleeps_until_cadence_and_cancels() {
