@@ -2771,27 +2771,9 @@ async fn refused_native_fallback_is_skipped_unless_a_sibling_is_blocked() {
         if matches!(case, "unplanned" | "capped" | "blocked") {
             // A metered account-2 offers the fallback, at weight 0 unless the
             // planner is to block it on its usage limit.
-            let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
-            let id = AccountId::new("account-2");
-            let mut record = snapshot.accounts[&AccountId::new("account-1")].clone();
-            record.id = id.clone();
-            record.label = "account-2".into();
-            record.secret = SecretRef::for_account(&id);
-            record.channel = Channel::ApiKey { workspace_id: None };
-            fixture.store.upsert(record.clone()).unwrap();
-            let capabilities = snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap()[0].capabilities.clone();
-            fixture.store.save_catalog_snapshot(&id, 1, Some(vec![DiscoveredModel {
-                id: "gpt-5.3-codex".into(), display_name: None, capabilities: Some(capabilities),
-            }])).unwrap();
-            snapshot.accounts.insert(id.clone(), record);
-            let mut policy = (*snapshot.policy).clone();
-            policy.accounts.insert(id, noli_gateway::policy::AccountRule { weight: u32::from(case == "blocked"), ..Default::default() });
-            snapshot.policy = Arc::new(policy);
-            let catalog = CatalogStore::new(fixture.store.clone());
-            catalog.register(adapter).unwrap();
-            snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
-            assert_eq!(snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap().len(), 3);
-            fixture.executor.source = Arc::new(Source(snapshot));
+            add_metered_account(&mut fixture, adapter, &["gpt-5.3-codex"], noli_gateway::policy::AccountRule {
+                weight: u32::from(case == "blocked"), ..Default::default()
+            }).await;
         }
         let mut cooldowns = vec![
             ("account-0", "gpt-5.4", ErrorClass::Transient),
@@ -2818,6 +2800,84 @@ async fn refused_native_fallback_is_skipped_unless_a_sibling_is_blocked() {
             assert_eq!(fixture.access.calls.lock().first(), Some(&AccountId::new("account-0")), "the sibling failed to sign in before the refusal");
         }
     }
+}
+
+/// Adds metered account-2 to a native fixture, offering `models` (with
+/// `gpt-5.3-codex`'s capabilities) under routing `rule`.
+#[cfg(unix)]
+async fn add_metered_account(fixture: &mut Fixture, adapter: Arc<dyn ProviderAdapter>, models: &[&str], rule: noli_gateway::policy::AccountRule) {
+    let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+    let id = AccountId::new("account-2");
+    let mut record = snapshot.accounts[&AccountId::new("account-1")].clone();
+    record.id = id.clone();
+    record.label = "account-2".into();
+    record.secret = SecretRef::for_account(&id);
+    record.channel = Channel::ApiKey { workspace_id: None };
+    fixture.store.upsert(record.clone()).unwrap();
+    let mut headers = fixture.access.headers.clone();
+    headers.insert(id.clone(), AuthHeader::Bearer("synthetic-c".to_owned().into()));
+    let access = Arc::new(Access {
+        calls: Mutex::default(),
+        awaiting_refresh: Mutex::new(fixture.access.awaiting_refresh.lock().clone()),
+        headers,
+    });
+    fixture.executor.access = access.clone();
+    fixture.access = access;
+    let capabilities = snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap()[0].capabilities.clone();
+    fixture.store.save_catalog_snapshot(&id, 1, Some(models.iter().map(|model| DiscoveredModel {
+        id: (*model).into(), display_name: None, capabilities: Some(capabilities.clone()),
+    }).collect())).unwrap();
+    snapshot.accounts.insert(id.clone(), record);
+    let mut policy = (*snapshot.policy).clone();
+    policy.accounts.insert(id.clone(), rule);
+    snapshot.policy = Arc::new(policy);
+    let catalog = CatalogStore::new(fixture.store.clone());
+    catalog.register(adapter).unwrap();
+    snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+    for model in models {
+        assert!(snapshot.catalog.resolve(model, &caller(true).scope, 2).unwrap().iter().any(|resolved| resolved.account == id), "{model}");
+    }
+    fixture.executor.source = Arc::new(Source(snapshot));
+}
+
+/// #158: a fallback reports only outcomes of accounts that have not refused
+/// since. Metered account-2 fails retryably, then account-0 cannot sign in
+/// and account-1's official client refuses for both: account-2's transient
+/// failure, not account-0's covered preflight, decides that the next
+/// fallback runs.
+#[cfg(unix)]
+#[tokio::test]
+async fn covered_failure_does_not_replace_a_live_fallback_outcome() {
+    use noli_gateway::policy::AccountRule;
+    let mock = MockUpstream::start().await;
+    mock.push(Method::POST, "/responses", Reply::json(StatusCode::BAD_GATEWAY, &json!({"error":{"message":"upstream unavailable"}})));
+    mock.push(Method::POST, "/responses", replay_response("served", "reason-served", "cipher-served"));
+    let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
+    policy.patience.max_wait_s = 0;
+    policy.roles.insert(RoleName::new("default"), RoleRoute {
+        primary: ModelRef::new("gpt-5.4"),
+        effort: None,
+        fallbacks: vec![ModelRef::new("gpt-5.3-codex"), ModelRef::new("gpt-5.2")],
+    });
+    for (account, order) in [("account-0", 1), ("account-1", 2)] {
+        policy.accounts.insert(AccountId::new(account), AccountRule { order, ..Default::default() });
+    }
+    let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+    add_metered_account(&mut fixture, adapter, &["gpt-5.3-codex", "gpt-5.2"], AccountRule { order: 0, ..Default::default() }).await;
+    let account = AccountId::new("account-0");
+    fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+    route_with_cooldowns(&mut fixture, &[
+        ("account-0", "gpt-5.4", ErrorClass::Transient),
+        ("account-1", "gpt-5.4", ErrorClass::Transient),
+    ]).await;
+    let mut request = replay_request(json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]));
+    request.role = Some(RoleName::new("default"));
+    let chunks = collect(&fixture, request).await;
+    assert!(!chunks.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
+    assert_eq!(fixture.access.calls.lock()[..2], [AccountId::new("account-2"), account], "account-2 failed before account-0's covered preflight");
+    let sent = mock.requests();
+    assert_eq!(sent.len(), 2);
+    assert_eq!((sent[0].json()["model"].as_str(), sent[1].json()["model"].as_str()), (Some("gpt-5.3-codex"), Some("gpt-5.2")));
 }
 
 #[tokio::test]

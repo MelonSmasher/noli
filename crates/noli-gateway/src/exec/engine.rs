@@ -347,11 +347,11 @@ impl GatewayExecutor {
             let mut incompatible = Vec::new();
             let mut unsupported: Vec<(&AccountId, String)> = Vec::new();
             let mut tried = Vec::new();
-            // Fallback accounts that failed retryably or lost admission: every
-            // account a fallback tried has since refused or is listed here.
-            // `blocked`: the planner reported a real availability blocker.
-            let mut failed = Vec::new();
-            let mut blocked = false;
+            // A fallback's outcome per account it tried that did not refuse
+            // (`None`: lost admission), and its latest real planner blocker.
+            // Every account a fallback tried has since refused or is listed.
+            let mut failed: Vec<(&AccountId, Option<(GatewayError, i64)>)> = Vec::new();
+            let mut blocker = None;
             let mut model_native = native_only;
             let mut model_spent = false;
             // Gateway policy owns every retry and records every attempt. Native
@@ -388,18 +388,26 @@ impl GatewayExecutor {
                                     diagnostic: None,
                                 });
                             }
-                            // No account of this fallback can take the request
-                            // (none routable, none with the needed features, or
-                            // every one left refused, including any that failed
-                            // before a sibling's refusal covered it): skip it.
-                            if model_index > 0
-                                && (matches!(error, RouteError::Capability { .. } | RouteError::ModelNotFound)
+                            if model_index > 0 {
+                                // No account of this fallback can take the
+                                // request (none routable, none with the needed
+                                // features, or every one left refused, including
+                                // any that failed before a sibling's refusal
+                                // covered it): skip it.
+                                if matches!(error, RouteError::Capability { .. } | RouteError::ModelNotFound)
                                     || matches!(error, RouteError::AllTried)
-                                        && failed.iter().all(|account| incompatible.contains(account)))
-                            {
-                                continue 'models;
+                                        && failed.iter().all(|(account, _)| incompatible.contains(account))
+                                {
+                                    continue 'models;
+                                }
+                                // Any other all-tried pool leaves an account
+                                // whose own outcome is already listed.
+                                if !matches!(error, RouteError::AllTried) {
+                                    let now = now_ms();
+                                    blocker = Some((error::route(error, model, request.protocol, now), now));
+                                }
+                                break;
                             }
-                            let all_tried = matches!(error, RouteError::AllTried);
                             let error = error::route(error, model, request.protocol, now_ms());
                             if !matches!(
                                 error,
@@ -411,18 +419,9 @@ impl GatewayExecutor {
                             ) {
                                 return Err(error);
                             }
-                            // A failure on an account that later refused stands
-                            // for that refusal: it cannot hide a fallback's real
-                            // blocker on another account.
-                            let record = if model_index == 0 {
-                                failures.is_empty()
-                            } else {
-                                !blocked && failed.iter().all(|account| incompatible.contains(account))
-                            };
-                            if record && incompatible.len() != available.len() {
+                            if failures.is_empty() && incompatible.len() != available.len() {
                                 failures.observe(error, now_ms());
                             }
-                            blocked |= !all_tried;
                             break;
                         }
                     };
@@ -539,7 +538,7 @@ impl GatewayExecutor {
                         Ok(permit) => permit,
                         Err(_) => {
                             if model_index > 0 {
-                                failed.push(&model.account);
+                                failed.push((&model.account, None));
                             }
                             continue;
                         }
@@ -642,9 +641,10 @@ impl GatewayExecutor {
                                 return Err(error);
                             }
                             if model_index > 0 {
-                                failed.push(&model.account);
+                                failed.push((&model.account, Some((error, now_ms()))));
+                            } else {
+                                failures.observe(error, now_ms());
                             }
-                            failures.observe(error, now_ms());
                         }
                     }
                 }
@@ -652,6 +652,9 @@ impl GatewayExecutor {
                     break;
                 }
                 if round + 1 < rounds && !patience.is_zero() {
+                    if model_index > 0 {
+                        failures = fallback_failures(&failed, &incompatible, blocker.as_ref());
+                    }
                     let outcome = failures.outcome(model, request.protocol, now_ms());
                     let wait = Duration::from_millis(
                         error::retry_ms(&outcome, now_ms()).unwrap_or(10).max(1),
@@ -682,11 +685,13 @@ impl GatewayExecutor {
             // account that failed or lost admission has since refused (its
             // outcome stands for that refusal). The outcome that sent the
             // request here stands, and later fallbacks keep their turn.
-            if model_index > 0
-                && (incompatible.len() == available.len()
-                    || !blocked && failed.iter().all(|account| incompatible.contains(account)))
-            {
-                continue;
+            if model_index > 0 {
+                if incompatible.len() == available.len()
+                    || blocker.is_none() && failed.iter().all(|(account, _)| incompatible.contains(account))
+                {
+                    continue;
+                }
+                failures = fallback_failures(&failed, &incompatible, blocker.as_ref());
             }
             native_only = model_native;
             spent_native_retry = spent_native_retry || model_spent;
@@ -715,6 +720,29 @@ impl GatewayExecutor {
 
 fn managed(caller: &CallerIdentity) -> bool {
     matches!(caller.kind, CallerKind::ManagedSession { .. })
+}
+/// A fallback's own outcome: the failures of accounts that have not refused
+/// the request since, else its latest real planner blocker. A failure on an
+/// account a sibling's refusal later covered stands for that refusal, so it
+/// neither hides nor colours the rest.
+fn fallback_failures(
+    failed: &[(&AccountId, Option<(GatewayError, i64)>)],
+    incompatible: &[&AccountId],
+    blocker: Option<&(GatewayError, i64)>,
+) -> error::Failures {
+    let mut failures = error::Failures::default();
+    for (error, at) in failed.iter()
+        .filter(|(account, _)| !incompatible.contains(account))
+        .filter_map(|(_, outcome)| outcome.as_ref())
+    {
+        failures.observe(error.clone(), *at);
+    }
+    if failures.is_empty()
+        && let Some((error, at)) = blocker
+    {
+        failures.observe(error.clone(), *at);
+    }
+    failures
 }
 /// Why each account offering `model` could not take this request, so an
 /// exhausted pool names its real cause instead of "all accounts" (#366):
