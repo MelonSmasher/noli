@@ -166,7 +166,7 @@ fn verify(feed: &Feed, tag: &str, version: &Version, manifest: &Manifest, direct
 /// signature in one pass. In build mode, the hash and byte count become the manifest claims.
 fn inspect_payload(path: &Path, target: Target, key: &PublicKey, signature: &Signature, version: &Version, name: &str, expected: Option<&Platform>) -> CliResult<(u64, [u8; 32])> {
     let context = |error: &dyn std::fmt::Display| file_error(path, error);
-    let mut file = File::open(path).map_err(|e| context(&e))?;
+    let mut file = noli_platform::fs::open(path).map_err(|e| context(&e))?;
     let metadata = file.metadata().map_err(|e| context(&e))?;
     if !metadata.is_file() {
         return Err(context(&"not a regular payload file"));
@@ -221,7 +221,7 @@ fn inspect_payload(path: &Path, target: Target, key: &PublicKey, signature: &Sig
 }
 
 fn read_bounded(path: &Path, max: u64) -> CliResult<Vec<u8>> {
-    let file = File::open(path).map_err(|e| file_error(path, e))?;
+    let file = noli_platform::fs::open(path).map_err(|e| file_error(path, e))?;
     let mut bytes = Vec::new();
     file.take(max + 1).read_to_end(&mut bytes).map_err(|e| file_error(path, e))?;
     if bytes.len() as u64 > max {

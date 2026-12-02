@@ -81,7 +81,7 @@ async fn drain_receipt(server_dir: &std::path::Path, launch: &str) -> std::io::R
         "The bundled server could not confirm a safe shutdown. Wait for it to reconnect, then retry the update. See logs/server.log if this persists.",
     );
     let mut text = String::new();
-    tokio::fs::File::open(&path).await.map_err(|_| missing())?
+    noli_platform::fs::open_async(&path).await.map_err(|_| missing())?
         .take(64).read_to_string(&mut text).await.map_err(|_| missing())?;
     let (written, outcome) = text.split_once('\n').ok_or_else(missing)?;
     if launch.is_empty() || written != launch { return Err(missing()); }
