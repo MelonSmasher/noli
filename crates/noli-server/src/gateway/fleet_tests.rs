@@ -1526,7 +1526,15 @@ async fn host_replica_decision_binds_the_grant_and_withdrawal_revokes_membership
 
     // Revoked and paired again: same controller id, new grant generation.
     a.generations.lock().insert(d.controller.clone(), "generation-2".into());
-    assert_eq!(sync(&connection, bootstrap.clone()).await.unwrap_err().code, "gateway.sync_not_allowed");
+    // The first exchange to see the new grant drops the old decision and moves the pairing
+    // epoch, so one racing it (D's own worker) may fail generically before the refusal settles.
+    let code = tokio::time::timeout(WAIT, async {
+        loop {
+            let code = sync(&connection, bootstrap.clone()).await.unwrap_err().code;
+            if code != "gateway.sync_authorization" { return code; }
+        }
+    }).await.expect("the re-paired controller's refusal settles");
+    assert_eq!(code, "gateway.sync_not_allowed");
     assert!(members(&a).await.contains(&(d.controller.clone(), false)), "the old decision no longer covers the new grant");
     assert_eq!(basis(&replicas(&a).await, &d), FleetReplicaBasis::ControllerOnly);
 
