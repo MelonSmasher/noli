@@ -4819,40 +4819,62 @@ impl Runtime {
         }
     }
 
-    /// Stops every agent: a Stop each, at most 25 seconds.
-    pub async fn shutdown(&self) {
+    /// Stops local work and reports whether it drained cleanly. Each agent
+    /// and the native refresh gate have a 25 second budget.
+    pub async fn shutdown(&self) -> bool {
         self.task_dispatcher.shutdown.cancel();
         self.gateway.shutdown();
         // Settles every in-flight watch install or Resume before agents stop.
-        self.task_watchers.stop().await;
+        let watches_stopped = self.task_watchers.stop().await;
         self.stop_schedules().await;
         self.stop_storage_cleanup().await;
         let terminals = self.terminals.clone();
-        let _ = tokio::task::spawn_blocking(move || terminals.shutdown()).await;
+        let terminals_stopped = tokio::task::spawn_blocking(move || terminals.shutdown()).await.unwrap_or(false);
+        if !terminals_stopped { tracing::warn!("terminal shutdown did not complete"); }
         self.omp_setup.shutdown.cancel();
         // An in-flight background native refresh finishes its profile and
         // native file writes before the caller releases the data directory;
         // later ones observe the cancellation under this gate and skip.
-        let refresh = async { let _ = tokio::time::timeout(Duration::from_secs(25), self.native_refresh_gate.lock()).await; };
+        let refresh = async {
+            let settled = tokio::time::timeout(Duration::from_secs(25), self.native_refresh_gate.lock()).await.is_ok();
+            if !settled { tracing::warn!("native refresh did not drain before shutdown"); }
+            settled
+        };
         let sessions = self.sessions.lock().iter().map(|(thread, sup)| (thread.clone(), sup.clone())).collect::<Vec<_>>();
         let stops = sessions.into_iter().map(|(thread, sup)| async move {
-            let _ = tokio::time::timeout(Duration::from_secs(25), async {
+            let drained = tokio::time::timeout(Duration::from_secs(25), async {
                 let _action = sup.action.lock().await;
                 // The final read owns the closing process; the worker ends below.
                 sup.capture_preempt.lock().cancel();
+                // Best effort, as for any quit: the native transcript stays in
+                // OMP's session files, so a failed final read never blocks a drain.
                 if !matches!(tokio::time::timeout(Duration::from_secs(3), self.capture_children(&thread, &sup)).await, Ok(Ok(()))) {
                     tracing::warn!(thread_id = %thread, "final child history capture failed or timed out");
                 }
-                sup.agent.execute(Operation::Stop).await
+                // A stopped or never-started supervisor may have no adapter
+                // slot (the same `not_running` result as an unpublished Stop).
+                let active = matches!(sup.state.lock().live.process, ui::ProcessState::Starting | ui::ProcessState::Live);
+                let stopped = match sup.agent.execute(Operation::Stop).await {
+                    Ok(_) => true,
+                    Err(p::AgentError::Conflict { message }) if !active && message == "not_running" => true,
+                    Err(error) => {
+                        tracing::warn!(thread_id = %thread, error = %agent_error_text(&error), "agent Stop failed during shutdown");
+                        false
+                    }
+                };
+                stopped
             }).await;
+            if drained.is_err() { tracing::warn!(thread_id = %thread, "agent Stop timed out during shutdown"); }
             sup.child_cancel.cancel();
+            drained.unwrap_or(false)
         });
-        futures::future::join(futures::future::join_all(stops), refresh).await;
+        let (agents, refresh_settled) = futures::future::join(futures::future::join_all(stops), refresh).await;
         let diagnostics = self.diagnostics.clone();
         let _ = tokio::task::spawn_blocking(move || diagnostics.close()).await;
         // Last: the caller releases the data directory next, and Mesh
         // connections and reconciliation can still change presence until now.
         self.mesh_presence.close().await;
+        watches_stopped && terminals_stopped && refresh_settled && agents.into_iter().all(|drained| drained)
     }
 
     /// Adds a folder on this machine as a project (or reuses the project

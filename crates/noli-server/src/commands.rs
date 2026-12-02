@@ -48,8 +48,8 @@ impl Runtime {
             command @ (UiCommand::ServerInfo | UiCommand::ServerRescan
                 | UiCommand::OmpInstall | UiCommand::OmpUpdateCheck | UiCommand::OmpUpdate | UiCommand::OmpUpdatePair
                 | UiCommand::BridgeUpdateCheck | UiCommand::BridgeUpdate
-                | UiCommand::CodexUpdateCheck | UiCommand::CodexUpdate
-                | UiCommand::ClaudeCodeUpdateCheck | UiCommand::ClaudeCodeUpdate
+                | UiCommand::CodexUpdateCheck | UiCommand::CodexUpdate { .. }
+                | UiCommand::ClaudeCodeUpdateCheck | UiCommand::ClaudeCodeUpdate { .. }
                 | UiCommand::SettingsGet | UiCommand::SettingsPatch { .. }
                 | UiCommand::PreferencesGet | UiCommand::PreferencesApply { .. }
                 | UiCommand::TaskDispatcher { .. } | UiCommand::TaskDispatcherStop { .. }
@@ -200,9 +200,9 @@ impl Runtime {
             UiCommand::BridgeUpdateCheck => { self.check_bridge_update().await?; R::BridgeUpdateCheck }
             UiCommand::BridgeUpdate => { self.update_bridge().await?; R::BridgeUpdate }
             UiCommand::CodexUpdateCheck => { self.check_codex_update().await?; R::CodexUpdateCheck }
-            UiCommand::CodexUpdate => { self.update_codex().await?; R::CodexUpdate }
+            UiCommand::CodexUpdate { offer, operation_id } => { self.update_codex(offer, operation_id)?; R::CodexUpdate }
             UiCommand::ClaudeCodeUpdateCheck => { self.check_claude_code_update().await?; R::ClaudeCodeUpdateCheck }
-            UiCommand::ClaudeCodeUpdate => { self.update_claude_code().await?; R::ClaudeCodeUpdate }
+            UiCommand::ClaudeCodeUpdate { offer, operation_id } => { self.update_claude_code(offer, operation_id)?; R::ClaudeCodeUpdate }
             UiCommand::SettingsGet => R::SettingsGet(self.settings().await?),
             UiCommand::PreferencesGet => R::PreferencesGet(self.get_preferences().await?),
             UiCommand::PreferencesApply { request } => R::PreferencesApply(self.apply_preferences(request).await?),

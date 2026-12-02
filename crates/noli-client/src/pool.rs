@@ -16,6 +16,7 @@ use parking_lot::Mutex;
 use crate::bundle::BundledServers;
 use crate::connection::{ConnectOptions, ServerConnection};
 use crate::machine::{Machine, TransportSpec};
+use crate::machine::THIS_DEVICE;
 use crate::registry::{Registry, RegistryError};
 use crate::delivery::{DeliveryStats, Outbox, StreamBatch};
 use crate::state::{ClientCall, ConnectionState, MachineView, StreamEnvelope, StreamEvent};
@@ -113,6 +114,7 @@ pub struct Pool {
     /// When the background tick may probe the helper again after a failure.
     mesh_backoff: Mutex<(Option<tokio::time::Instant>, std::time::Duration)>,
     stopped: AtomicBool,
+    local: Arc<LocalSocket>,
     live: Mutex<HashMap<String, Live>>,
     streams: Mutex<HashMap<u64, OpenStream>>,
     consumers: Mutex<HashMap<String, Arc<Outbox>>>,
@@ -197,6 +199,7 @@ impl Pool {
     pub fn start(registry: Registry, config: PoolConfig, sink: EventSink) -> Arc<Self> {
         let machines = registry.machines().to_vec();
         let pool = Arc::new(Self {
+            local: Arc::new(LocalSocket::owned(config.local_server_dir.clone(), config.local_data_dir.clone(), Arc::clone(&config.bundles))),
             config,
             sink,
             runtime: tokio::runtime::Handle::current(),
@@ -221,11 +224,7 @@ impl Pool {
 
     fn transport(&self, machine: &Machine) -> Arc<dyn Transport> {
         match &machine.transport {
-            TransportSpec::Local => Arc::new(LocalSocket::owned(
-                self.config.local_server_dir.clone(),
-                self.config.local_data_dir.clone(),
-                Arc::clone(&self.config.bundles),
-            )),
+            TransportSpec::Local => self.local.clone(),
             TransportSpec::Mesh { instance_id } => Arc::new(MeshTunnel::new(
                 self.config.mesh.clone(),
                 instance_id.clone(),
@@ -726,6 +725,7 @@ impl Pool {
     }
 
     fn connection(&self, id: &str) -> Result<Arc<ServerConnection>, UiError> {
+        self.allow_local_work(id)?;
         self.live
             .lock()
             .get(id)
@@ -889,6 +889,7 @@ impl Pool {
         machine_id: &str,
         request: StreamRequest,
     ) -> Result<u64, UiError> {
+        self.allow_local_work(machine_id)?;
         self.ensure_running()?;
         let outbox = self
             .consumers
@@ -974,6 +975,31 @@ impl Pool {
         }
     }
 
+    fn allow_local_work(&self, id: &str) -> Result<(), UiError> {
+        if id == THIS_DEVICE && self.local.update_fenced() {
+            return Err(input_error("client.desktop_update", "The app-owned server is preparing a desktop update."));
+        }
+        Ok(())
+    }
+
+    /// Refuse new local work after the desktop has saved drafts for replacement.
+    pub fn fence_owned_local_for_update(&self) {
+        self.local.fence_update();
+    }
+
+    /// Drains only the process owned by this pool, never an external server.
+    /// The normal shutdown fallback must not authorize replacing the app image.
+    pub async fn drain_owned_local_for_update(&self) -> std::io::Result<()> {
+        self.local.drain_for_update(std::time::Duration::from_secs(40)).await
+    }
+
+    /// Leave normal reconnect enabled after declining an update. A timed-out
+    /// child that has already received EOF can finish at its own pace.
+    pub fn resume_owned_local_after_update(&self) {
+        self.local.resume_after_update();
+        let _ = self.reconnect(THIS_DEVICE);
+    }
+
     /// Stops connections and the app-owned local server and agents.
     /// Independently deployed remote servers keep running.
     pub async fn shutdown(&self) {
@@ -1006,7 +1032,6 @@ mod tests {
     use noli_wire::ClientInfo;
 
     use super::*;
-    use crate::machine::THIS_DEVICE;
 
     fn test_pool(tmp: &std::path::Path, runtime: &tokio::runtime::Runtime) -> Arc<Pool> {
         let config = PoolConfig {

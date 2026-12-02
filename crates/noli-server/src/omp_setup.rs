@@ -345,7 +345,11 @@ impl Runtime {
     pub(crate) fn recover_managed_activation(&self) -> Result<()> { recover_activation(&self.omp_setup.managed, self.core()) }
     pub(crate) fn setup_state(&self) -> ui::OmpSetup { self.omp_setup.state.lock().clone() }
     pub(crate) fn update_setup(&self, update: impl FnOnce(&mut ui::OmpSetup)) {
-        update(&mut self.omp_setup.state.lock());
+        self.update_setup_if(|setup| { update(setup); true });
+    }
+    /// Skips publication for a rejected or duplicate intent that changed nothing.
+    pub(super) fn update_setup_if(&self, update: impl FnOnce(&mut ui::OmpSetup) -> bool) -> bool {
+        if !update(&mut self.omp_setup.state.lock()) { return false; }
         // Release setup state before taking the watch. Activation also clears catalogs.
         self.server_info.send_if_modified(|latest| {
             let Some(info) = latest else { return false; };
@@ -358,6 +362,7 @@ impl Runtime {
             Self::mark_server_info_full(info);
             true
         });
+        true
     }
     pub(crate) async fn ensure_bridge_for(&self, profile: &str) -> Result<()> { self.release_for_profile(profile).await.map_err(|message| setup_failure("omp.bridge", &message)) }
     pub(crate) async fn register_bridge_using(&self, launcher: &Arc<dyn Launcher>, directory: &Path) -> Result<()> {

@@ -54,6 +54,8 @@ pub const FEATURE_FORGE_READS: &str = "forge.reads@1";
 pub const FEATURE_FORGE_APPROVALS: &str = "forge.approvals@1";
 /// Durable, exact-content CI read consent in the message dock.
 pub const FEATURE_FORGE_READ_CONSENT: &str = "forge.read_consent@1";
+/// Binds existing provider update commands to discovery offers and exposes operation results.
+pub const FEATURE_PROVIDER_CLI_UPDATE_OFFERS: &str = "provider_cli_update_offers@1";
 /// Forge writes: issue drafts, mutations, read grants and the agent proxy.
 pub const FEATURE_FORGE_WRITES: &str = "forge.writes@1";
 /// Forge accounts and native sign-in.
@@ -255,6 +257,14 @@ pub const FEATURES: &[Feature] = &[
         items: &[],
     },
     Feature {
+        name: FEATURE_PROVIDER_CLI_UPDATE_OFFERS,
+        family: "provider_cli_update_offers",
+        version: 1,
+        commands: &[],
+        streams: &[],
+        items: &[],
+    },
+    Feature {
         name: "omp_update_pair@1",
         family: "omp_update_pair",
         version: 1,
@@ -394,6 +404,12 @@ pub fn command_feature(command: &UiCommand) -> Option<&'static Feature> {
     if let UiCommand::Gateway { request: GatewayRequest::UsageProjects { .. } } = command {
         return feature(FEATURE_GATEWAY_USAGE_PROJECTS);
     }
+    if matches!(command,
+        UiCommand::CodexUpdate { offer: Some(_), .. } | UiCommand::CodexUpdate { operation_id: Some(_), .. }
+        | UiCommand::ClaudeCodeUpdate { offer: Some(_), .. } | UiCommand::ClaudeCodeUpdate { operation_id: Some(_), .. }
+    ) {
+        return feature(FEATURE_PROVIDER_CLI_UPDATE_OFFERS);
+    }
     let name = command.name();
     FEATURES.iter().find(|feature| feature.commands.contains(&name))
 }
@@ -460,11 +476,12 @@ pub struct Projection {
     forge_approvals: bool,
     forge_read_consent: bool,
     roster_deltas: bool,
+    provider_cli_update_offers: bool,
 }
 
 impl Projection {
     /// Everything passes: a client that negotiated every feature.
-    pub const ALL: Projection = Projection { tasks: true, forge_approvals: true, forge_read_consent: true, roster_deltas: true };
+    pub const ALL: Projection = Projection { tasks: true, forge_approvals: true, forge_read_consent: true, roster_deltas: true, provider_cli_update_offers: true };
 
     /// For a connection whose `welcome.features` were `granted`.
     pub fn for_granted(granted: &[String]) -> Projection {
@@ -474,6 +491,7 @@ impl Projection {
             forge_approvals: has(FEATURE_FORGE_APPROVALS),
             forge_read_consent: has(FEATURE_FORGE_READ_CONSENT),
             roster_deltas: has(FEATURE_ROSTER_DELTAS),
+            provider_cli_update_offers: has(FEATURE_PROVIDER_CLI_UPDATE_OFFERS),
         }
     }
 
@@ -503,10 +521,16 @@ impl Projection {
         *body = TimelineBody::Unrecognized { native_kind: format!("feature:{needs}") };
     }
 
-    /// Projects the forge approval inputs `server.info`, `server.rescan` and
-    /// the `server` stream carry.
+    /// Projects optional extensions carried by `server.info`, `server.rescan`
+    /// and the `server` stream.
     pub fn server_info(self, info: &mut ServerInfo) {
         info.forge_approval_inputs.iter_mut().for_each(|input| self.body(&mut input.body));
+        if !self.provider_cli_update_offers {
+            for update in [&mut info.omp_setup.codex_update, &mut info.omp_setup.claude_code_update] {
+                update.offer = None;
+                update.operation = None;
+            }
+        }
     }
 
     /// Projects every timeline item in `item`. `false` when the item must

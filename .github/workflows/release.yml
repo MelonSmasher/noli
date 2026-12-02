@@ -14,19 +14,28 @@ jobs:
     defaults:
       run:
         shell: bash
+    outputs:
+      version: ${{ steps.classify.outputs.version }}
+      stable: ${{ steps.classify.outputs.stable }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require the product version tag
+        id: classify
         run: |
           python3 - <<'PY'
-          import json, os, tomllib
+          import json, os, re, tomllib
           with open('Cargo.toml', 'rb') as f:
               version = tomllib.load(f)['workspace']['package']['version']
           with open('app/src-tauri/tauri.conf.json') as f:
               app_version = json.load(f)['version']
           assert os.environ['GITHUB_REF_NAME'] == 'v' + version == 'v' + app_version, 'Tag, workspace and desktop versions must match'
+          number = r'(?:0|[1-9][0-9]*)'
+          identifier = rf'(?:{number}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          assert re.fullmatch(rf'{number}\.{number}\.{number}(?:-{identifier}(?:\.{identifier})*)?', version), 'Expected a SemVer version without build metadata'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'version={version}\nstable={str("-" not in version).lower()}\n')
           PY
   artifacts:
     needs: version
@@ -37,8 +46,81 @@ jobs:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+  updater-signing:
+    needs: [version, artifacts]
+    if: needs.version.outputs.stable == 'true'
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: desktop-*
+          path: desktop
+      - name: Collect exactly the five updater payloads
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, shutil
+          names = {f'Noli_{os.environ["VERSION"]}_{suffix}' for suffix in (
+              'amd64.AppImage', 'aarch64.AppImage', 'aarch64.app.tar.gz', 'x86_64.app.tar.gz', 'x64-setup.exe',
+          )}
+          staging = pathlib.Path('updater-payloads')
+          staging.mkdir()
+          for path in pathlib.Path('desktop').rglob('*'):
+              if path.is_file() and path.name.endswith(('.AppImage', '.app.tar.gz', '-setup.exe')):
+                  if path.name not in names:
+                      raise RuntimeError(f'Unexpected or duplicate updater payload: {path.name}')
+                  names.remove(path.name)
+                  shutil.move(path, staging / path.name)
+          if names:
+              raise RuntimeError(f'Missing updater payloads: {sorted(names)}')
+          PY
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Install pinned Tauri CLI
+        working-directory: app
+        run: bun install --frozen-lockfile
+      - name: Sign updater payloads
+        working-directory: app
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${TAURI_SIGNING_PRIVATE_KEY:?Configure TAURI_SIGNING_PRIVATE_KEY in the release-signing environment}"
+          : "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:?Configure TAURI_SIGNING_PRIVATE_KEY_PASSWORD in the release-signing environment}"
+          for payload in ../updater-payloads/*; do
+            bun run tauri signer sign --app-version "$VERSION" "$payload"
+          done
+      - uses: dtolnay/rust-toolchain@ce678459e9fc7500d337468f904b95f1b5c10b5e # 1.98
+      - name: Verify signatures and build the updater manifest
+        run: |
+          cargo run --locked --release -p noli-update-manifest -- build \
+            --version "$VERSION" --tag "$GITHUB_REF_NAME" --assets updater-payloads \
+            --published-at "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" --out updater-payloads/noli-updater.json
+          mkdir -p updater/publish
+          mv updater-payloads/*.sig updater-payloads/noli-updater.json updater/publish/
+          mv target/release/noli-update-manifest updater/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: updater-signatures-and-verifier
+          path: updater/
+          retention-days: 30
+          if-no-files-found: error
   publish:
-    needs: artifacts
+    needs: [version, artifacts, updater-signing]
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.artifacts.result == 'success' && (needs.updater-signing.result == 'success' || (needs.version.outputs.stable == 'false' && needs.updater-signing.result == 'skipped')) }}
+    concurrency:
+      group: product-release-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -49,61 +131,113 @@ jobs:
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: desktop-macos-arm64
-          path: release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: desktop-linux-amd64
-          path: release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: desktop-linux-arm64
-          path: release
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: desktop-macos-x86_64
+          pattern: desktop-*
           path: release
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: server-windows-x86_64
           path: release
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.version.outputs.stable == 'true'
         with:
-          name: desktop-windows-x86_64
-          path: release
+          name: updater-signatures-and-verifier
+          path: updater
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.version.outputs.stable == 'true'
+        with:
+          pattern: update-qualification-*
+          path: qualification
       - name: Create draft, upload and publish product release
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          STABLE: ${{ needs.version.outputs.stable }}
         run: |
           python3 - <<'PY'
           import hashlib, pathlib, shutil
+
+          def sha256(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f, 'sha256').hexdigest()
+
           destination = pathlib.Path('assets')
           destination.mkdir()
-          for source in pathlib.Path('release').rglob('*'):
-              if source.is_file():
-                  target = destination / source.name
-                  if target.exists():
-                      raise RuntimeError(f'Duplicate asset filename: {source.name}')
-                  shutil.move(source, target)
+          for directory in (pathlib.Path('release'), pathlib.Path('updater/publish')):
+              for source in directory.rglob('*'):
+                  if source.is_file():
+                      target = destination / source.name
+                      if target.exists():
+                          raise RuntimeError(f'Duplicate asset filename: {source.name}')
+                      shutil.move(source, target)
           files = sorted(destination.iterdir())
           if not files:
               raise RuntimeError('No release assets')
-          (destination / 'SHA256SUMS').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in files))
+          (destination / 'SHA256SUMS').write_text(''.join(f'{sha256(p)}  {p.name}\n' for p in files))
           PY
           cd assets
           # Only a genuine 404 permits creation; authentication/network failures must fail closed.
           status=$(curl --silent --show-error --output /tmp/release-response --write-out '%{http_code}' --header "Authorization: Bearer $GITHUB_TOKEN" --header 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME")
           if [[ "$status" != 404 ]]; then cat /tmp/release-response >&2; echo "Release lookup returned $status; refusing creation" >&2; exit 1; fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "Noli $GITHUB_REF_NAME"
+          prerelease=()
+          if [[ "$STABLE" == false ]]; then prerelease=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --latest=false "${prerelease[@]}" --verify-tag --title "$GITHUB_REF_NAME" --notes "Noli $GITHUB_REF_NAME"
           while IFS= read -r -d '' asset; do gh release upload "$GITHUB_REF_NAME" "$asset" --repo "$GITHUB_REPOSITORY"; done < <(find . -type f -print0)
           # Verify every uploaded draft asset before making the release public.
           mkdir /tmp/release-verification
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir /tmp/release-verification
           python3 - <<'PY'
-          import hashlib, pathlib
-          for local in pathlib.Path('.').rglob('*'):
-              if local.is_file():
-                  remote = pathlib.Path('/tmp/release-verification') / local.name
-                  assert hashlib.sha256(local.read_bytes()).digest() == hashlib.sha256(remote.read_bytes()).digest(), local
+          import pathlib, subprocess
+          draft = pathlib.Path('/tmp/release-verification')
+          expected = {p.name for p in pathlib.Path('.').iterdir()}
+          if {p.name for p in draft.iterdir()} != expected:
+              raise RuntimeError('Uploaded draft asset names do not match the release asset list')
+          if (draft / 'SHA256SUMS').read_bytes() != pathlib.Path('SHA256SUMS').read_bytes():
+              raise RuntimeError('Uploaded SHA256SUMS does not match the release checksums')
+          subprocess.run(['sha256sum', '--check', '--strict', 'SHA256SUMS'], cwd=draft, check=True)
           PY
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          if [[ "$STABLE" == true ]]; then
+            chmod +x ../updater/noli-update-manifest
+            ../updater/noli-update-manifest verify --manifest /tmp/release-verification/noli-updater.json \
+              --assets /tmp/release-verification --tag "$GITHUB_REF_NAME"
+            python3 - <<'PY'
+          import hashlib, json, pathlib
+          draft = pathlib.Path('/tmp/release-verification')
+          manifest = json.loads((draft / 'noli-updater.json').read_bytes())
+          for target, entry in manifest['platforms'].items():
+              report_path = pathlib.Path('../qualification') / f'update-qualification-{target}' / 'update-qualification.json'
+              report = json.loads(report_path.read_bytes())
+              with (draft / entry['name']).open('rb') as f:
+                  digest = hashlib.file_digest(f, 'sha256').hexdigest()
+              if report != {'target': target, 'asset': entry['name'], 'sha256': digest, 'result': 'passed'}:
+                  raise RuntimeError(f'Uploaded draft asset was not qualified: {target}')
+          PY
+          fi
+          release_flags=(--prerelease --latest=false)
+          if [[ "$STABLE" == true ]]; then
+            release_flags=(--latest=false)
+            latest_status=$(curl --silent --show-error --output /tmp/latest-release-response --write-out '%{http_code}' --header "Authorization: Bearer $GITHUB_TOKEN" --header 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/latest")
+            case "$latest_status" in
+              404) release_flags=(--latest) ;;
+              200)
+                newer=$(python3 - <<'PY'
+          import json, os, re
+
+          def stable_semver(tag):
+              number = r'(0|[1-9][0-9]*)'
+              match = re.fullmatch(rf'v{number}\.{number}\.{number}', tag)
+              if match is None:
+                  raise RuntimeError(f'Expected a stable version tag, got {tag!r}')
+              return tuple(map(int, match.groups()))
+
+          with open('/tmp/latest-release-response') as f:
+              latest = json.load(f)
+          if latest['draft'] or latest['prerelease']:
+              raise RuntimeError('The latest release lookup did not return a published stable release')
+          print(str(stable_semver(os.environ['GITHUB_REF_NAME']) > stable_semver(latest['tag_name'])).lower())
+          PY
+                )
+                if [[ "$newer" == true ]]; then release_flags=(--latest); fi
+                ;;
+              *) echo "Latest release lookup returned $latest_status; refusing publication" >&2; exit 1 ;;
+            esac
+          fi
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false "${release_flags[@]}"

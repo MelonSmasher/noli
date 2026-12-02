@@ -21,7 +21,7 @@ fn spawn(root: &std::path::Path, owned: bool) -> Child {
     command.spawn().unwrap()
 }
 
-fn wait_exit(child: &mut Child, owned: bool) {
+fn wait_exit(child: &mut Child, owned: bool) -> std::process::ExitStatus {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -30,7 +30,7 @@ fn wait_exit(child: &mut Child, owned: bool) {
                 status.success() || (owned && status.signal() == Some(9)),
                 "server exited with {status}"
             );
-            return;
+            return status;
         }
         if Instant::now() > deadline {
             child.kill().unwrap();
@@ -53,6 +53,18 @@ fn owner_eof_during_startup_exits_and_releases_instance() {
     relaunched.stdin.take();
     wait_exit(&mut relaunched, true);
     assert!(root.path().join("data/noli.db").exists());
+}
+
+#[test]
+fn shutdown_drain_receipt_is_written_before_the_owner_group_sweep() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let mut child = spawn(root.path(), true);
+    child.stdin.take();
+    assert_eq!(wait_exit(&mut child, true).signal(), Some(9));
+    assert_eq!(std::fs::read_to_string(root.path().join("server/server.drain")).unwrap(), "test-launch\nclean\n");
+    assert!(!root.path().join("server/server.error").exists());
 }
 
 #[test]

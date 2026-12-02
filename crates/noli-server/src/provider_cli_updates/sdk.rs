@@ -2,6 +2,7 @@
 //! Read-only update checks verify this same dependency tree so unchanged upstream
 //! versions remain explicitly repairable after installed files are lost or changed.
 use super::*;
+use std::collections::BTreeMap;
 use serde_json::json;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -21,11 +22,24 @@ pub(super) struct Selection {
 }
 #[derive(Debug, Clone)]
 pub(super) struct Release {
-    version: String,
+    pub(super) version: String,
     integrity: String,
     tarball: String,
     digest: [u8; 64],
-    peers: serde_json::Map<String, Value>,
+    peers: BTreeMap<String, String>,
+}
+impl Release {
+    pub(super) fn hash_offer(&self, hash: &mut Sha256) {
+        hash_offer_field(hash, &self.version);
+        hash_offer_field(hash, &self.integrity);
+        // Registry discovery knows the declared dependency requirements, not the
+        // realized SDK tree. Installation hashes and verifies the full tree before
+        // publication. The ordered map gives this identity a canonical order.
+        for (name, range) in &self.peers {
+            hash_offer_field(hash, name);
+            hash_offer_field(hash, range);
+        }
+    }
 }
 // Retain only the adjudicated manifest/result, not a growing 64 MiB packument.
 // Every skew check revalidates its ETag; a new CLI cannot reuse another's result.
@@ -82,13 +96,16 @@ fn from_metadata(manifest: &Value, cli: &str) -> Result<Release> {
     stable(version)?;
     if manifest["claudeCodeVersion"] != cli { return Err("Official Claude SDK does not accompany the selected CLI; previous selection retained".into()); }
     let (tarball, integrity, digest) = archive_identity(manifest, PACKAGE, version)?;
-    let peers = manifest["peerDependencies"].as_object().ok_or("Official Claude SDK peer dependencies are absent")?.clone();
+    let declared_peers = manifest["peerDependencies"].as_object().ok_or("Official Claude SDK peer dependencies are absent")?;
+    let mut peers = BTreeMap::new();
     // No arbitrary git/file/URL dependencies enter the application-owned installer.
-    for (name, range) in &peers {
-        if !matches!(name.as_str(), "@anthropic-ai/sdk" | "@modelcontextprotocol/sdk" | "zod")
-            || !range.as_str().is_some_and(|range| semver::VersionReq::parse(range).is_ok()) {
-            return Err("Official Claude SDK dependency requirements need an application update".into());
+    for (name, range) in declared_peers {
+        let invalid = "Official Claude SDK dependency requirements need an application update";
+        let range = range.as_str().ok_or(invalid)?;
+        if !matches!(name.as_str(), "@anthropic-ai/sdk" | "@modelcontextprotocol/sdk" | "zod") || semver::VersionReq::parse(range).is_err() {
+            return Err(invalid.into());
         }
+        peers.insert(name.clone(), range.to_owned());
     }
     Ok(Release { version: version.into(), integrity, tarball, digest, peers })
 }
@@ -100,8 +117,8 @@ pub(super) fn changed(selected: Option<&Selection>, release: &Release) -> bool {
 pub(super) async fn install(owner: &ProviderClis, runtime: &Path, stage: &Path, release: Release, cancel: &CancellationToken) -> Result<Selection> {
     let root = stage.join("sdk");
     let home = stage.join("sdk-install-home");
-    let mut dependencies = release.peers.clone();
-    dependencies.insert(PACKAGE.into(), json!("file:./official-package.tgz"));
+    let mut dependencies = release.peers;
+    dependencies.insert(PACKAGE.into(), "file:./official-package.tgz".into());
     let manifest = serde_json::to_vec(&json!({"private":true,"dependencies":dependencies})).map_err(|_| "Cannot encode native SDK dependencies")?;
     blocking({ let (root, home) = (root.clone(), home.clone()); move || {
         create_private_dir(&root).map_err(|_| "Cannot prepare native SDK directory")?;
@@ -346,6 +363,36 @@ mod tests {
         assert!(from_metadata(&manifest, "2.1.328").is_err());
         manifest["peerDependencies"]["zod"] = json!("https://example.invalid/package.tgz");
         assert!(from_metadata(&manifest, "2.1.327").is_err());
+    }
+
+    #[test]
+    fn provider_cli_offer_fingerprints_exact_same_version_sdk_candidates() {
+        use super::super::tests::{metadata_fixture, script_metadata};
+        let data = tempfile::tempdir().unwrap();
+        let clis = ProviderClis::new(data.path());
+        let kind = Kind::Claude;
+        let mut release = script_metadata(&clis, kind, "2.1.327", b"CLI");
+        let candidate = |version: &str, bytes: &[u8], peers: Value| {
+            let mut manifest = metadata_fixture(PACKAGE, version, bytes);
+            manifest["claudeCodeVersion"] = json!("2.1.327");
+            manifest["peerDependencies"] = peers;
+            from_metadata(&manifest, "2.1.327").unwrap()
+        };
+        let peers = json!({"@modelcontextprotocol/sdk":"^1.29.0","zod":"^4.0.0"});
+        release.sdk = Some(candidate("0.3.327", b"SDK", peers.clone()));
+        let first = release.offer(kind);
+        assert_eq!(first.version, "2.1.327");
+        assert_eq!(first.sdk_version.as_deref(), Some("0.3.327"));
+        assert!(first.id.len() == 32 && first.id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        release.sdk = Some(candidate("0.3.327", b"SDK", json!({"zod":"^4.0.0","@modelcontextprotocol/sdk":"^1.29.0"})));
+        assert_eq!(release.offer(kind), first);
+        for sdk in [candidate("0.3.328", b"SDK", peers.clone()), candidate("0.3.327", b"new archive", peers),
+            candidate("0.3.327", b"SDK", json!({"@modelcontextprotocol/sdk":"^1.30.0","zod":"^4.0.0"}))] {
+            release.sdk = Some(sdk);
+            let offer = release.offer(kind);
+            assert_eq!(offer.version, first.version);
+            assert_ne!(offer.id, first.id);
+        }
     }
     fn installed_fixture(release: &Path) -> (Selection, PathBuf) {
         let root = release.join("sdk");
@@ -662,15 +709,17 @@ mod tests {
             let previous = publish(&clis.root(kind), previous, &token).unwrap();
             let before = std::fs::read(clis.root(kind).join("active.json")).unwrap();
             let mut state = ui::OmpUpdate { current_version: Some(previous.version.clone()), ..Default::default() };
-            record_discovery(&mut state, available_release(Some(&previous), &release), false);
+            record_discovery(&mut state, needs_release(Some(&previous), &release).then(|| release.offer(kind)), false);
             assert!(state.checked_ms.is_some());
             assert_eq!(std::fs::read(clis.root(kind).join("active.json")).unwrap(), before, "check must not mutate selected identity");
             if change == "unchanged" {
                 assert_eq!(state.available_version, None);
+                assert_eq!(state.offer, None);
                 assert!(!needs_release(Some(&previous), &release));
                 continue;
             }
             assert_eq!(state.available_version.as_deref(), Some("1.2.3"), "{change}");
+            assert_eq!(state.offer, Some(release.offer(kind)));
             assert!(needs_release(Some(&previous), &release));
             // Exercise the install's real candidate verification/publication
             // boundary without running an external dependency installer in CI.
@@ -685,7 +734,7 @@ mod tests {
             let root = clis.root(kind).join("releases").join(&installed.release);
             Verifier::default().module(&root, installed.sdk.as_ref().unwrap(), &token).unwrap();
             assert_eq!(read_selection(&clis.root(kind), kind, &token).unwrap(), Some(installed.clone()));
-            record_discovery(&mut state, available_release(Some(&installed), &release), true);
+            record_discovery(&mut state, needs_release(Some(&installed), &release).then(|| release.offer(kind)), true);
             assert_eq!(state.available_version, None);
         }
     }
@@ -751,6 +800,7 @@ mod tests {
                 let mut state = ui::OmpUpdate::default();
                 record_discovery(&mut state, available, false);
                 assert_eq!(state.available_version.as_deref(), Some("1.2.3"), "{mutation}, restart={restart}");
+                assert_eq!(state.offer, Some(release.offer(kind)));
                 assert!(clis.resolve(noli_gateway::ProviderFamily::Anthropic, &token).await.is_err());
                 assert_eq!(clis.releases.requests(&release.tarball), native_downloads);
                 assert_eq!(clis.releases.requests(&release.sdk.as_ref().unwrap().tarball), sdk_downloads);

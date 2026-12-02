@@ -29,6 +29,7 @@ mod clipboard;
 mod radio_playback;
 mod radio_output;
 mod diagnostics;
+mod desktop_update;
 #[cfg(feature = "qualification")]
 mod qualification;
 #[cfg(feature = "qualification")]
@@ -44,7 +45,7 @@ pub const MACHINES_EVENT: &str = "noli://machines";
 
 #[derive(Default)]
 struct Shutdown {
-    ready: std::sync::atomic::AtomicBool,
+    ready: tokio::sync::watch::Sender<bool>,
     stopped: std::sync::atomic::AtomicBool,
     stopping: std::sync::atomic::AtomicBool,
     /// Setup failed: the pool, dictation and diagnostics were never managed.
@@ -56,8 +57,25 @@ struct Shutdown {
     /// Orders `ready` against `unsupported`: once the UI has reported draft
     /// storage ready, a refusal can no longer switch off draft saving.
     startup: parking_lot::Mutex<()>,
-    pending: parking_lot::Mutex<Option<(String, tokio::sync::oneshot::Sender<bool>)>>,
+    pending: parking_lot::Mutex<Option<DraftFlush>>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ShutdownIntent { Quit, Update }
+
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DraftCancellation { Drafts, Update }
+
+struct DraftFlush {
+    id: String,
+    intent: ShutdownIntent,
+    reply: Option<tokio::sync::oneshot::Sender<bool>>,
+    quit_after: bool,
+}
+
+type DraftRequest = (String, tokio::sync::oneshot::Receiver<bool>);
 
 /// What a quit or window-close request does.
 #[derive(Debug, PartialEq, Eq)]
@@ -75,11 +93,40 @@ enum Quit {
 impl Shutdown {
     fn complete(&self, request_id: &str, saved: bool) {
         let mut pending = self.pending.lock();
-        if pending.as_ref().is_some_and(|(id, _)| id == request_id)
-            && let Some((_, sender)) = pending.take()
-        {
+        if let Some(sender) = pending.as_mut().filter(|pending| pending.id == request_id).and_then(|pending| pending.reply.take()) {
             let _ = sender.send(saved);
         }
+    }
+
+    fn begin(&self, intent: ShutdownIntent) -> std::result::Result<Option<DraftRequest>, &'static str> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut pending = self.pending.lock();
+        if self.stopping.load(SeqCst) {
+            if intent == ShutdownIntent::Quit && let Some(pending) = pending.as_mut() && pending.intent == ShutdownIntent::Update {
+                pending.quit_after = true;
+            }
+            return Ok(None);
+        }
+        if !*self.ready.borrow() { return Err("Draft storage is not ready. Keep Noli open and try again after it finishes loading."); }
+        let id = uuid::Uuid::now_v7().to_string();
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        *pending = Some(DraftFlush { id: id.clone(), intent, reply: Some(sender), quit_after: false });
+        self.stopping.store(true, SeqCst);
+        Ok(Some((id, receiver)))
+    }
+
+    fn cancel(&self, request_id: &str) -> bool {
+        let mut pending = self.pending.lock();
+        if pending.as_ref().is_some_and(|pending| pending.id == request_id) {
+            let quit_after = pending.take().is_some_and(|pending| pending.quit_after);
+            self.stopping.store(false, std::sync::atomic::Ordering::SeqCst);
+            return quit_after;
+        }
+        false
+    }
+
+    fn quit_after(&self, request_id: &str) -> bool {
+        self.pending.lock().as_ref().is_some_and(|pending| pending.id == request_id && pending.quit_after)
     }
 
     fn startup_failed(&self) {
@@ -93,13 +140,12 @@ impl Shutdown {
         let mut pending = self.pending.lock();
         if self.failed.load(std::sync::atomic::Ordering::SeqCst)
             || self.stopped.load(std::sync::atomic::Ordering::SeqCst)
-            || (self.stopping.load(std::sync::atomic::Ordering::SeqCst) && pending.is_none())
+            || (self.stopping.load(std::sync::atomic::Ordering::SeqCst) && pending.as_ref().is_none_or(|pending| pending.reply.is_none()))
         { return false; }
         let _startup = self.startup.lock();
-        self.ready.store(false, std::sync::atomic::Ordering::SeqCst);
-        if let Some((_, sender)) = pending.take() {
+        self.ready.send_replace(false);
+        if let Some(sender) = pending.as_mut().and_then(|pending| pending.reply.take()) {
             let _ = sender.send(false);
-            self.stopping.store(false, std::sync::atomic::Ordering::SeqCst);
         }
         true
     }
@@ -107,7 +153,7 @@ impl Shutdown {
     /// The UI mounted and can save drafts on quit.
     fn drafts_ready(&self) {
         let _startup = self.startup.lock();
-        self.ready.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.ready.send_replace(true);
     }
 
     /// A startup-only transition: refused once draft storage is ready, or
@@ -117,7 +163,7 @@ impl Shutdown {
             return Err("A WebView refusal must name the missing features.");
         }
         let _startup = self.startup.lock();
-        if self.ready.load(std::sync::atomic::Ordering::SeqCst) {
+        if *self.ready.borrow() {
             return Err("Noli's window has already started.");
         }
         self.unsupported.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -130,7 +176,7 @@ impl Shutdown {
         } else if self.stopped.load(std::sync::atomic::Ordering::SeqCst) {
             Quit::Proceed
         } else if self.unsupported.load(std::sync::atomic::Ordering::SeqCst)
-            && !self.ready.load(std::sync::atomic::Ordering::SeqCst)
+            && !*self.ready.borrow()
         {
             Quit::StopServices
         } else {
@@ -162,55 +208,81 @@ fn webview_unsupported(window: tauri::WebviewWindow, state: tauri::State<'_, Shu
     Ok(())
 }
 
+async fn flush_drafts(handle: &tauri::AppHandle, id: &str, intent: ShutdownIntent, receiver: tokio::sync::oneshot::Receiver<bool>) -> bool {
+    #[derive(Clone, serde::Serialize)]
+    struct Request<'a> { request_id: &'a str, intent: ShutdownIntent }
+    handle.emit_to("main", "noli://drafts-flush", Request { request_id: id, intent }).is_ok()
+        && matches!(tokio::time::timeout(std::time::Duration::from_secs(30), receiver).await, Ok(Ok(true)))
+}
+
+fn cancel_drafts(handle: &tauri::AppHandle, id: &str, reason: DraftCancellation) {
+    #[derive(Clone, serde::Serialize)]
+    struct Cancelled<'a> { request_id: &'a str, reason: DraftCancellation }
+    let quit_after = handle.state::<Shutdown>().cancel(id);
+    let _ = handle.emit_to("main", "noli://drafts-flush-cancelled", Cancelled { request_id: id, reason });
+    if quit_after { quit_failed(handle); }
+}
+
+fn quit_failed(handle: &tauri::AppHandle) {
+    handle.dialog().message("Noli stayed open because it could not safely finish closing. Fix draft storage, attachments or local server errors, then try quitting again.").title("Could not safely quit").show(|_| {});
+}
+
 fn request_shutdown(handle: &tauri::AppHandle) {
     let state = handle.state::<Shutdown>();
-    let mut pending = state.pending.lock();
-    if state.stopping.load(std::sync::atomic::Ordering::SeqCst) { return; }
-    if !state.ready.load(std::sync::atomic::Ordering::SeqCst) {
-        handle.dialog().message("Draft storage is not ready. Keep Noli open and try quitting again after it finishes loading.").title("Could not safely quit").show(|_| {});
-        return;
-    }
-    state.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
-    let request_id = uuid::Uuid::now_v7().to_string();
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    *pending = Some((request_id.clone(), sender));
-    let handle = handle.clone();
-    tauri::async_runtime::spawn(async move {
-        let emitted = handle.emit("noli://drafts-flush", &request_id).is_ok();
-        let saved = emitted && matches!(tokio::time::timeout(std::time::Duration::from_secs(30), receiver).await, Ok(Ok(true)));
-        if !saved {
-            let state = handle.state::<Shutdown>();
-            let mut pending = state.pending.lock();
-            if pending.as_ref().is_some_and(|(id, _)| id == &request_id) { pending.take(); }
-            drop(pending);
-            state.stopping.store(false, std::sync::atomic::Ordering::SeqCst);
-            let _ = handle.emit("noli://drafts-flush-cancelled", &request_id);
-            handle.dialog().message("Noli stayed open because draft saving did not complete. Retry draft storage or attachment errors, then try quitting again.").title("Could not safely quit").show(|_| {});
+    let (id, receiver) = match state.begin(ShutdownIntent::Quit) {
+        Ok(Some(request)) => request,
+        Ok(None) => return,
+        Err(message) => {
+            if let Some(updater) = handle.try_state::<desktop_update::Updater>() { updater.cancel_staging(handle); }
+            handle.dialog().message(message).title("Could not safely quit").show(|_| {});
             return;
         }
-        stop_services(handle).await;
+    };
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Some(updater) = handle.try_state::<desktop_update::Updater>() { updater.cancel_staging(&handle); }
+        if !flush_drafts(&handle, &id, ShutdownIntent::Quit, receiver).await {
+            cancel_drafts(&handle, &id, DraftCancellation::Drafts);
+            quit_failed(&handle);
+            return;
+        }
+        stop_and_exit(handle).await;
     });
 }
 
 /// Quit without the draft handshake when the UI never started or its renderer died.
 fn request_service_stop(handle: &tauri::AppHandle) {
-    if handle.state::<Shutdown>().stopping.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+    let state = handle.state::<Shutdown>();
+    let _pending = state.pending.lock();
+    if state.stopping.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
     let handle = handle.clone();
-    tauri::async_runtime::spawn(stop_services(handle));
+    tauri::async_runtime::spawn(stop_and_exit(handle));
 }
 
-/// Stops what `start` began, drains diagnostics and exits.
-async fn stop_services(handle: tauri::AppHandle) {
+async fn stop_and_exit(handle: tauri::AppHandle) {
+    stop_services(&handle).await;
+    exit_after_stop(&handle);
+}
+
+/// Stops what `start` began and drains diagnostics, without exiting yet.
+async fn stop_services(handle: &tauri::AppHandle) {
+    if let Some(updater) = handle.try_state::<desktop_update::Updater>() {
+        updater.cancel_staging(handle);
+        updater.stop();
+    }
     handle.state::<radio::RadioState>().shutdown();
-    radio_playback::close_owner(&handle, "main");
+    radio_playback::close_owner(handle, "main");
     handle.state::<dictation::DictationState>().shutdown();
     handle.state::<Arc<Pool>>().inner().shutdown().await;
     // The process exits without running destructors: drain queued
     // diagnostics now, on the blocking pool.
-    let log = diagnostics::log(&handle);
+    let log = diagnostics::log(handle);
     if !matches!(tauri::async_runtime::spawn_blocking(move || log.close()).await, Ok(Ok(()))) {
         tracing::warn!("Client diagnostics could not be written before exit");
     }
+}
+
+fn exit_after_stop(handle: &tauri::AppHandle) {
     handle.state::<Shutdown>().stopped.store(true, std::sync::atomic::Ordering::SeqCst);
     handle.exit(0);
 }
@@ -610,6 +682,7 @@ fn start(app: &tauri::App, prepared: Prepared) {
     let connections = diagnostics::ConnectionObserver::default();
     let sink = Arc::new(move |event: PoolEvent| {
         let PoolEvent::Machines(machines) = event;
+        desktop_update::observe_machines(&handle, &machines);
         connections.observe(&diagnostic_log, &machines);
         if let Err(err) = handle.emit(MACHINES_EVENT, machines) {
             tracing::error!(error = %err, "event could not be emitted");
@@ -636,6 +709,7 @@ fn start(app: &tauri::App, prepared: Prepared) {
         }
     });
     app.manage(pool);
+    desktop_update::start(app.handle().clone());
 }
 
 /// Tauri reduces every resource-directory failure to "unknown path". Resolve
@@ -671,11 +745,7 @@ fn startup_failed(app: &tauri::App, message: String) {
     tracing::error!(error = %message, "noli failed to start");
     // rfd attaches the dialog to the main window as a sheet on macOS, so
     // that window stays visible behind it.
-    app.dialog()
-        .message(message)
-        .title("Noli could not start")
-        .kind(tauri_plugin_dialog::MessageDialogKind::Error)
-        .show(|_| std::process::exit(1));
+    desktop_update::show_startup_failure(app.handle().clone(), message);
 }
 
 fn instrument_commands(
@@ -705,6 +775,7 @@ pub fn run() {
         .manage(radio_playback::PlaybackState::default())
         .manage(attachments::AttachmentState::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // No JS plugin permissions are granted; link opening goes through
         // `links_open`'s explicit http(s) validation.
         .plugin(
@@ -713,6 +784,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            app.manage(desktop_update::Updater::new(app.package_info().version.clone()));
             #[cfg(target_os = "linux")]
             if let Err(message) = renderer_recovery::install(app) {
                 startup_failed(app, message);
@@ -755,6 +827,10 @@ pub fn run() {
             clipboard::clipboard_image,
             drafts_shutdown_ready,
             drafts_shutdown_complete,
+            desktop_update::desktop_update_state,
+            desktop_update::desktop_update_check,
+            desktop_update::desktop_update_install,
+            desktop_update::desktop_update_resolve,
             webview_unsupported,
             radio::radio_samples_start,
             radio::radio_samples_stop,
@@ -840,17 +916,33 @@ mod shutdown_tests {
     async fn renderer_loss_revokes_readiness_and_fails_pending_draft_save() {
         let state = Shutdown::default();
         state.drafts_ready();
-        state.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        *state.pending.lock() = Some(("crashed".into(), sender));
+        #[allow(clippy::unwrap_used)]
+        let (id, receiver) = state.begin(super::ShutdownIntent::Quit).unwrap().unwrap();
         assert!(state.renderer_terminated());
-        state.complete("crashed", true);
+        state.complete(&id, true);
         assert_eq!(receiver.await, Ok(false));
-        assert!(!state.ready.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!*state.ready.borrow());
+        state.cancel(&id);
         assert!(!state.stopping.load(std::sync::atomic::Ordering::SeqCst));
         assert_eq!(state.quit(), Quit::SaveDrafts);
         state.drafts_ready();
-        assert!(state.ready.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(*state.ready.borrow());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::unwrap_used)]
+    async fn quit_joins_the_update_draft_flush_and_failed_ack_leaves_noli_open() {
+        use super::ShutdownIntent::{Quit as QuitIntent, Update};
+        let state = Shutdown::default();
+        state.drafts_ready();
+        let (id, receiver) = state.begin(Update).unwrap().unwrap();
+        assert!(state.begin(QuitIntent).unwrap().is_none(), "must not start a second shutdown");
+        assert!(state.quit_after(&id));
+        state.complete(&id, false);
+        assert_eq!(receiver.await, Ok(false));
+        assert!(state.cancel(&id), "a joined quit reports ordinary quit failure");
+        assert_eq!(state.quit(), Quit::SaveDrafts);
+        assert!(state.begin(Update).unwrap().is_some(), "failed drafts must release the fence");
     }
 
     #[cfg(target_os = "linux")]
@@ -860,7 +952,7 @@ mod shutdown_tests {
         state.drafts_ready();
         state.stopping.store(true, std::sync::atomic::Ordering::SeqCst);
         assert!(!state.renderer_terminated());
-        assert!(state.ready.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(*state.ready.borrow());
         assert!(state.stopping.load(std::sync::atomic::Ordering::SeqCst));
     }
 
@@ -871,7 +963,7 @@ mod shutdown_tests {
     fn quit_after_failed_startup_skips_draft_saving() {
         let state = Shutdown::default();
         assert_eq!(state.quit(), Quit::SaveDrafts);
-        state.ready.store(true, std::sync::atomic::Ordering::SeqCst);
+        state.drafts_ready();
         state.startup_failed();
         assert_eq!(state.quit(), Quit::StartupFailed);
         state.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -892,7 +984,7 @@ mod shutdown_tests {
     fn quit_after_webview_refusal_stops_services_without_drafts() {
         let state = Shutdown::default();
         state.refuse_webview(&["Popover API".into()]).unwrap();
-        assert!(!state.ready.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!*state.ready.borrow());
         assert_eq!(state.quit(), Quit::StopServices);
         state.stopped.store(true, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(state.quit(), Quit::Proceed);
@@ -933,7 +1025,7 @@ mod shutdown_tests {
                 std::thread::spawn(move || if index % 2 == 0 { state.drafts_ready(); } else { let _ = state.refuse_webview(&["Popover API".into()]); })
             }).collect();
             for thread in threads { thread.join().unwrap(); }
-            assert!(state.ready.load(std::sync::atomic::Ordering::SeqCst));
+            assert!(*state.ready.borrow());
             assert_eq!(state.quit(), Quit::SaveDrafts);
         }
     }
@@ -941,20 +1033,20 @@ mod shutdown_tests {
     #[tokio::test]
     async fn stale_acknowledgement_cannot_release_current_quit() {
         let state = Shutdown::default();
-        let (sender, mut receiver) = tokio::sync::oneshot::channel();
-        *state.pending.lock() = Some(("current".into(), sender));
+        state.drafts_ready();
+        let (id, mut receiver) = state.begin(super::ShutdownIntent::Quit).unwrap().unwrap();
         state.complete("expired", true);
         assert!(matches!(receiver.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)));
-        state.complete("current", true);
+        state.complete(&id, true);
         assert_eq!(receiver.await, Ok(true));
     }
 
     #[tokio::test]
     async fn failed_save_cannot_authorize_exit() {
         let state = Shutdown::default();
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        *state.pending.lock() = Some(("quit".into(), sender));
-        state.complete("quit", false);
+        state.drafts_ready();
+        let (id, receiver) = state.begin(super::ShutdownIntent::Quit).unwrap().unwrap();
+        state.complete(&id, false);
         assert_eq!(receiver.await, Ok(false));
         assert!(!state.stopped.load(std::sync::atomic::Ordering::SeqCst));
     }

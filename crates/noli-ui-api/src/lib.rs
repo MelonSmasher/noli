@@ -388,6 +388,46 @@ pub struct OmpUpdate {
     /// Distinguishes metadata lookup failure from failed authorized installation.
     #[serde(default)]
     pub error_kind: Option<OmpUpdateErrorKind>,
+    /// The exact provider release a click would install. Present with `available_version` for providers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer: Option<ProviderUpdateOffer>,
+    /// The latest admitted explicit provider update, kept until replaced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<ProviderUpdateOperation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProviderUpdateOffer {
+    /// Lowercase 128-bit fingerprint of the exact platform-specific candidate.
+    pub id: String,
+    pub version: String,
+    #[serde(default)]
+    pub sdk_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProviderUpdateOperation {
+    pub id: String,
+    pub offer: String,
+    pub state: ProviderUpdateOperationState,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub sdk_version: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    pub started_ms: i64,
+    #[serde(default)]
+    pub finished_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderUpdateOperationState {
+    Running,
+    Succeeded,
+    Failed,
+    Stale,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -3228,13 +3268,23 @@ pub enum UiCommand {
     CodexUpdateCheck,
     /// Explicitly installs the current stable Codex CLI without restarting sessions.
     #[serde(rename = "codex.update")]
-    CodexUpdate,
+    CodexUpdate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offer: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        operation_id: Option<String>,
+    },
     /// Read-only upstream stable-release check for the private Claude Code CLI.
     #[serde(rename = "claude_code.update_check")]
     ClaudeCodeUpdateCheck,
     /// Explicitly installs the current stable Claude Code CLI without restarting sessions.
     #[serde(rename = "claude_code.update")]
-    ClaudeCodeUpdate,
+    ClaudeCodeUpdate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        offer: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        operation_id: Option<String>,
+    },
 
     #[serde(rename = "settings.get")]
     SettingsGet,
@@ -3727,9 +3777,9 @@ impl UiCommand {
             UiCommand::BridgeUpdateCheck => ("bridge.update_check", Refresh, Scope::Read, Target::Server),
             UiCommand::BridgeUpdate => ("bridge.update", Mutate, Admin, Target::Server),
             UiCommand::CodexUpdateCheck => ("codex.update_check", Refresh, Scope::Read, Target::Server),
-            UiCommand::CodexUpdate => ("codex.update", Mutate, Admin, Target::Server),
+            UiCommand::CodexUpdate { .. } => ("codex.update", Mutate, Admin, Target::Server),
             UiCommand::ClaudeCodeUpdateCheck => ("claude_code.update_check", Refresh, Scope::Read, Target::Server),
-            UiCommand::ClaudeCodeUpdate => ("claude_code.update", Mutate, Admin, Target::Server),
+            UiCommand::ClaudeCodeUpdate { .. } => ("claude_code.update", Mutate, Admin, Target::Server),
             UiCommand::SettingsGet => ("settings.get", Read, Scope::Read, Target::Settings),
             UiCommand::SettingsPatch { .. } => ("settings.patch", Mutate, Admin, Target::Settings),
             UiCommand::PreferencesGet => ("preferences.get", Read, Scope::Read, Target::Settings),

@@ -20,6 +20,7 @@ members = [
     "crates/noli-diagnostics",
     "crates/noli-sqlite",
     "crates/noli-platform",
+    "crates/noli-update-manifest",
     "app/src-tauri",
     "vendor/btls-sys",
     "vendor/libz-sys",
@@ -52,6 +53,7 @@ noli-mesh = { path = "crates/noli-mesh" }
 noli-diagnostics = { path = "crates/noli-diagnostics" }
 noli-sqlite = { path = "crates/noli-sqlite" }
 noli-platform = { path = "crates/noli-platform" }
+noli-update-manifest = { path = "crates/noli-update-manifest" }
 
 async-trait = "0.1.92"
 futures = "0.3.34"

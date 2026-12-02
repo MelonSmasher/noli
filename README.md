@@ -26,16 +26,18 @@ Noli runs agent threads per project with live, structured activity: turns, tool 
 
 Download a build from [Releases](https://github.com/MelonSmasher/noli/releases):
 
-| Platform | Desktop app | Headless server |
-| --- | --- | --- |
-| macOS, Apple silicon (13.0+) | `.dmg` | `noli-server-<version>-macos-aarch64.tar.gz` |
-| macOS, Intel (12.0+) | `.dmg` | `noli-server-<version>-macos-x86_64.tar.gz` |
-| Linux x86-64 (glibc 2.35+) | `.AppImage`, `.flatpak` | `noli-server-<version>-linux-x86_64.tar.gz`, `.deb` |
-| Linux arm64 (glibc 2.35+) | `.AppImage` | `noli-server-<version>-linux-aarch64.tar.gz` |
-| Windows x86-64 | `Noli_<version>_x64-setup.exe` (NSIS installer) | `noli-server-<version>-windows-x86_64.tar.gz` |
+| Platform | Desktop app | How the desktop app updates | Headless server |
+| --- | --- | --- | --- |
+| macOS, Apple silicon (13.0+) | `.dmg` | Download the new `.dmg` from Releases | `noli-server-<version>-macos-aarch64.tar.gz` |
+| macOS, Intel (12.0+) | `.dmg` | Download the new `.dmg` from Releases | `noli-server-<version>-macos-x86_64.tar.gz` |
+| Linux x86-64 (glibc 2.35+) | `.AppImage`, `.flatpak` | AppImage: **Update and relaunch** if user-writable; Flatpak: update through Flatpak | `noli-server-<version>-linux-x86_64.tar.gz`, `.deb` |
+| Linux arm64 (glibc 2.35+) | `.AppImage` | **Update and relaunch** if user-writable | `noli-server-<version>-linux-aarch64.tar.gz` |
+| Windows x86-64 | `Noli_<version>_x64-setup.exe` (NSIS installer) | Download and run the new installer from Releases | `noli-server-<version>-windows-x86_64.tar.gz` |
 
 `SHA256SUMS` lists the digest of every release file. macOS builds are signed but not yet notarized, so the first launch may need **Open Anyway** in System Settings.
 Windows builds are unsigned (SmartScreen: **More info → Run anyway**) and require WebView2, included in Windows 10/11.
+
+Install the first updater-capable release manually. Noli does not self-update development builds or separately installed servers. See [Desktop updates](docs/desktop-updates.md) for package requirements and recovery.
 
 On first setup, Noli installs its own copy of the official OMP release, its SDK and the `omp-noli` bridge when you approve it from the app. No separate OMP, Node or Bun installation is needed.
 
@@ -106,8 +108,13 @@ Read [PERFORMANCE.md](PERFORMANCE.md) before changing server, client, Gateway, M
 
 Target feature pull requests at `staging`. They do not run automatic CI, so run the relevant tests locally before merging. When a batch is ready, open one `staging` → `main` pull request (or mark a draft ready) and hold further staging merges until it lands. The promotion runs CI on the combined changes; merge it with a merge commit, not squash or rebase, to preserve staging history.
 
+### Qualify a desktop release
+
+Stable tag CI tests **Update and relaunch** on both Linux AppImage architectures with an isolated test key and release feed. It builds the baseline from the previous stable tag if that tag supports updater qualification, or from the candidate source at version `0.0.0` otherwise. Review the results before approving the protected signing job. CI compares the qualified payload digests with the downloaded draft assets before publishing. After publication, check live GitHub discovery separately from a production build. See [release qualification](docs/desktop-updates.md#release-qualification).
+
 ## Documentation
 
+- [Desktop updates, release signing and recovery](docs/desktop-updates.md)
 - [Forge reviews](docs/forge-reviews.md), [releases](docs/releases.md) and [CI variables](docs/forge-variables.md)
 - [Forge CLI parity](docs/forge-cli-parity.md)
 - [Bundled skills](docs/skills.md)
