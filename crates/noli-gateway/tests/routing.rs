@@ -224,7 +224,7 @@ impl Simulation {
     }
 }
 fn api_pair() -> Vec<RouteModel> {
-    vec![model("a", Channel::ApiKey), model("b", Channel::ApiKey)]
+    vec![model("a", Channel::ApiKey { workspace_id: None }), model("b", Channel::ApiKey { workspace_id: None })]
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn required_chain_account_precedes_round_limit_and_keeps_all_admission_fences() 
 fn expiring_soonest_orders_future_subscription_resets_and_failover() {
     let sim = Simulation::new(
         ScheduleMode::default(),
-        vec![model("a", Channel::Subscription), model("b", Channel::Subscription), model("c", Channel::ApiKey)],
+        vec![model("a", Channel::Subscription), model("b", Channel::Subscription), model("c", Channel::ApiKey { workspace_id: None })],
     );
     sim.window("a", 0.9, 1_000, 50_000);
     sim.window("b", 0.2, 1_000, 10_000);
@@ -464,7 +464,7 @@ fn subscriptions_first_waits_for_every_plan_to_be_limited() {
     let sim = Simulation::new(
         ScheduleMode::SubscriptionsFirst,
         vec![
-            model("a", Channel::ApiKey),
+            model("a", Channel::ApiKey { workspace_id: None }),
             model("b", Channel::Subscription),
             model("c", Channel::GeminiCli),
         ],
@@ -488,7 +488,7 @@ fn save_for_later_uses_measured_burn_and_every_window() {
         ScheduleMode::SaveForLater,
         vec![
             model("a", Channel::Subscription),
-            model("b", Channel::ApiKey),
+            model("b", Channel::ApiKey { workspace_id: None }),
         ],
     );
     sim.window("a", 0.9, 1_000, 101_000);
@@ -507,8 +507,8 @@ fn save_for_later_uses_measured_burn_and_every_window() {
 fn lowest_cost_orders_under_pace_then_card_prices_then_over_pace() {
     let mut models = vec![
         model("a", Channel::Subscription),
-        model("b", Channel::ApiKey),
-        model("c", Channel::ApiKey),
+        model("b", Channel::ApiKey { workspace_id: None }),
+        model("c", Channel::ApiKey { workspace_id: None }),
     ];
     models[1].upstream_model = "expensive".into();
     models[2].upstream_model = "cheap".into();
@@ -640,12 +640,12 @@ fn cooldown_survives_restart_and_reports_max_per_account_min_across_pool() {
 }
 #[test]
 fn model_cooldown_does_not_block_sibling_and_retry_floor_is_durable() {
-    let mut sibling = model("a", Channel::ApiKey);
+    let mut sibling = model("a", Channel::ApiKey { workspace_id: None });
     sibling.selector = "sibling".into();
     sibling.upstream_model = "other".into();
     let sim = Simulation::new(
         ScheduleMode::Balanced,
-        vec![model("a", Channel::ApiKey), sibling],
+        vec![model("a", Channel::ApiKey { workspace_id: None }), sibling],
     );
     let first = sim.pick();
     sim.observe(
@@ -707,7 +707,7 @@ fn concurrency_caps_are_atomic_and_survive_reconfiguration() {
 }
 #[test]
 fn prefix_scope_capability_and_round_limits_never_substitute() {
-    let mut pinned = model("a", Channel::ApiKey);
+    let mut pinned = model("a", Channel::ApiKey { workspace_id: None });
     pinned.selector = "work/model".into();
     pinned.prefix_pinned = true;
     let sim = Simulation::new(ScheduleMode::Balanced, vec![pinned]);
@@ -799,7 +799,7 @@ fn unmeasured_quota_window_never_claims_under_pace() {
         ScheduleMode::SaveForLater,
         vec![
             model("a", Channel::Subscription),
-            model("b", Channel::ApiKey),
+            model("b", Channel::ApiKey { workspace_id: None }),
         ],
     );
     sim.window("a", 0.9, 1_000, 101_000);
@@ -1202,9 +1202,9 @@ fn anthropic_subscription_recovers_from_available_usage_independent_of_reset_dat
 #[test]
 fn same_window_manual_reset_recovery_is_anthropic_subscription_only() {
     for (family, channel) in [
-        (ProviderFamily::Anthropic, Channel::ApiKey),
+        (ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }),
         (ProviderFamily::OpenAi, Channel::Subscription),
-        (ProviderFamily::OpenAi, Channel::ApiKey),
+        (ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }),
         (ProviderFamily::Gemini, Channel::Subscription),
     ] {
         let route = RouteModel { family, ..model("a", channel.clone()) };
@@ -1816,7 +1816,7 @@ fn recheck_needs_a_failover_account_and_a_claude_subscription() {
     sim.router.arm_recheck(&AccountId::new("a"), WEEK);
     assert_eq!(sim.router.plan(&sim.request()).unwrap().iter().map(|candidate| candidate.account.as_str()).collect::<Vec<_>>(), vec!["b"]);
     // API keys (natively retried 429s) and other providers never recheck.
-    for models in [vec![claude("a", Channel::ApiKey), claude("b", Channel::ApiKey)], vec![model("a", Channel::Subscription), model("b", Channel::Subscription)]] {
+    for models in [vec![claude("a", Channel::ApiKey { workspace_id: None }), claude("b", Channel::ApiKey { workspace_id: None })], vec![model("a", Channel::Subscription), model("b", Channel::Subscription)]] {
         let sim = Simulation::new(ScheduleMode::YourOrder, models);
         sim.clock.0.store(10_000, Ordering::Relaxed);
         usage_limit(&sim, "a", WEEK);

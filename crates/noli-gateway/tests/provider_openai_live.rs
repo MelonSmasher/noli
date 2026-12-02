@@ -43,7 +43,7 @@ async fn conversation(websocket: bool) {
         record: AccountRecord {
             id: id.clone(),
             family: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Live".into(),
             plan: None,
             secret: SecretRef::for_account(&id),

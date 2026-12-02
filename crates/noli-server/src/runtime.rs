@@ -6324,7 +6324,7 @@ mod effort_controls_tests {
             secrets: Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json"))),
             live: Arc::new(|_, _| {}),
         }, Arc::new(move |_| factory_agent.clone())).unwrap();
-        let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         let store = runtime.gateway.store().unwrap();
         store.upsert(row.clone()).unwrap();
         let mut reasoning = fixture::model("reasoning");

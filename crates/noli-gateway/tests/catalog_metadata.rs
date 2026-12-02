@@ -206,7 +206,7 @@ fn strict_account_collapse_preserves_unknown_and_explicit_false() {
     let store = CatalogStore::new(db.clone());
     store.register(fixture::MockAdapter::new(ProviderFamily::OpenAi, WireProtocol::OpenAiResponses, vec![])).unwrap();
     for (id, support) in [("affirmative", Some(true)), ("unknown", None)] {
-        let account = fixture::account(id, ProviderFamily::OpenAi, Channel::ApiKey);
+        let account = fixture::account(id, ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None });
         db.upsert(account.clone()).unwrap();
         let mut model = fixture::model("same-model");
         model.capabilities.as_mut().unwrap().strict_tools = support;
@@ -264,7 +264,7 @@ async fn managed_codex_boundary_steering_survives_native_prewalk() {
     let catalog = CatalogStore::new(db.clone());
     for (id, family, channel, protocol, model) in [
         ("planning", ProviderFamily::OpenAi, Channel::Subscription, WireProtocol::CodexResponses, "gpt-6.1-sol"),
-        ("implementation", ProviderFamily::Anthropic, Channel::ApiKey, WireProtocol::AnthropicMessages, "claude-opus-5-5"),
+        ("implementation", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }, WireProtocol::AnthropicMessages, "claude-opus-5-5"),
     ] {
         let account = fixture::account(id, family, channel);
         db.upsert(account.clone()).unwrap();

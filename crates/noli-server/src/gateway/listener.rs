@@ -1057,7 +1057,7 @@ mod tests {
         };
         const MODEL: &str = "claude-sonnet-4-6";
         {
-            let channel = Channel::ApiKey;
+            let channel = Channel::ApiKey { workspace_id: None };
             let upstream = MockUpstream::start().await;
             upstream.push(Method::POST, "/v1/messages/count_tokens", Reply::json(StatusCode::OK, &json!({"input_tokens":3})));
             let generated = json!({"type":"message","id":"generated-count-control","role":"assistant","model":MODEL,

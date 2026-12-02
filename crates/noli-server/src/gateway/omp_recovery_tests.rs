@@ -164,8 +164,8 @@ async fn scenario(name: &str) {
         .unwrap()
         .with_replay_store(store.clone()),
     );
-    let record = fixture::account("recovery", ProviderFamily::OpenAi, Channel::ApiKey);
-    let standby = (name == "account").then(|| fixture::account("recovery-b", ProviderFamily::OpenAi, Channel::ApiKey));
+    let record = fixture::account("recovery", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None });
+    let standby = (name == "account").then(|| fixture::account("recovery-b", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }));
     for account in std::iter::once(&record).chain(standby.as_ref()) {
         store.upsert(account.clone()).unwrap();
         store
@@ -440,7 +440,7 @@ impl MainRoleHarness {
         let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: root.clone() }).unwrap());
         let mut accounts = BTreeMap::new();
         for (id, model) in [("main-role", "gpt-5.4"), ("fallback-role", "gpt-5.3-codex")] {
-            let account = fixture::account(id, ProviderFamily::OpenAi, Channel::ApiKey);
+            let account = fixture::account(id, ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None });
             store.upsert(account.clone()).unwrap();
             // API-key discovery reports limits separately from the adapter's
             // control profile. Without them the managed catalog rightly omits
@@ -456,7 +456,7 @@ impl MainRoleHarness {
         let claude = Arc::new(noli_gateway::provider::anthropic::AnthropicAdapter::with_base_url(
             mock.base_url().parse().unwrap(),
         ).unwrap());
-        let account = fixture::account("child-role", ProviderFamily::Anthropic, Channel::ApiKey);
+        let account = fixture::account("child-role", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(account.clone()).unwrap();
         store.save_catalog_snapshot(&account.id, tokens::now_ms(), Some(vec![fixture::model("claude-opus-5-5")])).unwrap();
         accounts.insert(account.id.clone(), account);

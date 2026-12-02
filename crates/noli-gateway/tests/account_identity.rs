@@ -248,7 +248,7 @@ async fn provider_email_and_untrusted_labels_do_not_alias_unrelated_accounts() {
         (ProviderFamily::Anthropic, Channel::Subscription, Some("same@example.com"), Some("same@example.com"), "Shared"),
         (ProviderFamily::OpenAi, Channel::Subscription, Some("same@example.com"), Some("other@example.com"), "Shared"),
         (ProviderFamily::OpenAi, Channel::Subscription, None, None, "Work"),
-        (ProviderFamily::OpenAi, Channel::ApiKey, None, None, "same@example.com"),
+        (ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }, None, None, "same@example.com"),
     ];
     for (family, channel, old_email, new_email, label) in cases {
         let dir = tempfile::tempdir().unwrap();

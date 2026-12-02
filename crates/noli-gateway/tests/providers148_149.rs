@@ -28,7 +28,7 @@ fn ctx(family: ProviderFamily, model: &str, stream: bool) -> AttemptCtx {
         record: AccountRecord {
             id: id.clone(),
             family,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Fixture".into(),
             plan: None,
             secret: SecretRef::for_account(&id),
@@ -105,7 +105,7 @@ async fn opencode_streams_real_tools_and_uses_model_protocol() {
     ));
     let zen = OpenCodeAdapter::new().unwrap();
     assert_eq!(
-        zen.native_protocol(&Channel::ApiKey, "claude-haiku-5-5"),
+        zen.native_protocol(&Channel::ApiKey { workspace_id: None }, "claude-haiku-5-5"),
         WireProtocol::AnthropicMessages
     );
     assert!(

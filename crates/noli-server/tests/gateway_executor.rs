@@ -73,7 +73,7 @@ impl Router for Routes {
             account: AccountId::new("account"),
             requested_model: request.model.into(),
             upstream_model: request.model.into(),
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             reason: ReasonCode::ColdPick(ScheduleMode::Balanced),
         }])
     }
@@ -106,7 +106,7 @@ impl Harness {
         let record = AccountRecord {
             id: id.clone(),
             family: noli_gateway::ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "fixture".into(),
             plan: None,
             secret: SecretRef::for_account(&id),

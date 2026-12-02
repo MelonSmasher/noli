@@ -99,7 +99,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         profile(model).map_or(WireProtocol::OpenAiChat, |p| p.protocol)
     }
     fn capabilities(&self, account: &AccountRecord, model: &str) -> Option<ModelCapabilities> {
-        (account.family == ProviderFamily::OpenCode && account.channel == Channel::ApiKey)
+        (account.family == ProviderFamily::OpenCode && matches!(account.channel, Channel::ApiKey { .. }))
             .then(|| capabilities(model))
             .flatten()
     }
@@ -108,7 +108,7 @@ impl ProviderAdapter for OpenCodeAdapter {
         account: &AccountCtx,
         cancel: &CancellationToken,
     ) -> Result<Vec<DiscoveredModel>, ProviderError> {
-        if account.record.family != ProviderFamily::OpenCode || account.record.channel != Channel::ApiKey {
+        if account.record.family != ProviderFamily::OpenCode || !matches!(account.record.channel, Channel::ApiKey { .. }) {
             return Err(ProviderError::Unsupported("metered OpenCode Zen account required".into()));
         }
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -164,7 +164,7 @@ impl ProviderAdapter for OpenCodeAdapter {
     ) -> Result<UpstreamResponse, ProviderError> {
         if ctx.operation != UpstreamOperation::Generate
             || ctx.account.record.family != ProviderFamily::OpenCode
-            || ctx.account.record.channel != Channel::ApiKey
+            || !matches!(ctx.account.record.channel, Channel::ApiKey { .. })
         {
             return Err(ProviderError::Unsupported("OpenCode operation".into()));
         }

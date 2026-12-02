@@ -201,6 +201,7 @@ async fn managed_settings_profile() {
                 label: None,
                 base_url: Some(url),
                 sync: ui::gateway::SyncChoice::ThisMachine,
+                workspace_id: None,
             },
         })
         .await

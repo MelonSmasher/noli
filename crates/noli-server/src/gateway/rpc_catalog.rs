@@ -213,7 +213,7 @@ mod tests {
             .initialize_auth(noli_gateway::MachineId::new("test"))
             .unwrap();
         let db = service.store().unwrap();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         db.upsert(row.clone()).unwrap();
         db.save_catalog_snapshot(
             &row.id,
@@ -289,7 +289,7 @@ mod tests {
             ("gemini", ProviderFamily::Gemini, "gemini-2.5-flash"),
             ("claude", ProviderFamily::Anthropic, "claude-sonnet-4-5"),
         ] {
-            let row = fixture::account(id, family, Channel::ApiKey);
+            let row = fixture::account(id, family, Channel::ApiKey { workspace_id: None });
             database.upsert(row.clone()).unwrap();
             database
                 .save_catalog_snapshot(
@@ -334,7 +334,7 @@ mod tests {
         ))).unwrap();
         let db = service.store().unwrap();
         for id in ["a", "b"] {
-            let row = fixture::account(id, ProviderFamily::Anthropic, Channel::ApiKey);
+            let row = fixture::account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
             db.upsert(row.clone()).unwrap();
             db.save_catalog_snapshot(&row.id, crate::reactor::now_ms(),
                 Some(vec![fixture::model("shared")])).unwrap();

@@ -503,6 +503,7 @@ async fn managed_runtime_worker() {
                     label: Some("Credential-free mock upstream".into()),
                     base_url: Some(url.clone()),
                     sync: ui::gateway::SyncChoice::ThisMachine,
+                    workspace_id: None,
                 },
             })
             .await
@@ -1284,6 +1285,7 @@ async fn packaged_headless_socket() {
                         label: Some("Packaged native fixture".into()),
                         base_url: Some(url.clone()),
                         sync: ui::gateway::SyncChoice::ThisMachine,
+                        workspace_id: None,
                     },
                 },
                 false,

@@ -19,7 +19,7 @@ fn account() -> AccountRecord {
         secret: SecretRef::for_account(&id),
         id,
         family: ProviderFamily::OpenAi,
-        channel: Channel::ApiKey,
+        channel: Channel::ApiKey { workspace_id: None },
         label: "Personal".into(),
         plan: None,
         state: AccountState::Ready,

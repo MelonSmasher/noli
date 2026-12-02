@@ -448,7 +448,7 @@ mod tests {
         let record = AccountRecord {
             id,
             family: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Work".into(),
             plan: None,
             secret: key.clone(),

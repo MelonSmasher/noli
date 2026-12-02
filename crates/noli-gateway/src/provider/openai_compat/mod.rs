@@ -138,7 +138,7 @@ impl HttpAdapter {
                 )),
             };
         }
-        if account.channel != Channel::ApiKey {
+        if !matches!(account.channel, Channel::ApiKey { .. }) {
             return Err(ProviderError::Unsupported("metered API channel required".into()));
         }
         if matches!(&access.header, AuthHeader::Bearer(key) if
@@ -163,7 +163,7 @@ impl HttpAdapter {
     }
     pub fn capabilities(&self, account: &AccountRecord, model: &str) -> Option<ModelCapabilities> {
         if account.family != self.family
-            || (self.family != ProviderFamily::OpenAiCompatible && account.channel != Channel::ApiKey)
+            || (self.family != ProviderFamily::OpenAiCompatible && !matches!(account.channel, Channel::ApiKey { .. }))
         {
             return None;
         }

@@ -365,7 +365,7 @@ impl Catalog {
                     |shared, entry| {
                         if entry.family != crate::provider::ProviderFamily::Anthropic
                             || entry.protocol != WireProtocol::AnthropicMessages
-                            || !matches!(entry.channel, crate::provider::Channel::ApiKey | crate::provider::Channel::Subscription)
+                            || !matches!(entry.channel, crate::provider::Channel::ApiKey { .. } | crate::provider::Channel::Subscription)
                         {
                             return None;
                         }
@@ -723,7 +723,7 @@ fn thinking(protocol: WireProtocol, caps: &ModelCapabilities) -> Option<Thinking
 
 fn channel_label(channel: &crate::provider::Channel) -> &'static str {
     match channel {
-        crate::provider::Channel::ApiKey => "API key",
+        crate::provider::Channel::ApiKey { .. } => "API key",
         crate::provider::Channel::Subscription => "Subscription",
         crate::provider::Channel::Vertex { .. } => "Vertex",
         crate::provider::Channel::GeminiCli => "Gemini CLI",

@@ -447,7 +447,7 @@ async fn review_gateway_policy_publication_tracks_installed_account_and_catalog(
         view.preview.iter().find(|role| role.role_label == "default").unwrap().clone()
     };
     assert!(preview().account_label.is_empty());
-    let account = a.gateway().auth().unwrap().accounts.save(ProviderFamily::Anthropic, Channel::ApiKey,
+    let account = a.gateway().auth().unwrap().accounts.save(ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None },
         "Peer installed account".into(), SecretSyncScope::Fleet, SecretMaterial::ApiKey(CANARY.to_owned().into()), None).await.unwrap();
     for _ in 0..3 {
         source.secrets.get().unwrap().tick().await.unwrap();
@@ -485,7 +485,7 @@ async fn gateway_late_catalog_commit_seeds_and_publishes_default_role() {
     let gateway = node.gateway();
     gateway.start_publications_for_test();
     let store = gateway.store().unwrap();
-    let account = fixture::account("late-account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let account = fixture::account("late-account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     store.upsert(account.clone()).unwrap();
     node.start_replica_with_tick(Duration::from_secs(3600));
     let mut maintenance = gateway.replica().unwrap().maintenance_events.subscribe();
@@ -645,6 +645,7 @@ async fn legacy_serve_grants_and_offer_never_expose_or_forward_peer_inference() 
         Some("Private on B".into()),
         Some(upstream.base_url()),
         SyncChoice::ThisMachine,
+        None,
     )
     .await
     .unwrap();
@@ -767,12 +768,12 @@ async fn automatic_paired_credentials() {
     *a.pairing.lock() = Some((vec![b.controller.clone()], vec![]));
     *b.pairing.lock() = Some((vec![], vec![a.controller.clone()]));
     b.allow_replica(&a).await;
-    let mut account = fixture::account(ACCOUNT, ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut account = fixture::account(ACCOUNT, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     account.sync = SecretSyncScope::Fleet;
     account.origin = a.gateway().machine().unwrap().clone();
     a.gateway().store().unwrap().upsert(account.clone()).unwrap();
     a.gateway().vault().unwrap().put(&SecretRef::for_account(&account.id), &SecretMaterial::ApiKey(CANARY.to_owned().into())).await.unwrap();
-    let local = fixture::account("01990000-0000-7000-8000-00000000000c", ProviderFamily::Anthropic, Channel::ApiKey);
+    let local = fixture::account("01990000-0000-7000-8000-00000000000c", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     a.gateway().store().unwrap().upsert(local.clone()).unwrap();
     a.gateway().vault().unwrap().put(&SecretRef::for_account(&local.id), &SecretMaterial::ApiKey("LOCAL_ONLY_CANARY".to_owned().into())).await.unwrap();
     a.start_replica();
@@ -826,7 +827,7 @@ async fn automatic_paired_credentials() {
     }).await.expect("newly paired machine catches up");
     // Offline is not revoked. Publish while the tunnel is unavailable, then reconnect.
     let ingress = routes.lock().remove(&a.controller).unwrap();
-    let mut later = fixture::account("01990000-0000-7000-8000-00000000000d", ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut later = fixture::account("01990000-0000-7000-8000-00000000000d", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     later.sync = SecretSyncScope::Fleet;
     later.origin = a.gateway().machine().unwrap().clone();
     // Material before the row, as `accounts.save` writes it: the row's commit can wake A's
@@ -1383,7 +1384,7 @@ fn sync_payloads(identity: &crate::native_sync::NativeSyncIdentity, group: &str,
 }
 
 fn fleet_account(node: &Node) -> noli_gateway::accounts::AccountRecord {
-    let mut account = fixture::account(ACCOUNT, ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut account = fixture::account(ACCOUNT, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     account.sync = noli_gateway::accounts::SecretSyncScope::Fleet;
     account.origin = node.gateway().machine().unwrap().clone();
     node.gateway().store().unwrap().upsert(account.clone()).unwrap();

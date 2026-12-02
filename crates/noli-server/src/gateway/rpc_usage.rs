@@ -259,7 +259,7 @@ pub(super) async fn handle_overview(
                         provider: super::auth::kind(account.family),
                         plan: account.plan,
                         kind: match account.channel {
-                            Channel::ApiKey => noli_ui_api::gateway::AccountKind::ApiKey,
+                            Channel::ApiKey { .. } => noli_ui_api::gateway::AccountKind::ApiKey,
                             Channel::Vertex { .. } => {
                                 noli_ui_api::gateway::AccountKind::ServiceAccount
                             }

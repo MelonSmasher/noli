@@ -91,8 +91,12 @@ impl ProviderFamily {
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Channel {
-    /// A metered API key.
-    ApiKey,
+    /// A metered API key. An Anthropic key scoped to an organization names
+    /// the workspace each request uses; other keys leave it unset.
+    ApiKey {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_id: Option<WorkspaceId>,
+    },
     /// A consumer subscription, authenticated with OAuth or a plan-bound key.
     Subscription,
     /// Google Vertex AI. Location is non-secret account metadata.
@@ -114,7 +118,11 @@ pub enum Channel {
 impl fmt::Debug for Channel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Channel::ApiKey => f.write_str("ApiKey"),
+            Channel::ApiKey { workspace_id: None } => f.write_str("ApiKey"),
+            Channel::ApiKey { workspace_id: Some(workspace) } => f
+                .debug_struct("ApiKey")
+                .field("workspace_id", workspace)
+                .finish(),
             Channel::Subscription => f.write_str("Subscription"),
             Channel::Vertex { location } => f
                 .debug_struct("Vertex")
@@ -164,6 +172,31 @@ impl TryFrom<String> for VertexLocation {
 }
 impl From<VertexLocation> for String {
     fn from(value: VertexLocation) -> Self {
+        value.0
+    }
+}
+
+/// An Anthropic workspace ID (`wrkspc_…`), sent as `anthropic-workspace-id`.
+/// Non-secret account metadata stored with the channel, like a Vertex location.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct WorkspaceId(String);
+impl WorkspaceId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl TryFrom<String> for WorkspaceId {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.strip_prefix("wrkspc_") {
+            Some(id) if !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric()) => Ok(Self(value)),
+            _ => Err("invalid Anthropic workspace ID"),
+        }
+    }
+}
+impl From<WorkspaceId> for String {
+    fn from(value: WorkspaceId) -> Self {
         value.0
     }
 }

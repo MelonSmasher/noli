@@ -24,7 +24,7 @@ fn account() -> AccountRecord {
         secret: SecretRef::for_account(&id),
         id,
         family: ProviderFamily::OpenAi,
-        channel: Channel::ApiKey,
+        channel: Channel::ApiKey { workspace_id: None },
         label: "Work subscription".into(),
         plan: Some("Plan".into()),
         state: AccountState::Ready,
@@ -33,6 +33,28 @@ fn account() -> AccountRecord {
         created_ms: 10,
         updated_ms: 20,
     }
+}
+
+#[test]
+fn anthropic_workspace_survives_reopen_beside_keys_without_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut scoped = account();
+    scoped.family = ProviderFamily::Anthropic;
+    scoped.channel = Channel::ApiKey { workspace_id: Some("wrkspc_01Fixture".to_owned().try_into().unwrap()) };
+    let plain = account();
+    {
+        let store = GatewayStore::open(dir.path()).unwrap();
+        store.upsert(scoped.clone()).unwrap();
+        store.upsert(plain.clone()).unwrap();
+    }
+    let store = GatewayStore::open(dir.path()).unwrap();
+    assert_eq!(store.get(&scoped.id), Some(scoped.clone()));
+    assert_eq!(store.get(&plain.id), Some(plain.clone()));
+    let conn = Connection::open(store.path()).unwrap();
+    let stored = |id: &AccountId| conn.query_row("SELECT channel_json FROM accounts WHERE id = ?1", [id.as_str()], |row| row.get::<_, String>(0)).unwrap();
+    // Existing rows keep their bytes; older builds read the new field as a plain API key.
+    assert_eq!(stored(&plain.id), r#"{"kind":"api_key"}"#);
+    assert_eq!(stored(&scoped.id), r#"{"kind":"api_key","workspace_id":"wrkspc_01Fixture"}"#);
 }
 
 fn request() -> NewRequest {
@@ -69,7 +91,7 @@ fn attempt(request: &RequestId, account: &AccountId, n: u32) -> NewAttempt {
         n,
         account: account.clone(),
         provider: ProviderFamily::OpenAi,
-        channel: Channel::ApiKey,
+        channel: Channel::ApiKey { workspace_id: None },
         upstream_model: "model".into(),
         upstream_protocol: WireProtocol::OpenAiResponses,
         route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),

@@ -34,8 +34,8 @@ pub async fn actual_providers(engine: &Arc<Runtime>, base: &str, anthropic_base:
         if seed_accounts {
             let now = noli_gateway::auth::lifecycle::now_ms();
             for (name, family, channel, model, adapter) in [
-                ("automatic-source-a", ProviderFamily::OpenAi, Channel::ApiKey, SOURCE_MODEL, openai.clone() as Arc<dyn ProviderAdapter>),
-                ("automatic-source-b", ProviderFamily::OpenAi, Channel::ApiKey, SOURCE_MODEL, openai as Arc<dyn ProviderAdapter>),
+                ("automatic-source-a", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }, SOURCE_MODEL, openai.clone() as Arc<dyn ProviderAdapter>),
+                ("automatic-source-b", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }, SOURCE_MODEL, openai as Arc<dyn ProviderAdapter>),
                 ("automatic-claude-a", ProviderFamily::Anthropic, Channel::Subscription, CLAUDE_MODEL, anthropic.clone() as Arc<dyn ProviderAdapter>),
                 ("automatic-claude-b", ProviderFamily::Anthropic, Channel::Subscription, CLAUDE_MODEL, anthropic as Arc<dyn ProviderAdapter>),
             ] {

@@ -24683,6 +24683,13 @@
             },
             "secret": {
               "$ref": "#/$defs/KeySecret"
+            },
+            "workspace_id": {
+              "description": "Anthropic workspace (`wrkspc_…`) for an organization-scoped key.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -24717,6 +24724,13 @@
             },
             "sync": {
               "$ref": "#/$defs/SyncChoice"
+            },
+            "workspace_id": {
+              "description": "Anthropic workspace (`wrkspc_…`) for an organization-scoped key.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

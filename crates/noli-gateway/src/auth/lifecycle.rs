@@ -424,7 +424,7 @@ pub(crate) fn validate_material(
 ) -> Result<(), AccountError> {
     let supported = match record.channel {
         Channel::Subscription => super::native::supported(record.family, &record.channel),
-        Channel::ApiKey => matches!(record.family, ProviderFamily::Anthropic | ProviderFamily::OpenAi
+        Channel::ApiKey { .. } => matches!(record.family, ProviderFamily::Anthropic | ProviderFamily::OpenAi
             | ProviderFamily::Gemini | ProviderFamily::Xai | ProviderFamily::Kimi | ProviderFamily::OpenCode),
         Channel::Vertex { .. } => record.family == ProviderFamily::Gemini,
         Channel::Custom { .. } => record.family == ProviderFamily::OpenAiCompatible,

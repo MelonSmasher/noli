@@ -71,7 +71,7 @@ async fn prepare_gateway(connection: &noli_client::ServerConnection, engine: &Ar
     assert_eq!(preparation["completion"], true);
     assert_eq!(preparation["profile"], profile);
     assert!(core.settings()?.0.omp.profiles.iter().any(|entry| entry.id == profile && entry.source == OmpProfileSource::Managed));
-    let UiCommandResult::Gateway(gateway::GatewayResponse::KeysAdd(account)) = call(connection, UiCommand::Gateway { request: gateway::GatewayRequest::KeysAdd { secret: gateway::KeySecret::new("disposable-progress-model".into()), provider: gateway::ProviderKind::OpenAiCompatible, label: Some("Isolated progress qualification".into()), base_url: Some(model_url.into()), sync: gateway::SyncChoice::ThisMachine } }).await? else { return Err("Missing genuine disposable Gateway key".into()); };
+    let UiCommandResult::Gateway(gateway::GatewayResponse::KeysAdd(account)) = call(connection, UiCommand::Gateway { request: gateway::GatewayRequest::KeysAdd { secret: gateway::KeySecret::new("disposable-progress-model".into()), provider: gateway::ProviderKind::OpenAiCompatible, label: Some("Isolated progress qualification".into()), base_url: Some(model_url.into()), sync: gateway::SyncChoice::ThisMachine, workspace_id: None } }).await? else { return Err("Missing genuine disposable Gateway key".into()); };
     assert_eq!(account.models, 1);
     call(connection, UiCommand::ServerRescan).await?;
     let mut info = engine.server_info();

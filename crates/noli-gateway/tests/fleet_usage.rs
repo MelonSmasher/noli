@@ -111,7 +111,7 @@ impl Node {
                 channel: if subscription {
                     Channel::Subscription
                 } else {
-                    Channel::ApiKey
+                    Channel::ApiKey { workspace_id: None }
                 },
                 label: "Work plan".into(),
                 plan: None,
@@ -161,7 +161,7 @@ impl Node {
                 channel: if subscription {
                     Channel::Subscription
                 } else {
-                    Channel::ApiKey
+                    Channel::ApiKey { workspace_id: None }
                 },
                 upstream_model: "model".into(),
                 upstream_protocol: WireProtocol::OpenAiResponses,
@@ -681,7 +681,7 @@ async fn begin(
             n: 1,
             account: AccountId::new("account"),
             provider: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             upstream_model: "model".into(),
             upstream_protocol: WireProtocol::OpenAiResponses,
             route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),
@@ -720,7 +720,7 @@ async fn retry_bundles_count_request_once_and_colliding_origin_ids_remain_distin
             n: 2,
             account: AccountId::new("other-account"),
             provider: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             upstream_model: "other-model".into(),
             upstream_protocol: WireProtocol::OpenAiResponses,
             route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),

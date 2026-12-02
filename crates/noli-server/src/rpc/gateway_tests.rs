@@ -140,7 +140,7 @@ async fn machine_account(shared: &Arc<Shared>) -> noli_gateway::accounts::Accoun
         .accounts
         .save(
             noli_gateway::provider::ProviderFamily::OpenAi,
-            noli_gateway::provider::Channel::ApiKey,
+            noli_gateway::provider::Channel::ApiKey { workspace_id: None },
             "Private account".into(),
             noli_gateway::accounts::SecretSyncScope::ThisMachine,
             noli_gateway::auth::SecretMaterial::ApiKey("synthetic-trust-fixture".to_owned().into()),
@@ -434,7 +434,7 @@ async fn gateway_usage_resolves_registry_thread_and_account_labels() {
             id: id.clone(),
             secret: SecretRef::for_account(&id),
             family: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Research budget".into(),
             plan: None,
             state: AccountState::Ready,

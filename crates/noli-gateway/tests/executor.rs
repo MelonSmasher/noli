@@ -232,8 +232,8 @@ impl Fixture {
     ) -> Self {
         Self::with_accounts(
             &[
-                (adapter.clone(), Channel::ApiKey, models),
-                (adapter, Channel::ApiKey, models),
+                (adapter.clone(), Channel::ApiKey { workspace_id: None }, models),
+                (adapter, Channel::ApiKey { workspace_id: None }, models),
             ],
             policy,
             rounds,
@@ -302,7 +302,7 @@ impl Fixture {
             awaiting_refresh: Mutex::default(),
             headers: accounts.iter().map(|(id, account)| {
                 let header = if account.family == noli_gateway::provider::ProviderFamily::Anthropic
-                    && account.channel == Channel::ApiKey
+                    && matches!(account.channel, Channel::ApiKey { .. })
                 {
                     AuthHeader::Header {
                         name: http::HeaderName::from_static("x-api-key"),
@@ -375,7 +375,7 @@ impl Fixture {
                     OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() })
                     .unwrap(),
                 ),
-                Channel::ApiKey,
+                Channel::ApiKey { workspace_id: None },
                 &["gpt-5.4"],
             ));
         }
@@ -646,7 +646,7 @@ async fn mixed_family_count_tokens_skips_unsupported_provider_before_dispatch() 
     let fixture = Fixture::with_accounts(
         &[
             (Arc::new(compatible) as Arc<dyn ProviderAdapter>, Channel::Custom { base_url: url.clone() }, &["claude-haiku-4-5"]),
-            (Arc::new(AnthropicAdapter::with_base_url(url).unwrap()), Channel::ApiKey, &["claude-haiku-4-5"]),
+            (Arc::new(AnthropicAdapter::with_base_url(url).unwrap()), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
         ],
         policy,
         3,
@@ -967,7 +967,7 @@ async fn native_retry_exhaustion_never_poison_capped_mixed_routes() {
         if mixed {
             let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
             let account = snapshot.accounts.get_mut(&AccountId::new("account-1")).unwrap();
-            account.channel = Channel::ApiKey;
+            account.channel = Channel::ApiKey { workspace_id: None };
             fixture.store.upsert(account.clone()).unwrap();
             let catalog = CatalogStore::new(fixture.store.clone());
             catalog.register(adapter).unwrap();
@@ -2373,7 +2373,7 @@ fn anthropic_adapter(mock: &MockUpstream) -> Arc<dyn ProviderAdapter> {
 fn lifecycle_fixture(adapter: Arc<dyn ProviderAdapter>) -> (Fixture, ClientRequest) {
     let mut policy = RoutingPolicy::default();
     policy.patience.max_wait_s = 1;
-    let mut fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["claude-haiku-4-5"])], policy, 3);
+    let mut fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], policy, 3);
     fixture.executor.timeouts = noli_gateway::exec::ExecutionTimeouts {
         first_event: Duration::from_secs(2),
         stream_idle: Duration::from_millis(150),
@@ -2447,7 +2447,7 @@ async fn claude_tool_loop_moves_accounts_with_its_thinking_block_unchanged() {
     use noli_gateway::router::{PolicyRouter, SystemClock, cooldown::SqliteRoutingState};
     let mock = MockUpstream::start().await;
     let adapter = anthropic_adapter(&mock);
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["claude-haiku-4-5"]), (adapter, Channel::ApiKey, &["claude-haiku-4-5"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]), (adapter, Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], RoutingPolicy::default(), 1);
     let key = |value: &str| AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: value.to_owned().into() };
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), key("synthetic-a")), (AccountId::new("account-1"), key("synthetic-b")),
@@ -2915,7 +2915,7 @@ async fn metered_billing_diagnostics_never_claim_subscription_paid_credit_fundin
         mock.push(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS, &json!({"error":error})));
         let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
         let adapter: Arc<dyn ProviderAdapter> = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
         let chunks = collect(&fixture, request(true)).await;
         assert_eq!(mock.requests().len(), 1, "{chunks:?}");
         let observed = fixture.router.observed.lock();
@@ -2938,7 +2938,7 @@ async fn exhausted_pool_names_each_accounts_cause() {
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
     let mut policy = RoutingPolicy::default();
     policy.accounts.insert(AccountId::new("account-1"), noli_gateway::policy::AccountRule { enabled: false, ..Default::default() });
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["gpt-5.4"]), (adapter, Channel::ApiKey, &["gpt-5.4"])], policy, 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], policy, 1);
     let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
     snapshot.router = Arc::new(PolicyRouter::new(
         RouterConfig::from_catalog((*snapshot.policy).clone(), (*snapshot.catalog).clone(), noli_gateway::auth::lifecycle::now_ms()),
@@ -3080,7 +3080,7 @@ async fn managed_role_fallback_projects_openai_history_before_real_anthropic_dis
     let openai = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
     let mut policy = RoutingPolicy::default();
     policy.roles.insert(RoleName::new("default"), RoleRoute { primary: ModelRef::new("gpt-5.4"), effort: None, fallbacks: vec![ModelRef::new("claude-haiku-4-5")] });
-    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey, &["claude-haiku-4-5"])], policy, 1);
+    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], policy, 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-openai".to_owned().into())),
         (AccountId::new("account-1"), AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: "synthetic-claude".to_owned().into() }),
@@ -3185,7 +3185,7 @@ async fn managed_requests_drop_omp_demoted_foreign_reasoning() {
         let mock = MockUpstream::start().await;
         let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
         let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
         mock.push(Method::POST, "/responses", replay_response("resumed", "resumed-reason", "resumed-cipher"));
         let chunks: Vec<_> = fixture.executor.run(caller(managed), replay_request(input.clone()), CancellationToken::new()).items.collect().await;
         assert!(!chunks.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
@@ -3203,7 +3203,7 @@ async fn role_fallback_fits_the_callers_output_cap_to_the_fallback_ceiling() {
     let openai = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
     let mut policy = RoutingPolicy::default();
     policy.roles.insert(RoleName::new("default"), RoleRoute { primary: ModelRef::new("gpt-5.4"), effort: None, fallbacks: vec![ModelRef::new("claude-haiku-4-5")] });
-    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey, &["claude-haiku-4-5"])], policy, 1);
+    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], policy, 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-openai".to_owned().into())),
         (AccountId::new("account-1"), AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: "synthetic-claude".to_owned().into() }),
@@ -3253,7 +3253,7 @@ async fn shared_responses_provenance_uses_one_projector_across_provider_families
     compatible.set_models(url.clone(), vec![CompatibleModel { id: "gpt-5.4".into(), protocol: WireProtocol::OpenAiResponses, capabilities: noli_gateway::provider::openai_compat::default_capabilities() }]).unwrap();
     let source = Observed::new(Arc::new(compatible));
     let target = Observed::new(Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap().with_replay_store(store)));
-    let mut fixture = Fixture::with_accounts(&[(source.clone(), Channel::Custom { base_url: url }, &["gpt-5.4"]), (target.clone(), Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(source.clone(), Channel::Custom { base_url: url }, &["gpt-5.4"]), (target.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-compatible".to_owned().into())),
         (AccountId::new("account-1"), AuthHeader::Bearer("synthetic-openai".to_owned().into())),
@@ -3333,7 +3333,7 @@ async fn returning_to_responses_after_another_model_sends_the_prompt_without_its
     let mock = MockUpstream::start().await;
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-    let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["gpt-5.3-codex", "gpt-5.4"])], RoutingPolicy::default(), 1);
+    let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.3-codex", "gpt-5.4"])], RoutingPolicy::default(), 1);
     mock.push(Method::POST, "/responses", replay_response("earlier", "earlier-reason", "earlier-model-cipher"));
     let mut seed = replay_request(json!([{"role":"user","content":"review the queue"}]));
     seed.body = Bytes::from(json!({"model":"gpt-5.3-codex","stream":true,"input":[{"role":"user","content":"review the queue"}]}).to_string());
@@ -3368,7 +3368,7 @@ async fn responses_api_account_change_after_claude_turn_sends_the_prompt() {
     let mock = MockUpstream::start().await;
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["gpt-5.4"]), (adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [(AccountId::new("account-0"), AuthHeader::Bearer("synthetic-a".to_owned().into())), (AccountId::new("account-1"), AuthHeader::Bearer("synthetic-b".to_owned().into()))].into() });
     fixture.executor.access = access.clone(); fixture.access = access;
     mock.push(Method::POST, "/responses", replay_response("earlier", "earlier-reason", "account-a-cipher"));
@@ -3410,7 +3410,7 @@ async fn conversation_fails_over_when_its_account_hits_the_usage_limit() {
     let mock = MockUpstream::start().await;
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["gpt-5.4"]), (adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [(AccountId::new("account-0"), AuthHeader::Bearer("synthetic-a".to_owned().into())), (AccountId::new("account-1"), AuthHeader::Bearer("synthetic-b".to_owned().into()))].into() });
     fixture.executor.access = access.clone(); fixture.access = access;
     mock.push(Method::POST, "/responses", replay_response("earlier", "earlier-reason", "account-a-cipher"));
@@ -3576,8 +3576,8 @@ async fn managed_explicit_role_falls_back_after_typed_pool_quota_exhaustion() {
             fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
         });
         let mut fixture = Fixture::with_accounts(&[
-            (adapter.clone(), Channel::ApiKey, &["gpt-5.4"]),
-            (adapter, Channel::ApiKey, &["gpt-5.3-codex"]),
+            (adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]),
+            (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.3-codex"]),
         ], policy, 1);
         install_policy_router(&mut fixture).await;
         let mut req = request(false);
@@ -3602,8 +3602,8 @@ async fn claude_conversation_auth_expiry_moves_affinity_without_changing_history
     mock.push(Method::POST, "/v1/messages", anthropic_text_reply("continued again"));
     let adapter = anthropic_adapter(&mock);
     let mut fixture = Fixture::with_accounts(&[
-        (adapter.clone(), Channel::ApiKey, &["claude-haiku-4-5"]),
-        (adapter, Channel::ApiKey, &["claude-haiku-4-5"]),
+        (adapter.clone(), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
+        (adapter, Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
     ], RoutingPolicy::default(), 1);
     install_policy_router(&mut fixture).await;
     let history = json!([

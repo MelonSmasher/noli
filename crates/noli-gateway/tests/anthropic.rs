@@ -30,7 +30,7 @@ fn account() -> AccountCtx {
         record: AccountRecord {
             id: id.clone(),
             family: ProviderFamily::Anthropic,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Fixture".into(),
             plan: None,
             secret: SecretRef::for_account(&id),
@@ -152,6 +152,52 @@ async fn api_requests_preserve_caller_body_without_cli_identity_or_session_emula
         assert!(!sent.headers.contains_key(name), "unexpected emulated header: {name}");
     }
     assert!(!sent.headers.keys().any(|name| name.as_str().starts_with("x-stainless-")));
+}
+
+#[tokio::test]
+async fn workspace_accounts_name_their_saved_workspace_and_refuse_another() {
+    let upstream = MockUpstream::start().await;
+    upstream.repeat(Method::POST, "/v1/messages", Reply::json(StatusCode::OK, &response()));
+    upstream.repeat(Method::POST, "/v1/messages/count_tokens", Reply::json(StatusCode::OK, &json!({"input_tokens":1})));
+    let adapter = adapter(&upstream);
+    let mut workspace = account();
+    // The stored form: absent for existing keys, a plain field when set.
+    workspace.record.channel = serde_json::from_value(json!({"kind":"api_key","workspace_id":"wrkspc_01Fixture"})).unwrap();
+    assert_eq!(serde_json::to_value(&account().record.channel).unwrap(), json!({"kind":"api_key"}));
+    let body = |workspace_id: Option<&str>| {
+        let mut body = json!({"model":MODEL,"max_tokens":16,"messages":[{"role":"user","content":"hello"}]});
+        if let Some(id) = workspace_id { body["workspace_id"] = json!(id); }
+        native(body.to_string())
+    };
+    for operation in [UpstreamOperation::Generate, UpstreamOperation::CountTokens] {
+        for caller in [None, Some("wrkspc_01Fixture")] {
+            let mut ctx = context(workspace.clone());
+            ctx.operation = operation;
+            collect(adapter.send(ctx, body(caller), CancellationToken::new()).await.unwrap()).await;
+        }
+        let mut ctx = context(workspace.clone());
+        ctx.operation = operation;
+        let progress = ctx.progress.clone();
+        let refused = adapter.send(ctx, body(Some("wrkspc_01Other")), CancellationToken::new()).await;
+        assert!(matches!(refused, Err(ProviderError::Upstream { status: 400, .. })), "{operation:?} routed a caller's other workspace");
+        assert_eq!(progress.dispatch_count(), 0);
+    }
+    // A matching caller value never masks a conflicting machine header.
+    let mut masked = workspace.clone();
+    masked.headers.insert("anthropic-workspace-id", http::HeaderValue::from_static("wrkspc_01Other"));
+    let ctx = context(masked);
+    let progress = ctx.progress.clone();
+    assert!(matches!(adapter.send(ctx, body(Some("wrkspc_01Fixture")), CancellationToken::new()).await, Err(ProviderError::Upstream { status: 400, .. })));
+    assert_eq!(progress.dispatch_count(), 0);
+    let requests = upstream.requests();
+    assert_eq!(requests.len(), 4);
+    for request in &requests {
+        assert_eq!(request.header("anthropic-workspace-id"), Some("wrkspc_01Fixture"));
+        assert!(request.json().get("workspace_id").is_none());
+    }
+    // Keys without a saved workspace keep the caller's own choice.
+    collect(adapter.send(context(account()), body(Some("wrkspc_01Caller")), CancellationToken::new()).await.unwrap()).await;
+    assert_eq!(upstream.requests()[4].header("anthropic-workspace-id"), Some("wrkspc_01Caller"));
 }
 
 #[tokio::test]

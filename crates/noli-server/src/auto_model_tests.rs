@@ -54,7 +54,7 @@ fn source(model: &str, account: &str, reasoning: bool) -> RouteModel {
     }
     RouteModel {
         selector: model.into(), upstream_model: model.into(), account: AccountId::new(account),
-        family: ProviderFamily::Anthropic, channel: Channel::ApiKey, capabilities: caps,
+        family: ProviderFamily::Anthropic, channel: Channel::ApiKey { workspace_id: None }, capabilities: caps,
         prefix_pinned: false, max_concurrent: None,
     }
 }
@@ -83,7 +83,7 @@ fn requested_profiles_fixture() -> (RouterConfig, ui::ModelCatalog, Arc<Snapshot
     let mut models = Vec::new();
     let mut records = Vec::new();
     for (model_index, (adapter, model, provider)) in profiles.into_iter().enumerate() {
-        let account = fixture::account(provider, adapter.family(), Channel::ApiKey);
+        let account = fixture::account(provider, adapter.family(), Channel::ApiKey { workspace_id: None });
         let mut capabilities = adapter.capabilities(&account, model).unwrap();
         assert!(capabilities.reasoning, "{model}");
         for effort in efforts {
@@ -409,7 +409,7 @@ fn runtime_at(path: &std::path::Path) -> (Arc<Runtime>, Arc<FakeAgent>) {
         data_dir: path.to_owned(), host: Host::local(), launcher: Arc::new(noli_adapter_omp::LocalLauncher::default()),
         omp_path: None, secrets: Arc::new(crate::secrets::FileStore::new(path.join("secrets.json"))), live: Arc::new(|_, _| {}),
     }, Arc::new(move |_| factory_agent.clone())).unwrap();
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     let store = runtime.gateway.store().unwrap();
     store.upsert(row.clone()).unwrap();
     let mut reasoning = fixture::model("claude-haiku-5-5");
@@ -512,7 +512,7 @@ async fn auto_model_unmeasured_main_does_not_launch_or_persist_fallback() {
     let dir = tempfile::tempdir().unwrap();
     let (runtime, agent) = runtime_at(dir.path());
     let store = runtime.gateway.store().unwrap();
-    let account = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let account = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     store.save_catalog_snapshot(&account.id, crate::reactor::now_ms(), Some(vec![fixture::model("plain")])).unwrap();
     let thread = runtime.create_thread(None, None, false, None, settings("auto")).await.unwrap();
     let accepted = runtime.send(&thread.id, "plain first prompt".into(), vec![], ui::PromptDelivery::Prompt).await.unwrap();
@@ -704,7 +704,7 @@ async fn auto_model_actual_native_bundled_selection_and_restart() {
             data_dir: path.into(), host: Host::local(), launcher: Arc::new(RecordedLauncher(ipc)),
             omp_path: None, secrets: Arc::new(crate::secrets::FileStore::new(path.join("secrets.json"))), live: Arc::new(|_, _| {}),
         }).unwrap();
-        let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         let adapter = AnthropicAdapter::new().unwrap();
         let store = runtime.gateway.store().unwrap();
         store.upsert(row.clone()).unwrap();

@@ -41,7 +41,7 @@ fn context(caller: &CallerIdentity, session: Option<Arc<Session>>) -> AttemptCtx
     caller: Some(Arc::new(caller.clone())), input_accepted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     account: AccountCtx {
         record: AccountRecord {
-            id: id.clone(), family: ProviderFamily::OpenAi, channel: Channel::ApiKey,
+            id: id.clone(), family: ProviderFamily::OpenAi, channel: Channel::ApiKey { workspace_id: None },
             label: "test".into(), plan: None, secret: SecretRef::for_account(&id), state: AccountState::Ready,
             origin: MachineId::new("local"), sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0,
         }, access: access.clone(), proxy: None, headers: HeaderMap::new(),
@@ -278,7 +278,7 @@ async fn split_sse_and_nonstream_json_withhold_raw_ciphertext_on_failed_commit()
             let split = frame.find("cipher").unwrap();
             up.push(Method::POST, "/responses", Reply::chunked("text/event-stream", [Bytes::copy_from_slice(&frame.as_bytes()[..split]), Bytes::copy_from_slice(&frame.as_bytes()[split..])]));
         } else { up.push(Method::POST, "/responses", Reply::json(StatusCode::OK, &reply)); }
-        let mut ctx = context(&identity, None); ctx.account.record.channel = Channel::ApiKey;
+        let mut ctx = context(&identity, None); ctx.account.record.channel = Channel::ApiKey { workspace_id: None };
         let value = json!({"model":"gpt-5.4","stream":stream,"input":"first"});
         let mut response = provider.send(ctx, UpstreamBody::Passthrough { protocol: WireProtocol::OpenAiResponses, bytes: Bytes::from(value.to_string()), rewrite: PassthroughRewrite::default() }, CancellationToken::new()).await.unwrap();
         let mut chunks = Vec::new();
