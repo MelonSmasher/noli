@@ -51,7 +51,7 @@ fn context(subscription: bool) -> AttemptCtx {
             channel: if subscription {
                 Channel::Subscription
             } else {
-                Channel::ApiKey
+                Channel::ApiKey { workspace_id: None }
             },
             label: "Images".into(),
             plan: None,
@@ -266,7 +266,7 @@ fn gemini_image_eligibility_excludes_retired_subscription_channels() {
         account.channel = channel;
         assert!(check_provider(ImageSurface::Gemini, &account, &capabilities, "gemini-image").is_err());
     }
-    account.channel = Channel::ApiKey;
+    account.channel = Channel::ApiKey { workspace_id: None };
     assert!(check_provider(ImageSurface::Gemini, &account, &capabilities, "gemini-image").is_ok());
 }
 #[tokio::test]

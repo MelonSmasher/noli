@@ -188,7 +188,7 @@ async fn complete(
 async fn prices_pin_at_dispatch_and_subscription_is_never_a_charge() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     let subscription = account(&store, Channel::Subscription);
     let pricing = Pricing::new(store.clone());
     let first = pricing
@@ -325,18 +325,18 @@ fn strict_context_tiers_missing_rates_and_plan_ratio() {
         effective_from_ms: 0,
     };
     assert_eq!(
-        compute::compute(Some(&v), &usage(), &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&v), &usage(), &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(140)
     );
     let mut u = usage();
     u.input = normalize::Counter::Reported(101);
     assert_eq!(
-        compute::compute(Some(&v), &u, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&v), &u, &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(343)
     );
     u.input = normalize::Counter::Unknown;
     assert_eq!(
-        compute::compute(Some(&v), &u, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&v), &u, &Channel::ApiKey { workspace_id: None }).cost_micros,
         None
     );
     assert_eq!(
@@ -353,7 +353,7 @@ fn strict_context_tiers_missing_rates_and_plan_ratio() {
 async fn retries_survive_restart_as_one_request_and_missing_usage_stays_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     let r = store
         .begin_request(request("machine-a", 10, true))
         .await
@@ -402,7 +402,7 @@ async fn retries_survive_restart_as_one_request_and_missing_usage_stays_unknown(
 async fn fleet_instance_scoping_keyset_pages_and_utc_boundaries() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     complete(&store, &api, "machine-a", 3_599_999, false).await;
     complete(&store, &api, "machine-b", 3_600_000, false).await;
     complete(&store, &api, "machine-a", 7_200_000, true).await;
@@ -438,7 +438,7 @@ async fn fleet_instance_scoping_keyset_pages_and_utc_boundaries() {
 async fn retention_chunks_preserve_daily_totals_filters_and_open_work() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     Pricing::new(store.clone())
         .set("openai/model".into(), rates(1.0), 0, 0)
         .unwrap();
@@ -573,7 +573,7 @@ fn null_invalid_and_absent_usage_cannot_become_a_charge() {
             &text_applicability(),
         );
         assert_eq!(
-            compute::compute(Some(&version), &usage, &Channel::ApiKey).cost_micros,
+            compute::compute(Some(&version), &usage, &Channel::ApiKey { workspace_id: None }).cost_micros,
             None
         );
     }
@@ -590,7 +590,7 @@ fn null_invalid_and_absent_usage_cannot_become_a_charge() {
 async fn origin_local_projects_only_coalesce_with_explicit_fleet_identity() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     for (machine, fleet) in [
         ("machine-a", None),
         ("machine-b", None),
@@ -650,7 +650,7 @@ async fn origin_local_projects_only_coalesce_with_explicit_fleet_identity() {
 async fn retry_rollups_count_each_request_once_across_account_filters() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     let subscription = account(&store, Channel::Subscription);
     Pricing::new(store.clone())
         .set("openai/model".into(), rates(1.0), 0, 0)
@@ -819,7 +819,7 @@ async fn active_native_quota_reads_keep_last_good_and_never_retry_or_dispatch_in
     store.upsert(a.clone()).unwrap();
     worker.probe(&a,500).await.unwrap();
     assert_eq!(native.count(),3);
-    a.family=ProviderFamily::OpenAi; a.channel=Channel::ApiKey;
+    a.family=ProviderFamily::OpenAi; a.channel=Channel::ApiKey { workspace_id: None };
     store.upsert(a.clone()).unwrap();
     worker.probe(&a,600).await.unwrap();
     assert_eq!(native.count(),3,"metered API accounts never enter native subscription reads");
@@ -829,7 +829,7 @@ async fn active_native_quota_reads_keep_last_good_and_never_retry_or_dispatch_in
 async fn price_versions_reject_deletion_and_a_dispatch_without_prices_stays_unknown() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     let r = store
         .begin_request(request("machine-a", 10, false))
         .await
@@ -900,7 +900,7 @@ async fn attached_fleet_source_obeys_shared_scopes_filters_and_pagination() {
     let remote_dir = tempfile::tempdir().unwrap();
     let local = Arc::new(GatewayStore::open(local_dir.path()).unwrap());
     let remote = Arc::new(GatewayStore::open(remote_dir.path()).unwrap());
-    let local_account = account(&local, Channel::ApiKey);
+    let local_account = account(&local, Channel::ApiKey { workspace_id: None });
     let remote_account = account(&remote, Channel::Subscription);
     complete(&local, &local_account, "machine-a", 10, false).await;
     complete(&remote, &remote_account, "machine-b", 10, false).await;
@@ -1191,7 +1191,7 @@ fn observed_image_outputs_fill_only_absent_provider_counts() {
 async fn accounting_basis_survives_restart_and_compaction_without_repricing() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     Pricing::new(store.clone())
         .set("openai/model".into(), rates(1.0), 0, 0)
         .unwrap();
@@ -1364,46 +1364,46 @@ fn cache_write_pricing_uses_ttl_or_explicit_default_without_double_counting() {
         },
     };
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(170)
     );
     report.cache_write_5m = Counter::Reported(3);
     report.cache_write_1h = Counter::Reported(7);
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(181)
     );
     version.card.rates.cache_write_1h = None;
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         None
     );
     report.cache_write_1h = Counter::Unknown;
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(170)
     );
     version.card.rates.cache_write = None;
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         None
     );
     version.card.rates.cache_write = Some(3.0);
     report.cache_write = Counter::Estimated(11);
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(473)
     );
     report.cache_write = Counter::Unknown;
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         None
     );
     report.cache_write = Counter::Reported(0);
     report.cache_write_5m = Counter::Unknown;
     version.card.rates.cache_write = None;
     assert_eq!(
-        compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros,
+        compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros,
         Some(140)
     );
 }
@@ -1414,7 +1414,7 @@ async fn aggregate_cache_writes_keep_quality_across_queries_restart_and_retentio
     use normalize::{Applicability, Counter};
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     Pricing::new(store.clone())
         .set(
             "openai/model".into(),
@@ -1552,7 +1552,7 @@ async fn retained_ranges_preserve_hours_then_explicitly_widen_to_days() {
     };
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     for at in [3_600_000, 72_000_000] {
         complete(&store, &api, "machine-a", at, false).await;
     }
@@ -1608,7 +1608,7 @@ async fn retained_cardinality_is_bounded_by_ui_dimensions_and_histogram_bins() {
     use noli_gateway::ledger::retention::HOURLY_RETENTION_MS;
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     for n in 0..128 {
         let mut new = request("machine-a", 1000, true);
         new.caller.kind = CallerKind::Background {
@@ -1712,7 +1712,7 @@ async fn dynamic_native_boundaries_flat_unknown_defaults_freshness_and_history()
         ("reseller", ProviderFamily::OpenAiCompatible, WireProtocol::OpenAiResponses, vec!["gpt-5.5"]),
     ] {
         catalog.register(MockAdapter::new(family, protocol, vec![])).unwrap();
-        store.upsert(pricing_catalog_support::account(id, family, Channel::ApiKey)).unwrap();
+        store.upsert(pricing_catalog_support::account(id, family, Channel::ApiKey { workspace_id: None })).unwrap();
         store.save_catalog_snapshot(&AccountId::new(id), 0, Some(ids.into_iter().map(model).collect())).unwrap();
     }
     let url = format!("{}/prices", upstream.base_url());
@@ -1852,14 +1852,14 @@ fn inclusive_openai_reads_and_writes_choose_the_total_prompt_tier_once() {
             let report = normalize::account(ProviderFamily::OpenAi, protocol, Some(&raw), &text_applicability());
             assert_eq!((report.input, report.cache_read, report.cache_write), (Counter::Reported(total - 60), Counter::Reported(40), Counter::Reported(20)));
             assert_eq!((report.cache_write_5m, report.cache_write_1h), (Counter::Unknown, Counter::Unknown));
-            assert_eq!(compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros, Some(expected));
+            assert_eq!(compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros, Some(expected));
         }
     }
     for details in [json!({"cached_tokens":80,"cache_write_tokens":21}), json!({"cached_tokens":40,"cache_write_tokens":null}), json!({"cached_tokens":40,"cache_write_tokens":"20"})] {
         let raw = json!({"input_tokens":100,"output_tokens":0,"input_tokens_details":details});
         let report = normalize::account(ProviderFamily::OpenAi, WireProtocol::OpenAiResponses, Some(&raw), &text_applicability());
         assert_eq!(report.input, Counter::Unknown);
-        assert_eq!(compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros, None);
+        assert_eq!(compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros, None);
     }
     let mut app = text_applicability();
     app.cache_write_5m = Applicability::Applicable;
@@ -1906,7 +1906,7 @@ async fn exact_bundled_native_cards_share_strict_total_prompt_accounting() {
         ("openai", ProviderFamily::OpenAi, WireProtocol::OpenAiResponses, vec!["gpt-6.1-sol", "gpt-5.5-pro"]),
     ] {
         catalog.register(pricing_catalog_support::MockAdapter::new(family, protocol, vec![])).unwrap();
-        store.upsert(pricing_catalog_support::account(id, family, Channel::ApiKey)).unwrap();
+        store.upsert(pricing_catalog_support::account(id, family, Channel::ApiKey { workspace_id: None })).unwrap();
         store.save_catalog_snapshot(&AccountId::new(id), 0, Some(models.into_iter().map(pricing_catalog_support::model).collect())).unwrap();
     }
     let snapshot = catalog.snapshot_with_policy(&RoutingPolicy::default(), 1).unwrap();
@@ -1923,7 +1923,7 @@ async fn exact_bundled_native_cards_share_strict_total_prompt_accounting() {
             cache_write_5m: Counter::Unknown, cache_write_1h: Counter::Unknown,
             reasoning: Counter::ZeroByContract, images: Counter::NotApplicable,
             web_search_calls: Counter::NotApplicable, };
-            assert_eq!(compute::compute(Some(&version), &report, &Channel::ApiKey).cost_micros, Some(expected), "{id} extra={extra}");
+            assert_eq!(compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None }).cost_micros, Some(expected), "{id} extra={extra}");
         }
     }
     let pro = pricing.at("openai/gpt-5.5-pro", 1).unwrap().unwrap();
@@ -1933,7 +1933,7 @@ async fn exact_bundled_native_cards_share_strict_total_prompt_accounting() {
     cache_write_5m: Counter::NotApplicable, cache_write_1h: Counter::NotApplicable,
     reasoning: Counter::ZeroByContract, images: Counter::NotApplicable,
     web_search_calls: Counter::NotApplicable, };
-    assert_eq!(compute::compute(Some(&pro), &report, &Channel::ApiKey).cost_micros, None);
+    assert_eq!(compute::compute(Some(&pro), &report, &Channel::ApiKey { workspace_id: None }).cost_micros, None);
 }
 
 #[test]
@@ -2045,7 +2045,7 @@ async fn upstream_diagnostic_survives_ledger_restart_without_overwriting_http_st
 async fn message_usage_selects_response_ids_without_mixing_threads_callers_or_retry_attempts() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    let api = account(&store, Channel::ApiKey);
+    let api = account(&store, Channel::ApiKey { workspace_id: None });
     for (machine, thread, response_id) in [
         ("machine-a", "thread", "response'quoted"),
         ("machine-a", "other-thread", "response'quoted"),
@@ -2105,7 +2105,7 @@ fn claude_one_hour_cache_writes_and_native_web_search_are_priceable() {
     raw["server_tool_use"] = json!({"web_search_requests":2});
     let with_search = normalize::account(ProviderFamily::Anthropic, WireProtocol::AnthropicMessages, Some(&raw), &app);
     assert_eq!(with_search.web_search_calls, Counter::Reported(2));
-    assert_eq!(compute::compute(Some(&version), &with_search, &Channel::ApiKey).cost_micros, Some(185_837));
+    assert_eq!(compute::compute(Some(&version), &with_search, &Channel::ApiKey { workspace_id: None }).cost_micros, Some(185_837));
     for invalid in [json!(null), json!(-1), json!("0")] {
         raw["server_tool_use"]["web_search_requests"] = invalid;
         assert_eq!(normalize::account(ProviderFamily::Anthropic, WireProtocol::AnthropicMessages, Some(&raw), &app).web_search_calls, Counter::Unknown);
@@ -2120,11 +2120,11 @@ fn unknown_search_prices_only_the_known_components_and_keeps_other_unknowns_unpr
     let card = PriceCard { model: "anthropic/claude-opus-5-5".into(), rates: Rates { web_search: Some(0.01), ..rates(1.0) }, tiers: vec![], unsupported_above: None, source: PriceSource::User };
     let version = PriceVersion { id: card.id().unwrap(), card, effective_from_ms: 0 };
     let mut report = usage();
-    let full = compute::compute(Some(&version), &report, &Channel::ApiKey);
+    let full = compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None });
     assert!(full.cost_micros.is_some());
     assert!(!full.cost_partial);
     report.web_search_calls = Counter::Unknown;
-    for channel in [Channel::ApiKey, Channel::Subscription] {
+    for channel in [Channel::ApiKey { workspace_id: None }, Channel::Subscription] {
         let partial = compute::compute(Some(&version), &report, &channel);
         assert_eq!(partial.cost_micros, full.cost_micros);
         assert!(partial.cost_partial);
@@ -2140,13 +2140,13 @@ fn unknown_search_prices_only_the_known_components_and_keeps_other_unknowns_unpr
             "cache_write" => { missing.cache_write = Counter::Unknown; missing.cache_write_5m = Counter::Unknown; missing.cache_write_1h = Counter::Unknown; },
             _ => missing.images = Counter::Unknown,
         }
-        let unpriced = compute::compute(Some(&version), &missing, &Channel::ApiKey);
+        let unpriced = compute::compute(Some(&version), &missing, &Channel::ApiKey { workspace_id: None });
         assert_eq!(unpriced.cost_micros, None, "{bucket}");
         assert!(!unpriced.cost_partial);
     }
     report.web_search_calls = Counter::Reported(1);
-    let searched = compute::compute(Some(&version), &report, &Channel::ApiKey);
+    let searched = compute::compute(Some(&version), &report, &Channel::ApiKey { workspace_id: None });
     assert_eq!(searched.cost_micros, full.cost_micros.map(|cost| cost + 10_000));
     assert!(!searched.cost_partial);
-    assert!(!compute::compute(None, &report, &Channel::ApiKey).cost_partial);
+    assert!(!compute::compute(None, &report, &Channel::ApiKey { workspace_id: None }).cost_partial);
 }

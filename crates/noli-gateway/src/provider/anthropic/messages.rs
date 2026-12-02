@@ -56,7 +56,7 @@ struct Shaped {
 
 fn validate_account(ctx: &AttemptCtx) -> Result<(), ProviderError> {
     if ctx.account.record.family != ProviderFamily::Anthropic
-        || ctx.account.record.channel != Channel::ApiKey
+        || !matches!(ctx.account.record.channel, Channel::ApiKey { .. })
         || !matches!(&ctx.access.header, AuthHeader::Header { name, value } if name == "x-api-key" && !value.starts_with("sk-ant-oat"))
     {
         return Err(ProviderError::Unsupported("Anthropic API-key account required".into()));
@@ -97,6 +97,18 @@ fn shape(ctx: AttemptCtx, body: UpstreamBody, origin: &ReasoningOrigin, counting
 }
 
 fn api_headers(ctx: AttemptCtx, body: &Value) -> Result<HeaderMap, ProviderError> {
+    // An organization-scoped key's saved workspace is part of the account. Every
+    // other source naming another workspace is refused, never routed or masked.
+    let saved = match &ctx.account.record.channel {
+        Channel::ApiKey { workspace_id } => workspace_id.as_ref(),
+        _ => None,
+    };
+    let conflicts = |value: &[u8]| saved.is_some_and(|workspace| value != workspace.as_str().as_bytes());
+    if [&ctx.account.headers, &ctx.extra_headers].into_iter()
+        .any(|headers| headers.get_all("anthropic-workspace-id").iter().any(|value| conflicts(value.as_bytes())))
+    {
+        return Err(errors::invalid());
+    }
     let mut headers = ctx.account.headers;
     if let Some(betas) = body.get("betas").filter(|value| !value.is_null()) {
         let betas = betas.as_array().ok_or_else(errors::invalid)?.iter()
@@ -107,10 +119,16 @@ fn api_headers(ctx: AttemptCtx, body: &Value) -> Result<HeaderMap, ProviderError
     for (field, header) in [("user_profile_id", "anthropic-user-profile-id"), ("workspace_id", "anthropic-workspace-id")] {
         if let Some(value) = body.get(field).filter(|value| !value.is_null()) {
             let value = value.as_str().ok_or_else(errors::invalid)?;
+            if header == "anthropic-workspace-id" && conflicts(value.as_bytes()) {
+                return Err(errors::invalid());
+            }
             headers.insert(header, HeaderValue::from_str(value).map_err(|_| errors::invalid())?);
         }
     }
     headers.extend(ctx.extra_headers);
+    if let Some(workspace) = saved {
+        headers.insert("anthropic-workspace-id", HeaderValue::from_str(workspace.as_str()).map_err(|_| errors::invalid())?);
+    }
     for name in ["authorization", "x-api-key", "proxy-authorization", "host", "content-length", "content-encoding", "transfer-encoding", "connection"] {
         headers.remove(name);
     }

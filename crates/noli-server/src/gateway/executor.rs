@@ -198,7 +198,7 @@ mod tests {
                 n: 1,
                 account: AccountId::new("account"),
                 provider: ProviderFamily::OpenAi,
-                channel: Channel::ApiKey,
+                channel: Channel::ApiKey { workspace_id: None },
                 upstream_model: "model".into(),
                 upstream_protocol: WireProtocol::OpenAiResponses,
                 route_reason: noli_gateway::ReasonCode::ColdPick(

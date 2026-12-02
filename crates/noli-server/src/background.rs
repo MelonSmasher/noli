@@ -435,7 +435,7 @@ pub(crate) mod production_fixture {
             let catalog = CatalogStore::new(store.clone());
             let adapter = Arc::new(AnthropicAdapter::with_base_url(format!("{}/", mock.base_url()).parse().unwrap()).unwrap());
             let id = AccountId::new("helper-fixture");
-            let channel = Channel::ApiKey;
+            let channel = Channel::ApiKey { workspace_id: None };
             let account = AccountRecord { id: id.clone(), family: noli_gateway::ProviderFamily::Anthropic, channel: channel.clone(), label: "Synthetic helpers".into(),
                 plan: None, secret: SecretRef::for_account(&id), state: AccountState::Ready, origin: MachineId::new("local"), sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0 };
             store.upsert(account.clone()).unwrap();

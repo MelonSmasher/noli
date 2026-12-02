@@ -37,7 +37,7 @@ async fn conversation(family: ProviderFamily, name: &str) {
                 .expect("valid base URL required"),
         }
     } else {
-        Channel::ApiKey
+        Channel::ApiKey { workspace_id: None }
     };
     let adapter: Box<dyn ProviderAdapter> = match family {
         ProviderFamily::Xai => Box::new(XaiAdapter::new().unwrap()),

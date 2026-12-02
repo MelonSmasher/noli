@@ -25,7 +25,7 @@ fn retain_card(conn: &Connection, version: &PriceVersion) -> Result<(), StoreErr
 
 fn fleet_price(conn: &Connection, origin: &str, attempt: &str, record: &UsageRecord, version: &PriceVersion) -> Result<bool, StoreError> {
     let Some(accounting) = record.accounting.as_ref() else { return Ok(false) };
-    let price = compute::compute(Some(version), accounting, &Channel::ApiKey);
+    let price = compute::compute(Some(version), accounting, &Channel::ApiKey { workspace_id: None });
     let Some(cost) = price.cost_micros else { return Ok(false) };
     retain_card(conn, version)?;
     let changed = conn.execute("INSERT INTO fleet_attempt_prices(origin,attempt_id,cost_micros,price_card_id,cost_partial) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(origin,attempt_id) DO UPDATE SET cost_micros=excluded.cost_micros,price_card_id=excluded.price_card_id,cost_partial=excluded.cost_partial WHERE fleet_attempt_prices.cost_micros IS NOT excluded.cost_micros OR fleet_attempt_prices.price_card_id IS NOT excluded.price_card_id OR fleet_attempt_prices.cost_partial IS NOT excluded.cost_partial",
@@ -58,7 +58,7 @@ pub(crate) fn checkpoint_record(conn: &Connection, record: &mut UsageRecord) -> 
     let card: PriceCard = serde_json::from_str(&card).map_err(db)?;
     let Some(version) = corrected(&card) else { return Ok(()) };
     let Some(accounting) = record.accounting.as_ref() else { return Ok(()) };
-    let price = compute::compute(Some(&version), accounting, &Channel::ApiKey);
+    let price = compute::compute(Some(&version), accounting, &Channel::ApiKey { workspace_id: None });
     if let Some(cost) = price.cost_micros {
         retain_card(conn, &version)?;
         record.cost_micros = Some(cost);

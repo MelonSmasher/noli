@@ -3538,7 +3538,7 @@ mod tests {
                 .upsert(crate::gateway::rpc_catalog::fixture::account(
                     "concurrent-account",
                     noli_gateway::ProviderFamily::Anthropic,
-                    noli_gateway::Channel::ApiKey,
+                    noli_gateway::Channel::ApiKey { workspace_id: None },
                 ))
                 .unwrap()
         })
@@ -4781,7 +4781,7 @@ mod tests {
                     n: 1,
                     account: AccountId::new("account"),
                     provider: ProviderFamily::OpenAi,
-                    channel: Channel::ApiKey,
+                    channel: Channel::ApiKey { workspace_id: None },
                     upstream_model: "model".into(),
                     upstream_protocol: WireProtocol::OpenAiResponses,
                     route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),

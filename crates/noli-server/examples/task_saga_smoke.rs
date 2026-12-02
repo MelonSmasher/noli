@@ -61,7 +61,7 @@ async fn prepare(runtime: &Arc<noli_server::runtime::Runtime>, url: &str) -> Res
     assert!(settings.profiles.iter().any(|entry| entry.id == profile && entry.source == OmpProfileSource::Managed));
     let UiCommandResult::Gateway(gateway::GatewayResponse::KeysAdd(account)) = runtime.execute(UiCommand::Gateway {
         request: gateway::GatewayRequest::KeysAdd { secret: gateway::KeySecret::new("disposable-saga-model".into()), provider: gateway::ProviderKind::OpenAiCompatible,
-            label: Some("Isolated saga qualification".into()), base_url: Some(url.into()), sync: gateway::SyncChoice::ThisMachine },
+            label: Some("Isolated saga qualification".into()), base_url: Some(url.into()), sync: gateway::SyncChoice::ThisMachine, workspace_id: None },
     }).await? else { return Err("Missing disposable Gateway key response".into()); };
     assert_eq!(account.models, 1);
     runtime.execute(UiCommand::ServerRescan).await?;

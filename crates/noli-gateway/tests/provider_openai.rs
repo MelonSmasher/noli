@@ -45,7 +45,7 @@ fn ctx() -> AttemptCtx {
         record: AccountRecord {
             id: id.clone(),
             family: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Fixture".into(),
             plan: None,
             secret: SecretRef::for_account(&id),

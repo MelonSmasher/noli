@@ -41,7 +41,7 @@ async fn live(channel: Channel, variable: &str) {
     let cancel = CancellationToken::new();
     let id = AccountId::generate();
     let (material, access) = match channel {
-        Channel::ApiKey => (
+        Channel::ApiKey { .. } => (
             SecretMaterial::ApiKey(secret.clone()),
             AccessGrant { generation: Default::default(), scopes: Default::default(), header: AuthHeader::Header {
                 name: http::HeaderName::from_static("x-goog-api-key"),
@@ -199,7 +199,7 @@ async fn live(channel: Channel, variable: &str) {
 #[tokio::test]
 #[ignore = "requires NOLI_GW_LIVE_GEMINI_KEY and paid provider access"]
 async fn api_key() {
-    live(Channel::ApiKey, "NOLI_GW_LIVE_GEMINI_KEY").await;
+    live(Channel::ApiKey { workspace_id: None }, "NOLI_GW_LIVE_GEMINI_KEY").await;
 }
 #[tokio::test]
 #[ignore = "requires NOLI_GW_LIVE_VERTEX_JSON and paid provider access"]

@@ -102,7 +102,7 @@ fn channel(family: ProviderFamily, up: &MockUpstream) -> Channel {
         ProviderFamily::OpenAiCompatible => Channel::Custom {
             base_url: format!("{}/v1/", up.base_url()).parse().unwrap(),
         },
-        _ => Channel::ApiKey,
+        _ => Channel::ApiKey { workspace_id: None },
     }
 }
 fn body(protocol: WireProtocol, model: &str, stream: bool, tools: bool) -> UpstreamBody {
@@ -338,7 +338,7 @@ async fn search_policy_preserves_payload_and_matches_audit_decision() {
     );
     let value = json!({"model":"grok-4.7","input":"hi","stream":false,"vendor":{"untouched":7}});
     for enabled in [false, true] {
-        let mut ctx = context(ProviderFamily::Xai, Channel::ApiKey, false);
+        let mut ctx = context(ProviderFamily::Xai, Channel::ApiKey { workspace_id: None }, false);
         ctx.native_tools.x_search = enabled;
         let request = raw(WireProtocol::OpenAiResponses, value.clone());
         let injected = xai::injected_tools(ctx.native_tools, &request).unwrap();
@@ -482,7 +482,7 @@ async fn subscriptions_are_rejected_without_dispatch() {
 async fn kimi_plan_keys_are_not_repointed_at_metered_moonshot() {
     let up = MockUpstream::start().await;
     let adapter = adapter(ProviderFamily::Kimi, &up);
-    let mut ctx = context(ProviderFamily::Kimi, Channel::ApiKey, false);
+    let mut ctx = context(ProviderFamily::Kimi, Channel::ApiKey { workspace_id: None }, false);
     ctx.access.header = AuthHeader::Bearer("sk-kimi-plan-key".to_owned().into());
     ctx.account.access = ctx.access.clone();
     assert!(matches!(adapter.discover(&ctx.account, &CancellationToken::new()).await, Err(ProviderError::Unsupported(_))));
@@ -597,7 +597,7 @@ async fn kimi_native_thinking_preserves_vendor_payload_and_xai_ignores_configura
     let bytes=Bytes::from_static(br#"{ "model":"k3", "stream":false, "messages":[{"role":"user","content":"hi"}], "reasoning_effort":"high", "vendor" : { "untouched" : 7 } }"#);
     events(
         kimi.send(
-            context(ProviderFamily::Kimi, Channel::ApiKey, false),
+            context(ProviderFamily::Kimi, Channel::ApiKey { workspace_id: None }, false),
             UpstreamBody::Passthrough {
                 protocol: WireProtocol::OpenAiChat,
                 bytes,
@@ -629,7 +629,7 @@ async fn kimi_native_thinking_preserves_vendor_payload_and_xai_ignores_configura
     );
     let (events, _) = events(
         xai.send(
-            context(ProviderFamily::Xai, Channel::ApiKey, true),
+            context(ProviderFamily::Xai, Channel::ApiKey { workspace_id: None }, true),
             body(WireProtocol::OpenAiResponses, "grok-4.7", true, false),
             CancellationToken::new(),
         )

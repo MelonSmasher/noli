@@ -94,7 +94,7 @@ async fn review138b_bad_ciphertext_does_not_stall_other_accounts() {
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Independent".into(),
             SecretSyncScope::Fleet,
             SecretMaterial::ApiKey("synthetic-review-account".to_owned().into()),

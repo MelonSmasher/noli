@@ -63,7 +63,7 @@ fn account(channel: Channel) -> AccountCtx {
             created_ms: 0,
             updated_ms: 0,
         },
-        access: AccessGrant { generation: Default::default(), scopes: Default::default(), header: if channel == Channel::ApiKey {
+        access: AccessGrant { generation: Default::default(), scopes: Default::default(), header: if matches!(channel, Channel::ApiKey { .. }) {
             AuthHeader::Header {
                 name: http::HeaderName::from_static("x-goog-api-key"),
                 value: "key-canary".to_owned().into(),
@@ -112,7 +112,7 @@ fn result() -> Value {
 #[tokio::test]
 async fn metered_channels_stream_tools_usage_and_never_cross_channels() {
     for channel in [
-        Channel::ApiKey,
+        Channel::ApiKey { workspace_id: None },
         Channel::Vertex {
             location: Default::default(),
         },
@@ -124,7 +124,7 @@ async fn metered_channels_stream_tools_usage_and_never_cross_channels() {
             vault.put(&account.record.secret, &SecretMaterial::ServiceAccount(json!({"type":"authorized_user","quota_project_id":"project-one","client_id":"id","client_secret":"not-live","refresh_token":"not-live"}).to_string().into())).await.unwrap();
         }
         let path = match &channel {
-            Channel::ApiKey => {
+            Channel::ApiKey { .. } => {
                 mock.push(
                     Method::GET,
                     "/v1beta/models",
@@ -217,7 +217,7 @@ async fn native_nonstream_is_byte_exact_and_uses_generate_verb() {
         GeminiAdapter::with_endpoints(Arc::new(Vault::default()), endpoints(&mock)).unwrap();
     let mut response = adapter
         .send(
-            attempt(account(Channel::ApiKey), false),
+            attempt(account(Channel::ApiKey { workspace_id: None }), false),
             body(),
             CancellationToken::new(),
         )
@@ -253,7 +253,7 @@ async fn in_band_retry_info_is_classified_and_terminal_once() {
         GeminiAdapter::with_endpoints(Arc::new(Vault::default()), endpoints(&mock)).unwrap();
     let response = adapter
         .send(
-            attempt(account(Channel::ApiKey), true),
+            attempt(account(Channel::ApiKey { workspace_id: None }), true),
             body(),
             CancellationToken::new(),
         )
@@ -329,7 +329,7 @@ async fn redirects_do_not_forward_credentials_and_cancel_stops_send() {
     assert!(
         adapter
             .send(
-                attempt(account(Channel::ApiKey), true),
+                attempt(account(Channel::ApiKey { workspace_id: None }), true),
                 body(),
                 CancellationToken::new()
             )
@@ -341,7 +341,7 @@ async fn redirects_do_not_forward_credentials_and_cancel_stops_send() {
     cancel.cancel();
     assert!(matches!(
         adapter
-            .send(attempt(account(Channel::ApiKey), true), body(), cancel)
+            .send(attempt(account(Channel::ApiKey { workspace_id: None }), true), body(), cancel)
             .await,
         Err(ProviderError::Cancelled)
     ));
@@ -452,7 +452,7 @@ async fn native_interactions_complete() {
     let body = UpstreamBody::Passthrough { protocol: WireProtocol::GeminiInteractions, bytes: Bytes::from_static(br#"{ "model":"gemini-2.5-flash", "input":"hello", "stream":true, "previous_interaction_id":"opaque" }"#), rewrite: PassthroughRewrite::default() };
     let response = adapter
         .send(
-            attempt(account(Channel::ApiKey), true),
+            attempt(account(Channel::ApiKey { workspace_id: None }), true),
             body,
             CancellationToken::new(),
         )
@@ -505,7 +505,7 @@ async fn signed_native_parts_replay_only_on_the_original_account_and_model() {
         scope: noli_gateway::caller::TokenScope { models: None, budget_usd_micros: None, expires_ms: i64::MAX },
     };
     let bound = |ctx: AttemptCtx| AttemptCtx { caller: Some(Arc::new(caller.clone())), ..ctx };
-    let original = account(Channel::ApiKey);
+    let original = account(Channel::ApiKey { workspace_id: None });
     let response = adapter
         .send(
             bound(attempt(original.clone(), false)),
@@ -529,7 +529,7 @@ async fn signed_native_parts_replay_only_on_the_original_account_and_model() {
     // signing account and model receive the signature.
     let same = adapter.project_history(&request, &caller, Some(&origin(&original, "gemini-2.5-flash")), WireProtocol::GeminiGenerate, replay_bytes.clone()).await.unwrap();
     assert_eq!(same, replay_bytes, "the original account and model replay exact bytes");
-    for target in [origin(&account(Channel::ApiKey), "gemini-2.5-flash"), origin(&original, "gemini-2.5-pro")] {
+    for target in [origin(&account(Channel::ApiKey { workspace_id: None }), "gemini-2.5-flash"), origin(&original, "gemini-2.5-pro")] {
         let projected = adapter.project_history(&request, &caller, Some(&target), WireProtocol::GeminiGenerate, replay_bytes.clone()).await.unwrap();
         let value: Value = serde_json::from_slice(&projected).unwrap();
         let part = &value["contents"][0]["parts"][0];
@@ -575,7 +575,7 @@ async fn api_discovery_paginates() {
     mock.push(Method::GET, "/v1beta/models", Reply::json(StatusCode::OK, &json!({"models":[{"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent"]}]})));
     let adapter =
         GeminiAdapter::with_endpoints(Arc::new(Vault::default()), endpoints(&mock)).unwrap();
-    let key = account(Channel::ApiKey);
+    let key = account(Channel::ApiKey { workspace_id: None });
     assert_eq!(
         adapter
             .discover(&key, &CancellationToken::new())
@@ -605,7 +605,7 @@ async fn active_stream_cancellation_and_truncation_terminate_once() {
     let cancel = CancellationToken::new();
     let mut response = adapter
         .send(
-            attempt(account(Channel::ApiKey), true),
+            attempt(account(Channel::ApiKey { workspace_id: None }), true),
             body(),
             cancel.clone(),
         )
@@ -627,7 +627,7 @@ async fn active_stream_cancellation_and_truncation_terminate_once() {
     );
     let response = adapter
         .send(
-            attempt(account(Channel::ApiKey), true),
+            attempt(account(Channel::ApiKey { workspace_id: None }), true),
             body(),
             CancellationToken::new(),
         )
@@ -667,7 +667,7 @@ async fn interactions_preserves_signed_tool_steps_multimodal_output_and_errors()
     );
     let adapter =
         GeminiAdapter::with_endpoints(Arc::new(Vault::default()), endpoints(&mock)).unwrap();
-    let owner = account(Channel::ApiKey);
+    let owner = account(Channel::ApiKey { workspace_id: None });
     let body = || UpstreamBody::Passthrough {
         protocol: WireProtocol::GeminiInteractions,
         bytes: Bytes::from_static(br#"{"model":"gemini-2.5-flash","input":"weather"}"#),
@@ -747,7 +747,7 @@ async fn assert_native_nonstream_response(value: Value) {
         GeminiAdapter::with_endpoints(Arc::new(Vault::default()), endpoints(&mock)).unwrap();
     let response = adapter
         .send(
-            attempt(account(Channel::ApiKey), false),
+            attempt(account(Channel::ApiKey { workspace_id: None }), false),
             body(),
             CancellationToken::new(),
         )
@@ -786,7 +786,7 @@ async fn assert_native_nonstream_response(value: Value) {
     assert!(
         adapter
             .send(
-                attempt(account(Channel::ApiKey), false),
+                attempt(account(Channel::ApiKey { workspace_id: None }), false),
                 UpstreamBody::Canonical(canonical),
                 CancellationToken::new()
             )
@@ -896,7 +896,7 @@ async fn interactions_chunkings(frames: &[Value]) -> Vec<StreamEvent> {
             ),
             rewrite: PassthroughRewrite::default(),
         };
-        let mut ctx = attempt(account(Channel::ApiKey), true);
+        let mut ctx = attempt(account(Channel::ApiKey { workspace_id: None }), true);
         ctx.upstream_model = "gemini-3.1-flash-lite-image".into();
         ctx.timeouts = { let deadline = Instant::now() + Duration::from_secs(20); noli_gateway::provider::AttemptTimeouts { first_event: deadline, total: Some(deadline) } };
         let response = adapter
@@ -1082,7 +1082,7 @@ async fn interactions_cross_protocol_content_rejects_before_dispatch() {
     assert!(
         adapter
             .send(
-                attempt(account(Channel::ApiKey), true),
+                attempt(account(Channel::ApiKey { workspace_id: None }), true),
                 UpstreamBody::Canonical(request),
                 CancellationToken::new()
             )
@@ -1102,7 +1102,7 @@ async fn unsupported_gemini_operations_never_dispatch_generation() {
         noli_gateway::provider::UpstreamOperation::CountTokens,
         noli_gateway::provider::UpstreamOperation::ResponsesCompact,
     ] {
-        let mut ctx = attempt(account(Channel::ApiKey), true);
+        let mut ctx = attempt(account(Channel::ApiKey { workspace_id: None }), true);
         ctx.operation = operation;
         assert!(matches!(
             adapter.send(ctx, body(), CancellationToken::new()).await,

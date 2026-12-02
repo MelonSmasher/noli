@@ -689,7 +689,7 @@ mod integration_tests {
         let a_authority = authority("favorite-a", &a_key, "favorite-b", &b_key);
         let b_authority = authority("favorite-b", &b_key, "favorite-a", &a_key);
         for (service, models) in [(&a, vec!["first", "second"]), (&b, vec!["second"])] {
-            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
             service.store().unwrap().upsert(row.clone()).unwrap();
             service.store().unwrap().save_catalog_snapshot(&row.id, tokens::now_ms(),
                 Some(models.into_iter().map(fixture::model).collect())).unwrap();
@@ -745,7 +745,7 @@ mod integration_tests {
             assert_eq!(a.effective_policy().unwrap().policy, b.effective_policy().unwrap().policy);
             assert_eq!(picker(&a).favorites, ["noli-anthropic/first", "noli-anthropic/second"]);
             assert_eq!(picker(&b).favorites, ["noli-anthropic/second"]);
-            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
             b.store().unwrap().save_catalog_snapshot(&row.id, tokens::now_ms() + 1,
                 Some(vec![fixture::model("first"), fixture::model("second")])).unwrap();
             assert_eq!(picker(&a).favorites, picker(&b).favorites);
@@ -800,7 +800,7 @@ mod integration_tests {
                 std::sync::Weak::new(),
             )))
             .unwrap();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         store
             .save_catalog_snapshot(
@@ -890,7 +890,7 @@ mod integration_tests {
                 std::sync::Weak::new(),
             )))
             .unwrap();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         let mut model = fixture::model("claude-review");
         model.capabilities.as_mut().unwrap().controls = None;
@@ -920,7 +920,7 @@ mod integration_tests {
             dir.path().join("secrets.json")))).unwrap();
         service.initialize_auth(MachineId::new("picker-collision")).unwrap();
         let store = service.store().unwrap().clone();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         store.save_catalog_snapshot(&row.id, tokens::now_ms(),
             Some(vec![fixture::model("claude"), fixture::model("other")])).unwrap();
@@ -993,7 +993,7 @@ mod integration_tests {
         let service = GatewayService::open(dir.path(), Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json")))).unwrap();
         service.initialize_auth(MachineId::new("prewalk-projection")).unwrap();
         let db = service.store().unwrap().clone();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         db.upsert(row.clone()).unwrap();
         db.save_catalog_snapshot(&row.id, tokens::now_ms(), Some(vec![fixture::model("claude")])).unwrap();
         let mut policy = RoutingPolicy::default();
@@ -1030,7 +1030,7 @@ mod integration_tests {
         let service = GatewayService::open(dir.path(), Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json")))).unwrap();
         service.initialize_auth(MachineId::new("writer-free-send")).unwrap();
         let store = service.store().unwrap().clone();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         store.save_catalog_snapshot(&row.id, tokens::now_ms(), Some(vec![fixture::model("claude")])).unwrap();
         let bridge = dir.path().join("bridge");

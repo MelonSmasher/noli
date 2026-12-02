@@ -213,7 +213,7 @@ async fn review147_update_to_fleet_publishes_imported_account() {
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Local".into(),
             SecretSyncScope::ThisMachine,
             SecretMaterial::ApiKey("synthetic-local-key".to_owned().into()),

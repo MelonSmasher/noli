@@ -143,7 +143,7 @@ async fn idle(engine: &Arc<Runtime>, thread: &ThreadId, marker: &str) -> Result<
     }).await?
 }
 async fn account(connection: &noli_client::ServerConnection, base: &str, secret: &str) -> Result<String> {
-    let result = command(connection, UiCommand::Gateway { request:gateway::GatewayRequest::KeysAdd { secret:gateway::KeySecret::new(secret.into()), provider:gateway::ProviderKind::OpenAiCompatible, label:Some(secret.into()), base_url:Some(base.into()), sync:gateway::SyncChoice::ThisMachine } }).await?;
+    let result = command(connection, UiCommand::Gateway { request:gateway::GatewayRequest::KeysAdd { secret:gateway::KeySecret::new(secret.into()), provider:gateway::ProviderKind::OpenAiCompatible, label:Some(secret.into()), base_url:Some(base.into()), sync:gateway::SyncChoice::ThisMachine, workspace_id:None } }).await?;
     let UiCommandResult::Gateway(gateway::GatewayResponse::KeysAdd(account)) = result else { return Err("Wrong key-add result".into()); };
     Ok(account.id)
 }

@@ -105,7 +105,7 @@ impl GeminiAdapter {
         Ok(client)
     }
     fn channel(channel: &Channel) -> bool {
-        matches!(channel, Channel::ApiKey | Channel::Vertex { .. })
+        matches!(channel, Channel::ApiKey { .. } | Channel::Vertex { .. })
     }
 }
 #[async_trait]
@@ -141,7 +141,7 @@ impl ProviderAdapter for GeminiAdapter {
         let headers = transport::headers(&account.headers, &HeaderMap::new(), &account.access)?;
         let deadline = Instant::now() + Duration::from_secs(60);
         let models = match &account.record.channel {
-            Channel::ApiKey => {
+            Channel::ApiKey { .. } => {
                 let mut url = self.endpoints.api.clone();
                 url.set_path(&format!(
                     "{}/v1beta/models",
@@ -269,7 +269,7 @@ impl ProviderAdapter for GeminiAdapter {
             transport::headers(&ctx.account.headers, &ctx.extra_headers, &ctx.access)?;
         let bytes = prepared.bytes;
         let url = if prepared.protocol == WireProtocol::GeminiInteractions {
-            if ctx.account.record.channel != Channel::ApiKey {
+            if !matches!(ctx.account.record.channel, Channel::ApiKey { .. }) {
                 return Err(ProviderError::Unsupported(
                     "Interactions on this Gemini channel".into(),
                 ));
@@ -282,7 +282,7 @@ impl ProviderAdapter for GeminiAdapter {
             url
         } else {
             match &ctx.account.record.channel {
-                Channel::ApiKey => {
+                Channel::ApiKey { .. } => {
                     api_key::endpoint(&self.endpoints.api, &ctx.upstream_model, prepared.stream)?
                 }
                 Channel::Vertex { location } => {

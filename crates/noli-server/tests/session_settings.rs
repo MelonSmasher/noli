@@ -14,7 +14,7 @@ fn reasoning_catalog(data: &std::path::Path) {
     use noli_gateway::{AccountStore, Channel, Effort, ProviderFamily};
     use noli_gateway::translate::effort::{EffortEncoding, EffortMapping};
     let store = noli_gateway::ledger::store::GatewayStore::open(data).unwrap();
-    let account = catalog_fixture::account("effort-account", ProviderFamily::OpenAi, Channel::ApiKey);
+    let account = catalog_fixture::account("effort-account", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None });
     store.upsert(account.clone()).unwrap();
     let mut model = catalog_fixture::model("reasoning");
     let caps = model.capabilities.as_mut().unwrap();

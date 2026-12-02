@@ -150,7 +150,7 @@ impl OpenAiAdapter {
     }
     fn endpoint(&self, channel: &Channel, path: &str) -> Result<Url, ProviderError> {
         let base = match channel {
-            Channel::ApiKey => &self.endpoints.api,
+            Channel::ApiKey { .. } => &self.endpoints.api,
             _ => return Err(ProviderError::Unsupported("OpenAI account channel".into())),
         };
         let mut url = base.clone();
@@ -168,7 +168,7 @@ impl OpenAiAdapter {
         if ctx.account.record.family != ProviderFamily::OpenAi {
             return Err(ProviderError::Unsupported("OpenAI account family".into()));
         }
-        if ctx.account.record.channel != Channel::ApiKey {
+        if !matches!(ctx.account.record.channel, Channel::ApiKey { .. }) {
             return Err(ProviderError::Unsupported("OpenAI account channel".into()));
         }
         if ctx.upstream_model.starts_with("gpt-image-") || ctx.upstream_model.starts_with("dall-e-")
@@ -337,7 +337,7 @@ impl ProviderAdapter for OpenAiAdapter {
         }
     }
     fn capabilities(&self, account: &AccountRecord, model: &str) -> Option<ModelCapabilities> {
-        if account.family != ProviderFamily::OpenAi || account.channel != Channel::ApiKey {
+        if account.family != ProviderFamily::OpenAi || !matches!(account.channel, Channel::ApiKey { .. }) {
             return None;
         }
         let mut caps = model_capabilities(model)?;
@@ -362,7 +362,7 @@ impl ProviderAdapter for OpenAiAdapter {
         cancel: CancellationToken,
     ) -> Result<UpstreamResponse, ProviderError> {
         if ctx.account.record.family != ProviderFamily::OpenAi
-            || ctx.account.record.channel != Channel::ApiKey
+            || !matches!(ctx.account.record.channel, Channel::ApiKey { .. })
         {
             return Err(ProviderError::Unsupported("OpenAI account channel or family".into()));
         }

@@ -248,7 +248,7 @@ async fn credential_scope_save_after_group_change_initializes_current_recipients
     let b = Node::new("b", &mock);
     let record = a.accounts.save(
         ProviderFamily::OpenAi,
-        Channel::ApiKey,
+        Channel::ApiKey { workspace_id: None },
         "Private before pairing".into(),
         SecretSyncScope::ThisMachine,
         SecretMaterial::ApiKey("group-change-fixture".to_owned().into()),
@@ -303,7 +303,7 @@ async fn credential_scope_save_after_group_change_initializes_current_recipients
 
     a.accounts.save(
         ProviderFamily::OpenAi,
-        Channel::ApiKey,
+        Channel::ApiKey { workspace_id: None },
         "Second fleet credential".into(),
         SecretSyncScope::Fleet,
         SecretMaterial::ApiKey("second-group-change-fixture".to_owned().into()),
@@ -403,7 +403,7 @@ async fn removed_plan_credentials_cannot_enter_local_or_fleet_storage() {
     let mock = MockNative::start().await;
     let [a, b] = pair(&mock).await;
     for family in [ProviderFamily::OpenCodeGo, ProviderFamily::Cursor, ProviderFamily::Devin, ProviderFamily::Meta] {
-        for channel in [Channel::ApiKey, Channel::Subscription] {
+        for channel in [Channel::ApiKey { workspace_id: None }, Channel::Subscription] {
             let material = if channel == Channel::Subscription { SecretMaterial::OAuth(mock.tokens(ProviderFamily::OpenAi)) }
                 else { SecretMaterial::ApiKey("synthetic-plan-key".to_owned().into()) };
             assert!(matches!(a.accounts.save(family, channel, "Removed plan".into(), SecretSyncScope::Fleet, material, None).await,
@@ -415,12 +415,12 @@ async fn removed_plan_credentials_cannot_enter_local_or_fleet_storage() {
     assert!(b.accounts.accounts.list().is_empty());
     assert_eq!(mock.stats().refresh_calls, 0);
     for family in [ProviderFamily::OpenCode, ProviderFamily::Kimi] {
-        let record = a.accounts.save(family, Channel::ApiKey, "Metered API".into(), SecretSyncScope::Fleet,
+        let record = a.accounts.save(family, Channel::ApiKey { workspace_id: None }, "Metered API".into(), SecretSyncScope::Fleet,
             SecretMaterial::ApiKey("synthetic-metered-key".to_owned().into()), None).await.unwrap();
         a.sync.tick().await.unwrap();
         exchange(&a, &b).await;
         let remote = b.accounts.accounts.get(&record.id).unwrap();
-        assert_eq!(remote.channel, Channel::ApiKey);
+        assert_eq!(remote.channel, Channel::ApiKey { workspace_id: None });
         assert_eq!(remote.family, family);
         assert!(b.ready(&record.id));
         assert!(b.accounts.access.access(&record.id).await.is_ok());
@@ -439,7 +439,7 @@ async fn security_withdraw_cannot_target_never_published_machine_account() {
             .accounts
             .save(
                 ProviderFamily::OpenAi,
-                Channel::ApiKey,
+                Channel::ApiKey { workspace_id: None },
                 "Private".into(),
                 SecretSyncScope::ThisMachine,
                 SecretMaterial::ApiKey("synthetic-private-account".to_owned().into()),
@@ -605,7 +605,7 @@ async fn security_forged_fleet_projection_cannot_erase_private_vault_generation(
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Private".into(),
             SecretSyncScope::ThisMachine,
             SecretMaterial::ApiKey("synthetic-private".to_owned().into()),
@@ -779,7 +779,7 @@ async fn security_revoked_withdrawal_author_cannot_poison_later_installs() {
             .accounts
             .save(
                 ProviderFamily::OpenAi,
-                Channel::ApiKey,
+                Channel::ApiKey { workspace_id: None },
                 label.into(),
                 SecretSyncScope::Fleet,
                 SecretMaterial::ApiKey("synthetic-independent-account".to_owned().into()),
@@ -1198,7 +1198,7 @@ async fn gateway_credentials_three_nodes_sign_in_once_revocation_and_canary() {
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Local".into(),
             SecretSyncScope::ThisMachine,
             SecretMaterial::ApiKey("local-only-canary".to_owned().into()),
@@ -1276,7 +1276,7 @@ async fn gateway_credentials_higher_epoch_refresh_and_nonrotating_revocation() {
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Key".into(),
             SecretSyncScope::Fleet,
             SecretMaterial::ApiKey("synthetic-key-canary".to_owned().into()),
@@ -1638,7 +1638,7 @@ async fn gateway_credentials_paired_startup_waits_for_lease_but_local_accounts_d
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Fleet".into(),
             SecretSyncScope::Fleet,
             SecretMaterial::ApiKey("startup-fleet-canary".to_owned().into()),
@@ -1650,7 +1650,7 @@ async fn gateway_credentials_paired_startup_waits_for_lease_but_local_accounts_d
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Local".into(),
             SecretSyncScope::ThisMachine,
             SecretMaterial::ApiKey("startup-local-canary".to_owned().into()),
@@ -1864,12 +1864,12 @@ async fn receiver_rejects_invalid_credential_material() {
     cases.extend([
         (
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             SecretMaterial::NoKey,
         ),
         (
             ProviderFamily::OpenAiCompatible,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             SecretMaterial::NoKey,
         ),
         (
@@ -1888,7 +1888,7 @@ async fn receiver_rejects_invalid_credential_material() {
         ),
     ]);
     for (family, channel) in [
-        (ProviderFamily::OpenCode, Channel::ApiKey),
+        (ProviderFamily::OpenCode, Channel::ApiKey { workspace_id: None }),
         (ProviderFamily::OpenCodeGo, Channel::Subscription),
         (ProviderFamily::Cursor, Channel::Subscription),
     ] {
@@ -2048,7 +2048,7 @@ async fn api_key_fleet_scope_withdrawal_removes_peer_and_replay_cannot_reinstall
         .accounts
         .save(
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "Scoped API key".into(),
             SecretSyncScope::Fleet,
             SecretMaterial::ApiKey("synthetic-scope-withdrawal-key".to_owned().into()),
@@ -2241,7 +2241,7 @@ async fn authenticated_withdrawal_receipt_fences_access_before_vault_cleanup() {
                 },
             ),
             SecretMaterial::OAuth(_) => (ProviderFamily::OpenAi, Channel::Subscription),
-            _ => (ProviderFamily::OpenAi, Channel::ApiKey),
+            _ => (ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }),
         };
         let record = a
             .accounts
@@ -2306,7 +2306,7 @@ async fn restart_fences_durable_withdrawal_before_tick_and_failed_recovery_canno
         let channel = if matches!(material, SecretMaterial::OAuth(_)) {
             Channel::Subscription
         } else {
-            Channel::ApiKey
+            Channel::ApiKey { workspace_id: None }
         };
         let mut shared = Vec::new();
         for label in ["Withdraw before crash", "Healthy fleet control"] {
@@ -2478,7 +2478,7 @@ async fn retained_owner_permanent_withdrawal_stays_fenced_before_restart_recover
         let channel = if matches!(material, SecretMaterial::OAuth(_)) {
             Channel::Subscription
         } else {
-            Channel::ApiKey
+            Channel::ApiKey { workspace_id: None }
         };
         let private = a.accounts.save(
             ProviderFamily::OpenAi,
@@ -2556,7 +2556,7 @@ async fn failed_startup_fence_preload_denies_all_credentials_until_recovery() {
     let shared = login(&a, &mock).await;
     let private = b.accounts.save(
         ProviderFamily::OpenAi,
-        Channel::ApiKey,
+        Channel::ApiKey { workspace_id: None },
         "Private startup control".into(),
         SecretSyncScope::ThisMachine,
         SecretMaterial::ApiKey("synthetic-preload-control".to_owned().into()),

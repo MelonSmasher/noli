@@ -407,7 +407,7 @@ async fn official_session() -> Result<()> {
         let profile = settings.default_profile;
         assert_eq!(preparation["profile"], profile);
         assert!(settings.profiles.iter().any(|entry| entry.id == profile && entry.source == OmpProfileSource::Managed));
-        let added = rpc.command(UiCommand::Gateway { request: gateway::GatewayRequest::KeysAdd { secret: gateway::KeySecret::new("journal-credential-free-model-fixture".into()), provider: gateway::ProviderKind::OpenAiCompatible, label: Some("Isolated journal producer".into()), base_url: Some(url.clone()), sync: gateway::SyncChoice::ThisMachine } }).await?;
+        let added = rpc.command(UiCommand::Gateway { request: gateway::GatewayRequest::KeysAdd { secret: gateway::KeySecret::new("journal-credential-free-model-fixture".into()), provider: gateway::ProviderKind::OpenAiCompatible, label: Some("Isolated journal producer".into()), base_url: Some(url.clone()), sync: gateway::SyncChoice::ThisMachine, workspace_id: None } }).await?;
         let UiCommandResult::Gateway(gateway::GatewayResponse::KeysAdd(account)) = added else { return Err("wrong actual gateway key response".into()); };
         gateway_account = Some(account.id);
         rpc.command(UiCommand::ServerRescan).await?;

@@ -479,7 +479,7 @@ async fn configure_model(runtime:&Arc<Runtime>,model:&str)->provider::Result<()>
     let secret=std::env::var("NOLI_WATCH_KEY").expect("provide an explicit qualification key, not CLI credentials");
     let mut info=runtime.server_info();
     runtime.execute(UiCommand::Gateway {request:gateway::GatewayRequest::KeysAdd {
-        secret:gateway::KeySecret::new(secret),provider:gateway::ProviderKind::OpenAiCompatible,label:Some("Private watcher qualification".into()),base_url:Some(base_url),sync:gateway::SyncChoice::ThisMachine,
+        secret:gateway::KeySecret::new(secret),provider:gateway::ProviderKind::OpenAiCompatible,label:Some("Private watcher qualification".into()),base_url:Some(base_url),sync:gateway::SyncChoice::ThisMachine,workspace_id:None,
     }}).await?;
     runtime.execute(UiCommand::ServerRescan).await?;
     let profile=runtime.core().settings()?.0.omp.default_profile;

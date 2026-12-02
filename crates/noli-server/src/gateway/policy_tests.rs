@@ -267,7 +267,7 @@ async fn gateway_policy_first_ready_catalog_model_seeds_suggested_role_chain() {
     use noli_gateway::{AccountStore, Channel, ProviderFamily, policy::RoleName};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     service
         .store()
@@ -313,7 +313,7 @@ async fn remote_machine_model_edits_are_validated_for_target_scope() {
     use noli_gateway::{AccountStore, Channel, ProviderFamily};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     service
         .store()
@@ -419,7 +419,7 @@ async fn role_conflict_choices_show_distinct_catalog_model_labels() {
     };
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     let mut first = fixture::model("first-model");
     first.display_name = Some("First friendly model".into());
@@ -482,7 +482,7 @@ async fn machine_lan_payload_stays_local_through_preview_save_restart_and_reset(
     use noli_gateway::{AccountStore, Channel, ProviderFamily};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     service
         .store()
@@ -719,7 +719,7 @@ async fn disabling_last_seeded_account_allows_unready_roles_with_fallback_previe
     use noli_gateway::{AccountStore, Channel, ProviderFamily};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     service
         .store()
@@ -768,7 +768,7 @@ async fn unrelated_edits_preserve_unready_role_and_describe_its_ready_fallback()
     use noli_gateway::{AccountStore, Channel, ProviderFamily};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     let mut model = fixture::model("claude");
     model.display_name = Some("Ready fallback".into());
@@ -880,7 +880,7 @@ async fn offline_machine_alias_edits_do_not_validate_answering_machines_catalog(
     use noli_gateway::{AccountStore, Channel, ProviderFamily};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     service.store().unwrap().save_catalog_snapshot(
         &row.id, crate::reactor::now_ms(),
@@ -909,7 +909,7 @@ async fn effort_policy_rpc_filters_picker_retains_settings_support_and_resets_ma
     use noli_gateway::translate::effort::{EffortEncoding, EffortMapping};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     service.store().unwrap().upsert(row.clone()).unwrap();
     let mut model = fixture::model("claude");
     let caps = model.capabilities.as_mut().unwrap();
@@ -965,7 +965,7 @@ async fn favorite_policy_rpc_projects_exact_picker_ids_and_inherits_without_enab
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
     let store = service.store().unwrap().clone();
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     store.upsert(row.clone()).unwrap();
     store.save_catalog_snapshot(&row.id, crate::reactor::now_ms(),
         Some(vec![fixture::model("work/claude~preview"), fixture::model("second")])).unwrap();
@@ -1104,7 +1104,7 @@ async fn picker_preserves_global_default_when_catalog_projection_fails() {
     use noli_gateway::{AccountStore, Channel, ProviderFamily};
     let dir = tempfile::tempdir().unwrap();
     let service = service(dir.path());
-    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+    let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     let store = service.store().unwrap().clone();
     store.upsert(row.clone()).unwrap();
     store.save_catalog_snapshot(&row.id, crate::reactor::now_ms(),

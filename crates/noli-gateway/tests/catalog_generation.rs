@@ -23,7 +23,7 @@ fn revision(store: &GatewayStore) -> u64 {
 fn identical_accounts_and_timestamp_only_updates_do_not_invalidate_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let store = GatewayStore::open(dir.path()).unwrap();
-    let mut record = support::account("stable", ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut record = support::account("stable", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     store.upsert(record.clone()).unwrap();
     let generation = store.catalog_generation();
     let written = revision(&store);
@@ -46,7 +46,7 @@ fn identical_accounts_and_timestamp_only_updates_do_not_invalidate_catalog() {
 fn serialized_identical_upserts_publish_one_account_mutation() {
     let dir = tempfile::tempdir().unwrap();
     let store = GatewayStore::open(dir.path()).unwrap();
-    let record = support::account("racing", ProviderFamily::Anthropic, Channel::ApiKey);
+    let record = support::account("racing", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     std::thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| store.upsert(record.clone()).unwrap());
@@ -61,7 +61,7 @@ fn serialized_identical_upserts_publish_one_account_mutation() {
 fn account_metadata_and_security_changes_keep_invalidating_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let store = GatewayStore::open(dir.path()).unwrap();
-    let mut record = support::account("metadata", ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut record = support::account("metadata", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     store.upsert(record.clone()).unwrap();
     let edits: [fn(&mut noli_gateway::accounts::AccountRecord); 8] = [
         |row| row.label = "Renamed account".into(),
@@ -121,7 +121,7 @@ fn discovery_noops_are_skipped_without_losing_freshness_or_failure_diagnostics()
     let dir = tempfile::tempdir().unwrap();
     let store = GatewayStore::open(dir.path()).unwrap();
     let account = AccountId::new("discovery");
-    store.upsert(support::account("discovery", ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+    store.upsert(support::account("discovery", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
     let models = vec![support::model("stable")];
     store.save_catalog_snapshot(&account, 100, Some(models.clone())).unwrap();
     let initial = store.catalog_snapshot(&account).unwrap().unwrap();
@@ -177,7 +177,7 @@ fn catalog_snapshot_and_request_price_reads_finish_while_writer_is_blocked() {
     use std::{sync::mpsc, time::Duration};
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
-    store.upsert(support::account("reader", ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+    store.upsert(support::account("reader", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
     store.save_catalog_snapshot(&AccountId::new("reader"), 0, Some(vec![support::model("claude-sonnet-5-5")])).unwrap();
     let catalog = CatalogStore::new(store.clone());
     catalog.register(support::MockAdapter::new(ProviderFamily::Anthropic, WireProtocol::AnthropicMessages, vec![])).unwrap();

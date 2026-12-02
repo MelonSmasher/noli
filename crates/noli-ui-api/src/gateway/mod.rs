@@ -72,6 +72,9 @@ pub enum GatewayRequest {
         secret: KeySecret,
         provider: Option<ProviderKind>,
         base_url: Option<String>,
+        /// Anthropic workspace (`wrkspc_…`) for an organization-scoped key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_id: Option<String>,
     },
     #[serde(rename = "keys.add")]
     KeysAdd {
@@ -80,6 +83,9 @@ pub enum GatewayRequest {
         label: Option<String>,
         base_url: Option<String>,
         sync: SyncChoice,
+        /// Anthropic workspace (`wrkspc_…`) for an organization-scoped key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workspace_id: Option<String>,
     },
     #[serde(rename = "policy.get")]
     PolicyGet {
@@ -234,11 +240,13 @@ impl std::fmt::Debug for GatewayRequest {
                 secret,
                 provider,
                 base_url,
+                workspace_id,
             } => f
                 .debug_struct("KeysCheck")
                 .field("secret", secret)
                 .field("provider", provider)
                 .field("base_url", &base_url.as_ref().map(|_| "[REDACTED]"))
+                .field("workspace_id", workspace_id)
                 .finish(),
             Self::KeysAdd {
                 secret,
@@ -246,6 +254,7 @@ impl std::fmt::Debug for GatewayRequest {
                 label,
                 base_url,
                 sync,
+                workspace_id,
             } => f
                 .debug_struct("KeysAdd")
                 .field("secret", secret)
@@ -253,6 +262,7 @@ impl std::fmt::Debug for GatewayRequest {
                 .field("label", label)
                 .field("base_url", &base_url.as_ref().map(|_| "[REDACTED]"))
                 .field("sync", sync)
+                .field("workspace_id", workspace_id)
                 .finish(),
             Self::PolicyGet { scope } => f.debug_struct("PolicyGet").field("scope", scope).finish(),
             Self::PolicySet {

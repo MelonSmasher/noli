@@ -1,32 +1,48 @@
 //! Ephemeral key entry: secrets never enter command receipts or UI results.
 use super::{
     GatewayService,
-    auth::{account_failure, family, key_label, key_view, scope, unavailable},
+    auth::{account_failure, family, key_label, key_view, refusal_message, scope, unavailable},
 };
 use crate::runtime::{Failure, Result};
 use noli_gateway::{
-    auth::{SecretMaterial, keycheck::KeyOutcome},
-    provider::Channel,
+    auth::{SecretMaterial, keycheck::{KeyOutcome, Refusal}},
+    provider::{Channel, WorkspaceId},
 };
 use noli_ui_api::gateway::*;
+
+/// An unparseable workspace is refused locally; the key is never sent with it.
+fn workspace(raw: Option<String>) -> std::result::Result<Option<WorkspaceId>, Refusal> {
+    raw.map(WorkspaceId::try_from).transpose().map_err(|_| Refusal::WorkspaceInvalid)
+}
 
 pub(super) async fn handle_check(
     service: &GatewayService,
     secret: KeySecret,
     provider: Option<ProviderKind>,
     base_url: Option<String>,
+    workspace_id: Option<String>,
 ) -> Result<KeyCheck> {
     let auth = service.auth()?;
-    if vertex_input(secret.expose(), provider) {
+    if workspace_id.is_none() && vertex_input(secret.expose(), provider) {
         return Ok(check_vertex(secret.expose(), &auth.cancellation()).await);
     }
-    // A preview never sends a Claude key anywhere; keys.add verifies it once.
+    let workspace = match workspace(workspace_id) {
+        Ok(workspace) => workspace,
+        Err(refusal) => return Ok(KeyCheck {
+            provider: Some(ProviderKind::Anthropic),
+            provider_label: Some("Anthropic".into()),
+            detected: KeyDetection::AsGiven,
+            result: KeyResult::Rejected { message: refusal_message(refusal).into() },
+        }),
+    };
+    // Model-list reads only, never inference; keys.add verifies the same way again.
     let report = auth
         .keys
         .preview(
             secret.expose(),
             provider.map(family),
             base_url.as_deref(),
+            workspace.as_ref(),
             &auth.cancellation(),
         )
         .await;
@@ -40,9 +56,10 @@ pub(super) async fn handle_add(
     account_label: Option<String>,
     base_url: Option<String>,
     sync: SyncChoice,
+    workspace_id: Option<String>,
 ) -> Result<AccountView> {
     let auth = service.auth()?;
-    if vertex_input(secret.expose(), Some(provider)) {
+    if workspace_id.is_none() && vertex_input(secret.expose(), Some(provider)) {
         if base_url.is_some() {
             return Err(Failure::input(
                 "gateway.key_rejected",
@@ -89,15 +106,17 @@ pub(super) async fn handle_add(
         auth.publish_accounts().await?;
         return Ok(view);
     }
-    // Revalidate rather than trusting a stale client-side check. Model-list
-    // providers are never sent paid inference; a Claude key gets the native
-    // one-token `verify_api_key` request (Claude Code never lists models).
+    let workspace = workspace(workspace_id)
+        .map_err(|refusal| Failure::input("gateway.key_rejected", refusal_message(refusal)))?;
+    // Revalidate rather than trusting a stale client-side check: the same
+    // model-list read as the preview, never paid inference.
     let report = auth
         .keys
         .check(
             secret.expose(),
             Some(family(provider)),
             base_url.as_deref(),
+            workspace.as_ref(),
             &auth.cancellation(),
         )
         .await;
@@ -116,12 +135,13 @@ pub(super) async fn handle_add(
                     "The provider could not be reached; please try again."
                 }
                 KeyOutcome::NeedsProvider => "Choose a provider and its model-list endpoint.",
+                KeyOutcome::Refused(refusal) => refusal_message(refusal),
                 _ => "The key was not accepted; check the key and provider.",
             },
         ));
     };
     let family = report.provider.ok_or_else(unavailable)?;
-    let channel = report.base_url.map_or(Channel::ApiKey, |base_url| Channel::Custom { base_url });
+    let channel = report.base_url.map_or(Channel::ApiKey { workspace_id: workspace }, |base_url| Channel::Custom { base_url });
     let record = auth
         .accounts
         .save(

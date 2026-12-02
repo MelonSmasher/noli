@@ -201,11 +201,11 @@ async fn native_anthropic_message_costs_correlate_and_keep_subscription_value_se
         0, 0,
     ).unwrap();
     for (label, channel, priced) in [
-        ("api", Channel::ApiKey, true),
+        ("api", Channel::ApiKey { workspace_id: None }, true),
         ("plan", Channel::Subscription, true),
         ("unpriced-plan", Channel::Subscription, false),
         ("partial-plan", Channel::Subscription, false),
-        ("partial-api", Channel::ApiKey, false),
+        ("partial-api", Channel::ApiKey { workspace_id: None }, false),
     ] {
         let account = AccountId::generate();
         store.upsert(AccountRecord {
@@ -294,7 +294,7 @@ async fn seed_retry(service: &GatewayService) {
     let store = service.store().unwrap();
     let machine = MachineId::new("native-instance");
     for (id, label, channel) in [
-        ("api", "API account", Channel::ApiKey),
+        ("api", "API account", Channel::ApiKey { workspace_id: None }),
         ("plan", "Subscription account", Channel::Subscription),
     ] {
         let id = AccountId::new(id);
@@ -356,8 +356,8 @@ async fn seed_retry(service: &GatewayService) {
         .await
         .unwrap();
     for (n, account, channel, model, started, first_byte, finished, counters) in [
-        (1, "api", Channel::ApiKey, "model-a", 100, Some(103), 110, Some((10, 2))),
-        (2, "api", Channel::ApiKey, "model-missing", 120, None, 125, None),
+        (1, "api", Channel::ApiKey { workspace_id: None }, "model-a", 100, Some(103), 110, Some((10, 2))),
+        (2, "api", Channel::ApiKey { workspace_id: None }, "model-missing", 120, None, 125, None),
         (3, "plan", Channel::Subscription, "model-b", 130, Some(135), 150, Some((30, 4))),
     ] {
         let attempt = store
@@ -592,7 +592,7 @@ async fn current_provider_limits_ignore_history_preserve_unknown_and_respect_acc
     for (id, label, family, channel) in [
         ("observed", "Observed subscription", ProviderFamily::Anthropic, Channel::Subscription),
         ("missing", "Unobserved subscription", ProviderFamily::OpenAi, Channel::Subscription),
-        ("credit", "Credit-only API", ProviderFamily::OpenAi, Channel::ApiKey),
+        ("credit", "Credit-only API", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }),
     ] {
         let id = AccountId::new(id);
         store
@@ -909,7 +909,7 @@ async fn live_updates_follow_usage_revisions_coalesce_and_cancel_on_shutdown() {
         let attempt = store.begin_attempt(NewAttempt {
             id:AttemptId::new(format!("{id}-attempt")), request:request.clone(), n:1,
             account:AccountId::new("live-account"), provider:ProviderFamily::OpenAi,
-            channel:Channel::ApiKey, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
+            channel:Channel::ApiKey { workspace_id: None }, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
             route_reason:ReasonCode::ColdPick(ScheduleMode::Balanced), started_ms:now, injected_tools:Vec::new(),
         }).await.unwrap();
         let accounting = AccountingReport { input:Counter::Reported(input), output:Counter::Reported(2), ..Default::default() };
@@ -933,7 +933,7 @@ async fn live_updates_follow_usage_revisions_coalesce_and_cancel_on_shutdown() {
     let (_dir, service) = service();
     let id = AccountId::new("live-account");
     service.store().unwrap().upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"Live test".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::Fleet, created_ms:0, updated_ms:0,
     }).unwrap();
@@ -1028,7 +1028,7 @@ async fn account_list_follows_account_revision_and_freshness_deadline_only() {
     let store = service.store().unwrap();
     let id = AccountId::new("listed-account");
     let record = AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"Before".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::ThisMachine, created_ms:0, updated_ms:0,
     };
@@ -1073,7 +1073,7 @@ async fn account_list_follows_account_revision_and_freshness_deadline_only() {
 fn quota_account(service: &GatewayService, id: &str) -> AccountId {
     let id = AccountId::new(id);
     service.store().unwrap().upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:id.to_string(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::ThisMachine, created_ms:0, updated_ms:0,
     }).unwrap();
@@ -1127,7 +1127,7 @@ async fn account_freshness_crossed_while_listing_is_republished_without_writes()
     *auth.list_delay.lock() = std::time::Duration::from_millis(2_500);
     let revision = store.account_revision();
     store.upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"relabelled".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::ThisMachine, created_ms:0, updated_ms:1,
     }).unwrap();
@@ -1201,7 +1201,7 @@ async fn live_thread_totals_match_full_projection_after_incremental_updates() {
         let attempt = store.begin_attempt(NewAttempt {
             id:AttemptId::new(format!("{id}-attempt")), request:request.clone(), n:1,
             account:AccountId::new("live-account"), provider:ProviderFamily::OpenAi,
-            channel:Channel::ApiKey, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
+            channel:Channel::ApiKey { workspace_id: None }, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
             route_reason:ReasonCode::ColdPick(ScheduleMode::Balanced), started_ms:now, injected_tools:Vec::new(),
         }).await.unwrap();
         let accounting = AccountingReport { input:Counter::Reported(input), output:Counter::Reported(2), ..Default::default() };
@@ -1216,7 +1216,7 @@ async fn live_thread_totals_match_full_projection_after_incremental_updates() {
     let store = service.store().unwrap();
     let id = AccountId::new("live-account");
     store.upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"Live test".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::Fleet, created_ms:0, updated_ms:0,
     }).unwrap();
