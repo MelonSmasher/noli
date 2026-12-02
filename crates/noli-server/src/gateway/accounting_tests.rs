@@ -1502,12 +1502,26 @@ async fn plan_savings_keeps_remote_and_unpriced_account_history_honest() {
     let missing = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
     assert_eq!(missing.plan_savings.accounts, 2);
     assert_eq!(missing.plan_savings.api_equivalent_usd.usd, Some(200.0));
-    assert_eq!(missing.plan_savings.missing_price_accounts.len(), 1);
+    assert!(missing.plan_savings.missing_price_accounts.is_empty());
+    let unlisted = |savings: &PlanSavings, id: &str| savings.unlisted_accounts.iter()
+        .find(|account| account.account_id == id).map(|account| (account.label.clone(), account.monthly_plan_usd));
+    assert_eq!(missing.plan_savings.unlisted_accounts.len(), 2);
+    assert_eq!(unlisted(&missing.plan_savings, "missing-plan"), Some(("Removed account".into(), None)));
+    assert_eq!(unlisted(&missing.plan_savings, "remote-plan"), Some(("Removed account".into(), Some(20.0))));
     assert_eq!(missing.plan_savings.configured_plan_cost_usd, None);
     assert_eq!(missing.plan_savings.value_ratio, None);
+    // Zero is a configured bill, so only the other plan is charged.
     set_plan_price(&service, PolicyScope::Fleet, "missing-plan", Some(0.0)).await;
     let zero = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
-    assert_eq!(zero.plan_savings, missing.plan_savings, "zero price is not an infinite multiplier");
+    assert_eq!(unlisted(&zero.plan_savings, "missing-plan"), Some(("Removed account".into(), Some(0.0))),
+        "a priced unlisted plan stays listed so its price can be corrected");
+    assert_eq!(zero.plan_savings.configured_plan_cost_usd, Some(20.0));
+    assert_eq!(zero.plan_savings.value_ratio, Some(10.0));
+    set_plan_price(&service, PolicyScope::Fleet, "remote-plan", Some(0.0)).await;
+    let free = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(free.plan_savings.configured_plan_cost_usd, None);
+    assert_eq!(free.plan_savings.value_ratio, None, "zero price is not an infinite multiplier");
+    set_plan_price(&service, PolicyScope::Fleet, "remote-plan", Some(20.0)).await;
     let scoped = rpc_usage::handle_overview(&service, UsageQuery {
         accounts: Some(vec!["remote-plan".into()]), ..savings_query(UsageMachines::Fleet)
     }).await.unwrap();
@@ -1515,6 +1529,59 @@ async fn plan_savings_keeps_remote_and_unpriced_account_history_honest() {
     let local = rpc_usage::handle_overview(&service, savings_query(UsageMachines::ThisMachine)).await.unwrap();
     assert_eq!(local.plan_savings.accounts, 0);
     assert_eq!(local.plan_savings.configured_plan_cost_usd, None);
+}
+
+/// #152: history under an ID with no record here is priced by that ID, never
+/// merged into a live plan that shares its label.
+#[tokio::test]
+async fn plan_savings_prices_unlisted_history_by_its_ledger_id() {
+    let (_dir, service) = plan_savings_service();
+    let store = service.store().unwrap();
+    let plan = |id: &str| {
+        let id = AccountId::new(id);
+        AccountRecord {
+            id: id.clone(), family: ProviderFamily::OpenAi, channel: Channel::Subscription,
+            label: "Max".into(), plan: None, secret: SecretRef::for_account(&id),
+            state: AccountState::Ready, origin: MachineId::new("native-instance"),
+            sync: SecretSyncScope::Fleet, created_ms: 0, updated_ms: 0,
+        }
+    };
+    store.upsert_with_identity(plan("live-plan"), Some("live@example.com".into())).unwrap();
+    set_plan_price(&service, PolicyScope::Fleet, "live-plan", Some(200.0)).await;
+    record_plan_value(&service, "live-usage", "native-instance", "live-plan", 300).await;
+    // A removed sign-in with the same label and no authenticated email.
+    store.upsert(plan("old-plan")).unwrap();
+    record_plan_value(&service, "old-usage", "other-instance", "old-plan", 100).await;
+    store.remove(&AccountId::new("old-plan")).unwrap();
+    let unlisted = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(unlisted.plan_savings.accounts, 2, "a shared label never merges plans");
+    assert_eq!(unlisted.plan_savings.api_equivalent_usd.usd, Some(400.0));
+    assert!(unlisted.plan_savings.missing_price_accounts.is_empty(), "the live plan is priced");
+    assert_eq!(unlisted.plan_savings.unlisted_accounts, vec![UnlistedPlanAccount {
+        account_id: "old-plan".into(), label: "Max".into(), monthly_plan_usd: None,
+    }]);
+    assert_eq!(unlisted.plan_savings.configured_plan_cost_usd, None);
+    assert_eq!(unlisted.plan_savings.value_ratio, None);
+    set_plan_price(&service, PolicyScope::Fleet, "old-plan", Some(0.0)).await;
+    let priced = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(priced.plan_savings.unlisted_accounts[0].monthly_plan_usd, Some(0.0));
+    assert_eq!(priced.plan_savings.api_equivalent_usd.usd, Some(400.0));
+    assert_eq!(priced.plan_savings.configured_plan_cost_usd, Some(200.0), "the live price counts once");
+    assert_eq!(priced.plan_savings.value_ratio, Some(2.0));
+    store.retain_usage(noli_gateway::ledger::retention::RAW_RETENTION_MS + 86_400_000, 100).await.unwrap();
+    let retained = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    let interval = retained.totals.interval.as_ref().unwrap();
+    assert_eq!(interval.resolution, UsageResolution::Hour);
+    assert_eq!(retained.plan_savings.unlisted_accounts, priced.plan_savings.unlisted_accounts,
+        "projected history keeps its ID and price");
+    assert_eq!(retained.plan_savings.api_equivalent_usd, priced.plan_savings.api_equivalent_usd);
+    // Plan cost follows the widened hourly interval; only the live price counts.
+    let months = (interval.end_ms - interval.start_ms) as f64 / (30.4375 * 86_400_000.0);
+    assert!((retained.plan_savings.configured_plan_cost_usd.unwrap() - 200.0 * months).abs() < 1e-9);
+    set_plan_price(&service, PolicyScope::Fleet, "old-plan", None).await;
+    let cleared = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(cleared.plan_savings.unlisted_accounts[0].monthly_plan_usd, None);
+    assert_eq!(cleared.plan_savings.value_ratio, None);
 }
 
 #[tokio::test]

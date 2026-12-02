@@ -32486,9 +32486,18 @@
           "format": "double"
         },
         "missing_price_accounts": {
+          "description": "Unpriced accounts this machine lists in Settings, by label.",
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "unlisted_accounts": {
+          "description": "Used plans with no record on this machine: another machine's local\nsign-in or a removed one. Settings lists an account only while a\nconnected machine holds it, so these are priced by their ledger ID.\nPriced ones stay listed so their price can be corrected.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/UnlistedPlanAccount"
           }
         },
         "uses_fleet_prices": {
@@ -45977,6 +45986,29 @@
         "message",
         "correlation_id",
         "retry"
+      ]
+    },
+    "UnlistedPlanAccount": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "monthly_plan_usd": {
+          "description": "Effective monthly price for the answered scope; None is unpriced.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "account_id",
+        "label"
       ]
     },
     "UsageBucket": {
