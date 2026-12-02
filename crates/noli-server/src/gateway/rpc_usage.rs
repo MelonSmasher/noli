@@ -341,6 +341,7 @@ fn plan_savings(
     };
     let mut equivalent = core::Totals::default();
     let mut monthly = 0.0;
+    let mut unpriced_unlisted = false;
     for (id, label, usage) in rows {
         let account_id = noli_gateway::ids::AccountId::new(&id);
         let account = store.get(&account_id);
@@ -359,17 +360,17 @@ fn plan_savings(
         }
         view.accounts += 1;
         equivalent.merge(&usage);
-        if let Some(price) = policy.accounts.get(&account_id)
+        // An explicit $0 is a configured bill: a free plan, or usage billed
+        // under another priced plan. A zero total still yields no ratio.
+        let price = policy.accounts.get(&account_id)
             .and_then(|rule| rule.monthly_plan_usd)
-            .filter(|price| price.is_finite() && *price > 0.0)
-        {
-            monthly += price;
-        } else {
-            view.missing_price_accounts.push(if account.is_some() {
-                label
-            } else {
-                format!("{label} ({id})")
-            });
+            .filter(|price| price.is_finite() && *price >= 0.0);
+        monthly += price.unwrap_or(0.0);
+        if account.is_none() {
+            unpriced_unlisted |= price.is_none();
+            view.unlisted_accounts.push(UnlistedPlanAccount { account_id: id, label, monthly_plan_usd: price });
+        } else if price.is_none() {
+            view.missing_price_accounts.push(label);
         }
     }
     view.api_equivalent_usd = money(equivalent.subscription);
@@ -378,7 +379,8 @@ fn plan_savings(
             .clamp(0, u64::MAX as i128) as u64
     }).unwrap_or(0);
     if view.accounts > 0 && view.account_selection_complete
-        && view.missing_price_accounts.is_empty() && monthly.is_finite() && period_ms > 0
+        && view.missing_price_accounts.is_empty() && !unpriced_unlisted
+        && monthly.is_finite() && period_ms > 0
     {
         // Use the pricing convention itself, so denominator and ratio cannot
         // diverge if the average-month convention changes.

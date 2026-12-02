@@ -4,6 +4,7 @@
   import { UiError } from "$lib/api";
   import { store, THIS_DEVICE } from "$lib/store.svelte";
   import { gatewayFor } from "$lib/gateway.svelte";
+  import { accountField } from "./gateway/policy-form";
   import { cachedUsage, fillUsage, fleetUsage, rememberUsage } from "$lib/usage-page";
   import { collapseProjectRows, UsageProjectReader } from "$lib/usage-projects";
   import { usageModelIdentity, usageModelIndex } from "$lib/usage-models";
@@ -151,6 +152,37 @@
   let latestQuota: UsageOverview["quota"] = [];
   let pendingQuery: UsageQuery | null = null;
   let latestPlanSavings: UsageOverview["plan_savings"] | null = null;
+  // Prices for accounts no Settings page may list. Inputs take the saved
+  // price as their default value, so a refreshed overview updates an untouched
+  // field but never overwrites typing, including after a failed save.
+  let savingPrices = $state<Record<string, true>>({});
+  let priceErrors = $state<Record<string, string>>({});
+  // Revisioned writes run in order, each with the newest revision known.
+  let priceQueue: Promise<void> = Promise.resolve();
+  const savedRevisions = new Map<string, number>();
+  function savePlanCost(accountId: string, form: HTMLFormElement) {
+    const input = form.elements.namedItem("price") as HTMLInputElement;
+    if (savingPrices[accountId] || !input.reportValidity()) return;
+    // An empty field clears the price.
+    const value = input.value.trim() === "" ? null : input.valueAsNumber;
+    const machine = machineId, gateway = gatewayFor(machine);
+    const { [accountId]: _, ...errors } = priceErrors;
+    priceErrors = errors;
+    savingPrices = { ...savingPrices, [accountId]: true };
+    priceQueue = priceQueue.then(async () => {
+      try {
+        const expected = Math.max(gateway.policy?.revision ?? -1, savedRevisions.get(machine) ?? -1);
+        if (expected < 0) throw new Error("plan prices can't be saved right now");
+        const view = await gateway.call({ op: "policy.set", expected, scope: { scope: "fleet" }, edit: { action: "set", field: accountField(accountId, "monthly_plan_usd"), value } });
+        savedRevisions.set(machine, view.revision);
+      } catch (failure) {
+        priceErrors = { ...priceErrors, [accountId]: `Plan cost wasn't saved: ${failure instanceof Error ? failure.message : String(failure)}` };
+      } finally {
+        const { [accountId]: _, ...rest } = savingPrices;
+        savingPrices = rest;
+      }
+    });
+  }
 
   let shownBase = "";
   $effect(() => { const timer = window.setInterval(() => (now = Date.now()), 60_000); return () => window.clearInterval(timer); });
@@ -447,6 +479,18 @@
                 {/if}
               </dl>
               {#if planSavings?.missing_price_accounts.length}<p class="hint" data-testid="missing-plan-price">Set Monthly plan cost (USD) for {planSavings.missing_price_accounts.join(", ")} in Settings → Providers → Accounts. Choose {planSavings.uses_fleet_prices ? "All machines (defaults)" : focus?.label ?? "the machine"} under Routing rules apply to.</p>{/if}
+              {#if planSavings?.unlisted_accounts?.length}
+                <div class="hint unlisted" data-testid="unlisted-plan-price">
+                  <p>These accounts aren't on this machine: their usage came from another machine's sign-in or one since removed, so Settings may not list them. Set their plan cost here for All machines. Enter 0 if the usage was billed under a plan that's already priced; clear it to unset.</p>
+                  {#each planSavings.unlisted_accounts as account (account.account_id)}
+                    <form onsubmit={event => { event.preventDefault(); savePlanCost(account.account_id, event.currentTarget); }}>
+                      <label>{account.label} <small>{account.account_id}</small><input class="input" class:pending={savingPrices[account.account_id]} name="price" type="number" min="0" step="any" inputmode="decimal" placeholder="Not set" defaultValue={account.monthly_plan_usd ?? ""} aria-label={`Monthly plan cost (USD) for ${account.label} (${account.account_id})`} /></label>
+                      <button class="btn sm" type="submit">Save</button>
+                      {#if priceErrors[account.account_id]}<p class="error" role="alert">{priceErrors[account.account_id]}</p>{/if}
+                    </form>
+                  {/each}
+                </div>
+              {/if}
             {:else}
               <dl class="figures">
                 <div><dt>Requests</dt><dd>{totals.requests.toLocaleString()}</dd></div>
@@ -625,6 +669,13 @@
   .statement { margin: 0; max-width: 22ch; color: var(--text); font-size: clamp(34px, 5.4cqi, 58px); font-weight: 650; letter-spacing: -0.035em; line-height: 1.02; font-variant-numeric: tabular-nums; text-wrap: balance; }
   .when { margin: 12px 0 0; color: var(--muted); font-size: var(--fs-md); }
   .hint { margin: 16px 0 0; max-width: 60ch; color: var(--text-2); font-size: var(--fs-sm); line-height: 1.6; }
+  .unlisted p { margin: 0; }
+  .unlisted form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; }
+  .unlisted label { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text); }
+  .unlisted small { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .unlisted .input { width: 12ch; }
+  .unlisted .input.pending { opacity: 0.6; }
+  .unlisted .error { flex-basis: 100%; margin: 0; }
   .ribbons { display: flex; flex-direction: column; gap: 14px; margin-top: 30px; }
   .machine-chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .hero .machine-chips { margin-top: 18px; padding-left: 170px; }
