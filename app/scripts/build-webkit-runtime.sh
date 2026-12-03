@@ -163,6 +163,8 @@ python3 "$runtime_dir/runtime-state.py" verify-installed
 partial=$work/sdk.tar.gz
 tar -C "$stage" -czf "$partial" usr
 sha256sum "$partial" | cut -d' ' -f1 > "$work/sdk.sha256"
+# Drop archives for other runtime identities so a saved cache holds one SDK.
+find "$cache" -maxdepth 1 -type f -name 'sdk-*.tar.gz*' ! -name "sdk-$key.tar.gz*" -delete
 mv -f -- "$partial" "$archive"
 mv -f -- "$work/sdk.sha256" "$archive.sha256"
 printf 'NOLI_WEBKIT_RUNTIME_CACHE %s\n' "$archive"

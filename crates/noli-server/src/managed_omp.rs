@@ -1889,9 +1889,9 @@ mod tests {
     /// or not, reach only the private log, redacted there as a best effort.
     #[tokio::test]
     async fn native_command_errors_publish_no_arguments_or_stderr() {
-        let hang = if cfg!(windows) { "[Console]::Error.WriteLine('installing password: hunter2-secret'); Start-Sleep 30" } else { "echo installing password: hunter2-secret >&2; exec sleep 30" };
-        // PowerShell takes a second or more to start.
-        let limit = Duration::from_secs(if cfg!(windows) { 10 } else { 1 });
+        let hang = if cfg!(windows) { "[Console]::Error.WriteLine('installing password: hunter2-secret'); Start-Sleep 120" } else { "echo installing password: hunter2-secret >&2; exec sleep 30" };
+        // PowerShell takes a second or more to start, and over 10 s on a loaded CI runner.
+        let limit = Duration::from_secs(if cfg!(windows) { 30 } else { 1 });
         let args = ["visible-argument".to_owned(), "--registry=https://user:hunter2@registry.example/".to_owned()];
         let error = child_output(shell(hang).spawn().unwrap(), NativeCommand::new(Path::new("/private/omp"), &args), limit, 1024).await.unwrap_err();
         assert_eq!(error.failure, NativeFailure::TimedOut(limit));
