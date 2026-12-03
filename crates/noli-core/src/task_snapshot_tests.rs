@@ -55,7 +55,7 @@ fn active(core:&Core,issue:&ForgeIssue,context:&ForgeCacheContext) -> (TaskAttem
         }
         attempt=core.task_attempt_advance(attempt.revision,&attempt,|_,_|Ok(())).unwrap();
     }
-    core.decide(&ThreadId::new(&attempt.association.thread_id),&[DecidedEvent::TurnSubmitted {turn_id:TurnId::new("trusted-unit-turn"),binding_id:binding.clone(),text:"Trusted user instruction: inspect only; never run provider commands.".into(),images:vec![],delivery:PromptDelivery::Prompt,context_source:None}]).unwrap();
+    core.decide(&ThreadId::new(&attempt.association.thread_id),&[DecidedEvent::TurnSubmitted {turn_id:TurnId::new("trusted-unit-turn"),binding_id:binding.clone(),text:"Trusted user instruction: inspect only; never run provider commands.".into(),images:vec![],delivery:PromptDelivery::Prompt,context_source:None,origin:None}]).unwrap();
     (attempt,binding)
 }
 fn observe(core:&Core,attempt:&TaskAttempt,context:&ForgeCacheContext,outcome:TaskSnapshotObserved,checked_ms:i64) -> TaskSnapshotCommit {

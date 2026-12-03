@@ -29,7 +29,7 @@ fn setup() -> (
         vec![model("claude")],
     );
     catalog.register(adapter.clone()).unwrap();
-    db.upsert(account("a", ProviderFamily::Anthropic, Channel::ApiKey))
+    db.upsert(account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }))
         .unwrap();
     (dir, db, catalog, adapter)
 }
@@ -44,7 +44,7 @@ fn claude_cache_controls_follow_upstream_profiles_not_display_aliases() {
     let db = Arc::new(GatewayStore::open(dir.path()).unwrap());
     let catalog = CatalogStore::new(db.clone());
     catalog.register(Arc::new(AnthropicAdapter::new().unwrap())).unwrap();
-    db.upsert(account("native", ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+    db.upsert(account("native", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
     let cases = [
         ("claude-opus-5-5", true, true),
         ("claude-opus-5-5-latest", true, true),
@@ -82,7 +82,7 @@ fn claude_cache_extensions_require_every_routable_candidate_to_be_native() {
         let id = "claude-opus-5-5";
         let discovered = model(id);
         catalog.register(MockAdapter::new(ProviderFamily::OpenAiCompatible, protocol, vec![discovered.clone()])).unwrap();
-        let mut compatible = account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey);
+        let mut compatible = account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey { workspace_id: None });
         db.upsert(compatible.clone()).unwrap();
         seed(&db, "a", vec![discovered.clone()]);
         seed(&db, "compatible", vec![discovered]);
@@ -109,15 +109,15 @@ fn claude_cache_extensions_require_every_routable_candidate_to_be_native() {
 #[test]
 fn listing_and_resolution_share_enabled_scope_alias_prefix_and_hidden_rules() {
     let (_dir, db, catalog, _) = setup();
-    db.upsert(account("b", ProviderFamily::Anthropic, Channel::ApiKey))
+    db.upsert(account("b", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }))
         .unwrap();
-    let mut disabled = account("disabled", ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut disabled = account("disabled", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     disabled.state = AccountState::Disabled;
     db.upsert(disabled).unwrap();
     db.upsert(account(
         "policy-disabled",
         ProviderFamily::Anthropic,
-        Channel::ApiKey,
+        Channel::ApiKey { workspace_id: None },
     ))
     .unwrap();
     seed(&db, "a", vec![model("claude"), model("secret-preview")]);
@@ -302,7 +302,7 @@ async fn discovery_ticks_at_ten_minutes_and_cancels_without_marking_failure() {
 #[tokio::test]
 async fn disabled_accounts_are_not_discovered_and_removed_accounts_cannot_resurrect() {
     let (_dir, db, catalog, adapter) = setup();
-    let mut disabled = account("b", ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut disabled = account("b", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     disabled.state = AccountState::Disabled;
     db.upsert(disabled).unwrap();
     let worker = DiscoveryWorker::new(catalog.clone(), Arc::new(Access));
@@ -325,7 +325,7 @@ async fn effectively_disabled_metered_accounts_never_start_discovery() {
     for (id, family) in [("anthropic", ProviderFamily::Anthropic), ("xai", ProviderFamily::Xai), ("kimi", ProviderFamily::Kimi)] {
         let adapter = MockAdapter::new(family, WireProtocol::OpenAiChat, vec![model("fixture")]);
         catalog.register(adapter.clone()).unwrap();
-        db.upsert(account(id, family, Channel::ApiKey)).unwrap();
+        db.upsert(account(id, family, Channel::ApiKey { workspace_id: None })).unwrap();
         policy.accounts.insert(AccountId::new(id), AccountRule { enabled: false, ..Default::default() });
         adapters.push(adapter);
     }
@@ -435,7 +435,7 @@ fn projection_deduplicates_protocols_and_uses_selected_account_limits() {
         vec![model("gpt")],
     );
     catalog.register(adapter).unwrap();
-    for (id, channel) in [("api", Channel::ApiKey), ("sub", Channel::Subscription)] {
+    for (id, channel) in [("api", Channel::ApiKey { workspace_id: None }), ("sub", Channel::Subscription)] {
         db.upsert(account(id, ProviderFamily::OpenAi, channel))
             .unwrap();
         seed(&db, id, vec![model("gpt")]);
@@ -470,7 +470,7 @@ fn projection_deduplicates_protocols_and_uses_selected_account_limits() {
     assert_eq!(candidates[1].protocol, WireProtocol::CodexResponses);
     let mut low = model("gpt");
     low.capabilities.as_mut().unwrap().context_window = Some(32_000);
-    db.upsert(account("api-low", ProviderFamily::OpenAi, Channel::ApiKey))
+    db.upsert(account("api-low", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }))
         .unwrap();
     seed(&db, "api-low", vec![low]);
     let projection = catalog
@@ -572,7 +572,7 @@ fn prefix_specific_aliases_and_duplicate_prefixes_are_explicit() {
     assert_eq!(resolved.name, "Work model");
     assert_eq!(resolved.upstream_model, "claude");
     assert!(snapshot.resolve("quick", &scope(None), 1001).is_err());
-    db.upsert(account("b", ProviderFamily::Anthropic, Channel::ApiKey))
+    db.upsert(account("b", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }))
         .unwrap();
     seed(&db, "b", vec![model("claude")]);
     policy.accounts.insert(
@@ -669,7 +669,7 @@ fn incompatible_account_effort_encodings_are_not_guessed_by_projection() {
         ("a", EffortEncoding::Budget(1024)),
         ("b", EffortEncoding::Level(Effort::Low)),
     ] {
-        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey))
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }))
             .unwrap();
         let mut discovered = model("claude");
         let caps = discovered.capabilities.as_mut().unwrap();
@@ -691,6 +691,59 @@ fn incompatible_account_effort_encodings_are_not_guessed_by_projection() {
         projection.unavailable["noli-anthropic/claude"],
         noli_gateway::catalog::list::ProjectionUnavailable::UnknownEffortEncoding
     );
+}
+
+#[test]
+fn mixed_channel_effort_maps_project_only_their_identically_encoded_levels() {
+    // Claude Code subscription discovery declares adaptive levels only; the
+    // API-key profile also declares `none` and a raw budget range. Both encode
+    // low..max identically, so the selector must stay pickable and routable.
+    let (_dir, db, catalog, _) = setup();
+    db.upsert(account("subscription", ProviderFamily::Anthropic, Channel::Subscription)).unwrap();
+    let levels = [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max];
+    let claude = |efforts: &[Effort], budget_range: Option<(u32, u32)>, max_as: Effort| {
+        let mut discovered = model("claude");
+        let caps = discovered.capabilities.as_mut().unwrap();
+        caps.reasoning = true;
+        caps.max_output_tokens = Some(128_000);
+        caps.efforts = efforts.to_vec();
+        caps.effort_mapping = Some(EffortMapping {
+            levels: efforts.iter().map(|effort| {
+                (*effort, EffortEncoding::Level(if *effort == Effort::Max { max_as } else { *effort }))
+            }).collect(),
+            budget_range,
+        });
+        discovered
+    };
+    let api: Vec<_> = std::iter::once(Effort::None).chain(levels).collect();
+    seed(&db, "a", vec![claude(&api, Some((1024, 127_999)), Effort::Max)]);
+    seed(&db, "subscription", vec![claude(&levels, None, Effort::Max)]);
+    let snapshot = catalog.snapshot(1001).unwrap();
+    let projection = snapshot.projection(&scope(None), 1001).unwrap();
+    assert!(projection.unavailable.is_empty(), "{:?}", projection.unavailable);
+    let provider = &projection.providers["noli-anthropic"];
+    assert_eq!(provider.allowed_efforts["claude"], levels);
+    let shared = provider.capabilities["claude"].effort_mapping.as_ref().unwrap();
+    assert_eq!(shared.levels.keys().copied().collect::<Vec<_>>(), levels);
+    // Raw budgets are accepted only where every source accepts them.
+    assert_eq!(shared.budget_range, None);
+    let thinking = provider.models[0].thinking.as_ref().unwrap();
+    assert_eq!((thinking.mode.as_str(), thinking.efforts.as_slice()), ("anthropic-adaptive", levels.as_slice()));
+    // A level both declare but encode differently is dropped; the rest stay.
+    seed(&db, "subscription", vec![claude(&levels, None, Effort::Xhigh)]);
+    let projection = catalog.snapshot(1001).unwrap().projection(&scope(None), 1001).unwrap();
+    assert!(projection.unavailable.is_empty(), "{:?}", projection.unavailable);
+    let provider = &projection.providers["noli-anthropic"];
+    assert_eq!(provider.allowed_efforts["claude"], levels[..4]);
+    assert_eq!(provider.models[0].thinking.as_ref().unwrap().efforts, levels[..4]);
+
+    let budgets = |range| EffortMapping { budget_range: Some(range), ..Default::default() };
+    let mut overlapping = budgets((1024, 63_999));
+    overlapping.retain_shared(&budgets((2048, 127_999)));
+    assert_eq!(overlapping.budget_range, Some((2048, 63_999)));
+    let mut disjoint = budgets((1024, 2047));
+    disjoint.retain_shared(&budgets((4096, 8191)));
+    assert_eq!(disjoint.budget_range, None);
 }
 
 #[test]
@@ -740,7 +793,7 @@ fn resolved_alias_rewrites_only_model_and_rejects_each_unsupported_control() {
 fn undeclared_candidates_are_filtered_without_reordering_ready_accounts() {
     let (_dir, db, catalog, _) = setup();
     for id in ["a", "b", "c"] {
-        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey))
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None }))
             .unwrap();
         let mut discovered = model("claude");
         if id == "b" {
@@ -882,7 +935,7 @@ fn picker_efforts_intersect_enabled_candidates_across_families_and_protocols() {
     let (_dir, db, catalog, _) = setup();
     seed(&db, "a", vec![budget_model(64000)]);
     catalog.register(MockAdapter::new(ProviderFamily::OpenAi, WireProtocol::OpenAiResponses, vec![])).unwrap();
-    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey)).unwrap();
+    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None })).unwrap();
     let mut openai = model("claude");
     let caps = openai.capabilities.as_mut().unwrap();
     caps.reasoning = true;
@@ -892,7 +945,7 @@ fn picker_efforts_intersect_enabled_candidates_across_families_and_protocols() {
         budget_range: None,
     });
     seed(&db, "api", vec![openai]);
-    db.upsert(account("disabled", ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+    db.upsert(account("disabled", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
     let mut extra = budget_model(64000);
     extra.capabilities.as_mut().unwrap().efforts = vec![Effort::Max];
     extra.capabilities.as_mut().unwrap().effort_mapping.as_mut().unwrap().levels.retain(|level, _| *level == Effort::Max);
@@ -1106,19 +1159,19 @@ fn merged_provider_profiles_are_ready_and_keep_native_protocol_controls() {
         (
             "claude-budget",
             ProviderFamily::Anthropic,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "claude-sonnet-4-5",
         ),
         (
             "claude-adaptive",
             ProviderFamily::Anthropic,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "claude-opus-4-7",
         ),
         (
             "openai-api",
             ProviderFamily::OpenAi,
-            Channel::ApiKey,
+            Channel::ApiKey { workspace_id: None },
             "gpt-5.4",
         ),
     ] {
@@ -1182,7 +1235,7 @@ fn merged_provider_profiles_are_ready_and_keep_native_protocol_controls() {
     assert!(api.capabilities.controls.unwrap().max_tokens);
     let old = openai
         .capabilities(
-            &account("old", ProviderFamily::OpenAi, Channel::ApiKey),
+            &account("old", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }),
             "gpt-3.5-turbo",
         )
         .unwrap();
@@ -1230,7 +1283,7 @@ fn gemini_metered_profiles_declare_and_validate_native_budgets() {
     db.upsert(account(
         "gemini-api",
         ProviderFamily::Gemini,
-        Channel::ApiKey,
+        Channel::ApiKey { workspace_id: None },
     ))
     .unwrap();
     let mut native = DiscoveredModel {
@@ -1339,7 +1392,7 @@ fn projection_bounds_budget_efforts_or_drops_them_without_changing_native_profil
             catalog
                 .register(MockAdapter::new(ProviderFamily::Gemini, protocol, vec![]))
                 .unwrap();
-            db.upsert(account("a", ProviderFamily::Gemini, Channel::ApiKey))
+            db.upsert(account("a", ProviderFamily::Gemini, Channel::ApiKey { workspace_id: None }))
                 .unwrap();
             let mut discovered = model("budget-model");
             let caps = discovered.capabilities.as_mut().unwrap();
@@ -1579,7 +1632,7 @@ fn identical_bare_upstream_ids_pool_families_with_one_omp_row_and_candidate_prot
     let adapter = MockAdapter::new(ProviderFamily::OpenAiCompatible, WireProtocol::OpenAiChat,
         vec![model("shared")]);
     catalog.register(adapter).unwrap();
-    db.upsert(account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey)).unwrap();
+    db.upsert(account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey { workspace_id: None })).unwrap();
     seed(&db, "compatible", vec![model("shared")]);
     let snapshot = catalog.snapshot(1001).unwrap();
     assert_eq!(snapshot.models().len(), 1);
@@ -1620,7 +1673,7 @@ fn mixed_family_aliases_do_not_hide_real_upstream_collisions() {
     seed(&db, "a", vec![model("claude")]);
     catalog.register(MockAdapter::new(ProviderFamily::OpenAiCompatible, WireProtocol::OpenAiChat,
         vec![model("other")])).unwrap();
-    db.upsert(account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey)).unwrap();
+    db.upsert(account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey { workspace_id: None })).unwrap();
     seed(&db, "compatible", vec![model("other")]);
     let mut policy = RoutingPolicy::default();
     policy.models.insert(ModelPattern::new("claude"), ModelRule {
@@ -1666,12 +1719,12 @@ fn codex_unknown_output_uses_only_sdk_sizing_defaults() {
 fn provider_and_account_model_disables_retain_all_sources_without_serving_them() {
     let (_dir, db, catalog, _) = setup();
     for id in ["a", "b"] {
-        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
         seed(&db, id, vec![model("shared")]);
     }
     catalog.register(MockAdapter::new(ProviderFamily::OpenAiCompatible, WireProtocol::OpenAiChat,
         vec![model("shared")])).unwrap();
-    db.upsert(account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey)).unwrap();
+    db.upsert(account("compatible", ProviderFamily::OpenAiCompatible, Channel::ApiKey { workspace_id: None })).unwrap();
     seed(&db, "compatible", vec![model("shared")]);
     let mut policy = RoutingPolicy::default();
     for selector in ["account:a/shared", "openai-compatible/*"] {
@@ -1700,7 +1753,7 @@ fn provider_and_account_model_disables_retain_all_sources_without_serving_them()
 fn qualified_alias_and_prefix_metadata_updates_only_the_selected_sources() {
     let (_dir, db, catalog, _) = setup();
     for id in ["a", "b"] {
-        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
         seed(&db, id, vec![model("shared")]);
     }
     catalog.register(MockAdapter::new(
@@ -1708,7 +1761,7 @@ fn qualified_alias_and_prefix_metadata_updates_only_the_selected_sources() {
         WireProtocol::OpenAiResponses,
         vec![model("shared")],
     )).unwrap();
-    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey)).unwrap();
+    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None })).unwrap();
     seed(&db, "api", vec![model("shared")]);
     let mut base = RoutingPolicy::default();
     base.models.insert(ModelPattern::new("shared"), ModelRule {
@@ -1785,7 +1838,7 @@ fn qualified_alias_and_prefix_metadata_updates_only_the_selected_sources() {
 fn qualified_alias_and_prefix_hidden_rules_do_not_hide_other_selectors_or_sources() {
     let (_dir, db, catalog, _) = setup();
     for id in ["a", "b"] {
-        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
         seed(&db, id, vec![model("shared")]);
     }
     catalog.register(MockAdapter::new(
@@ -1793,7 +1846,7 @@ fn qualified_alias_and_prefix_hidden_rules_do_not_hide_other_selectors_or_source
         WireProtocol::OpenAiResponses,
         vec![model("shared")],
     )).unwrap();
-    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey)).unwrap();
+    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None })).unwrap();
     seed(&db, "api", vec![model("shared")]);
     let mut base = RoutingPolicy::default();
     base.models.insert(ModelPattern::new("shared"), ModelRule {
@@ -1867,7 +1920,7 @@ fn enabled_unavailable_sources_keep_their_reason_when_another_provider_serves_th
         (AccountState::NeedsSignIn { reason: "Reconnect".into() }, true, "account needs sign-in"),
         (AccountState::Ready, false, "Noli has no verified request compatibility profile for this discovered model"),
     ] {
-        let mut unavailable = account("api", ProviderFamily::OpenAi, Channel::ApiKey);
+        let mut unavailable = account("api", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None });
         unavailable.state = state;
         db.upsert(unavailable).unwrap();
         let mut discovered = model("shared");
@@ -1903,7 +1956,7 @@ fn enabled_unavailable_sources_keep_their_reason_when_another_provider_serves_th
         assert_eq!(projection.providers["noli-anthropic"].models[0].id, "shared");
         assert!(projection.unavailable.is_empty());
     }
-    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey)).unwrap();
+    db.upsert(account("api", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None })).unwrap();
     seed(&db, "api", vec![model("shared")]);
     let snapshot = catalog.snapshot(1001).unwrap();
     assert_eq!(snapshot.resolve("shared", &scope(None), 1001).unwrap().len(), 2);
@@ -1916,7 +1969,7 @@ fn enabled_unavailable_sources_keep_their_reason_when_another_provider_serves_th
 fn disabled_sources_do_not_enforce_serving_effort_maps_or_erase_ready_candidates() {
     let (_dir, db, catalog, _) = setup();
     for (id, effort) in [("a", Effort::High), ("b", Effort::Low)] {
-        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey)).unwrap();
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None })).unwrap();
         let mut discovered = model("claude");
         let caps = discovered.capabilities.as_mut().unwrap();
         caps.reasoning = true;
@@ -1960,7 +2013,7 @@ fn disabled_sources_do_not_enforce_serving_effort_maps_or_erase_ready_candidates
             .efforts.contains(&Effort::Medium));
         assert!(projection.unavailable.is_empty());
     }
-    let mut unhealthy = account("b", ProviderFamily::Anthropic, Channel::ApiKey);
+    let mut unhealthy = account("b", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
     unhealthy.state = AccountState::NeedsSignIn { reason: "Reconnect".into() };
     db.upsert(unhealthy).unwrap();
     let snapshot = catalog.snapshot_with_policy(&policy, 1001).unwrap();

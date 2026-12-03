@@ -1,4 +1,4 @@
-import type { ApprovalMode, NativeSetting, NativeResourceKind } from "@melonsmasher/noli-contracts";
+import type { ApprovalMode, NativeSetting, NativeSettingChange, NativeResourceKind } from "@melonsmasher/noli-contracts";
 
 export type ConcreteApprovalMode = Exclude<ApprovalMode, "agent_default">;
 
@@ -80,6 +80,18 @@ export function inputValue(setting: NativeSetting, global = false): string {
 }
 export function supportsSetting(setting: NativeSetting): boolean {
   return ["string", "enum", "number", "boolean", "object", "record", "array"].includes(setting.value_type);
+}
+/**
+ * Confirms a machine save from the server's reply and returns the value it takes effect with.
+ * An accepted save stays `pending` while the machine applies it in the background; until then
+ * the effective value is the previous one, so the submitted machine value stands in for it
+ * unless another layer overrides it.
+ */
+export function confirmMachineSave(setting: NativeSetting | undefined, change: NativeSettingChange): unknown {
+  if (!setting || setting.error || setting.status === "drift" || setting.status === "incompatible") throw new Error(setting?.error || "The setting was not applied; refresh to inspect its status.");
+  const pending = setting.status === "pending";
+  if (change.op === "set" && !setting.sensitive && JSON.stringify(pending ? setting.machine : setting.saved ?? setting.default) !== JSON.stringify(change.value)) throw new Error("The requested value was not persisted.");
+  return pending && setting.source === "machine" ? setting.machine : setting.value;
 }
 /** Mirror native executable classification for local confirmation; the server remains authoritative. */
 export function requiresSettingTrust(key: string, value: unknown): boolean {

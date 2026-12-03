@@ -205,7 +205,7 @@ export function estimateRowHeight(row: GroupedConversationRow | TimelineRow, wid
   const body = row.item.body;
   const bubble = Math.min(680, width * 0.85) - 32;
   switch (body.kind) {
-    case "prompt": return Math.min(estimateTextHeight(body.text, bubble), longPrompt(body.text) ? 202 : Infinity) + 52 + (body.images?.length ? 188 : 0);
+    case "prompt": return body.origin ? 32 : Math.min(estimateTextHeight(body.text, bubble), longPrompt(body.text) ? 202 : Infinity) + 52 + (body.images?.length ? 188 : 0);
     case "user_message": return Math.min(estimateTextHeight(body.text, bubble), longPrompt(body.text) ? 202 : Infinity) + 52;
     case "assistant": return body.blocks.reduce((sum, block) => sum + (block.type === "text" ? estimateTextHeight(block.text, width) : block.type === "image" ? 196 : 0), body.error || body.aborted ? 48 : 0);
     case "attachment": return body.caption ? 96 : 70;

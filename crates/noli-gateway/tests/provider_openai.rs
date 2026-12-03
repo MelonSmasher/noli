@@ -45,7 +45,7 @@ fn ctx() -> AttemptCtx {
         record: AccountRecord {
             id: id.clone(),
             family: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: "Fixture".into(),
             plan: None,
             secret: SecretRef::for_account(&id),
@@ -1371,7 +1371,7 @@ async fn stream_error_unknown_code_falls_back_to_recognized_type() {
                             error_type: Some(UpstreamErrorCode::from_token(kind)),
                             status_source: UpstreamStatusSource::Inferred,
                             reported_status: None,
-                            transport_category: None, websocket_close_code: None, context_tokens: None,
+                            transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None,
                         }),
                     }))
                 );

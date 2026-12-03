@@ -1,0 +1,29 @@
+[package]
+name = "noli-update-manifest"
+description = "Release discovery and payload verification for Noli desktop updates."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+hex = "0.4.3"
+minisign-verify = "0.3" # Match tauri-plugin-updater 2.14.
+noli-platform.workspace = true
+semver = "1.0.28"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10.9"
+thiserror.workspace = true
+time = { version = "0.3.55", features = ["parsing"] }
+url = "2.5"
+
+[dev-dependencies]
+minisign = "0.9"
+tempfile.workspace = true
+
+[lints]
+workspace = true

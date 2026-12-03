@@ -140,7 +140,7 @@ impl Node {
             .upsert(AccountRecord {
                 id: account.clone(),
                 family: ProviderFamily::OpenAi,
-                channel: Channel::ApiKey,
+                channel: Channel::ApiKey { workspace_id: None },
                 label: "Account".into(),
                 plan: None,
                 secret: SecretRef::for_account(&account),
@@ -196,7 +196,7 @@ impl Node {
                 n: 1,
                 account,
                 provider: ProviderFamily::OpenAi,
-                channel: Channel::ApiKey,
+                channel: Channel::ApiKey { workspace_id: None },
                 upstream_model: "model".into(),
                 upstream_protocol: WireProtocol::OpenAiResponses,
                 route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),

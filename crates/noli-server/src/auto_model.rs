@@ -57,6 +57,8 @@ struct Boundary {
     policy_revision: u64,
     config: Arc<RouterConfig>,
     picker: ui::ModelCatalog,
+    /// Selectors the projection could not offer, with its reason.
+    unavailable: BTreeMap<String, String>,
     snapshot: Option<Arc<Snapshot>>,
     data: BenchmarkDataStatus,
 }
@@ -269,12 +271,12 @@ fn data_status(status: Status) -> BenchmarkDataStatus {
 fn boundary(service: &GatewayService) -> Result<Boundary> {
     for _ in 0..3 {
         let before = service.effective_policy().map_err(|_| Failure::unavailable("auto_model.policy"))?;
-        let (picker, config) = crate::gateway::omp_projection::picker_boundary(service)
+        let (picker, config, unavailable) = crate::gateway::omp_projection::picker_boundary(service)
             .map_err(|_| Failure::unavailable("auto_model.catalog"))?;
         let (snapshot, status) = service.benchmarks()?.boundary();
         let after = service.effective_policy().map_err(|_| Failure::unavailable("auto_model.policy"))?;
         if before.revision != after.revision || *config.policy != after.policy { continue; }
-        return Ok(Boundary { policy_revision: after.revision, config, picker, snapshot, data: data_status(status) });
+        return Ok(Boundary { policy_revision: after.revision, config, picker, unavailable, snapshot, data: data_status(status) });
     }
     Err(Failure::conflict("auto_model.policy_changed", "Model policy changed while Auto was preparing. Submit again or choose a model manually."))
 }
@@ -285,8 +287,12 @@ fn role_model<'a>(picker: &'a ui::ModelCatalog, role: &str) -> Option<&'a ui::Mo
 }
 
 fn comparison(boundary: &Boundary, prompt_bytes: usize, image_count: usize) -> (ModelComparison, Vec<Candidate>) {
-    let eligible = boundary.snapshot.as_ref().map(|snapshot| eligibility(&boundary.config, &boundary.picker, snapshot, prompt_bytes, image_count))
+    let mut eligible = boundary.snapshot.as_ref().map(|snapshot| eligibility(&boundary.config, &boundary.picker, snapshot, prompt_bytes, image_count))
         .unwrap_or_else(|| Eligible { candidates: Vec::new(), exclusions: vec![exclusion("dataset", None, "No authenticated usable benchmark snapshot; Auto cannot select a Pareto-frontier pair. Refresh model comparison or choose a model manually.")] });
+    // A selector the projection could not offer never reaches the picker; list
+    // it with the projection's reason instead of letting it vanish silently.
+    eligible.exclusions.extend(boundary.unavailable.iter().map(|(model, reason)| exclusion(model, None, reason.as_str())));
+    eligible.exclusions.sort_by(|a, b| (&a.model, &a.effort, &a.reason).cmp(&(&b.model, &b.effort, &b.reason)));
     let full = frontier(eligible.candidates.clone());
     let (represented, representation) = judge_representation(&full);
     fn keys(pairs: &[Candidate]) -> BTreeSet<(&str, &str, &str)> {

@@ -91,6 +91,57 @@ fn home_dir() -> Option<PathBuf> {
     }
 }
 
+/// Where `gh` keeps its login when Noli doesn't pin `XDG_CONFIG_HOME`: gh
+/// reads `$XDG_CONFIG_HOME/gh` before its platform default, so the private pin
+/// would hide the user's existing login (#134). `None` when the user already
+/// chose `GH_CONFIG_DIR`, which then passes through.
+fn gh_config_dir(
+    chosen: bool,
+    xdg_config: Option<OsString>,
+    home: &Path,
+    app_data: Option<OsString>,
+) -> Option<PathBuf> {
+    if chosen {
+        return None;
+    }
+    if let Some(xdg) = xdg_config.filter(|xdg| !xdg.is_empty()) {
+        return Some(PathBuf::from(xdg).join("gh"));
+    }
+    let app_data = app_data.filter(|dir| cfg!(windows) && !dir.is_empty());
+    Some(match app_data {
+        Some(dir) => PathBuf::from(dir).join("GitHub CLI"),
+        None => home.join(".config/gh"),
+    })
+}
+
+/// The same for `glab` (#134): `$GLAB_CONFIG_DIR`, then its legacy
+/// `~/.config/glab-cli` when that holds a `config.yml`, then `glab-cli` under
+/// `XDG_CONFIG_HOME` or the platform default adrg/xdg uses. Pinning
+/// `GLAB_CONFIG_DIR` skips glab's own legacy check, so it's repeated here.
+fn glab_config_dir(
+    chosen: bool,
+    xdg_config: Option<OsString>,
+    home: &Path,
+    local_app_data: Option<OsString>,
+) -> Option<PathBuf> {
+    if chosen {
+        return None;
+    }
+    let legacy = home.join(".config/glab-cli");
+    if legacy.join("config.yml").is_file() {
+        return Some(legacy);
+    }
+    let base = match xdg_config.filter(|xdg| !xdg.is_empty()) {
+        Some(xdg) => PathBuf::from(xdg),
+        None if cfg!(windows) => local_app_data
+            .filter(|dir| !dir.is_empty())
+            .map_or_else(|| home.join("AppData/Local"), PathBuf::from),
+        None if cfg!(target_os = "macos") => home.join("Library/Application Support"),
+        None => home.join(".config"),
+    };
+    Some(base.join("glab-cli"))
+}
+
 /// Express a private absolute directory relative to HOME without changing HOME.
 fn relative_root(home: &Path, target: &Path) -> Result<PathBuf, AgentError> {
     if !home.is_absolute() || !target.is_absolute() {
@@ -397,6 +448,28 @@ impl ProfileLauncher {
         .map_err(|_| input("Development tool PATH is not Unicode"))?;
         command.env.retain(|(key, _)| key != "PATH");
         command.env.push(("PATH".into(), search));
+        // Resolve before the XDG pins below replace the user's selector.
+        let launch_or_ambient = |name: &str| {
+            command
+                .env
+                .iter()
+                .rev()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| OsString::from(value))
+                .or_else(|| std::env::var_os(name))
+        };
+        let gh_config = gh_config_dir(
+            launch_or_ambient("GH_CONFIG_DIR").is_some_and(|dir| !dir.is_empty()),
+            launch_or_ambient("XDG_CONFIG_HOME"),
+            &home,
+            launch_or_ambient("AppData"),
+        );
+        let glab_config = glab_config_dir(
+            launch_or_ambient("GLAB_CONFIG_DIR").is_some_and(|dir| !dir.is_empty()),
+            launch_or_ambient("XDG_CONFIG_HOME"),
+            &home,
+            launch_or_ambient("LOCALAPPDATA"),
+        );
         command
             .env
             .retain(|(key, _)| !SELECTORS.contains(&key.as_str()));
@@ -491,6 +564,12 @@ impl ProfileLauncher {
             ("BUN_BE_BUN", "1".into()),
         ] {
             command.env.push((key.into(), value));
+        }
+        // A path that isn't Unicode can't be passed; the CLI then sees the pin.
+        for (key, dir) in [("GH_CONFIG_DIR", gh_config), ("GLAB_CONFIG_DIR", glab_config)] {
+            if let Some(dir) = dir.as_deref().and_then(Path::to_str) {
+                command.env.push((key.into(), dir.into()));
+            }
         }
         noli_platform::fs::create_private_dir_all(&agent)
             .map_err(|_| input("Cannot prepare private profile directory"))?;
@@ -633,6 +712,78 @@ mod tests {
             assert_eq!(home.join(selector).canonicalize().unwrap(), root.path().canonicalize().unwrap());
         }
         assert_eq!(command.env.iter().find(|(key, _)| key == home_key).unwrap().1, home.to_str().unwrap());
+    }
+    /// #134: the private XDG pin must not hide the user's gh or glab login.
+    #[test]
+    fn managed_launch_keeps_the_users_forge_cli_configuration() {
+        let root = tempfile::tempdir().unwrap();
+        let binary = root.path().join("omp");
+        std::fs::write(&binary, []).unwrap();
+        let launcher = ProfileLauncher {
+            launcher: Arc::new(crate::LocalLauncher::default()), binary,
+            sdk_root: fixture_sdk(root.path()), root: root.path().into(),
+            profile: "noli-test".into(), config_files: vec![], tool_path: None, sdk: false,
+        };
+        let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = root.path().join("home");
+        let user_config = root.path().join("user-config");
+        let text = |path: &Path| path.to_str().unwrap().to_owned();
+        let launch = |extra: Vec<(String, String)>| {
+            // Empty launch values aren't a choice, and shield the test from
+            // the ambient GH_CONFIG_DIR and GLAB_CONFIG_DIR.
+            let mut env = vec![
+                (home_key.to_owned(), text(&home)),
+                ("XDG_CONFIG_HOME".into(), text(&user_config)),
+                ("GH_CONFIG_DIR".into(), String::new()),
+                ("GLAB_CONFIG_DIR".into(), String::new()),
+            ];
+            env.extend(extra);
+            let mut command = LaunchCommand { binary: None, args: vec![],
+                working_dir: root.path().into(), env, env_remove: vec![] };
+            launcher.apply(&mut command).unwrap();
+            let last = |name: &str| command.env.iter().rev().find(|(key, _)| key == name).map(|(_, value)| value.clone());
+            (last("GH_CONFIG_DIR"), last("GLAB_CONFIG_DIR"), last("XDG_CONFIG_HOME"))
+        };
+        let (gh, glab, xdg) = launch(vec![]);
+        assert_eq!(gh, Some(text(&user_config.join("gh"))));
+        assert_eq!(glab, Some(text(&user_config.join("glab-cli"))));
+        assert_eq!(xdg, Some(text(&root.path().join("xdg/config"))));
+        let chosen = text(&root.path().join("chosen"));
+        let (gh, glab, _) = launch(vec![
+            ("GH_CONFIG_DIR".into(), chosen.clone()),
+            ("GLAB_CONFIG_DIR".into(), chosen.clone()),
+        ]);
+        assert_eq!((gh, glab), (Some(chosen.clone()), Some(chosen)));
+    }
+    #[test]
+    fn gh_configuration_falls_back_to_its_platform_default() {
+        let home = Path::new("/home/a");
+        let app_data = Some(OsString::from("/appdata"));
+        let expected = if cfg!(windows) { PathBuf::from("/appdata/GitHub CLI") } else { home.join(".config/gh") };
+        assert_eq!(gh_config_dir(false, None, home, app_data.clone()), Some(expected.clone()));
+        assert_eq!(gh_config_dir(false, Some("".into()), home, app_data.clone()), Some(expected));
+        assert_eq!(gh_config_dir(false, None, home, Some("".into())), Some(home.join(".config/gh")));
+        assert_eq!(gh_config_dir(true, None, home, app_data), None);
+    }
+    #[test]
+    fn glab_configuration_keeps_its_legacy_directory_and_platform_default() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let default = if cfg!(windows) {
+            PathBuf::from("/local/glab-cli")
+        } else if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/glab-cli")
+        } else {
+            home.join(".config/glab-cli")
+        };
+        let local = || Some(OsString::from("/local"));
+        assert_eq!(glab_config_dir(false, None, home, local()), Some(default));
+        assert_eq!(glab_config_dir(false, Some("/xdg".into()), home, local()), Some(PathBuf::from("/xdg/glab-cli")));
+        assert_eq!(glab_config_dir(true, None, home, local()), None);
+        let legacy = home.join(".config/glab-cli");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("config.yml"), "").unwrap();
+        assert_eq!(glab_config_dir(false, Some("/xdg".into()), home, local()), Some(legacy));
     }
     #[test]
     fn managed_launch_removes_provider_credentials_and_appends_overlay_last() {

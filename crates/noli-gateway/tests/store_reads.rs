@@ -108,7 +108,7 @@ fn account_revision_tracks_only_committed_account_view_changes() {
     let id = AccountId::new("account");
     let record = AccountRecord {
         id: id.clone(), secret: SecretRef::for_account(&id), family: ProviderFamily::OpenAi,
-        channel: Channel::ApiKey, label: "Test".into(), plan: None, state: AccountState::Ready,
+        channel: Channel::ApiKey { workspace_id: None }, label: "Test".into(), plan: None, state: AccountState::Ready,
         origin: MachineId::new("test"), sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0,
     };
     let receiver = store.subscribe_account_revision();

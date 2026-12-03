@@ -201,11 +201,11 @@ async fn native_anthropic_message_costs_correlate_and_keep_subscription_value_se
         0, 0,
     ).unwrap();
     for (label, channel, priced) in [
-        ("api", Channel::ApiKey, true),
+        ("api", Channel::ApiKey { workspace_id: None }, true),
         ("plan", Channel::Subscription, true),
         ("unpriced-plan", Channel::Subscription, false),
         ("partial-plan", Channel::Subscription, false),
-        ("partial-api", Channel::ApiKey, false),
+        ("partial-api", Channel::ApiKey { workspace_id: None }, false),
     ] {
         let account = AccountId::generate();
         store.upsert(AccountRecord {
@@ -294,7 +294,7 @@ async fn seed_retry(service: &GatewayService) {
     let store = service.store().unwrap();
     let machine = MachineId::new("native-instance");
     for (id, label, channel) in [
-        ("api", "API account", Channel::ApiKey),
+        ("api", "API account", Channel::ApiKey { workspace_id: None }),
         ("plan", "Subscription account", Channel::Subscription),
     ] {
         let id = AccountId::new(id);
@@ -356,8 +356,8 @@ async fn seed_retry(service: &GatewayService) {
         .await
         .unwrap();
     for (n, account, channel, model, started, first_byte, finished, counters) in [
-        (1, "api", Channel::ApiKey, "model-a", 100, Some(103), 110, Some((10, 2))),
-        (2, "api", Channel::ApiKey, "model-missing", 120, None, 125, None),
+        (1, "api", Channel::ApiKey { workspace_id: None }, "model-a", 100, Some(103), 110, Some((10, 2))),
+        (2, "api", Channel::ApiKey { workspace_id: None }, "model-missing", 120, None, 125, None),
         (3, "plan", Channel::Subscription, "model-b", 130, Some(135), 150, Some((30, 4))),
     ] {
         let attempt = store
@@ -592,7 +592,7 @@ async fn current_provider_limits_ignore_history_preserve_unknown_and_respect_acc
     for (id, label, family, channel) in [
         ("observed", "Observed subscription", ProviderFamily::Anthropic, Channel::Subscription),
         ("missing", "Unobserved subscription", ProviderFamily::OpenAi, Channel::Subscription),
-        ("credit", "Credit-only API", ProviderFamily::OpenAi, Channel::ApiKey),
+        ("credit", "Credit-only API", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }),
     ] {
         let id = AccountId::new(id);
         store
@@ -909,7 +909,7 @@ async fn live_updates_follow_usage_revisions_coalesce_and_cancel_on_shutdown() {
         let attempt = store.begin_attempt(NewAttempt {
             id:AttemptId::new(format!("{id}-attempt")), request:request.clone(), n:1,
             account:AccountId::new("live-account"), provider:ProviderFamily::OpenAi,
-            channel:Channel::ApiKey, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
+            channel:Channel::ApiKey { workspace_id: None }, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
             route_reason:ReasonCode::ColdPick(ScheduleMode::Balanced), started_ms:now, injected_tools:Vec::new(),
         }).await.unwrap();
         let accounting = AccountingReport { input:Counter::Reported(input), output:Counter::Reported(2), ..Default::default() };
@@ -933,7 +933,7 @@ async fn live_updates_follow_usage_revisions_coalesce_and_cancel_on_shutdown() {
     let (_dir, service) = service();
     let id = AccountId::new("live-account");
     service.store().unwrap().upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"Live test".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::Fleet, created_ms:0, updated_ms:0,
     }).unwrap();
@@ -1028,7 +1028,7 @@ async fn account_list_follows_account_revision_and_freshness_deadline_only() {
     let store = service.store().unwrap();
     let id = AccountId::new("listed-account");
     let record = AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"Before".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::ThisMachine, created_ms:0, updated_ms:0,
     };
@@ -1073,7 +1073,7 @@ async fn account_list_follows_account_revision_and_freshness_deadline_only() {
 fn quota_account(service: &GatewayService, id: &str) -> AccountId {
     let id = AccountId::new(id);
     service.store().unwrap().upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:id.to_string(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::ThisMachine, created_ms:0, updated_ms:0,
     }).unwrap();
@@ -1127,7 +1127,7 @@ async fn account_freshness_crossed_while_listing_is_republished_without_writes()
     *auth.list_delay.lock() = std::time::Duration::from_millis(2_500);
     let revision = store.account_revision();
     store.upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"relabelled".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::ThisMachine, created_ms:0, updated_ms:1,
     }).unwrap();
@@ -1201,7 +1201,7 @@ async fn live_thread_totals_match_full_projection_after_incremental_updates() {
         let attempt = store.begin_attempt(NewAttempt {
             id:AttemptId::new(format!("{id}-attempt")), request:request.clone(), n:1,
             account:AccountId::new("live-account"), provider:ProviderFamily::OpenAi,
-            channel:Channel::ApiKey, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
+            channel:Channel::ApiKey { workspace_id: None }, upstream_model:"model".into(), upstream_protocol:WireProtocol::OpenAiResponses,
             route_reason:ReasonCode::ColdPick(ScheduleMode::Balanced), started_ms:now, injected_tools:Vec::new(),
         }).await.unwrap();
         let accounting = AccountingReport { input:Counter::Reported(input), output:Counter::Reported(2), ..Default::default() };
@@ -1216,7 +1216,7 @@ async fn live_thread_totals_match_full_projection_after_incremental_updates() {
     let store = service.store().unwrap();
     let id = AccountId::new("live-account");
     store.upsert(AccountRecord {
-        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey,
+        id:id.clone(), secret:SecretRef::for_account(&id), family:ProviderFamily::OpenAi, channel:Channel::ApiKey { workspace_id: None },
         label:"Live test".into(), plan:None, state:AccountState::Ready, origin:MachineId::new("native-instance"),
         sync:SecretSyncScope::Fleet, created_ms:0, updated_ms:0,
     }).unwrap();
@@ -1322,7 +1322,7 @@ async fn upstream_diagnostics_project_readable_status_without_inventing_http_sta
             code: Some(UpstreamErrorCode::ServerError),
             error_type: Some(UpstreamErrorCode::from_token("fixture-secret https://private.invalid")),
             status_source: source, reported_status,
-            transport_category: None, websocket_close_code: None, context_tokens: None,
+            transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None,
         };
         service.store().unwrap().write_blocking(move |conn| {
             conn.execute("UPDATE attempts SET status='failed_after_delivery',http_status=?1,failure_json=?2 WHERE id='a-local'", rusqlite::params![
@@ -1502,12 +1502,26 @@ async fn plan_savings_keeps_remote_and_unpriced_account_history_honest() {
     let missing = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
     assert_eq!(missing.plan_savings.accounts, 2);
     assert_eq!(missing.plan_savings.api_equivalent_usd.usd, Some(200.0));
-    assert_eq!(missing.plan_savings.missing_price_accounts.len(), 1);
+    assert!(missing.plan_savings.missing_price_accounts.is_empty());
+    let unlisted = |savings: &PlanSavings, id: &str| savings.unlisted_accounts.iter()
+        .find(|account| account.account_id == id).map(|account| (account.label.clone(), account.monthly_plan_usd));
+    assert_eq!(missing.plan_savings.unlisted_accounts.len(), 2);
+    assert_eq!(unlisted(&missing.plan_savings, "missing-plan"), Some(("Removed account".into(), None)));
+    assert_eq!(unlisted(&missing.plan_savings, "remote-plan"), Some(("Removed account".into(), Some(20.0))));
     assert_eq!(missing.plan_savings.configured_plan_cost_usd, None);
     assert_eq!(missing.plan_savings.value_ratio, None);
+    // Zero is a configured bill, so only the other plan is charged.
     set_plan_price(&service, PolicyScope::Fleet, "missing-plan", Some(0.0)).await;
     let zero = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
-    assert_eq!(zero.plan_savings, missing.plan_savings, "zero price is not an infinite multiplier");
+    assert_eq!(unlisted(&zero.plan_savings, "missing-plan"), Some(("Removed account".into(), Some(0.0))),
+        "a priced unlisted plan stays listed so its price can be corrected");
+    assert_eq!(zero.plan_savings.configured_plan_cost_usd, Some(20.0));
+    assert_eq!(zero.plan_savings.value_ratio, Some(10.0));
+    set_plan_price(&service, PolicyScope::Fleet, "remote-plan", Some(0.0)).await;
+    let free = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(free.plan_savings.configured_plan_cost_usd, None);
+    assert_eq!(free.plan_savings.value_ratio, None, "zero price is not an infinite multiplier");
+    set_plan_price(&service, PolicyScope::Fleet, "remote-plan", Some(20.0)).await;
     let scoped = rpc_usage::handle_overview(&service, UsageQuery {
         accounts: Some(vec!["remote-plan".into()]), ..savings_query(UsageMachines::Fleet)
     }).await.unwrap();
@@ -1515,6 +1529,59 @@ async fn plan_savings_keeps_remote_and_unpriced_account_history_honest() {
     let local = rpc_usage::handle_overview(&service, savings_query(UsageMachines::ThisMachine)).await.unwrap();
     assert_eq!(local.plan_savings.accounts, 0);
     assert_eq!(local.plan_savings.configured_plan_cost_usd, None);
+}
+
+/// #152: history under an ID with no record here is priced by that ID, never
+/// merged into a live plan that shares its label.
+#[tokio::test]
+async fn plan_savings_prices_unlisted_history_by_its_ledger_id() {
+    let (_dir, service) = plan_savings_service();
+    let store = service.store().unwrap();
+    let plan = |id: &str| {
+        let id = AccountId::new(id);
+        AccountRecord {
+            id: id.clone(), family: ProviderFamily::OpenAi, channel: Channel::Subscription,
+            label: "Max".into(), plan: None, secret: SecretRef::for_account(&id),
+            state: AccountState::Ready, origin: MachineId::new("native-instance"),
+            sync: SecretSyncScope::Fleet, created_ms: 0, updated_ms: 0,
+        }
+    };
+    store.upsert_with_identity(plan("live-plan"), Some("live@example.com".into())).unwrap();
+    set_plan_price(&service, PolicyScope::Fleet, "live-plan", Some(200.0)).await;
+    record_plan_value(&service, "live-usage", "native-instance", "live-plan", 300).await;
+    // A removed sign-in with the same label and no authenticated email.
+    store.upsert(plan("old-plan")).unwrap();
+    record_plan_value(&service, "old-usage", "other-instance", "old-plan", 100).await;
+    store.remove(&AccountId::new("old-plan")).unwrap();
+    let unlisted = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(unlisted.plan_savings.accounts, 2, "a shared label never merges plans");
+    assert_eq!(unlisted.plan_savings.api_equivalent_usd.usd, Some(400.0));
+    assert!(unlisted.plan_savings.missing_price_accounts.is_empty(), "the live plan is priced");
+    assert_eq!(unlisted.plan_savings.unlisted_accounts, vec![UnlistedPlanAccount {
+        account_id: "old-plan".into(), label: "Max".into(), monthly_plan_usd: None,
+    }]);
+    assert_eq!(unlisted.plan_savings.configured_plan_cost_usd, None);
+    assert_eq!(unlisted.plan_savings.value_ratio, None);
+    set_plan_price(&service, PolicyScope::Fleet, "old-plan", Some(0.0)).await;
+    let priced = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(priced.plan_savings.unlisted_accounts[0].monthly_plan_usd, Some(0.0));
+    assert_eq!(priced.plan_savings.api_equivalent_usd.usd, Some(400.0));
+    assert_eq!(priced.plan_savings.configured_plan_cost_usd, Some(200.0), "the live price counts once");
+    assert_eq!(priced.plan_savings.value_ratio, Some(2.0));
+    store.retain_usage(noli_gateway::ledger::retention::RAW_RETENTION_MS + 86_400_000, 100).await.unwrap();
+    let retained = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    let interval = retained.totals.interval.as_ref().unwrap();
+    assert_eq!(interval.resolution, UsageResolution::Hour);
+    assert_eq!(retained.plan_savings.unlisted_accounts, priced.plan_savings.unlisted_accounts,
+        "projected history keeps its ID and price");
+    assert_eq!(retained.plan_savings.api_equivalent_usd, priced.plan_savings.api_equivalent_usd);
+    // Plan cost follows the widened hourly interval; only the live price counts.
+    let months = (interval.end_ms - interval.start_ms) as f64 / (30.4375 * 86_400_000.0);
+    assert!((retained.plan_savings.configured_plan_cost_usd.unwrap() - 200.0 * months).abs() < 1e-9);
+    set_plan_price(&service, PolicyScope::Fleet, "old-plan", None).await;
+    let cleared = rpc_usage::handle_overview(&service, savings_query(UsageMachines::Fleet)).await.unwrap();
+    assert_eq!(cleared.plan_savings.unlisted_accounts[0].monthly_plan_usd, None);
+    assert_eq!(cleared.plan_savings.value_ratio, None);
 }
 
 #[tokio::test]

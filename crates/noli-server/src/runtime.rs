@@ -942,6 +942,43 @@ impl Session {
         self.starting || self.branching || self.admissions > 0 || self.active_work() || self.unsettled()
     }
 
+    /// Native compaction can run while the idle parent only awaits background
+    /// jobs or subagents: that work keeps running and its results arrive
+    /// afterwards. Native non-settlement is expected then (the work state
+    /// below says why); a turn, queued input or any other hold still blocks it.
+    fn compaction_blocked(&self) -> bool {
+        let awaiting_background_only = self.live.process == ui::ProcessState::Live
+            && !self.native_turn()
+            && !self.starting
+            && !self.stopping
+            && !self.branching
+            && self.admissions == 0
+            && !self.maintenance
+            && !self.committing
+            && self.child_turns == 0
+            && !self.admission_uncertain()
+            && self.cancelling == 0
+            && self.live.queue.steering.is_empty()
+            && self.live.queue.follow_up.is_empty()
+            && self.live.work.as_ref().is_some_and(|work| {
+                work.pending_async_work && work.queued == 0 && !work.admitted_submission && work.undelivered_results == 0
+            });
+        self.busy() && !awaiting_background_only
+    }
+
+    /// Handoff keeps requiring a settled agent; compaction only needs a parent
+    /// that is not itself working.
+    fn maintenance_admissible(&self, operation: &Operation) -> Result<()> {
+        let (blocked, action) = match operation {
+            Operation::Compact { .. } => (self.compaction_blocked(), "compacting"),
+            _ => (self.busy(), "handing off"),
+        };
+        if blocked {
+            return Err(p::AgentError::Conflict { message: format!("The agent is busy; finish or interrupt its current work before {action}.") }.into());
+        }
+        Ok(())
+    }
+
     fn work_event(&mut self) -> ui::LiveEvent {
         self.progress_dirty = None;
         self.live.progress_observed_ms = Some(crate::reactor::now_ms());
@@ -2942,7 +2979,7 @@ impl Runtime {
                 match effect {
                     AcceptedEffect::Send { text, context_source, images, delivery, settings } => {
                         *sup.execution_settings.lock() = Some(settings);
-                        self.send_locked(thread, sup, text, context_source, images, delivery, false, None, None, Some(p::TurnId::new(&id))).await?;
+                        self.send_locked(thread, sup, text, context_source, images, delivery, false, None, None, None, Some(p::TurnId::new(&id))).await?;
                         if delivery == ui::PromptDelivery::Prompt && let Err(error) = self.synchronize(thread, sup).await {
                             unreconciled = Some(error);
                         }
@@ -3153,7 +3190,7 @@ impl Runtime {
         p::validate_prompt(&text, &[]).map_err(|message| Failure::input("invalid_prompt", message))?;
         let sup = self.thread_supervisor(&run.thread_id)?;
         drop(Self::lock_settled(&sup).await);
-        self.send_locked(&run.thread_id, &sup, text, None, Vec::new(), ui::PromptDelivery::Prompt, false, Some(run), None, None).await
+        self.send_locked(&run.thread_id, &sup, text, None, Vec::new(), ui::PromptDelivery::Prompt, false, None, Some(run), None, None).await
     }
 
     pub(crate) async fn create_schedule_goal(self:&Arc<Self>,run:&ui::ScheduleRun,objective:String,token_budget:u64)->Result<()> {
@@ -3198,6 +3235,7 @@ impl Runtime {
         mut images: Vec<ui::ImageAttachment>,
         mut delivery: ui::PromptDelivery,
         automatic: bool,
+        origin: Option<ui::TurnOrigin>,
         schedule_run: Option<&ui::ScheduleRun>,
         queued_id: Option<&str>,
         accepted_turn: Option<p::TurnId>,
@@ -3465,6 +3503,7 @@ impl Runtime {
             context_source,
             images,
             delivery,
+            origin,
         }];
         if let Some(expected_revision) = queue_revision {
             events.insert(0, DecidedEvent::MessageQueueRevisionChecked { expected_revision });
@@ -4193,7 +4232,7 @@ impl Runtime {
             // identity is revalidated by submission; Stop can still preempt it.
             self.send_locked(thread, sup,
                 "Continue the work interrupted by the session settings change from the current session history. The new settings apply; do not repeat completed actions.".into(),
-                Some(String::new()), Vec::new(), ui::PromptDelivery::Prompt, false, None, None, None).await?;
+                Some(String::new()), Vec::new(), ui::PromptDelivery::Prompt, false, None, None, None, None).await?;
         } else {
             self.ensure_live(thread, sup).await?;
         }
@@ -4425,9 +4464,7 @@ impl Runtime {
             if runtime.core.thread(&ThreadId::new(thread))?.state == ui::ThreadState::Archived {
                 return Err(Failure::conflict("thread_archived", "This thread is archived."));
             }
-            if sup.state.lock().busy() {
-                return Err(p::AgentError::Conflict { message: "The agent is busy; finish or interrupt its current work before handing off.".into() }.into());
-            }
+            sup.state.lock().maintenance_admissible(&operation)?;
             runtime.accept_effect(thread, &uuid::Uuid::now_v7().to_string(), &AcceptedEffect::Maintenance { operation }, None, Vec::new())?;
             runtime.wake_effects(thread, sup, running);
             Ok(())
@@ -4449,9 +4486,7 @@ impl Runtime {
         self.dispatch_pending(thread, sup, false).await?;
         let (binding, generation) = {
             let s = sup.state.lock();
-            if s.busy() {
-                return Err(p::AgentError::Conflict { message: "The agent is busy; finish or interrupt its current work before handing off.".into() }.into());
-            }
+            s.maintenance_admissible(&operation)?;
             (s.binding.clone(), s.generation)
         };
         let binding = binding
@@ -4784,40 +4819,62 @@ impl Runtime {
         }
     }
 
-    /// Stops every agent: a Stop each, at most 25 seconds.
-    pub async fn shutdown(&self) {
+    /// Stops local work and reports whether it drained cleanly. Each agent
+    /// and the native refresh gate have a 25 second budget.
+    pub async fn shutdown(&self) -> bool {
         self.task_dispatcher.shutdown.cancel();
         self.gateway.shutdown();
         // Settles every in-flight watch install or Resume before agents stop.
-        self.task_watchers.stop().await;
+        let watches_stopped = self.task_watchers.stop().await;
         self.stop_schedules().await;
         self.stop_storage_cleanup().await;
         let terminals = self.terminals.clone();
-        let _ = tokio::task::spawn_blocking(move || terminals.shutdown()).await;
+        let terminals_stopped = tokio::task::spawn_blocking(move || terminals.shutdown()).await.unwrap_or(false);
+        if !terminals_stopped { tracing::warn!("terminal shutdown did not complete"); }
         self.omp_setup.shutdown.cancel();
         // An in-flight background native refresh finishes its profile and
         // native file writes before the caller releases the data directory;
         // later ones observe the cancellation under this gate and skip.
-        let refresh = async { let _ = tokio::time::timeout(Duration::from_secs(25), self.native_refresh_gate.lock()).await; };
+        let refresh = async {
+            let settled = tokio::time::timeout(Duration::from_secs(25), self.native_refresh_gate.lock()).await.is_ok();
+            if !settled { tracing::warn!("native refresh did not drain before shutdown"); }
+            settled
+        };
         let sessions = self.sessions.lock().iter().map(|(thread, sup)| (thread.clone(), sup.clone())).collect::<Vec<_>>();
         let stops = sessions.into_iter().map(|(thread, sup)| async move {
-            let _ = tokio::time::timeout(Duration::from_secs(25), async {
+            let drained = tokio::time::timeout(Duration::from_secs(25), async {
                 let _action = sup.action.lock().await;
                 // The final read owns the closing process; the worker ends below.
                 sup.capture_preempt.lock().cancel();
+                // Best effort, as for any quit: the native transcript stays in
+                // OMP's session files, so a failed final read never blocks a drain.
                 if !matches!(tokio::time::timeout(Duration::from_secs(3), self.capture_children(&thread, &sup)).await, Ok(Ok(()))) {
                     tracing::warn!(thread_id = %thread, "final child history capture failed or timed out");
                 }
-                sup.agent.execute(Operation::Stop).await
+                // A stopped or never-started supervisor may have no adapter
+                // slot (the same `not_running` result as an unpublished Stop).
+                let active = matches!(sup.state.lock().live.process, ui::ProcessState::Starting | ui::ProcessState::Live);
+                let stopped = match sup.agent.execute(Operation::Stop).await {
+                    Ok(_) => true,
+                    Err(p::AgentError::Conflict { message }) if !active && message == "not_running" => true,
+                    Err(error) => {
+                        tracing::warn!(thread_id = %thread, error = %agent_error_text(&error), "agent Stop failed during shutdown");
+                        false
+                    }
+                };
+                stopped
             }).await;
+            if drained.is_err() { tracing::warn!(thread_id = %thread, "agent Stop timed out during shutdown"); }
             sup.child_cancel.cancel();
+            drained.unwrap_or(false)
         });
-        futures::future::join(futures::future::join_all(stops), refresh).await;
+        let (agents, refresh_settled) = futures::future::join(futures::future::join_all(stops), refresh).await;
         let diagnostics = self.diagnostics.clone();
         let _ = tokio::task::spawn_blocking(move || diagnostics.close()).await;
         // Last: the caller releases the data directory next, and Mesh
         // connections and reconciliation can still change presence until now.
         self.mesh_presence.close().await;
+        watches_stopped && terminals_stopped && refresh_settled && agents.into_iter().all(|drained| drained)
     }
 
     /// Adds a folder on this machine as a project (or reuses the project
@@ -5756,7 +5813,7 @@ impl Runtime {
                 };
                 runtime.send_locked(&thread, &sup,
                     format!("Review the following new advisor feedback against the current task and evidence. Address valid findings, verify any changes, and respond with what you changed or why you disagree. Do not repeat completed actions or expand the user's requested scope.\n\nAdvisor feedback:\n{text}"),
-                    Some(String::new()), Vec::new(), delivery, true, None, None, None).await?;
+                    Some(String::new()), Vec::new(), delivery, true, None, None, None, None).await?;
                 Ok::<(), Failure>(())
             }.await;
             if let Err(error) = result {
@@ -6291,7 +6348,7 @@ mod effort_controls_tests {
             secrets: Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json"))),
             live: Arc::new(|_, _| {}),
         }, Arc::new(move |_| factory_agent.clone())).unwrap();
-        let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         let store = runtime.gateway.store().unwrap();
         store.upsert(row.clone()).unwrap();
         let mut reasoning = fixture::model("reasoning");

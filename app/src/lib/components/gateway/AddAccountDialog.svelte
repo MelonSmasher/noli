@@ -54,9 +54,12 @@
   let useEndpoint = $state(false);
   let endpoint = $state("");
   let check = $state<KeyCheck | null>(null);
-  // The exact key and endpoint `check` describes; a result never validates different input.
+  // Anthropic organization-scoped keys name a workspace on every request.
+  let workspace = $state("");
+  // The exact key, endpoint and workspace `check` describes; a result never validates different input.
   let checkedKey = $state("");
   let checkedEndpoint = $state<string | null>(null);
+  let checkedWorkspace = $state<string | null>(null);
   let checkedTarget = $state.raw<MachineGateway | null>(null);
   let checking = $state(false);
   let chosen = $state<ProviderKind | null>(null);
@@ -69,9 +72,11 @@
   const nativeOptions = $derived(options?.filter(option => option.provider === "claude" || option.provider === "codex") ?? []);
   const signIns = $derived(nativeOptions.filter(option => option.method.method !== "unsupported"));
   const METERED = new Set<ProviderKind>(["anthropic", "open_ai", "gemini", "xai", "kimi", "opencode", "open_ai_compatible"]);
-  // A result only counts for the exact key and endpoint it checked.
+  // A result only counts for the exact key, endpoint and workspace it checked.
   const target = $derived(useEndpoint ? endpoint.trim() : null);
-  const works = $derived(check?.result.result === "works" && check.provider != null && METERED.has(check.provider) && checkedKey === key.trim() && checkedEndpoint === target && checkedTarget === gateway ? check.result : null);
+  const anthropicKey = $derived(!useEndpoint && key.trim().startsWith("sk-ant-api"));
+  const workspaceTarget = $derived(anthropicKey && workspace.trim() ? workspace.trim() : null);
+  const works = $derived(check?.result.result === "works" && check.provider != null && METERED.has(check.provider) && checkedKey === key.trim() && checkedEndpoint === target && checkedWorkspace === workspaceTarget && checkedTarget === gateway ? check.result : null);
   const PROVIDER_LABEL: Partial<Record<ProviderKind, string>> = { anthropic: "Anthropic", open_ai: "OpenAI", gemini: "Google Gemini / Vertex", xai: "xAI", kimi: "Moonshot", opencode: "OpenCode Zen", open_ai_compatible: "Other (OpenAI-compatible)" };
   const SIGN_IN_FOR: Partial<Record<ProviderKind, LoginProvider>> = { anthropic: "claude", open_ai: "codex" };
   const nativeLabel = (provider: LoginProvider) => provider === "claude" ? "Claude Code" : "Codex";
@@ -132,8 +137,8 @@
 
   function clearTargetInput() {
     checkGeneration++; clearTimeout(checkTimer);
-    key = ""; endpoint = ""; accountLabel = ""; authorizationCode = "";
-    check = null; checkedKey = ""; checkedEndpoint = null; checkedTarget = null;
+    key = ""; endpoint = ""; workspace = ""; accountLabel = ""; authorizationCode = "";
+    check = null; checkedKey = ""; checkedEndpoint = null; checkedWorkspace = null; checkedTarget = null;
     chosen = null; checking = false; error = "";
   }
 
@@ -260,7 +265,7 @@
   function keyChanged() {
     // Any edit retires an in-flight check, so its result can't validate the new input.
     checkGeneration++;
-    check = null; checkedKey = ""; checkedEndpoint = null; checkedTarget = null;
+    check = null; checkedKey = ""; checkedEndpoint = null; checkedWorkspace = null; checkedTarget = null;
     chosen = null; error = ""; checking = false;
     clearTimeout(checkTimer);
     if (machineReady && (useEndpoint ? validEndpoint(endpoint.trim()) : key.trim().length >= 12)) checkTimer = setTimeout(() => void runCheck(useEndpoint ? "open_ai_compatible" : null), 350);
@@ -278,10 +283,11 @@
     const generation = ++checkGeneration;
     const secret = key.trim();
     const base = target;
+    const workspaceId = workspaceTarget;
     checking = true;
     try {
-      const result = await origin.call({ op: "keys.check", secret, provider, base_url: base });
-      if (generation === checkGeneration && gateway === origin && live && !closing) { check = result; checkedKey = secret; checkedEndpoint = base; checkedTarget = origin; }
+      const result = await origin.call({ op: "keys.check", secret, provider, base_url: base, workspace_id: workspaceId });
+      if (generation === checkGeneration && gateway === origin && live && !closing) { check = result; checkedKey = secret; checkedEndpoint = base; checkedWorkspace = workspaceId; checkedTarget = origin; }
     } catch (failure) { if (generation === checkGeneration && live && !closing) error = message(failure); }
     finally { if (generation === checkGeneration) checking = false; }
   }
@@ -294,7 +300,7 @@
     const origin = gateway;
     saving = true; error = "";
     try {
-      const account = await origin.call({ op: "keys.add", secret: checkedKey, provider, label: accountLabel.trim() || works.suggested_label, base_url: checkedEndpoint, sync: credentialSync });
+      const account = await origin.call({ op: "keys.add", secret: checkedKey, provider, label: accountLabel.trim() || works.suggested_label, base_url: checkedEndpoint, workspace_id: checkedWorkspace, sync: credentialSync });
       if (live && !closing && gateway === origin) { key = ""; close(account); }
     } catch (failure) { if (live && !closing && gateway === origin) error = message(failure); }
     finally { saving = false; }
@@ -424,7 +430,7 @@
     <div class="or" aria-hidden="true"><span>or</span></div>
     <section class="key">
       <h2>{useEndpoint ? "Use your own endpoint" : "Use an API key"}</h2>
-      {#if !useEndpoint}<p class="hint">Metered API keys and Vertex credentials only. Subscription tokens and plan-bound keys are not supported here.</p>{/if}
+      {#if !useEndpoint}<p class="hint">Metered API keys and Vertex credentials. A Claude Console API key that uses your subscription’s API credits goes here too; subscription sign-in tokens do not.</p>{/if}
       {#snippet status()}
         <span class="state" aria-live="polite">
           {#if checking}<span class="spinner sm"></span>
@@ -442,6 +448,12 @@
         <input bind:value={key} oninput={keyChanged} type="password" autocomplete="off" spellcheck="false" placeholder={useEndpoint ? "API key, if it needs one" : "Paste a key — the provider is detected for you"} aria-label={useEndpoint ? "API key (optional)" : "API key"} onkeydown={event => { if (event.key === "Enter") void save(); }} />
         {#if !useEndpoint}{@render status()}{/if}
       </div>
+      {#if anthropicKey}
+        <label class="account-label">Workspace ID <span class="hint">Only for keys scoped to your organization</span>
+          <input class="input" bind:value={workspace} oninput={keyChanged} maxlength="71" placeholder="wrkspc_…" autocomplete="off" spellcheck="false" aria-label="Anthropic workspace ID" onkeydown={event => { if (event.key === "Enter") void save(); }} />
+        </label>
+        <p class="hint">Copy it from the ID column in <button class="link" type="button" onclick={() => void openLink("https://platform.claude.com/settings/workspaces")}>Console → Workspaces</button>. Keys scoped to one workspace don’t need it.</p>
+      {/if}
       {#if check}
         {@const result = check.result}
         {#if result.result === "works"}

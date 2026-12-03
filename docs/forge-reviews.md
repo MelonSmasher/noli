@@ -59,12 +59,18 @@ or cancellation clears only that call's notice. Automatic approval creates no
 approval prompt; decisions remain in the dock.
 
 `noli_forge_status` includes the header-independent `local` rate window and, when
-busy, bounded active/queued counts, reserve, backoff and mutation-slot pressure.
+busy, bounded active/queued counts, reserve, backoff and mutation-slot pressure,
+plus how many agent reads, writes and background (watch and refresh) reads the
+current local window admitted. Agent reads and writes may spend the interactive
+reserve; background reads cannot. A provider window counts a request's estimated
+cost only until its reply reports the provider's own remaining value.
 These are local scheduler observations, not measurements of provider HTTP or
-bridge/IPC latency. Admission and validation deadlines are classified separately.
+bridge/IPC latency. Admission and validation deadlines are classified separately;
+an admission deadline names each blocking budget with its reset.
 Rate-limit retry hints carry the longest applicable known blocking timer; when
-only occupied slots or unknown timing prevent admission, no numeric retry time
-is invented. A retry hint never authorizes replay of an uncertain write.
+only occupied slots, in-flight replies or unknown timing prevent admission, no
+numeric retry time is invented. A retry hint never authorizes replay of an
+uncertain write.
 
 Use a watch only for actual pending work. `ready` requires stable native CI
 success, no unresolved review threads and no behind/conflicted branch; it does
@@ -87,6 +93,8 @@ When a native agent requests an unpermitted job log, provider report or JUnit ar
 A thread whose approval mode is Yolo (resolved as for forge writes, including an inherited OMP `tools.approvalMode: yolo`) needs no dock question (#359). Noli records the grant itself for the same exact content, with the same lifetime, byte and page limits, and the read returns content on the first call. A controller's standing denial of that content still applies. These automatic grants last only while the thread stays in Yolo: after it switches to Always ask or Write, the next read of that content asks in the dock again, while grants a person gave are kept. `noli_forge_status` reports Yolo as `write_approval: "automatic"`.
 
 Managed OMP does not receive Noli's stored forge credentials. Its sanitizer includes `GITLAB_TOKEN`: the synchronous managed CLI/worker host suppresses dotenv refill, then removes credential names before model code or tool execution starts. Native `glab` therefore receives no inert token overriding its own configured authentication. Model-free SDK helpers retain invalid-credential pins inside their separate isolated boundary. Other tool-service credentials from the user's own environment are not borrowed by native forge transport. Native forge account tokens stay in the account service's transport, not session configuration or tool arguments.
+
+Managed OMP pins `XDG_CONFIG_HOME` to its private profile, which `gh` and `glab` would otherwise read before their own defaults. The launcher therefore sets `GH_CONFIG_DIR` and `GLAB_CONFIG_DIR` to the directories those CLIs used before that pin, so the user's existing logins stay visible to agent tools and their child shells. For `gh` that is `$XDG_CONFIG_HOME/gh` from the server's or launch environment, otherwise `%AppData%\GitHub CLI` on Windows, otherwise `~/.config/gh`. For `glab` it is the legacy `~/.config/glab-cli` when that holds a `config.yml`, otherwise `glab-cli` under `$XDG_CONFIG_HOME` or the platform default (`~/.config` on Linux, `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows). A `GH_CONFIG_DIR` or `GLAB_CONFIG_DIR` the user already set passes through unchanged. Only directory paths are passed; tokens stay in each CLI's own storage.
 
 ## Authority and recovery
 

@@ -98,7 +98,14 @@ enum MeshCommand {
     /// Confirm the outgoing request once the target server's emoji match these.
     Confirm { request_id: String },
     /// Allow the incoming controller after comparing its emoji on both devices.
-    Approve { request_id: String },
+    Approve {
+        request_id: String,
+        /// Also let it sync fleet settings, provider accounts and forge
+        /// accounts with this server once it confirms the pairing. Only for
+        /// your own computers; phones never sync the fleet.
+        #[arg(long)]
+        fleet_sync: bool,
+    },
     /// Cancel or deny a pending request; creates no grant.
     Reject { request_id: String },
     /// Revoke a controller and immediately close its active tunnels.
@@ -124,6 +131,8 @@ enum MeshAction {
     Helper(noli_mesh::MeshRequest),
     /// `None` lists; `Some((controller, replicate))` decides.
     Replica(Option<(String, bool)>),
+    /// Approves a pairing request and allows the controller's fleet sync.
+    ApproveFleetSync(String),
     /// Reads status only; changes nothing.
     Hint,
 }
@@ -140,7 +149,8 @@ impl From<MeshCommand> for MeshAction {
             MeshCommand::Hint => return Self::Hint,
             MeshCommand::Pair { peer_id } => MeshRequest::PairStart { peer_id },
             MeshCommand::Confirm { request_id } => MeshRequest::PairConfirm { request_id },
-            MeshCommand::Approve { request_id } => MeshRequest::PairApprove { request_id },
+            MeshCommand::Approve { request_id, fleet_sync: true } => return Self::ApproveFleetSync(request_id),
+            MeshCommand::Approve { request_id, fleet_sync: false } => MeshRequest::PairApprove { request_id },
             MeshCommand::Reject { request_id } => MeshRequest::PairReject { request_id },
             MeshCommand::Revoke { controller_id } => MeshRequest::Revoke { controller_id },
             MeshCommand::Forget { instance_id } => MeshRequest::Forget { instance_id },
@@ -210,6 +220,7 @@ fn main() -> ExitCode {
             #[cfg(windows)]
             let _ = detached;
             let reason_paths = owner_stdin.then(|| paths.clone());
+            let launch = std::env::var("NOLI_OWNER_LAUNCH").unwrap_or_default();
             let result = refuse_elevated()
                 .and_then(|()| secret_kind(secret_store))
                 .and_then(|kind| serve(paths, kind, owner_stdin));
@@ -218,12 +229,15 @@ fn main() -> ExitCode {
                     eprintln!("{message}");
                     tracing::error!(%message, "server failed");
                     // The owner otherwise sees only the SIGKILL below.
-                    // An environment variable, not a flag: older servers reject
-                    // unknown flags, and a newer app may launch an older bundle.
-                    let launch = std::env::var("NOLI_OWNER_LAUNCH").unwrap_or_default();
                     if let Err(error) = instance::record_exit_reason(&reason_paths, &launch, message) {
                         tracing::warn!(%error, "exit reason could not be recorded");
                     }
+                }
+                if let Ok(Some(clean)) = &result
+                    && !launch.is_empty()
+                    && let Err(error) = instance::record_drain_receipt(&reason_paths, &launch, *clean)
+                {
+                    tracing::warn!(%error, "shutdown receipt could not be recorded");
                 }
                 // Also cover startup errors and timeout: the app may be dead.
                 // History and OMP reap complete during graceful serve shutdown.
@@ -236,7 +250,7 @@ fn main() -> ExitCode {
                     nix::sys::signal::Signal::SIGKILL,
                 );
             }
-            result
+            result.map(drop)
         }
         Some(Command::Start { secret_store }) => {
             refuse_elevated().and_then(|()| secret_kind(secret_store)).and_then(|kind| start(&paths, kind))
@@ -253,6 +267,7 @@ fn main() -> ExitCode {
             .and_then(|runtime| match command.into() {
                 MeshAction::Helper(request) => runtime.block_on(noli_server::mesh::command(&paths, request)),
                 MeshAction::Replica(change) => runtime.block_on(noli_server::mesh::replica_command(&paths, change)),
+                MeshAction::ApproveFleetSync(request_id) => runtime.block_on(noli_server::mesh::approve_fleet_sync_command(&paths, request_id)),
                 MeshAction::Hint => runtime.block_on(noli_server::mesh::hint_command(&paths)),
             }),
     };
@@ -310,7 +325,7 @@ fn serve(
     paths: ServerPaths,
     secret_store: SecretStoreKind,
     owner_stdin: bool,
-) -> Result<(), String> {
+) -> Result<Option<bool>, String> {
     let log = noli_diagnostics::RotatingLog::open(&paths.log_file(), 16 * 1024 * 1024, 3)
         .map_err(|e| format!("noli-server: could not open log: {e}"))?;
     tracing_subscriber::fmt()
@@ -331,13 +346,15 @@ fn serve(
             use std::io::Read;
             let mut input = std::io::stdin().lock();
             let mut buffer = [0_u8; 64];
-            loop {
+            let eof = loop {
                 match input.read(&mut buffer) {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => break true,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break false,
                     Ok(_) => {}
                 }
-            }
-            let _ = owner_gone.send(());
+            };
+            let _ = owner_gone.send(eof);
         });
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -374,22 +391,32 @@ fn serve(
         };
         #[cfg(unix)]
         let stop_requested = std::future::pending::<()>();
-        tokio::select! {
-            signal = signals.recv() => tracing::info!(signal, "shutdown requested"),
-            _ = owner_closed, if owner_stdin => tracing::info!("app owner disconnected"),
-            () = stop_requested => tracing::info!("stop requested"),
-        }
+        let owner_eof = tokio::select! {
+            signal = signals.recv() => { tracing::info!(signal, "shutdown requested"); false }
+            result = owner_closed, if owner_stdin => {
+                tracing::info!("app owner disconnected");
+                matches!(result, Ok(true))
+            }
+            () = stop_requested => { tracing::info!("stop requested"); false }
+        };
         running.shutdown();
         if owner_stdin {
-            tokio::time::timeout(Duration::from_secs(35), running.wait())
-                .await
-                .map_err(|_| "noli-server: graceful shutdown exceeded 35 seconds".to_owned())?
-                .map_err(|e| format!("noli-server: {e}"))
+            let drained = tokio::time::timeout(Duration::from_secs(35), running.wait_for_drain()).await;
+            if owner_eof {
+                // Owner-initiated quits must not create a crash reason. An
+                // incomplete shutdown still denies the updater's handoff.
+                let clean = match drained {
+                    Ok(Ok(clean)) => clean,
+                    Ok(Err(error)) => { tracing::warn!(%error, "owner shutdown failed"); false }
+                    Err(_) => { tracing::warn!("owner shutdown exceeded 35 seconds"); false }
+                };
+                Ok(Some(clean))
+            } else {
+                drained.map_err(|_| "noli-server: graceful shutdown exceeded 35 seconds".to_owned())?
+                    .map(|_| None).map_err(|e| format!("noli-server: {e}"))
+            }
         } else {
-            running
-                .wait()
-                .await
-                .map_err(|e| format!("noli-server: {e}"))
+            running.wait().await.map(|()| None).map_err(|e| format!("noli-server: {e}"))
         }
     })
 }

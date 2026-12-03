@@ -914,7 +914,8 @@ fn claude_sparse_native_notifications_preserve_unrelated_windows_until_explicit_
             "five_hour":{"utilization":18,"resets_at":"1970-01-01T05:00:00Z"},
             "seven_day":{"utilization":40,"resets_at":"1970-01-07T22:40:00Z"}}});
         worker.observe(&account,native::parse(ProviderFamily::Anthropic,&initial,2000).unwrap()).unwrap();
-        let update=json!({"status":"allowed","rateLimitType":"seven_day","utilization":0.41,"resetsAt":600000});
+        // The SDK reports utilization only past a warning threshold, and only on change.
+        let update=json!({"status":"allowed_warning","rateLimitType":"seven_day","utilization":0.41,"surpassedThreshold":0.4,"resetsAt":600000});
         reader.observe(&id,native::parse(ProviderFamily::Anthropic,&update,3000).unwrap().observation).unwrap();
         assert_eq!(current(&reader,&id,3000),[("5h".into(),Some(1800)),("7d".into(),Some(4100))]);
         assert_eq!(labels(&reader,&id,3000),["5-hour","Weekly"]);
@@ -1504,7 +1505,10 @@ fn native_sparse_updates_never_invent_recovery_or_withdraw_null_metadata() {
     for value in [json!({}),json!({"rate_limit":{"primary_window":{"used_percent":0}}}),json!({"credits":{"balance":"12"}})] {
         assert!(native::parse(ProviderFamily::OpenAi,&value,1000).is_none(),"removed HTTP endpoint shapes are not native compatibility aliases");
     }
-    for value in [json!({"rate_limits_available":false,"rate_limits":null}),json!({"session":{"total_cost_usd":0}}),json!({"five_hour":{"utilization":0}})] {
+    // `rate_limits: null` with rate limits available is a usage read that got no answer
+    // (throttled or failed): no reading, so the last one stays and ages as stale.
+    for value in [json!({"rate_limits_available":false,"rate_limits":null}),json!({"rate_limits_available":true,"rate_limits":null,"subscription_type":"max"}),
+        json!({"session":{"total_cost_usd":0}}),json!({"five_hour":{"utilization":0}})] {
         assert!(native::parse(ProviderFamily::Anthropic,&value,1000).is_none());
     }
     assert!(native::parse(ProviderFamily::OpenAi,&codex_read(json!({})), -1).is_none());

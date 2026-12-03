@@ -738,7 +738,7 @@ struct Terminal {
     attached: AtomicUsize,
     /// Bumped on output, input progress, exit and close.
     pulse: watch::Sender<u64>,
-    waiter: Mutex<Option<std::thread::JoinHandle<()>>>,
+    waiter: Mutex<Option<std::thread::JoinHandle<bool>>>,
     writer: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// The shell-integration secret file, if the shell never read (and removed) it.
     mark_file: Option<PathBuf>,
@@ -1171,17 +1171,21 @@ impl Terminals {
         let waiter_input = terminal.input.clone();
         let exit_wake = terminal.exit_wake.clone();
         let waiter = match std::thread::Builder::new().name("noli-pty-child".into()).spawn(move || {
-            loop {
+            let reaped = loop {
                 let done = {
                     let mut child = child.lock();
                     match child.try_wait() {
-                        Ok(Some(_)) | Err(_) => { output.lock().exited = true; exit_wake.notify_all(); true },
-                        Ok(None) => false,
+                        result @ (Ok(Some(_)) | Err(_)) => {
+                            output.lock().exited = true;
+                            exit_wake.notify_all();
+                            Some(result.is_ok())
+                        }
+                        Ok(None) => None,
                     }
                 };
-                if done { break; }
+                if let Some(reaped) = done { break reaped; }
                 std::thread::sleep(Duration::from_millis(20));
-            }
+            };
             // The idle writer sleeps until notified; it checks exit under this lock.
             {
                 let _queue = waiter_input.state.lock();
@@ -1189,18 +1193,20 @@ impl Terminals {
             }
             bump(&pulse);
             #[cfg(unix)]
-            {
-                let _ = reader_thread.join();
+            let read_finished = {
+                let finished = reader_thread.join().is_ok();
                 master.lock().take();
-            }
+                finished
+            };
             // Closing the console ends its output, once the reader has read
             // what is left: close first, then wait for the reader.
             #[cfg(windows)]
-            {
+            let read_finished = {
                 let console = master.lock().take();
                 drop(console);
-                let _ = reader_thread.join();
-            }
+                reader_thread.join().is_ok()
+            };
+            reaped && read_finished
         }) { Ok(thread) => thread, Err(error) => { terminal.stop(); let _ = terminal.child.lock().wait(); return Err(failure(error)); } };
         *terminal.waiter.lock() = Some(waiter);
         Ok((terminal, shell_mark))
@@ -1315,38 +1321,51 @@ impl Terminals {
         self.stop_closing(closing);
         Ok(())
     }
-    pub(crate) fn shutdown(&self) {
-        let entries = { let mut state = self.state.lock(); state.stopped = true; std::mem::take(&mut state.entries) };
-        stop_all(&entries.into_values().collect::<Vec<_>>());
+    pub(crate) fn shutdown(&self) -> bool {
+        let (entries, settled) = {
+            let mut state = self.state.lock();
+            state.stopped = true;
+            // An open or close already running outside the registry owns its
+            // own cleanup. Do not certify it on the strength of our own joins.
+            let settled = state.opening == 0 && state.closing.is_empty();
+            (std::mem::take(&mut state.entries), settled)
+        };
+        stop_all(&entries.into_values().collect::<Vec<_>>()) && settled
     }
 }
 /// Stops terminals side by side, so several that each wait out
 /// [`HANGUP_GRACE`] cost one grace in all, not one each.
-fn stop_all(terminals: &[Arc<Terminal>]) {
+fn stop_all(terminals: &[Arc<Terminal>]) -> bool {
     match terminals {
-        [] => {}
+        [] => true,
         [terminal] => terminal.stop(),
-        terminals => std::thread::scope(|scope| {
-            for terminal in terminals {
-                if std::thread::Builder::new().name("noli-pty-stop".into()).spawn_scoped(scope, || terminal.stop()).is_err() {
-                    terminal.stop();
+        terminals => {
+            let stopped = AtomicBool::new(true);
+            let result = &stopped;
+            std::thread::scope(|scope| {
+                for terminal in terminals {
+                    let stop = move || { result.fetch_and(terminal.stop(), Ordering::Relaxed); };
+                    if std::thread::Builder::new().name("noli-pty-stop".into()).spawn_scoped(scope, stop).is_err() {
+                        stop();
+                    }
                 }
-            }
-        }),
+            });
+            stopped.load(Ordering::Relaxed)
+        }
     }
 }
 fn stopped() -> Failure {
     Failure::conflict("terminal.stopped", "The server is shutting down.")
 }
 impl Terminal {
-    fn stop(&self) {
-        if self.closed.swap(true, Ordering::AcqRel) { return; }
+    fn stop(&self) -> bool {
+        if self.closed.swap(true, Ordering::AcqRel) { return false; }
         if let Some(file) = &self.mark_file { let _ = std::fs::remove_file(file); }
         self.input.state.lock().bytes.clear();
         self.input.wake.notify_one();
         self.io.lock().take();
         self.master.lock().take();
-        if let Some(writer) = self.writer.lock().take() { let _ = writer.join(); }
+        let written = self.writer.lock().take().is_none_or(|writer| writer.join().is_ok());
         // The reader owns the final master duplicate and notices `closed` within
         // its 100 ms poll. Closing all masters lets the kernel hang up the terminal;
         // the shell then applies its normal job HUP policy. Deliberately detached,
@@ -1367,8 +1386,9 @@ impl Terminal {
                 let _ = child.kill();
             }
         }
-        if let Some(waiter) = self.waiter.lock().take() { let _ = waiter.join(); }
+        let reaped = self.waiter.lock().take().is_some_and(|waiter| matches!(waiter.join(), Ok(true)));
         bump(&self.pulse);
+        written && reaped
     }
 }
 impl Drop for Terminals {

@@ -1,6 +1,6 @@
 //! Sanitized Claude failure taxonomy. No provider message crosses this boundary.
 use super::quota;
-use crate::canonical::{ContextTokens, ErrorClass, GatewayError, QuotaScope, UpstreamDiagnostic, UpstreamErrorCode, UpstreamEvent, UpstreamPhase, UpstreamStatusSource};
+use crate::canonical::{ContextTokens, ErrorClass, GatewayError, ProviderRequestId, QuotaScope, UpstreamDiagnostic, UpstreamErrorCode, UpstreamErrorDetail, UpstreamEvent, UpstreamPhase, UpstreamStatusSource};
 use crate::provider::ProviderError;
 use http::HeaderMap;
 use serde_json::Value;
@@ -97,6 +97,15 @@ fn context_tokens(class: &ErrorClass, value: &Value) -> Option<ContextTokens> {
     if *class != ErrorClass::ContextTooLong { return None; }
     value.get("error").unwrap_or(value).get("message").and_then(Value::as_str).and_then(ContextTokens::parse)
 }
+/// The documented machine-readable reason, from the closed allowlist.
+fn detail(value: &Value) -> Option<UpstreamErrorDetail> {
+    value.get("error").unwrap_or(value).pointer("/details/error_code").and_then(Value::as_str).map(UpstreamErrorDetail::from_token)
+}
+/// The `request-id` header, else the body's `request_id`; an invalid value is dropped.
+fn request_id(headers: &HeaderMap, value: &Value) -> Option<ProviderRequestId> {
+    headers.get("request-id").and_then(|id| id.to_str().ok()).and_then(ProviderRequestId::parse)
+        .or_else(|| value.get("request_id").and_then(Value::as_str).and_then(ProviderRequestId::parse))
+}
 pub fn upstream(status: u16, headers: &HeaderMap, body: &[u8], now_ms: i64) -> ProviderError {
     let value: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let class = classify_value(status, headers, &value);
@@ -118,6 +127,8 @@ pub fn upstream(status: u16, headers: &HeaderMap, body: &[u8], now_ms: i64) -> P
             status_source: UpstreamStatusSource::Http,
             reported_status: Some(status),
             context_tokens: tokens,
+            detail: detail(&value),
+            request_id: request_id(headers, &value),
             ..UpstreamDiagnostic::inferred(UpstreamPhase::HttpResponse)
         }),
     }
@@ -135,6 +146,8 @@ pub fn stream(value: &Value) -> GatewayError {
             error_type: kind.map(UpstreamErrorCode::from_token),
             status_source: UpstreamStatusSource::InBand,
             context_tokens: context_tokens(&class, value),
+            detail: detail(value),
+            request_id: request_id(&HeaderMap::new(), value),
             ..UpstreamDiagnostic::inferred(UpstreamPhase::SseStream)
         }),
         class,
@@ -185,7 +198,8 @@ mod tests {
         assert_eq!(value["error"]["type"], "invalid_request_error");
         let message = value["error"]["message"].as_str().unwrap();
         assert!(message.starts_with("prompt is too long: 213000 tokens > 200000 maximum ("), "{message}");
-        assert!(!message.contains("req_x"));
+        // Only the validated request id follows, for correlation.
+        assert!(message.ends_with("; request_id=req_x)"), "{message}");
         // In-band (SSE) rejections keep the grammar too; unparseable text keeps the phrase.
         let (_, value) = caller(request(stream(&serde_json::json!({"type":"error","error":{"type":"invalid_request_error","message":"Prompt is too long"}}))));
         assert!(value["error"]["message"].as_str().unwrap().starts_with("prompt is too long ("));
@@ -202,5 +216,35 @@ mod tests {
         assert_eq!((status, value["error"]["type"].as_str()), (413, Some("request_too_large")));
         assert_eq!(ContextTokens::parse("Prompt is too long: 7 token >  5"), Some(ContextTokens { actual: 7, limit: 5 }));
         assert_eq!(ContextTokens::parse("prompt is too long"), None);
+    }
+
+    #[test]
+    fn rejection_reason_and_request_id_reach_the_caller_without_provider_text() {
+        let mut headers = HeaderMap::new();
+        headers.insert("request-id", http::HeaderValue::from_static("req_011CSHoEeqs5C35K2UUqR7Fy"));
+        let body = br#"{"type":"error","error":{"type":"invalid_request_error","message":"secret https://private.invalid","details":{"error_code":"image_dimensions_too_large","paths":["messages.3.content.1"]}},"request_id":"req_body"}"#;
+        let error = upstream(400, &headers, body, 0);
+        let ProviderError::Upstream { class, diagnostic: Some(diagnostic), .. } = &error else { panic!("upstream") };
+        assert_eq!(*class, ErrorClass::InvalidRequest);
+        assert_eq!(diagnostic.detail, Some(UpstreamErrorDetail::ImageDimensionsTooLarge));
+        assert_eq!(diagnostic.request_id.map(|id| id.to_string()).as_deref(), Some("req_011CSHoEeqs5C35K2UUqR7Fy"));
+        let (status, value) = caller(error);
+        assert_eq!(status, 400);
+        let message = value["error"]["message"].as_str().unwrap();
+        assert!(message.contains("detail=image_dimensions_too_large") && message.contains("request_id=req_011CSHoEeqs5C35K2UUqR7Fy"), "{message}");
+        assert!(!message.contains("secret") && !message.contains("private") && !message.contains("messages.3"), "{message}");
+
+        // An undocumented reason stays generic; without the header the body's id correlates.
+        let unknown = br#"{"type":"error","error":{"type":"invalid_request_error","message":"secret","details":{"error_code":"secret_new_code"}},"request_id":"req_fromBody9"}"#;
+        let (_, value) = caller(upstream(400, &HeaderMap::new(), unknown, 0));
+        let message = value["error"]["message"].as_str().unwrap();
+        assert!(message.contains("detail=unrecognized") && message.contains("request_id=req_fromBody9") && !message.contains("secret"), "{message}");
+
+        // Ids outside the validated shape are dropped, never truncated or copied.
+        for id in ["req_", "req_a b", "req_a\"}", "sk-ant-api03-secret", &format!("req_{}", "a".repeat(33))] {
+            let body = serde_json::json!({"type":"error","error":{"type":"invalid_request_error","message":"x"},"request_id":id}).to_string();
+            let ProviderError::Upstream { diagnostic: Some(diagnostic), .. } = upstream(400, &HeaderMap::new(), body.as_bytes(), 0) else { panic!("upstream") };
+            assert_eq!((diagnostic.detail, diagnostic.request_id), (None, None), "{id}");
+        }
     }
 }

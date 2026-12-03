@@ -9,7 +9,7 @@ A desktop control surface for coding agents, built around [Oh My Pi](https://git
 
 Noli runs agent threads per project with live, structured activity: turns, tool calls, questions and approvals, subagents and terminals. Its built-in Gateway routes model requests across your provider accounts. Mesh connects your own machines privately, so a desktop app can drive agents on any of them. Forge support for GitHub and GitLab covers issues, reviews, CI and releases.
 
-**Status:** 0.1.0, the first public release. Expect rough edges.
+**Status:** 0.1.1, an early public release. Expect rough edges.
 
 ## Components
 
@@ -26,18 +26,22 @@ Noli runs agent threads per project with live, structured activity: turns, tool 
 
 Download a build from [Releases](https://github.com/MelonSmasher/noli/releases):
 
-| Platform | Desktop app | Headless server |
-| --- | --- | --- |
-| macOS, Apple silicon (13.0+) | `.dmg` | `noli-server-<version>-macos-aarch64.tar.gz` |
-| macOS, Intel (12.0+) | `.dmg` | `noli-server-<version>-macos-x86_64.tar.gz` |
-| Linux x86-64 (glibc 2.35+) | `.AppImage`, `.flatpak` | `noli-server-<version>-linux-x86_64.tar.gz`, `.deb` |
-| Linux arm64 (glibc 2.35+) | `.AppImage` | `noli-server-<version>-linux-aarch64.tar.gz` |
-| Windows x86-64 | `Noli_<version>_x64-setup.exe` (NSIS installer) | `noli-server-<version>-windows-x86_64.tar.gz` |
+| Platform | Desktop app | How the desktop app updates | Headless server |
+| --- | --- | --- | --- |
+| macOS, Apple silicon (13.0+) | `.dmg` | Download the new `.dmg` from Releases | `noli-server-<version>-macos-aarch64.tar.gz` |
+| macOS, Intel (12.0+) | `.dmg` | Download the new `.dmg` from Releases | `noli-server-<version>-macos-x86_64.tar.gz` |
+| Linux x86-64 (glibc 2.35+) | `.AppImage`, `.flatpak` | AppImage: **Update and relaunch** if user-writable; Flatpak: update through Flatpak | `noli-server-<version>-linux-x86_64.tar.gz`, `.deb` |
+| Linux arm64 (glibc 2.35+) | `.AppImage` | **Update and relaunch** if user-writable | `noli-server-<version>-linux-aarch64.tar.gz` |
+| Windows x86-64 | `Noli_<version>_x64-setup.exe` (NSIS installer) | Download and run the new installer from Releases | `noli-server-<version>-windows-x86_64.tar.gz` |
 
 `SHA256SUMS` lists the digest of every release file. macOS builds are signed but not yet notarized, so the first launch may need **Open Anyway** in System Settings.
 Windows builds are unsigned (SmartScreen: **More info → Run anyway**) and require WebView2, included in Windows 10/11.
 
+Install the first updater-capable release manually. Noli does not self-update development builds or separately installed servers. See [Desktop updates](docs/desktop-updates.md) for package requirements and recovery.
+
 On first setup, Noli installs its own copy of the official OMP release, its SDK and the `omp-noli` bridge when you approve it from the app. No separate OMP, Node or Bun installation is needed.
+
+That copy keeps its own settings and credentials. It does not read a system OMP's `~/.omp` directory or its `agent/.env`. Enter service credentials on each machine from its local Noli connection: the Hindsight API token under **Settings → Agent runtime → Memory**, and Firecrawl's key under **Tools & services**. These service credentials are not synchronized over Mesh.
 
 ### Headless server
 
@@ -50,6 +54,8 @@ tar -xzf noli-server-<version>-<os>-<arch>.tar.gz
 State lives in `~/.noli/server` (`%LOCALAPPDATA%\Noli\server` on Windows); set `NOLI_SERVER_DIR` to change it. The server log, `logs/server.log` there, rotates at 16 MiB. On Windows the server refuses to run elevated: start it from a normal user session.
 
 On Linux, `./install-user.sh` from the archive installs the server for the current user under `~/.local` and enables a systemd user service, without sudo. For a system-wide install use `sudo apt install ./noli-server_<version>_amd64.deb`, then run `/usr/lib/noli-server/setup-user-service.sh --system` as each user that should run a server.
+
+To control it from the desktop app, pair from **Settings → Noli Mesh** there, compare the emoji `./noli-server mesh status` prints, and approve with `./noli-server mesh approve <request>`. Approval grants control only. Add `--fleet-sync` to also sync fleet settings, provider accounts and forge accounts with that desktop, or allow it later with `./noli-server mesh replica <controller> --allow`.
 
 ## Build from source
 
@@ -98,10 +104,17 @@ Builds target the host platform; cross-compilation is not supported. The pinned 
 
 ## Contributing
 
-Read [PERFORMANCE.md](PERFORMANCE.md) before changing server, client, Gateway, Mesh or UI code: its rules are mandatory. [AGENTS.md](AGENTS.md) holds the rules for coding agents working in this repository. Pull requests run the GitHub Actions workflows in `.github/workflows/`.
+Read [PERFORMANCE.md](PERFORMANCE.md) before changing server, client, Gateway, Mesh or UI code: its rules are mandatory. [AGENTS.md](AGENTS.md) holds the rules for coding agents working in this repository.
+
+Target feature pull requests at `staging`. They do not run automatic CI, so run the relevant tests locally before merging. When a batch is ready, open one `staging` → `main` pull request (or mark a draft ready) and hold further staging merges until it lands. The promotion runs CI on the combined changes; merge it with a merge commit, not squash or rebase, to preserve staging history.
+
+### Qualify a desktop release
+
+Stable tag CI tests **Update and relaunch** on both Linux AppImage architectures with an isolated test key and release feed. It builds the baseline from the previous stable tag if that tag supports updater qualification, or from the candidate source at version `0.0.0` otherwise. Review the results before approving the protected signing job. CI compares the qualified payload digests with the downloaded draft assets before publishing. After publication, check live GitHub discovery separately from a production build. See [release qualification](docs/desktop-updates.md#release-qualification).
 
 ## Documentation
 
+- [Desktop updates, release signing and recovery](docs/desktop-updates.md)
 - [Forge reviews](docs/forge-reviews.md), [releases](docs/releases.md) and [CI variables](docs/forge-variables.md)
 - [Forge CLI parity](docs/forge-cli-parity.md)
 - [Bundled skills](docs/skills.md)

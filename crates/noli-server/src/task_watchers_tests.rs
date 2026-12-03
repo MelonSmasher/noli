@@ -81,7 +81,7 @@ async fn native_thread(root: &Path, origin: &ForgeOrigin, pem: &str, token: &str
     let turn = noli_protocol::TurnId::new("native-forge-write-turn");
     runtime.core().decide(&thread, &[DecidedEvent::TurnSubmitted {
         turn_id: turn.clone(), binding_id, text: "Write through the fixture provider".into(), images: vec![],
-        delivery: PromptDelivery::Prompt, context_source: None,
+        delivery: PromptDelivery::Prompt, context_source: None, origin: None,
     }]).unwrap();
     agent.push_event(noli_protocol::AgentEvent::TurnStarted { turn: Some(turn) });
     runtime.synchronize(thread.as_str(), &supervisor).await.unwrap();
@@ -479,7 +479,7 @@ async fn configure_model(runtime:&Arc<Runtime>,model:&str)->provider::Result<()>
     let secret=std::env::var("NOLI_WATCH_KEY").expect("provide an explicit qualification key, not CLI credentials");
     let mut info=runtime.server_info();
     runtime.execute(UiCommand::Gateway {request:gateway::GatewayRequest::KeysAdd {
-        secret:gateway::KeySecret::new(secret),provider:gateway::ProviderKind::OpenAiCompatible,label:Some("Private watcher qualification".into()),base_url:Some(base_url),sync:gateway::SyncChoice::ThisMachine,
+        secret:gateway::KeySecret::new(secret),provider:gateway::ProviderKind::OpenAiCompatible,label:Some("Private watcher qualification".into()),base_url:Some(base_url),sync:gateway::SyncChoice::ThisMachine,workspace_id:None,
     }}).await?;
     runtime.execute(UiCommand::ServerRescan).await?;
     let profile=runtime.core().settings()?.0.omp.default_profile;
@@ -1481,6 +1481,18 @@ async fn native_agent_watch_rpc_terminal_smoke()->provider::Result<()> {
         tokio::time::sleep(Duration::from_secs(61)).await;
         runtime.task_watch_wake(thread.as_str(),&CancellationToken::new()).await?;
         assert!(agent.received().iter().any(|op|matches!(op,noli_protocol::Operation::Send {..})),"terminal event must deliver a prompt to this thread");
+        // The agent gets the ID-only envelope; the timeline row carries the
+        // typed watch origin with the journal's status, never as human input.
+        let sent=agent.received().into_iter().find_map(|op|match op {noli_protocol::Operation::Send {text,..} if text.contains(id)=>Some(text),_=>None}).expect("wake envelope");
+        assert!(!sent.to_ascii_lowercase().contains("closed without merging"),"provider text stays out of the model envelope");
+        let snapshot=runtime.thread_snapshot(thread.as_str())?;
+        assert!(snapshot.items.iter().all(|item|!matches!(&item.body,TimelineBody::Prompt {text,..}|TimelineBody::UserMessage {text} if text==&sent)),"the timeline never shows the envelope");
+        let wakes=snapshot.items.iter().filter_map(|item|match &item.body {TimelineBody::Prompt {text,origin:Some(origin),..}=>Some((text.clone(),origin.clone())),_=>None}).collect::<Vec<_>>();
+        let [(text,TurnOrigin::ForgeWatch {events,..})]=wakes.as_slice() else {panic!("one watch-origin prompt row: {wakes:?}")};
+        assert!(text.to_ascii_lowercase().contains("closed without merging"),"the row reads the watch status: {text}");
+        assert!(events.iter().any(|event|event.watch_id==id && event.summary.as_deref().is_some_and(|summary|summary.to_ascii_lowercase().contains("closed without merging"))));
+        let directive=runtime.core().latest_user_directive(&thread,&runtime.core().active_binding(&thread)?.unwrap().id)?;
+        assert!(directive.as_ref().is_none_or(|(_,text)|text.is_empty()),"a wake is never a user request: {directive:?}");
         runtime.shutdown().await;
     }
     Ok(())

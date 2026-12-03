@@ -36,7 +36,7 @@ fn context(session: Arc<Session>) -> AttemptCtx {
     native: None,
     input_accepted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     account: AccountCtx {
-        record: AccountRecord { id: id.clone(), family: ProviderFamily::OpenAi, channel: Channel::ApiKey, label: "test".into(), plan: None,
+        record: AccountRecord { id: id.clone(), family: ProviderFamily::OpenAi, channel: Channel::ApiKey { workspace_id: None }, label: "test".into(), plan: None,
             secret: SecretRef::for_account(&id), state: AccountState::Ready, origin: MachineId::new("local"), sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0 },
         access: access.clone(), proxy: None, headers: HeaderMap::new(),
     }, access, upstream_model: "gpt-5.4".into(), proxy: None, extra_headers: HeaderMap::new(), timeouts: { let deadline = Instant::now() + Duration::from_secs(5); noli_gateway::provider::AttemptTimeouts { first_event: deadline, total: Some(deadline) } }, progress: Default::default(),  }

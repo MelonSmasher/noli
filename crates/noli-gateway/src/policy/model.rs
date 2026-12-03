@@ -314,10 +314,10 @@ pub struct RoutingPolicy {
     #[serde(default)]
     pub auto_model: AutoModelPolicy,
     /// Claude subscriptions only: one elected machine per account asks the
-    /// official client for usage and shares the result with the fleet. Off
-    /// keeps Claude quota learned from native response observations. Codex
-    /// usage checks are independent of this Claude-specific setting.
-    #[serde(default)]
+    /// official client for usage and shares the result with the fleet. On by
+    /// default, like Codex usage checks. Off stops this machine reading usage;
+    /// it still shows results read by machines that have it on.
+    #[serde(default = "background_usage_polling_default")]
     pub background_usage_polling: bool,
     /// Account rules by account.
     pub accounts: BTreeMap<AccountId, AccountRule>,
@@ -343,7 +343,7 @@ impl Default for RoutingPolicy {
             extended_context: false,
             prewalk: PrewalkPolicy::default(),
             auto_model: AutoModelPolicy::default(),
-            background_usage_polling: false,
+            background_usage_polling: true,
             accounts: BTreeMap::new(),
             patience: Patience::default(),
             image_generation: crate::images::ImageMode::default(),
@@ -352,6 +352,8 @@ impl Default for RoutingPolicy {
 }
 
 fn auto_compaction_default() -> bool { true }
+
+fn background_usage_polling_default() -> bool { true }
 
 fn default_effort() -> String {
     "auto".into()

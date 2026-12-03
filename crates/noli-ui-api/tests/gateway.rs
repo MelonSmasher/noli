@@ -241,7 +241,7 @@ fn cases() -> Vec<(Value, Option<Value>, Effect, Scope)> {
         ),
         (
             json!({"op":"usage.overview","query":query()}),
-            Some(json!({"totals":totals(),"plan_savings":{"accounts":1,"api_equivalent_usd":{"usd":100.0,"quality":"reported","completeness":"complete"},"configured_plan_cost_usd":20.0,"value_ratio":5.0,"missing_price_accounts":[],"uses_fleet_prices":true,"account_selection_complete":true},"quota":[],"freshness":[]})),
+            Some(json!({"totals":totals(),"plan_savings":{"accounts":1,"api_equivalent_usd":{"usd":100.0,"quality":"reported","completeness":"complete"},"configured_plan_cost_usd":20.0,"value_ratio":5.0,"missing_price_accounts":[],"unlisted_accounts":[{"account_id":"historical","label":"Max","monthly_plan_usd":0.0}],"uses_fleet_prices":true,"account_selection_complete":true},"quota":[],"freshness":[]})),
             Effect::Read,
             Scope::Read,
         ),

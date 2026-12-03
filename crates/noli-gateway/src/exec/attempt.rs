@@ -371,6 +371,13 @@ impl Attempt<'_> {
                         && diagnostic.code == Some(crate::canonical::UpstreamErrorCode::BillingHardLimitReached) => AttemptResult::QuotaFailed {
                             class: *rejected, retry_after_ms, funding: crate::quota::QuotaFunding::PaidCredits,
                         },
+                // The official client broke its own stream contract (#148).
+                // Every account runs the same client, so cooling this one only
+                // moves OMP's retry off its warm prompt cache.
+                Err(GatewayError::Upstream { class: crate::canonical::ErrorClass::Transient, diagnostic: Some(diagnostic), .. })
+                    if crate::auth::native::supported(self.account.family, &self.account.channel)
+                        && diagnostic.phase == crate::canonical::UpstreamPhase::SseStream
+                        && diagnostic.event == Some(crate::canonical::UpstreamEvent::InvalidFrame) => AttemptResult::Cancelled,
                 Err(_) => AttemptResult::Failed {
                     class: class.unwrap_or(crate::canonical::ErrorClass::Transient),
                     retry_after_ms,

@@ -64,8 +64,9 @@ pub async fn handle(service: &GatewayService, request: GatewayRequest) -> Result
             secret,
             provider,
             base_url,
+            workspace_id,
         } => GatewayResponse::KeysCheck(
-            rpc_keys::handle_check(service, secret, provider, base_url).await?,
+            rpc_keys::handle_check(service, secret, provider, base_url, workspace_id).await?,
         ),
         GatewayRequest::KeysAdd {
             secret,
@@ -73,8 +74,9 @@ pub async fn handle(service: &GatewayService, request: GatewayRequest) -> Result
             label,
             base_url,
             sync,
+            workspace_id,
         } => GatewayResponse::KeysAdd(
-            rpc_keys::handle_add(service, secret, provider, label, base_url, sync).await?,
+            rpc_keys::handle_add(service, secret, provider, label, base_url, sync, workspace_id).await?,
         ),
         GatewayRequest::PolicyGet { scope } => {
             GatewayResponse::PolicyGet(rpc_policy::handle_get_scoped(service, scope).await?)

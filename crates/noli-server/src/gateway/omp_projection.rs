@@ -316,7 +316,7 @@ pub(crate) fn write_prewalk(service: &GatewayService, dir: &Path, choice: Option
 
 pub(crate) fn picker(service: &GatewayService) -> noli_ui_api::ModelCatalog {
     match picker_boundary(service) {
-        Ok((picker, _)) => picker,
+        Ok((picker, _, _)) => picker,
         Err(error) => noli_ui_api::ModelCatalog {
             auto_model_enabled: service.effective_policy().is_ok_and(|snapshot| snapshot.policy.auto_model.enabled),
             auto_model_default_for_new_threads: service.effective_policy()
@@ -330,8 +330,10 @@ pub(crate) fn picker(service: &GatewayService) -> noli_ui_api::ModelCatalog {
     }
 }
 
-pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::ModelCatalog, Arc<noli_gateway::policy::project_router::RouterConfig>), AgentError> {
-    let (policy, projection, source_config) = snapshot(service)?;
+/// The picker, its execution config and the selectors the projection could not
+/// offer, each with the projection's own reason.
+pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::ModelCatalog, Arc<noli_gateway::policy::project_router::RouterConfig>, BTreeMap<String, String>), AgentError> {
+    let (policy, mut projection, source_config) = snapshot(service)?;
     let source_labels: BTreeMap<_, _> = source_config.models.iter().map(|(id, sources)| {
         let families: BTreeSet<_> = sources.iter()
             .map(|source| noli_gateway::catalog::resolve::provider_label(source.family)).collect();
@@ -401,16 +403,20 @@ pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::
         fetched_ms: Some(tokens::now_ms()),
         refreshing: false,
         error: projection.unavailable.values().next().map(|reason| {
-            let detail = serde_json::to_value(reason)
-                .ok()
-                .and_then(|value| value.as_str().map(str::to_owned));
-            detail.map_or_else(
+            unavailable_reason(*reason).map_or_else(
                 || "Models are waiting for setup.".into(),
                 |detail| format!("Some models are waiting for setup. {detail}."),
             )
         }),
     };
-    Ok((picker, source_config))
+    let unavailable = std::mem::take(&mut projection.unavailable).into_iter()
+        .filter_map(|(selector, reason)| Some((selector, unavailable_reason(reason)?)))
+        .collect();
+    Ok((picker, source_config, unavailable))
+}
+
+fn unavailable_reason(reason: noli_gateway::catalog::list::ProjectionUnavailable) -> Option<String> {
+    serde_json::to_value(reason).ok().and_then(|value| value.as_str().map(str::to_owned))
 }
 
 /// One managed OMP process launch's gateway binding.
@@ -689,7 +695,7 @@ mod integration_tests {
         let a_authority = authority("favorite-a", &a_key, "favorite-b", &b_key);
         let b_authority = authority("favorite-b", &b_key, "favorite-a", &a_key);
         for (service, models) in [(&a, vec!["first", "second"]), (&b, vec!["second"])] {
-            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
             service.store().unwrap().upsert(row.clone()).unwrap();
             service.store().unwrap().save_catalog_snapshot(&row.id, tokens::now_ms(),
                 Some(models.into_iter().map(fixture::model).collect())).unwrap();
@@ -745,7 +751,7 @@ mod integration_tests {
             assert_eq!(a.effective_policy().unwrap().policy, b.effective_policy().unwrap().policy);
             assert_eq!(picker(&a).favorites, ["noli-anthropic/first", "noli-anthropic/second"]);
             assert_eq!(picker(&b).favorites, ["noli-anthropic/second"]);
-            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey);
+            let row = fixture::account("account", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
             b.store().unwrap().save_catalog_snapshot(&row.id, tokens::now_ms() + 1,
                 Some(vec![fixture::model("first"), fixture::model("second")])).unwrap();
             assert_eq!(picker(&a).favorites, picker(&b).favorites);
@@ -800,7 +806,7 @@ mod integration_tests {
                 std::sync::Weak::new(),
             )))
             .unwrap();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         store
             .save_catalog_snapshot(
@@ -890,7 +896,7 @@ mod integration_tests {
                 std::sync::Weak::new(),
             )))
             .unwrap();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         let mut model = fixture::model("claude-review");
         model.capabilities.as_mut().unwrap().controls = None;
@@ -920,7 +926,7 @@ mod integration_tests {
             dir.path().join("secrets.json")))).unwrap();
         service.initialize_auth(MachineId::new("picker-collision")).unwrap();
         let store = service.store().unwrap().clone();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         store.save_catalog_snapshot(&row.id, tokens::now_ms(),
             Some(vec![fixture::model("claude"), fixture::model("other")])).unwrap();
@@ -993,7 +999,7 @@ mod integration_tests {
         let service = GatewayService::open(dir.path(), Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json")))).unwrap();
         service.initialize_auth(MachineId::new("prewalk-projection")).unwrap();
         let db = service.store().unwrap().clone();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         db.upsert(row.clone()).unwrap();
         db.save_catalog_snapshot(&row.id, tokens::now_ms(), Some(vec![fixture::model("claude")])).unwrap();
         let mut policy = RoutingPolicy::default();
@@ -1030,7 +1036,7 @@ mod integration_tests {
         let service = GatewayService::open(dir.path(), Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json")))).unwrap();
         service.initialize_auth(MachineId::new("writer-free-send")).unwrap();
         let store = service.store().unwrap().clone();
-        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey);
+        let row = fixture::account("a", ProviderFamily::Anthropic, Channel::ApiKey { workspace_id: None });
         store.upsert(row.clone()).unwrap();
         store.save_catalog_snapshot(&row.id, tokens::now_ms(), Some(vec![fixture::model("claude")])).unwrap();
         let bridge = dir.path().join("bridge");

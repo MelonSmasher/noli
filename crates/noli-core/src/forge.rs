@@ -1118,7 +1118,7 @@ mod tests {
         decide(core, thread, vec![DecidedEvent::TurnSubmitted {
             turn_id: noli_protocol::TurnId::new("turn"), binding_id: binding.clone(),
             text: "hello".into(), images: vec![], delivery: noli_ui_api::PromptDelivery::Prompt,
-            context_source: None,
+            context_source: None, origin: None,
         }]).unwrap();
     }
 
@@ -1207,7 +1207,7 @@ mod tests {
         let (core,thread) = setup(); let binding = activate(&core,&thread);
         submit(&core,&thread,&binding);
         open_request(&core,&thread,"pending");
-        core.decide(&thread,&[DecidedEvent::TurnSubmitted { turn_id:noli_protocol::TurnId::new("next-turn"),binding_id:binding,text:"new user input".into(),images:vec![],delivery:noli_ui_api::PromptDelivery::Steer,context_source:None }]).unwrap();
+        core.decide(&thread,&[DecidedEvent::TurnSubmitted { turn_id:noli_protocol::TurnId::new("next-turn"),binding_id:binding,text:"new user input".into(),images:vec![],delivery:noli_ui_api::PromptDelivery::Steer,context_source:None,origin:None }]).unwrap();
         assert!(core.thread(&thread).unwrap().pending_thread_open.is_none());
         assert!(core.create_thread_from_request(&thread,"pending").is_err());
     }
@@ -1292,7 +1292,7 @@ mod tests {
         assert!(core.decide(&thread, &[DecidedEvent::TurnSubmitted {
             turn_id: noli_protocol::TurnId::new("invalid"), binding_id: crate::BindingId::new("missing"),
             text: "continue".into(), images: vec![], delivery: noli_ui_api::PromptDelivery::Prompt,
-            context_source: None,
+            context_source: None, origin: None,
         }]).is_err());
         assert!(core.thread(&thread).unwrap().pending_finish.is_some());
         submit(&core, &thread, &binding);
@@ -1460,7 +1460,7 @@ mod tests {
         decide(&core, &thread, vec![DecidedEvent::TurnSubmitted {
             turn_id: noli_protocol::TurnId::new("new-input"), binding_id: binding,
             text: "continue".into(), images: vec![], delivery: noli_ui_api::PromptDelivery::FollowUp,
-            context_source: None,
+            context_source: None, origin: None,
         }]).unwrap();
         assert_eq!(core.thread(&thread).unwrap().snoozed_until_ms, None);
         core.rebuild_projections().unwrap();
@@ -2106,7 +2106,7 @@ mod tests {
                 "stale" => { let mut change = snapshot(ChangeRequestState::Merged, "stale", 1); change.merged_ms = Some(now_ms());
                     core.record_change_snapshot(&thread, &change).unwrap(); }
                 "busy" => { let binding = crate::BindingId::new("b"); decide(&core, &thread, vec![DecidedEvent::TurnSubmitted {
-                    turn_id: noli_protocol::TurnId::new("new-turn"), binding_id: binding, text: "new work".into(), images: vec![], delivery: noli_ui_api::PromptDelivery::Prompt, context_source: None }]).unwrap(); }
+                    turn_id: noli_protocol::TurnId::new("new-turn"), binding_id: binding, text: "new work".into(), images: vec![], delivery: noli_ui_api::PromptDelivery::Prompt, context_source: None, origin: None }]).unwrap(); }
                 "new_activity" => { let mut change = snapshot(ChangeRequestState::Merged, "old merge", now_ms());
                     change.merged_ms = Some(core.latest_user_activity_ms(&thread).unwrap() - 1);
                     core.record_change_snapshot(&thread, &change).unwrap(); }

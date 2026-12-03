@@ -104,6 +104,7 @@ async fn added_endpoint_routes(secret: &str, streaming: bool, llama: bool) {
         KeySecret::new(secret.into()),
         Some(ProviderKind::OpenAiCompatible),
         Some(up.base_url()),
+        None,
     )
     .await
     .unwrap();
@@ -115,6 +116,7 @@ async fn added_endpoint_routes(secret: &str, streaming: bool, llama: bool) {
         None,
         Some(up.base_url()),
         SyncChoice::ThisMachine,
+        None,
     )
     .await
     .unwrap();
@@ -337,7 +339,7 @@ async fn loopback_add_persists_explicit_scope_with_and_without_key() {
     for sync in [SyncChoice::ThisMachine, SyncChoice::Fleet] {
         for secret in ["", "loopback-key-fixture"] {
             let added = rpc_keys::handle_add(&service, KeySecret::new(secret.into()),
-                ProviderKind::OpenAiCompatible, None, Some(up.base_url()), sync).await.unwrap();
+                ProviderKind::OpenAiCompatible, None, Some(up.base_url()), sync, None).await.unwrap();
             let expected = if matches!(sync, SyncChoice::Fleet) {
                 noli_gateway::accounts::SecretSyncScope::Fleet
             } else {
@@ -404,6 +406,7 @@ async fn keyless_auth_rejection_requests_a_key_while_keyed_rejection_stays_rejec
                 KeySecret::new(secret.into()),
                 Some(ProviderKind::OpenAiCompatible),
                 Some(up.base_url()),
+                None,
             )
             .await
             .unwrap();
@@ -415,6 +418,7 @@ async fn keyless_auth_rejection_requests_a_key_while_keyed_rejection_stays_rejec
                 None,
                 Some(up.base_url()),
                 SyncChoice::ThisMachine,
+                None,
             )
             .await
             .unwrap_err();
@@ -431,7 +435,7 @@ async fn compatible_profiles_repair_stale_snapshots_and_survive_restart() {
     up.repeat(Method::GET, "/v1/models", Reply::json(StatusCode::OK, &json!({"data":[{"id":"vision"},{"id":"text"}]})));
     let dir = tempfile::tempdir().unwrap();
     let service = open_service(dir.path());
-    let account = rpc_keys::handle_add(&service, KeySecret::new(String::new()), ProviderKind::OpenAiCompatible, None, Some(up.base_url()), SyncChoice::ThisMachine).await.unwrap();
+    let account = rpc_keys::handle_add(&service, KeySecret::new(String::new()), ProviderKind::OpenAiCompatible, None, Some(up.base_url()), SyncChoice::ThisMachine, None).await.unwrap();
     let mut caps = noli_gateway::provider::openai_compat::default_capabilities();
     caps.image_in = true;
     caps.context_window = Some(272000);

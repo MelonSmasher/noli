@@ -231,7 +231,7 @@ fn context() -> AttemptCtx {
     let id = AccountId::generate();
     let access = AccessGrant { generation: Default::default(), scopes: Default::default(), header: AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: "synthetic-fixture".to_owned().into() }, expires_ms: None };
     let account = AccountCtx {
-        record: AccountRecord { id: id.clone(), family: ProviderFamily::Anthropic, channel: Channel::ApiKey, label: "Strict loopback".into(), plan: None, secret: SecretRef::for_account(&id), state: AccountState::Ready, origin: MachineId::new("fixture"), sync: SecretSyncScope::ThisMachine, created_ms: 1, updated_ms: 1 },
+        record: AccountRecord { id: id.clone(), family: ProviderFamily::Anthropic, channel: Channel::ApiKey { workspace_id: None }, label: "Strict loopback".into(), plan: None, secret: SecretRef::for_account(&id), state: AccountState::Ready, origin: MachineId::new("fixture"), sync: SecretSyncScope::ThisMachine, created_ms: 1, updated_ms: 1 },
         access: access.clone(), proxy: None, headers: HeaderMap::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -325,7 +325,7 @@ async fn strict_anthropic_to_openai_api_runtime_loopback_keeps_generation_contra
     let request = parse_request(WireProtocol::OpenAiResponses, &translated, None).unwrap();
     let mut ctx = context();
     ctx.account.record.family = ProviderFamily::OpenAi;
-    ctx.account.record.channel = Channel::ApiKey;
+    ctx.account.record.channel = Channel::ApiKey { workspace_id: None };
     ctx.access.header = AuthHeader::Bearer("synthetic-fixture".to_owned().into());
     ctx.account.access = ctx.access.clone();
     ctx.upstream_model = "gpt-5.4".into();
@@ -350,7 +350,7 @@ fn resolved_alias_cannot_evade_fine_tuned_generation_contract() {
         requested_model: "public-alias".into(), upstream_model: "ft:gpt-4o:fixture".into(),
         account: AccountId::new("synthetic-account"), account_label: "Synthetic".into(),
         enabled: true, unavailable_reason: None, family: ProviderFamily::OpenAi,
-        channel: Channel::ApiKey, protocol: WireProtocol::OpenAiResponses,
+        channel: Channel::ApiKey { workspace_id: None }, protocol: WireProtocol::OpenAiResponses,
         name: "Alias".into(), capabilities, rule: ModelRule::default(),
         stale: false, created_ms: 0, prefix_pinned: false,
     };

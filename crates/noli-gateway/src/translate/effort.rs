@@ -54,6 +54,15 @@ impl EffortMapping {
                 .budget_range
                 .is_some_and(|(min, max)| (min..=max).contains(&budget))
     }
+    /// Narrows to what `other` also accepts identically: a level only where both
+    /// declare the same encoding, raw budgets only inside both ranges. A level one
+    /// source lacks (for example `none`) never hides the levels both share.
+    pub fn retain_shared(&mut self, other: &Self) {
+        self.levels.retain(|effort, encoding| other.levels.get(effort) == Some(encoding));
+        self.budget_range = self.budget_range.zip(other.budget_range)
+            .map(|((min, max), (other_min, other_max))| (min.max(other_min), max.min(other_max)))
+            .filter(|(min, max)| min <= max);
+    }
     /// Apply only an explicitly declared equivalence; otherwise reject.
     pub fn map(
         &self,

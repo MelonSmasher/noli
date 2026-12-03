@@ -313,7 +313,7 @@ impl Fixture {
             DecidedEvent::ThreadReviewContextObserved {
                 target_key: self.repository_key(), head_key: self.repository_key(), branch: "feature".into(),
             },
-            DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: binding.clone(), text: "work".into(), images: vec![], delivery: ui::PromptDelivery::Prompt, context_source: None },
+            DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: binding.clone(), text: "work".into(), images: vec![], delivery: ui::PromptDelivery::Prompt, context_source: None, origin: None },
         ]).unwrap();
         self.runtime.core.record_observed(&thread, &[ObservedEvent {
             binding_id: binding, generation: None,
@@ -451,7 +451,7 @@ fn apply_settlement_guard(f:&Fixture,thread:&str,sup:&Supervisor,guard:&str) {
         "new input" | "old merge" => {
             let turn=p::TurnId::new(uuid::Uuid::new_v4().to_string());
             let binding=f.runtime.core.latest_binding(&ThreadId::new(thread)).unwrap().unwrap();
-            let mut events=vec![DecidedEvent::TurnSubmitted {turn_id:turn.clone(),binding_id:binding.id,text:"new work".into(),images:vec![],delivery:ui::PromptDelivery::Prompt,context_source:None}];
+            let mut events=vec![DecidedEvent::TurnSubmitted {turn_id:turn.clone(),binding_id:binding.id,text:"new work".into(),images:vec![],delivery:ui::PromptDelivery::Prompt,context_source:None,origin:None}];
             if guard=="old merge" {events.push(DecidedEvent::TurnFailed {turn_id:turn,error:"completed fixture".into()});}
             f.runtime.core.decide(&ThreadId::new(thread),&events).unwrap();
         }

@@ -1,7 +1,7 @@
 //! Authentication ownership, account projections and UI login progress.
 use crate::runtime::{Failure, Result};
 use noli_gateway::accounts::{AccountRecord, AccountState, AccountStore, SecretSyncScope};
-use noli_gateway::auth::keycheck::{DetectionSource, KeyChecker, KeyOutcome, KeyReport};
+use noli_gateway::auth::keycheck::{DetectionSource, KeyChecker, KeyOutcome, KeyReport, Refusal};
 use noli_gateway::auth::lifecycle::{AccountError, AccountManager, AccountSettings, now_ms};
 use noli_gateway::auth::native::{NativeCredentialClient, NativeLoginContext, OAuthError};
 use noli_gateway::auth::refresh::{AlwaysRefreshGate, CredentialGeneration, RefreshAccessProvider};
@@ -533,7 +533,7 @@ fn view(manager: &AccountManager, row: &AccountRecord, observed_at: i64) -> Resu
         provider_label: label(row.family).into(),
         label: row.label.clone(),
         kind: match row.channel {
-            Channel::ApiKey => ui::AccountKind::ApiKey,
+            Channel::ApiKey { .. } => ui::AccountKind::ApiKey,
             Channel::Vertex { .. } => ui::AccountKind::ServiceAccount,
             Channel::Custom { .. } => ui::AccountKind::Custom,
             _ => ui::AccountKind::Subscription,
@@ -595,6 +595,9 @@ pub(super) fn key_view(report: &KeyReport) -> ui::KeyCheck {
             KeyOutcome::Rejected => ui::KeyResult::Rejected {
                 message: "The key was not accepted; check the key and provider.".into(),
             },
+            KeyOutcome::Refused(refusal) => ui::KeyResult::Rejected {
+                message: refusal_message(*refusal).into(),
+            },
             KeyOutcome::NeedsKey => ui::KeyResult::Rejected {
                 message: "This endpoint needs a key. Paste its API key to connect.".into(),
             },
@@ -608,6 +611,18 @@ pub(super) fn key_view(report: &KeyReport) -> ui::KeyCheck {
                 provider: provider.unwrap_or(ui::ProviderKind::Anthropic),
             },
         },
+    }
+}
+
+/// Fixed guidance for Anthropic's classified refusals; provider text never escapes.
+pub(super) fn refusal_message(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Authentication => "Anthropic did not accept this key. Check that it is a current Claude Console API key.",
+        Refusal::Permission => "This key's role can't make Claude API requests in this workspace. Ask an organization admin, or use a key from a workspace where you can use the API.",
+        Refusal::WorkspaceRequired => "This key is scoped to your organization, so it needs a workspace. Enter a workspace ID (wrkspc_…) from Console → Workspaces, or use a key scoped to one workspace.",
+        Refusal::WorkspaceInvalid => "That isn't a valid workspace ID. Copy the ID (wrkspc_…) from Console → Workspaces.",
+        Refusal::WorkspaceUnavailable => "This key can't use that workspace. Check the workspace ID and that the key's owner can access the workspace.",
+        Refusal::Billing => "Anthropic reports no available credit or a reached spend limit for this organization. Check Console → Billing.",
     }
 }
 

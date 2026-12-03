@@ -143,6 +143,9 @@ pub enum DecidedEvent {
         delivery: PromptDelivery,
         #[serde(default)]
         context_source: Option<String>,
+        /// Server-owned provenance of a turn the human did not send.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<noli_ui_api::TurnOrigin>,
     },
     /// A server-owned follow-up, independent of the native agent queue.
     #[serde(rename = "queued.added")]

@@ -307,6 +307,8 @@ async fn token_headers_revocation_expiry_and_spoofed_attribution() {
             .header("x-task-id", "forged-task")
             .header("x-subagent-id", "forged-subagent")
             .header("anthropic-version", "2023-06-01")
+            .header("anthropic-beta", "fine-grained-tool-streaming-2025-05-14")
+            .header("anthropic-beta", "mid-conversation-output-config-2026-07-01")
             .body(r#"{"model":"m","messages":[]}"#)
             .send()
             .await
@@ -319,7 +321,9 @@ async fn token_headers_revocation_expiry_and_spoofed_attribution() {
         assert!(request.subagent_hint.is_none());
         let root = noli_gateway::router::AffinityKey::for_caller(&expected, "managed-root");
         assert_eq!(request.affinity.as_ref(), Some(&root));
-        assert_eq!(request.forward_headers.len(), 1);
+        assert_eq!(request.forward_headers.len(), 3);
+        assert_eq!(request.forward_headers.get_all("anthropic-beta").iter().collect::<Vec<_>>(),
+            ["fine-grained-tool-streaming-2025-05-14", "mid-conversation-output-config-2026-07-01"]);
         assert_eq!(request.forward_headers["anthropic-version"], "2023-06-01");
     }
     let response = harness
@@ -2931,7 +2935,15 @@ finally {{ await provider.close(); }}
     let matching = r#""metadata":{"user_id":"{\"session_id\":\"native\"}"}"#;
     for (fields, header, provenance, status) in [
         (matching, Some("native"), "owned", 200),
-        (matching, Some("native"), "absent", 400),
+        // #148: OMP's untagged judgment requests carry their own producer's
+        // exact hint; without it they are admitted the same way.
+        (matching, Some("native"), "absent", 200),
+        (r#""metadata":{"user_id":"{\"session_id\":\"child\"}"}"#, Some("child"), "absent", 200),
+        (matching, None, "absent", 400),
+        (matching, Some("child"), "absent", 400),
+        (r#""metadata":{"user_id":"{\"session_id\":\"foreign\"}"}"#, Some("foreign"), "absent", 400),
+        (r#""metadata":{"user_id":"{\"session_id\":\"native:side:conversation:topic\"}"}"#, Some("native:side:conversation:topic"), "absent", 400),
+        (r#""metadata":{"user_id":"{\"session_id\":\"native\",\"account_uuid\":\"extra\"}"}"#, Some("native"), "absent", 400),
         (matching, None, "owned", 401),
         (matching, Some("native"), "forged", 401),
         (matching, Some("native"), "foreign", 401),
@@ -2973,7 +2985,8 @@ finally {{ await provider.close(); }}
         (r#""metadata":{"user_id":"{\"session_id\":\"foreign\",\"session_\\u0069d\":\"native\"}"}"#, Some("native"), "owned", 400),
         (r#""metadata":null,"metadata":{"user_id":"{\"session_id\":\"native\"}"}"#, Some("native"), "owned", 400),
         (r#""metadata":null,"metad\u0061ta":{"user_id":"{\"session_id\":\"native\"}"}"#, Some("native"), "owned", 400),
-        (r#""metadata":{"user_id":"{\"session_id\":\"native\"}"},"omitOmpSessionMetadata":true"#, Some("native"), "absent", 400),
+        (r#""metadata":{"user_id":"{\"session_id\":\"native\"}"},"omitOmpSessionMetadata":true"#, None, "absent", 400),
+        (r#""metadata":{"user_id":"{\"session_id\":\"foreign\"}"},"omitOmpSessionMetadata":true"#, Some("foreign"), "absent", 400),
     ] {
         let original = format!(r#"{{"model":"m","messages":[{{"role":"user","content":"hello"}}],"max_tokens":8,"stream":true,{fields}}}"#);
         let reference = claude_request::register_facts(&root, "native", &claude_request::facts("native"));

@@ -513,7 +513,7 @@ fn disabled_thinking_keeps_output_effort_opaque_and_admits_sampling() {
         requested_model: MODEL.into(), upstream_model: MODEL.into(),
         account: crate::ids::AccountId::new("synthetic-account"), account_label: "synthetic".into(),
         enabled: true, unavailable_reason: None, family: crate::provider::ProviderFamily::Anthropic,
-        channel: crate::provider::Channel::ApiKey, protocol: WireProtocol::AnthropicMessages, name: MODEL.into(),
+        channel: crate::provider::Channel::ApiKey { workspace_id: None }, protocol: WireProtocol::AnthropicMessages, name: MODEL.into(),
         capabilities: crate::provider::anthropic::thinking::capabilities(MODEL).unwrap(),
         rule: Default::default(), stale: false, created_ms: 0, prefix_pinned: false,
     };

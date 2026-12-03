@@ -158,6 +158,7 @@ fn thread(f: &Fixture, name: &str) -> ThreadId {
                     images: vec![],
                     delivery: ui::PromptDelivery::Prompt,
                     context_source: None,
+                    origin: None,
                 },
                 DecidedEvent::TurnFailed {
                     turn_id: noli_protocol::TurnId::new(format!("turn-{name}")),

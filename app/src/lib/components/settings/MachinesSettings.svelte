@@ -9,6 +9,10 @@
     transportText,
   } from "$lib/sources";
   import type { MachineView, OmpSetup, OmpUpdate } from "@melonsmasher/noli-contracts";
+  import {
+    componentUpdate, isProvider, providerProgress, providerUpdates, supportsUpdateFeature as supports,
+    updateComponents as components, updateKey, updateKinds, type UpdateKind,
+  } from "$lib/software-updates.svelte";
   import Icon from "../Icon.svelte";
   import { DEVICE_ICONS, deviceIcons, iconSyncState } from "$lib/deviceIcons.svelte";
   import SettingsSection from "./SettingsSection.svelte";
@@ -23,31 +27,12 @@
   let busy = $state(false);
   let rescanning = $state<string | null>(null);
   let iconPicker = $state<string | null>(null);
-  const updateKinds = ["omp", "bridge", "codex", "claude_code"] as const;
-  type UpdateKind = typeof updateKinds[number];
-  const components = {
-    omp: { field: "update", title: "Agent", label: "OMP", check: "omp.update_check", install: "omp.update" },
-    bridge: { field: "bridge_update", title: "Noli plugin", label: "omp-noli", check: "bridge.update_check", install: "bridge.update" },
-    codex: { field: "codex_update", title: "Codex", label: "Codex", check: "codex.update_check", install: "codex.update" },
-    claude_code: { field: "claude_code_update", title: "Claude Code", label: "Claude Code", check: "claude_code.update_check", install: "claude_code.update" },
-  } as const;
   let updateRequests = $state<Record<string, boolean>>({});
   let updateErrors = $state<Record<string, string>>({});
   let installRequests = $state<Record<string, boolean>>({});
   let installErrors = $state<Record<string, string>>({});
   let pairRequests = $state<Record<string, boolean>>({});
   let pairErrors = $state<Record<string, string>>({});
-  const supports = (machineId: string, feature: string) => {
-    const state = store.machines.find(view => view.machine.id === machineId)?.state;
-    return state?.state === "connected" && state.features?.includes(feature) === true;
-  };
-  const updateKey = (machineId: string, kind: UpdateKind) => JSON.stringify([machineId, kind]);
-  const updateOf = (machineId: string, setup: OmpSetup | null | undefined, kind: UpdateKind): OmpUpdate | undefined => {
-    // Empty state is a supported server waiting for its first check, not an
-    // unsupported command family. Only negotiated features establish support.
-    if ((kind === "codex" || kind === "claude_code") && !supports(machineId, "provider_cli_updates@1")) return undefined;
-    return setup?.[components[kind].field];
-  };
 
   /** Only OMP and omp-noli share activation admission. Provider CLIs are independent. */
   function installBlocked(machineId: string, kind: UpdateKind, setup: OmpSetup | null | undefined): boolean {
@@ -55,7 +40,7 @@
       return !!(pairRequests[machineId] || installRequests[updateKey(machineId, "omp")] || installRequests[updateKey(machineId, "bridge")]
         || setup?.update?.updating || setup?.bridge_update?.updating || setup?.install && !setup.install.error);
     }
-    return !!(installRequests[updateKey(machineId, kind)] || updateOf(machineId, setup, kind)?.updating);
+    return providerUpdates.status(machineId, kind).busy;
   }
 
   /** This client's request failure first, then the server's recorded one. */
@@ -86,9 +71,10 @@
   }
 
   async function checkUpdate(machineId: string, kind: UpdateKind) {
+    if (isProvider(kind)) return providerUpdates.check(machineId, kind);
     const key = updateKey(machineId, kind);
     const setup = store.servers[machineId]?.info?.omp_setup;
-    const update = updateOf(machineId, setup, kind);
+    const update = componentUpdate(setup, kind);
     if (!update || updateRequests[key] || update.checking || installBlocked(machineId, kind, setup)
       || !store.isConnected(machineId)) return;
     updateRequests[key] = true;
@@ -103,10 +89,14 @@
     }
   }
 
-  async function installUpdate(machineId: string, kind: UpdateKind) {
+  async function installUpdate(machineId: string, kind: UpdateKind, offerId?: string, allowSetup = false) {
+    if (isProvider(kind)) {
+      if (offerId) await providerUpdates.install(machineId, kind, offerId, allowSetup);
+      return;
+    }
     const key = updateKey(machineId, kind);
     const setup = store.servers[machineId]?.info?.omp_setup;
-    const update = updateOf(machineId, setup, kind);
+    const update = componentUpdate(setup, kind);
     if (!update?.available_version || !update.can_update || updateRequests[key] || update.checking
       || installBlocked(machineId, kind, setup) || !store.isConnected(machineId)) return;
     installRequests[key] = true;
@@ -209,12 +199,15 @@
       {@const omp = info.agents.find((a) => a.state === "available") ?? info.agents[0]}
       {#each updateKinds as component}
         {@const componentInfo = components[component]}
-        {@const componentUpdate = updateOf(m.id, setup, component)}
+        {@const provider = isProvider(component) ? providerUpdates.status(m.id, component) : null}
+        {@const componentUpdate = provider ? provider.update : setup?.[componentInfo.field]}
         {@const key = updateKey(m.id, component)}
-        {@const checking = !!(updateRequests[key] || componentUpdate?.checking)}
-        {@const failure = failureOf(key, componentUpdate)}
-        {@const installing = !!(installRequests[key] || componentUpdate?.updating)}
-        {@const blocked = installBlocked(m.id, component, setup)}
+        {@const checking = provider ? provider.checking : !!(updateRequests[key] || componentUpdate?.checking)}
+        {@const failure = provider ? provider.failure : failureOf(key, componentUpdate)}
+        {@const installing = provider ? provider.busy : !!(installRequests[key] || componentUpdate?.updating)}
+        {@const blocked = provider ? provider.busy : installBlocked(m.id, component, setup)}
+        {@const providerTarget = provider?.pending?.offer ?? provider?.target}
+        {@const target = provider ? providerTarget?.version : componentUpdate?.available_version}
         {@const installLabel = componentUpdate?.current_version ? "Update" : "Install"}
         <SettingsRow id={`machine-${encodeURIComponent(m.id)}-${component}`} title={componentInfo.title} labelled={false}>
           {#snippet description()}
@@ -222,16 +215,27 @@
             {:else}<span class="mono" class:missing={!componentUpdate?.current_version}>{componentUpdate ? componentUpdate.current_version ?? "Not installed" : "Version not reported"}</span>{/if}
           {/snippet}
           {#snippet status()}
-            <span class="update-status" role="status">{@render updateStatus(componentUpdate, key)}</span>
+            <span class="update-status" role="status">
+              {#if provider && componentUpdate}
+                {#if target}<span class="update">{target} available{providerTarget?.sdkVersion ? ` (SDK ${providerTarget.sdkVersion})` : ""}</span>{/if}
+                {#if checking}<span>Checking for updates…</span>
+                {:else if installing}<span>{providerProgress(componentUpdate.phase, !!componentUpdate.current_version)}</span>
+                {:else if provider.succeeded && provider.succeeded.id !== providerTarget?.id}<span>{provider.initialInstall ? "Installed" : "Updated to"} {provider.succeeded.version}{provider.succeeded.sdkVersion ? ` (SDK ${provider.succeeded.sdkVersion})` : ""}</span>
+                {:else if !componentUpdate.current_version}<span>Not installed</span>
+                {:else if !target && !failure && !provider.failedOffer}<span>{componentUpdate.checked_ms != null ? "Up to date" : "Not checked for updates"}</span>{/if}
+                {#if target && !componentUpdate.can_update}<span>Not managed by Noli; update it outside Noli</span>{/if}
+              {:else}{@render updateStatus(componentUpdate, key)}{/if}
+            </span>
             {#if componentUpdate?.checked_ms != null}<span>Last checked {relativeTime(componentUpdate.checked_ms) === "now" ? "just now" : `${relativeTime(componentUpdate.checked_ms)} ago`}</span>{/if}
             {#if failure}<span class="update-error" role="alert">{componentInfo.label} {failure.check ? "update check failed" : componentUpdate?.current_version ? "update failed" : "install failed"}: {failure.text}</span>{/if}
+            {#if provider?.failedOffer}<span class="update-error" role="alert">{componentInfo.label} update failed: {provider.failedOffer.text}</span>{/if}
           {/snippet}
           {#snippet control()}
             {#if componentUpdate}
-              {#if componentUpdate.available_version && componentUpdate.can_update}
+              {#if target && componentUpdate.can_update}
                 <button id={`machine-${encodeURIComponent(m.id)}-${component}-install`} class="btn primary sm" type="button" aria-label={`${installLabel} ${componentInfo.label} on ${m.label}`} aria-busy={installing}
-                  data-tooltip={`${installLabel} ${componentInfo.label} ${componentUpdate.available_version} for Noli`}
-                  disabled={blocked || checking} onclick={() => installUpdate(m.id, component)}>
+                  data-tooltip={`${installLabel} ${componentInfo.label} ${target} for Noli`}
+                  disabled={provider ? !provider.ready : blocked || checking} onclick={() => installUpdate(m.id, component, provider?.target?.id, installLabel === "Install")}>
                   {#if installing}<span class="spinner sm"></span>{/if}
                   {failure && !failure.check ? `Retry ${installLabel.toLowerCase()}` : installLabel}
                 </button>

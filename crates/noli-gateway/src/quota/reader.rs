@@ -1003,7 +1003,7 @@ mod tests {
         let account = AccountId::new("absent");
         store.upsert(AccountRecord {
             id: account.clone(), secret: SecretRef::for_account(&account), family: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey, label: "Test".into(), plan: None, state: AccountState::Ready,
+            channel: Channel::ApiKey { workspace_id: None }, label: "Test".into(), plan: None, state: AccountState::Ready,
             origin: MachineId::new("test"), sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0,
         }).unwrap();
         store.write_blocking(|conn| conn.execute_batch("CREATE TABLE absence_updates(n INTEGER); INSERT INTO absence_updates VALUES(0); CREATE TRIGGER count_absence_updates AFTER UPDATE ON quota_window_absence BEGIN UPDATE absence_updates SET n=n+1; END;").map_err(db)).unwrap();

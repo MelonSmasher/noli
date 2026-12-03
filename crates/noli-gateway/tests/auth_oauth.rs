@@ -9,7 +9,7 @@ use serde_json::json;
 fn native_subscription_admission_is_closed_to_removed_providers_and_plan_keys() {
     for family in ProviderFamily::ALL {
         assert_eq!(native::supported(family, &Channel::Subscription), matches!(family, ProviderFamily::Anthropic | ProviderFamily::OpenAi));
-        assert!(!native::supported(family, &Channel::ApiKey));
+        assert!(!native::supported(family, &Channel::ApiKey { workspace_id: None }));
     }
 }
 

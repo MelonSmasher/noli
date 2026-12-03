@@ -111,7 +111,7 @@ impl Node {
                 channel: if subscription {
                     Channel::Subscription
                 } else {
-                    Channel::ApiKey
+                    Channel::ApiKey { workspace_id: None }
                 },
                 label: "Work plan".into(),
                 plan: None,
@@ -161,7 +161,7 @@ impl Node {
                 channel: if subscription {
                     Channel::Subscription
                 } else {
-                    Channel::ApiKey
+                    Channel::ApiKey { workspace_id: None }
                 },
                 upstream_model: "model".into(),
                 upstream_protocol: WireProtocol::OpenAiResponses,
@@ -681,7 +681,7 @@ async fn begin(
             n: 1,
             account: AccountId::new("account"),
             provider: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             upstream_model: "model".into(),
             upstream_protocol: WireProtocol::OpenAiResponses,
             route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),
@@ -720,7 +720,7 @@ async fn retry_bundles_count_request_once_and_colliding_origin_ids_remain_distin
             n: 2,
             account: AccountId::new("other-account"),
             provider: ProviderFamily::OpenAi,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             upstream_model: "other-model".into(),
             upstream_protocol: WireProtocol::OpenAiResponses,
             route_reason: ReasonCode::ColdPick(ScheduleMode::Balanced),
@@ -1400,7 +1400,7 @@ async fn legacy_usage_finality_is_unknown_without_erasing_observed_counters_or_c
 
 #[tokio::test]
 async fn upstream_diagnostic_roundtrips_replicates_and_restarts_without_provider_payloads() {
-    use noli_gateway::canonical::{ErrorClass, GatewayError, UpstreamDiagnostic, UpstreamErrorCode, UpstreamEvent, UpstreamPhase, UpstreamStatusSource};
+    use noli_gateway::canonical::{ErrorClass, GatewayError, ProviderRequestId, UpstreamDiagnostic, UpstreamErrorCode, UpstreamErrorDetail, UpstreamEvent, UpstreamPhase, UpstreamStatusSource};
     let [mut a, mut b, _] = fleet();
     let (request, attempt) = begin(&a, "diagnostic-request", "diagnostic-attempt", None).await;
     let diagnostic = UpstreamDiagnostic {
@@ -1409,6 +1409,7 @@ async fn upstream_diagnostic_roundtrips_replicates_and_restarts_without_provider
         error_type: Some(UpstreamErrorCode::from_token("fixture-secret https://private.invalid")),
         status_source: UpstreamStatusSource::Inferred, reported_status: None,
         transport_category: Some(noli_gateway::canonical::UpstreamTransportCategory::IoReset), websocket_close_code: None, context_tokens: None,
+        detail: Some(UpstreamErrorDetail::ImageDimensionsTooLarge), request_id: ProviderRequestId::parse("req_fleetLocal1"),
     };
     let mut ended = failed(20);
     ended.status = AttemptStatus::FailedAfterDelivery;
@@ -1423,8 +1424,11 @@ async fn upstream_diagnostic_roundtrips_replicates_and_restarts_without_provider
     let payload: String = a.db.query_row("SELECT payload_json FROM usage_outbox WHERE attempt_id=?1", [attempt.as_str()], |row| row.get(0)).unwrap();
     assert!(!payload.contains("fixture-secret"));
     assert!(!payload.contains("private.invalid"));
+    // Older peers' strict codecs reject the new fields; they stay in the local ledger.
+    assert!(!payload.contains("req_fleetLocal1") && !payload.contains("image_dimensions_too_large"), "{payload}");
     let record: UsageRecord = serde_json::from_str(&payload).unwrap();
-    assert_eq!(record.failure, Some(AttemptFailure::Upstream { diagnostic }));
+    let replicated = UpstreamDiagnostic { detail: None, request_id: None, ..diagnostic };
+    assert_eq!(record.failure, Some(AttemptFailure::Upstream { diagnostic: replicated }));
     assert_eq!(record.http_status, Some(101));
     let mut old: Value = serde_json::from_str(&payload).unwrap();
     old.as_object_mut().unwrap().remove("failure");
@@ -1450,9 +1454,9 @@ async fn upstream_diagnostic_roundtrips_replicates_and_restarts_without_provider
     assert_eq!(transfer(&a, &mut b), 2);
     b.apply();
     b.restart();
-    for node in [&a, &b] {
+    for (node, local) in [(&a, Some(AttemptFailure::Upstream { diagnostic })), (&b, record.failure)] {
         let details = node.reader().requests(query(Machines::Fleet), None, 10).unwrap().0;
-        assert_eq!(details[0].attempts[0].failure, record.failure);
+        assert_eq!(details[0].attempts[0].failure, local);
         assert_eq!(details[0].attempts[0].http_status, Some(101));
     }
     let local = a.reader().overview(query(Machines::Fleet)).unwrap();

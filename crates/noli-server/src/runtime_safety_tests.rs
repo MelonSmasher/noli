@@ -156,7 +156,7 @@ impl Agent for Controlled {
 async fn shutdown_closes_diagnostics_after_stopping_agents() {
     let f = Fixture::new();
     f.start().await;
-    f.runtime.shutdown().await;
+    assert!(f.runtime.shutdown().await);
     assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Stop)));
     let event = f.runtime.diagnostics.event(ui::DiagnosticsSubsystem::Runtime, ui::DiagnosticsLayer::Runtime,
         ui::DiagnosticsOperation::ServerStart, ui::DiagnosticsOutcome::Started);
@@ -165,6 +165,43 @@ async fn shutdown_closes_diagnostics_after_stopping_agents() {
     let event = f.runtime.diagnostics.event(ui::DiagnosticsSubsystem::Runtime, ui::DiagnosticsLayer::Runtime,
         ui::DiagnosticsOperation::ServerStart, ui::DiagnosticsOutcome::Started);
     f.runtime.record_diagnostic(event);
+}
+
+#[tokio::test]
+async fn shutdown_drain_is_unclean_when_agent_stop_fails() {
+    let f = Fixture::new();
+    f.start().await;
+    f.agent.inner.queue_result(OpKind::Stop, Err(p::AgentError::Internal { message: "Stop failed".into() }));
+    assert!(!f.runtime.shutdown().await);
+    assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Stop)));
+}
+
+#[tokio::test]
+async fn shutdown_drain_is_unclean_when_agent_stop_times_out() {
+    let f = Fixture::new();
+    f.start().await;
+    let stop = f.agent.gate(OpKind::Stop);
+    let runtime = f.runtime.clone();
+    let shutdown = tokio::spawn(async move { runtime.shutdown().await });
+    notified(&stop.entered).await;
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(25)).await;
+    assert!(!shutdown.await.unwrap());
+}
+
+#[tokio::test]
+async fn shutdown_drain_stays_clean_when_a_child_transcript_is_permanently_rejected() {
+    let f = Fixture::new();
+    let sup = f.start().await;
+    install_capture_roster(&sup);
+    let rejected = || p::AgentError::Child { code: "unknown_agent".into(), message: "output unavailable".into() };
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Err(rejected()));
+    assert!(f.runtime.capture_children(&f.thread, &sup).await.is_err());
+    // An idle child whose output can never be read must not block desktop
+    // updates: the final read is best effort, as for any quit.
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Err(rejected()));
+    assert!(f.runtime.shutdown().await);
+    assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Stop)));
 }
 
 pub(super) struct Fixture {
@@ -2145,6 +2182,44 @@ async fn child_capture_worker_backs_off_a_stuck_child_alone_and_names_it() {
     assert_eq!(scripted_reads(&f, "b").len(), 1);
 }
 
+/// #167: a bridge read that fails in transport (OMP too busy to answer) is
+/// retried after the child's own backoff like a timeout, never reported on
+/// the first miss; a failure that persists warns once under the worker's
+/// notice source, and the next clean pass retracts that warning.
+#[tokio::test]
+async fn child_capture_worker_retries_transport_failures_quietly_and_retracts_their_warning() {
+    let f = Fixture::persistent();
+    let sup = f.start().await;
+    let busy = || Err(p::AgentError::Transport { message: "Bridge request timed out; delivery may have occurred".into() });
+    let sourced = |f: &Fixture| f.live.lock().iter().filter_map(|event| match event {
+        ui::LiveEvent::Notice { level, message, source } => Some((*level, message.clone(), source.clone())), _ => None,
+    }).collect::<Vec<_>>();
+    tokio::time::pause();
+    // One miss, then success: no notice at all.
+    f.agent.inner.queue_result(OpKind::AgentsOutput, busy());
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Ok(child_page("First", None)));
+    f.event(&sup, controls(false));
+    assert!(until_paused(Duration::from_secs(30), || child_changes(&f, "child") == 1).await);
+    assert_eq!(output_reads(&f, "child"), 2);
+    assert!(sourced(&f).is_empty(), "{:?}", sourced(&f));
+    // A failure that persists is reported once, then retracted on recovery.
+    for _ in 0..child_history::TIMEOUTS_REPORTED_AFTER { f.agent.inner.queue_result(OpKind::AgentsOutput, busy()); }
+    f.agent.inner.queue_result(OpKind::AgentsOutput, Ok(child_page("Second", None)));
+    set_child_tokens(&sup, 1);
+    sup.children_changed.notify_one();
+    // The save announces the history before the worker retracts its warning.
+    let recovered = until_paused(Duration::from_secs(60), || child_changes(&f, "child") == 2 && sourced(&f).len() == 2).await;
+    tokio::time::resume();
+    assert!(recovered);
+    assert_eq!(output_reads(&f, "child"), 2 + child_history::TIMEOUTS_REPORTED_AFTER as usize + 1);
+    let source = Some(child_history::NOTICE_SOURCE.to_owned());
+    let notices = sourced(&f);
+    assert_eq!(notices.len(), 2, "{notices:?}");
+    assert_eq!((notices[0].0, &notices[0].2), (ui::NoticeLevel::Warning, &source));
+    assert!(notices[0].1.contains("Reading child \"child\" keeps failing: Bridge request timed out"), "{}", notices[0].1);
+    assert_eq!((notices[1].1.as_str(), &notices[1].2), ("", &source));
+}
+
 /// Captures 32 finished two-page children, restarts OMP (forgetting in-memory
 /// observations as `synchronize` does), and captures again after one child
 /// grew and one had an older line rewritten with its newest page and line
@@ -3471,7 +3546,7 @@ async fn referenced_thread_reads_require_durable_scoped_grant_and_owning_session
     let record = serde_json::json!({"version":1,"kind":"thread","label":"Referenced","mode":"live","text":"","source":{"serverId":f.runtime.identity.server_id,"threadId":f.thread,"machineId":"ui-local-key","referenceId":grant.reference_id}});
     let token: String = record.to_string().bytes().map(|byte| format!("%{byte:02X}")).collect();
     let turn = p::TurnId::new("reference-grant");
-    f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: binding.id.clone(), text: format!("[Referenced](noli-context:{token})"), context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt }]).unwrap();
+    f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnSubmitted { turn_id: turn.clone(), binding_id: binding.id.clone(), text: format!("[Referenced](noli-context:{token})"), context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt, origin: None }]).unwrap();
     assert!(read(request(FakeAgent::SESSION_ID, args.clone())).await.is_err());
     f.runtime.core.decide(&ThreadId::new(&f.thread), &[DecidedEvent::TurnDispatched { turn_id: turn.clone() }]).unwrap();
     let value = read(request(FakeAgent::SESSION_ID, args.clone())).await.unwrap();
@@ -3597,7 +3672,7 @@ async fn accept_then_execute_baseline_waits_for_launch() {
     let legacy = tokio::spawn(async move {
         let sup = runtime.supervisor(&thread);
         let _action = sup.action.lock().await;
-        runtime.send_locked(&thread, &sup, "baseline".into(), None, vec![], ui::PromptDelivery::Prompt, false, None, None, None).await.unwrap()
+        runtime.send_locked(&thread, &sup, "baseline".into(), None, vec![], ui::PromptDelivery::Prompt, false, None, None, None, None).await.unwrap()
     });
     notified(&launch.entered).await;
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -4003,6 +4078,40 @@ async fn accept_then_execute_compact_returns_before_native_compaction() {
     accepted_effects_finished(&f).await;
     assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Compact { .. })));
     assert!(!f.runtime.supervisor(&f.thread).state.lock().maintenance);
+}
+
+#[tokio::test]
+async fn compact_runs_while_the_idle_parent_awaits_background_work() {
+    let f = Fixture::new();
+    let sup = f.start().await;
+    let work = p::WorkState {
+        settled: false, streaming: false, admitted_submission: false,
+        queued: 0, hidden_queued: 0, pending_async_work: true,
+        jobs: vec![p::BackgroundJob { id: "lane".into(), kind: p::JobKind::Task,
+            label: "long lane".into(), started_ms: 1, agent_id: Some("child".into()) }],
+        undelivered_results: 0,
+    };
+    f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpWork { work: Some(work) } });
+    f.event(&sup, AgentEvent::SessionSettlement { settled: false });
+    let child: p::SubagentInfo = serde_json::from_value(serde_json::json!({
+        "id": "child", "agent": "task", "description": null, "status": "running",
+        "task": null, "current_tool": null, "last_intent": null,
+        "tool_count": 0, "tokens": 0, "cost": 0.0, "duration_ms": 0,
+        "kind": "sub", "state": "running", "live": true,
+    })).unwrap();
+    f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpSubagents { agents: vec![child] } });
+    assert_eq!(f.runtime.summary(&f.thread).unwrap().activity, ui::ThreadActivity::Waiting);
+    assert!(f.runtime.handoff(&f.thread).await.is_err(), "handoff still needs a settled agent");
+    tokio::time::timeout(Duration::from_secs(2), f.runtime.compact(&f.thread)).await.unwrap().unwrap();
+    accepted_effects_finished(&f).await;
+    assert!(f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::Compact { .. })));
+    assert!(sup.state.lock().busy(), "compaction leaves the background work running");
+
+    // A parent turn still blocks compaction.
+    f.event(&sup, AgentEvent::TurnStarted { turn: None });
+    f.event(&sup, AgentEvent::SessionStatus { status: p::SessionStatus::Running });
+    let blocked = f.runtime.compact(&f.thread).await.unwrap_err();
+    assert!(blocked.to_string().contains("before compacting"), "{blocked}");
 }
 
 #[tokio::test]

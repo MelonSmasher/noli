@@ -135,10 +135,25 @@ pub struct PlanSavings {
     pub api_equivalent_usd: Money,
     pub configured_plan_cost_usd: Option<f64>,
     pub value_ratio: Option<f64>,
+    /// Unpriced accounts this machine lists in Settings, by label.
     pub missing_price_accounts: Vec<String>,
+    /// Used plans with no record on this machine: another machine's local
+    /// sign-in or a removed one. Settings lists an account only while a
+    /// connected machine holds it, so these are priced by their ledger ID.
+    /// Priced ones stay listed so their price can be corrected.
+    #[serde(default)]
+    pub unlisted_accounts: Vec<UnlistedPlanAccount>,
     /// Multi-machine queries use shared prices, never the answering host's bill.
     pub uses_fleet_prices: bool,
     pub account_selection_complete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct UnlistedPlanAccount {
+    pub account_id: String,
+    pub label: String,
+    /// Effective monthly price for the answered scope; None is unpriced.
+    pub monthly_plan_usd: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

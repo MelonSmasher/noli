@@ -134,6 +134,10 @@ pub(crate) fn comparison_text(response: &serde_json::Value, now_ms: i64, width: 
             .map(|one| vec![one])
             .unwrap_or_default(),
     };
+    let peers: Vec<noli_mesh::MeshPeer> = response
+        .get("peers")
+        .and_then(|list| serde_json::from_value(list.clone()).ok())
+        .unwrap_or_default();
     let mut out = String::new();
     for pairing in pairings.iter().filter(|p| {
         matches!(p.state.as_str(), "pending" | "approved")
@@ -143,12 +147,18 @@ pub(crate) fn comparison_text(response: &serde_json::Value, now_ms: i64, width: 
         if !out.is_empty() {
             out.push('\n');
         }
-        pairing_text(&mut out, pairing, width);
+        pairing_text(&mut out, pairing, offers_fleet_sync(&peers, pairing), width);
     }
     out
 }
 
-fn pairing_text(out: &mut String, pairing: &Pairing, width: usize) {
+/// Fleet sync is offered only to a requester this host discovered as a Noli
+/// server. A phone runs none, so it is never offered (noli#142).
+pub(crate) fn offers_fleet_sync(peers: &[noli_mesh::MeshPeer], pairing: &Pairing) -> bool {
+    pairing.direction == "incoming" && peers.iter().any(|peer| peer.instance_id == pairing.instance_id)
+}
+
+fn pairing_text(out: &mut String, pairing: &Pairing, fleet_sync: bool, width: usize) {
     // The helper already strips control characters; never trust a terminal with them.
     let name: String = pairing.name.chars().filter(|c| !c.is_control()).collect();
     let request = &pairing.request_id;
@@ -201,6 +211,9 @@ fn pairing_text(out: &mut String, pairing: &Pairing, width: usize) {
         (false, false) => format!("Waiting for {name} to compare and approve. Then confirm here: noli-server mesh confirm {request}\n"),
         (false, true) => format!("{name} approved. If every emoji matches, confirm: noli-server mesh confirm {request}\n"),
     });
+    if fleet_sync && !approved {
+        out.push_str(&format!("Approving grants control only. If {name} is your own computer, also sync fleet settings, provider accounts and forge accounts with it: noli-server mesh approve {request} --fleet-sync\n"));
+    }
 }
 
 #[cfg(test)]
@@ -351,6 +364,21 @@ mod tests {
             80,
         );
         assert_eq!(both.matches("\n\n").count(), 1, "{both}");
+    }
+
+    #[test]
+    fn fleet_sync_is_offered_only_to_a_discovered_noli_server() {
+        let offer = "noli-server mesh approve r1 --fleet-sync\n";
+        let mut desktop = status(vec![pairing("incoming", "pending", "0000-0000-0000-0000")]);
+        desktop["peers"] = json!([{"peer_id": "node-desktop", "instance_id": "7".repeat(64), "name": "iPhone 16", "online": true, "paired": false}]);
+        let text = comparison_text(&desktop, 1_000, 80);
+        assert!(text.ends_with(&format!("If every emoji matches, approve: noli-server mesh approve r1\nApproving grants control only. If iPhone 16 is your own computer, also sync fleet settings, provider accounts and forge accounts with it: {offer}")), "{text}");
+        // A phone runs no Noli server, so this host never discovers it.
+        let phone = comparison_text(&status(vec![pairing("incoming", "pending", "0000-0000-0000-0000")]), 1_000, 80);
+        assert!(!phone.contains("--fleet-sync"), "{phone}");
+        // Once approved, the request no longer offers it.
+        desktop["pairings"][0]["state"] = json!("approved");
+        assert!(!comparison_text(&desktop, 1_000, 80).contains("--fleet-sync"));
     }
 
     #[test]

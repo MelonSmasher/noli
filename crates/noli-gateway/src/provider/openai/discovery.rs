@@ -8,7 +8,7 @@ pub(super) async fn discover(
     account: &AccountCtx,
     cancel: &CancellationToken,
 ) -> Result<Vec<DiscoveredModel>, ProviderError> {
-    if account.record.family != ProviderFamily::OpenAi || account.record.channel != Channel::ApiKey {
+    if account.record.family != ProviderFamily::OpenAi || !matches!(account.record.channel, Channel::ApiKey { .. }) {
         return Err(ProviderError::Unsupported("OpenAI account channel or family".into()));
     }
     let url = adapter.endpoint(&account.record.channel, "models")?;

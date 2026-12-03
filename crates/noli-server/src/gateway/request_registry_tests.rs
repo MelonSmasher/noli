@@ -121,10 +121,24 @@ fn session_metadata_inspection_rejects_ambiguous_shapes_without_rewriting_bytes(
         assert!(!matched, "{original}");
         assert_eq!(stripped.as_ref(), original.as_bytes());
     }
-    let original = Bytes::from_static(br#"{"metadata":{"user_id":"{\"session_id\":\"root\"}"}}"#);
-    let (same, tag, matched) = strip_tag(original.clone(), Some("root")).unwrap();
-    assert!(tag.is_none() && !matched);
-    assert_eq!(same.as_ptr(), original.as_ptr());
+    // Untagged helpers (OMP's judgments) match only their own exact session:
+    // never a side form, which needs an owned reference.
+    for (metadata, header, expected) in [
+        (r#"{"user_id":"{\"session_id\":\"root\"}"}"#, "root", true),
+        (r#"{"user_id":"{\"session_id\":\"root\"}"}"#, "child", false),
+        (r#"{"user_id":"{\"session_id\":\"root\"}"}"#, "root:side:conversation:topic", false),
+        (r#"{"user_id":"{\"session_id\":\"root\",\"account_uuid\":\"extra\"}"}"#, "root", false),
+    ] {
+        let original = Bytes::from(format!(r#"{{"metadata":{metadata}}}"#));
+        let (same, tag, matched) = strip_tag(original.clone(), Some(header)).unwrap();
+        assert!(tag.is_none());
+        assert_eq!(matched, expected, "{metadata} / {header}");
+        assert_eq!(same.as_ptr(), original.as_ptr());
+    }
+    // A hint far beyond any producer session is rejected before decoding.
+    let padded = format!(r#"{{"metadata":{{"user_id":"{{\"session_id\":\"root\"}}{}"}}}}"#, " ".repeat(16 * 1024));
+    let (_, _, matched) = strip_tag(Bytes::from(padded), Some("root")).unwrap();
+    assert!(!matched);
 }
 
 #[test]

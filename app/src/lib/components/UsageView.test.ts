@@ -54,6 +54,7 @@ async function usageView() {
     // Checkouts come from `globalThis.usageCheckouts`: [machine, server ID, project][].
     "$lib/store.svelte": module('export const THIS_DEVICE = "this-device"; const checkouts = () => globalThis.usageCheckouts ?? []; export const store = { machines: [], get servers() { return { "this-device": { info: { model_catalogs: { default: { models: globalThis.usageModels ?? [] } } } }, ...Object.fromEntries(checkouts().map(([machine, server]) => [machine, { info: { server_id: server } }])) }; }, get projects() { return checkouts().map(([machineId, , project]) => ({ machineId, key: `${machineId}/${project.id}`, project })); }, isConnected: () => true, machineLabel: id => id };'),
     "$lib/gateway.svelte": module(`export const gatewayFor = () => ({ accounts: globalThis.usageAccounts ?? null });`),
+    "./gateway/policy-form": import.meta.resolve("./gateway/policy-form"),
     "$lib/usage-page": import.meta.resolve("../usage-page"),
     "$lib/usage-projects": new URL("../usage-projects.ts", import.meta.url).href,
     "$lib/usage-models": new URL("../usage-models.ts", import.meta.url).href,
@@ -69,6 +70,7 @@ async function usageView() {
     "./gateway/QuotaWindows.svelte": component,
     "./gateway/RateLimitStatus.svelte": component,
     "./gateway/CheckNow.svelte": component,
+    "./gateway/UsageChecksOff.svelte": component,
     "$lib/rate-limit": import.meta.resolve("../rate-limit"),
     "./gateway/ProviderMark.svelte": provider,
   };
@@ -362,4 +364,22 @@ test("Claude subscriptions show header-derived limits and never an extra-usage c
   const costs = (await renderView)({ activeTab: "costs", overview: withQuota });
   expect(costs).toContain("Codex Pro");
   expect(costs).not.toContain("Claude Max");
+});
+
+// #152: usage under an ID this machine has no record of cannot be priced from Settings.
+test("Costs prices history from an unlisted account by its ID instead of sending the user to Settings", async () => {
+  const id = "01a22dd4-7ea6-74ec-a179-0f3a9c4fa9e1";
+  const plan_savings: UsageOverview["plan_savings"] = {
+    ...overview.plan_savings, accounts: 2, api_equivalent_usd: dollars(372.22),
+    missing_price_accounts: [], unlisted_accounts: [{ account_id: id, label: "Max", monthly_plan_usd: null }, { account_id: "old-priced", label: "Pro", monthly_plan_usd: 0 }],
+  };
+  const html = (await renderView)({ activeTab: "costs", overview: { ...costOverview, plan_savings } });
+  expect(html).not.toContain('data-testid="missing-plan-price"');
+  const hint = html.match(/<div[^>]*data-testid="unlisted-plan-price"[^>]*>([\s\S]*?)<\/div>/);
+  expect(hint).not.toBeNull();
+  expect(text(hint![1]!)).toContain(`Max ${id}`);
+  expect(text(hint![1]!)).toContain("Enter 0 if the usage was billed under a plan that's already priced");
+  expect(hint![1]!).toMatch(new RegExp(`<input[^>]*type="number"[^>]*min="0"[^>]*value=""[^>]*aria-label="Monthly plan cost \\(USD\\) for Max \\(${id}\\)"`));
+  // A saved price stays editable here; no other page lists this account.
+  expect(hint![1]!).toMatch(/<input[^>]*value="0"[^>]*aria-label="Monthly plan cost \(USD\) for Pro \(old-priced\)"/);
 });

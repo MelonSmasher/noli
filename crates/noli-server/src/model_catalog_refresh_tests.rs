@@ -79,7 +79,7 @@ impl Fixture {
         runtime.gateway.catalog().unwrap().replace(adapter);
         let id = AccountId::new("catalog-smoke-account");
         let account = AccountRecord {
-            id: id.clone(), family: ProviderFamily::Anthropic, channel: Channel::ApiKey,
+            id: id.clone(), family: ProviderFamily::Anthropic, channel: Channel::ApiKey { workspace_id: None },
             label: "Stable account".into(), plan: None, secret: SecretRef::for_account(&id),
             state: AccountState::Ready, origin: MachineId::new("smoke-machine"),
             sync: SecretSyncScope::ThisMachine, created_ms: 1, updated_ms: 1,

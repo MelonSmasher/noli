@@ -108,7 +108,7 @@ impl ProviderAdapter for AnthropicAdapter {
         replay::project(&self.replay, request, caller, target, protocol, bytes).await
     }
     fn capabilities(&self, account: &AccountRecord, model: &str) -> Option<ModelCapabilities> {
-        if account.family != ProviderFamily::Anthropic || account.channel != Channel::ApiKey
+        if account.family != ProviderFamily::Anthropic || !matches!(account.channel, Channel::ApiKey { .. })
         {
             return None;
         }
@@ -124,7 +124,7 @@ impl ProviderAdapter for AnthropicAdapter {
             .ok_or_else(|| ProviderError::Unsupported("Anthropic API-key account required".into()))
     }
     fn builtin_models(&self, account: &AccountRecord) -> Option<std::sync::Arc<[DiscoveredModel]>> {
-        (account.family == ProviderFamily::Anthropic && account.channel == Channel::ApiKey)
+        (account.family == ProviderFamily::Anthropic && matches!(account.channel, Channel::ApiKey { .. }))
             .then(|| models::current().listed())
     }
     async fn send(

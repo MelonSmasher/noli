@@ -48,3 +48,10 @@ test("control only never claims the device lacks access to the host", () => {
   expect(replicaLabel(view("controller_only"), null)).toBe("Control only: no automatic fleet sync");
   expect(replicaLabel(undefined, "Fleet sync status unavailable: x")).toBe("Fleet sync unknown");
 });
+
+test("a refused peer is never labelled as syncing (noli#142)", () => {
+  const server: FleetReplicaView = { peer: "rack", machine_label: "Rack server", basis: "outgoing_server", controller: false, refused: true };
+  expect(replicaLabel(server, null)).toBe("Fleet sync off: Rack server has not allowed this device");
+  expect(replicaLabel({ ...view("controller_only"), refused: true }, null)).toBe("Control only: wants fleet sync, not allowed here");
+  expect(replicaLabel({ ...server, refused: false }, null)).toBe("Fleet sync on: this device also controls it");
+});

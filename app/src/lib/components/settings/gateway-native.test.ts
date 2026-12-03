@@ -54,7 +54,7 @@ async function dialogHarness(result: LoginView = started(), controls: { start?: 
           code(value) { authorizationCode = value; },
           progress(value, origin = state.machineId) { state.logins = { ...state.logins, [origin]: { ...state.logins[origin], [value.login_id]: value } }; },
           machine(value) { state.machineId = value; },
-          key(value) { key = value; }, label(value) { accountLabel = value; },
+          key(value) { key = value; }, label(value) { accountLabel = value; }, workspace(value) { workspace = value; },
           sharing(value) { sync = value; },
           open() { return handoff ? launchBrowser(handoff.url) : Promise.resolve(); },
         };
@@ -208,7 +208,25 @@ test("metered API keys retain labels and sharing while retired plan-key accounts
     expect(mounted.calls.some(call => call.op === "keys.add")).toBe(false);
     mounted.check(works("kimi")); await mounted.api.runCheck("kimi"); await mounted.settle();
     await mounted.api.save();
-    expect(mounted.calls.find(call => call.op === "keys.add")).toEqual({ op: "keys.add", secret: "synthetic-metered-key", provider: "kimi", label: "Independent work account", base_url: null, sync: "this_machine" });
+    expect(mounted.calls.find(call => call.op === "keys.add")).toEqual({ op: "keys.add", secret: "synthetic-metered-key", provider: "kimi", label: "Independent work account", base_url: null, workspace_id: null, sync: "this_machine" });
+  } finally { mounted.dispose(); }
+});
+
+test("an organization-scoped Anthropic key saves only the workspace its check proved", async () => {
+  const mounted = await dialogHarness();
+  try {
+    mounted.api.key("sk-ant-api03-synthetic"); mounted.api.workspace(" wrkspc_01Checked "); mounted.api.sharing("this_machine");
+    mounted.check(works("anthropic")); await mounted.api.runCheck(null); await mounted.settle();
+    expect(mounted.calls.find(call => call.op === "keys.check")).toMatchObject({ secret: "sk-ant-api03-synthetic", workspace_id: "wrkspc_01Checked" });
+    expect(mounted.api.snapshot().works).not.toBeNull();
+    // A different workspace is unproven until it is checked again.
+    mounted.api.workspace("wrkspc_01Other"); await mounted.settle();
+    expect(mounted.api.snapshot().works).toBeNull();
+    await mounted.api.save();
+    expect(mounted.calls.some(call => call.op === "keys.add")).toBe(false);
+    await mounted.api.runCheck(null); await mounted.settle();
+    await mounted.api.save();
+    expect(mounted.calls.find(call => call.op === "keys.add")).toMatchObject({ provider: "anthropic", workspace_id: "wrkspc_01Other", base_url: null });
   } finally { mounted.dispose(); }
 });
 
@@ -229,7 +247,7 @@ async function settingsRenderer() {
   const stubs: Record<string, string> = {
     "svelte": import.meta.resolve("svelte"), "svelte/internal/server": import.meta.resolve("svelte/internal/server"),
     "$lib/gateway.svelte": fixtureUrl, "$lib/store.svelte": fixtureUrl, "$lib/settings-scope.svelte": fixtureUrl,
-    "$lib/settings-navigation.svelte": moduleUrl("export const openSetting = () => {};"),
+    "$lib/settings-navigation.svelte": moduleUrl("export const openSetting = () => {}; export const providerRulesRequest = { target: null };"),
     "$lib/api": moduleUrl("export class UiError extends Error {} export const openLink = () => { throw new Error('Unexpected native call'); };"),
     "$lib/toasts.svelte": moduleUrl("export const toasts = { push() { throw new Error('Unexpected render side effect'); } };"),
     "$lib/styled-select": moduleUrl("export const styledSelect = () => {};"),

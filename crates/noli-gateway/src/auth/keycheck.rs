@@ -8,7 +8,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::AuthHeader;
-use crate::provider::{DiscoveredModel, ProviderFamily};
+use crate::provider::{DiscoveredModel, ProviderFamily, WorkspaceId};
 
 /// Prefix-only detection never sends a credential to an unknown provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,8 @@ pub enum KeyOutcome {
     Works(Vec<DiscoveredModel>),
     /// Invalid key, permission, malformed URL or unsupported endpoint.
     Rejected,
+    /// Anthropic refused the key for a documented, actionable reason.
+    Refused(Refusal),
     /// An unauthenticated custom endpoint returned 401 or 403.
     NeedsKey,
     /// Transport, rate limit, server error or malformed model list.
@@ -76,6 +78,23 @@ pub enum KeyOutcome {
     UseSignIn,
     /// Request was cancelled before completion.
     Cancelled,
+}
+
+/// Closed classification of Anthropic's error record; its text never escapes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// `authentication_error`: an unknown, disabled or expired key.
+    Authentication,
+    /// `permission_error`: the key's role cannot use the Claude API there.
+    Permission,
+    /// An organization-scoped key sent without `anthropic-workspace-id`.
+    WorkspaceRequired,
+    /// `anthropic-workspace-id` is not a valid workspace ID.
+    WorkspaceInvalid,
+    /// The workspace does not exist or is outside the key's reach.
+    WorkspaceUnavailable,
+    /// No credit or a spend limit was reached.
+    Billing,
 }
 
 /// Complete key validation without the key itself.
@@ -153,14 +172,16 @@ impl KeyChecker {
     }
 
     /// Validates using an authenticated model-list read, never paid inference.
+    /// A workspace applies only to Anthropic's default API endpoint.
     pub async fn check(
         &self,
         secret: &str,
         provider: Option<ProviderFamily>,
         base_url: Option<&str>,
+        workspace: Option<&WorkspaceId>,
         cancel: &CancellationToken,
     ) -> KeyReport {
-        self.check_with(secret, provider, base_url, cancel).await
+        self.check_with(secret, provider, base_url, workspace, cancel).await
     }
 
     /// Interactive previews use the same non-inference validation as creation.
@@ -169,9 +190,10 @@ impl KeyChecker {
         secret: &str,
         provider: Option<ProviderFamily>,
         base_url: Option<&str>,
+        workspace: Option<&WorkspaceId>,
         cancel: &CancellationToken,
     ) -> KeyReport {
-        self.check_with(secret, provider, base_url, cancel).await
+        self.check_with(secret, provider, base_url, workspace, cancel).await
     }
 
     async fn check_with(
@@ -179,6 +201,7 @@ impl KeyChecker {
         secret: &str,
         provider: Option<ProviderFamily>,
         base_url: Option<&str>,
+        workspace: Option<&WorkspaceId>,
         cancel: &CancellationToken,
     ) -> KeyReport {
         let detection = detect(secret);
@@ -216,6 +239,11 @@ impl KeyChecker {
                 return report;
             };
             report.base_url = Some(url);
+        }
+        // Never send a workspace to another provider or a custom endpoint.
+        let anthropic = provider.map_or(detection == Detection::Provider(ProviderFamily::Anthropic), |family| family == ProviderFamily::Anthropic);
+        if workspace.is_some() && (report.base_url.is_some() || !anthropic) {
+            return report;
         }
         let candidates = if let Some(family) = provider {
             vec![family]
@@ -256,7 +284,7 @@ impl KeyChecker {
                 report.result = KeyOutcome::NeedsProvider;
                 return report;
             };
-            report.result = self.models(secret, family, base, cancel).await;
+            report.result = self.models(secret, family, base, workspace, cancel).await;
             // Only an explicit authentication rejection permits sending an ambiguous
             // key to the next documented candidate; offline is not evidence.
             if !matches!(report.result, KeyOutcome::Rejected) {
@@ -272,9 +300,10 @@ impl KeyChecker {
         secret: &'a str,
         family: ProviderFamily,
         url: Url,
+        workspace: Option<&'a WorkspaceId>,
         cancel: &'a CancellationToken,
     ) -> futures::future::BoxFuture<'a, KeyOutcome> {
-        Box::pin(self.models_inner(secret, family, url, cancel))
+        Box::pin(self.models_inner(secret, family, url, workspace, cancel))
     }
 
     async fn models_inner(
@@ -282,6 +311,7 @@ impl KeyChecker {
         secret: &str,
         family: ProviderFamily,
         mut url: Url,
+        workspace: Option<&WorkspaceId>,
         cancel: &CancellationToken,
     ) -> KeyOutcome {
         let mut models = Vec::new();
@@ -293,7 +323,7 @@ impl KeyChecker {
         let path = format!("{}/models", url.path().trim_end_matches('/'));
         url.set_path(&path);
         for _ in 0..100 {
-            let bytes = match self.model_response(secret, family, &url, header.as_ref(), cancel).await {
+            let bytes = match self.model_response(secret, family, &url, header.as_ref(), workspace, cancel).await {
                 Ok(bytes) => bytes,
                 Err(outcome) => return outcome,
             };
@@ -370,6 +400,7 @@ impl KeyChecker {
         family: ProviderFamily,
         url: &Url,
         header: Option<&(http::HeaderName, http::HeaderValue)>,
+        workspace: Option<&WorkspaceId>,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>, KeyOutcome> {
         if family == ProviderFamily::Anthropic {
@@ -379,14 +410,28 @@ impl KeyChecker {
                     .await.map_err(|_| KeyOutcome::CouldNotReach)?.map_err(|_| KeyOutcome::CouldNotReach)
             }).await?;
             let Some((name, value)) = header else { return Err(KeyOutcome::Rejected) };
-            let request = client.get(url.as_str()).header(name.clone(), value.clone()).header("anthropic-version", "2023-06-01");
+            let mut request = client.get(url.as_str()).header(name.clone(), value.clone()).header("anthropic-version", "2023-06-01");
+            if let Some(workspace) = workspace {
+                request = request.header("anthropic-workspace-id", workspace.as_str());
+            }
             let response = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Err(KeyOutcome::Cancelled),
                 response = request.send() => response.map_err(|_| KeyOutcome::CouldNotReach)?,
             };
-            if let Some(outcome) = status_outcome(response.status().as_u16()) { return Err(outcome); }
-            return model_bytes(response.bytes_stream(), cancel).await;
+            let status = response.status().as_u16();
+            if let Some(outcome) = status_outcome(status) {
+                let refusal = match status {
+                    401 => Some(Refusal::Authentication),
+                    400 | 402 | 403 | 404 | 429 => match model_bytes(response.bytes_stream(), MAX_ERROR, cancel).await {
+                        Err(KeyOutcome::Cancelled) => return Err(KeyOutcome::Cancelled),
+                        body => body.ok().and_then(|body| anthropic_refusal(status, &body)),
+                    },
+                    _ => None,
+                };
+                return Err(refusal.map_or(outcome, KeyOutcome::Refused));
+            }
+            return model_bytes(response.bytes_stream(), MAX_LIST, cancel).await;
         }
         let mut request = self.client.get(url.clone());
         if let Some((name, value)) = header { request = request.header(name.clone(), value.clone()); }
@@ -399,18 +444,42 @@ impl KeyChecker {
             return Err(KeyOutcome::NeedsKey);
         }
         if let Some(outcome) = status_outcome(response.status().as_u16()) { return Err(outcome); }
-        model_bytes(response.bytes_stream(), cancel).await
+        model_bytes(response.bytes_stream(), MAX_LIST, cancel).await
     }
 }
 
 const MAX_LIST: usize = 4 * 1024 * 1024;
+/// Anthropic error records are small; a larger body is not one.
+const MAX_ERROR: usize = 64 * 1024;
 
 fn status_outcome(status: u16) -> Option<KeyOutcome> {
     if matches!(status, 400 | 401 | 403) { return Some(KeyOutcome::Rejected); }
     (!(200..300).contains(&status)).then_some(KeyOutcome::CouldNotReach)
 }
 
-async fn model_bytes<E>(stream: impl futures::Stream<Item = Result<bytes::Bytes, E>>, cancel: &CancellationToken) -> Result<Vec<u8>, KeyOutcome> {
+/// Maps Anthropic's documented error records for workspaces and billing
+/// (platform.claude.com/docs/en/manage-claude/api-keys#select-a-workspace,
+/// platform.claude.com/docs/en/api/errors#error-codes). Throttling stays unreachable.
+fn anthropic_refusal(status: u16, body: &[u8]) -> Option<Refusal> {
+    let value: Value = serde_json::from_slice(body).ok()?;
+    let error = value.get("error")?;
+    let kind = error.get("type").and_then(Value::as_str)?;
+    let message = error.get("message").and_then(Value::as_str).unwrap_or_default();
+    if error.pointer("/details/error_code").and_then(Value::as_str) == Some("enforced_spend_limit_reached") {
+        return Some(Refusal::Billing);
+    }
+    match (status, kind) {
+        (_, "billing_error") => Some(Refusal::Billing),
+        (403, "permission_error") => Some(Refusal::Permission),
+        (404, "not_found_error") if message.starts_with("Workspace ") => Some(Refusal::WorkspaceUnavailable),
+        (400, "invalid_request_error") if message.contains("must be a valid workspace ID") => Some(Refusal::WorkspaceInvalid),
+        (400, "invalid_request_error") if message.contains("anthropic-workspace-id") => Some(Refusal::WorkspaceRequired),
+        (400, "invalid_request_error") if ["credit balance", "usage limits", "spend limit"].iter().any(|text| message.contains(text)) => Some(Refusal::Billing),
+        _ => None,
+    }
+}
+
+async fn model_bytes<E>(stream: impl futures::Stream<Item = Result<bytes::Bytes, E>>, limit: usize, cancel: &CancellationToken) -> Result<Vec<u8>, KeyOutcome> {
     futures::pin_mut!(stream);
     let mut bytes = Vec::new();
     loop {
@@ -420,7 +489,7 @@ async fn model_bytes<E>(stream: impl futures::Stream<Item = Result<bytes::Bytes,
             next = stream.next() => next,
         };
         match next {
-            Some(Ok(chunk)) if bytes.len().saturating_add(chunk.len()) <= MAX_LIST => bytes.extend_from_slice(&chunk),
+            Some(Ok(chunk)) if bytes.len().saturating_add(chunk.len()) <= limit => bytes.extend_from_slice(&chunk),
             Some(_) => return Err(KeyOutcome::CouldNotReach),
             None => return Ok(bytes),
         }

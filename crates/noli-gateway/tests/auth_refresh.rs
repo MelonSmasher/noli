@@ -795,7 +795,7 @@ async fn idle_refresh_reads_the_vault_only_on_deadlines_or_credential_events() {
         let id = AccountId::generate();
         let record = AccountRecord {
             id: id.clone(), family: ProviderFamily::Xai,
-            channel: Channel::ApiKey,
+            channel: Channel::ApiKey { workspace_id: None },
             label: format!("Idle {index}"), plan: None, secret: SecretRef::for_account(&id),
             state: AccountState::Ready, origin: MachineId::new("local"), sync: SecretSyncScope::ThisMachine,
             created_ms: now_ms() + index as i64, updated_ms: now_ms(),
@@ -840,7 +840,7 @@ async fn invalidation_during_access_is_not_overwritten_by_a_stale_due_time() {
     let inner = Arc::new(Vault::default());
     let id = AccountId::generate();
     let record = AccountRecord {
-        id: id.clone(), family: ProviderFamily::Xai, channel: Channel::ApiKey, label: "Key".into(), plan: None,
+        id: id.clone(), family: ProviderFamily::Xai, channel: Channel::ApiKey { workspace_id: None }, label: "Key".into(), plan: None,
         secret: SecretRef::for_account(&id), state: AccountState::Ready, origin: MachineId::new("local"),
         sync: SecretSyncScope::ThisMachine, created_ms: now_ms(), updated_ms: now_ms(),
     };

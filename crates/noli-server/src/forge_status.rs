@@ -325,8 +325,9 @@ impl Runtime {
         let pressure = binding.repository.as_ref().zip(binding.account.as_ref())
             .and_then(|(repository, account)| self.forge_accounts().local_pressure(&repository.origin, &account.account))
             .filter(|pressure| pressure.active_requests > 0 || pressure.queued_requests > 0 || !pressure.backoff_in.is_zero())
-            .map(|pressure| format!("Local forge scheduler: {} active requests, {} queued, {} reserved interactive requests; shared backoff {} ms, mutation slot claimed={}, spacing delay {} ms. The local rate-limit entry reports its window reset.",
-                pressure.active_requests, pressure.queued_requests, pressure.interactive_reserve, pressure.backoff_in.as_millis(), pressure.mutation_active, pressure.mutation_ready_in.as_millis()));
+            .map(|pressure| format!("Local forge scheduler: {} active requests, {} queued, {} reserved interactive requests; shared backoff {} ms, mutation slot claimed={}, spacing delay {} ms. This local window admitted {} agent reads, {} writes and {} background (watch and refresh) reads. The local rate-limit entry reports its window reset.",
+                pressure.active_requests, pressure.queued_requests, pressure.interactive_reserve, pressure.backoff_in.as_millis(), pressure.mutation_active, pressure.mutation_ready_in.as_millis(),
+                pressure.window_interactive, pressure.window_mutations, pressure.window_watchers));
         let detail = match (detail, pressure) {
             (Some(detail), Some(pressure)) => Some(format!("{detail} {pressure}")),
             (detail, pressure) => detail.or(pressure),

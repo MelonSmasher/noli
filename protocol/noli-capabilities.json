@@ -198,6 +198,14 @@
       "items": []
     },
     {
+      "name": "provider_cli_update_offers@1",
+      "family": "provider_cli_update_offers",
+      "version": 1,
+      "commands": [],
+      "streams": [],
+      "items": []
+    },
+    {
       "name": "omp_update_pair@1",
       "family": "omp_update_pair",
       "version": 1,

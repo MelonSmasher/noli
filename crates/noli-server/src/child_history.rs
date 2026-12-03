@@ -165,11 +165,16 @@ const REJECTION_RETRY_MAX: Duration = Duration::from_secs(300);
 pub(super) const REJECTIONS_LIMIT: usize = 1024;
 /// Lines per native page.
 const PAGE_LINES: u32 = 500;
-/// Bounds one native page read. A read past it counts against that child's
-/// own backoff; the rest of the pass continues.
+/// Bounds one native page read. A read past it, or one the transport failed
+/// (OMP busy, the bridge reconnecting), counts against that child's own
+/// backoff; the rest of the pass continues.
 pub(super) const CHILD_READ_TIMEOUT: Duration = Duration::from_secs(10);
-/// Consecutive timed-out reads of one child before it is reported.
+/// Consecutive timed-out or transport-failed reads of one child before it is
+/// reported.
 pub(super) const TIMEOUTS_REPORTED_AFTER: u32 = 3;
+/// Source of the worker's transient-failure notice: a later one replaces it,
+/// and a pass that leaves no child deferred retracts it.
+pub(super) const NOTICE_SOURCE: &str = "child_history";
 /// Active children are polled at this interval.
 const ACTIVE_POLL: Duration = Duration::from_secs(2);
 /// Once this has elapsed, a background pass reads no further page of a
@@ -195,9 +200,10 @@ impl Backoff {
     }
 }
 
-/// Children whose reads were rejected with `unknown_agent` or timed out. Up to
-/// `REJECTIONS_LIMIT` are tracked with their own backoff; a rejection is
-/// reported once, a timeout once the child keeps timing out. Failures beyond
+/// Children whose reads were rejected with `unknown_agent`, timed out or
+/// failed in transport. Up to `REJECTIONS_LIMIT` are tracked with their own
+/// backoff; a rejection is reported once, a timeout or transport failure once
+/// the child keeps failing. Failures beyond
 /// that share a single overflow backoff: while it cools, no untracked child
 /// without a successful read in this process is read, and its episode is
 /// reported once. `wake` is the earliest deadline at which a deferred roster
@@ -221,7 +227,8 @@ struct Rejection {
     /// Row of the failed attempt; a changed row retries a rejection at once.
     row: p::SubagentInfo,
     backoff: Backoff,
-    /// Consecutive timed-out reads; zero while rejected with `unknown_agent`.
+    /// Consecutive timed-out or transport-failed reads; zero while rejected
+    /// with `unknown_agent`.
     timeouts: u32,
 }
 
@@ -300,9 +307,10 @@ impl ChildRejections {
         recorded
     }
 
-    /// Records a read that timed out at `now`. Only this child backs off, on
-    /// every row; it is reported at its `TIMEOUTS_REPORTED_AFTER`th
-    /// consecutive timeout, and again only after a successful read. Beyond
+    /// Records a read that timed out or failed in transport at `now`. Only
+    /// this child backs off, on every row; it is reported at its
+    /// `TIMEOUTS_REPORTED_AFTER`th consecutive failure, and again only after a
+    /// successful read. Beyond
     /// `REJECTIONS_LIMIT` tracked children no per-child count is kept (that is
     /// what bounds the memory), so an overflowed timeout joins the shared
     /// overflow episode, which is reported at its first failure like an
@@ -350,6 +358,12 @@ impl ChildRejections {
     fn accept(&mut self, id: &str) {
         self.children.remove(id);
         self.invalidated.remove(id);
+    }
+
+    /// Whether a listed child still has an unresolved failed read, or the
+    /// overflow cooldown runs. Transcript-rewrite pacing is not a failure.
+    fn failing<'a>(&self, mut ids: impl Iterator<Item = &'a str>) -> bool {
+        self.overflow.is_some() || ids.any(|id| self.children.contains_key(id))
     }
 
     /// Replaces the wake with the deferrals planned at the start of a pass.
@@ -548,25 +562,39 @@ impl Runtime {
                 // the bridge serves them frozen even while the child
                 // keeps streaming.
                 let read = sup.agent.execute(Operation::AgentsOutput { agent_id: child.id.clone(), offset, limit: Some(PAGE_LINES), revision: offset.and(revision.clone()) });
-                let Ok(reply) = tokio::time::timeout(CHILD_READ_TIMEOUT, read).await else {
-                    if !current() { return Ok(()); }
-                    // Only this child waits; its pages so far are discarded.
-                    let recorded = {
-                        let mut rejections = sup.child_rejections.lock();
-                        let recorded = rejections.time_out(child, tokio::time::Instant::now(), !overflowed);
-                        if rejections.take_wake_moved() { sup.child_wake_changed.notify_one(); }
-                        recorded
-                    };
-                    let timed_out = |repeatedly: bool| Failure::conflict("child_history.child_timeout",
-                        format!("Reading child \"{}\" {}", child.id, if repeatedly { "keeps timing out" } else { "timed out" }));
-                    match recorded {
-                        Rejected::First => return Err(timed_out(true)),
-                        Rejected::OverflowStarted => { overflowed = true; return Err(timed_out(false)); }
-                        Rejected::OverflowRepeat => overflowed = true,
-                        Rejected::Repeat => {}
+                // A transport failure is transient like a timeout (#167): OMP
+                // too busy to answer, or a dropped bridge connection.
+                let reply = match tokio::time::timeout(CHILD_READ_TIMEOUT, read).await {
+                    Ok(Err(p::AgentError::Transport { message })) => Err(Some(message)),
+                    Ok(reply) => Ok(reply),
+                    Err(_) => Err(None),
+                };
+                let reply = match reply {
+                    Ok(reply) => reply,
+                    Err(transport) => {
+                        if !current() { return Ok(()); }
+                        // Only this child waits; its pages so far are discarded.
+                        let recorded = {
+                            let mut rejections = sup.child_rejections.lock();
+                            let recorded = rejections.time_out(child, tokio::time::Instant::now(), !overflowed);
+                            if rejections.take_wake_moved() { sup.child_wake_changed.notify_one(); }
+                            recorded
+                        };
+                        let failed = |repeatedly: bool| match &transport {
+                            None => Failure::conflict("child_history.child_timeout",
+                                format!("Reading child \"{}\" {}", child.id, if repeatedly { "keeps timing out" } else { "timed out" })),
+                            Some(message) => Failure::conflict("child_history.child_transport",
+                                format!("Reading child \"{}\" {}: {message}", child.id, if repeatedly { "keeps failing" } else { "failed" })),
+                        };
+                        match recorded {
+                            Rejected::First => return Err(failed(true)),
+                            Rejected::OverflowStarted => { overflowed = true; return Err(failed(false)); }
+                            Rejected::OverflowRepeat => overflowed = true,
+                            Rejected::Repeat => {}
+                        }
+                        tracing::debug!(thread_id = %thread, agent_id = %child.id, error = ?transport, "child read timed out or failed; retrying after its backoff");
+                        return Ok(());
                     }
-                    tracing::debug!(thread_id = %thread, agent_id = %child.id, "child read timed out; retrying after its backoff");
-                    return Ok(());
                 };
                 if !current() { return Ok(()); }
                 // An older page must end exactly at the requested cursor and
@@ -734,6 +762,8 @@ impl Runtime {
             let warning = format!("child_history:{thread}");
             // The last failure reported from a timer tick; repeats stay quiet.
             let mut last_failure: Option<String> = None;
+            // Whether this worker's transient-failure warning is showing.
+            let mut warned = false;
             // A budgeted pass left resting children for the next one.
             let mut backlog = false;
             loop {
@@ -804,6 +834,20 @@ impl Runtime {
                     Ok(()) => {
                         last_failure = None;
                         runtime.warnings.clear(&warning);
+                        // Retract the warning once a whole pass leaves no
+                        // listed child with an unresolved failed read, so a
+                        // child still backing off keeps it showing.
+                        if warned && !more {
+                            let ids: Vec<String> = {
+                                let state = sup.state.lock();
+                                state.live.agent_controls.as_ref().map_or(&state.live.subagents, |controls| &controls.agents)
+                                    .iter().map(|child| child.id.clone()).collect()
+                            };
+                            if !sup.child_rejections.lock().failing(ids.iter().map(String::as_str)) {
+                                warned = false;
+                                runtime.emit_live(&thread, ui::LiveEvent::Notice { level: ui::NoticeLevel::Warning, message: String::new(), source: Some(NOTICE_SOURCE.into()) });
+                            }
+                        }
                         continue;
                     }
                     Err(error) => error,
@@ -819,12 +863,15 @@ impl Runtime {
                 let reason = text.trim_end_matches('.').to_owned();
                 last_failure = Some(text);
                 if repeated { continue; }
-                let (level, message) = if matches!(error, Failure::Core(_)) {
-                    (ui::NoticeLevel::Error, format!("Child conversation history could not be saved to storage ({reason}). Previously saved messages are retained."))
+                // A storage failure stays reported until dismissed; a transient
+                // one replaces the previous warning and is retracted on recovery.
+                let (level, message, source) = if matches!(error, Failure::Core(_)) {
+                    (ui::NoticeLevel::Error, format!("Child conversation history could not be saved to storage ({reason}). Previously saved messages are retained."), None)
                 } else {
-                    (ui::NoticeLevel::Warning, format!("Child conversation history is temporarily unavailable ({reason}). This does not mean the child agent failed; previously saved messages are retained."))
+                    warned = true;
+                    (ui::NoticeLevel::Warning, format!("Child conversation history is temporarily unavailable ({reason}). This does not mean the child agent failed; previously saved messages are retained."), Some(NOTICE_SOURCE.to_owned()))
                 };
-                runtime.emit_live(&thread, ui::LiveEvent::Notice { level, message, source: None });
+                runtime.emit_live(&thread, ui::LiveEvent::Notice { level, message, source });
             }
         });
     }

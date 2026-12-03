@@ -2763,6 +2763,28 @@
         }
       ]
     },
+    "EventClass": {
+      "type": "string",
+      "enum": [
+        "issue_state",
+        "issue_assignment",
+        "issue_labels",
+        "issue_milestone",
+        "issue_dependencies",
+        "issue_content",
+        "issue_closed",
+        "issue_reopened",
+        "issue_transferred",
+        "issue_unavailable",
+        "issue_permission_lost",
+        "issue_restored",
+        "comment",
+        "ci_state",
+        "attempt_state",
+        "review_state",
+        "review_conflict"
+      ]
+    },
     "FallbackTriggersDto": {
       "type": "object",
       "properties": {
@@ -2903,6 +2925,10 @@
         },
         "peer": {
           "type": "string"
+        },
+        "refused": {
+          "description": "Fleet sync was attempted and refused because the host has not allowed\nit (noli#142). On an outgoing server, that server refused this device;\non an incoming controller, this host refused it recently. Never shown\nas fleet sync on.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -24846,6 +24872,13 @@
             },
             "secret": {
               "$ref": "#/$defs/KeySecret"
+            },
+            "workspace_id": {
+              "description": "Anthropic workspace (`wrkspc_…`) for an organization-scoped key.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -24880,6 +24913,13 @@
             },
             "sync": {
               "$ref": "#/$defs/SyncChoice"
+            },
+            "workspace_id": {
+              "description": "Anthropic workspace (`wrkspc_…`) for an organization-scoped key.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -32270,6 +32310,28 @@
           ],
           "default": null
         },
+        "offer": {
+          "description": "The exact provider release a click would install. Present with `available_version` for providers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderUpdateOffer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operation": {
+          "description": "The latest admitted explicit provider update, kept until replaced.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProviderUpdateOperation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "phase": {
           "description": "Observed update work; absent after completion or failure. Downloading is\nreported only when the updater announces a download, not from a timer.",
           "anyOf": [
@@ -32472,9 +32534,18 @@
           "format": "double"
         },
         "missing_price_accounts": {
+          "description": "Unpriced accounts this machine lists in Settings, by label.",
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "unlisted_accounts": {
+          "description": "Used plans with no record on this machine: another machine's local\nsign-in or a removed one. Settings lists an account only while a\nconnected machine holds it, so these are priced by their ledger ID.\nPriced ones stay listed so their price can be corrected.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/UnlistedPlanAccount"
           }
         },
         "uses_fleet_prices": {
@@ -34062,6 +34133,91 @@
         "detail"
       ]
     },
+    "ProviderUpdateOffer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Lowercase 128-bit fingerprint of the exact platform-specific candidate.",
+          "type": "string"
+        },
+        "sdk_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ]
+    },
+    "ProviderUpdateOperation": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "finished_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64",
+          "default": null
+        },
+        "id": {
+          "type": "string"
+        },
+        "offer": {
+          "type": "string"
+        },
+        "sdk_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "started_ms": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "$ref": "#/$defs/ProviderUpdateOperationState"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "offer",
+        "state",
+        "started_ms"
+      ]
+    },
+    "ProviderUpdateOperationState": {
+      "type": "string",
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "stale"
+      ]
+    },
     "PublicationKind": {
       "type": "string",
       "enum": [
@@ -35107,9 +35263,9 @@
           }
         },
         "background_usage_polling": {
-          "description": "Claude subscriptions: one elected machine reads Anthropic's usage\nendpoint in the background and shares it. Claude Code never does this.",
+          "description": "Claude subscriptions: one elected machine asks the official client for\neach account's usage and shares it. On by default. Off stops this\nmachine reading usage; it still shows results from machines that read.",
           "type": "boolean",
-          "default": false
+          "default": true
         },
         "default_effort": {
           "type": "string",
@@ -40178,6 +40334,17 @@
               "type": "string",
               "const": "prompt"
             },
+            "origin": {
+              "description": "Set when Noli, not the human, started this turn. Such a prompt is\nnever human input, recall material or user authorization.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TurnOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "state": {
               "$ref": "#/$defs/PromptState"
             },
@@ -40709,6 +40876,35 @@
       "required": [
         "item_id",
         "preview"
+      ]
+    },
+    "TurnOrigin": {
+      "description": "Who started a turn that the human did not send.",
+      "oneOf": [
+        {
+          "description": "A forge watch woke the agent with the events of one claimed wake.\nThe agent received only local identifiers; these rows are for people.",
+          "type": "object",
+          "properties": {
+            "events": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/WatchWakeEvent"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "forge_watch"
+            },
+            "wake_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "wake_id",
+            "events"
+          ]
+        }
       ]
     },
     "TurnOutcome": {
@@ -41511,6 +41707,18 @@
             "command": {
               "type": "string",
               "const": "codex.update"
+            },
+            "offer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "operation_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -41537,6 +41745,18 @@
             "command": {
               "type": "string",
               "const": "claude_code.update"
+            },
+            "offer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "operation_id": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
@@ -45965,6 +46185,29 @@
         "retry"
       ]
     },
+    "UnlistedPlanAccount": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "monthly_plan_usd": {
+          "description": "Effective monthly price for the answered scope; None is unpriced.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        }
+      },
+      "required": [
+        "account_id",
+        "label"
+      ]
+    },
     "UsageBucket": {
       "type": "string",
       "enum": [
@@ -46547,6 +46790,47 @@
             "query"
           ]
         }
+      ]
+    },
+    "WatchWakeEvent": {
+      "description": "One journal event a watch wake delivered, as shown in the timeline.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/EventClass"
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "event_id": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "link": {
+          "description": "The web page of the observed run or review, when known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "The watch's bounded status line, when the event came from a native read.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watch_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "watch_id",
+        "event_id",
+        "class",
+        "count"
       ]
     },
     "Widget": {

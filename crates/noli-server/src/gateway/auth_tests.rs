@@ -202,7 +202,7 @@ async fn update_remove_and_reenable_preserve_token_health() {
     let mock = MockNative::start().await;
     let dir = tempfile::tempdir().unwrap();
     let auth = service(dir.path(), &mock, Arc::default());
-    let record = auth.accounts.save(ProviderFamily::OpenAi, Channel::ApiKey,
+    let record = auth.accounts.save(ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None },
         "Personal".into(), SecretSyncScope::Fleet,
         SecretMaterial::ApiKey("first-fixture".to_owned().into()), None).await.unwrap();
     let id = record.id;
@@ -311,6 +311,7 @@ async fn local_rpc_checks_adds_updates_and_removes_key_with_no_credential_echo()
             secret: ui::KeySecret::new("sk-proj-private-fixture".into()),
             provider: Some(ui::ProviderKind::OpenAiCompatible),
             base_url: Some(up.base_url()),
+            workspace_id: None,
         },
     )
     .await
@@ -324,6 +325,7 @@ async fn local_rpc_checks_adds_updates_and_removes_key_with_no_credential_echo()
             label: Some("Local fixture".into()),
             base_url: Some(up.base_url()),
             sync: ui::SyncChoice::ThisMachine,
+            workspace_id: None,
         },
     )
     .await
@@ -376,6 +378,49 @@ async fn local_rpc_checks_adds_updates_and_removes_key_with_no_credential_echo()
     assert!(accounts.is_empty());
     assert_eq!(up.requests().len(), 2);
     runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn organization_key_rpcs_explain_refusals_and_save_only_the_checked_workspace() {
+    use axum::http::{Method, StatusCode};
+    use noli_gateway::auth::keycheck::Refusal;
+    use serde_json::json;
+    use support::mock_upstream::{MockUpstream, Reply};
+    let up = MockUpstream::start().await;
+    let mock = MockNative::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut auth = service(dir.path(), &mock, Arc::new(Mutex::new(Vec::new())));
+    Arc::get_mut(&mut auth).unwrap().keys = KeyChecker::new().unwrap().with_endpoints(std::collections::BTreeMap::from([
+        (ProviderFamily::Anthropic, format!("{}/v1/", up.base_url()).parse().unwrap()),
+    ]));
+    let gateway_dir = tempfile::tempdir().unwrap();
+    let gateway = crate::gateway::GatewayService::open_with_pricing_feed(gateway_dir.path(), Arc::new(FileStore::new(gateway_dir.path().join("secrets.json"))), "http://127.0.0.1:0/prices".into()).unwrap();
+    assert!(gateway.auth.set(auth.clone()).is_ok());
+    let key = || ui::KeySecret::new("sk-ant-api03-private-fixture".into());
+    let workspace_required = || Reply::json(StatusCode::BAD_REQUEST, &json!({"type":"error","error":{"type":"invalid_request_error",
+        "message":"This API key is not scoped to a workspace, so this request must include the anthropic-workspace-id header. upstream-private-detail"}}));
+    up.push(Method::GET, "/v1/models", workspace_required());
+    let refused = crate::gateway::rpc_keys::handle_check(&gateway, key(), Some(ui::ProviderKind::Anthropic), None, None).await.unwrap();
+    assert_eq!(refused.result, ui::KeyResult::Rejected { message: refusal_message(Refusal::WorkspaceRequired).into() });
+    up.push(Method::GET, "/v1/models", workspace_required());
+    let unscoped = crate::gateway::rpc_keys::handle_add(&gateway, key(), ui::ProviderKind::Anthropic, None, None, ui::SyncChoice::ThisMachine, None).await.unwrap_err();
+    assert!(format!("{unscoped:?}").contains(refusal_message(Refusal::WorkspaceRequired)));
+    let invalid = crate::gateway::rpc_keys::handle_add(&gateway, key(), ui::ProviderKind::Anthropic, None, None, ui::SyncChoice::ThisMachine, Some("default".into())).await.unwrap_err();
+    assert!(format!("{invalid:?}").contains("valid workspace ID"));
+    assert_eq!(up.requests().len(), 2, "an invalid workspace is refused before the key is sent");
+    up.repeat(Method::GET, "/v1/models", Reply::json(StatusCode::OK, &json!({"data":[{"id":"claude-fixture"}]})));
+    let checked = crate::gateway::rpc_keys::handle_check(&gateway, key(), None, None, Some("wrkspc_01Fixture".into())).await.unwrap();
+    assert!(matches!(checked.result, ui::KeyResult::Works { models: 1, .. }));
+    let view = crate::gateway::rpc_keys::handle_add(&gateway, key(), ui::ProviderKind::Anthropic, None, None, ui::SyncChoice::ThisMachine, Some("wrkspc_01Fixture".into())).await.unwrap();
+    let requests = up.requests();
+    assert_eq!(requests.len(), 4, "keys.add revalidates with the same workspace");
+    assert!(requests[2..].iter().all(|request| request.header("anthropic-workspace-id") == Some("wrkspc_01Fixture")));
+    let saved = auth.accounts.accounts.get(&AccountId::new(view.id.clone())).unwrap();
+    assert_eq!(saved.channel, Channel::ApiKey { workspace_id: Some("wrkspc_01Fixture".to_owned().try_into().unwrap()) });
+    for public in [serde_json::to_string(&refused).unwrap(), format!("{unscoped:?}"), format!("{invalid:?}"), serde_json::to_string(&view).unwrap()] {
+        assert!(!public.contains("private-fixture") && !public.contains("upstream-private-detail"), "{public}");
+    }
+    auth.cancel.cancel();
 }
 
 #[tokio::test]
@@ -1246,7 +1291,7 @@ async fn missing_native_runtime_fails_visibly_without_disabling_metered_accounts
         Arc::new(|_| {}), Arc::new(|_| {}), CancellationToken::new(), Default::default(), native_host(dir.path(), vault)).unwrap());
     let error = auth.client.login(ProviderFamily::Anthropic, &AccountId::generate(), NativeLoginContext::default(), Arc::new(|_| {}), &CancellationToken::new()).await.unwrap_err();
     assert_eq!(error, OAuthError::Unsupported);
-    let record = auth.accounts.save(ProviderFamily::OpenAi, Channel::ApiKey, "Metered".into(), SecretSyncScope::ThisMachine,
+    let record = auth.accounts.save(ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }, "Metered".into(), SecretSyncScope::ThisMachine,
         SecretMaterial::ApiKey("synthetic-key".to_owned().into()), None).await.unwrap();
     assert!(auth.accounts.access.access(&record.id).await.is_ok());
     auth.cancel.cancel();
@@ -1264,7 +1309,7 @@ async fn corrupt_credential_warmup_does_not_disable_healthy_accounts_or_signin()
     for label in ["healthy", "corrupt", "disabled-corrupt"] {
         let id = AccountId::generate();
         let record = AccountRecord { secret: SecretRef::for_account(&id), id,
-            family: ProviderFamily::OpenAi, channel: Channel::ApiKey, label: label.into(), plan: None,
+            family: ProviderFamily::OpenAi, channel: Channel::ApiKey { workspace_id: None }, label: label.into(), plan: None,
             state: if label == "disabled-corrupt" { AccountState::Disabled } else { AccountState::Ready }, origin: MachineId::new("warmup-test"),
             sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0 };
         vault.put(&record.secret, &SecretMaterial::ApiKey("synthetic-api-key".to_owned().into())).await.unwrap();
@@ -1283,7 +1328,7 @@ async fn corrupt_credential_warmup_does_not_disable_healthy_accounts_or_signin()
         AuthHeader::Bearer(value) if value.as_str() == "synthetic-api-key"));
     assert!(matches!(auth.accounts.access.access(&records[1].id).await,
         Err(AuthError::Vault(VaultError::Corrupt(_)))));
-    let added = auth.accounts.save(ProviderFamily::OpenAi, Channel::ApiKey, "New sign-in".into(),
+    let added = auth.accounts.save(ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None }, "New sign-in".into(),
         SecretSyncScope::ThisMachine, SecretMaterial::ApiKey("new-synthetic-key".to_owned().into()), None).await.unwrap();
     assert_eq!(added.state, AccountState::Ready);
     assert!(auth.accounts.access.access(&added.id).await.is_ok());

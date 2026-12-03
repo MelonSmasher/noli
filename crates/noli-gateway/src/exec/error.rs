@@ -11,6 +11,7 @@ pub(super) fn provider(error: ProviderError, model: &str) -> GatewayError {
             feature,
             model: model.into(),
         },
+        ProviderError::NativeRefusal(reason) => GatewayError::NativeRefusal { reason },
         ProviderError::StaleChain { reason, diagnostic } => GatewayError::StaleChain { reason, diagnostic },
         ProviderError::Cancelled => GatewayError::Cancelled,
         ProviderError::Auth(error) => preflight(error),
@@ -73,6 +74,13 @@ pub(super) fn route(
             next_available_ms,
             accounts: Vec::new(),
         },
+        // To callers, a pool whose every account was tried is transiently exhausted.
+        RouteError::AllTried => GatewayError::PoolExhausted {
+            model: model.into(),
+            reason: PoolExhaustionReason::BusyOrCooling,
+            next_available_ms: None,
+            accounts: Vec::new(),
+        },
         RouteError::AllOverloaded { next_available_ms } => GatewayError::Upstream { class: ErrorClass::Overloaded,
         status: if protocol == WireProtocol::AnthropicMessages {
             529
@@ -130,7 +138,7 @@ pub(super) fn class(error: &GatewayError) -> Option<ErrorClass> {
         GatewayError::Preflight { .. } => None,
         GatewayError::Upstream { class, .. } => Some(*class),
         // A lost chain is routine connection lifecycle, never account health.
-        GatewayError::Capability { .. } | GatewayError::StaleChain { .. } => Some(ErrorClass::Unsupported),
+        GatewayError::Capability { .. } | GatewayError::NativeRefusal { .. } | GatewayError::StaleChain { .. } => Some(ErrorClass::Unsupported),
         GatewayError::ModelNotFound { .. } => Some(ErrorClass::NotFound),
         GatewayError::PoolExhausted { reason: PoolExhaustionReason::QuotaExhausted, next_available_ms, .. } => Some(ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Model, resets_ms: *next_available_ms }),
         GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, .. } => Some(ErrorClass::RateLimited),

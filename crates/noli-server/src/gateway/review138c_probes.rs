@@ -92,7 +92,7 @@ async fn review138c_reenable_before_deferred_withdrawal_survives_catchup() {
                 .accounts
                 .save(
                     ProviderFamily::OpenAi,
-                    Channel::ApiKey,
+                    Channel::ApiKey { workspace_id: None },
                     "Independent".into(),
                     SecretSyncScope::Fleet,
                     SecretMaterial::ApiKey("synthetic-independent".to_owned().into()),

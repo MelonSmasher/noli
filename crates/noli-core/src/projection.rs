@@ -668,7 +668,7 @@ pub(crate) fn project_decided(
                 conn.execute("DELETE FROM thread_finish WHERE thread_id=?1", [thread])?;
                 conn.execute("UPDATE thread_open SET state='dismissed' WHERE thread_id=?1 AND state='pending'", [thread])?;
                 let turn = TurnId::new(id);
-                let body = noli_ui_api::TimelineBody::Prompt { text: prompt.text.clone(), images: prompt.images.clone(), delivery: prompt.delivery, state: PromptState::Pending, error: None };
+                let body = noli_ui_api::TimelineBody::Prompt { text: prompt.text.clone(), images: prompt.images.clone(), delivery: prompt.delivery, state: PromptState::Pending, error: None, origin: None };
                 insert_item(conn, out, thread_id, &prompt_item_id(&turn), seq, at, Some(&turn), Placement::new(&BindingId::new("")), &body)?;
                 conn.execute("UPDATE threads SET state=CASE WHEN state='draft' THEN 'active' ELSE state END, needs_attention=0, attention_reason=NULL WHERE id=?1", [thread])?;
                 conn.execute("UPDATE thread_forge SET snoozed_until_ms=NULL WHERE thread_id=?1", [thread])?;
@@ -703,6 +703,7 @@ pub(crate) fn project_decided(
             images,
             delivery,
             context_source,
+            origin,
         } => {
             let held: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM accepted_effects WHERE thread_id=?1 AND id=?2 AND held=1)", params![thread, turn_id.as_str()], |row| row.get(0))?;
             if held {
@@ -762,11 +763,14 @@ pub(crate) fn project_decided(
                 Some(turn_id),
                 Placement::new(binding_id),
                 &TimelineBody::Prompt {
-                    text: text.clone(),
+                    // `turns.text` keeps what the agent received for echo
+                    // matching; people and referenced history read the status.
+                    text: origin.as_ref().map_or_else(|| text.clone(), noli_ui_api::TurnOrigin::status),
                     images: images.clone(),
                     delivery: *delivery,
                     state: PromptState::Delivering,
                     error: None,
+                    origin: origin.clone(),
                 },
             )?;
             // Acceptance already published this item without native placement.

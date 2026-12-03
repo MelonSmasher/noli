@@ -135,9 +135,11 @@ readline.createInterface({{input:process.stdin}}).on('line',async line=>{{
  if(method==='initialize'){{send({{id,result:null}});return;}}
  if(method==='importCredentials'){{if(params.allowRefresh!==false||params.data.tokens.refresh_token)throw new Error();token=params.data.tokens.access_token;send({{id,result:null}});return;}}
  if(method!=='infer')throw new Error();
+ if(JSON.stringify(params.body).includes('NATIVE_BODY_REFUSAL')){{send({{id,error:{{code:'unsupported_metadata',class:'unsupported'}}}});return;}}
  const dispatched=new Promise(resolve=>acknowledgements.set(id,resolve));
  send({{id,event:{{type:'input_status',status:'dispatched'}}}});
  await dispatched;acknowledgements.delete(id);
+ if(JSON.stringify(params.body).includes('NATIVE_BROKEN_STREAM')){{send({{id,event:{{type:'sse',id:params.id,data:'data: '+JSON.stringify({{type:'response.created',response:{{id:'broken',model:'gpt-5.4',status:'in_progress',output:[]}}}})+'\n\n'}}}});send({{id,error:{{code:'native_duplicate_response',class:'transient'}}}});return;}}
  let response;
  try {{response=await fetch({endpoint},{{method:'POST',headers:{{'content-type':'application/json','authorization':'Bearer '+token}},body:JSON.stringify(params.body)}});}}
  catch {{send({{id,error:{{code:'transport_failed',class:'transient',status:502}}}});return;}}
@@ -232,8 +234,8 @@ impl Fixture {
     ) -> Self {
         Self::with_accounts(
             &[
-                (adapter.clone(), Channel::ApiKey, models),
-                (adapter, Channel::ApiKey, models),
+                (adapter.clone(), Channel::ApiKey { workspace_id: None }, models),
+                (adapter, Channel::ApiKey { workspace_id: None }, models),
             ],
             policy,
             rounds,
@@ -302,7 +304,7 @@ impl Fixture {
             awaiting_refresh: Mutex::default(),
             headers: accounts.iter().map(|(id, account)| {
                 let header = if account.family == noli_gateway::provider::ProviderFamily::Anthropic
-                    && account.channel == Channel::ApiKey
+                    && matches!(account.channel, Channel::ApiKey { .. })
                 {
                     AuthHeader::Header {
                         name: http::HeaderName::from_static("x-api-key"),
@@ -375,7 +377,7 @@ impl Fixture {
                     OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() })
                     .unwrap(),
                 ),
-                Channel::ApiKey,
+                Channel::ApiKey { workspace_id: None },
                 &["gpt-5.4"],
             ));
         }
@@ -646,7 +648,7 @@ async fn mixed_family_count_tokens_skips_unsupported_provider_before_dispatch() 
     let fixture = Fixture::with_accounts(
         &[
             (Arc::new(compatible) as Arc<dyn ProviderAdapter>, Channel::Custom { base_url: url.clone() }, &["claude-haiku-4-5"]),
-            (Arc::new(AnthropicAdapter::with_base_url(url).unwrap()), Channel::ApiKey, &["claude-haiku-4-5"]),
+            (Arc::new(AnthropicAdapter::with_base_url(url).unwrap()), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
         ],
         policy,
         3,
@@ -669,6 +671,81 @@ async fn mixed_family_count_tokens_skips_unsupported_provider_before_dispatch() 
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].path, "/v1/messages/count_tokens");
     assert_eq!(sent[0].json()["model"], "claude-haiku-4-5");
+}
+
+fn anthropic_api_key_pair(mock: &MockUpstream) -> Fixture {
+    use noli_gateway::provider::anthropic::AnthropicAdapter;
+    let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
+    let adapter: Arc<dyn ProviderAdapter> = Arc::new(AnthropicAdapter::with_base_url(url).unwrap());
+    Fixture::with_provider(adapter, &["claude-opus-5-5"], RoutingPolicy::default(), 3)
+}
+fn anthropic_body_request(body: &'static str, betas: Option<&'static str>) -> ClientRequest {
+    let mut req = request(false);
+    req.protocol = WireProtocol::AnthropicMessages;
+    req.body = Bytes::from_static(body.as_bytes());
+    req.operation = ClientOperation::Generate(
+        noli_gateway::protocol::parse_request(req.protocol, &req.body, None).unwrap(),
+    );
+    if let Some(betas) = betas {
+        req.forward_headers.insert("anthropic-beta", http::HeaderValue::from_static(betas));
+    }
+    req
+}
+
+#[tokio::test]
+async fn anthropic_rejection_is_one_correlated_terminal_failure_without_provider_text() {
+    use noli_gateway::canonical::UpstreamErrorDetail;
+    let mock = MockUpstream::start().await;
+    mock.repeat(Method::POST, "/v1/messages", Reply::json(StatusCode::BAD_REQUEST, &json!({
+        "type":"error","request_id":"req_body",
+        "error":{"type":"invalid_request_error","message":"secret https://private.invalid",
+            "details":{"error_code":"tool_reference_unresolved"}},
+    })).header("request-id", "req_011CExecutor400"));
+    let fixture = anthropic_api_key_pair(&mock);
+    let chunks = collect(&fixture, anthropic_body_request(
+        r#"{"model":"claude-opus-5-5","max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}"#, None)).await;
+    let GatewayError::Upstream { class: ErrorClass::InvalidRequest, status: 400, diagnostic: Some(diagnostic), .. } = error(&chunks)
+    else { panic!("{chunks:?}") };
+    assert_eq!(diagnostic.detail, Some(UpstreamErrorDetail::ToolReferenceUnresolved));
+    assert_eq!(diagnostic.request_id.map(|id| id.to_string()).as_deref(), Some("req_011CExecutor400"));
+    // A generic validation rejection is terminal: no replay, no second account.
+    assert_eq!(mock.requests().len(), 1);
+    assert_eq!(fixture.rows(), vec![("failed_before_delivery".into(), Some(400))]);
+    let conn = rusqlite::Connection::open(fixture.store.path()).unwrap();
+    let failure: String = conn.query_row("SELECT failure_json FROM attempts", [], |row| row.get(0)).unwrap();
+    assert!(failure.contains("tool_reference_unresolved") && failure.contains("req_011CExecutor400"), "{failure}");
+    assert!(!failure.contains("secret") && !failure.contains("private"), "{failure}");
+}
+
+#[tokio::test]
+async fn anthropic_api_key_route_forwards_per_message_effort_beta_with_native_bytes() {
+    let mock = MockUpstream::start().await;
+    mock.push(Method::POST, "/v1/messages", Reply::json(StatusCode::OK, &json!({
+        "id":"msg_fixture","type":"message","model":"claude-opus-5-5","role":"assistant",
+        "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":8,"output_tokens":1},
+    })));
+    let fixture = anthropic_api_key_pair(&mock);
+    // Saved history: a tool call and its result under a cache marker, then a
+    // positioned effort control below the request's top-level effort. Literal
+    // spacing and key order prove the bytes are forwarded, not re-serialized.
+    let body = r#"{"model": "claude-opus-5-5", "max_tokens": 1024, "output_config": {"effort": "high"},
+  "tools": [{"name": "read", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}}, "description": "Read a file"}],
+  "messages": [
+    {"role": "user", "content": "status"},
+    {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_1", "name": "read", "input": {"path": "a"}}]},
+    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok", "cache_control": {"type": "ephemeral"}}]},
+    {"role": "assistant", "content": [{"type": "text", "text": "done"}]},
+    {"role": "user", "content": "again"},
+    {"role": "system", "content": [], "output_config": {"effort": "medium"}}
+  ]}"#;
+    let request = anthropic_body_request(body, Some("mid-conversation-output-config-2026-07-01,mid-conversation-tool-changes-2026-07-01"));
+    let sent_body = request.body.clone();
+    let chunks = collect(&fixture, request).await;
+    assert!(!matches!(chunks.last(), Some(ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
+    let sent = mock.requests();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].header("anthropic-beta"), Some("mid-conversation-output-config-2026-07-01,mid-conversation-tool-changes-2026-07-01"));
+    assert_eq!(sent[0].body, sent_body, "native control bytes changed");
 }
 
 #[tokio::test]
@@ -967,7 +1044,7 @@ async fn native_retry_exhaustion_never_poison_capped_mixed_routes() {
         if mixed {
             let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
             let account = snapshot.accounts.get_mut(&AccountId::new("account-1")).unwrap();
-            account.channel = Channel::ApiKey;
+            account.channel = Channel::ApiKey { workspace_id: None };
             fixture.store.upsert(account.clone()).unwrap();
             let catalog = CatalogStore::new(fixture.store.clone());
             catalog.register(adapter).unwrap();
@@ -986,6 +1063,82 @@ async fn native_retry_exhaustion_never_poison_capped_mixed_routes() {
         assert_eq!(termination.native_retry_exhausted(), !mixed,
             "a metered candidate outside the attempt cap remains recoverable on a later request");
     }
+}
+
+/// #148: a body the official client refuses is refused on every account it
+/// serves; one refusal walked six Claude accounts. A metered account for the
+/// same model, or a native account whose own payload rule shapes the body
+/// differently, still gets its chance.
+#[cfg(unix)]
+#[tokio::test]
+async fn native_body_refusal_skips_other_native_accounts_but_not_metered_ones() {
+    for case in ["native", "mixed", "shaped", "preflight"] {
+        let mock = MockUpstream::start().await;
+        mock.repeat(Method::POST, "/responses", success());
+        let mut policy = RoutingPolicy::default();
+        if case == "shaped" {
+            policy.models.insert(noli_gateway::policy::ModelPattern::new("account:account-1/gpt-5.4"), noli_gateway::policy::ModelRule {
+                payload_filters: vec!["metadata".into()], ..Default::default() });
+        }
+        let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+        if case == "mixed" {
+            let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+            let account = snapshot.accounts.get_mut(&AccountId::new("account-1")).unwrap();
+            account.channel = Channel::ApiKey { workspace_id: None };
+            fixture.store.upsert(account.clone()).unwrap();
+            let catalog = CatalogStore::new(fixture.store.clone());
+            catalog.register(adapter).unwrap();
+            snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+            fixture.router = Arc::new(FakeRouter { catalog: snapshot.catalog.clone(), rounds: Mutex::default(), admitted: Mutex::default(), observed: Mutex::default() });
+            snapshot.router = fixture.router.clone();
+            fixture.executor.source = Arc::new(Source(snapshot));
+        }
+        if case == "preflight" {
+            // The first account cannot even sign in; its retryable preflight
+            // failure must not hide the refusal every account would return.
+            let account = AccountId::new("account-0");
+            fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        let chunks = collect(&fixture, replay_request(json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]))).await;
+        let admitted = fixture.router.admitted.lock().clone();
+        if case == "native" {
+            assert_eq!(admitted, [AccountId::new("account-0")], "the second native account would refuse the same body");
+        } else {
+            assert_eq!(admitted, [AccountId::new("account-0"), AccountId::new("account-1")], "{case}");
+        }
+        if case == "mixed" {
+            assert_eq!(mock.requests().len(), 1, "the metered account serves the refused body");
+            continue;
+        }
+        let GatewayError::NativeRefusal { reason } = error(&chunks) else { panic!("{chunks:?}") };
+        assert_eq!(reason, "caller request metadata (unsupported_metadata)");
+        let (status, body) = noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks));
+        assert_eq!(status, 400);
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        assert!(body.contains("the official client refused this request: caller request metadata (unsupported_metadata)"), "{body}");
+        assert!(!body.contains("does not support"), "{body}");
+        assert!(mock.requests().is_empty());
+    }
+}
+
+/// #148: a native client that breaks its own stream contract returns a
+/// retryable error, but every account runs the same client: the account
+/// keeps its health, so OMP's retry stays on its warm prompt cache. The
+/// fixture is Codex-family; the no-cooldown rule is family-agnostic, and the
+/// Claude-shaped path through the real worker is covered in host_tests.
+#[cfg(unix)]
+#[tokio::test]
+async fn native_broken_stream_is_retryable_without_cooling_the_account() {
+    let mock = MockUpstream::start().await;
+    let (fixture, _) = native_fixture::create(&mock, RoutingPolicy::default()).await;
+    let chunks = collect(&fixture, replay_request(json!([{"role":"user","content":"NATIVE_BROKEN_STREAM"}]))).await;
+    let GatewayError::Upstream { class: ErrorClass::Transient, status: 503, .. } = error(&chunks) else { panic!("{chunks:?}") };
+    let (_, body) = noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks));
+    let body = String::from_utf8(body.to_vec()).unwrap();
+    assert!(body.contains("overloaded_error") && body.contains("phase=sse_stream; event=invalid_frame"), "{body}");
+    assert_eq!(fixture.rows().len(), 1, "output was delivered, so no other account is tried");
+    let observed = fixture.router.observed.lock();
+    assert!(matches!(observed.as_slice(), [observation] if observation.result == noli_gateway::router::AttemptResult::Cancelled), "{observed:?}");
 }
 
 #[tokio::test]
@@ -2271,6 +2424,462 @@ async fn long_quota_reset_preserves_patience_for_ready_background_fallback() {
     assert!(fixture.router.rounds.lock().iter().all(|round| *round == 0));
 }
 
+/// #158: OMP's Main role (`default`) behind a cooling primary. account-0
+/// serves the primary `gpt-5.4` and `gpt-5.2` through the OpenAI API;
+/// account-1 is a compatible endpoint whose `gpt-5.3-codex` takes neither
+/// parallel tool calls nor temperature. `codex_api` adds account-2, which
+/// offers `gpt-5.3-codex` through the OpenAI API. `adapter_rejects` keeps
+/// parallel tools in account-1's discovered capabilities but not in its
+/// adapter, so only the attempt itself refuses them. `cooldowns` cool more
+/// models alongside the primary; the instant they all end is returned.
+async fn cooling_primary(
+    mock: &MockUpstream,
+    fallbacks: &[&str],
+    codex_api: bool,
+    adapter_rejects: bool,
+    cooldowns: &[(&str, &str, ErrorClass)],
+    configure: impl FnOnce(&mut RoutingPolicy),
+) -> (Fixture, i64) {
+    use noli_gateway::provider::openai_compat::{CompatibleModel, OpenAiCompatibleAdapter};
+    let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
+    let compatible = |parallel_tools| {
+        let mut adapter = OpenAiCompatibleAdapter::new().unwrap();
+        adapter.set_models(url.clone(), vec![CompatibleModel {
+            id: "gpt-5.3-codex".into(),
+            protocol: WireProtocol::OpenAiResponses,
+            capabilities: noli_gateway::provider::ModelCapabilities {
+                parallel_tools,
+                controls: Some(controls(false)),
+                ..noli_gateway::provider::openai_compat::default_capabilities()
+            },
+        }]).unwrap();
+        Arc::new(adapter)
+    };
+    let openai: Arc<dyn ProviderAdapter> =
+        Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
+    let mut entries: Vec<(Arc<dyn ProviderAdapter>, Channel, &[&str])> = vec![
+        (openai.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4", "gpt-5.2"]),
+        (compatible(adapter_rejects), Channel::Custom { base_url: url.clone() }, &["gpt-5.3-codex"]),
+    ];
+    if codex_api {
+        entries.push((openai, Channel::ApiKey { workspace_id: None }, &["gpt-5.3-codex"]));
+    }
+    let mut policy = RoutingPolicy::default();
+    policy.patience.max_wait_s = 0;
+    policy.roles.insert(RoleName::new("default"), RoleRoute {
+        primary: ModelRef::new("gpt-5.4"),
+        effort: None,
+        fallbacks: fallbacks.iter().copied().map(ModelRef::new).collect(),
+    });
+    configure(&mut policy);
+    let mut fixture = Fixture::with_accounts(&entries, policy, 1);
+    if adapter_rejects {
+        let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+        snapshot.providers.replace(compatible(false));
+        fixture.executor.source = Arc::new(Source(snapshot));
+    }
+    let mut cooled = vec![("account-0", "gpt-5.4", ErrorClass::Transient)];
+    cooled.extend_from_slice(cooldowns);
+    let until = route_with_cooldowns(&mut fixture, &cooled).await;
+    (fixture, until)
+}
+/// Cools each `(account, model, class)` until a minute from now, then routes
+/// `fixture` through a PolicyRouter that loaded those cooldowns. Returns
+/// that instant.
+async fn route_with_cooldowns(fixture: &mut Fixture, cooldowns: &[(&str, &str, ErrorClass)]) -> i64 {
+    use noli_gateway::policy::project_router::RouterConfig;
+    use noli_gateway::router::cooldown::{Cooldown, CooldownBinding, RoutingState, SqliteRoutingState};
+    use noli_gateway::router::{PolicyRouter, SystemClock};
+    let now = noli_gateway::auth::lifecycle::now_ms();
+    let until = now + 60_000;
+    let state = SqliteRoutingState(fixture.store.clone());
+    for (account, model, class) in cooldowns {
+        state.save(&Cooldown {
+            account: AccountId::new(*account),
+            model: (*model).into(),
+            until_ms: until,
+            failures: 1,
+            class: *class,
+            binding: CooldownBinding::Administrative,
+            quota: None,
+            observed_ms: now,
+        }).unwrap();
+    }
+    let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+    snapshot.router = Arc::new(PolicyRouter::new(
+        RouterConfig::from_catalog((*snapshot.policy).clone(), (*snapshot.catalog).clone(), now),
+        Arc::new(noli_gateway::quota::QuotaReader::new(fixture.store.clone())),
+        Arc::new(noli_gateway::pricing::Pricing::new(fixture.store.clone())),
+        Arc::new(state),
+        Arc::new(SystemClock),
+        91,
+    ).unwrap());
+    fixture.executor.source = Arc::new(Source(snapshot));
+    until
+}
+/// A managed Main-role request: `parallel` asks for parallel tool calls,
+/// otherwise it sets a temperature.
+fn main_role_request(parallel: bool) -> ClientRequest {
+    let mut req = if parallel { request(false) } else { sampling_request() };
+    if parallel {
+        req.body = Bytes::from(json!({"model":"gpt-5.4","input":"hello","stream":false,"parallel_tool_calls":true,
+            "tools":[{"type":"function","name":"lookup","parameters":{"type":"object","properties":{}}}]}).to_string());
+        req.operation = ClientOperation::Generate(
+            noli_gateway::protocol::parse_request(req.protocol, &req.body, None).unwrap(),
+        );
+    }
+    req.role = Some(RoleName::new("default"));
+    req
+}
+/// The cooling primary's own retryable 429 naming its cooling `accounts`,
+/// never a fallback's refusal.
+fn assert_primary_cooling(chunks: &[ClientChunk], until: i64, accounts: &[&str], case: &str) {
+    use noli_gateway::canonical::{AccountBlock, AccountBlockCause, PoolExhaustionReason};
+    let error = error(chunks);
+    let GatewayError::PoolExhausted { reason, model, next_available_ms, accounts: blocked } = error else {
+        panic!("{case}: {chunks:?}");
+    };
+    assert_eq!((*reason, model.as_str()), (PoolExhaustionReason::BusyOrCooling, "gpt-5.4"), "{case}");
+    assert!(next_available_ms.is_some_and(|at| at.abs_diff(until) <= 1_000), "{case}: {next_available_ms:?} vs {until}");
+    let cooling: Vec<_> = accounts.iter().map(|account| AccountBlock {
+        account: (*account).into(),
+        cause: AccountBlockCause::Cooling { until_ms: until },
+    }).collect();
+    assert_eq!(blocked, &cooling, "{case}");
+    assert_eq!(noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error).0, 429, "{case}");
+}
+
+#[tokio::test]
+async fn fallback_that_cannot_serve_keeps_the_cooling_primarys_429() {
+    for case in ["router", "prepare", "adapter", "replan", "missing", "unroutable"] {
+        let mock = MockUpstream::start().await;
+        let fallbacks: &[&str] = if case == "missing" { &["gpt-missing", "gpt-5.3-codex"] } else { &["gpt-5.3-codex"] };
+        let (fixture, until) = cooling_primary(&mock, fallbacks, case == "replan", case == "adapter", &[], |policy| {
+            // Routing never plans a weight-0 account: account-2 sits beside
+            // a refusing account-1, or account-1 is the fallback's only account.
+            let unplanned = match case { "replan" => "account-2", "unroutable" => "account-1", _ => return };
+            policy.accounts.insert(AccountId::new(unplanned), noli_gateway::policy::AccountRule { weight: 0, ..Default::default() });
+        }).await;
+        let chunks = collect(&fixture, main_role_request(matches!(case, "router" | "adapter" | "missing" | "unroutable"))).await;
+        assert_primary_cooling(&chunks, until, &["account-0"], case);
+        let rows = if case == "adapter" { vec![("failed_before_delivery".into(), None)] } else { Vec::new() };
+        assert_eq!(fixture.rows(), rows, "{case}");
+        assert!(mock.requests().is_empty(), "{case}");
+    }
+}
+
+/// Plans through `inner` but refuses every admission to `busy`, as when
+/// another request takes its last slot between planning and admission.
+struct LostAdmission {
+    inner: Arc<dyn Router>,
+    busy: AccountId,
+}
+impl Router for LostAdmission {
+    fn plan(&self, request: &RouteRequest<'_>) -> Result<Vec<RouteCandidate>, RouteError> {
+        self.inner.plan(request)
+    }
+    fn admit(&self, candidate: &RouteCandidate) -> Result<ConcurrencyPermit, Busy> {
+        if candidate.account == self.busy {
+            return Err(Busy);
+        }
+        self.inner.admit(candidate)
+    }
+    fn observe(&self, candidate: &RouteCandidate, observation: &AttemptObservation) {
+        self.inner.observe(candidate, observation);
+    }
+}
+
+#[tokio::test]
+async fn fallback_with_its_own_outcome_reports_it_despite_a_refusing_account() {
+    use noli_gateway::canonical::{PoolExhaustionReason, QuotaScope};
+    for case in ["dispatched", "admission", "preflight", "quota", "overloaded"] {
+        let mock = MockUpstream::start().await;
+        mock.repeat(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS,
+            &json!({"error":{"code":"rate_limit_exceeded"}})).header("retry-after", "7"));
+        let blocked = match case {
+            "quota" => vec![("account-2", "gpt-5.3-codex", ErrorClass::QuotaExhausted { scope: QuotaScope::Model, resets_ms: None })],
+            "overloaded" => vec![("account-2", "gpt-5.3-codex", ErrorClass::Overloaded)],
+            _ => Vec::new(),
+        };
+        let (mut fixture, _) = cooling_primary(&mock, &["gpt-5.3-codex"], true, false, &blocked, |policy| {
+            // The lost admission ends the round: no re-plan sees the slot taken.
+            if case == "admission" {
+                policy.patience.accounts_per_round = Some(1);
+            }
+        }).await;
+        if case == "admission" {
+            let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+            snapshot.router = Arc::new(LostAdmission { inner: snapshot.router.clone(), busy: AccountId::new("account-2") });
+            fixture.executor.source = Arc::new(Source(snapshot));
+        }
+        if case == "preflight" {
+            let account = AccountId::new("account-2");
+            fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        // account-1 refuses the temperature; account-2 has its own outcome.
+        let chunks = collect(&fixture, main_role_request(false)).await;
+        let error = error(&chunks);
+        match case {
+            "dispatched" | "admission" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, model, .. }
+                if model == "gpt-5.3-codex"), "{case}: {chunks:?}"),
+            "preflight" => assert!(matches!(error, GatewayError::Preflight { .. }), "{case}: {chunks:?}"),
+            "quota" => assert!(matches!(error, GatewayError::PoolExhausted { reason: PoolExhaustionReason::QuotaExhausted, model, .. }
+                if model == "gpt-5.3-codex"), "{case}: {chunks:?}"),
+            _ => assert!(matches!(error, GatewayError::Upstream { class: ErrorClass::Overloaded, .. }), "{case}: {chunks:?}"),
+        }
+        let sent = mock.requests();
+        assert_eq!(sent.len(), usize::from(case == "dispatched"), "{case}");
+        if let Some(sent) = sent.first() {
+            assert_eq!(sent.json()["model"], "gpt-5.3-codex");
+        }
+    }
+}
+
+#[tokio::test]
+async fn fallback_that_cannot_serve_lets_a_later_fallback_serve() {
+    for unusable in ["gpt-5.3-codex", "gpt-missing"] {
+        let mock = MockUpstream::start().await;
+        mock.push(Method::POST, "/responses", success());
+        // Only the primary's usage limit triggers fallbacks: a fallback that
+        // replaced it with its own refusal or 404 would end the walk.
+        let (fixture, _) = cooling_primary(&mock, &[unusable, "gpt-5.2"], false, false, &[], |policy| {
+            policy.switch_models_when.unavailable = false;
+        }).await;
+        let chunks = collect(&fixture, main_role_request(true)).await;
+        assert!(matches!(chunks.as_slice(), [ClientChunk::Raw(_)]), "{unusable}: {chunks:?}");
+        assert_eq!(fixture.rows(), vec![("succeeded".into(), Some(200))], "{unusable}");
+        let sent = mock.requests();
+        assert_eq!(sent.len(), 1, "{unusable}");
+        assert_eq!(sent[0].json()["model"], "gpt-5.2", "{unusable}");
+    }
+}
+
+#[tokio::test]
+async fn primary_refusal_and_fallbackless_cooling_keep_their_own_errors() {
+    // A primary that cannot serve the request still refuses it.
+    let mock = MockUpstream::start().await;
+    let (fixture, _) = cooling_primary(&mock, &[], false, false, &[], |policy| {
+        policy.roles.insert(RoleName::new("default"), RoleRoute {
+            primary: ModelRef::new("gpt-5.3-codex"),
+            effort: None,
+            fallbacks: vec![ModelRef::new("gpt-5.2")],
+        });
+    }).await;
+    let chunks = collect(&fixture, main_role_request(true)).await;
+    assert!(matches!(error(&chunks), GatewayError::Capability { feature, model } if feature == "parallel tools" && model == "gpt-5.3-codex"), "{chunks:?}");
+    assert_eq!(noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks)).0, 400);
+    // A cooling primary without fallbacks reports its cooldown.
+    let mock = MockUpstream::start().await;
+    let (fixture, until) = cooling_primary(&mock, &[], false, false, &[], |_| {}).await;
+    assert_primary_cooling(&collect(&fixture, main_role_request(true)).await, until, &["account-0"], "no fallbacks");
+    assert!(fixture.rows().is_empty());
+}
+
+/// #158: a metered fallback that refuses the request is skipped as if it
+/// were not configured, so the native primary's spent retry stays terminal.
+#[cfg(unix)]
+#[tokio::test]
+async fn skipped_metered_fallback_keeps_native_retry_exhaustion() {
+    let mock = MockUpstream::start().await;
+    mock.repeat(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS,
+        &json!({"error":{"code":"usage_limit_reached"}})));
+    let mut policy = RoutingPolicy::default();
+    policy.roles.insert(RoleName::new("default"), RoleRoute {
+        primary: ModelRef::new("gpt-5.4"),
+        effort: None,
+        fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
+    });
+    let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+    // account-0 serves only the primary through the official client;
+    // account-1 serves only the metered fallback, which refuses temperature.
+    let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+    let metered = snapshot.accounts.get_mut(&AccountId::new("account-1")).unwrap();
+    metered.channel = Channel::ApiKey { workspace_id: None };
+    fixture.store.upsert(metered.clone()).unwrap();
+    for (account, model) in [("account-0", "gpt-5.4"), ("account-1", "gpt-5.3-codex")] {
+        let record = &snapshot.accounts[&AccountId::new(account)];
+        let mut capabilities = snapshot.catalog.resolve(model, &caller(true).scope, 2).unwrap()
+            .iter().find(|resolved| resolved.account == record.id).unwrap().capabilities.clone();
+        if account == "account-1" {
+            capabilities.controls = Some(controls(false));
+        }
+        fixture.store.save_catalog_snapshot(&record.id, 1, Some(vec![DiscoveredModel {
+            id: model.into(), display_name: None, capabilities: Some(capabilities),
+        }])).unwrap();
+    }
+    let catalog = CatalogStore::new(fixture.store.clone());
+    catalog.register(adapter).unwrap();
+    snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+    fixture.router = Arc::new(FakeRouter { catalog: snapshot.catalog.clone(), rounds: Mutex::default(), admitted: Mutex::default(), observed: Mutex::default() });
+    snapshot.router = fixture.router.clone();
+    fixture.executor.source = Arc::new(Source(snapshot));
+    let mut request = replay_request(json!([{"role":"user","content":"fallback boundary"}]));
+    request.body = Bytes::from(json!({"model":"gpt-5.4","stream":true,"temperature":0.5,
+        "input":[{"role":"user","content":"fallback boundary"}]}).to_string());
+    request.operation = ClientOperation::Generate(noli_gateway::protocol::parse_request(request.protocol, &request.body, None).unwrap());
+    request.role = Some(RoleName::new("default"));
+    let termination = request.termination.clone();
+    let chunks = collect(&fixture, request).await;
+    assert!(matches!(error(&chunks), GatewayError::PoolExhausted { model, .. } if model == "gpt-5.4"), "{chunks:?}");
+    assert_eq!(mock.requests().len(), 1);
+    assert_eq!(*fixture.router.admitted.lock(), [AccountId::new("account-0")]);
+    assert!(termination.native_retry_exhausted());
+}
+
+/// #158: a fallback whose every account refuses the request through the
+/// official client, or cannot take its authenticated history, is skipped
+/// and the cooling primary's 429 stands, even when a sibling first failed
+/// to sign in (that account would refuse the same body once signed in) and
+/// another account offering the fallback is never planned ("unplanned"),
+/// whether a re-plan or the per-round attempt cap ("capped") ends the round.
+/// A sibling the planner really blocks keeps the fallback's own outcome
+/// ("blocked").
+#[cfg(unix)]
+#[tokio::test]
+async fn refused_native_fallback_is_skipped_unless_a_sibling_is_blocked() {
+    for case in ["refusal", "preflight", "unplanned", "capped", "blocked", "projection"] {
+        let mock = MockUpstream::start().await;
+        let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
+        policy.patience.max_wait_s = 0;
+        if case == "capped" {
+            policy.patience.accounts_per_round = Some(2);
+        }
+        policy.roles.insert(RoleName::new("default"), RoleRoute {
+            primary: ModelRef::new("gpt-5.4"),
+            effort: None,
+            fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
+        });
+        let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+        let mut input = json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]);
+        if case == "projection" {
+            // account-0 authenticates reasoning as `gpt-5.4`. Moving it to
+            // any fallback target needs every replayed item complete.
+            mock.push(Method::POST, "/responses", replay_response("response-a", "reason-a", "cipher-a"));
+            let seed = collect(&fixture, replay_request(json!([{"role":"user","content":"first message"}]))).await;
+            assert!(!seed.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{seed:?}");
+            input = json!([
+                {"role":"user","content":"first message"},
+                {"type":"reasoning","id":"reason-a","encrypted_content":"cipher-a","summary":[]},
+                {"type":"function_call","call_id":"pending-call","name":"write_file","arguments":"{}","status":"in_progress"},
+                {"role":"user","content":"continue"}
+            ]);
+        }
+        if matches!(case, "preflight" | "unplanned" | "capped" | "blocked") {
+            let account = AccountId::new("account-0");
+            fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+        }
+        if matches!(case, "unplanned" | "capped" | "blocked") {
+            // A metered account-2 offers the fallback, at weight 0 unless the
+            // planner is to block it on its usage limit.
+            add_metered_account(&mut fixture, adapter, &["gpt-5.3-codex"], noli_gateway::policy::AccountRule {
+                weight: u32::from(case == "blocked"), ..Default::default()
+            }).await;
+        }
+        let mut cooldowns = vec![
+            ("account-0", "gpt-5.4", ErrorClass::Transient),
+            ("account-1", "gpt-5.4", ErrorClass::Transient),
+        ];
+        if case == "blocked" {
+            cooldowns.push(("account-2", "gpt-5.3-codex", ErrorClass::QuotaExhausted {
+                scope: noli_gateway::canonical::QuotaScope::Model, resets_ms: None,
+            }));
+        }
+        let until = route_with_cooldowns(&mut fixture, &cooldowns).await;
+        let mut request = replay_request(input);
+        request.role = Some(RoleName::new("default"));
+        let chunks = collect(&fixture, request).await;
+        if case == "blocked" {
+            assert!(matches!(error(&chunks), GatewayError::PoolExhausted {
+                reason: noli_gateway::canonical::PoolExhaustionReason::QuotaExhausted, model, ..
+            } if model == "gpt-5.3-codex"), "{case}: {chunks:?}");
+        } else {
+            assert_primary_cooling(&chunks, until, &["account-0", "account-1"], case);
+        }
+        assert_eq!(mock.requests().len(), usize::from(case == "projection"), "{case}");
+        if matches!(case, "preflight" | "unplanned" | "capped" | "blocked") {
+            assert_eq!(fixture.access.calls.lock().first(), Some(&AccountId::new("account-0")), "the sibling failed to sign in before the refusal");
+        }
+    }
+}
+
+/// Adds metered account-2 to a native fixture, offering `models` (with
+/// `gpt-5.3-codex`'s capabilities) under routing `rule`.
+#[cfg(unix)]
+async fn add_metered_account(fixture: &mut Fixture, adapter: Arc<dyn ProviderAdapter>, models: &[&str], rule: noli_gateway::policy::AccountRule) {
+    let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
+    let id = AccountId::new("account-2");
+    let mut record = snapshot.accounts[&AccountId::new("account-1")].clone();
+    record.id = id.clone();
+    record.label = "account-2".into();
+    record.secret = SecretRef::for_account(&id);
+    record.channel = Channel::ApiKey { workspace_id: None };
+    fixture.store.upsert(record.clone()).unwrap();
+    let mut headers = fixture.access.headers.clone();
+    headers.insert(id.clone(), AuthHeader::Bearer("synthetic-c".to_owned().into()));
+    let access = Arc::new(Access {
+        calls: Mutex::default(),
+        awaiting_refresh: Mutex::new(fixture.access.awaiting_refresh.lock().clone()),
+        headers,
+    });
+    fixture.executor.access = access.clone();
+    fixture.access = access;
+    let capabilities = snapshot.catalog.resolve("gpt-5.3-codex", &caller(true).scope, 2).unwrap()[0].capabilities.clone();
+    fixture.store.save_catalog_snapshot(&id, 1, Some(models.iter().map(|model| DiscoveredModel {
+        id: (*model).into(), display_name: None, capabilities: Some(capabilities.clone()),
+    }).collect())).unwrap();
+    snapshot.accounts.insert(id.clone(), record);
+    let mut policy = (*snapshot.policy).clone();
+    policy.accounts.insert(id.clone(), rule);
+    snapshot.policy = Arc::new(policy);
+    let catalog = CatalogStore::new(fixture.store.clone());
+    catalog.register(adapter).unwrap();
+    snapshot.catalog = Arc::new(catalog.snapshot(2).unwrap());
+    for model in models {
+        assert!(snapshot.catalog.resolve(model, &caller(true).scope, 2).unwrap().iter().any(|resolved| resolved.account == id), "{model}");
+    }
+    fixture.executor.source = Arc::new(Source(snapshot));
+}
+
+/// #158: a fallback reports only outcomes of accounts that have not refused
+/// since. Metered account-2 fails retryably, then account-0 cannot sign in
+/// and account-1's official client refuses for both: account-2's transient
+/// failure, not account-0's covered preflight, decides that the next
+/// fallback runs.
+#[cfg(unix)]
+#[tokio::test]
+async fn covered_failure_does_not_replace_a_live_fallback_outcome() {
+    use noli_gateway::policy::AccountRule;
+    let mock = MockUpstream::start().await;
+    mock.push(Method::POST, "/responses", Reply::json(StatusCode::BAD_GATEWAY, &json!({"error":{"message":"upstream unavailable"}})));
+    mock.push(Method::POST, "/responses", replay_response("served", "reason-served", "cipher-served"));
+    let mut policy = RoutingPolicy { schedule: ScheduleMode::OneAtATime, ..Default::default() };
+    policy.patience.max_wait_s = 0;
+    policy.roles.insert(RoleName::new("default"), RoleRoute {
+        primary: ModelRef::new("gpt-5.4"),
+        effort: None,
+        fallbacks: vec![ModelRef::new("gpt-5.3-codex"), ModelRef::new("gpt-5.2")],
+    });
+    for (account, order) in [("account-0", 1), ("account-1", 2)] {
+        policy.accounts.insert(AccountId::new(account), AccountRule { order, ..Default::default() });
+    }
+    let (mut fixture, adapter) = native_fixture::create(&mock, policy).await;
+    add_metered_account(&mut fixture, adapter, &["gpt-5.3-codex", "gpt-5.2"], AccountRule { order: 0, ..Default::default() }).await;
+    let account = AccountId::new("account-0");
+    fixture.access.awaiting_refresh.lock().insert(account.clone(), fixture_generation(&account));
+    route_with_cooldowns(&mut fixture, &[
+        ("account-0", "gpt-5.4", ErrorClass::Transient),
+        ("account-1", "gpt-5.4", ErrorClass::Transient),
+    ]).await;
+    let mut request = replay_request(json!([{"role":"user","content":"NATIVE_BODY_REFUSAL"}]));
+    request.role = Some(RoleName::new("default"));
+    let chunks = collect(&fixture, request).await;
+    assert!(!chunks.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
+    assert_eq!(fixture.access.calls.lock()[..2], [AccountId::new("account-2"), account], "account-2 failed before account-0's covered preflight");
+    let sent = mock.requests();
+    assert_eq!(sent.len(), 2);
+    assert_eq!((sent[0].json()["model"].as_str(), sent[1].json()["model"].as_str()), (Some("gpt-5.3-codex"), Some("gpt-5.2")));
+}
+
 #[tokio::test]
 async fn websocket_native_regression_after_delivery_never_reaches_client_or_replays() {
     use support::mock_upstream::{WsFrame, WsStep};
@@ -2373,7 +2982,7 @@ fn anthropic_adapter(mock: &MockUpstream) -> Arc<dyn ProviderAdapter> {
 fn lifecycle_fixture(adapter: Arc<dyn ProviderAdapter>) -> (Fixture, ClientRequest) {
     let mut policy = RoutingPolicy::default();
     policy.patience.max_wait_s = 1;
-    let mut fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["claude-haiku-4-5"])], policy, 3);
+    let mut fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], policy, 3);
     fixture.executor.timeouts = noli_gateway::exec::ExecutionTimeouts {
         first_event: Duration::from_secs(2),
         stream_idle: Duration::from_millis(150),
@@ -2447,7 +3056,7 @@ async fn claude_tool_loop_moves_accounts_with_its_thinking_block_unchanged() {
     use noli_gateway::router::{PolicyRouter, SystemClock, cooldown::SqliteRoutingState};
     let mock = MockUpstream::start().await;
     let adapter = anthropic_adapter(&mock);
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["claude-haiku-4-5"]), (adapter, Channel::ApiKey, &["claude-haiku-4-5"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]), (adapter, Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], RoutingPolicy::default(), 1);
     let key = |value: &str| AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: value.to_owned().into() };
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), key("synthetic-a")), (AccountId::new("account-1"), key("synthetic-b")),
@@ -2915,7 +3524,7 @@ async fn metered_billing_diagnostics_never_claim_subscription_paid_credit_fundin
         mock.push(Method::POST, "/responses", Reply::json(StatusCode::TOO_MANY_REQUESTS, &json!({"error":error})));
         let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
         let adapter: Arc<dyn ProviderAdapter> = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
         let chunks = collect(&fixture, request(true)).await;
         assert_eq!(mock.requests().len(), 1, "{chunks:?}");
         let observed = fixture.router.observed.lock();
@@ -2938,7 +3547,7 @@ async fn exhausted_pool_names_each_accounts_cause() {
     let adapter: Arc<dyn ProviderAdapter> = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
     let mut policy = RoutingPolicy::default();
     policy.accounts.insert(AccountId::new("account-1"), noli_gateway::policy::AccountRule { enabled: false, ..Default::default() });
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["gpt-5.4"]), (adapter, Channel::ApiKey, &["gpt-5.4"])], policy, 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], policy, 1);
     let mut snapshot = fixture.executor.source.snapshot().await.unwrap();
     snapshot.router = Arc::new(PolicyRouter::new(
         RouterConfig::from_catalog((*snapshot.policy).clone(), (*snapshot.catalog).clone(), noli_gateway::auth::lifecycle::now_ms()),
@@ -3080,7 +3689,7 @@ async fn managed_role_fallback_projects_openai_history_before_real_anthropic_dis
     let openai = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
     let mut policy = RoutingPolicy::default();
     policy.roles.insert(RoleName::new("default"), RoleRoute { primary: ModelRef::new("gpt-5.4"), effort: None, fallbacks: vec![ModelRef::new("claude-haiku-4-5")] });
-    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey, &["claude-haiku-4-5"])], policy, 1);
+    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], policy, 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-openai".to_owned().into())),
         (AccountId::new("account-1"), AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: "synthetic-claude".to_owned().into() }),
@@ -3185,7 +3794,7 @@ async fn managed_requests_drop_omp_demoted_foreign_reasoning() {
         let mock = MockUpstream::start().await;
         let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
         let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+        let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
         mock.push(Method::POST, "/responses", replay_response("resumed", "resumed-reason", "resumed-cipher"));
         let chunks: Vec<_> = fixture.executor.run(caller(managed), replay_request(input.clone()), CancellationToken::new()).items.collect().await;
         assert!(!chunks.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
@@ -3203,7 +3812,7 @@ async fn role_fallback_fits_the_callers_output_cap_to_the_fallback_ceiling() {
     let openai = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
     let mut policy = RoutingPolicy::default();
     policy.roles.insert(RoleName::new("default"), RoleRoute { primary: ModelRef::new("gpt-5.4"), effort: None, fallbacks: vec![ModelRef::new("claude-haiku-4-5")] });
-    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey, &["claude-haiku-4-5"])], policy, 1);
+    let mut fixture = Fixture::with_accounts(&[(openai, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (anthropic_adapter(&mock), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"])], policy, 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-openai".to_owned().into())),
         (AccountId::new("account-1"), AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: "synthetic-claude".to_owned().into() }),
@@ -3253,7 +3862,7 @@ async fn shared_responses_provenance_uses_one_projector_across_provider_families
     compatible.set_models(url.clone(), vec![CompatibleModel { id: "gpt-5.4".into(), protocol: WireProtocol::OpenAiResponses, capabilities: noli_gateway::provider::openai_compat::default_capabilities() }]).unwrap();
     let source = Observed::new(Arc::new(compatible));
     let target = Observed::new(Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap().with_replay_store(store)));
-    let mut fixture = Fixture::with_accounts(&[(source.clone(), Channel::Custom { base_url: url }, &["gpt-5.4"]), (target.clone(), Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(source.clone(), Channel::Custom { base_url: url }, &["gpt-5.4"]), (target.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
         (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-compatible".to_owned().into())),
         (AccountId::new("account-1"), AuthHeader::Bearer("synthetic-openai".to_owned().into())),
@@ -3333,7 +3942,7 @@ async fn returning_to_responses_after_another_model_sends_the_prompt_without_its
     let mock = MockUpstream::start().await;
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-    let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey, &["gpt-5.3-codex", "gpt-5.4"])], RoutingPolicy::default(), 1);
+    let fixture = Fixture::with_accounts(&[(adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.3-codex", "gpt-5.4"])], RoutingPolicy::default(), 1);
     mock.push(Method::POST, "/responses", replay_response("earlier", "earlier-reason", "earlier-model-cipher"));
     let mut seed = replay_request(json!([{"role":"user","content":"review the queue"}]));
     seed.body = Bytes::from(json!({"model":"gpt-5.3-codex","stream":true,"input":[{"role":"user","content":"review the queue"}]}).to_string());
@@ -3368,7 +3977,7 @@ async fn responses_api_account_change_after_claude_turn_sends_the_prompt() {
     let mock = MockUpstream::start().await;
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["gpt-5.4"]), (adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [(AccountId::new("account-0"), AuthHeader::Bearer("synthetic-a".to_owned().into())), (AccountId::new("account-1"), AuthHeader::Bearer("synthetic-b".to_owned().into()))].into() });
     fixture.executor.access = access.clone(); fixture.access = access;
     mock.push(Method::POST, "/responses", replay_response("earlier", "earlier-reason", "account-a-cipher"));
@@ -3410,7 +4019,7 @@ async fn conversation_fails_over_when_its_account_hits_the_usage_limit() {
     let mock = MockUpstream::start().await;
     let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
     let adapter = Arc::new(OpenAiAdapter::with_endpoints(OpenAiEndpoints { api: url.clone() }).unwrap());
-    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey, &["gpt-5.4"]), (adapter, Channel::ApiKey, &["gpt-5.4"])], RoutingPolicy::default(), 1);
+    let mut fixture = Fixture::with_accounts(&[(adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]), (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.4"])], RoutingPolicy::default(), 1);
     let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [(AccountId::new("account-0"), AuthHeader::Bearer("synthetic-a".to_owned().into())), (AccountId::new("account-1"), AuthHeader::Bearer("synthetic-b".to_owned().into()))].into() });
     fixture.executor.access = access.clone(); fixture.access = access;
     mock.push(Method::POST, "/responses", replay_response("earlier", "earlier-reason", "account-a-cipher"));
@@ -3576,8 +4185,8 @@ async fn managed_explicit_role_falls_back_after_typed_pool_quota_exhaustion() {
             fallbacks: vec![ModelRef::new("gpt-5.3-codex")],
         });
         let mut fixture = Fixture::with_accounts(&[
-            (adapter.clone(), Channel::ApiKey, &["gpt-5.4"]),
-            (adapter, Channel::ApiKey, &["gpt-5.3-codex"]),
+            (adapter.clone(), Channel::ApiKey { workspace_id: None }, &["gpt-5.4"]),
+            (adapter, Channel::ApiKey { workspace_id: None }, &["gpt-5.3-codex"]),
         ], policy, 1);
         install_policy_router(&mut fixture).await;
         let mut req = request(false);
@@ -3602,8 +4211,8 @@ async fn claude_conversation_auth_expiry_moves_affinity_without_changing_history
     mock.push(Method::POST, "/v1/messages", anthropic_text_reply("continued again"));
     let adapter = anthropic_adapter(&mock);
     let mut fixture = Fixture::with_accounts(&[
-        (adapter.clone(), Channel::ApiKey, &["claude-haiku-4-5"]),
-        (adapter, Channel::ApiKey, &["claude-haiku-4-5"]),
+        (adapter.clone(), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
+        (adapter, Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
     ], RoutingPolicy::default(), 1);
     install_policy_router(&mut fixture).await;
     let history = json!([

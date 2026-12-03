@@ -335,7 +335,6 @@ impl ForgeClient {
                     rate.remaining,
                     rate.limit,
                     rate.reset_at.as_deref(),
-                    cost,
                 );
             }
             let secondary = matches!(response.status, 403 | 429)
@@ -352,7 +351,24 @@ impl ForgeClient {
                 && text(&response.headers, "x-ratelimit-remaining") == Some("0");
             let graphql_limited = json.as_ref().is_some_and(graphql_rate_limited);
             let limited = response.status == 429 || secondary || primary || graphql_limited;
-            let retry_after = if limited {
+            // A primary limit's headers already closed that one provider budget
+            // until its reset (observed in `send`), whether it came as a 403/429
+            // or as GraphQL `RATE_LIMITED`. An actor-wide backoff would also hold
+            // requests that spend other budgets, such as REST writes behind a
+            // spent GraphQL window. Secondary limits and throttling keep it.
+            // GitHub also reports secondary limits as GraphQL errors on HTTP 200;
+            // read the decoded error messages, never partial data.
+            let graphql_secondary = limited && json.as_ref().is_some_and(|json| json.errors.iter().any(|error| {
+                let message = error.message.to_ascii_lowercase();
+                error.code() == Some("THROTTLED") || message.contains("secondary rate limit") || message.contains("abuse detection")
+            }));
+            // Same-origin requests observe every hop's headers; a signed
+            // download target's limit never reached the actor's budgets.
+            let budget_only = limited && !secondary && !graphql_secondary
+                && matches!(request.redirects, RedirectPolicy::SameOrigin)
+                && !response.headers.contains_key("retry-after")
+                && text(&response.headers, "x-ratelimit-remaining") == Some("0");
+            let retry_after = if limited && !budget_only {
                 self.scheduler.backoff(&response.headers, attempt, secondary || graphql_limited)
             } else { Duration::ZERO };
             // Rate signals still update the shared scheduler, but cannot prove
@@ -381,9 +397,16 @@ impl ForgeClient {
                 if !mutation && attempt < max_read_retries {
                     continue;
                 }
+                let retry_delay = self.scheduler.retry_delay(request.priority, mutation, kind, cost);
                 return Err(ForgeError::RateLimited {
-                    message: format!("Forge actor budget exhausted; shared backoff remaining {} ms. Mutations are never replayed automatically.", retry_after_ms(retry_after)),
-                    retry_after_ms: Some(retry_after_ms(self.scheduler.retry_delay(request.priority, mutation, kind, cost))),
+                    message: if budget_only {
+                        // A local label, never provider header text: the budget `send` observed.
+                        let budget = super::scheduler::observed_kind(kind, &response.headers).name();
+                        format!("Provider {budget} rate budget exhausted; retry in {} ms. Other budgets stay available. Mutations are never replayed automatically.", retry_after_ms(retry_delay))
+                    } else {
+                        format!("Forge actor budget exhausted; shared backoff remaining {} ms. Mutations are never replayed automatically.", retry_after_ms(retry_after))
+                    },
+                    retry_after_ms: Some(retry_after_ms(retry_delay)),
                 });
             }
             if response.status == 503 || response.status == 502 || response.status == 504 {

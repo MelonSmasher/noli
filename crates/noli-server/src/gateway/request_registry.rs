@@ -224,6 +224,9 @@ pub(super) struct Tag {
 pub(super) struct Admission {
     pub context: RequestContext,
     pub reference: Option<String>,
+    /// An untagged helper whose session header names a producer registered
+    /// by this launch (OMP's judgment and other side requests).
+    pub registered_helper: bool,
 }
 
 #[derive(Default)]
@@ -250,7 +253,8 @@ impl std::fmt::Debug for RequestRegistry {
 
 /// Remove only the private tag by raw span and inspect the original metadata on
 /// the same blocking parse. The shape result is not authentication: admission
-/// must still validate the tag's registered ownership before using it.
+/// must still validate the tag's registered ownership, or for an untagged
+/// helper its registered session header, before using it.
 pub(super) fn strip_tag(body: Bytes, metadata_session: Option<&str>) -> Result<(Bytes, Option<Tag>, bool)> {
     struct Top<'a> { tag: Option<&'a RawValue>, metadata: Option<&'a RawValue>, duplicate_metadata: bool }
     impl<'de> Deserialize<'de> for Top<'de> {
@@ -283,7 +287,7 @@ pub(super) fn strip_tag(body: Bytes, metadata_session: Option<&str>) -> Result<(
             de.deserialize_map(Visitor)
         }
     }
-    fn session_metadata(raw: &RawValue, expected: &str, tag: &Tag) -> bool {
+    fn session_metadata(raw: &RawValue, expected: &str, tag: Option<&Tag>) -> bool {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Metadata<'a> { #[serde(borrow)] user_id: &'a RawValue }
@@ -294,13 +298,16 @@ pub(super) fn strip_tag(body: Bytes, metadata_session: Option<&str>) -> Result<(
         // duplicate fields (including escaped spellings) fail deserialization.
         if expected.is_empty() || !raw.get().starts_with('{') { return false; }
         let Ok(metadata) = serde_json::from_str::<Metadata<'_>>(raw.get()) else { return false; };
+        // Producer sessions are at most 512 characters; never decode a
+        // body-sized hint into a new allocation before rejecting it.
+        if metadata.user_id.get().len() > 8 * 1024 { return false; }
         let Ok(user_id) = serde_json::from_str::<String>(metadata.user_id.get()) else { return false; };
         if !user_id.trim_start().starts_with('{') { return false; }
         serde_json::from_str::<Hint<'_>>(&user_id).is_ok_and(|hint| hint.session_id == expected
-            || tag.reference.is_some() && hint.session_id == tag.session && expected.strip_prefix(tag.session.as_str())
+            || tag.is_some_and(|tag| tag.reference.is_some() && hint.session_id == tag.session && expected.strip_prefix(tag.session.as_str())
                 .and_then(|suffix| suffix.strip_prefix(":side:")).is_some_and(|side|
                     side.strip_prefix("conversation:").is_some_and(|topic| !topic.is_empty())
-                        || side.len() == 16 && side.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))))
+                        || side.len() == 16 && side.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f')))))
     }
     // Malformed or non-object JSON carries no tag: protocol parsing rejects
     // it with its native 400, never an authentication error. A well-formed
@@ -314,12 +321,17 @@ pub(super) fn strip_tag(body: Bytes, metadata_session: Option<&str>) -> Result<(
     };
     // An escaped key spelling decodes to the same name here and then fails
     // the exact raw key check below: rejected, never left in the body.
-    let Some(raw) = top.tag else { return Ok((body, None, false)); };
+    let inspect = |tag: Option<&Tag>| !top.duplicate_metadata && top.metadata.zip(metadata_session)
+        .is_some_and(|(raw, session)| session_metadata(raw, session, tag));
+    // An untagged helper may carry only its own exact session hint.
+    let Some(raw) = top.tag else {
+        let matched = inspect(None);
+        return Ok((body, None, matched));
+    };
     let tag: Tag = serde_json::from_str(raw.get()).map_err(|_| AdmissionError::Unauthorized)?;
     // Owned helpers use named conversation or Snowflake side dispatches.
     // Compaction has no main reference and must name its exact dispatch.
-    let session_metadata = !top.duplicate_metadata && top.metadata.zip(metadata_session)
-        .is_some_and(|(raw, session)| session_metadata(raw, session, &tag));
+    let session_metadata = inspect(Some(&tag));
     let start = raw.get().as_ptr() as usize - body.as_ptr() as usize;
     let end = start + raw.get().len();
     let whitespace = |byte: u8| matches!(byte, b' ' | b'\t' | b'\n' | b'\r');
@@ -515,7 +527,7 @@ impl RequestRegistry {
         // stock OMP's untagged summarizer never runs for a Gateway Claude model.
         let Some(tag) = tag else {
             let owner = header.filter(|owner| self.producers.contains_key(*owner));
-            return Ok(Admission { context: self.auxiliary(root, owner, true)?, reference: None });
+            return Ok(Admission { context: self.auxiliary(root, owner, true)?, reference: None, registered_helper: owner.is_some() });
         };
         if !self.producers.contains_key(&tag.session) { return invalid(); }
         // Expired/reclaimed proofs retain authenticated helper ownership, not
@@ -532,10 +544,10 @@ impl RequestRegistry {
             entry.presentations += 1;
             entry.active += 1;
             let context = entry.context.clone();
-            return Ok(Admission { context, reference: Some(reference.clone()) });
+            return Ok(Admission { context, reference: Some(reference.clone()), registered_helper: false });
         }
         if own_session {
-            if tag.warm { return Ok(Admission { context: self.auxiliary(root, Some(&tag.session), false)?, reference: None }); }
+            if tag.warm { return Ok(Admission { context: self.auxiliary(root, Some(&tag.session), false)?, reference: None, registered_helper: false }); }
             // A main loop whose registration failed: fail closed.
             return invalid();
         }
@@ -546,14 +558,14 @@ impl RequestRegistry {
             if let Some(facts) = self.producers.get(&tag.session).and_then(|producer| producer.open_bracket(now, header.unwrap_or_default())).cloned() {
                 return self.compaction(root, &tag.session, &facts);
             }
-            return Ok(Admission { context: self.auxiliary(root, Some(&tag.session), true)?, reference: None });
+            return Ok(Admission { context: self.auxiliary(root, Some(&tag.session), true)?, reference: None, registered_helper: false });
         }
         // Advisors and capture agents: detached helpers owned by the tag session.
-        Ok(Admission { context: self.auxiliary(root, Some(&tag.session), true)?, reference: None })
+        Ok(Admission { context: self.auxiliary(root, Some(&tag.session), true)?, reference: None, registered_helper: false })
     }
 
     fn compaction(&mut self, root: &str, owner: &str, facts: &Facts) -> Result<Admission> {
-        Ok(Admission { context: self.context(root, owner, facts)?, reference: None })
+        Ok(Admission { context: self.context(root, owner, facts)?, reference: None, registered_helper: false })
     }
 
     /// Release one admitted presentation on every completion, failure or drop.

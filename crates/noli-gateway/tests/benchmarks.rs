@@ -210,7 +210,14 @@ fn build_selected_offline_baseline_verifies_with_no_environment_or_cache() {
     assert_eq!(snapshot.digest, format!("{:x}", Sha256::digest(BUNDLE)));
     assert_eq!(snapshot.digest, env!("NOLI_BENCHMARK_BUNDLE_SHA256"));
     assert_eq!(snapshot.snapshot_id, format!("sha256-{}", snapshot.digest));
-    assert!(snapshot.records.iter().any(|row| row.upstream_models.iter().any(|model| model == "gpt-6.1-sol") && row.effort == Some(Effort::Medium)));
+    // Upstream retires models (gpt-6.1-sol is now deprecated), so check a current one from this document.
+    let medium = document["models"].as_array().unwrap().iter()
+        .find(|model| model["effort"] == "medium" && model["deprecated"] != true && model["estimated"] != true
+            && model["family"].as_str().is_some_and(|family| family.starts_with("gpt-")))
+        .expect("a current GPT medium-effort benchmark");
+    let row = snapshot.records.iter().find(|row| row.id == medium["id"].as_str().unwrap()).expect("its record");
+    assert_eq!(row.effort, Some(Effort::Medium));
+    assert!(row.upstream_models.iter().any(|model| model == medium["family"].as_str().unwrap()), "{:?}", row.upstream_models);
     // Estimated measurements are excluded, never kept; deprecation takes precedence as the recorded reason.
     let excluded: std::collections::BTreeMap<_, _> = snapshot.exclusions.iter().map(|row| (row.id.as_str(), row)).collect();
     for model in snapshot.original_models.iter().filter(|model| model["estimated"] == true) {

@@ -75,9 +75,9 @@ pub fn check_provider(
 ) -> Result<(), GatewayError> {
     let supported = match account.family {
         ProviderFamily::OpenAi => {
-            matches!(account.channel, Channel::ApiKey | Channel::Subscription)
+            matches!(account.channel, Channel::ApiKey { .. } | Channel::Subscription)
                 && !matches!(surface, ImageSurface::Gemini)
-                && (surface != ImageSurface::Chat || account.channel == Channel::ApiKey)
+                && (surface != ImageSurface::Chat || matches!(account.channel, Channel::ApiKey { .. }))
         }
         ProviderFamily::Gemini => {
             matches!(
@@ -85,7 +85,7 @@ pub fn check_provider(
                 ImageSurface::Generations | ImageSurface::Edits | ImageSurface::Gemini
             ) && matches!(
                 account.channel,
-                Channel::ApiKey
+                Channel::ApiKey { .. }
                     | Channel::Vertex { .. }
             )
         }

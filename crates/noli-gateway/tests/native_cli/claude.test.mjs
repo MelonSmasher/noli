@@ -441,16 +441,45 @@ test('native errors cannot leak stderr or trigger synthetic fallback responses',
   assert.equal(harness.queries[0].closed, true);
 });
 
+test('a usage-limit rejection carries its own rate-limit record without publishing it as quota', async t => {
+  const info = { status: 'rejected', rateLimitType: 'seven_day_overage_included', resetsAt: 1794563940, overageDisabledReason: 'org_level_disabled' };
+  const { provider, events } = await setup(t, { onPrompt(query) {
+    query.push({ type: 'assistant', error: 'rate_limit', api_error_params: { rate_limit_info: info }, message: { content: 'limit' } });
+  } });
+  await assert.rejects(request(provider, body([user('fable')])), error => error.code === 'native_quota' && error.rateLimit === info);
+  assert.equal(events.some(event => event.type === 'quota'), false);
+});
+
 test('native retry and incomplete stream fail visibly rather than completing or starting fallback', async t => {
   const { provider, harness, events } = await setup(t, { onPrompt(query) {
     query.push({ type: 'system', subtype: 'api_retry', error: 'synthetic' });
   } });
-  await assert.rejects(request(provider, body([user('retry forbidden')])), { code: 'native_generation_boundary_violation' });
+  await assert.rejects(request(provider, body([user('retry forbidden')])), { code: 'native_generation_boundary_violation', class: 'transient' });
   assert.equal(harness.queries.length, 1);
   assert.equal(events.length, 0);
   harness.onPrompt = query => { query.event({ type: 'message_start', message: { id: 'partial', content: [], usage: {} } }); query.close(); };
   await assert.rejects(request(provider, body([user('partial stream')])), { code: 'native_incomplete_response' });
   assert.equal(events.some(event => event.type === 'complete'), false);
+});
+
+// #148: a contract break while tool input was streaming became a permanent
+// "model does not support" 400, so OMP ended the turn instead of retrying it.
+test('a stream-contract break during tool input streaming is a retryable client failure', async t => {
+  for (const [interrupt, code] of [
+    [query => query.push({ type: 'system', subtype: 'api_retry', error: 'synthetic' }), 'native_generation_boundary_violation'],
+    [query => query.event({ type: 'message_start', message: { id: 'second', content: [], usage: {} } }), 'native_duplicate_response'],
+    [query => query.event({ type: 'content_block_delta', index: 7, delta: { type: 'text_delta', text: 'x' } }), 'native_invalid_stream'],
+  ]) {
+    const { provider, events } = await setup(t, { onPrompt(query) {
+      query.event({ type: 'message_start', message: { id: 'msg_native', type: 'message', role: 'assistant', model: 'native-advertised-model', content: [], usage: { input_tokens: 1, output_tokens: 1 } } });
+      query.event({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_partial', name: 'read', input: {} } });
+      query.event({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"path":"' } });
+      interrupt(query);
+    } });
+    await assert.rejects(request(provider, body([user('write a file')], { tools: [tool] })), { code, class: 'transient' });
+    assert.ok(wire(events).some(event => event.type === 'content_block_delta'), 'the break happened after output was delivered');
+    assert.equal(events.some(event => event.type === 'complete'), false);
+  }
 });
 
 test('official runtime composes system text while OMP tools and history retain exact cache controls', async t => {
@@ -608,7 +637,7 @@ test('native callbacks cannot replay imported historical tools', async t => {
     user('old request'), assistant([{ type: 'tool_use', id: 'historical', name: 'read', input: {} }]),
     user([{ type: 'tool_result', tool_use_id: 'historical', content: 'already executed' }]),
     assistant([{ type: 'text', text: 'old result recorded' }]), user('next request'),
-  ], { tools: [tool] })), { code: 'native_historical_tool_replay' });
+  ], { tools: [tool] })), { code: 'native_historical_tool_replay', class: 'unsupported' });
 });
 
 test('explicit behavioral beta selection reaches the official SDK instead of being discarded', async t => {
@@ -859,6 +888,20 @@ for (const nativeError of ['invalid_request', 'model_not_found']) {
     assert.equal(harness.queries.length, 1, 'deterministic errors cannot trigger a hidden native retry');
   });
 }
+
+test('a client anomaly after an invalid_request rejection keeps the permanent rejection', async t => {
+  for (const anomaly of [
+    query => query.push({ type: 'system', subtype: 'api_retry', error: 'synthetic' }),
+    query => query.push({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_fallback', stop_reason: 'end_turn', content: [] } }),
+    query => query.event({ type: 'message_start', message: { id: 'msg_late', content: [], usage: {} } }),
+  ]) {
+    const { provider } = await setup(t, { onPrompt(query) {
+      query.push({ type: 'assistant', error: 'invalid_request', parent_tool_use_id: null, message: { content: [] } });
+      anomaly(query);
+    } });
+    await assert.rejects(request(provider, body([user('invalid then anomaly')])), { code: 'native_invalid_request', class: 'invalid', status: 400 });
+  }
+});
 
 // Claude Code 2.1.330 reports a safeguard refusal (retry and fallback off) as a
 // `model_refusal_no_fallback` frame, an assistant API error whose message

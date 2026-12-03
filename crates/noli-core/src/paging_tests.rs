@@ -313,7 +313,7 @@ fn consumed_queued_inputs_follow_native_order_through_replay_and_pagination() {
     ] {
         core.decide(&thread, &[DecidedEvent::TurnSubmitted {
             turn_id: noli_protocol::TurnId::new(id), binding_id: binding.clone(), text: id.into(),
-            images: Vec::new(), delivery, context_source: None,
+            images: Vec::new(), delivery, context_source: None, origin: None,
         }]).unwrap();
     }
     let normal_created = core.snapshot(&thread).unwrap().1[0].created_ms;
@@ -382,7 +382,7 @@ fn turn_marks_name_the_prompts_of_unloaded_pages() {
     for turn in 0..6 {
         core.decide(&thread, &[DecidedEvent::TurnSubmitted {
             turn_id: noli_protocol::TurnId::new(format!("t{turn}")), binding_id: binding.clone(), text: text(turn),
-            images: Vec::new(), delivery: noli_ui_api::PromptDelivery::Prompt, context_source: None,
+            images: Vec::new(), delivery: noli_ui_api::PromptDelivery::Prompt, context_source: None, origin: None,
         }]).unwrap();
         let mut observed = vec![ObservedEvent {
             binding_id: binding.clone(), generation: None,
@@ -758,4 +758,60 @@ fn unbound_thread_is_empty_and_lost_binding_remains_fully_browsable() {
     let (older, cursor) = core.history(&t, &cursor.unwrap(), 2).unwrap();
     assert_eq!(older, expected[..2]);
     assert_eq!(cursor, None);
+}
+
+/// A watch wake is the agent's input, not the human's. Its prompt row keeps the
+/// typed origin through the native echo and a replay, shows the watch status
+/// instead of the agent's envelope, and never restores an older human request.
+/// A human prompt with the same bytes stays a plain user prompt.
+#[test]
+fn watch_wake_prompts_keep_their_origin_and_never_become_human_turns() {
+    let (core, project) = setup();
+    let thread = thread(&core, &project, "watch-wake");
+    let binding = BindingId::new("wake-binding");
+    core.decide(&thread, &[DecidedEvent::BindingActivated {
+        binding_id: binding.clone(), session: NativeSessionId::new("wake-session"),
+        handle: ResumeHandle(serde_json::json!({})), parent: None, branched_from: None,
+    }]).unwrap();
+    let envelope = r#"[{"author_role":"system","class":"ci_state","count":1,"event_id":10,"watch_id":"watch"}]"#;
+    let origin = noli_ui_api::TurnOrigin::ForgeWatch { wake_id: "wake-1".into(), events: vec![noli_ui_api::WatchWakeEvent {
+        watch_id: "watch".into(), event_id: 10, class: noli_ui_api::EventClass::CiState, count: 1,
+        summary: Some("Pipeline 46722176260: queued".into()), link: Some("https://github.com/o/r/actions/runs/46722176260".into()),
+    }] };
+    let entry = |id: &str, content: EntryContent| ObservedEvent {
+        binding_id: binding.clone(), generation: None,
+        event: AgentEvent::HistoryAppended { entry: HistoryEntry { id: NativeEntryId::new(id), parent: None, timestamp_ms: None, content } },
+    };
+    let reply = |text: &str| EntryContent::AssistantMessage {
+        blocks: vec![noli_protocol::ContentBlock::Text { text: text.into() }], model: None, response_id: None, stop: None, error: None, usage: None,
+    };
+    for (turn, context_source, origin) in [("human", None, None), ("wake", Some(String::new()), Some(origin.clone()))] {
+        core.decide(&thread, &[DecidedEvent::TurnSubmitted {
+            turn_id: noli_protocol::TurnId::new(turn), binding_id: binding.clone(), text: envelope.into(),
+            images: Vec::new(), delivery: noli_ui_api::PromptDelivery::Prompt, context_source, origin,
+        }]).unwrap();
+        core.record_observed(&thread, &[
+            entry(&format!("u-{turn}"), EntryContent::UserMessage { text: envelope.into(), images: 0 }),
+            entry(&format!("a-{turn}"), reply(turn)),
+        ]).unwrap();
+    }
+    let (_, items, _, _) = core.snapshot(&thread).unwrap();
+    assert_eq!(ids(&items), ["turn:human", "entry:wake-binding:a-human", "turn:wake", "entry:wake-binding:a-wake"], "each echo joins its prompt row; no second user row");
+    let prompts: Vec<_> = items.iter().filter_map(|item| match &item.body {
+        noli_ui_api::TimelineBody::Prompt { text, origin, .. } => Some((item.entry_id.clone(), text.clone(), origin.clone())),
+        _ => None,
+    }).collect();
+    let status = "Forge watch: Pipeline 46722176260: queued";
+    assert_eq!(prompts, [
+        (Some("u-human".to_owned()), envelope.to_owned(), None),
+        (Some("u-wake".to_owned()), status.to_owned(), Some(origin)),
+    ], "history shows the wake's status, never the envelope the agent received");
+    core.rebuild_projections().unwrap();
+    assert_eq!(core.snapshot(&thread).unwrap().1, items, "the origin is durable across replay");
+    let (history, _) = core.binding_history(&thread, &binding, None, 10).unwrap();
+    assert_eq!(history, items, "referenced history reads the same rows");
+    let marks = core.turn_marks(&thread, Some(binding.as_str()), &format!("{}:~", i64::MAX)).unwrap();
+    assert_eq!(marks.into_iter().map(|mark| mark.preview).collect::<Vec<_>>(), [envelope, status]);
+    let directive = core.latest_user_directive(&thread, &binding).unwrap();
+    assert!(directive.as_ref().is_none_or(|(turn, text)| turn == "wake" && text.is_empty()), "a wake never restores the human request: {directive:?}");
 }
