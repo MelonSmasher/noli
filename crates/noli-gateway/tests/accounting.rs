@@ -814,15 +814,21 @@ async fn active_native_quota_reads_keep_last_good_and_never_retry_or_dispatch_in
     store.upsert(a.clone()).unwrap();
     worker.probe(&a,400).await.unwrap();
     assert_eq!(native.count(),3);
-    // Claude usage remains opt-in under essential-traffic policy.
+    // Claude usage checks are on by default; turning them off stops this machine's reads.
     a.state=AccountState::Ready; a.family=ProviderFamily::Anthropic;
     store.upsert(a.clone()).unwrap();
+    native.push(json!({"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":25,"resets_at":null}}}));
     worker.probe(&a,500).await.unwrap();
-    assert_eq!(native.count(),3);
+    assert_eq!(native.count(),4);
+    let mut policy=store.policy().unwrap();
+    policy.policy.background_usage_polling=false;
+    store.set_policy(policy.revision,policy.policy).unwrap();
+    worker.probe(&a,600).await.unwrap();
+    assert_eq!(native.count(),4,"Claude usage checks turned off never read");
     a.family=ProviderFamily::OpenAi; a.channel=Channel::ApiKey { workspace_id: None };
     store.upsert(a.clone()).unwrap();
-    worker.probe(&a,600).await.unwrap();
-    assert_eq!(native.count(),3,"metered API accounts never enter native subscription reads");
+    worker.probe(&a,700).await.unwrap();
+    assert_eq!(native.count(),4,"metered API accounts never enter native subscription reads");
 }
 
 #[tokio::test]
