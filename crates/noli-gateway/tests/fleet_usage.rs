@@ -447,14 +447,14 @@ async fn pinned_cost_quality_and_account_label_survive_retention_before_publicat
     let scoped = query(Machines::Only(vec!["a".into()]));
     let accounts = b.reader().breakdown(scoped.clone(), Dimension::Account, 10).unwrap();
     assert_eq!(accounts.len(), 1);
-    assert_eq!((&accounts[0].0, accounts[0].1.as_str()), (&account, "Work plan"));
+    assert_eq!((&accounts[0].key, accounts[0].label.as_str()), (&account, "Work plan"));
     assert_eq!(b.store.retain_usage(100 * 86_400_000, 100).await.unwrap().requests, 1);
     b.restart();
     assert_eq!(b.reader().breakdown(scoped.clone(), Dimension::Account, 10).unwrap(), accounts);
     assert_eq!(b.reader().overview(scoped.clone()).unwrap(), remote);
     b.store.retain_usage(400 * 86_400_000, 100).await.unwrap();
     let mut expected = accounts;
-    expected[0].2.interval.as_mut().unwrap().resolution = noli_gateway::ledger::aggregate::Resolution::Day;
+    expected[0].totals.interval.as_mut().unwrap().resolution = noli_gateway::ledger::aggregate::Resolution::Day;
     assert_eq!(b.reader().breakdown(scoped, Dimension::Account, 10).unwrap(), expected);
 }
 #[tokio::test]
@@ -837,7 +837,7 @@ async fn retry_bundles_count_request_once_and_colliding_origin_ids_remain_distin
         .unwrap();
     assert_eq!(local, remote);
     assert_eq!(
-        local[0].0,
+        local[0].key,
         serde_json::to_string(&("c", "same-thread")).unwrap()
     );
 }
@@ -1410,6 +1410,7 @@ async fn upstream_diagnostic_roundtrips_replicates_and_restarts_without_provider
         status_source: UpstreamStatusSource::Inferred, reported_status: None,
         transport_category: Some(noli_gateway::canonical::UpstreamTransportCategory::IoReset), websocket_close_code: None, context_tokens: None,
         detail: Some(UpstreamErrorDetail::ImageDimensionsTooLarge), request_id: ProviderRequestId::parse("req_fleetLocal1"),
+        thinking_binding: Some(noli_gateway::canonical::BlockPath { message: 15, content: 0 }),
     };
     let mut ended = failed(20);
     ended.status = AttemptStatus::FailedAfterDelivery;
@@ -1425,9 +1426,9 @@ async fn upstream_diagnostic_roundtrips_replicates_and_restarts_without_provider
     assert!(!payload.contains("fixture-secret"));
     assert!(!payload.contains("private.invalid"));
     // Older peers' strict codecs reject the new fields; they stay in the local ledger.
-    assert!(!payload.contains("req_fleetLocal1") && !payload.contains("image_dimensions_too_large"), "{payload}");
+    assert!(!payload.contains("req_fleetLocal1") && !payload.contains("image_dimensions_too_large") && !payload.contains("thinking_binding"), "{payload}");
     let record: UsageRecord = serde_json::from_str(&payload).unwrap();
-    let replicated = UpstreamDiagnostic { detail: None, request_id: None, ..diagnostic };
+    let replicated = UpstreamDiagnostic { detail: None, request_id: None, thinking_binding: None, ..diagnostic };
     assert_eq!(record.failure, Some(AttemptFailure::Upstream { diagnostic: replicated }));
     assert_eq!(record.http_status, Some(101));
     let mut old: Value = serde_json::from_str(&payload).unwrap();

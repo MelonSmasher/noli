@@ -1,6 +1,6 @@
 //! Sanitized Claude failure taxonomy. No provider message crosses this boundary.
 use super::quota;
-use crate::canonical::{ContextTokens, ErrorClass, GatewayError, ProviderRequestId, QuotaScope, UpstreamDiagnostic, UpstreamErrorCode, UpstreamErrorDetail, UpstreamEvent, UpstreamPhase, UpstreamStatusSource};
+use crate::canonical::{BlockPath, ContextTokens, ErrorClass, GatewayError, ProviderRequestId, QuotaScope, UpstreamDiagnostic, UpstreamErrorCode, UpstreamErrorDetail, UpstreamEvent, UpstreamPhase, UpstreamStatusSource};
 use crate::provider::ProviderError;
 use http::HeaderMap;
 use serde_json::Value;
@@ -97,6 +97,12 @@ fn context_tokens(class: &ErrorClass, value: &Value) -> Option<ContextTokens> {
     if *class != ErrorClass::ContextTooLong { return None; }
     value.get("error").unwrap_or(value).get("message").and_then(Value::as_str).and_then(ContextTokens::parse)
 }
+/// The block a prefix-binding rejection names, so the caller's recovery strips the
+/// bound thinking from there on instead of failing every retry the same way.
+fn thinking_binding(class: &ErrorClass, value: &Value) -> Option<BlockPath> {
+    if *class != ErrorClass::InvalidRequest { return None; }
+    value.get("error").unwrap_or(value).get("message").and_then(Value::as_str).and_then(BlockPath::thinking_binding)
+}
 /// The documented machine-readable reason, from the closed allowlist.
 fn detail(value: &Value) -> Option<UpstreamErrorDetail> {
     value.get("error").unwrap_or(value).pointer("/details/error_code").and_then(Value::as_str).map(UpstreamErrorDetail::from_token)
@@ -117,6 +123,7 @@ pub fn upstream(status: u16, headers: &HeaderMap, body: &[u8], now_ms: i64) -> P
         _ => None,
     };
     let tokens = context_tokens(&class, &value);
+    let binding = thinking_binding(&class, &value);
     ProviderError::Upstream {
         class,
         status,
@@ -129,6 +136,7 @@ pub fn upstream(status: u16, headers: &HeaderMap, body: &[u8], now_ms: i64) -> P
             context_tokens: tokens,
             detail: detail(&value),
             request_id: request_id(headers, &value),
+            thinking_binding: binding,
             ..UpstreamDiagnostic::inferred(UpstreamPhase::HttpResponse)
         }),
     }
@@ -148,6 +156,7 @@ pub fn stream(value: &Value) -> GatewayError {
             context_tokens: context_tokens(&class, value),
             detail: detail(value),
             request_id: request_id(&HeaderMap::new(), value),
+            thinking_binding: thinking_binding(&class, value),
             ..UpstreamDiagnostic::inferred(UpstreamPhase::SseStream)
         }),
         class,
@@ -207,6 +216,37 @@ mod tests {
         let private = br#"{"type":"error","error":{"type":"invalid_request_error","message":"secret https://private.invalid"}}"#;
         let (_, value) = caller(upstream(400, &HeaderMap::new(), private, 0));
         assert!(!value["error"]["message"].as_str().unwrap().contains("secret"));
+    }
+
+    #[test]
+    fn thinking_prefix_binding_rejection_reaches_the_caller_in_the_native_grammar() {
+        // Captured from the Messages API (2026-12-06) after OMP's image budget replaced
+        // an earlier image with a placeholder, changing every later block's prefix.
+        let body = br#"{"type":"error","error":{"type":"invalid_request_error","message":"messages.15.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \"drop_block\". That setting requires the `thinking-binding-controls-2026-08-01` value in the `anthropic-beta` header."},"request_id":"req_011ChmNnR61zUdiRHKp3k6LD"}"#;
+        let error = upstream(400, &HeaderMap::new(), body, 0);
+        let ProviderError::Upstream { class, diagnostic: Some(diagnostic), .. } = &error else { panic!("upstream") };
+        assert_eq!(*class, ErrorClass::InvalidRequest);
+        assert_eq!(diagnostic.thinking_binding, Some(BlockPath { message: 15, content: 0 }));
+        let (status, value) = caller(error);
+        assert_eq!((status, value["error"]["type"].as_str()), (400, Some("invalid_request_error")));
+        let message = value["error"]["message"].as_str().unwrap();
+        // OMP's `isThinkingPrefixBindingError` needs both phrases; its path parser
+        // (`messages.N.content.M`) picks the first block to strip.
+        assert!(message.starts_with("messages.15.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation (gateway status 400; "), "{message}");
+        assert!(message.ends_with("; request_id=req_011ChmNnR61zUdiRHKp3k6LD)"), "{message}");
+        // The rest of the provider's text still never crosses the boundary.
+        assert!(!message.contains("Remove the block") && !message.contains("drop_block") && !message.contains("anthropic-beta"), "{message}");
+
+        // Other signature failures, compaction rejections and pathless text keep the generic text.
+        for other in [
+            "messages.3.content.0: Invalid `signature` in `thinking` block",
+            "messages.3.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation (compaction_signature_invalid)",
+            "Invalid signature in thinking block: bound to a different conversation",
+        ] {
+            let body = serde_json::json!({"type":"error","error":{"type":"invalid_request_error","message":other}}).to_string();
+            let (_, value) = caller(upstream(400, &HeaderMap::new(), body.as_bytes(), 0));
+            assert!(value["error"]["message"].as_str().unwrap().starts_with("Upstream failure ("), "{other}");
+        }
     }
 
     #[test]

@@ -39,6 +39,11 @@ pub fn promote(
         return Ok(());
     }
     for (profile, field) in fields {
+        // Joining members have not advertised that they accept these fields
+        // yet; the solo choice stays effective here until re-set for the fleet.
+        if settings::needs_fleet_capability(&field) {
+            continue;
+        }
         let heads = journal::candidates(db, &profile, &field)?;
         let Some(local) = heads
             .iter()
@@ -98,6 +103,11 @@ pub fn validate_operation(op: &Operation) -> crate::replica::Result<()> {
         return Ok(());
     }
     let value: PolicyValue = PolicyValue::deserialize(&op.payload)?;
+    if settings::unknown_field(&op.key) {
+        // A newer machine's setting: keep its chain flowing, apply it once known.
+        return settings::validate_unknown_edit(&value.profile, &op.key, &value.desired)
+            .map_err(|_| ReplicaError::Invalid);
+    }
     if settings::canonical_field(&op.key).map_err(|_| ReplicaError::Invalid)? != op.key
         || settings::local_only(&op.key, &value.desired).map_err(|_| ReplicaError::Invalid)?
     {

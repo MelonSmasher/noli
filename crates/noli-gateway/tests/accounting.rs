@@ -28,11 +28,14 @@ mod pricing_catalog_support;
 use http::Method;
 use support::mock_upstream::{MockUpstream, Reply};
 fn account(store: &GatewayStore, channel: Channel) -> AccountRecord {
+    account_of(store, ProviderFamily::OpenAi, channel)
+}
+fn account_of(store: &GatewayStore, family: ProviderFamily, channel: Channel) -> AccountRecord {
     let id = AccountId::generate();
     let a = AccountRecord {
         id: id.clone(),
         secret: SecretRef::for_account(&id),
-        family: ProviderFamily::OpenAi,
+        family,
         channel,
         label: "Work".into(),
         plan: None,
@@ -395,8 +398,60 @@ async fn retries_survive_restart_as_one_request_and_missing_usage_stays_unknown(
     assert_eq!(rows[0].attempts.len(), 3);
     assert_eq!(rows[0].status, "interrupted");
     let components = reader.breakdown(query(), Dimension::Component, 20).unwrap();
-    assert_eq!(components[0].0, "thread_title");
-    assert_eq!(components[0].2.attempts, 3);
+    assert_eq!(components[0].key, "thread_title");
+    assert_eq!(components[0].totals.attempts, 3);
+}
+// #177: model rows keep the raw recorded key (a historical shortcut such as
+// `default` stays its own row; nothing guesses what it meant then) and carry
+// the union of the providers that served them, from raw rows, local rollups
+// and fleet rollups alike.
+#[tokio::test]
+async fn model_rows_keep_recorded_keys_and_union_their_providers() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(GatewayStore::open(dir.path()).unwrap());
+    let plan = account_of(&store, ProviderFamily::Anthropic, Channel::Subscription);
+    let zen = account_of(&store, ProviderFamily::OpenCode, Channel::ApiKey { workspace_id: None });
+    let report = || normalize::account(ProviderFamily::OpenAi, WireProtocol::OpenAiResponses, None, &Default::default());
+    // One request falls back from a subscription shortcut to another provider;
+    // another used the model directly.
+    let r = store.begin_request(request("machine-a", 10, false)).await.unwrap();
+    for (n, (a, model)) in [(&plan, "default"), (&zen, "claude-opus-5-5")].into_iter().enumerate() {
+        let mut new = attempt(&r, a, n as u32 + 1, 11 + n as i64);
+        new.upstream_model = model.into();
+        let id = store.begin_attempt(new).await.unwrap();
+        store.finish_attempt(&id, outcome(AttemptStatus::Succeeded, 20 + n as i64, report())).await.unwrap();
+    }
+    let r = store.begin_request(request("machine-a", 30, false)).await.unwrap();
+    let mut new = attempt(&r, &plan, 1, 31);
+    new.upstream_model = "claude-opus-5-5".into();
+    let id = store.begin_attempt(new).await.unwrap();
+    store.finish_attempt(&id, outcome(AttemptStatus::Succeeded, 40, report())).await.unwrap();
+    // A peer's retained hour, recorded before this machine saw the model.
+    store.write_blocking(|conn| {
+        let key = serde_json::to_string(&("machine-b", "remote", "opencode_go", "claude-haiku-4-5", "Remote")).unwrap();
+        let totals = noli_gateway::ledger::aggregate::Totals { requests: 1, attempts: 1, ..Default::default() };
+        conn.execute("INSERT INTO fleet_usage_hourly(hour_ms,dimensions,totals) VALUES (?1,?2,?3)",
+            rusqlite::params![3_600_000, key, serde_json::to_string(&totals).unwrap()])
+            .map_err(|error| noli_gateway::store::StoreError::Database(error.to_string()))?;
+        Ok(())
+    }).unwrap();
+    let reader = UsageReader::new(store.clone(), MachineId::new("machine-a"))
+        .with_source(Arc::new(noli_gateway::replica::usage::FleetUsageSource::new("machine-a")));
+    let rows = || reader.breakdown(query(), Dimension::Model, 20).unwrap().into_iter()
+        .map(|row| (row.key, row.label, row.providers.into_iter().collect::<Vec<_>>(), row.totals.requests, row.totals.attempts))
+        .collect::<Vec<_>>();
+    let raw = rows();
+    // A request counts toward its final attempt's model; the shortcut keeps its attempt.
+    let owned = |key: &str, providers: &[&str], requests, attempts| {
+        (key.to_owned(), key.to_owned(), providers.iter().map(|p| p.to_string()).collect::<Vec<_>>(), requests, attempts)
+    };
+    assert_eq!(raw, [
+        owned("claude-opus-5-5", &["anthropic", "opencode"], 2, 2),
+        owned("claude-haiku-4-5", &["opencode_go"], 1, 1),
+        owned("default", &["anthropic"], 0, 1),
+    ]);
+    store.retain_usage(noli_gateway::ledger::retention::RAW_RETENTION_MS + 100, 10).await.unwrap();
+    assert_eq!(rows(), raw, "compacted rows keep their keys and providers");
 }
 #[tokio::test]
 async fn fleet_instance_scoping_keyset_pages_and_utc_boundaries() {
@@ -413,7 +468,7 @@ async fn fleet_instance_scoping_keyset_pages_and_utc_boundaries() {
     assert_eq!(reader.overview(local).unwrap().requests, 2);
     let rows = reader.breakdown(query(), Dimension::Machine, 10).unwrap();
     let mut one = query();
-    one.machines = Machines::Only(vec![rows[0].0.clone()]);
+    one.machines = Machines::Only(vec![rows[0].key.clone()]);
     assert_eq!(reader.overview(one).unwrap().requests, 2);
     let mut q = query();
     q.to_ms = 7_200_000;
@@ -624,9 +679,9 @@ async fn origin_local_projects_only_coalesce_with_explicit_fleet_identity() {
     assert_eq!(
         before
             .iter()
-            .find(|r| r.0 == "fleet-project")
+            .find(|r| r.key == "fleet-project")
             .unwrap()
-            .2
+            .totals
             .requests,
         2
     );
@@ -1519,7 +1574,7 @@ async fn aggregate_cache_writes_keep_quality_across_queries_restart_and_retentio
         (Some(170 + 140 + 161), 1)
     );
     assert_eq!(
-        reader.breakdown(query(), Dimension::Machine, 10).unwrap()[0].2,
+        reader.breakdown(query(), Dimension::Machine, 10).unwrap()[0].totals,
         before
     );
     let mut daily = reader.series(query(), Bucket::Day).unwrap().remove(0).1;
@@ -2003,7 +2058,7 @@ async fn upstream_diagnostic_survives_ledger_restart_without_overwriting_http_st
         phase: UpstreamPhase::SseStream, event: Some(UpstreamEvent::ResponseFailed),
         code: Some(UpstreamErrorCode::ServerError), error_type: Some(UpstreamErrorCode::Unrecognized),
         status_source: UpstreamStatusSource::InBand, reported_status: Some(502),
-        transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None,
+        transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None, thinking_binding: None,
     };
     let transport_diagnostic = UpstreamDiagnostic {
         event: Some(UpstreamEvent::ConnectionClosed),

@@ -320,8 +320,18 @@ impl GatewayExecutor {
         let mut last = GatewayError::ModelNotFound {
             model: primary.into(),
         };
+        // A managed session names the model its native role projection held when
+        // it was built. Once accounts change, the role's current primary can be
+        // another model (a Codex primary for a Claude body): it then serves as a
+        // fallback does, with the body fitted to it, and is skipped when it
+        // cannot take that body rather than failing the request.
+        let session_model = request.operation.model().filter(|model| header_role && !model.is_empty());
+        // Whether `last` holds an outcome a fallback must justify. A skipped
+        // primary produced none: its fallbacks keep their turn regardless.
+        let mut decided = false;
         'models: for (model_index, model) in models.iter().copied().enumerate() {
-            if model != primary && !substitute(&last, &snapshot.policy) {
+            let switched = model_index > 0 || session_model.is_some_and(|session_model| session_model != model);
+            if model != primary && decided && !substitute(&last, &snapshot.policy) {
                 break;
             }
             let available = match snapshot.catalog.resolve(model, &caller.scope, now_ms()) {
@@ -338,6 +348,7 @@ impl GatewayExecutor {
                     // outcome that sent the request to it stands.
                     if model_index == 0 {
                         last = error;
+                        decided = true;
                     }
                     continue;
                 }
@@ -388,7 +399,7 @@ impl GatewayExecutor {
                                     diagnostic: None,
                                 });
                             }
-                            if model_index > 0 {
+                            if switched {
                                 // No account of this fallback can take the
                                 // request (none routable, none with the needed
                                 // features, or every one left refused, including
@@ -398,6 +409,8 @@ impl GatewayExecutor {
                                     || matches!(error, RouteError::AllTried)
                                         && failed.iter().all(|(account, _)| incompatible.contains(account))
                                 {
+                                    // A skipped primary still names why, if nothing serves.
+                                    if model_index == 0 { last = error::route(error, model, request.protocol, now_ms()); }
                                     continue 'models;
                                 }
                                 // Any other all-tried pool leaves an account
@@ -481,12 +494,12 @@ impl GatewayExecutor {
                             {
                                 // History from another origin may not project onto
                                 // this fallback account; its siblings may still serve.
-                                Err(error @ GatewayError::Capability { .. }) if model_index > 0 => Err(error),
+                                Err(error @ GatewayError::Capability { .. }) if switched => Err(error),
                                 Err(error) => return Err(error),
                                 Ok(body) => Ok(body),
                             };
                         }
-                        if model_index > 0
+                        if switched
                             && let Ok(mut body) = projected
                         {
                             body = super::prepare::fit_output_cap(request.protocol, body,
@@ -537,7 +550,7 @@ impl GatewayExecutor {
                     let permit = match snapshot.router.admit(&candidate) {
                         Ok(permit) => permit,
                         Err(_) => {
-                            if model_index > 0 {
+                            if switched {
                                 failed.push((&model.account, None));
                             }
                             continue;
@@ -640,7 +653,7 @@ impl GatewayExecutor {
                             if !error::retryable(&error) {
                                 return Err(error);
                             }
-                            if model_index > 0 {
+                            if switched {
                                 failed.push((&model.account, Some((error, now_ms()))));
                             } else {
                                 failures.observe(error, now_ms());
@@ -652,7 +665,7 @@ impl GatewayExecutor {
                     break;
                 }
                 if round + 1 < rounds && !patience.is_zero() {
-                    if model_index > 0 {
+                    if switched {
                         failures = fallback_failures(&failed, &incompatible, blocker.as_ref());
                     }
                     let outcome = failures.outcome(model, request.protocol, now_ms());
@@ -685,10 +698,11 @@ impl GatewayExecutor {
             // account that failed or lost admission has since refused (its
             // outcome stands for that refusal). The outcome that sent the
             // request here stands, and later fallbacks keep their turn.
-            if model_index > 0 {
+            if switched {
                 if incompatible.len() == available.len()
                     || blocker.is_none() && failed.iter().all(|(account, _)| incompatible.contains(account))
                 {
+                    if model_index == 0 && let Some(rejection) = rejection { last = rejection; }
                     continue;
                 }
                 failures = fallback_failures(&failed, &incompatible, blocker.as_ref());
@@ -700,13 +714,14 @@ impl GatewayExecutor {
                 // earlier for another reason: the refusal is the real answer.
                 Some(refusal @ GatewayError::NativeRefusal { .. }) if incompatible.len() == available.len() => refusal,
                 // A fallback reports its own availability, never a sibling's refusal.
-                rejection if failures.is_empty() && model_index == 0 =>
+                rejection if failures.is_empty() && !switched =>
                     rejection.unwrap_or_else(|| failures.outcome(model, request.protocol, now_ms())),
                 _ => failures.outcome(model, request.protocol, now_ms()),
             };
             if let GatewayError::PoolExhausted { accounts, .. } = &mut last {
                 *accounts = blocked_accounts(&snapshot, caller, model, &needs, available, &unsupported, now_ms());
             }
+            decided = true;
         }
         // Only dispatched official inference can spend the native retry budget.
         // Local setup/auth repairs and short cooldowns must remain retryable on

@@ -172,11 +172,12 @@ impl AttemptFailure {
         }
     }
     /// Fleet usage carries only evidence every peer's strict codec accepts. The
-    /// provider's rejection reason and request id stay in this machine's ledger.
+    /// provider's rejection reason, request id and rejected block path stay in
+    /// this machine's ledger.
     pub(crate) fn replicated(self) -> Self {
         match self {
             Self::Upstream { diagnostic } => Self::Upstream {
-                diagnostic: crate::canonical::UpstreamDiagnostic { detail: None, request_id: None, ..diagnostic },
+                diagnostic: crate::canonical::UpstreamDiagnostic { detail: None, request_id: None, thinking_binding: None, ..diagnostic },
             },
             other => other,
         }

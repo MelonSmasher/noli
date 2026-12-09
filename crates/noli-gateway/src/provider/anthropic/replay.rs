@@ -194,19 +194,29 @@ pub(super) async fn project(
     // Anthropic signatures are portable across accounts and platforms, and a
     // tool loop's thinking block must go back unchanged with its tool result
     // (docs.claude.com, extended thinking: "Thinking encryption"). So an
-    // account move keeps exact bytes. Validity on another model is not
-    // documented, so the model still binds. Unrecorded signatures from before
-    // durable provenance keep their previous replay to Anthropic, which
-    // verifies them; no other destination receives them.
-    let compatible = move |origin: &Option<crate::canonical::ReasoningOrigin>| match origin {
-        Some(origin) => origin.family == target.family && origin.upstream_model == target.upstream_model,
+    // account move keeps exact bytes. Each block is also bound to its model
+    // and to the exact prefix (system, tools, earlier messages) it was made
+    // under: a mismatch is a 400 "bound to a different conversation" on Opus
+    // 5.5 and later (preserved thinking, prefix checks). An official client
+    // composes its own prefix around the caller's request, so blocks minted
+    // through a subscription never verify on a direct API-key route, nor the
+    // reverse: the composition binds like the model. Dropping every block of
+    // the other composition is valid and deterministic, so blocks minted
+    // after a move keep their predecessors. A removed origin account's
+    // composition is unknown and never replays to a known one. Unrecorded
+    // signatures from before durable provenance keep their previous replay to
+    // Anthropic, which verifies them; no other destination receives them.
+    let composition = guard.official_client(&target.account);
+    let compatible: Vec<bool> = origins.iter().map(|origin| match origin {
+        Some(origin) => origin.family == target.family && origin.upstream_model == target.upstream_model
+            && guard.official_client(&origin.account) == composition,
         None => target.family == crate::provider::ProviderFamily::Anthropic,
-    };
-    if origins.iter().all(&compatible) { return Ok(body); }
+    }).collect();
+    if compatible.iter().all(|compatible| *compatible) { return Ok(body); }
     tokio::task::spawn_blocking(move || {
         let mut value = value;
         let incompatible = |block: &Value| unsigned(block) || opaque(block).is_some_and(|opaque|
-            claims.iter().zip(&origins).any(|((claim, _), origin)| claim == opaque && !compatible(origin)));
+            claims.iter().zip(&compatible).any(|((claim, _), compatible)| claim == opaque && !compatible));
         project_native(body, &mut value, incompatible)
     }).await.map_err(|_| errors::invalid())?
 }
@@ -343,5 +353,42 @@ mod tests {
             }
         }
         assert!(project(&guard, &request, &owner, None, WireProtocol::AnthropicMessages, body).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn thinking_minted_through_a_subscription_never_replays_to_an_api_key_route() {
+        use crate::accounts::{AccountRecord, AccountState, AccountStore, SecretSyncScope};
+        use crate::provider::Channel;
+        let dir = tempfile::tempdir().unwrap();
+        let store = std::sync::Arc::new(crate::ledger::store::GatewayStore::open(dir.path()).unwrap());
+        for (id, channel) in [("plan-a", Channel::Subscription), ("plan-b", Channel::Subscription), ("key", Channel::ApiKey { workspace_id: None })] {
+            let id = crate::ids::AccountId::new(id);
+            store.upsert(AccountRecord {
+                secret: crate::auth::SecretRef::for_account(&id), id, family: crate::provider::ProviderFamily::Anthropic, channel,
+                label: "Claude".into(), plan: None, state: AccountState::Ready, origin: crate::ids::MachineId::new("machine"),
+                sync: SecretSyncScope::ThisMachine, created_ms: 0, updated_ms: 0,
+            }).unwrap();
+        }
+        let guard = ReplayGuard::persistent(store.clone());
+        let owner = caller("owner");
+        for (account, signature) in [("plan-a", "minted-by-plan"), ("key", "minted-by-key")] {
+            let raw = format!("data: {{\"delta\":{{\"type\":\"signature_delta\",\"signature\":\"{signature}\"}}}}\n\n");
+            let binding = ReplayBinding { caller: Some(caller_fingerprint(&owner)), origin: origin(account) };
+            observe_native(&guard, raw.as_bytes(), &binding).await.unwrap();
+        }
+        let body = Bytes::from_static(br#"{"model":"claude-sonnet-4-5","max_tokens":100,"messages":[{"role":"user","content":"question"},{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"minted-by-plan"},{"type":"text","text":"first"}]},{"role":"user","content":"more"},{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"minted-by-key"},{"type":"text","text":"second"}]}]}"#);
+        let text = |bytes: Bytes| String::from_utf8(bytes.to_vec()).unwrap();
+        // Another subscription's official client composes the same prefix: its
+        // block replays, while the direct route's block does not.
+        let to_plan = text(projected(&guard, body.clone(), &owner, Some(&origin("plan-b"))).await.unwrap());
+        assert!(to_plan.contains("minted-by-plan") && !to_plan.contains("minted-by-key"), "{to_plan}");
+        // The API-key route sends Noli's own prefix: the subscription's block is dropped.
+        let to_key = text(projected(&guard, body.clone(), &owner, Some(&origin("key"))).await.unwrap());
+        assert!(!to_key.contains("minted-by-plan") && to_key.contains("minted-by-key"), "{to_key}");
+        assert!(to_key.contains(r#""text":"first""#) && to_key.contains(r#""text":"second""#), "{to_key}");
+        // A removed origin account's composition is unknown: never replayed.
+        AccountStore::remove(&*store, &crate::ids::AccountId::new("plan-a")).unwrap();
+        let removed = text(projected(&guard, body, &owner, Some(&origin("plan-b"))).await.unwrap());
+        assert!(!removed.contains("minted-by-plan"), "{removed}");
     }
 }

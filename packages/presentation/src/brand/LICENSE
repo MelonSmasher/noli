@@ -8,12 +8,16 @@ services and imply no endorsement.
 Simple Icons (CC0 1.0)
 ------------------------------------------------------------------------------
 
-The `anthropic`, `cursor`, `gemini` and `meta` marks and the Claude star
-(CLAUDE_STAR_PATH) come from Simple Icons version 16.16.0; the `openai` mark
-comes from version 14.15.0. https://github.com/simple-icons/simple-icons
+The `anthropic`, `cursor`, `gemini`, `meta` and `mistral` marks and the Claude
+star (CLAUDE_STAR_PATH, also the `claude` mark) come from Simple Icons version
+16.16.0; the `openai` mark comes from version 14.15.0.
+https://github.com/simple-icons/simple-icons
 Claude source: https://cdn.jsdelivr.net/npm/simple-icons@16.16.0/icons/claude.svg
+Mistral source: https://cdn.jsdelivr.net/npm/simple-icons@16.16.0/icons/mistralai.svg
 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/) needs no
-attribution; sources are listed for provenance.
+attribution; sources are listed for provenance. Mistral's brand page
+(https://mistral.ai/brand) offers its icon in black and white and forbids
+recoloring, so the `mistral` mark is drawn only in plain black or white.
 
 ------------------------------------------------------------------------------
 Kimi
@@ -29,11 +33,14 @@ the Kimi sign-in, and implies no endorsement.
 LobeHub Icons (MIT)
 ------------------------------------------------------------------------------
 
-The `antigravity`, `devin` and `grok` marks come from LobeHub Icons,
-`@lobehub/icons-static-svg` version 1.95.1
-(https://github.com/lobehub/lobe-icons). The `opencode` mark takes LobeHub's
-OpenCode frame and adds the lower inner block from OpenCode's own mark
-(https://opencode.ai/brand) at reduced opacity.
+The `antigravity`, `codex`, `deepseek`, `devin`, `grok` and `qwen` marks come
+from LobeHub Icons, `@lobehub/icons-static-svg` version 1.95.1
+(https://github.com/lobehub/lobe-icons), which reproduces each owner's own
+glyph. OpenAI's brand terms (https://openai.com/brand) forbid adding colors,
+so the `codex` mark is drawn only in plain black or white; `deepseek` and
+`qwen` keep their brand colors (#4D6BFE and #6F69F7). The `opencode` mark
+takes LobeHub's OpenCode frame and adds the lower inner block from OpenCode's
+own mark (https://opencode.ai/brand) at reduced opacity.
 
 MIT License
 
@@ -63,7 +70,9 @@ Lucide (ISC)
 
 The `gear` icon (icons.ts) is Lucide's `settings` icon
 (https://lucide.dev/icons/settings), drawn on its 24x24 grid and scaled to
-the 16x16 icon box.
+the 16x16 icon box. The neutral `endpoint` mark (provider-marks.ts) is
+Lucide's `server` icon (https://lucide.dev/icons/server, lucide-static
+1.88.0), with its two dot lines drawn as paths.
 
 ISC License
 

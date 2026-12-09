@@ -39,6 +39,8 @@ let settingsReply: PromiseWithResolvers<unknown> | null = null;
 let agentRoster: AgentsListResult | null = null;
 /** Answers thread lifecycle commands (settle, archive, rename, …) when set. */
 let lifecycleReply: ((command: UiCommand) => Promise<unknown>) | null = null;
+/** Answers `context.*` reference commands when set. */
+let contextReply: ((command: UiCommand) => unknown) | null = null;
 /** The machine's current shell stream; earlier tests can replace the one opened at boot. */
 let latestShell = 0;
 let childReplies = new Map<string, AgentOutput | Promise<AgentOutput>>();
@@ -69,6 +71,7 @@ mock.module("./api", () => ({
   clientCall: async (_machine: string, command: UiCommand) => {
     calls.push(command);
     if (command.command === "inputs.activity") activityMachines.push(_machine);
+    if (contextReply && command.command.startsWith("context.")) return { command: command.command, result: contextReply(command) };
     if (lifecycleReply && command.command.startsWith("threads.") && !["threads.mark_read", "threads.bindings", "threads.binding_history", "threads.history"].includes(command.command)) {
       return { command: command.command, result: await lifecycleReply(command) };
     }
@@ -234,6 +237,7 @@ beforeEach(async () => {
   childReplies = new Map();
   childHydration = null;
   childHistoryWrites.length = 0;
+  contextReply = null;
   if (!store.booted) await store.boot();
   else onMachines?.(machines);
   // Machine streams open without being awaited; their `clientOpen` replies are microtasks.
@@ -1873,6 +1877,42 @@ test("cancelling setup before creation replies restores the prompt and never dis
     expect(await sending).toBe(true);
     expect(chat.setup).toBeNull();
     expect(calls.some(call => call.command === "turns.send")).toBe(false);
+  } finally { ready.mockRestore(); }
+});
+
+test("a new chat's first prompt prepares live thread references before its snapshot installs the thread", async () => {
+  const id = "first-send-reference";
+  await store.beginChat(MACHINE);
+  const chat = store.pendingChat!;
+  // Key the draft to the thread the server will create, so setup needs no IndexedDB move.
+  chat.key = `${key(MACHINE, id)}#`;
+  const draft = store.composerDraft(chat.key);
+  await store.composerDraftReady(draft);
+  const reference = contextReferenceSource({ version: 1, kind: "thread", label: "Thread b", mode: "live", text: "", source: { machineId: MACHINE, serverId: "s", threadId: "b" } });
+  store.setComposerText(draft, `Look at ${reference}`);
+  lifecycleReply = async command => command.command === "threads.create" ? summary(id) : null;
+  const destination = { server_id: "s", machine_id: MACHINE, thread_id: id, binding_id: `bind-${id}` };
+  // The snapshot is withheld: `client_open` has replied, but `open` is not installed yet.
+  let openAtPrepare: unknown = "unseen";
+  contextReply = command => {
+    if (command.command === "context.reference_prepare") { openAtPrepare = store.open; return destination; }
+    if (command.command === "context.reference_delegate") return { reference_id: "grant-1", source: { server_id: "s", machine_id: MACHINE, thread_id: "b" }, destination };
+    return null;
+  };
+  const ready = jest.spyOn(store, "composerDraftReady").mockResolvedValue(true);
+  try {
+    expect(await store.send(draft.text, "prompt", [])).toBe(true);
+    expect(openAtPrepare).toBeNull();
+    expect(calls.find(call => call.command === "context.reference_prepare")).toMatchObject({ thread_id: id });
+    expect(calls.find(call => call.command === "context.reference_activate")).toMatchObject({ thread_id: id, reference_id: "grant-1" });
+    const sent = calls.find(call => call.command === "turns.send");
+    if (!sent || sent.command !== "turns.send") throw new Error("No submitted message");
+    expect(sent.thread_id).toBe(id);
+    expect(sent.context_source).toContain("grant-1");
+    expect(chat.setup?.error ?? null).toBeNull();
+    expect(toasted.some(message => message.includes("The conversation changed"))).toBe(false);
+    deliverSnapshot(id);
+    expect(store.open?.id).toBe(id);
   } finally { ready.mockRestore(); }
 });
 

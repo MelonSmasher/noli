@@ -58,6 +58,16 @@ export function setEffortEnabled(existing: ModelRuleDto | undefined, level: stri
   return updateModelRule(existing, { disabled_efforts: EFFORT_LEVELS.filter(candidate => disabled.has(candidate)) });
 }
 
+/** A shortcut (`default`, `opus`) is a name for another listed model, never a choice of its own. */
+export function isShortcut(model: ModelView | undefined): boolean {
+  return model?.metadata?.visibility === "shortcut";
+}
+
+/** Models a route, plan or dispatcher may choose: enabled, serving and not a shortcut. */
+export function selectableModels(models: ModelView[]): ModelView[] {
+  return models.filter(model => model.enabled && !isShortcut(model) && !(model.status ?? "").startsWith("Not available"));
+}
+
 export function commonEfforts(route: RoleRouteDto, models: ModelView[]): string[] {
   const chain = [route.primary, ...route.fallbacks];
   function levels(id: string): string[] {

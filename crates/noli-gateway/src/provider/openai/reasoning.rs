@@ -137,6 +137,11 @@ impl ReplayGuard {
     pub(crate) fn persistent(store: Arc<GatewayStore>) -> Self {
         Self { store: Some(store), ..Self::default() }
     }
+    /// Whether an official client composes `account`'s requests, from the
+    /// store's in-memory account cache. `None` without a store or once removed.
+    pub(crate) fn official_client(&self, account: &crate::ids::AccountId) -> Option<bool> {
+        self.store.as_ref()?.account_official_client(account)
+    }
     /// Verified positive evidence for every key, without a database read.
     fn cached(&self, store: &GatewayStore, keys: &[Fingerprint]) -> (u64, Option<Vec<Option<StoredBinding>>>) {
         let revision = store.reasoning_revision();

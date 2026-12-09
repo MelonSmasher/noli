@@ -8,6 +8,7 @@
   import type { AccountView, FleetGrantView, KeyCheck, LoginOption, LoginProvider, LoginView, ProviderKind, SyncChoice } from "@melonsmasher/noli-contracts";
   import Icon from "../Icon.svelte";
   import ProviderMark from "./ProviderMark.svelte";
+  import { markFor } from "@melonsmasher/noli-presentation/brand";
   import Skeleton from "../loading/Skeleton.svelte";
 
   let { machineId, onclose, reconnectAccount = null, chooseMachine = false, onruntime }: { machineId: string; onclose: (added: AccountView | null) => void; reconnectAccount?: AccountView | null; chooseMachine?: boolean; onruntime: (machineId: string, provider: LoginProvider) => void } = $props();
@@ -415,7 +416,7 @@
       {:else}
         <div class="tiles">
           {#each signIns.filter(option => !reconnectAccount || option.provider === SIGN_IN_FOR[reconnectAccount.provider]) as option (option.provider)}
-            <button class="tile" type="button" disabled={!canHandoff || saving} onclick={() => void signIn(option.provider)}><ProviderMark provider={option.provider} /><span>{nativeLabel(option.provider)}<small>{canHandoff ? `Ready on ${machineName}` : "Credential access not verified"}</small></span></button>
+            <button class="tile" type="button" disabled={!canHandoff || saving} onclick={() => void signIn(option.provider)}><ProviderMark provider={markFor({ kind: "product", provider: option.provider }) ?? undefined} /><span>{nativeLabel(option.provider)}<small>{canHandoff ? `Ready on ${machineName}` : "Credential access not verified"}</small></span></button>
           {/each}
         </div>
         {#each nativeOptions as option (option.provider)}
@@ -462,7 +463,7 @@
           {/if}
         {:else if result.result === "needs_provider"}
           <p class="hint">Which service is this key for?</p>
-          <div class="chips">{#each result.choices.filter(provider => METERED.has(provider)) as provider (provider)}<button class="chip" class:on={chosen === provider} type="button" onclick={() => void pick(provider)}>{PROVIDER_LABEL[provider]}</button>{/each}</div>
+          <div class="chips">{#each result.choices.filter(provider => METERED.has(provider)) as provider (provider)}{@const mark = markFor({ kind: "vendor", provider })}<button class="chip" class:on={chosen === provider} type="button" onclick={() => void pick(provider)}>{#if mark}<ProviderMark provider={mark} size={14} bare />{/if}{PROVIDER_LABEL[provider]}</button>{/each}</div>
         {:else if result.result === "use_sign_in"}
           {@const option = signIns.find(item => item.provider === SIGN_IN_FOR[result.provider])}
           <p class="hint">This is a subscription token. {#if option}<button class="link" type="button" disabled={!canHandoff} onclick={() => void signIn(option.provider)}>Sign in through {nativeLabel(option.provider)}</button> instead — the official client handles credential refresh.{:else if SIGN_IN_FOR[result.provider]}Official client sign-in is unavailable on {machineName}. <button class="link" type="button" onclick={() => openRuntime(SIGN_IN_FOR[result.provider]!)}>Open {nativeLabel(SIGN_IN_FOR[result.provider]!)} runtime</button>, then try again.{:else}This subscription method is no longer supported. Use official Claude Code or Codex above, or add a metered API key.{/if}</p>
@@ -530,7 +531,7 @@
   .problem { margin: 10px 2px 0; color: var(--bad); font-size: var(--fs-sm); line-height: 1.5; }
   .problem.bottom { margin: 0; padding: 0 24px 20px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font-size: var(--fs-sm); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; background: transparent; color: var(--text-2); font-size: var(--fs-sm); }
   .chip:hover { border-color: var(--border-strong); color: var(--text); }
   .chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
   .link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-underline-offset: 2px; }

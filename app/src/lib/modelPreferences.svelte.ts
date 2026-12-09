@@ -39,6 +39,16 @@ function parse(text: string | null): Saved {
 
 const byName = (a: ModelOption, b: ModelOption) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
+/**
+ * A managed model's transport provider follows the accounts serving it (a Codex
+ * subscription or an OpenAI API key), so its saved preference follows the model
+ * id. Role providers and other environments' selectors stay exact.
+ */
+function preferenceKey(id: string): string {
+  const separator = id.indexOf("/");
+  return separator > 0 && id.startsWith("noli-") && !id.startsWith("noli-role-") ? id.slice(separator + 1) : id;
+}
+
 class ModelPreferences {
   hidden = $state<Record<string, string[]>>({});
   order = $state<Record<string, string[]>>({});
@@ -63,17 +73,15 @@ class ModelPreferences {
   }
 
   isHidden(profile: string, model: string): boolean {
-    return this.hidden[profile]?.includes(model) ?? false;
+    const key = preferenceKey(model);
+    return this.hidden[profile]?.some(id => preferenceKey(id) === key) ?? false;
   }
 
   /** Hides or shows `models` in `profile`'s picker lists. */
   setHidden(profile: string, models: string[], hidden: boolean) {
-    const current = new Set(this.hidden[profile] ?? []);
-    for (const m of models) {
-      if (hidden) current.add(m);
-      else current.delete(m);
-    }
-    this.hidden = { ...this.hidden, [profile]: [...current] };
+    const keys = new Set(models.map(preferenceKey));
+    const current = (this.hidden[profile] ?? []).filter(id => !keys.has(preferenceKey(id)));
+    this.hidden = { ...this.hidden, [profile]: hidden ? [...current, ...models] : current };
     this.#save();
   }
 
@@ -107,9 +115,9 @@ class ModelPreferences {
   /** `models` in `profile`'s hand order; unordered models follow in OMP's order. */
   #custom(profile: string, models: ModelOption[]): ModelOption[] {
     const order = this.order[profile] ?? [];
-    const rank = new Map(order.map((id, i) => [id, i]));
+    const rank = new Map(order.map((id, i) => [preferenceKey(id), i]));
     return models
-      .map((m, i) => ({ m, r: rank.get(m.id) ?? order.length + i }))
+      .map((m, i) => ({ m, r: rank.get(preferenceKey(m.id)) ?? order.length + i }))
       .sort((a, b) => a.r - b.r)
       .map(({ m }) => m);
   }
@@ -132,8 +140,8 @@ class ModelPreferences {
 
   /** What `profile`'s picker lists: visible models, sorted. */
   visible(profile: string, models: ModelOption[]): ModelOption[] {
-    const hidden = new Set(this.hidden[profile] ?? []);
-    return this.sorted(profile, models.filter((m) => !hidden.has(m.id)));
+    const hidden = new Set((this.hidden[profile] ?? []).map(preferenceKey));
+    return this.sorted(profile, models.filter((m) => !hidden.has(preferenceKey(m.id))));
   }
 }
 

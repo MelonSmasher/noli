@@ -101,6 +101,24 @@ test("native quick-pick shortcuts stay out of provider lists without removing sa
   expect(prefs.visible("default", catalog).map(model => model.id)).toEqual([exact.id, earlier.id]);
 });
 
+test("a managed model keeps its hidden and order preferences when another transport serves it", () => {
+  const codex = { ...models[0]!, id: "noli-codex/gpt-6.2-sol", name: "GPT-6.2-Sol" };
+  const api = { ...codex, id: "noli-openai-responses/gpt-6.2-sol" };
+  const luna = { ...codex, id: "noli-codex/gpt-6-luna", name: "GPT-6-Luna" };
+  const role = { ...codex, id: "noli-role-64656661756c74/gpt-6.2-sol" };
+  prefs.setHidden("default", [codex.id], true);
+  prefs.order = { default: [luna.id, codex.id], other: [] };
+  // Only API keys serve the model now: the Codex selector's preferences still apply.
+  expect(prefs.isHidden("default", api.id)).toBe(true);
+  expect(prefs.isHidden("default", role.id)).toBe(false);
+  expect(prefs.visible("default", [api, luna]).map(model => model.id)).toEqual([luna.id]);
+  prefs.setHidden("default", [api.id], false);
+  expect(prefs.isHidden("default", codex.id)).toBe(false);
+  expect(prefs.sorted("default", [api, luna], "custom").map(model => model.id)).toEqual([luna.id, api.id]);
+  prefs.order = { default: [api.id, luna.id] };
+  expect(prefs.sorted("default", [luna, codex], "custom").map(model => model.id)).toEqual([codex.id, luna.id]);
+});
+
 test("malformed saved data resets retained preferences without reviving favorites", () => {
   saved = "not json";
   stop = prefs.init();

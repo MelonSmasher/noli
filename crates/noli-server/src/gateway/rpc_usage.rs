@@ -313,7 +313,7 @@ pub(super) async fn handle_overview(
 }
 
 fn plan_savings(
-    rows: Vec<(String, String, core::Totals)>,
+    rows: Vec<core::BreakdownRow>,
     store: &noli_gateway::ledger::store::GatewayStore,
     local: &noli_gateway::ids::MachineId,
     query: &core::Query,
@@ -342,7 +342,7 @@ fn plan_savings(
     let mut equivalent = core::Totals::default();
     let mut monthly = 0.0;
     let mut unpriced_unlisted = false;
-    for (id, label, usage) in rows {
+    for core::BreakdownRow { key: id, label, totals: usage, .. } in rows {
         let account_id = noli_gateway::ids::AccountId::new(&id);
         let account = store.get(&account_id);
         let subscription = account.as_ref().map(|account| {
@@ -419,6 +419,59 @@ fn freshness_label(updated: Option<i64>, local: bool, now: i64) -> String {
         _ => format!("Updated {} days ago", minutes / 1440),
     }
 }
+/// Claude Code quick picks (`default`, `opus`, `sonnet[1m]`, …). Their target
+/// changes over time, so a row recorded under one names no concrete model.
+fn claude_code_shortcut(id: &str) -> bool {
+    matches!(
+        id.strip_suffix("[1m]").unwrap_or(id),
+        "default" | "fable" | "opus" | "sonnet" | "haiku" | "opusplan"
+    )
+}
+/// Display names for model rows: the built-in Claude catalog first (it keeps
+/// retired models, so history is named the same on every machine), then this
+/// machine's published catalog by selector or upstream id. Shortcut entries
+/// are skipped: their names describe today's target, not the recorded row.
+fn model_names(
+    rows: &[core::BreakdownRow],
+    catalog: Option<&noli_gateway::catalog::Catalog>,
+) -> Vec<Option<String>> {
+    let claude = noli_gateway::provider::anthropic::models::current();
+    let mut live: Option<std::collections::BTreeMap<String, String>> = None;
+    rows.iter()
+        .map(|row| {
+            if row.key.is_empty() || claude_code_shortcut(&row.key) {
+                return None;
+            }
+            if let Some(model) = claude.model(&row.key) {
+                return Some(model.display_name.clone());
+            }
+            let live = live.get_or_insert_with(|| {
+                let mut names = std::collections::BTreeMap::new();
+                for model in catalog.map(|catalog| catalog.models()).unwrap_or_default() {
+                    let shortcut = model.capabilities.metadata.as_ref()
+                        .and_then(|metadata| metadata.visibility.as_deref()) == Some("shortcut");
+                    if shortcut {
+                        continue;
+                    }
+                    for source in &model.sources {
+                        names.entry(source.upstream_model.clone()).or_insert_with(|| model.name.clone());
+                    }
+                    names.entry(model.id).or_insert(model.name);
+                }
+                names
+            });
+            live.get(&row.key).cloned()
+        })
+        .collect()
+}
+fn provider_kinds(providers: std::collections::BTreeSet<String>) -> Vec<ProviderKind> {
+    providers
+        .into_iter()
+        .filter_map(|provider| {
+            serde_json::from_value(serde_json::Value::String(provider)).ok().map(super::auth::kind)
+        })
+        .collect()
+}
 pub(super) async fn handle_breakdown(
     service: &GatewayService,
     q: UsageQuery,
@@ -436,14 +489,34 @@ pub(super) async fn handle_breakdown(
         Dimension::Provider => core::Dimension::Provider,
         Dimension::Component => core::Dimension::Component,
     };
+    if by == core::Dimension::Model {
+        // The published catalog, read without compiling a new generation.
+        let catalog = service.router.as_ref().map(|router| router.config().catalog.clone());
+        return run(service, move |reader| {
+            let rows = reader.breakdown(q, by, limit)?;
+            let names = model_names(&rows, catalog.as_deref());
+            Ok(rows
+                .into_iter()
+                .zip(names)
+                .map(|(row, name)| UsageRow {
+                    key: row.key,
+                    label: row.label,
+                    totals: totals(row.totals),
+                    providers: provider_kinds(row.providers),
+                    name,
+                })
+                .collect())
+        })
+        .await;
+    }
     let aggregate = run(service, move |reader| reader.breakdown(q, by, limit));
-    // Account, model, provider and component keys carry their own labels;
-    // only machine, thread, task and project keys are renamed.
+    // Account, provider and component keys carry their own labels; only
+    // machine, thread, task and project keys are renamed.
     if !matches!(by, core::Dimension::Machine | core::Dimension::Project | core::Dimension::Thread | core::Dimension::Task) {
         return Ok(aggregate
             .await?
             .into_iter()
-            .map(|(key, label, t)| UsageRow { label, key, totals: totals(t) })
+            .map(|row| UsageRow { key: row.key, label: row.label, totals: totals(row.totals), providers: Vec::new(), name: None })
             .collect());
     }
     let (labels, rows) = tokio::join!(Labels::names(service), aggregate);
@@ -451,10 +524,12 @@ pub(super) async fn handle_breakdown(
     // Thread and project labels read Core, which never runs on async workers.
     tokio::task::spawn_blocking(move || {
         rows.into_iter()
-            .map(|(key, label, t)| UsageRow {
-                label: labels.dimension(by, &key, label),
-                key,
-                totals: totals(t),
+            .map(|row| UsageRow {
+                label: labels.dimension(by, &row.key, row.label),
+                key: row.key,
+                totals: totals(row.totals),
+                providers: Vec::new(),
+                name: None,
             })
             .collect()
     })
@@ -755,5 +830,64 @@ pub(super) fn credit_view(w: ObservedCredit) -> CreditBalanceView {
         enabled: w.credit.enabled,
         observed_ms: w.observed_ms,
         stale: w.stale,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    // #177: model rows carry the providers that served them and a catalog
+    // name that does not depend on this machine's accounts; historical
+    // shortcuts and unresolved requests keep their raw keys and no name.
+    #[tokio::test]
+    async fn model_rows_name_retired_models_and_keep_shortcuts_unnamed() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = GatewayService::open_with_pricing_feed(
+            dir.path(),
+            std::sync::Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json"))),
+            "http://127.0.0.1:0/prices".into(),
+        )
+        .unwrap();
+        service.initialize_auth(noli_gateway::ids::MachineId::new("native-instance")).unwrap();
+        service.store().unwrap().write_blocking(|c| {
+            c.execute_batch("INSERT INTO requests(id,origin_machine,caller_kind,thread_id,client_protocol,requested_model,status,created_ms,finished_ms) VALUES \
+                ('r-retired','native-instance','{}','thread','anthropic_messages','claude-opus-4-1','succeeded',100,150), \
+                ('r-alias','native-instance','{}','thread','anthropic_messages','default','succeeded',100,150), \
+                ('r-mixed','native-instance','{}','thread','anthropic_messages','claude-opus-5-5','succeeded',100,150), \
+                ('r-unknown','native-instance','{}','thread','open_ai_chat','gpt-unlisted','succeeded',100,150), \
+                ('r-none','native-instance','{}','thread','anthropic_messages','','failed',100,150); \
+                INSERT INTO attempts(id,request_id,n,account_id,provider,upstream_model,channel,upstream_protocol,route_reason,status,started_ms,finished_ms,cost_kind) VALUES \
+                ('a-retired','r-retired',1,'plan','anthropic','claude-opus-4-1','{}','anthropic_messages','{}','succeeded',100,150,'unknown'), \
+                ('a-alias','r-alias',1,'plan','anthropic','default','{}','anthropic_messages','{}','succeeded',100,150,'unknown'), \
+                ('a-mixed-1','r-mixed',1,'plan','anthropic','claude-opus-5-5','{}','anthropic_messages','{}','failed_before_delivery',100,120,'unknown'), \
+                ('a-mixed-2','r-mixed',2,'zen','opencode','claude-opus-5-5','{}','anthropic_messages','{}','succeeded',120,150,'unknown'), \
+                ('a-unknown','r-unknown',1,'key','open_ai','gpt-unlisted','{}','open_ai_chat','{}','succeeded',100,150,'unknown');").unwrap();
+            Ok(())
+        }).unwrap();
+        let q = UsageQuery { from_ms: 0, to_ms: i64::MAX, machines: UsageMachines::Fleet, accounts: None, models: None, thread_id: None, component: None };
+        let rows = handle_breakdown(&service, q, Dimension::Model, 100).await.unwrap();
+        let mut rows = rows.iter()
+            .map(|row| (row.key.as_str(), row.label.as_str(), row.providers.clone(), row.name.as_deref(), row.totals.attempts))
+            .collect::<Vec<_>>();
+        rows.sort_by_key(|row| row.0);
+        assert_eq!(rows, [
+            ("", "", vec![], None, 0),
+            ("claude-opus-4-1", "claude-opus-4-1", vec![ProviderKind::Anthropic], Some("Claude Opus 4.1"), 1),
+            ("claude-opus-5-5", "claude-opus-5-5", vec![ProviderKind::Anthropic, ProviderKind::OpenCode], Some("Claude Opus 5.5"), 2),
+            ("default", "default", vec![ProviderKind::Anthropic], None, 1),
+            ("gpt-unlisted", "gpt-unlisted", vec![ProviderKind::OpenAi], None, 1),
+        ]);
+    }
+
+    #[test]
+    fn claude_code_shortcuts_are_exact_quick_picks() {
+        for id in ["default", "opus", "sonnet[1m]", "opusplan", "fable", "haiku"] {
+            assert!(claude_code_shortcut(id), "{id}");
+        }
+        for id in ["", "claude-opus-5-5", "opus-4", "default[2m]", "best"] {
+            assert!(!claude_code_shortcut(id), "{id}");
+        }
     }
 }

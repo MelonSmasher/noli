@@ -184,6 +184,21 @@ fn comparison_omits_unavailable_dataset_models_and_stale_picker_entries() {
 }
 
 #[test]
+fn comparison_lists_a_model_once_not_again_for_its_shortcut() {
+    let mut shortcut = source("reasoning", "a", true);
+    shortcut.selector = "default".into();
+    let config = RouterConfig::compile(RoutingPolicy::default(), [source("reasoning", "a", true), shortcut]);
+    let mut alias = option("default", true, &["low", "high"]);
+    alias.metadata = Some(ui::gateway::catalog::ModelMetadata { visibility: Some("shortcut".into()), variant_of: Some("reasoning".into()), ..Default::default() });
+    let picker = ui::ModelCatalog { models: vec![option("reasoning", true, &["low", "high"]), alias], ..Default::default() };
+    let feed = snapshot(vec![record("reasoning", Some(Effort::Low), 60_000, 30), record("reasoning", Some(Effort::High), 80_000, 100)]);
+    let result = eligibility(&config, &picker, &feed, 0, 0);
+    assert_eq!(result.candidates.iter().map(|pair| (pair.model.as_str(), pair.thinking.as_str())).collect::<Vec<_>>(),
+        [("noli-anthropic/reasoning", "low"), ("noli-anthropic/reasoning", "high")]);
+    assert!(result.exclusions.iter().all(|pair| pair.model != "noli-anthropic/default"));
+}
+
+#[test]
 fn auto_model_requested_profile_frontier_compares_pairs_within_and_across_models() {
     let (config, picker, feed) = requested_profiles_fixture();
     let candidates = eligible(&config, &picker, &feed, 100, 0);

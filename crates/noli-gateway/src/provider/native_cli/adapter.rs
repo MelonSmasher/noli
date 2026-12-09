@@ -88,8 +88,8 @@ impl ProviderAdapter for NativeAdapter {
             .map_err(|_| ProviderError::Unsupported("native history encoding".into()))?;
         let bytes = if self.family() == ProviderFamily::Anthropic {
             let caller = ctx.caller.as_deref().ok_or_else(|| ProviderError::Unsupported("authenticated native caller".into()))?;
-            // Claude signatures are caller/model-bound but portable between accounts.
-            // Reuse the same authenticated projection as the metered Claude route.
+            // Claude signatures are caller-, model- and composition-bound but
+            // portable between accounts. Reuse the metered route's projection.
             self.api.project_history(&request, caller, Some(&binding.origin), native, bytes).await?
         } else {
             // Codex ciphertext is bound to the exact originating account too.

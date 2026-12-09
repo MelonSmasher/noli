@@ -1584,11 +1584,11 @@ impl Runtime {
             }
             Some(model) => {
                 validate_model(model)?;
-                // Native roles retain a private provider identity, but effort
-                // support belongs to the concrete model in the public catalog.
-                let concrete = model.split_once('/')
-                    .filter(|(provider, _)| provider.starts_with("noli-role-"))
-                    .and_then(|(_, id)| catalog.models.iter().find(|entry| entry.id.split_once('/').is_some_and(|(_, known)| known == id)))
+                // Native roles retain a private provider identity, and a managed
+                // model's transport provider follows the accounts serving it (a
+                // Codex subscription or an OpenAI API key): the model id is the
+                // identity. Effort support belongs to the concrete catalog model.
+                let concrete = crate::gateway::omp_projection::catalog_option(catalog, model)
                     .map_or(model, |entry| entry.id.as_str());
                 Ok((Some(concrete.to_owned()), None))
             }

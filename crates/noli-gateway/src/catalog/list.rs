@@ -102,7 +102,7 @@ pub enum ProjectionUnavailable {
     UnknownControls,
 }
 
-/// Registration fields consumed by the pinned OMP 18.8.7 SDK.
+/// Registration fields consumed by the managed OMP SDK (`imageCountBudget` since 18.10.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderModelConfig {
@@ -128,6 +128,10 @@ pub struct ProviderModelConfig {
     pub omit_max_output_tokens: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supports_tools: Option<bool>,
+    /// Images one request may carry. OMP drops the oldest images past it, which
+    /// rewrites history; unset on a provider its rules don't name, it uses 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_count_budget: Option<u32>,
 }
 /// Sparse managed SDK compatibility, derived only from enforced capabilities.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -439,6 +443,19 @@ impl Catalog {
     }
 }
 
+/// OMP's own image budgets behind a non-official base URL (its `anthropic.kdl`
+/// and `openai*.kdl` rules; the Anthropic API itself takes 100 on 200k-window
+/// models, 600 otherwise). A provider OMP's rules don't name keeps 5 images, then
+/// replaces the oldest with a placeholder: that rewrite drops the prompt cache and
+/// invalidates every later prefix-bound Claude thinking block.
+fn image_count_budget(protocol: WireProtocol) -> Option<u32> {
+    match protocol {
+        WireProtocol::AnthropicMessages => Some(90),
+        WireProtocol::OpenAiResponses | WireProtocol::CodexResponses => Some(200),
+        _ => None,
+    }
+}
+
 /// Projects one selector under its protocol's provider, or records why not.
 #[allow(clippy::too_many_arguments)]
 fn project(
@@ -535,6 +552,7 @@ fn project(
         prefer_websockets: caps.metadata.as_ref().and_then(|metadata| metadata.prefer_websockets),
         omit_max_output_tokens: caps.controls.map(|controls| !controls.max_tokens),
         supports_tools: Some(caps.tools),
+        image_count_budget: if caps.image_in { image_count_budget(protocol) } else { None },
     };
     let group = projection
         .providers

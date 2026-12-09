@@ -109,7 +109,7 @@ pub(crate) fn diagnostic(value: &Value, phase: UpstreamPhase, http_status: Optio
         error_type: token(&error["type"]),
         status_source: if http_status.is_some() { UpstreamStatusSource::Http } else if reported_status.is_some() { UpstreamStatusSource::InBand } else { UpstreamStatusSource::Inferred },
         reported_status,
-        transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None,
+        transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None, thinking_binding: None,
     }
 }
 pub(crate) fn with_http_status(mut error: ProviderError, status: u16, phase: UpstreamPhase) -> ProviderError {

@@ -12,7 +12,7 @@
   import { AUTO_MODEL, AUTO_EFFORT as AUTO, allowedChatEffort, canonicalEffort, chatAutoModelAvailable, chatEfforts, chatModel } from "$lib/chat-defaults";
   import { MODEL_ROLES } from "$lib/model-roles";
   import { styledSelect } from "$lib/styled-select";
-  import type { IconName } from "@melonsmasher/noli-presentation/brand";
+  import { markFor, modelIdentity, type IconName, type ModelIdentity, type ProviderMarkName } from "@melonsmasher/noli-presentation/brand";
   import Icon from "./Icon.svelte";
   import ThinkingEffort from "./ThinkingEffort.svelte";
   import ProviderMark from "./gateway/ProviderMark.svelte";
@@ -20,7 +20,7 @@
 
   type Picker = "model" | "effort" | "approval" | "context" | "prewalk";
   type Pane = "favorites" | "roles" | `provider:${string}`;
-  type Option = { value: string; label: string; detail: string; provider?: string; destination?: Pane; disabled?: boolean };
+  type Option = { value: string; label: string; detail: string; provider?: string; marks?: ProviderMarkName[]; title?: string; destination?: Pane; disabled?: boolean };
   const SORT_LABEL: Record<ModelSort, string> = { custom: "Custom model order", provider: "Sort by provider", name: "Sort by name", context: "Sort by context size" };
   const SORT_ICON: Record<ModelSort, IconName> = { custom: "list", provider: "folder", name: "sort", context: "gauge" };
 
@@ -67,7 +67,7 @@
   const panes = $derived([
     { pane: "roles" as Pane, icon: "pi" as IconName, label: "Roles", provider: null },
     { pane: "favorites" as Pane, icon: "star" as IconName, label: "Favorites", provider: null },
-    ...[...new Set(models.flatMap(model => model.provider.split(", ")))].sort((a, b) => a.localeCompare(b)).map(provider => ({ pane: `provider:${provider}` as Pane, icon: null, label: `${provider} models`, provider })),
+    ...[...new Set(models.flatMap(model => model.provider.split(", ")))].sort((a, b) => a.localeCompare(b)).map(provider => ({ pane: `provider:${provider}` as Pane, icon: null, label: `${provider} models`, provider, mark: markFor({ kind: "vendor", provider }) })),
   ]);
   $effect(() => { if (!panes.some(item => item.pane === pane)) pane = "roles"; });
   $effect(() => {
@@ -90,8 +90,10 @@
   const currentModelId = $derived(store.settingPending("model") || prewalkImplementationId ? configuredModelId : liveModel?.id ?? configuredModelId);
   const showingSavedRole = $derived(!!savedModel?.startsWith("@") && !!savedRoleDefinition && (store.settingPending("model") || !!prewalkImplementationId || !liveModel || liveModel.id === configuredModelId));
   const currentModel = $derived(currentModelId ? chatModel(catalog, currentModelId) : null);
-  // Auto resolves before the next catalog publication; retain its concrete provider then.
-  const currentProviders = $derived(selectingAutoModel && !thread?.presentation?.auto_model ? [] : currentModel?.provider.split(", ") ?? (currentModelId?.includes("/") ? [currentModelId.slice(0, currentModelId.indexOf("/")).replace(/^noli-/, "")] : []));
+  // Auto resolves before the next catalog publication; retain its concrete model's identity then.
+  const currentIdentity = $derived(selectingAutoModel && !thread?.presentation?.auto_model ? null
+    : currentModel ? identity(currentModel)
+    : currentModelId ? identity({ id: currentModelId, name: liveModel?.name }) : null);
   const contextModel = $derived((liveModel?.id ?? currentModelId) ? chatModel(catalog, liveModel?.id ?? currentModelId) : null);
   const contextPricing = $derived(contextModel?.context_pricing ?? null);
   const autoCompactionChoice = $derived(settings?.auto_compaction ?? null);
@@ -174,27 +176,45 @@
     }
   });
 
+  /**
+   * A model's mark and short label, with one mark per serving family when they differ.
+   * The full name stays for tooltips, accessible labels and search.
+   */
+  function identity(model: { id: string; name?: string | null; provider?: string }): ModelIdentity & { marks: ProviderMarkName[] } {
+    const identities = (model.provider ? model.provider.split(", ") : [""]).map(provider => modelIdentity({ id: model.id, name: model.name, provider }));
+    const marks = [...new Set(identities.flatMap(entry => entry.mark ? [entry.mark] : []))];
+    return { ...(identities.find(entry => entry.mark) ?? identities[0]!), marks };
+  }
+
   /** Visible model rows in the chosen sort, with display name matched first. */
-  const modelRows = $derived(prefs.visible(threadProfile, models).map((model): { option: Option; fields: string[] } => ({
-    option: {
-      value: model.id,
-      label: model.name,
-      detail: `${model.provider}${model.context_window ? ` · ${compactNumber(model.context_window)} context` : ""}${model.reasoning ? " · reasoning" : ""}`,
-      provider: model.provider,
-      destination: favoriteIds.has(model.id) ? "favorites" : `provider:${model.provider.split(", ")[0]}`,
-      disabled: !canManualModel,
-    },
-    fields: [model.name, model.id, model.provider],
-  })));
+  const modelRows = $derived(prefs.visible(threadProfile, models).map((model): { option: Option; fields: string[] } => {
+    const shown = identity(model);
+    return {
+      option: {
+        value: model.id,
+        label: shown.short,
+        title: shown.full,
+        detail: `${model.provider}${model.context_window ? ` · ${compactNumber(model.context_window)} context` : ""}${model.reasoning ? " · reasoning" : ""}`,
+        provider: model.provider,
+        marks: shown.marks,
+        destination: favoriteIds.has(model.id) ? "favorites" : `provider:${model.provider.split(", ")[0]}`,
+        disabled: !canManualModel,
+      },
+      fields: [model.name, model.id, model.provider],
+    };
+  }));
   const roleRows = $derived(MODEL_ROLES.map((definition): { option: Option; fields: string[] } => {
     const role = catalog?.roles.find(role => role.name === definition.name);
     const model = models.find(model => model.id === role?.model);
+    const shown = model ? identity(model) : null;
     return {
       option: {
         value: `@${definition.name}`,
         label: definition.label,
-        detail: `@${definition.name} · ${catalogReady && model ? `${model.name}${role?.thinking ? ` · ${humanize(canonicalEffort(role.thinking))}` : ""}` : catalogReady ? "Unavailable on this machine" : "Waiting for effective catalog"}`,
+        title: shown ? `${definition.label} · ${shown.full}` : undefined,
+        detail: `@${definition.name} · ${catalogReady && shown ? `${shown.short}${role?.thinking ? ` · ${humanize(canonicalEffort(role.thinking))}` : ""}` : catalogReady ? "Unavailable on this machine" : "Waiting for effective catalog"}`,
         provider: model?.provider,
+        marks: shown?.marks,
         destination: "roles",
         disabled: !canManualModel || !catalogReady || !model,
       },
@@ -216,7 +236,15 @@
     if (searching) return fuzzyFilter([...modelRows, ...roleRows], query, (row) => row.fields).map((row) => row.option);
     if (pane === "roles") return roleRows.map((row) => row.option);
     const rows = pane === "favorites" ? modelRows.filter((row) => favoriteIds.has(row.option.value)) : modelRows.filter(row => row.option.provider?.split(", ").includes(pane.slice("provider:".length)));
-    return rows.map(row => ({ ...row.option, provider: pane.startsWith("provider:") ? pane.slice("provider:".length) : row.option.provider }));
+    return rows.map(row => row.option);
+  });
+
+  /** The model trigger: the short label beside the mark, the full name in its tooltip and accessible label. */
+  const modelTrigger = $derived.by(() => {
+    const full = currentIdentity?.full;
+    const named = selectingAutoModel ? autoModelEnabled ? "Auto Inference" : "Auto Inference · disabled" : showingSavedRole ? savedRoleDefinition!.label : null;
+    if (named) return { display: named, full: full ? `${named} · ${full}` : named };
+    return currentIdentity ? { display: currentIdentity.short, full: currentIdentity.full } : { display: "Select model", full: "Select model" };
   });
 
   const pickers = $derived([
@@ -225,7 +253,9 @@
       label: "Model",
       // Keep the implementation role selected during temporary planning.
       value: selectingAutoModel ? AUTO_MODEL : showingSavedRole && (pane === "roles" || searching) ? savedModel : currentModelId ?? "",
-      display: selectingAutoModel ? autoModelEnabled ? "Auto Inference" : "Auto Inference · disabled" : showingSavedRole ? savedRoleDefinition!.label : (currentModel?.name ?? liveModel?.name ?? currentModelId ?? "Select model"),
+      display: modelTrigger.display,
+      tooltip: modelTrigger.full,
+      accessibleLabel: `Model: ${modelTrigger.full}`,
       disabled: !canModel,
       options: modelOptions,
     },
@@ -234,6 +264,7 @@
       label: "Effort level",
       value: currentThinking,
       display: selectingAutoModel ? "With model" : humanize(currentThinking),
+      tooltip: "Effort",
       disabled: !canThinking,
       options: thinkingLevels.map((level): Option => ({ value: level, label: humanize(level), detail: level === AUTO ? selectingAutoModel ? "Chosen with the model once on first send" : "OMP picks per request" : "" })),
     },
@@ -242,6 +273,7 @@
       label: "Approval mode",
       value: currentApproval,
       display: currentApproval ? APPROVAL_LABEL[currentApproval] : approvalController.loading ? "Loading approval…" : "Approval unavailable",
+      tooltip: "Approval mode",
       disabled: offline || !!store.pendingChat?.sending || !!store.pendingChat?.switching,
       options: APPROVAL_MODES.map((mode): Option => ({ value: mode, label: APPROVAL_LABEL[mode], detail: APPROVAL_DESCRIPTION[mode] })),
     },
@@ -441,11 +473,11 @@
           class="control-trigger"
           type="button"
           disabled={picker.disabled}
-          aria-label={`${picker.label}: ${picker.display}`}
+          aria-label={picker.accessibleLabel ?? `${picker.label}: ${picker.display}`}
           aria-haspopup="listbox"
           aria-expanded={openPicker === picker.kind}
           aria-busy={store.settingPending(picker.kind === "effort" ? "thinking" : picker.kind)}
-          data-tooltip={openPicker === picker.kind ? undefined : picker.kind === "model" ? "Models" : picker.kind === "effort" ? "Effort" : "Approval mode"}
+          data-tooltip={openPicker === picker.kind ? undefined : picker.tooltip}
           onclick={(event) => {
             if (openPicker === picker.kind) closePicker();
             else openMenu(picker.kind, event.currentTarget);
@@ -453,7 +485,7 @@
           onkeydown={(event) => triggerKeydown(event, picker.kind)}
         >
           {#if picker.kind === "model"}
-            {#if selectingAutoModel && currentProviders.length === 0}<Icon name="brain" size={16} />{:else}{#each currentProviders as provider (provider)}<ProviderMark {provider} label={provider} size={18} />{/each}{/if}
+            {#if selectingAutoModel && !currentIdentity?.marks.length}<Icon name="brain" size={16} />{:else}{#each currentIdentity?.marks ?? [] as mark (mark)}<ProviderMark provider={mark} size={18} />{/each}{/if}
           {:else if picker.kind === "effort"}
             <ThinkingEffort level={selectedThinkingIcon} compact />
           {/if}
@@ -492,7 +524,7 @@
                   <div class="head-group">
                     {#each panes as p (p.pane)}
                       <button type="button" class="icon-btn" class:active={!searching && pane === p.pane} aria-pressed={!searching && pane === p.pane} aria-label={p.label} data-tooltip={p.label} onclick={() => selectPane(p.pane)}>
-                        {#if p.provider}<ProviderMark provider={p.provider} size={18} />{:else if p.icon}<Icon name={p.icon} size={14} />{/if}
+                        {#if p.provider}<ProviderMark provider={p.mark ?? undefined} size={18} />{:else if p.icon}<Icon name={p.icon} size={14} />{/if}
                       </button>
                     {/each}
                   </div>
@@ -517,8 +549,9 @@
                 <div class="menu-row">
                   <button type="button" role="option" class="menu-item menu-option" class:top-hit={searching && picker.kind === "model" && i === 0} tabindex="-1" data-value={option.value} aria-selected={option.value === picker.value} disabled={option.disabled} onclick={() => choose(picker.kind, option.value)}>
                     {#if picker.kind === "effort"}<ThinkingEffort level={option.value === AUTO && currentThinking === AUTO ? selectedThinkingIcon : option.value} compact />{/if}
-                    {#if picker.kind === "model"}<span class="model-providers">{#if option.value === AUTO_MODEL}<Icon name="brain" size={18} />{:else}{#each option.provider?.split(", ") ?? [] as provider (provider)}<ProviderMark {provider} label={provider} size={22} />{/each}{/if}</span>{/if}
-                    <span class="option-text"><span class="mi-name">{option.label}</span>{#if option.detail}<span class="mi-sub">{option.detail}</span>{/if}</span>
+                    {#if picker.kind === "model"}<span class="model-providers">{#if option.value === AUTO_MODEL}<Icon name="brain" size={18} />{:else}{#each option.marks ?? [] as mark (mark)}<ProviderMark provider={mark} size={22} />{/each}{/if}</span>{/if}
+                    <!-- Short labels sit beside their mark; the full name is the tooltip and what assistive tech reads. -->
+                    <span class="option-text" data-tooltip={option.title}><span class="mi-name">{#if option.title && option.title !== option.label}<span aria-hidden="true">{option.label}</span><span class="visually-hidden">{option.title}</span>{:else}{option.label}{/if}</span>{#if option.detail}<span class="mi-sub">{option.detail}</span>{/if}</span>
                     <span class="selected-mark" aria-hidden="true">{option.value === picker.value ? "✓" : ""}</span>
                   </button>
                 </div>
