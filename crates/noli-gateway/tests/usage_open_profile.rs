@@ -208,7 +208,7 @@ fn metrics_open_profile() {
     println!("page open: before {before_page:?}, after {after_page:?}");
 }
 
-type Page = (aggregate::OverviewWithAccounts, Vec<(i64, aggregate::Totals)>, Vec<(String, String, aggregate::Totals)>, Vec<(String, String, aggregate::Totals)>);
+type Page = (aggregate::OverviewWithAccounts, Vec<(i64, aggregate::Totals)>, Vec<aggregate::BreakdownRow>, Vec<aggregate::BreakdownRow>);
 
 fn open_page(reader: &UsageReader, query: &Query, label: &str) -> (Page, Duration) {
     println!("== {label}");

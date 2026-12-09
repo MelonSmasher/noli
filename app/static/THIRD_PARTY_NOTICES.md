@@ -8,7 +8,7 @@ Shipped with the Noli app. Provider marks are trademarks of their owners and are
 
 ## Simple Icons (CC0 1.0)
 
-The `anthropic`, `cursor`, `gemini` and `meta` marks and the Claude star (`CLAUDE_STAR_PATH`) come from https://github.com/simple-icons/simple-icons version 16.16.0; the `openai` mark comes from version 14.15.0. Claude source: https://cdn.jsdelivr.net/npm/simple-icons@16.16.0/icons/claude.svg. CC0 1.0 needs no attribution; sources are listed for provenance.
+The `anthropic`, `cursor`, `gemini`, `meta` and `mistral` marks and the Claude star (`CLAUDE_STAR_PATH`, also the `claude` mark) come from https://github.com/simple-icons/simple-icons version 16.16.0; the `openai` mark comes from version 14.15.0. Claude source: https://cdn.jsdelivr.net/npm/simple-icons@16.16.0/icons/claude.svg. Mistral source: https://cdn.jsdelivr.net/npm/simple-icons@16.16.0/icons/mistralai.svg. CC0 1.0 needs no attribution; sources are listed for provenance. Mistral's brand page (https://mistral.ai/brand) offers its icon in black and white and forbids recoloring, so the `mistral` mark is drawn only in plain black or white.
 
 ## Kimi
 
@@ -20,7 +20,7 @@ The `kimi` mark is the app mark from the Kimi Brand Book (https://www.kimi.ai/re
 
 ## LobeHub Icons (MIT)
 
-The `antigravity`, `devin` and `grok` marks come from https://github.com/lobehub/lobe-icons, `@lobehub/icons-static-svg` version 1.95.1. The `opencode` mark takes LobeHub's OpenCode frame and adds the lower inner block from OpenCode's own mark (https://opencode.ai/brand) at reduced opacity.
+The `antigravity`, `codex`, `deepseek`, `devin`, `grok` and `qwen` marks come from https://github.com/lobehub/lobe-icons, `@lobehub/icons-static-svg` version 1.95.1, which reproduces each owner's own glyph. OpenAI's brand terms (https://openai.com/brand) forbid adding colors, so the `codex` mark is drawn only in plain black or white; `deepseek` and `qwen` keep their brand colors (#4D6BFE and #6F69F7). The `opencode` mark takes LobeHub's OpenCode frame and adds the lower inner block from OpenCode's own mark (https://opencode.ai/brand) at reduced opacity.
 
 ```
 MIT License
@@ -76,7 +76,7 @@ SOFTWARE.
 
 ## Lucide (ISC)
 
-The `gear` icon (`ICONS.gear` in `packages/presentation/src/brand/icons.ts`) is Lucide's `settings` icon (https://lucide.dev/icons/settings), scaled from its 24×24 grid to the 16×16 icon box.
+The `gear` icon (`ICONS.gear` in `packages/presentation/src/brand/icons.ts`) is Lucide's `settings` icon (https://lucide.dev/icons/settings), scaled from its 24×24 grid to the 16×16 icon box. The neutral `endpoint` mark is Lucide's `server` icon (https://lucide.dev/icons/server, lucide-static 1.88.0), with its two dot lines drawn as paths.
 
 ```
 ISC License

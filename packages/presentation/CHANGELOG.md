@@ -2,6 +2,12 @@
 
 Both shared packages carry one version, published by a `packages-v<version>` tag. Releases, tarball hashes and provenance are recorded on the [GitHub release for the tag](https://github.com/MelonSmasher/noli/releases).
 
+## Unreleased
+
+- Brand: `modelIdentity()` returns a model's mark, short label (`Opus 5.5`, `Sol 6.2`) and full name; `markFor()` resolves the mark for a model, a signed-in product (Claude, Codex) or a vendor (Anthropic, OpenAI). `modelIdMarkLabel()` is removed; pass the raw id to `modelIdentity({ id })`.
+- Brand: `modelMarkLabel()` gives models their product mark: `claude` for Claude models, `codex` for GPT models, `openai` only where an OpenAI API key serves them. Qwen, DeepSeek and Mistral names map to their makers on any channel.
+- Brand: new `claude`, `codex`, `qwen`, `deepseek`, `mistral` and neutral `endpoint` (OpenAI-compatible or custom endpoint) marks in `PROVIDER_MARKS`, with sources and brand terms in `brand/LICENSE`.
+
 ## 0.1.0 — initial public release
 
 - Framework-independent brand, composer, metrics, motion, radio and theme data shared by desktop and mobile clients.

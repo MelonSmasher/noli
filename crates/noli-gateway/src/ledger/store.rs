@@ -505,6 +505,12 @@ impl GatewayStore {
         self.accounts.read().get(account).map(|row| row.family)
     }
 
+    /// Whether an official client composes this account's requests (a native
+    /// subscription) rather than Noli sending them directly; `None` once removed.
+    pub(crate) fn account_official_client(&self, account: &AccountId) -> Option<bool> {
+        self.accounts.read().get(account).map(|row| crate::auth::native::supported(row.family, &row.channel))
+    }
+
     /// This machine's latest header-derived Claude observations awaiting
     /// fleet sharing (coalesced per account by the server's sender).
     pub fn passive_outbox(&self) -> &crate::quota::PassiveOutbox {

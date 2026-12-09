@@ -11,15 +11,47 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub fn field_parts(field: &str) -> Result<Vec<String>, StoreError> {
+/// Field paths whose signed operations an older fleet member rejects outright,
+/// so this machine writes one only after every member receiving policy has
+/// advertised that it accepts them (see the server's policy capability probe).
+pub const FLEET_CAPABILITY_FIELDS: &[&str] = &["/api_key_fallback"];
+
+/// Whether journaling `field` (canonical) needs every policy member's capability.
+pub fn needs_fleet_capability(field: &str) -> bool {
+    FLEET_CAPABILITY_FIELDS.contains(&field)
+}
+
+fn pointer_parts(field: &str) -> Option<Vec<String>> {
     let text = field.strip_prefix('/').unwrap_or(field);
     let parts = text
         .split('/')
         .map(|part| part.replace("~1", "/").replace("~0", "~"))
         .collect::<Vec<_>>();
-    if parts.iter().any(|part| part.is_empty() || part.len() > 512) || parts.len() > 3 {
-        return Err(invalid());
-    }
+    (!parts.iter().any(|part| part.is_empty() || part.len() > 512) && parts.len() <= 3).then_some(parts)
+}
+
+fn encode_pointer(parts: &[String]) -> String {
+    format!(
+        "/{}",
+        parts
+            .iter()
+            .map(|part| part.replace('~', "~0").replace('/', "~1"))
+            .collect::<Vec<_>>()
+            .join("/")
+    )
+}
+
+/// A well-formed canonical field path this version does not know: a setting
+/// added by a newer Noli. Its signed operations are kept and projected, never
+/// applied, so an upgrade picks them up and older history never stalls on them.
+pub fn unknown_field(field: &str) -> bool {
+    field_parts(field).is_err()
+        && field.starts_with('/')
+        && pointer_parts(field).is_some_and(|parts| encode_pointer(&parts) == field)
+}
+
+pub fn field_parts(field: &str) -> Result<Vec<String>, StoreError> {
+    let parts = pointer_parts(field).ok_or_else(invalid)?;
     let valid = match parts.as_slice() {
         [name] => matches!(
             name.as_str(),
@@ -33,6 +65,7 @@ pub fn field_parts(field: &str) -> Result<Vec<String>, StoreError> {
                 | "auto_compaction"
                 | "extended_context"
                 | "background_usage_polling"
+                | "api_key_fallback"
         ),
         [name, role] if name == "roles" => super::MODEL_ROLES.contains(&role.as_str()),
         [name, _] if name == "models" => true,
@@ -60,14 +93,7 @@ pub fn field_parts(field: &str) -> Result<Vec<String>, StoreError> {
     Ok(parts)
 }
 pub fn canonical_field(field: &str) -> Result<String, StoreError> {
-    Ok(format!(
-        "/{}",
-        field_parts(field)?
-            .iter()
-            .map(|part| part.replace('~', "~0").replace('/', "~1"))
-            .collect::<Vec<_>>()
-            .join("/")
-    ))
+    Ok(encode_pointer(&field_parts(field)?))
 }
 pub fn private_field(field: &str) -> Result<bool, StoreError> {
     Ok(
@@ -301,15 +327,18 @@ pub fn portable_endpoint(url: &url::Url) -> bool {
 fn portable_ipv4(ip: std::net::Ipv4Addr) -> bool {
     !ip.is_private() && !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified()
 }
-pub fn validate_edit(profile: &str, field: &str, desired: &DesiredValue) -> Result<(), StoreError> {
-    if profile != "fleet"
-        && !profile.strip_prefix("machine:").is_some_and(|id| {
+fn valid_profile(profile: &str) -> bool {
+    profile == "fleet"
+        || profile.strip_prefix("machine:").is_some_and(|id| {
             !id.is_empty()
                 && id
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         })
-    {
+}
+
+pub fn validate_edit(profile: &str, field: &str, desired: &DesiredValue) -> Result<(), StoreError> {
+    if !valid_profile(profile) {
         return Err(invalid());
     }
     if profile == "fleet" && local_only(field, desired)? {
@@ -318,6 +347,18 @@ pub fn validate_edit(profile: &str, field: &str, desired: &DesiredValue) -> Resu
         ));
     }
     apply(&mut RoutingPolicy::default(), field, desired)
+}
+
+/// A newer machine's signed edit of a field this version does not know: only
+/// its shape is checked. It is never applied here, and never authored here.
+pub fn validate_unknown_edit(profile: &str, field: &str, desired: &DesiredValue) -> Result<(), StoreError> {
+    if !valid_profile(profile)
+        || !unknown_field(field)
+        || matches!(desired, DesiredValue::Set(value) if !portable(value))
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -393,6 +434,10 @@ pub fn snapshot_edit(
     }
     let mut overrides = Vec::new();
     for (scope, field) in fields {
+        // A newer machine's setting waits, projected, for this machine to know it.
+        if unknown_field(&field) {
+            continue;
+        }
         if scope == profile && local_edit(db, &scope, &field, &DesiredValue::Inherit)? {
             continue;
         }
@@ -447,7 +492,7 @@ pub fn snapshot_edit(
     let conflicts = journal::policy_conflicts(db)
         .map_err(db_error)?
         .into_iter()
-        .filter(|conflict| conflict.profile == "fleet" || conflict.profile == profile)
+        .filter(|conflict| (conflict.profile == "fleet" || conflict.profile == profile) && !unknown_field(&conflict.field))
         .collect();
     Ok(SettingsSnapshot {
         policy,

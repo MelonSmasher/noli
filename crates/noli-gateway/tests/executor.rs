@@ -2656,7 +2656,7 @@ async fn fallback_that_cannot_serve_lets_a_later_fallback_serve() {
 
 #[tokio::test]
 async fn primary_refusal_and_fallbackless_cooling_keep_their_own_errors() {
-    // A primary that cannot serve the request still refuses it.
+    // A primary that cannot serve the request it was asked for still refuses it.
     let mock = MockUpstream::start().await;
     let (fixture, _) = cooling_primary(&mock, &[], false, false, &[], |policy| {
         policy.roles.insert(RoleName::new("default"), RoleRoute {
@@ -2665,7 +2665,12 @@ async fn primary_refusal_and_fallbackless_cooling_keep_their_own_errors() {
             fallbacks: vec![ModelRef::new("gpt-5.2")],
         });
     }).await;
-    let chunks = collect(&fixture, main_role_request(true)).await;
+    let mut request = main_role_request(true);
+    let mut body: Value = serde_json::from_slice(&request.body).unwrap();
+    body["model"] = json!("gpt-5.3-codex");
+    request.body = Bytes::from(body.to_string());
+    request.operation = ClientOperation::Generate(noli_gateway::protocol::parse_request(request.protocol, &request.body, None).unwrap());
+    let chunks = collect(&fixture, request).await;
     assert!(matches!(error(&chunks), GatewayError::Capability { feature, model } if feature == "parallel tools" && model == "gpt-5.3-codex"), "{chunks:?}");
     assert_eq!(noli_gateway::protocol::encode_error(WireProtocol::AnthropicMessages, error(&chunks)).0, 400);
     // A cooling primary without fallbacks reports its cooldown.
@@ -2841,10 +2846,10 @@ async fn add_metered_account(fixture: &mut Fixture, adapter: Arc<dyn ProviderAda
 }
 
 /// #158: a fallback reports only outcomes of accounts that have not refused
-/// since. Metered account-2 fails retryably, then account-0 cannot sign in
-/// and account-1's official client refuses for both: account-2's transient
-/// failure, not account-0's covered preflight, decides that the next
-/// fallback runs.
+/// since. Subscriptions lead (#183), so account-0 cannot sign in, account-1's
+/// official client refuses for both, and only then metered account-2 fails
+/// retryably: account-2's transient failure, not account-0's covered
+/// preflight, decides that the next fallback runs.
 #[cfg(unix)]
 #[tokio::test]
 async fn covered_failure_does_not_replace_a_live_fallback_outcome() {
@@ -2874,7 +2879,7 @@ async fn covered_failure_does_not_replace_a_live_fallback_outcome() {
     request.role = Some(RoleName::new("default"));
     let chunks = collect(&fixture, request).await;
     assert!(!chunks.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
-    assert_eq!(fixture.access.calls.lock()[..2], [AccountId::new("account-2"), account], "account-2 failed before account-0's covered preflight");
+    assert_eq!(fixture.access.calls.lock()[..3], [account.clone(), AccountId::new("account-1"), AccountId::new("account-2")], "subscriptions before the metered account");
     let sent = mock.requests();
     assert_eq!(sent.len(), 2);
     assert_eq!((sent[0].json()["model"].as_str(), sent[1].json()["model"].as_str()), (Some("gpt-5.3-codex"), Some("gpt-5.2")));
@@ -3847,6 +3852,65 @@ async fn role_fallback_fits_the_callers_output_cap_to_the_fallback_ceiling() {
     assert_eq!(tool["input_schema"]["properties"]["language"]["enum"], json!(["py","js"]), "the schema itself is never repaired");
     assert_ne!(tool.get("strict"), Some(&json!(true)), "managed OMP validates arguments; the fallback must not demand strict generation it cannot enforce");
     for hint in ["prompt_cache_key", "store", "include", "encrypted_content"] { assert!(!requests[1].body.windows(hint.len()).any(|window| window == hint.as_bytes()), "{hint} reached the fallback: {sent}"); }
+}
+
+/// A managed session's role projection named `claude-haiku-4-5` when it was
+/// built; the role's primary is now a Responses model that takes no output cap
+/// (a Codex subscription re-enabled). The Claude body cannot go there, so the
+/// primary is skipped as a fallback would be, and the role's Claude fallback
+/// serves it instead of the request failing with a capability 400.
+#[tokio::test]
+async fn header_role_primary_that_cannot_take_the_session_body_is_skipped() {
+    use noli_gateway::provider::openai_compat::{CompatibleModel, OpenAiCompatibleAdapter};
+    let mock = MockUpstream::start().await;
+    let url: url::Url = format!("{}/", mock.base_url()).parse().unwrap();
+    let codex = || {
+        let mut codex = OpenAiCompatibleAdapter::new().unwrap();
+        codex.set_models(url.clone(), vec![CompatibleModel {
+            id: "gpt-codex".into(),
+            protocol: WireProtocol::OpenAiResponses,
+            capabilities: noli_gateway::provider::ModelCapabilities {
+                controls: Some(noli_gateway::provider::ModelControls { max_tokens: false, ..controls(true) }),
+                ..noli_gateway::provider::openai_compat::default_capabilities()
+            },
+        }]).unwrap();
+        Arc::new(codex)
+    };
+    // The role's fallback serves whether or not `unavailable` switches models:
+    // a skipped primary produced no outcome for that trigger to judge.
+    for (fallbacks, unavailable) in [(true, true), (true, false), (false, true)] {
+        let mut policy = RoutingPolicy::default();
+        policy.switch_models_when.unavailable = unavailable;
+        policy.roles.insert(RoleName::new("review"), RoleRoute {
+            primary: ModelRef::new("gpt-codex"),
+            effort: None,
+            fallbacks: if fallbacks { vec![ModelRef::new("claude-haiku-4-5")] } else { vec![] },
+        });
+        let mut fixture = Fixture::with_accounts(&[
+            (codex(), Channel::Custom { base_url: url.clone() }, &["gpt-codex"]),
+            (anthropic_adapter(&mock), Channel::ApiKey { workspace_id: None }, &["claude-haiku-4-5"]),
+        ], policy, 1);
+        let access = Arc::new(Access { calls: Mutex::default(), awaiting_refresh: Mutex::default(), headers: [
+            (AccountId::new("account-0"), AuthHeader::Bearer("synthetic-endpoint".to_owned().into())),
+            (AccountId::new("account-1"), AuthHeader::Header { name: http::HeaderName::from_static("x-api-key"), value: "synthetic-claude".to_owned().into() }),
+        ].into() });
+        fixture.executor.access = access.clone(); fixture.access = access;
+        let sent = mock.requests().len();
+        if fallbacks { mock.push(Method::POST, "/v1/messages", anthropic_text_reply("reviewed")); }
+        let mut req = anthropic_request(json!([{"role":"user","content":"review this"}]));
+        req.role = Some(RoleName::new("review"));
+        let chunks = collect(&fixture, req).await;
+        let requests = mock.requests().split_off(sent);
+        if !fallbacks {
+            // Nothing serves: the caller learns why the primary could not.
+            assert!(matches!(error(&chunks), GatewayError::Capability { model, .. } if model == "gpt-codex"), "{chunks:?}");
+            assert!(requests.is_empty());
+            continue;
+        }
+        assert!(!chunks.iter().any(|chunk| matches!(chunk, ClientChunk::Event(StreamEvent::Error(_)))), "{unavailable}: {chunks:?}");
+        assert_eq!(requests.iter().map(|request| request.path.as_str()).collect::<Vec<_>>(), ["/v1/messages"]);
+        assert_eq!(serde_json::from_slice::<Value>(&requests[0].body).unwrap()["model"], "claude-haiku-4-5");
+    }
 }
 
 #[tokio::test]

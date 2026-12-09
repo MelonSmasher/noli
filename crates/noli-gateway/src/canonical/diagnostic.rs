@@ -230,6 +230,11 @@ pub struct UpstreamDiagnostic {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub request_id: Option<ProviderRequestId>,
+    /// Numeric path of a thinking block rejected as bound to a different conversation
+    /// prefix; the provider text is discarded.
+    /// Local ledger only: fleet usage strips it (`AttemptFailure::replicated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_binding: Option<BlockPath>,
 }
 /// The prompt size and the limit a context-length rejection reported.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -238,15 +243,15 @@ pub struct ContextTokens {
     pub actual: u64,
     pub limit: u64,
 }
+fn digits(text: &str) -> (Option<u64>, &str) {
+    let end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
+    (text[..end].parse().ok(), &text[end..])
+}
 impl ContextTokens {
     /// Anthropic's `prompt is too long: N tokens > M maximum` (CC `C9e`'s grammar), numbers only.
     pub fn parse(message: &str) -> Option<Self> {
         let lower = message.to_ascii_lowercase();
         let rest = &lower[lower.find("prompt is too long")? + "prompt is too long".len()..];
-        fn digits(text: &str) -> (Option<u64>, &str) {
-            let end = text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len());
-            (text[..end].parse().ok(), &text[end..])
-        }
         let (actual, rest) = digits(rest.trim_start_matches(|c: char| !c.is_ascii_digit()));
         let rest = rest.trim_start();
         let rest = rest.strip_prefix("tokens").or_else(|| rest.strip_prefix("token"))?;
@@ -254,9 +259,34 @@ impl ContextTokens {
         Some(Self { actual: actual?, limit: limit? })
     }
 }
+/// A content block's position in the request body (`messages.N.content.M`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BlockPath {
+    pub message: u32,
+    pub content: u32,
+}
+impl BlockPath {
+    /// Anthropic's "messages.N.content.M: Invalid signature in thinking block. The
+    /// block is bound to a different conversation…" rejection, numbers only. Opus 5.5
+    /// binds a signed block to the exact prefix it was produced under, so a rewrite of
+    /// an earlier message (OMP's image budget, for one) rejects every later block.
+    pub fn thinking_binding(message: &str) -> Option<Self> {
+        let lower = message.to_ascii_lowercase().replace('`', "");
+        if !lower.contains("invalid signature in thinking block")
+            || !lower.contains("bound to a different conversation")
+            || lower.contains("compaction_")
+        {
+            return None;
+        }
+        let (message, rest) = digits(&lower[lower.find("messages.")? + "messages.".len()..]);
+        let (content, _) = digits(rest.strip_prefix(".content.")?);
+        Some(Self { message: u32::try_from(message?).ok()?, content: u32::try_from(content?).ok()? })
+    }
+}
 impl UpstreamDiagnostic {
     pub fn inferred(phase: UpstreamPhase) -> Self {
-        Self { phase, event: None, code: None, error_type: None, status_source: UpstreamStatusSource::Inferred, reported_status: None, transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None }
+        Self { phase, event: None, code: None, error_type: None, status_source: UpstreamStatusSource::Inferred, reported_status: None, transport_category: None, websocket_close_code: None, context_tokens: None, detail: None, request_id: None, thinking_binding: None }
     }
     pub fn http_status(self) -> Option<u16> {
         if self.status_source == UpstreamStatusSource::Http { self.reported_status } else { None }

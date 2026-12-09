@@ -562,12 +562,14 @@ async function controlsHarness(seed: object) {
   const helpers = new URL("./chat-defaults.ts", import.meta.url).href;
   const roles = new URL("./model-roles.ts", import.meta.url).href;
   const composer = import.meta.resolve("@melonsmasher/noli-presentation/composer");
+  const brand = import.meta.resolve("@melonsmasher/noli-presentation/brand");
   const nativeSettings = new URL("./native-settings.ts", import.meta.url).href;
   const labels = new URL("./labels.ts", import.meta.url).href;
   const code = `
     import { AUTO_MODEL, AUTO_EFFORT as AUTO, allowedChatEffort, canonicalEffort, chatAutoModelAvailable, chatEfforts, chatModel } from ${JSON.stringify(helpers)};
     import { MODEL_ROLES } from ${JSON.stringify(roles)};
     import { fuzzyFilter } from ${JSON.stringify(composer)};
+    import { markFor, modelIdentity } from ${JSON.stringify(brand)};
     import { nativeApprovalMode, resolveApprovalMode } from ${JSON.stringify(nativeSettings)};
     import { APPROVAL_DESCRIPTION, APPROVAL_LABEL, APPROVAL_MODES } from ${JSON.stringify(labels)};
     export function mount(seed) {
@@ -593,7 +595,7 @@ async function controlsHarness(seed: object) {
         function closePicker() { openPicker = null; query = ""; }
         ${source.slice(chooseStart, chooseEnd)}
         api = {
-          snapshot() { return { pickers, currentProviders, currentThinking, selectedThinkingIcon, configuredModelId, canAutoModel, prewalkRoleOptions, prewalkChoiceLabel, prewalkEnabled, effectiveAutoCompaction, autoCompactionChoice, effectiveExtendedContext, extendedContextChoice, autoCompactionLabel, extendedContextLabel, prewalkEnabledChoice, autoPrewalkDisabled, contextModelLabel, currentApproval, savedApproval: store.composerSettings.approval, nativeLoads }; },
+          snapshot() { return { pickers, currentIdentity, currentThinking, selectedThinkingIcon, configuredModelId, canAutoModel, prewalkRoleOptions, prewalkChoiceLabel, prewalkEnabled, effectiveAutoCompaction, autoCompactionChoice, effectiveExtendedContext, extendedContextChoice, autoCompactionLabel, extendedContextLabel, prewalkEnabledChoice, autoPrewalkDisabled, contextModelLabel, currentApproval, savedApproval: store.composerSettings.approval, nativeLoads }; },
           pane(value) { pane = value; },
           search(value) { query = value; },
           thinking(value) { store.composerSettings.thinking = value; },
@@ -924,23 +926,24 @@ test("Auto disables inherited Prewalk and preserves its independent context cont
   } finally { mounted.dispose(); }
 });
 
-test("Auto dock provider follows its decision, live fallback, and catalog refresh", async () => {
+test("Auto dock mark follows its decision, live fallback, and catalog refresh", async () => {
   const seed = controlsSeed(catalog);
   seed.composerSettings.model = AUTO_MODEL;
   const mounted = await controlsHarness(seed);
   try {
-    expect(mounted.api.snapshot().currentProviders).toEqual([]);
+    expect(mounted.api.snapshot().currentIdentity).toBeNull();
     mounted.api.live({ process: "live", session: { model: { id: main.id, name: main.name } }, running_tools: [], subagents: [] }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual([]); // Prewarming is not an Auto decision.
+    expect(mounted.api.snapshot().currentIdentity).toBeNull(); // Prewarming is not an Auto decision.
     mounted.api.live(null);
     mounted.api.thread({ state: "active", presentation: { auto_model: { model: "noli-codex/new-model" } } }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual(["codex"]);
+    expect(mounted.api.snapshot().currentIdentity).toMatchObject({ marks: ["codex"], short: "new-model", full: "noli-codex/new-model" });
+    expect(mounted.api.snapshot().pickers[0]).toMatchObject({ display: "Auto Inference", accessibleLabel: "Model: Auto Inference · noli-codex/new-model" });
     mounted.api.live({ process: "live", session: { model: { id: "noli-anthropic/new-model", name: "Live fallback" } }, running_tools: [], subagents: [] }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual(["anthropic"]);
+    expect(mounted.api.snapshot().currentIdentity).toMatchObject({ marks: ["claude"], short: "Live fallback" });
     mounted.api.catalog({ ...catalog, models: [{ ...main, id: "noli-anthropic/new-model", provider: "Reported provider" }] }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual(["Reported provider"]);
+    expect(mounted.api.snapshot().currentIdentity).toMatchObject({ marks: ["claude"], short: main.name });
     mounted.api.live(null); mounted.api.thread({ state: "active" }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual([]);
+    expect(mounted.api.snapshot().currentIdentity).toBeNull();
   } finally { mounted.dispose(); }
 });
 
@@ -957,18 +960,47 @@ test("role-routed dock models retain concrete provider marks in the trigger and 
   seed.live!.session.model = { id: "noli-role-64656661756c74/claude-opus-5-5", name: claude.name };
   const mounted = await controlsHarness(seed);
   try {
-    expect(mounted.api.snapshot().currentProviders).toEqual(["Anthropic"]);
+    expect(mounted.api.snapshot().currentIdentity).toMatchObject({ marks: ["claude"], short: "Opus 5.5", full: "Claude Opus 5.5" });
     expect(mounted.api.snapshot().pickers[0].options.find((option: { value: string }) => option.value === "@default")?.provider).toBe("Anthropic");
     mounted.api.pane("provider:Anthropic"); mounted.flush();
     expect(mounted.api.snapshot().pickers[0].options.find((option: { value: string }) => option.value === claude.id)?.provider).toBe("Anthropic");
-    // A public model can have several provider families; keep all its marks.
+    // A model served by several provider families keeps one mark per distinct mark: Claude is Claude on each.
     mounted.api.catalog({ ...roleCatalog, models: [main, { ...claude, provider: "Anthropic, OpenAI" }] }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual(["Anthropic", "OpenAI"]);
+    expect(mounted.api.snapshot().currentIdentity.marks).toEqual(["claude"]);
     // A role policy update must not relabel the still-running concrete model.
     mounted.api.catalog({ ...roleCatalog, roles: [{ name: "default", model: main.id, selector: main.id }] }); mounted.flush();
-    expect(mounted.api.snapshot().currentProviders).toEqual(["Anthropic"]);
+    expect(mounted.api.snapshot().currentIdentity).toMatchObject({ marks: ["claude"], full: "Claude Opus 5.5" });
     expect(chatModel(roleCatalog, "other-provider/claude-opus-5-5")).toBeNull();
     expect(chatModel(roleCatalog, "noli-role-64656661756c74/missing-model")).toBeNull();
+    // A managed model whose serving transport changed (Codex subscription to
+    // OpenAI API key) is still the same model.
+    expect(chatModel(roleCatalog, `noli-openai-responses/${claude.id.slice(claude.id.indexOf("/") + 1)}`)).toBe(claude);
+  } finally { mounted.dispose(); }
+});
+
+test("the model trigger shows the mark and short name, with the full name in its tooltip and accessible label", async () => {
+  const claude: ModelOption = { ...small, id: "noli-anthropic/claude-opus-5-5", name: "Claude Opus 5.5", provider: "Anthropic" };
+  const codex: ModelOption = { ...main, id: "noli-codex/gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "OpenAI" };
+  const api: ModelOption = { ...codex, id: "noli-openai-responses/gpt-6.2-sol" };
+  const seed = controlsSeed({ ...catalog, models: [claude, codex, api], roles: [{ name: "default", model: claude.id, selector: claude.id, thinking: "high" }] });
+  seed.composerSettings.model = claude.id;
+  const mounted = await controlsHarness(seed);
+  const option = (value: string) => mounted.api.snapshot().pickers[0].options.find((entry: { value: string }) => entry.value === value);
+  try {
+    expect(mounted.api.snapshot().pickers[0]).toMatchObject({ display: "Opus 5.5", tooltip: "Claude Opus 5.5", accessibleLabel: "Model: Claude Opus 5.5" });
+    expect(mounted.api.snapshot().currentIdentity.marks).toEqual(["claude"]);
+    // Role rows name their model by its short label beside its mark.
+    expect(option("@default")).toMatchObject({ detail: "@default · Opus 5.5 · High", marks: ["claude"], title: "Main · Claude Opus 5.5" });
+    mounted.api.model(codex.id); mounted.flush();
+    expect(mounted.api.snapshot().pickers[0]).toMatchObject({ display: "Sol 6.2", tooltip: "GPT-6.2 Sol", accessibleLabel: "Model: GPT-6.2 Sol" });
+    expect(mounted.api.snapshot().currentIdentity.marks).toEqual(["codex"]);
+    // The same model on a Codex subscription and an OpenAI API key: Codex for one, OpenAI only for the API key.
+    mounted.api.pane("provider:OpenAI"); mounted.flush();
+    expect(option(codex.id)).toMatchObject({ label: "Sol 6.2", title: "GPT-6.2 Sol", marks: ["codex"] });
+    expect(option(api.id)).toMatchObject({ label: "Sol 6.2", title: "GPT-6.2 Sol", marks: ["openai"] });
+    // Search still matches the full name.
+    mounted.api.search("Claude Opus"); mounted.flush();
+    expect(option(claude.id)).toMatchObject({ label: "Opus 5.5", marks: ["claude"] });
   } finally { mounted.dispose(); }
 });
 

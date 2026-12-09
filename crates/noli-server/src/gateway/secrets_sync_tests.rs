@@ -1041,9 +1041,9 @@ async fn remove_everywhere_withdraws_peer_and_fences_replay_after_restart() {
         accounts: Some(vec![record.id.to_string()]), models: None, thread_id: None, component: None,
     }, noli_gateway::ledger::aggregate::Dimension::Account, 10).unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].0, current.id.to_string());
-    assert_eq!(rows[0].1, current.label);
-    assert_eq!(rows[0].2.requests, 2);
+    assert_eq!(rows[0].key, current.id.to_string());
+    assert_eq!(rows[0].label, current.label);
+    assert_eq!(rows[0].totals.requests, 2);
 }
 
 #[tokio::test]

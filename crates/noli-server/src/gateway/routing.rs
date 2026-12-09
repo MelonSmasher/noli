@@ -27,7 +27,8 @@ fn compile(
         .map_err(|_| super::auth::unavailable())?;
     if snapshot.policy.roles.is_empty()
         && let Some(replica) = replica
-        && let Some(model) = catalog.models().into_iter().find(|model| model.available)
+        && let Some(model) = catalog.models().into_iter().find(|model| model.available
+            && model.capabilities.metadata.as_ref().and_then(|metadata| metadata.visibility.as_deref()) != Some("shortcut"))
     {
         let seeded = replica
             .policy_transaction(move |db, authority, signer| {

@@ -1887,7 +1887,10 @@ class AppStore {
       if (opened) opened.endedMs = performance.now();
       if (this.opening?.error) throw new Error(this.opening.error);
       if (selection !== this.#selectionRevision || this.view !== "inbox" || this.closing) return false;
-      const prepared = await prepareThreadReferences(text, chat.machineId, chat.threadId, () => this.open?.machineId === chat.machineId && this.open.id === chat.threadId && this.#selectionRevision === selection && !this.closing);
+      // `openThread` resolves once the stream is registered; its snapshot installs
+      // `open` later. The selection (opening, then open) is the identity to keep.
+      const selected = key(chat.machineId, chat.threadId);
+      const prepared = await prepareThreadReferences(text, chat.machineId, chat.threadId, () => this.selectedKey === selected && this.#selectionRevision === selection && !this.closing);
       if (prepared.capturedOnly.length) toasts.push({ level: "warning", message: `Live access unavailable—captured excerpt included: ${prepared.capturedOnly.join(", ")}` });
       const delivered = formatContextDelivery(prepared.text);
       if (operation.send.cancelled) { operation.accept(null); sent = true; return true; }

@@ -196,6 +196,11 @@ pub struct RoutingPolicyDto {
     /// machine reading usage; it still shows results from machines that read.
     #[serde(default = "crate::yes")]
     pub background_usage_polling: bool,
+    /// Subscriptions serve first in every mode. On, a model's API keys serve
+    /// once all its subscriptions are limited, cooling down or busy; off, the
+    /// subscription limit is reported instead. On by default.
+    #[serde(default = "crate::yes")]
+    pub api_key_fallback: bool,
     pub accounts: BTreeMap<String, AccountRuleDto>,
     pub patience: PatienceDto,
 }

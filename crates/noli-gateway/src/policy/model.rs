@@ -73,7 +73,8 @@ pub enum ScheduleMode {
     TakeTurns,
     /// Use one account until it hits its limit, then the next (fill-first).
     OneAtATime,
-    /// Use plan allowances before paid API keys.
+    /// Retained for stored and replicated policies: every mode now uses plan
+    /// allowances before paid API keys, so this behaves exactly like Balanced.
     SubscriptionsFirst,
     /// Pace plans so they last until reset.
     SaveForLater,
@@ -319,6 +320,12 @@ pub struct RoutingPolicy {
     /// it still shows results read by machines that have it on.
     #[serde(default = "background_usage_polling_default")]
     pub background_usage_polling: bool,
+    /// Every mode serves a model from its subscription accounts first. On, a
+    /// model whose subscription accounts are all limited, cooling down or busy
+    /// falls back to its API-key (metered) accounts; off, it reports the
+    /// subscription limit instead. Models without subscriptions are unaffected.
+    #[serde(default = "api_key_fallback_default")]
+    pub api_key_fallback: bool,
     /// Account rules by account.
     pub accounts: BTreeMap<AccountId, AccountRule>,
     /// Account search bounds.
@@ -344,6 +351,7 @@ impl Default for RoutingPolicy {
             prewalk: PrewalkPolicy::default(),
             auto_model: AutoModelPolicy::default(),
             background_usage_polling: true,
+            api_key_fallback: true,
             accounts: BTreeMap::new(),
             patience: Patience::default(),
             image_generation: crate::images::ImageMode::default(),
@@ -354,6 +362,8 @@ impl Default for RoutingPolicy {
 fn auto_compaction_default() -> bool { true }
 
 fn background_usage_polling_default() -> bool { true }
+
+fn api_key_fallback_default() -> bool { true }
 
 fn default_effort() -> String {
     "auto".into()

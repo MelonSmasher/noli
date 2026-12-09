@@ -350,6 +350,28 @@ pub(super) async fn handle_get_scoped(
     }
     Ok(result)
 }
+/// Policy members, by Gateway author, that have not advertised that they
+/// accept gated policy fields (`settings::FLEET_CAPABILITY_FIELDS`). An older
+/// member rejects such an operation and would stop receiving this machine's
+/// replication, so none is written until every member has answered.
+fn missing_policy_capability(
+    db: &rusqlite::Connection,
+    authority: &replica::Authority,
+    known: &std::collections::BTreeMap<String, bool>,
+) -> std::result::Result<Vec<String>, StoreError> {
+    let mut missing = Vec::new();
+    // Appending would install default grants for new members first; count them.
+    replica::domains::offer_defaults(db, authority, crate::reactor::now_ms())
+        .map_err(|error| StoreError::Database(error.to_string()))?;
+    for (transport, member) in &authority.members {
+        let receives = replica::domains::has_grant(db, transport, replica::Domain::Policy)
+            .map_err(|error| StoreError::Database(error.to_string()))?;
+        if receives && known.get(transport) != Some(&true) {
+            missing.push(member.author.clone());
+        }
+    }
+    Ok(missing)
+}
 pub(super) async fn handle_set(
     service: &GatewayService,
     expected: u64,
@@ -362,6 +384,11 @@ pub(super) async fn handle_set(
     // Preview the target scope, not this machine's unchanged document.
     handle_preview(service, requested_scope.clone(), edit.clone()).await?;
     let replica = service.replica()?.clone();
+    let capable = if settings::needs_fleet_capability(&field) {
+        Some((replica.policy_capable(), super::rpc_usage::Labels::names(service).await?))
+    } else {
+        None
+    };
     tokio::task::spawn_blocking(move ||replica.policy_transaction(move |db,authority,signer| {
         let current:i64=db.query_row("SELECT revision FROM policies",[],|row|row.get(0)).map_err(|error|StoreError::Database(error.to_string()))?;
         if u64::try_from(current).ok()!=Some(expected){return Err(conflict());}
@@ -373,7 +400,19 @@ pub(super) async fn handle_set(
             tx.execute("INSERT INTO routing_machine_fields(profile,field,desired_json) VALUES (?1,?2,?3) ON CONFLICT(profile,field) DO UPDATE SET desired_json=excluded.desired_json",rusqlite::params![profile,field,serde_json::to_string(&desired).map_err(|_|conflict())?]).map_err(|error|StoreError::Database(error.to_string()))?;
             settings::materialize(&tx,&authority.local_author,true)?;
             tx.commit().map_err(|error|StoreError::Database(error.to_string()))?;
-        }else{policy::replicate::append(db,authority,signer,profile,field,desired,crate::reactor::now_ms()).map_err(|_|conflict())?;}
+        }else{
+            if let Some((capable, labels)) = capable {
+                let known = capable.lock().clone();
+                let missing = missing_policy_capability(db, authority, &known)?;
+                if !missing.is_empty() {
+                    let names = missing.iter().map(|author| labels.machine(author)).collect::<Vec<_>>().join(", ");
+                    return Err(StoreError::Corrupt(format!(
+                        "{names} must be online and running the latest Noli before this setting can change. Until then, every machine keeps its current setting."
+                    )));
+                }
+            }
+            policy::replicate::append(db,authority,signer,profile,field,desired,crate::reactor::now_ms()).map_err(|_|conflict())?;
+        }
         Ok(())
     })).await.map_err(|_|invalid())?.map_err(|error|match error{StoreError::Corrupt(message)=>Failure::input("gateway.policy_conflict",message),other=>storage(other)})?;
     refresh(service).await?;
@@ -386,8 +425,15 @@ pub(super) async fn handle_resolve(
 ) -> Result<PolicyView> {
     let field = settings::canonical_field(&field).map_err(|_| invalid())?;
     let replica = service.replica()?.clone();
+    let capable = settings::needs_fleet_capability(&field).then(|| replica.policy_capable());
     let resolved_scope = tokio::task::spawn_blocking(move || {
         replica.policy_transaction(move |db, authority, signer| {
+            if let Some(capable) = capable {
+                let known = capable.lock().clone();
+                if !missing_policy_capability(db, authority, &known)?.is_empty() {
+                    return Err(conflict());
+                }
+            }
             let id = replica::OpId {
                 author: choose.author_machine,
                 seq: choose.sequence,

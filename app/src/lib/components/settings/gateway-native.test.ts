@@ -257,6 +257,7 @@ async function settingsRenderer() {
     "$lib/format": new URL("../../format.ts", import.meta.url).href,
     "$lib/endpoint": new URL("../../endpoint.ts", import.meta.url).href,
     "@melonsmasher/noli-presentation/metrics": import.meta.resolve("@melonsmasher/noli-presentation/metrics"),
+    "@melonsmasher/noli-presentation/brand": import.meta.resolve("@melonsmasher/noli-presentation/brand"),
     "../gateway/policy-form": new URL("../gateway/policy-form.ts", import.meta.url).href,
   };
   const cache = new Map<string, string>();

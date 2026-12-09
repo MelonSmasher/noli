@@ -133,6 +133,10 @@ pub struct ReplicaService {
     /// Whether each retained peer connection answered the forge renewal probe,
     /// keyed by transport with the connection's identity; reconnects probe again.
     forge_renewal_peers: parking_lot::Mutex<BTreeMap<String, (usize, bool)>>,
+    /// Transports that advertised policy capabilities (`PolicyCapabilities`),
+    /// from either side's probe. Fail closed: a member not yet heard from
+    /// counts as unsupported. Shared with policy writes, never held across I/O.
+    policy_capable: Arc<parking_lot::Mutex<BTreeMap<String, bool>>>,
     prepared_membership: Arc<parking_lot::Mutex<Option<String>>>,
     cancel: CancellationToken,
     runtime: Weak<Runtime>,
@@ -156,6 +160,9 @@ pub struct ReplicaService {
     machine_icon_fleet_disabled: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     pub(super) forge_renewal_disabled: std::sync::atomic::AtomicBool,
+    /// Answers the policy capability probe as an older peer does.
+    #[cfg(test)]
+    pub(super) policy_capabilities_disabled: std::sync::atomic::AtomicBool,
     #[cfg(any(test, feature = "snapshot-profile"))]
     native_exchanges: std::sync::atomic::AtomicUsize,
     #[cfg(any(test, feature = "snapshot-profile"))]
@@ -407,6 +414,16 @@ struct NativeWatchReply {
 #[serde(deny_unknown_fields)]
 struct CompactionCapabilities {
     gateway_compaction_capabilities: u32,
+}
+
+/// Separate probe: the sender accepts the policy fields gated by
+/// `settings::FLEET_CAPABILITY_FIELDS` and keeps (without applying) policy
+/// fields it does not know. An older peer rejects the probe as invalid, and
+/// no gated field is written while any policy member has not answered it.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyCapabilities {
+    gateway_policy_capabilities: u32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -822,6 +839,7 @@ impl ReplicaService {
             #[cfg(test)]
             refusal_warnings: std::sync::atomic::AtomicUsize::new(0),
             forge_renewal_peers: parking_lot::Mutex::new(BTreeMap::new()),
+            policy_capable: Arc::new(parking_lot::Mutex::new(BTreeMap::new())),
             prepared_membership: Arc::new(parking_lot::Mutex::new(None)),
             cancel,
             runtime,
@@ -840,6 +858,8 @@ impl ReplicaService {
             machine_icon_fleet_disabled: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             forge_renewal_disabled: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            policy_capabilities_disabled: std::sync::atomic::AtomicBool::new(false),
             #[cfg(any(test, feature = "snapshot-profile"))]
             native_exchanges: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(any(test, feature = "snapshot-profile"))]
@@ -1635,6 +1655,23 @@ impl ReplicaService {
                 .await?;
             self.refresh_revision().await?;
             return sync_payload(&reply);
+        }
+        if payload.0.get("gateway_policy_capabilities").is_some() {
+            #[cfg(test)]
+            if self
+                .policy_capabilities_disabled
+                .load(std::sync::atomic::Ordering::Acquire)
+            {
+                return Err(failure(ReplicaError::Invalid));
+            }
+            let request: PolicyCapabilities =
+                serde_json::from_value(payload.0).map_err(|_| failure(ReplicaError::Invalid))?;
+            if request.gateway_policy_capabilities != 1 {
+                return Err(failure(ReplicaError::Invalid));
+            }
+            // Asking proves the asker accepts gated policy fields too.
+            self.policy_capable.lock().insert(peer, true);
+            return sync_payload(&request);
         }
         if payload.0.get("forge_renewal_capabilities").is_some()
             || payload.0.get("forge_renewal").is_some()
@@ -2777,6 +2814,7 @@ async fn bootstrap_peer_session(
     if checkpoints {
         replica.checkpoint_exchange(connection, peer).await?;
     }
+    replica.negotiate_policy(connection, peer).await;
     Ok(checkpoints)
 }
 
@@ -5467,6 +5505,39 @@ impl ReplicaService {
             connection.shutdown().await;
         });
         Ok(retained)
+    }
+
+    /// Records whether `peer` accepts gated policy fields, probed once per
+    /// session connection. A failed probe forgets the peer (fail closed)
+    /// without failing the session; an older peer answers it as invalid.
+    async fn negotiate_policy(&self, connection: &noli_client::ServerConnection, peer: &str) {
+        let probe = sync_payload(&PolicyCapabilities { gateway_policy_capabilities: 1 });
+        let supported = match probe {
+            Ok(payload) => match tokio::time::timeout(
+                Duration::from_secs(45),
+                connection.call(UiCommand::GatewaySync { payload }, None),
+            )
+            .await
+            {
+                Ok(Ok(UiCommandResult::GatewaySync(reply))) => Some(
+                    serde_json::from_value::<PolicyCapabilities>(reply.0)
+                        .is_ok_and(|reply| reply.gateway_policy_capabilities == 1),
+                ),
+                Ok(Err(error)) if error.code == "gateway.sync_invalid" => Some(false),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        let mut capable = self.policy_capable.lock();
+        match supported {
+            Some(supported) => capable.insert(peer.to_owned(), supported),
+            None => capable.remove(peer),
+        };
+    }
+
+    /// Peer transports known to accept gated policy fields; see `PolicyCapabilities`.
+    pub(super) fn policy_capable(&self) -> Arc<parking_lot::Mutex<BTreeMap<String, bool>>> {
+        self.policy_capable.clone()
     }
 
     /// Asks the machine `holder` (a Gateway author) to renew a fleet forge

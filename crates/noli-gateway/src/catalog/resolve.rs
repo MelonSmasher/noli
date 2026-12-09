@@ -45,6 +45,19 @@ impl ResolvedModel {
             && self.capabilities.controls.is_some()
             && (!self.capabilities.reasoning || self.capabilities.effort_mapping.is_some())
     }
+    /// A Claude Code style shortcut (`default`, `opus`, `…[1m]`) registered as
+    /// an alias of the listed model it resolves to.
+    fn shortcut(&self) -> bool {
+        self.capabilities.metadata.as_ref().and_then(|metadata| metadata.visibility.as_deref()) == Some(SHORTCUT)
+    }
+    fn aliased(&self, alias: &str, target: &str) -> Self {
+        let mut entry = self.clone();
+        entry.requested_model = alias.to_owned();
+        let metadata = entry.capabilities.metadata.get_or_insert_with(Default::default);
+        metadata.visibility = Some(SHORTCUT.into());
+        metadata.variant_of = Some(target.to_owned());
+        entry
+    }
     /// Uses the same declaration as projection; unsupported controls reject.
     /// Model rewriting remains explicit and records `requested_model` above.
     pub fn translate_request(
@@ -239,6 +252,16 @@ fn native_reasoning_budget(
     Ok(None)
 }
 
+const SHORTCUT: &str = "shortcut";
+
+/// The listed model a discovered shortcut row resolves to, as its native
+/// client reported it. Rows retained from before targets were recorded have none.
+fn shortcut_target<'a>(model: &'a crate::provider::DiscoveredModel, listed: &BTreeSet<String>) -> Option<&'a str> {
+    let metadata = model.capabilities.as_ref()?.metadata.as_ref()?;
+    if metadata.visibility.as_deref() != Some(SHORTCUT) { return None; }
+    metadata.variant_of.as_deref().filter(|target| *target != model.id && valid_id(target) && listed.contains(*target))
+}
+
 /// Immutable policy-resolved snapshot. Candidate order is stable by account id.
 #[derive(Debug, Clone, Default)]
 pub struct Catalog {
@@ -254,6 +277,7 @@ impl Catalog {
         now_ms: i64,
     ) -> Result<Self, CatalogError> {
         let mut catalog = Self::default();
+        let mut shortcuts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (account, snapshot, adapter) in sources {
             // A built-in catalog (Claude) is published locally, not fetched,
             // so it never ages; listed snapshots are stale after one cadence.
@@ -271,9 +295,16 @@ impl Catalog {
                 return Err(CatalogError::InvalidPolicy("account prefix"));
             }
             let mut upstream_ids = BTreeSet::new();
+            let listed: BTreeSet<String> = snapshot.models.iter().map(|model| model.id.clone()).collect();
             for model in snapshot.models {
                 if !valid_id(&model.id) || !upstream_ids.insert(model.id.clone()) {
                     return Err(CatalogError::InvalidPolicy("invalid or duplicate model id"));
+                }
+                // A shortcut names another listed model: once every account has
+                // been read it becomes that model's alias. Its own native route
+                // is registered below and kept when accounts disagree.
+                if let Some(target) = shortcut_target(&model, &listed) {
+                    shortcuts.entry(model.id.clone()).or_default().insert(target.to_owned());
                 }
                 let qualified = format!("{}/{}", family_id(account.family), model.id);
                 let account_model = format!("account:{}/{}", account.id, model.id);
@@ -433,7 +464,36 @@ impl Catalog {
         catalog
             .models
             .retain(|_, candidates| !candidates.is_empty());
+        catalog.alias_shortcuts(shortcuts);
         Ok(catalog)
+    }
+
+    /// A shortcut every reporting account resolves to the same listed model
+    /// names that model's candidates on every account and channel, so a saved
+    /// role or conversation using it routes wherever the model is served, and
+    /// records usage under the model. A discovered model id always wins over a
+    /// shortcut. One whose accounts disagree (`default` is Sonnet on one plan,
+    /// Opus on another) keeps its native per-account route; one whose target
+    /// policy excludes is excluded with it, so an alias never bypasses policy.
+    fn alias_shortcuts(&mut self, shortcuts: BTreeMap<String, BTreeSet<String>>) {
+        for (alias, targets) in shortcuts {
+            let mut targets = targets.into_iter();
+            let (Some(target), None) = (targets.next(), targets.next()) else {
+                continue;
+            };
+            let discovered = |entries: Option<&Vec<ResolvedModel>>| {
+                entries.is_some_and(|entries| entries.iter().any(|entry| !entry.shortcut()))
+            };
+            if discovered(self.models.get(&alias)) || discovered(self.unavailable.get(&alias)) {
+                continue;
+            }
+            for map in [&mut self.models, &mut self.unavailable] {
+                match map.get(&target).map(|entries| entries.iter().map(|entry| entry.aliased(&alias, &target)).collect()) {
+                    Some(entries) => { map.insert(alias.clone(), entries); }
+                    None => { map.remove(&alias); }
+                }
+            }
+        }
     }
 
     /// An excluded, disabled or out-of-scope selector is indistinguishable from a missing model.

@@ -6,7 +6,7 @@
   import OmpProgress from "./OmpProgress.svelte";
   import Icon from "./Icon.svelte";
   import ProviderMark from "./gateway/ProviderMark.svelte";
-  import { modelIdMarkLabel, modelMarkLabel } from "@melonsmasher/noli-presentation/brand";
+  import { modelIdentity } from "@melonsmasher/noli-presentation/brand";
   import ThinkingEffort from "./ThinkingEffort.svelte";
   import { CHANGE_STATE_LABEL, CHECKS_GLYPH, CHECKS_LABEL, changeNoun } from "$lib/sources";
   import type { SubagentInfo as Subagent } from "@melonsmasher/noli-contracts";
@@ -64,14 +64,8 @@
   // reassigned alias would rename a retained child.
   const currentModelLabel = $derived(childSelected ? selectedAgent?.model ?? "Model unavailable" : session?.model?.name ?? currentModel ?? "Model unavailable");
   const prewalk = $derived(!childSelected && currentModel !== null && chips.some(s => s.key === "noli.prewalk-active" && s.text === currentModel));
-  // The id's `provider/` part is the channel; modelMarkLabel lets the name's maker word outrank it.
-  // A child shows its raw id.
-  const modelShort = $derived.by(() => {
-    if (childSelected) return modelIdMarkLabel(currentModelLabel);
-    const slash = currentModel?.indexOf("/") ?? -1;
-    const short = modelMarkLabel(currentModelLabel, slash > 0 ? currentModel!.slice(0, slash) : null);
-    return short.mark ? short : { mark: null, label: currentModelLabel };
-  });
+  // The id's `provider/` part is the channel; the name's maker word outranks it. A child shows its raw id.
+  const modelShort = $derived(modelIdentity({ id: currentModel ?? "", name: childSelected ? null : session?.model?.name }));
   // Native OMP parts are separate from the Gateway's all-agent billing ledger.
   $effect(() => store.open ? gatewayFor(store.open.machineId).watch() : undefined);
   const ledger = $derived(store.open ? gatewayFor(store.open.machineId).live?.threads.find(thread => thread.thread_id === store.open?.id)?.totals ?? null : null);
@@ -142,7 +136,7 @@
     <button type="button" class="segment effort" aria-label={`Model effort: ${effortLabel}`} data-tooltip={`Model effort: ${effortLabel}`}>
       <ThinkingEffort level={effort ?? "unavailable"} compact />
     </button>
-    {#if currentModel}<span class="segment model" class:armed={prewalk} data-tooltip={prewalk ? `Planning: ${currentModelLabel}` : `Current model: ${currentModelLabel}`} aria-label={prewalk ? `Prewalk: ${currentModelLabel}` : `Current model: ${currentModelLabel}`}>{#if prewalk}<Icon name="walk" size={16} />{/if}{#if modelShort.mark}<ProviderMark provider={modelShort.mark} size={13} bare />{/if}{modelShort.label}</span>{/if}
+    {#if currentModel}<span class="segment model" class:armed={prewalk} data-tooltip={prewalk ? `Planning: ${currentModelLabel}` : `Current model: ${currentModelLabel}`} aria-label={prewalk ? `Prewalk: ${currentModelLabel}` : `Current model: ${currentModelLabel}`}>{#if prewalk}<Icon name="walk" size={16} />{/if}{#if modelShort.mark}<ProviderMark provider={modelShort.mark} size={13} bare />{/if}{modelShort.short}</span>{/if}
     <button type="button" class="segment cost" data-tooltip={usageDetail} aria-label={`Cost ${costLabel}. ${usageDetail}`}>
       {costLabel}
     </button>

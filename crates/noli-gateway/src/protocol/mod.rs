@@ -199,6 +199,18 @@ pub fn encode_error(protocol: WireProtocol, error: &GatewayError) -> (u16, Bytes
                 None => lead,
             }
         }
+        // A thinking block whose conversation prefix changed keeps the provider's
+        // grammar, numbers only, so the caller's prefix-binding recovery fires (OMP
+        // `isThinkingPrefixBindingError`) and strips the bound thinking from there on.
+        // The path indexes the body sent upstream, which replay projection only
+        // shortens (blocks and whole messages removed), so it never points past
+        // the caller's own bound block: at worst the caller strips a little more.
+        GatewayError::Upstream {
+            status, diagnostic: Some(diagnostic @ crate::canonical::UpstreamDiagnostic { thinking_binding: Some(path), .. }), ..
+        } => format!(
+            "messages.{}.content.{}: Invalid `signature` in `thinking` block. The block is bound to a different conversation (gateway status {status}; {diagnostic})",
+            path.message, path.content,
+        ),
         GatewayError::Upstream { status, diagnostic: Some(diagnostic), .. } =>
             format!("Upstream failure (gateway status {status}; {diagnostic})"),
         GatewayError::StaleChain { diagnostic: Some(diagnostic), .. } => format!("{error} ({diagnostic})"),

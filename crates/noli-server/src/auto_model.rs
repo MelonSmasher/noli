@@ -118,13 +118,19 @@ fn exclusion(model: &str, effort: Option<&str>, reason: impl Into<String>) -> Mo
     ModelComparisonExclusion { model: model.into(), effort: effort.map(str::to_owned), reason: reason.into() }
 }
 
+/// A shortcut (`default`, `opus`) names another listed model: comparing it too
+/// would show that model twice.
+fn shortcut(option: &ui::ModelOption) -> bool {
+    option.metadata.as_ref().and_then(|metadata| metadata.visibility.as_deref()) == Some("shortcut")
+}
+
 fn eligibility(config: &RouterConfig, picker: &ui::ModelCatalog, snapshot: &Snapshot, prompt_bytes: usize, image_count: usize) -> Eligible {
     let needed = required_context(prompt_bytes, image_count);
     let mut candidates = Vec::new();
     let mut exclusions = Vec::new();
     let measurements = measurements(snapshot);
     for record in &snapshot.exclusions {
-        for option in &picker.models {
+        for option in picker.models.iter().filter(|option| !shortcut(option)) {
             let sources = option.id.split_once('/').and_then(|(_, selector)| config.models.get(selector));
             if sources.is_some_and(|sources| sources.iter().any(|source| {
                 Some(source.family) == record.family && record.upstream_models.contains(&source.upstream_model)
@@ -133,7 +139,7 @@ fn eligibility(config: &RouterConfig, picker: &ui::ModelCatalog, snapshot: &Snap
             }
         }
     }
-    for option in &picker.models {
+    for option in picker.models.iter().filter(|option| !shortcut(option)) {
         if !option.id.split_once('/').and_then(|(_, selector)| config.models.get(selector)).is_some_and(|sources| !sources.is_empty()) {
             continue;
         }
@@ -411,7 +417,7 @@ async fn judge(inputs: &Inputs, client: Option<&GatewayClient>, task_id: String,
 /// native Auto or reselect after policy/catalog changes. Explicit manual overrides do not call this.
 pub(crate) fn validate_saved(service: &GatewayService, decision: &ui::AutoModelDecision, prompt_bytes: usize, image_count: usize) -> Result<()> {
     let boundary = boundary(service)?;
-    let option = boundary.picker.models.iter().find(|model| model.id == decision.model);
+    let option = crate::gateway::omp_projection::catalog_option(&boundary.picker, &decision.model);
     let valid = option.is_some_and(|option| {
         supports_task(&boundary.config, option, required_context(prompt_bytes, image_count), image_count)
             && if option.reasoning {

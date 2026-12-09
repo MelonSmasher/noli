@@ -151,6 +151,9 @@ test('discovery exposes exact versions without listing native shortcuts or dupli
   assert.deepEqual(visible.find(model => model.id === 'claude-opus-5-5').efforts, ['high', 'max']);
   assert.deepEqual(visible.find(model => model.id === 'claude-fable-5-2').efforts, ['max']);
   assert.equal(models.find(model => model.id === 'opus').metadata.visibility, 'shortcut', 'existing saved alias routes remain usable but are not picker choices');
+  // Each shortcut names the listed model it resolves to, so every account serving that model serves it.
+  assert.deepEqual(models.filter(model => model.metadata.visibility === 'shortcut').map(model => [model.id, model.metadata.variant_of]),
+    [['default', 'claude-opus-5-5'], ['opus', 'claude-opus-5-5'], ['fable', 'claude-fable-5-2']]);
   assert.deepEqual(harness.prompts, []);
   assert.deepEqual(harness.controls, ['models', 'account', { skip_behaviors: true }]);
 
@@ -168,6 +171,7 @@ test('discovery never guesses fixed model IDs from a native quick-pick descripti
   ];
   const { models } = await provider.discover();
   assert.deepEqual(models.filter(model => model.metadata.visibility !== 'shortcut').map(model => [model.id, model.name]), [['claude-sonnet-4-5-20250929', 'Claude Sonnet 4.5 (20250929)']]);
+  assert.ok(models.every(model => model.metadata.variant_of === undefined), 'an unresolved shortcut names no target');
   assert.deepEqual(harness.prompts, []);
 });
 

@@ -54,8 +54,12 @@ function renderBar({ activity = "idle", git = null, total = cost.total, model = 
 }
 const segment = (body: string, name: string) => body.match(new RegExp(`<[a-z]+[^>]*class="segment ${name}[^"]*"[^>]*>[\\s\\S]*?</(?:span|button)>`))?.[0] ?? "";
 
-test("the model segment swaps the vendor word for its mark and keeps the full name for tooltip and screen readers", () => {
-  for (const [model, mark, label] of [[{ id: "anthropic/claude-opus-4-7", name: "Claude Opus 4.7" }, "anthropic", "Opus 4.7"], [{ id: "openai/gpt-6.1-sol", name: "GPT-6.1-Sol" }, "openai", "Sol 6.1"]] as const) {
+test("the model segment swaps the maker word for the model's product mark and keeps the full name for tooltip and screen readers", () => {
+  for (const [model, mark, label] of [
+    [{ id: "anthropic/claude-opus-4-7", name: "Claude Opus 4.7" }, "claude", "Opus 4.7"],
+    [{ id: "noli-codex/gpt-6.1-sol", name: "GPT-6.1-Sol" }, "codex", "Sol 6.1"],
+    [{ id: "openai/gpt-6.1-sol", name: "GPT-6.1-Sol" }, "openai", "Sol 6.1"],
+  ] as const) {
     const segmentHtml = segment(renderBar({ model }), "model");
     expect(segmentHtml).toContain(`data-mark="${mark}"`);
     expect(segmentHtml.replace(/<[^>]*>/g, "")).toBe(label);
@@ -145,7 +149,7 @@ test("a focused child keeps its observed id, even when a catalog alias is reassi
   }
   // A concrete id keeps its own words beside the mark; an unknown one shows whole.
   const concrete = segment(renderBar(child("anthropic/claude-opus-4-7")), "model");
-  expect(concrete).toContain('data-mark="anthropic"');
+  expect(concrete).toContain('data-mark="claude"');
   expect(concrete.replace(/<[^>]*>/g, "")).toBe("opus-4-7");
   expect(concrete).toContain('aria-label="Current model: anthropic/claude-opus-4-7"');
   const unknown = segment(renderBar(child("acme/mystery-1")), "model");

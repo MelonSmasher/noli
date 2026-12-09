@@ -7,6 +7,41 @@
   ) as Record<ProviderMarkName, string>;
 
   /**
+   * How each mark draws. Models and products get Claude or Codex, vendors Anthropic or OpenAI;
+   * callers choose with `markFor`. `exact` keeps the colour the brand's terms require (OpenAI and
+   * Mistral allow only plain black or white, the theme's text colour) on a neutral tile.
+   */
+  const BRAND: Record<ProviderMarkName, { logo?: string; vector?: string; tint: string; exact?: boolean }> = {
+    anthropic: { logo: MARK_URL.anthropic, tint: "#d97757" },
+    antigravity: { logo: MARK_URL.antigravity, tint: "#a0c4ff" },
+    claude: { vector: CLAUDE_STAR_PATH, tint: "#d97757" },
+    codex: { logo: MARK_URL.codex, tint: "var(--text)", exact: true },
+    cursor: { logo: MARK_URL.cursor, tint: "#c9c9c9" },
+    deepseek: { logo: MARK_URL.deepseek, tint: "#4d6bfe", exact: true },
+    devin: { logo: MARK_URL.devin, tint: "#7dcfff" },
+    endpoint: { logo: MARK_URL.endpoint, tint: "#9aa3a0" },
+    gemini: { logo: MARK_URL.gemini, tint: "#7aa2f7" },
+    grok: { logo: MARK_URL.grok, tint: "#c9c9c9" },
+    kimi: { logo: MARK_URL.kimi, tint: "#007cff", exact: true },
+    meta: { logo: MARK_URL.meta, tint: "#5b8def" },
+    mistral: { logo: MARK_URL.mistral, tint: "var(--text)", exact: true },
+    openai: { logo: MARK_URL.openai, tint: "#9aa3a0" },
+    opencode: { logo: MARK_URL.opencode, tint: "#c9c9c9" },
+    qwen: { logo: MARK_URL.qwen, tint: "#6f69f7", exact: true },
+  };
+
+  /** Raw channel and family keys (normalised to `snake_case`) that name a mark directly. */
+  const MARK_ALIAS = new Map<string, ProviderMarkName>([
+    ["open_ai", "openai"],
+    ["codex_device", "codex"], ["noli_codex", "codex"], ["openai_codex", "codex"],
+    ["google_gemini", "gemini"], ["gemini_cli", "gemini"],
+    ["xai", "grok"], ["kimi_ai", "kimi"],
+    ["opencode_go", "opencode"], ["opencode_zen_·_pay_as_you_go", "opencode"], ["opencode_go_·_subscription", "opencode"],
+    ["open_ai_compatible", "endpoint"], ["openai_compatible", "endpoint"], ["custom", "endpoint"],
+    ["mistral_ai", "mistral"], ["mistralai", "mistral"], ["alibaba", "qwen"],
+  ]);
+
+  /**
    * Anthropic's current consumer names (Oct 30 2026: Free, Pro, Max, Ultra) for a
    * reported tier: Max 5x is Max and Max 20x is Ultra. Display only; the reported
    * string is kept, and the name never implies which usage windows apply.
@@ -44,33 +79,14 @@
 </script>
 
 <script lang="ts">
-  // Sign-in channels (claude, codex, …) and provider families share one mark per company.
+  // Callers pass a resolved mark name (`markFor`, `modelIdentity`); raw channel and family keys still resolve through MARK_ALIAS.
   // `bare` draws only the glyph in the surrounding text colour, for inline use such as the bottom bar.
   let { provider, label, size = 28, bare = false }: { provider?: string; label?: string; size?: number; bare?: boolean } = $props();
-  const BRAND: Record<string, { logo?: string; vector?: string; tint: string; exact?: boolean }> = {
-    anthropic: { vector: CLAUDE_STAR_PATH, tint: "#d97757" },
-    claude: { vector: CLAUDE_STAR_PATH, tint: "#d97757" },
-    open_ai: { logo: MARK_URL.openai, tint: "#9aa3a0" },
-    openai: { logo: MARK_URL.openai, tint: "#9aa3a0" },
-    codex: { logo: MARK_URL.openai, tint: "#9aa3a0" },
-    codex_device: { logo: MARK_URL.openai, tint: "#9aa3a0" },
-    gemini: { logo: MARK_URL.gemini, tint: "#7aa2f7" },
-    google_gemini: { logo: MARK_URL.gemini, tint: "#7aa2f7" },
-    gemini_cli: { logo: MARK_URL.gemini, tint: "#7aa2f7" },
-    antigravity: { logo: MARK_URL.antigravity, tint: "#a0c4ff" },
-    xai: { logo: MARK_URL.grok, tint: "#c9c9c9" },
-    grok: { logo: MARK_URL.grok, tint: "#c9c9c9" },
-    kimi: { logo: MARK_URL.kimi, tint: "#007cff", exact: true },
-    kimi_ai: { logo: MARK_URL.kimi, tint: "#007cff", exact: true },
-    meta: { logo: MARK_URL.meta, tint: "#5b8def" },
-    devin: { logo: MARK_URL.devin, tint: "#7dcfff" },
-    cursor: { logo: MARK_URL.cursor, tint: "#c9c9c9" },
-    opencode: { logo: MARK_URL.opencode, tint: "#c9c9c9" },
-    opencode_go: { logo: MARK_URL.opencode, tint: "#c9c9c9" },
-    "opencode_zen_·_pay_as_you_go": { logo: MARK_URL.opencode, tint: "#c9c9c9" },
-    "opencode_go_·_subscription": { logo: MARK_URL.opencode, tint: "#c9c9c9" },
-  };
-  const brand = $derived(BRAND[provider?.toLowerCase().replace(/[-\s]+/g, "_") ?? ""] ?? { tint: "var(--muted)" });
+  const brand = $derived.by(() => {
+    const key = provider?.toLowerCase().replace(/[-\s]+/g, "_") ?? "";
+    const name = Object.hasOwn(BRAND, key) ? key as ProviderMarkName : MARK_ALIAS.get(key);
+    return name ? BRAND[name] : { tint: "var(--muted)" };
+  });
 </script>
 
 <span class="mark" class:exact={brand.exact} class:bare style:--tint={brand.tint} style:--size="{size}px" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} data-tooltip={label}>

@@ -5,7 +5,7 @@
   import { heldWhileHidden, provideSurfaceVisibility } from "$lib/surface";
   import { agentStatus, agentTotals, agentTree, isActive, agentActivity, agentName, statusLabel, formatDuration } from "@melonsmasher/noli-presentation/timeline";
   import { compactNumber, tokens, totalTokens } from "@melonsmasher/noli-presentation/metrics";
-  import { modelIdMarkLabel } from "@melonsmasher/noli-presentation/brand";
+  import { modelIdentity } from "@melonsmasher/noli-presentation/brand";
   import { store } from "$lib/store.svelte";
   import { gatewayFor } from "$lib/gateway.svelte";
   import Icon from "./Icon.svelte";
@@ -137,7 +137,7 @@
     <tr tabindex="0" aria-label={`Open ${agentName(agent)}`} data-agent-id={agent.id}
       onclick={() => subagents.open(agent.id)} onkeydown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); subagents.open(agent.id); } }}>
       <td class="status-cell"><span class="status-dot" class:active class:failed={failed(agent)} class:finished={status === "done"} role="img" aria-label={statusLabel(status)}></span></td>
-      <th scope="row"><div class="identity" style:--depth={depths.get(agent.id) ?? 0}><SubagentAvatar {agent} size={25} status={null} /><span class="agent-name">{agentName(agent)}</span>{#if agent.model}{@const model = modelIdMarkLabel(agent.model)}<span class="model" data-tooltip={agent.model}>{#if model.mark}<ProviderMark provider={model.mark} size={13} bare />{/if}<span class="model-label">{model.label}</span></span>{/if}</div></th>
+      <th scope="row"><div class="identity" style:--depth={depths.get(agent.id) ?? 0}><SubagentAvatar {agent} size={25} status={null} /><span class="agent-name">{agentName(agent)}</span>{#if agent.model}{@const model = modelIdentity({ id: agent.model })}<span class="model" data-tooltip={agent.model}>{#if model.mark}<ProviderMark provider={model.mark} size={13} bare />{/if}<span class="model-label">{model.short}</span></span>{/if}</div></th>
       <td class="doing" class:failed={failed(agent)}>{#if active}{#if agent.current_tool}<code>{agent.current_tool}</code>{/if}<span>{agentActivity(agent, null, rootLive)}</span>{:else}<span>{outcome(agent)}</span>{/if}</td>
       {#if grouping === "flat"}<td class="parent">{parentName(agent)}</td>{/if}
       <td class="number">{compactNumber(agent.tool_count)}</td>

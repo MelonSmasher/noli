@@ -74,7 +74,7 @@ test("each agent shows its name and model once, never its name again as activity
     agent("Sol", "completed", { agent: "Sol", description: "Review the queue lane", model: "noli-codex/gpt-6.1-sol" }),
     agent("Bare", "completed", { agent: "Bare", description: null, task: null }),
   ]);
-  expect(html).toContain('<span class="agent-name">QueueBulk</span><span class="model" title="noli-anthropic/claude-opus-5-5"><span class="model-label">opus-5-5</span></span>');
+  expect(html).toContain('<span class="agent-name">QueueBulk</span><span class="model" data-tooltip="noli-anthropic/claude-opus-5-5"><span class="model-label">opus-5-5</span></span>');
   expect(html).toContain('<span class="model-label">sol 6.1</span>');
   expect(html.match(/QueueBulk/g)?.length).toBe(3); // aria-label, data-agent-id, name
   expect(html).toContain("<span>Review the queue lane</span>");

@@ -29,9 +29,11 @@ export function chatModel(catalog: ModelCatalog | null, selection: string | null
   const exact = catalog?.models.find((model) => model.id === id);
   if (exact) return exact;
   // Live OMP roles use a private provider id; the public catalog keeps the
-  // concrete provider. Match the reported model, not the role's current target.
+  // concrete provider. A managed model's transport provider also follows the
+  // accounts serving it (Codex subscription or OpenAI API key). Match the
+  // model id, not the provider.
   const separator = id?.indexOf("/") ?? -1;
-  if (!id?.startsWith("noli-role-") || separator === -1) return null;
+  if (!id?.startsWith("noli-") || separator === -1) return null;
   const modelId = id.slice(separator + 1);
   return catalog?.models.find((model) => model.id.slice(model.id.indexOf("/") + 1) === modelId) ?? null;
 }

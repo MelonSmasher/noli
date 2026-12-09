@@ -87,6 +87,37 @@ The Gateway owns the single subscription identity and final body signature;
 native API-key dispatch adds neither. Projections without a native Anthropic
 candidate retain their SDK compatibility defaults.
 
+Subscription and API-key accounts serving the same model id are one model with
+several routes: the picker, roles, usage and model comparison key on the id,
+never the channel. Claude Code quick picks (`default`, `opus`, `…[1m]`) are not
+models: discovery records the model each resolves to (`variant_of`), and the
+catalog registers the shortcut as an alias of that model on every account and
+channel, so a role or saved conversation naming a shortcut also routes to API
+keys and records usage under the model. Usage recorded under a shortcut before
+this stays its own "Claude Code <shortcut> (alias)" row: the model it meant then
+was not recorded. A shortcut retained from before targets were recorded keeps
+its subscription-only route until that account is discovered again. A managed
+model's OMP provider follows the accounts serving it (`noli-codex` for Codex
+subscriptions, `noli-openai-responses` for OpenAI API keys); saved selectors,
+picker preferences and saved Auto choices name the model by id, so they survive
+that change. Signed thinking stays bound to its composition: blocks minted through a
+subscription's official client carry that client's prefix and are dropped
+before a direct API-key dispatch (and the reverse), because Claude's prefix
+check rejects them with a 400 "bound to a different conversation". OpenAI
+encrypted reasoning is already bound to its exact account.
+
+The same check rejects every signed block after any rewrite of an earlier
+message. Two rules keep that from stranding a conversation. Managed models
+register OMP's own image budgets for a non-official base URL
+(`imageCountBudget: 90` for Anthropic, 200 for Codex and OpenAI Responses),
+because a provider OMP's rules do not name keeps only 5 images and replaces
+older ones with a placeholder, which also drops the prompt cache. And when the
+400 still happens, the Gateway passes it on in Anthropic's
+grammar, path numbers only (``messages.N.content.M: Invalid `signature` in
+`thinking` block. The block is bound to a different conversation``), so OMP's
+prefix-binding recovery strips the bound thinking from that block on and
+retries. Any other provider text stays sanitized.
+
 `managed_identity_is_owned_by_gateway_across_resume` runs real SDK registration
 and request generation, then the native adapter against loopback. It covers a
 new chat and serialized history produced using the old projection, including
@@ -156,6 +187,8 @@ Source anchors: `OMPSDK:src/session/settings.ts:680-842` declares retry options;
 4. Exhausted eligible accounts produce protocol-native 429 + Retry-After. Stream errors also carry the native retry-delay hint, since they cannot add HTTP headers. Overload produces 503 (OpenAI/Gemini) or 529 overloaded_error (Anthropic), invalid/capability errors 400. Post-first-byte errors terminate the gateway request without proxy replay. OMP 18.9.1 owns partial-text socket-close continuation, retaining completed tool results; diagnostic codes must not impersonate its native retry control markers.
 5. Internal background calls select roles and fallbacks in the gateway, with no OMP model fallback layer. Thread titles use `title` / `Component::ThreadTitle`; staged-diff commit messages use `commit` / `Component::CommitMessage`, followed by Noli's existing Git execution path with the message on stdin. Shared policy resolution (#90) uses `title → smol → default`, `commit → smol → default`, and `review → slow → default`. Each of `council-1`, `council-2`, and `council-3` resolves only its own explicit route: unset or unready is unconfigured, never inherited from default or another council member. Other roles fall back to `default`; only the whole permitted chain having no ready model makes a role unavailable. Fleet and machine policy composition is unchanged, and managed OMP projects the same resolved routes and fallback order. #94a migrates explicit legacy selections only, never infers vendor defaults. Memory extraction remains OMP-native through the same managed binding.
 6. Noli owns managed modelRoles/retry keys; native settings edits are rejected/read-only with an actionable explanation. User config and system-installed OMP are not rewritten. There are not two independent fallback settings pages.
+
+Subscriptions come first under every account mode (#183). For each model the router splits candidates into the subscription tier (Claude and Codex subscriptions, Gemini CLI, Antigravity) and the metered tier (API keys and other paid channels). The chosen mode picks within the subscription tier; metered candidates follow only as failover, and lead only when no subscription can take the request because each is at its usage limit, cooling down, busy or already tried — the same signals Subscriptions first used. Within the metered tier the same mode applies, so Subscriptions first now behaves exactly like Balanced (it still decodes; the picker offers it only while selected). A conversation bound to an API key returns to a subscription once one is ready again. The policy toggle "Fallback to API keys on subscription exhaustion" (`api_key_fallback`, default on; a missing field means on) turns the metered tier off for any model that has at least one enabled subscription able to serve the request: the request then reports the subscriptions' limit or cooldown exactly as a subscription-only pool does. Models without subscription candidates keep using their API keys. The field is fleet policy with machine overrides; because older members reject an unknown policy key, a machine writes it only after every member receiving policy has answered the `gateway_policy_capabilities` probe, and members of this version keep (without applying) policy keys they do not know.
 
 Trusted server-owned title, commit and Judge calls each receive a fresh auxiliary native conversation from their authenticated, runtime-local task capability. They work before an OMP session exists and do not reuse the main conversation, another helper's history, a repeated task ID or a capability from an exited runtime. Component/task attribution, accounting, expiry and cancellation still use the same admitted task capability; no request header or prompt text grants native authority.
 
