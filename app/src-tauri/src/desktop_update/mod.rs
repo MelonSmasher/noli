@@ -3,7 +3,7 @@ mod discovery;
 mod install;
 mod journal;
 
-use std::{path::PathBuf, sync::Arc, sync::atomic::Ordering::SeqCst, time::Duration};
+use std::{sync::Arc, sync::atomic::Ordering::SeqCst, time::Duration};
 
 use noli_client::{ConnectionState, MachineView, THIS_DEVICE};
 use noli_ui_api::ErrorClass;
@@ -62,7 +62,7 @@ enum Stage { Download, Verify, Drafts, Install, Relaunch }
 #[derive(Clone, Serialize)]
 struct Recovery {
     attempt_id: uuid::Uuid, from_version: String, to_version: String, state: Phase,
-    message: String, backup_path: PathBuf, docs_url: &'static str,
+    message: String, backup_path: std::path::PathBuf, docs_url: &'static str,
 }
 
 #[derive(Clone, Serialize)]
@@ -86,6 +86,7 @@ struct Config {
     target: Option<Target>,
     journal: Option<Journal>,
     image_identity: Option<channel::FileIdentity>,
+    probe: channel::Probe,
 }
 
 #[derive(PartialEq, Eq)]
@@ -218,17 +219,17 @@ pub(crate) fn observe_machines(handle: &AppHandle, machines: &[MachineView]) {
 pub(crate) fn start(handle: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let updater = handle.state::<Updater>();
-        let appimage = outer_appimage(&handle);
+        let probe = channel::Probe::capture(&handle);
         let current = updater.version.clone();
         let prepared = tauri::async_runtime::spawn_blocking(move || {
-            let (target, channel) = channel::detect(tauri::utils::platform::bundle_type(), appimage.as_deref());
-            let journal = if let Some(path) = channel.install_path() { Journal::new(path) }
-                else { appimage.as_deref().and_then(channel::canonical_location).as_deref().and_then(Journal::new) };
+            let channel::Detected { target, channel, install } = channel::detect(&probe);
+            // A link-only install can still hold an attempt to reconcile.
+            let journal = install.as_ref().and_then(|install| Journal::new(install, probe.data.as_deref()));
             if let Some(journal) = &journal && let Err(err) = journal.clean_staging() {
                 tracing::debug!(%err, "Could not sweep desktop update staging");
             }
-            let image_identity = channel.install_path().and_then(channel::file_identity);
-            (Arc::new(Config { discovery: Discovery::configured(&current), target, journal, image_identity }), channel)
+            let image_identity = channel.install().and_then(|install| channel::file_identity(&install.executable));
+            (Arc::new(Config { discovery: Discovery::configured(&current), target, journal, image_identity, probe }), channel)
         }).await;
         let Ok((config, channel)) = prepared else { return; };
         {
@@ -458,19 +459,12 @@ async fn finish_attempt(updater: &Updater, lock: journal::Locked, mut attempt: A
     publish(&state);
 }
 
-fn outer_appimage(handle: &AppHandle) -> Option<PathBuf> {
-    #[cfg(target_os = "linux")]
-    { handle.env().appimage.clone().map(PathBuf::from) }
-    #[cfg(not(target_os = "linux"))]
-    { let _ = handle; None }
-}
-
 pub(crate) fn show_startup_failure(handle: AppHandle, mut message: String) {
     tauri::async_runtime::spawn(async move {
-        let appimage = outer_appimage(&handle);
+        let probe = channel::Probe::capture(&handle);
         let recovery = tauri::async_runtime::spawn_blocking(move || {
-            let path = channel::canonical_location(appimage.as_deref()?)?;
-            Journal::new(&path)?.read().ok().flatten()
+            let install = channel::detect(&probe).install?;
+            Journal::new(&install, probe.data.as_deref())?.read().ok().flatten()
         }).await;
         if let Ok(Some(attempt)) = recovery {
             message.push_str(&format!("\n\nA desktop update from {} to {} is unresolved. Do not run the old build against this data. Backup: {}\nRecovery instructions: {}", attempt.from_version, attempt.to_version, attempt.backup_path.display(), journal::DOCS_URL));
@@ -512,9 +506,9 @@ pub(crate) async fn desktop_update_install(window: tauri::WebviewWindow, handle:
     // Re-publish current offer on stale intent even if the preceding event was missed.
     state.publish(&handle);
     if let Some((offer, cancel)) = admission?
-        && let (Some(active), Some(config), Some(path)) = (&state.active, &state.config, state.view.install.install_path())
+        && let (Some(active), Some(config), Some(install)) = (&state.active, &state.config, state.view.install.install())
     {
-        install::spawn(handle, active.id, Arc::clone(config), offer, path.to_owned(), cancel);
+        install::spawn(handle, active.id, Arc::clone(config), offer, install.clone(), cancel);
     }
     Ok(state.view.clone())
 }

@@ -97,11 +97,6 @@ impl Target {
         }
     }
 
-    /// macOS and Windows remain link-only until their real-package update paths are qualified.
-    pub fn self_install_enabled(self) -> bool {
-        matches!(self, Self::LinuxX86_64AppImage | Self::LinuxAarch64AppImage)
-    }
-
     pub fn current(installer: &str) -> Option<Target> {
         match (std::env::consts::OS, std::env::consts::ARCH, installer) {
             ("linux", "x86_64", "appimage") => Some(Self::LinuxX86_64AppImage),

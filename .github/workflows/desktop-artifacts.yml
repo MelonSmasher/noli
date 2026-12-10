@@ -317,6 +317,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.release && '0' || '1' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
@@ -396,6 +397,16 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           bundle=target/release/bundle/macos
           tar -C "$bundle" -czf "$bundle/Noli_${version}_aarch64.app.tar.gz" Noli.app
+      - name: Qualify the exact stable arm64 app bundle in place
+        if: inputs.release && !contains(github.ref_name, '-')
+        run: bash .github/workflows/qualify-desktop-release.sh aarch64 darwin-aarch64-app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.release && !contains(github.ref_name, '-')
+        with:
+          name: update-qualification-darwin-aarch64-app
+          path: update-qualification.json
+          retention-days: 30
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-macos-arm64
@@ -705,6 +716,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.release && matrix.task == 'desktop' && '0' || '1' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
@@ -822,6 +834,17 @@ jobs:
           if ($installers.Count -ne 1 -or $installers[0].Name -cne "Noli_${version}_x64-setup.exe") {
             throw "Expected one NSIS payload named Noli_${version}_x64-setup.exe"
           }
+      - name: Qualify the exact stable NSIS installer as a standard user
+        if: inputs.release && !contains(github.ref_name, '-') && matrix.task == 'desktop'
+        shell: bash
+        run: bash .github/workflows/qualify-desktop-release.sh x64 windows-x86_64-nsis
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.release && !contains(github.ref_name, '-') && matrix.task == 'desktop'
+        with:
+          name: update-qualification-windows-x86_64-nsis
+          path: update-qualification.json
+          retention-days: 30
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: matrix.task == 'desktop'
         with:
@@ -903,6 +926,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.release && '0' || '1' }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.2
@@ -973,6 +997,16 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           bundle=target/release/bundle/macos
           tar -C "$bundle" -czf "$bundle/Noli_${version}_x86_64.app.tar.gz" Noli.app
+      - name: Qualify the exact stable Intel app bundle in place
+        if: inputs.release && !contains(github.ref_name, '-')
+        run: bash .github/workflows/qualify-desktop-release.sh x86_64 darwin-x86_64-app
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: inputs.release && !contains(github.ref_name, '-')
+        with:
+          name: update-qualification-darwin-x86_64-app
+          path: update-qualification.json
+          retention-days: 30
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-macos-x86_64

@@ -1,6 +1,6 @@
 export type DesktopUpdateView = {
   current_version: string;
-  install: { kind: "self" } | { kind: "link" | "managed"; reason: string };
+  install: { kind: "self"; requires_admin: boolean } | { kind: "link" | "managed"; reason: string };
   checking: boolean;
   checked_ms: number | null;
   check_error: { message: string; retry_at_ms: number | null } | null;

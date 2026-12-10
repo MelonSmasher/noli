@@ -1,4 +1,4 @@
-use std::{io::{self, Read}, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{io::{self, Read}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering::SeqCst}}, time::Duration};
 
 use noli_client::Pool;
 use noli_update_manifest::{check_package, verify_payload};
@@ -7,7 +7,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::{io::AsyncWriteExt, sync::watch};
 
-use super::{Config, OperationPhase, Stage, Updater, channel::{self, FileIdentity}, discovery::{self, Discovery, Offer}, journal::{Attempt, Journal, Locked, Phase, Stage as Staged}};
+use super::{Config, OperationPhase, Stage, Updater, channel::{self, FileIdentity, Install, Package, Probe}, discovery::{self, Discovery, Offer}, journal::{Attempt, Journal, Locked, Phase, Stage as Staged}};
 use crate::{DraftCancellation, Shutdown, ShutdownIntent, cancel_drafts, exit_after_stop, flush_drafts, stop_services};
 
 pub(super) struct InstallError {
@@ -33,9 +33,9 @@ impl InstallError {
     }
 }
 
-pub(super) fn spawn(handle: AppHandle, id: uuid::Uuid, config: Arc<Config>, offer: Arc<Offer>, path: PathBuf, cancel: watch::Receiver<()>) {
+pub(super) fn spawn(handle: AppHandle, id: uuid::Uuid, config: Arc<Config>, offer: Arc<Offer>, install: Install, cancel: watch::Receiver<()>) {
     tauri::async_runtime::spawn(async move {
-        if let Err(err) = run(&handle, id, &config, offer, path, cancel).await {
+        if let Err(err) = run(&handle, id, &config, offer, install, cancel).await {
             handle.state::<Updater>().fail(&handle, id, err);
         }
     });
@@ -63,11 +63,11 @@ pub(super) async fn download(discovery: &Discovery, url: &str, size: u64, staged
     Ok(())
 }
 
-fn verify(handle: &AppHandle, offer: &Offer, path: &Path, staged: &super::journal::Stage, public_key: &str) -> Result<(Update, Vec<u8>), InstallError> {
+/// `stopped` records that the Windows installer hook already stopped Noli's services.
+fn verify(handle: &AppHandle, offer: &Offer, install: &Install, staged: &super::journal::Stage, public_key: &str, stopped: &Arc<AtomicBool>) -> Result<(Update, Vec<u8>), InstallError> {
     let fail = |message: &dyn std::fmt::Display| InstallError::new(Stage::Verify, message);
     let payload = offer.payload.as_ref().ok_or_else(|| fail(&"The offer has no executable payload."))?;
     let manifest_url = offer.manifest_url.as_ref().ok_or_else(|| fail(&"The offer has no update manifest."))?;
-    if !payload.target.self_install_enabled() { return Err(fail(&"This package is not enabled for self-installation.")); }
     let mut bytes = Vec::with_capacity(usize::try_from(payload.platform.size).map_err(|err| fail(&err))?);
     noli_platform::fs::open(&staged.path).and_then(|file| file.take(payload.platform.size + 1).read_to_end(&mut bytes)).map_err(|err| fail(&err))?;
     verify_download(&bytes, payload, &offer.version, public_key)?;
@@ -78,7 +78,16 @@ fn verify(handle: &AppHandle, offer: &Offer, path: &Path, staged: &super::journa
     let endpoint = if cfg!(feature = "qualification") && manifest_endpoint.scheme() == "http" {
         reqwest::Url::parse(&noli_update_manifest::Feed::official().asset_url(&offer.view.tag, noli_update_manifest::MANIFEST_ASSET)).map_err(|err| fail(&err))?
     } else { manifest_endpoint };
-    let update = handle.updater_builder().target(payload.target.key()).executable_path(path).pubkey(public_key)
+    // Windows only: the plugin starts the NSIS installer and exits at once, so
+    // finish what quitting would do first. The drafts and the bundled server
+    // are already saved and drained. Runs on a blocking worker, never a task.
+    let (exiting, hooked) = (handle.clone(), Arc::clone(stopped));
+    let update = handle.updater_builder().target(payload.target.key()).executable_path(&install.executable).pubkey(public_key)
+        .on_before_exit(move || {
+            hooked.store(true, SeqCst);
+            tauri::async_runtime::block_on(stop_services(&exiting));
+            exiting.state::<Shutdown>().stopped.store(true, SeqCst);
+        })
         .endpoints(vec![endpoint]).and_then(|builder| builder.build())
         .and_then(|updater| updater.restore_update(payload.raw_manifest.clone()))
         .map_err(|err| fail(&err))?.ok_or_else(|| fail(&"The signed update is not newer than this build."))?;
@@ -91,13 +100,16 @@ pub(super) fn verify_download(bytes: &[u8], payload: &noli_update_manifest::Veri
     check_package(&bytes[..bytes.len().min(64)], payload.target).map_err(|err| InstallError::new(Stage::Verify, err))
 }
 
-async fn stage(handle: &AppHandle, id: uuid::Uuid, feed: &Discovery, offer: Arc<Offer>, path: PathBuf, journal: Journal, identity: Option<FileIdentity>) -> Result<(Staged, (Update, Vec<u8>)), InstallError> {
-    let locked_path = path.clone();
+struct Staging { id: uuid::Uuid, journal: Journal, identity: Option<FileIdentity>, stopped: Arc<AtomicBool> }
+
+async fn stage(handle: &AppHandle, feed: &Discovery, offer: Arc<Offer>, install: Install, staging: Staging) -> Result<(Staged, (Update, Vec<u8>)), InstallError> {
+    let Staging { id, journal, identity, stopped } = staging;
+    let executable = install.executable.clone();
     // This install-scoped file lock is also the staging liveness marker:
     // startup sweeping must not race a download or its verification worker.
     let staged = tauri::async_runtime::spawn_blocking(move || {
-        check_image_identity(&locked_path, identity)?;
-        let lock = journal.lock().map_err(|err| InstallError::new(Stage::Install, if err.kind() == io::ErrorKind::WouldBlock { "Another Noli process owns this AppImage update. Wait for it to finish and try again.".into() } else { err.to_string() }))?;
+        check_image_identity(&executable, identity)?;
+        let lock = journal.lock().map_err(|err| InstallError::new(Stage::Install, if err.kind() == io::ErrorKind::WouldBlock { "Another Noli process owns this installation's update. Wait for it to finish and try again.".into() } else { err.to_string() }))?;
         if let Some(attempt) = lock.read().map_err(|err| InstallError::new(Stage::Install, err).unresolved(None))? {
             let show = attempt.phase.is_recovery().then_some(attempt);
             return Err(InstallError::new(Stage::Install, "A previous desktop update must be reconciled first. Reopen Noli to review the update.").unresolved(show));
@@ -112,18 +124,19 @@ async fn stage(handle: &AppHandle, id: uuid::Uuid, feed: &Discovery, offer: Arc<
     let handle = handle.clone();
     let key = feed.public_key.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let verified = verify(&handle, &offer, &path, &staged, &key)?;
+        let verified = verify(&handle, &offer, &install, &staged, &key, &stopped)?;
         Ok((staged, verified))
     }).await
         .map_err(|err| InstallError::join(Stage::Verify, err))?
 }
 
-async fn run(handle: &AppHandle, id: uuid::Uuid, config: &Config, offer: Arc<Offer>, path: PathBuf, mut cancel: watch::Receiver<()>) -> Result<(), InstallError> {
+async fn run(handle: &AppHandle, id: uuid::Uuid, config: &Config, offer: Arc<Offer>, install: Install, mut cancel: watch::Receiver<()>) -> Result<(), InstallError> {
     let updater = handle.state::<Updater>();
-    let journal = config.journal.clone().ok_or_else(|| InstallError::new(Stage::Install, "No recognized AppImage install path."))?;
+    let journal = config.journal.clone().ok_or_else(|| InstallError::new(Stage::Install, "No recognized install path."))?;
     let feed = config.discovery.as_ref().map_err(|error| InstallError::new(Stage::Download, &error.message))?;
     let identity = config.image_identity;
-    let staging = stage(handle, id, feed, Arc::clone(&offer), path.clone(), journal, identity);
+    let stopped = Arc::new(AtomicBool::new(false));
+    let staging = stage(handle, feed, Arc::clone(&offer), install.clone(), Staging { id, journal, identity, stopped: Arc::clone(&stopped) });
     let (staged, verified) = tokio::select! {
         biased;
         _ = cancel.changed() => return Ok(()),
@@ -148,9 +161,18 @@ async fn run(handle: &AppHandle, id: uuid::Uuid, config: &Config, offer: Arc<Off
     pool.fence_owned_local_for_update();
     let total = verified.1.len() as u64;
     updater.progress(handle, id, OperationPhase::Installing, total);
-    let result = handoff(handle, staged, id, offer, verified, path.clone(), identity).await;
+    let result = handoff(handle, staged, id, offer, verified, install.clone(), (&config.probe, identity)).await;
     let (lock, mut attempt) = match result {
         Ok(result) => result,
+        // The Windows hook stopped every service, then the installer failed
+        // to start: this process can't resume. The previous install is intact.
+        Err(error) if stopped.load(SeqCst) => {
+            let explanation = format!("{} Noli closed to install the update but the installer did not start. Open Noli again to retry.", error.message);
+            updater.fail(handle, id, InstallError::new(Stage::Install, &explanation));
+            let on_close = handle.clone();
+            handle.dialog().message(explanation).title("Noli could not update").show(move |_| exit_after_stop(&on_close));
+            return Ok(());
+        }
         Err(error) => {
             pool.resume_owned_local_after_update();
             cancel_drafts(handle, &request, DraftCancellation::Update);
@@ -167,18 +189,10 @@ async fn run(handle: &AppHandle, id: uuid::Uuid, config: &Config, offer: Arc<Off
         // The durable attempt now fences other installers. Drop the process
         // lock before spawning so the new build can reconcile immediately.
         drop(lock);
-        let mut command = std::process::Command::new(&path);
-        noli_client::appimage::clean_environment(&mut command);
-        command.env_remove("APPIMAGE").env_remove("APPDIR").env_remove("ARGV0").env_remove("OWD");
-        if let Some(dir) = std::env::var_os("OWD").map(PathBuf::from).filter(|p| p.is_absolute() && p.is_dir()) {
-            command.current_dir(dir);
-        } else if let Some(dir) = path.parent() {
-            command.current_dir(dir);
-        }
-        command.spawn().map(|_| ()).map_err(|err| err.to_string())
+        relaunch(&install)
     }).await.map_err(|err| err.to_string()).and_then(|result| result);
     if let Err(message) = relaunch {
-        let explanation = format!("Noli installed the update but could not reopen it: {message}. Open the updated AppImage again to continue.");
+        let explanation = format!("Noli installed the update but could not reopen it: {message}. Open Noli again to continue.");
         attempt.phase = Phase::RelaunchFailed;
         attempt.message = Some(explanation.clone());
         attempt.updated_ms = discovery::now_ms();
@@ -198,13 +212,32 @@ async fn run(handle: &AppHandle, id: uuid::Uuid, config: &Config, offer: Arc<Off
     Ok(())
 }
 
-async fn handoff(handle: &AppHandle, staged: Staged, id: uuid::Uuid, offer: Arc<Offer>, (update, bytes): (Update, Vec<u8>), path: PathBuf, identity: Option<FileIdentity>) -> Result<(Locked, Attempt), InstallError> {
+fn relaunch(install: &Install) -> Result<(), String> {
+    let mut command = std::process::Command::new(&install.executable);
+    if install.package == Package::AppImage {
+        noli_client::appimage::clean_environment(&mut command);
+        command.env_remove("APPIMAGE").env_remove("APPDIR").env_remove("ARGV0").env_remove("OWD");
+        if let Some(dir) = std::env::var_os("OWD").map(std::path::PathBuf::from).filter(|p| p.is_absolute() && p.is_dir()) {
+            command.current_dir(dir);
+        } else if let Some(dir) = install.root.parent() {
+            command.current_dir(dir);
+        }
+    }
+    // A macOS bundle was swapped in place: the same executable path now holds
+    // the new build. The Windows installer relaunches Noli itself.
+    command.spawn().map(|_| ()).map_err(|err| err.to_string())
+}
+
+async fn handoff(handle: &AppHandle, staged: Staged, id: uuid::Uuid, offer: Arc<Offer>, (update, bytes): (Update, Vec<u8>), install: Install, (probe, identity): (&Probe, Option<FileIdentity>)) -> Result<(Locked, Attempt), InstallError> {
     let from = handle.package_info().version.to_string();
+    let probe = probe.clone();
+    let (package, executable) = (install.package, install.executable.clone());
     let (lock, attempt) = tauri::async_runtime::spawn_blocking(move || {
-        let current = channel_unchanged(&path);
-        if !current { return Err(InstallError::new(Stage::Install, "The AppImage install location changed. Reopen Noli and check again.")); }
+        if channel::detect(&probe).channel.install() != Some(&install) {
+            return Err(InstallError::new(Stage::Install, "Noli's install location changed. Reopen Noli and check again."));
+        }
         let lock = staged.close().map_err(|err| InstallError::new(Stage::Install, err))?;
-        check_image_identity(&path, identity)?;
+        check_image_identity(&install.executable, identity)?;
         let attempt = lock.start(id, offer.view.id.clone(), from, offer.view.version.clone())
             .map_err(|err| InstallError::new(Stage::Install, format!("Could not save the update handoff and backup: {err}")).unresolved(None))?;
         Ok((lock, attempt))
@@ -212,16 +245,22 @@ async fn handoff(handle: &AppHandle, staged: Staged, id: uuid::Uuid, offer: Arc<
     let drained = handle.state::<Arc<Pool>>().drain_owned_local_for_update().await;
     tauri::async_runtime::spawn_blocking(move || {
         if let Err(err) = drained {
-            let intact = check_image_identity(&attempt.install_path, identity).is_ok();
+            let intact = check_image_identity(&executable, identity).is_ok();
             return Err(fail_handoff(lock, attempt, InstallError::new(Stage::Install, err), intact));
         }
-        if let Err(error) = check_image_identity(&attempt.install_path, identity) {
+        if let Err(error) = check_image_identity(&executable, identity) {
             return Err(fail_handoff(lock, attempt, error, false));
         }
         if let Err(err) = update.install(bytes) {
-            // In a rare failed plugin rollback (e.g. storage disappears), do
-            // not discard the only backup or allow a second installer.
-            let restored = files_match(&attempt.install_path, &attempt.backup_path).unwrap_or(false);
+            // In a rare failed rollback (e.g. storage disappears), do not
+            // discard the only backup or allow a second installer.
+            let restored = match package {
+                Package::AppImage => files_match(&attempt.install_path, &attempt.backup_path).unwrap_or(false),
+                // The bundle swap is atomic; the plugin reports when it could not put the previous app back.
+                Package::MacApp => !matches!(err, tauri_plugin_updater::Error::PreviousAppNotRestored(_)) && check_image_identity(&executable, identity).is_ok(),
+                // The installer never started.
+                Package::Nsis => check_image_identity(&executable, identity).is_ok(),
+            };
             return Err(fail_handoff(lock, attempt, InstallError::new(Stage::Install, err), restored));
         }
         let persisted = noli_platform::fs::open(&attempt.install_path).and_then(|file| file.sync_all()).and_then(|()| {
@@ -234,16 +273,11 @@ async fn handoff(handle: &AppHandle, staged: Staged, id: uuid::Uuid, offer: Arc<
     }).await.map_err(|err| InstallError::join(Stage::Install, err).unresolved(None))?
 }
 
-fn check_image_identity(path: &Path, expected: Option<FileIdentity>) -> Result<(), InstallError> {
-    if expected.is_none() || channel::file_identity(path) != expected {
-        return Err(InstallError::new(Stage::Install, "The outer AppImage changed while Noli was open. Reopen it and check for updates again."));
+fn check_image_identity(executable: &Path, expected: Option<FileIdentity>) -> Result<(), InstallError> {
+    if expected.is_none() || channel::file_identity(executable) != expected {
+        return Err(InstallError::new(Stage::Install, "Noli was replaced while it was open. Reopen it and check for updates again."));
     }
     Ok(())
-}
-
-fn channel_unchanged(path: &Path) -> bool {
-    let (_, current) = super::channel::detect(tauri::utils::platform::bundle_type(), Some(path));
-    current.install_path() == Some(path)
 }
 
 fn fail_handoff(lock: Locked, mut attempt: Attempt, error: InstallError, restored: bool) -> InstallError {
@@ -298,7 +332,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         let install = data.path().join("Noli.AppImage");
         std::fs::write(&install, b"old executable").unwrap();
-        let journal = Journal::new(&install).unwrap();
+        let journal = Journal::new(&Install::appimage(install.clone()), None).unwrap();
         for restored in [true, false] {
             let lock = journal.lock().unwrap();
             let attempt = lock.start(uuid::Uuid::now_v7(), "offer".into(), "1.0.0".into(), "1.1.0".into()).unwrap();

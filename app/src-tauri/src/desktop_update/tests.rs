@@ -11,6 +11,8 @@ use super::*;
 
 const TARGET: Target = Target::LinuxX86_64AppImage;
 
+fn journal(path: &std::path::Path) -> Journal { Journal::new(&channel::Install::appimage(path.to_owned()), None).unwrap() }
+
 fn server(count: usize, mut reply: impl FnMut(&str, TcpStream) + Send + 'static) -> Feed {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
@@ -73,7 +75,7 @@ async fn blocked_download_does_not_block_acceptance_or_admit_twice_and_quit_canc
         assert_eq!(state.admit("old", false).err().unwrap().code, "desktop_update.offer_changed");
         state.admit("original", false).unwrap().unwrap().1
     };
-    let stage = Journal::new(&root.path().join("app")).unwrap().lock().unwrap().stage().unwrap();
+    let stage = journal(&root.path().join("app")).lock().unwrap().stage().unwrap();
     let download = tokio::spawn(async move {
         tokio::select! { _ = cancel.changed() => true, _ = install::download(&discovery, &url, 4, &stage, |_| {}) => false }
     });
@@ -93,8 +95,8 @@ async fn blocked_download_does_not_block_acceptance_or_admit_twice_and_quit_canc
 async fn discovery_only_reads_metadata_and_check_waits_idle_until_notified() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Noli.AppImage");
-    let channel = InstallChannel::AppImage { path: path.clone() };
-    let journal = Journal::new(&path).unwrap();
+    let channel = InstallChannel::SelfInstall { install: channel::Install::appimage(path.clone()), requires_admin: false };
+    let journal = journal(&path);
     journal.clean_staging().unwrap();
     assert!(journal.read().unwrap().is_none());
     let (tx, rx) = mpsc::channel::<(String, String)>();
@@ -158,7 +160,7 @@ async fn rate_limit_offline_redirects_and_chunked_limits_are_actionable() {
     let redirect = discovery.get(&format!("{origin}/redirect"), 4, timeout).await.unwrap_err();
     assert!(redirect.message.contains("disallowed redirect"));
     let stage_temp = tempfile::tempdir().unwrap();
-    let stage = Journal::new(&stage_temp.path().join("app")).unwrap().lock().unwrap().stage().unwrap();
+    let stage = journal(&stage_temp.path().join("app")).lock().unwrap().stage().unwrap();
     let limit = install::download(&discovery, &format!("{origin}/chunked"), 4, &stage, |_| {}).await.err().unwrap();
     assert!(matches!(limit.stage, Stage::Verify));
     assert!(limit.message.contains("allowed download size"));
@@ -201,7 +203,7 @@ async fn startup_reconciliation_does_not_replay_or_rollback_after_migration() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Noli.AppImage");
     std::fs::write(&path, b"old executable").unwrap();
-    let journal = Journal::new(&path).unwrap();
+    let journal = journal(&path);
     let lock = journal.lock().unwrap();
     let attempt = lock.start(uuid::Uuid::now_v7(), "offer".into(), current().to_string(), latest().to_string()).unwrap();
     drop(lock);
@@ -247,7 +249,7 @@ async fn healthy_server_without_ready_renderer_does_not_confirm() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Noli.AppImage");
     std::fs::write(&path, b"executable").unwrap();
-    let journal = Journal::new(&path).unwrap();
+    let journal = journal(&path);
     let attempt = journal.lock().unwrap().start(uuid::Uuid::now_v7(), "offer".into(), current().to_string(), latest().to_string()).unwrap();
     let updater = Updater::new(latest());
     updater.health.send_replace(Health::Connected(latest().to_string()));
@@ -264,7 +266,7 @@ async fn renderer_readiness_wakes_confirmation_and_cleans_up() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Noli.AppImage");
     std::fs::write(&path, b"executable").unwrap();
-    let journal = Journal::new(&path).unwrap();
+    let journal = journal(&path);
     let attempt = journal.lock().unwrap().start(uuid::Uuid::now_v7(), "offer".into(), current().to_string(), latest().to_string()).unwrap();
     let updater = Updater::new(latest());
     updater.health.send_replace(Health::Connected(latest().to_string()));
@@ -293,7 +295,7 @@ async fn confirmation_cleanup_failure_persists_a_dismissible_attempt() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("Noli.AppImage");
     std::fs::write(&path, b"executable").unwrap();
-    let journal = Journal::new(&path).unwrap();
+    let journal = journal(&path);
     let attempt = journal.lock().unwrap().start(uuid::Uuid::now_v7(), "offer".into(), current().to_string(), latest().to_string()).unwrap();
     // A non-directory at the backup directory path makes complete(true)
     // fail without preventing the journal from recording recovery.

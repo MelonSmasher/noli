@@ -33,7 +33,7 @@ enum Phase {
 struct Download {
     phase: Mutex<Phase>,
     cancel: tokio::sync::watch::Sender<bool>,
-    #[cfg(feature = "qualification")]
+    #[cfg(all(feature = "qualification", unix))]
     qualification_gate: Option<Arc<crate::qualification_io::WriteGate>>,
 }
 
@@ -42,7 +42,7 @@ impl Download {
         let (cancel, _) = tokio::sync::watch::channel(false);
         Arc::new(Self {
             phase: Mutex::new(Phase::Active), cancel,
-            #[cfg(feature = "qualification")]
+            #[cfg(all(feature = "qualification", unix))]
             qualification_gate: None,
         })
     }
@@ -207,7 +207,7 @@ where
     blocking(move || {
         // Qualification holds the real attachment commit after chunk writes,
         // before durability and before taking the cancellation/rename lock.
-        #[cfg(feature = "qualification")]
+        #[cfg(all(feature = "qualification", unix))]
         if let Some(gate) = &job.qualification_gate { gate.wait().map_err(storage_error)?; }
         staged.as_file().sync_all().map_err(storage_error)?;
         // Serialize cancellation with the one atomic commit: a successful
@@ -222,10 +222,10 @@ where
 
 /// Only the private qualification controller can bypass the Save As dialog.
 /// It supplies fixture bytes, but uses the production staging/commit path.
-#[cfg(feature = "qualification")]
+#[cfg(all(feature = "qualification", unix))]
 pub(crate) struct QualificationDownload(Arc<Download>);
 
-#[cfg(feature = "qualification")]
+#[cfg(all(feature = "qualification", unix))]
 impl QualificationDownload {
     pub(crate) fn new(gate: Arc<crate::qualification_io::WriteGate>) -> Self {
         let (cancel, _) = tokio::sync::watch::channel(false);
