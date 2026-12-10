@@ -718,6 +718,31 @@ async fn anthropic_rejection_is_one_correlated_terminal_failure_without_provider
 }
 
 #[tokio::test]
+async fn anthropic_api_key_without_credit_fails_over_to_the_next_key() {
+    let mock = MockUpstream::start().await;
+    // Anthropic refuses a key with no credit as a 400, not a 429.
+    mock.push(Method::POST, "/v1/messages", Reply::json(StatusCode::BAD_REQUEST, &json!({
+        "type":"error","error":{"type":"invalid_request_error",
+            "message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."},
+    })));
+    mock.push(Method::POST, "/v1/messages", Reply::json(StatusCode::OK, &json!({
+        "id":"msg_fixture","type":"message","model":"claude-opus-5-5","role":"assistant",
+        "content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":8,"output_tokens":1},
+    })));
+    let fixture = anthropic_api_key_pair(&mock);
+    let chunks = collect(&fixture, anthropic_body_request(
+        r#"{"model":"claude-opus-5-5","max_tokens":1024,"messages":[{"role":"user","content":"hello"}]}"#, None)).await;
+    assert!(!matches!(chunks.last(), Some(ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
+    assert_eq!(mock.requests().len(), 2);
+    assert_eq!(fixture.rows(), vec![("failed_before_delivery".into(), Some(400)), ("succeeded".into(), Some(200))]);
+    let conn = rusqlite::Connection::open(fixture.store.path()).unwrap();
+    let accounts: Vec<String> = conn.prepare("SELECT account_id FROM attempts ORDER BY started_ms, n").unwrap()
+        .query_map([], |row| row.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+    assert_eq!(accounts.len(), 2);
+    assert_ne!(accounts[0], accounts[1], "the empty key must not be retried");
+}
+
+#[tokio::test]
 async fn anthropic_api_key_route_forwards_per_message_effort_beta_with_native_bytes() {
     let mock = MockUpstream::start().await;
     mock.push(Method::POST, "/v1/messages", Reply::json(StatusCode::OK, &json!({

@@ -98,8 +98,19 @@ pub(super) fn route(
     }
 }
 
-pub(super) fn retryable(error: &GatewayError) -> bool {
-    if matches!(error, GatewayError::Upstream { status: 400, .. })
+pub(super) fn retryable(error: &GatewayError, family: crate::provider::ProviderFamily) -> bool {
+    // The HTTP status outranks a retriable-looking body code, except Anthropic's
+    // documented billing refusal: an API key with no credit answers 400
+    // `invalid_request_error` ("credit balance is too low"), and other accounts
+    // can still serve the request. A 400 `rate_limit_error` stays terminal.
+    let billing = family == crate::provider::ProviderFamily::Anthropic
+        && matches!(error, GatewayError::Upstream {
+            status: 400,
+            class: ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Credential, .. },
+            diagnostic: Some(crate::canonical::UpstreamDiagnostic { error_type: Some(crate::canonical::UpstreamErrorCode::InvalidRequestError), .. }),
+            ..
+        });
+    if !billing && matches!(error, GatewayError::Upstream { status: 400, .. })
         || matches!(error, GatewayError::Upstream { status: 401 | 403, class, .. }
             if !matches!(class, ErrorClass::AuthExpired | ErrorClass::AuthRevoked))
     {
@@ -250,6 +261,23 @@ mod tests {
         failures.observe(GatewayError::Upstream { class: ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Credential, resets_ms: Some(2000) }, status: 429, retry_after_ms: Some(1000), diagnostic: None }, 1000);
         failures.observe(GatewayError::Upstream { class: ErrorClass::RateLimited, status: 429, retry_after_ms: Some(1000), diagnostic: None }, 1000);
         assert!(matches!(failures.outcome("model", WireProtocol::OpenAiChat, 1000), GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, .. }));
+    }
+    #[test]
+    fn only_anthropic_credit_refusal_on_a_400_fails_over() {
+        use crate::provider::ProviderFamily;
+        let anthropic = |body: &[u8]| provider(crate::provider::anthropic::errors::upstream(400, &http::HeaderMap::new(), body, 0), "model");
+        // Anthropic reports an API key without credit as HTTP 400, not 429.
+        let spent = anthropic(br#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}"#);
+        assert!(matches!(spent, GatewayError::Upstream { class: ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Credential, .. }, .. }));
+        assert!(retryable(&spent, ProviderFamily::Anthropic), "another account or the fallback model must get the request");
+        // Elsewhere the status outranks a quota-looking body code on a 400.
+        assert!(!retryable(&spent, ProviderFamily::OpenAi));
+        // A 400 that is not the billing refusal stays terminal, even when it reads as quota.
+        let limited = anthropic(br#"{"type":"error","error":{"type":"rate_limit_error","message":"usage limit reached"}}"#);
+        assert!(matches!(limited, GatewayError::Upstream { class: ErrorClass::QuotaExhausted { .. }, .. }));
+        assert!(!retryable(&limited, ProviderFamily::Anthropic));
+        let invalid = anthropic(br#"{"type":"error","error":{"type":"invalid_request_error","message":"messages: field required"}}"#);
+        assert!(!retryable(&invalid, ProviderFamily::Anthropic));
     }
 }
 
