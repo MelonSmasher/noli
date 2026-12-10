@@ -601,7 +601,7 @@ impl GatewayExecutor {
                             // different account. Ask the native client to replay
                             // its full transcript before trying another account
                             // or an explicitly configured model fallback.
-                            if chain && error::retryable(&error) {
+                            if chain && error::retryable(&error, account.family) {
                                 let diagnostic = match error {
                                     GatewayError::Upstream { diagnostic, .. } => diagnostic,
                                     _ => None,
@@ -650,7 +650,7 @@ impl GatewayExecutor {
                                 }
                                 continue;
                             }
-                            if !error::retryable(&error) {
+                            if !error::retryable(&error, account.family) {
                                 return Err(error);
                             }
                             if switched {

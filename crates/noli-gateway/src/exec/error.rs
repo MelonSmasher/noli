@@ -98,8 +98,13 @@ pub(super) fn route(
     }
 }
 
-pub(super) fn retryable(error: &GatewayError) -> bool {
-    if matches!(error, GatewayError::Upstream { status: 400, .. })
+pub(super) fn retryable(error: &GatewayError, family: crate::provider::ProviderFamily) -> bool {
+    // The HTTP status outranks a retriable-looking body code, except Anthropic's
+    // documented billing refusal: an API key with no credit answers 400
+    // `invalid_request_error`, and other accounts can still serve the request.
+    let billing = family == crate::provider::ProviderFamily::Anthropic
+        && matches!(error, GatewayError::Upstream { status: 400, class: ErrorClass::QuotaExhausted { .. }, .. });
+    if !billing && matches!(error, GatewayError::Upstream { status: 400, .. })
         || matches!(error, GatewayError::Upstream { status: 401 | 403, class, .. }
             if !matches!(class, ErrorClass::AuthExpired | ErrorClass::AuthRevoked))
     {
@@ -250,6 +255,21 @@ mod tests {
         failures.observe(GatewayError::Upstream { class: ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Credential, resets_ms: Some(2000) }, status: 429, retry_after_ms: Some(1000), diagnostic: None }, 1000);
         failures.observe(GatewayError::Upstream { class: ErrorClass::RateLimited, status: 429, retry_after_ms: Some(1000), diagnostic: None }, 1000);
         assert!(matches!(failures.outcome("model", WireProtocol::OpenAiChat, 1000), GatewayError::PoolExhausted { reason: PoolExhaustionReason::BusyOrCooling, .. }));
+    }
+    #[test]
+    fn only_anthropic_credit_exhaustion_on_a_400_fails_over() {
+        use crate::provider::ProviderFamily;
+        // Anthropic reports an API key without credit as HTTP 400, not 429.
+        let body = br#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}"#;
+        let class = crate::provider::anthropic::errors::classify(400, &http::HeaderMap::new(), body);
+        assert!(matches!(class, ErrorClass::QuotaExhausted { scope: crate::canonical::QuotaScope::Credential, .. }));
+        let spent = GatewayError::Upstream { class, status: 400, retry_after_ms: None, diagnostic: None };
+        assert!(retryable(&spent, ProviderFamily::Anthropic), "another account or the fallback model must get the request");
+        // Elsewhere the status outranks a quota-looking body code on a 400.
+        assert!(!retryable(&spent, ProviderFamily::OpenAi));
+        // A malformed request still fails at once.
+        let invalid = GatewayError::Upstream { class: ErrorClass::InvalidRequest, status: 400, retry_after_ms: None, diagnostic: None };
+        assert!(!retryable(&invalid, ProviderFamily::Anthropic));
     }
 }
 
