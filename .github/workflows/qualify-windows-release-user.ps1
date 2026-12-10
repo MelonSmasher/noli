@@ -43,11 +43,12 @@ exit $LASTEXITCODE
 '@ | Set-Content "$scratch/run.ps1"
     Start-Service seclogon
     $process = Start-Process powershell.exe -Credential $credential -LoadUserProfile -PassThru -WorkingDirectory $scratch -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$scratch/run.ps1") -RedirectStandardOutput "$scratch/stdout.log" -RedirectStandardError "$scratch/stderr.log"
-    $exited = $process.WaitForExit(900000)
+    # Above the sum of the harness's own sequential phase limits (about 1,100 s).
+    $exited = $process.WaitForExit(1800000)
     if (-not $exited) { taskkill.exe /PID $process.Id /T /F }
     Get-Content "$scratch/stdout.log"
     Get-Content "$scratch/stderr.log"
-    if (-not $exited) { throw 'Standard-user update qualification exceeded 900 seconds' }
+    if (-not $exited) { throw 'Standard-user update qualification exceeded 1800 seconds' }
     if ($process.ExitCode -ne 0) { throw "Standard-user update qualification exited $($process.ExitCode)" }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force

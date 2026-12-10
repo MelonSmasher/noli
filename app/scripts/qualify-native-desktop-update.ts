@@ -30,9 +30,15 @@ interface FeedCounts { apiRequests: number; payloadRequests: number; downloads: 
 
 async function command(args: string[], options: { cwd?: string; env?: typeof process.env; input?: string; timeout?: number } = {}) {
   const child = Bun.spawn(args, { cwd: options.cwd, env: options.env, stdin: options.input === undefined ? "ignore" : new Blob([options.input]), stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => child.kill("SIGKILL"), options.timeout ?? 600_000);
+  const limit = options.timeout ?? 600_000;
+  // A grandchild can keep the pipes open after the child is killed: stop waiting at the deadline.
+  const deadline = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL");
+    deadline.reject(new Error(`${args[0]} ${args[1] ?? ""} exceeded ${limit} ms`));
+  }, limit);
   try {
-    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const [out, err, code] = await Promise.race([Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]), deadline.promise]);
     assert.equal(code, 0, `${args[0]} ${args[1] ?? ""}: ${err}\n${out}`);
     return out.trim();
   } finally { clearTimeout(timer); }
@@ -351,7 +357,8 @@ async function runWindows({ old, origin, publicKey, version, git }: WindowsInput
     const uninstall = join(installDir, "uninstall.exe");
     try {
       // The relaunched app isn't a child of Bun. Match this installation and its
-      // isolated WebView profile, including the app-owned bundled server.
+      // isolated WebView profile, including the app-owned bundled server. Each
+      // cleanup step runs independently and never masks the qualification error.
       await command(["powershell.exe", "-NoProfile", "-Command", `
         Get-CimInstance Win32_Process | Where-Object {
           $_.ProcessId -ne $PID -and (
@@ -362,8 +369,8 @@ async function runWindows({ old, origin, publicKey, version, git }: WindowsInput
           )
         } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`], { env: {
           ...process.env, NOLI_QUALIFICATION_INSTALL: installDir, NOLI_QUALIFICATION_DIR: root, NOLI_QUALIFICATION_JOURNAL: journal,
-        }, timeout: 30_000 });
-      if (await Bun.file(uninstall).exists()) await command([uninstall, "/S"], { timeout: 120_000 });
+        }, timeout: 30_000 }).catch(error => console.error("Process cleanup failed:", error));
+      if (await Bun.file(uninstall).exists()) await command([uninstall, "/S"], { timeout: 120_000 }).catch(error => console.error("Uninstall failed:", error));
     } finally {
       await rm(journal, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

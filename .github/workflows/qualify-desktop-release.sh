@@ -88,7 +88,9 @@ if [[ $target != linux-*-appimage ]]; then
     fi
     rm -rf -- "$work"
   }
-  trap restore_native_payload EXIT
+  # An EXIT trap's own status is ignored; fail the step if the production
+  # payload could not be put back, keeping any earlier failure status.
+  trap 'status=$?; restore_native_payload || { echo "Could not restore the production payload" >&2; (( status )) || status=1; }; exit $status' EXIT
 
   export NOLI_BENCHMARK_BUNDLE_SHA256
   NOLI_BENCHMARK_BUNDLE_SHA256=$(bun -e 'const p=await Bun.file("dist/benchmarks/provenance.json").json();process.stdout.write(p.sha256)')
