@@ -21,7 +21,7 @@ export function offer(id: string, version: string, sdk_version: string | null = 
 
 export function desktopOffer(version: string, selfInstall = true): DesktopUpdateView {
   return {
-    current_version: "0.1.0", install: selfInstall ? { kind: "self" } : { kind: "managed", reason: "Update Noli through Flatpak." },
+    current_version: "0.1.0", install: selfInstall ? { kind: "self", requires_admin: false } : { kind: "managed", reason: "Update Noli through Flatpak." },
     checked_ms: 100, checking: false, check_error: null, operation: null, failure: null, recovery: null, completed: null,
     offer: { id: version, version, tag: `v${version}`, self_install: selfInstall, published_ms: 100,
       release_url: `https://github.com/MelonSmasher/noli/releases/tag/v${version}` },

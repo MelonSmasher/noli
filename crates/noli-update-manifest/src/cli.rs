@@ -97,7 +97,7 @@ fn build_scope(opts: &BTreeMap<String, String>) -> CliResult<(Feed, Option<Targe
                 return Err("Qualification requires a loopback HTTP(S) web base".into());
             }
             feed.web_base = url.as_str().trim_end_matches('/').into();
-            Some(Target::from_key(target).filter(|target| target.self_install_enabled()).ok_or("Unsupported qualification target")?)
+            Some(Target::from_key(target).ok_or("Unsupported qualification target")?)
         }
         _ => return Err("--qualification-target and --qualification-web are required together".into()),
     };
@@ -105,7 +105,8 @@ fn build_scope(opts: &BTreeMap<String, String>) -> CliResult<(Feed, Option<Targe
 }
 
 fn build(feed: &Feed, tag: &str, version: &Version, date: &str, directory: &Path, key: &PublicKey, qualification_target: Option<Target>) -> CliResult<Manifest> {
-    let enabled = |target: Target| qualification_target.map_or_else(|| target.self_install_enabled(), |chosen| target == chosen);
+    // A release publishes every target; a qualification feed carries only the one it tests.
+    let enabled = |target: Target| qualification_target.is_none_or(|chosen| target == chosen);
     let names = Target::ALL.map(|target| target.asset_name(version));
     let mut present = [false; Target::ALL.len()];
     for entry in fs::read_dir(directory).map_err(|e| file_error(directory, e))? {
@@ -124,7 +125,7 @@ fn build(feed: &Feed, tag: &str, version: &Version, date: &str, directory: &Path
     for ((target, name), exists) in Target::ALL.into_iter().zip(names).zip(present) {
         if !exists {
             if enabled(target) {
-                return Err(format!("missing enabled updater payload {name}"));
+                return Err(format!("missing updater payload {name}"));
             }
             continue;
         }
@@ -147,13 +148,12 @@ fn build(feed: &Feed, tag: &str, version: &Version, date: &str, directory: &Path
 }
 
 fn verify(feed: &Feed, tag: &str, version: &Version, manifest: &Manifest, directory: &Path, key: &PublicKey) -> CliResult<()> {
-    let enabled = Target::ALL.into_iter().filter(|target| target.self_install_enabled());
-    if manifest.platforms.len() != enabled.clone().count() {
-        return Err("manifest must contain exactly the enabled updater targets".into());
+    if manifest.platforms.len() != Target::ALL.len() {
+        return Err("manifest must contain exactly the updater targets".into());
     }
-    for target in enabled {
+    for target in Target::ALL {
         let platform = manifest.platforms.get(target.key())
-            .ok_or_else(|| format!("manifest is missing enabled updater target {}", target.key()))?;
+            .ok_or_else(|| format!("manifest is missing updater target {}", target.key()))?;
         check_platform(feed, tag, version, target, platform).map_err(|e| format!("{}: {e}", target.key()))?;
         let path = directory.join(&platform.name);
         let signature = decode_signature(&platform.signature).map_err(|e| file_error(&path, e))?;

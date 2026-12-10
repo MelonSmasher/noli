@@ -62,7 +62,7 @@ fn fixture(directory: &Path, keys: &KeyPair, target: Target, version: &Version) 
 }
 
 #[test]
-fn build_projects_enabled_targets_and_verify_detects_tampering() {
+fn build_projects_every_target_and_verify_detects_tampering() {
     let directory = tempfile::tempdir().unwrap();
     let dir = directory.path();
     let keys = KeyPair::generate_unencrypted_keypair().unwrap();
@@ -76,13 +76,14 @@ fn build_projects_enabled_targets_and_verify_detects_tampering() {
     let json = fs::read_to_string(&path).unwrap();
     let manifest: Manifest = serde_json::from_str(&json).unwrap();
     assert_eq!(manifest.notes, Feed::official().release_url("v2.0.0"));
-    assert_eq!(manifest.platforms.keys().map(String::as_str).collect::<Vec<_>>(), ["linux-aarch64-appimage", "linux-x86_64-appimage"]);
+    assert_eq!(manifest.platforms.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["darwin-aarch64-app", "darwin-x86_64-app", "linux-aarch64-appimage", "linux-x86_64-appimage", "windows-x86_64-nsis"]);
     assert_eq!(json, format!("{}\n", serde_json::to_string_pretty(&manifest).unwrap()));
     assert!(json.starts_with("{\n  \"version\": \"2.0.0\",\n  \"notes\": "));
 
     let output = verify(dir, &keys);
     assert!(output.status.success(), "{}", stderr(&output));
-    let path = dir.join(Target::LinuxX86_64AppImage.asset_name(&version));
+    let path = dir.join(Target::WindowsX86_64Nsis.asset_name(&version));
     let mut uploaded = fs::read(&path).unwrap();
     uploaded[127] ^= 1;
     fs::write(&path, uploaded).unwrap();
@@ -98,12 +99,14 @@ fn build_refuses_incomplete_invalid_or_extra_version_assets() {
     let linux = Target::LinuxX86_64AppImage;
     let mac = Target::DarwinX86_64App;
     fixture(dir, &keys, Target::LinuxAarch64AppImage, &version);
-    assert_fails(&build(dir, &keys, "v2.0.0"), "missing enabled updater payload");
+    assert_fails(&build(dir, &keys, "v2.0.0"), "missing updater payload");
     fixture(dir, &keys, linux, &version);
     let linux_sig = format!("{}.sig", linux.asset_name(&version));
     fs::remove_file(dir.join(&linux_sig)).unwrap();
     assert_fails(&build(dir, &keys, "v2.0.0"), &linux_sig);
     fixture(dir, &keys, linux, &version);
+    fixture(dir, &keys, Target::DarwinAarch64App, &version);
+    fixture(dir, &keys, Target::WindowsX86_64Nsis, &version);
     fixture(dir, &keys, mac, &version);
     let mac_sig = format!("{}.sig", mac.asset_name(&version));
     fs::write(dir.join(&mac_sig), "not base64").unwrap();

@@ -4358,6 +4358,7 @@ dependencies = [
  "futures",
  "gtk",
  "httpdate",
+ "libc",
  "minisign",
  "nix 0.31.3",
  "noli-client",

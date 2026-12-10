@@ -250,6 +250,8 @@
                 {#if failure}<div class="failure" role="alert">{failure.message}</div>{/if}
                 {#if !offer.self_install}
                   <div class="muted">{desktop.install.kind === "self" ? "This release cannot be installed automatically. Download it from GitHub." : desktop.install.reason}</div>
+                {:else if desktop.install.kind === "self" && desktop.install.requires_admin}
+                  <div class="muted">macOS will ask for an administrator password to replace Noli.</div>
                 {/if}
                 <div class="desktop-actions">
                   {#if offer.self_install}

@@ -58,6 +58,9 @@ nix = { workspace = true, features = ["fs", "user"] }
 gtk = "0.18.2"
 webkit2gtk = { version = "2.0.2", features = ["v2_34"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.189"
+
 [dev-dependencies]
 minisign = "0.9"
 

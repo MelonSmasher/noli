@@ -190,7 +190,7 @@ impl Discovery {
             time::OffsetDateTime::parse(date, &time::format_description::well_known::Rfc3339).ok()
         }).and_then(|date| i64::try_from(date.unix_timestamp_nanos() / 1_000_000).ok());
         let id = payload.as_ref().map_or_else(|| format!("release:{}", release.tag), |payload| payload.offer_id.clone());
-        let self_install = channel.can_install() && payload.as_ref().is_some_and(|payload| payload.target.self_install_enabled());
+        let self_install = channel.can_install() && payload.is_some();
         Ok(Some(Offer {
             view: OfferView { id, version: release.version.to_string(), tag: release.tag, release_url: release.release_url, published_ms, self_install },
             payload,

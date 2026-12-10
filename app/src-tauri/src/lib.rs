@@ -30,9 +30,11 @@ mod radio_playback;
 mod radio_output;
 mod diagnostics;
 mod desktop_update;
-#[cfg(feature = "qualification")]
+// The qualification control socket is Unix-only. Windows qualification drives
+// WebView2 over CDP and needs only the update-feed override in desktop_update.
+#[cfg(all(feature = "qualification", unix))]
 mod qualification;
-#[cfg(feature = "qualification")]
+#[cfg(all(feature = "qualification", unix))]
 mod qualification_io;
 mod text_export;
 #[cfg(target_os = "linux")]
@@ -751,9 +753,9 @@ fn startup_failed(app: &tauri::App, message: String) {
 fn instrument_commands(
     handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
-    #[cfg(feature = "qualification")]
+    #[cfg(all(feature = "qualification", unix))]
     { qualification::time_commands(handler) }
-    #[cfg(not(feature = "qualification"))]
+    #[cfg(not(all(feature = "qualification", unix)))]
     { handler }
 }
 
@@ -766,7 +768,7 @@ pub fn run() {
         .init();
 
     let builder = tauri::Builder::default();
-    #[cfg(feature = "qualification")]
+    #[cfg(all(feature = "qualification", unix))]
     let builder = builder.plugin(qualification::plugin());
     let app = builder
         // Linux may deliver run events before the setup callback initializes the pool.
