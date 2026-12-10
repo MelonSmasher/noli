@@ -415,6 +415,14 @@ impl PolicyRouter {
         let mut blocked = false;
         let mut trial = None;
         let mut wanted = false;
+        // Off, API keys never serve a model one of its enabled subscriptions
+        // could serve: the subscriptions' own limit or cooldown is the answer.
+        let metered_withheld = !config.policy.api_key_fallback
+            && models.iter().any(|model| {
+                let rule = config.account_rule(&model.account);
+                subscription(&model.channel) && rule.enabled && rule.weight > 0
+                    && Self::allowed(model, request.needs).is_ok()
+            });
         for (index, (mut windows, price, retired, unified)) in signals {
             let model = &models[index];
             Self::apply_retirements(&mut state, &model.account, retired);
@@ -423,6 +431,9 @@ impl PolicyRouter {
                 continue;
             }
             supported = true;
+            if metered_withheld && !subscription(&model.channel) {
+                continue;
+            }
             if request.tried.contains(&model.account) {
                 continue;
             }
@@ -540,15 +551,21 @@ impl PolicyRouter {
                 next_available_ms: if unknown { None } else { next },
             });
         }
+        // Subscriptions lead; API keys follow as failover (stable, so the
+        // affinity path keeps account order within each tier).
+        choices.sort_by_key(|choice| !choice.subscription);
         let affinity = if config.affinity.enabled {
             request
                 .affinity
                 .as_ref()
                 .and_then(|key| state.affinity.get(&(key.clone(), request.model.into())))
                 .and_then(|binding| {
+                    // A conversation bound to an API key returns to a
+                    // subscription as soon as one can serve again.
                     choices
                         .iter()
-                        .find(|choice| choice.account == binding.account)
+                        .find(|choice| choice.account == binding.account
+                            && choice.subscription == choices[0].subscription)
                         .map(|choice| (choice.index, ReasonCode::AffinityBound))
                 })
         } else {

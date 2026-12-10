@@ -187,9 +187,19 @@ pub enum UsageBucket {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct UsageRow {
+    /// Raw ledger key. Model rows keep the recorded id (including historical
+    /// shortcuts such as `default`, and `""` when no model was chosen).
     pub key: String,
     pub label: String,
     pub totals: UsageTotals,
+    /// Model rows: provider families of the attempts in the row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<super::ProviderKind>,
+    /// Model rows: display name from the gateway catalogs (retired models
+    /// included). Absent when no catalog knows the id; never a shortcut's
+    /// current target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

@@ -12,6 +12,7 @@
   import LabelTokens from "./tasks/LabelTokens.svelte";
   import CapacityStepper from "./tasks/CapacityStepper.svelte";
   import SettingsLoading from "./SettingsLoading.svelte";
+  import { isShortcut } from "../gateway/policy-form";
 
   let { machineId, projectId, repositoryKey, name, path, expanded, onexpand, oncollapse }: {
     machineId: string; projectId: string; repositoryKey: string; name: string; path: string;
@@ -218,7 +219,7 @@
         </section>
         <section class="editor-card" aria-label="Model and capacity"><h3>Model &amp; capacity</h3>
           {#if prompt}<p class="prompt" role="status">Choose a model, then save to turn on automatic start.</p>{/if}
-          <label>Model<select bind:this={modelSelect} class="select" use:styledSelect value={policy.model ?? ""} onchange={event => { policy!.model = event.currentTarget.value || null; prompt = false; }}><option value="">Choose a model</option>{#if policy.model && !availableModels.some(model => model.id === policy!.model)}<option value={policy.model}>{policy.model} (unavailable)</option>{/if}{#each availableModels as model}<option value={model.id}>{model.name}</option>{/each}</select></label>
+          <label>Model<select bind:this={modelSelect} class="select" use:styledSelect value={policy.model ?? ""} onchange={event => { policy!.model = event.currentTarget.value || null; prompt = false; }}><option value="">Choose a model</option>{#if policy.model && !availableModels.some(model => model.id === policy!.model)}<option value={policy.model}>{policy.model} (unavailable)</option>{/if}{#each availableModels.filter(model => !isShortcut(model) || model.id === policy!.model) as model}<option value={model.id}>{model.name}</option>{/each}</select></label>
           {#if catalogError}<p class="hint" role="status">{catalogError}</p>{/if}
           <div class="capacity"><CapacityStepper label="Concurrent attempts" bind:value={policy.max_concurrent} max={64} /><CapacityStepper label="Occupied workspaces" bind:value={policy.max_workspaces} max={64} /><CapacityStepper label="Starts per UTC day" bind:value={policy.max_starts_per_day} max={10000} /></div>
         </section>

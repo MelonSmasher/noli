@@ -1119,3 +1119,60 @@ async fn picker_preserves_global_default_when_catalog_projection_fails() {
     assert!(picker.error.is_some());
     assert_eq!(picker.default_effort, "max");
 }
+
+/// An older member rejects an unknown policy key and would stop receiving
+/// this machine's replication, so `/api_key_fallback` is written only after
+/// every member receiving policy answered the capability probe.
+#[tokio::test]
+async fn api_key_fallback_waits_for_every_policy_member_to_advertise_support() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = Arc::new(
+        GatewayService::open(dir.path(), Arc::new(crate::secrets::FileStore::new(dir.path().join("secrets.json")))).unwrap(),
+    );
+    service.initialize_auth(noli_gateway::ids::MachineId::new("policy-local")).unwrap();
+    let settings = Arc::new(crate::native_settings::NativeSettingsStore::open(dir.path(), "policy-local".into()).unwrap());
+    let replica = Arc::new(replica::ReplicaService::new(
+        service.store().unwrap().clone(), settings.clone(), service.cancellation(), std::sync::Weak::new(),
+    ));
+    service.replica.set(replica.clone()).unwrap();
+    let set = |scope: PolicyScope, value: bool| {
+        let service = service.clone();
+        async move {
+            let revision = rpc_policy::handle_get(&service).await.unwrap().revision;
+            rpc_policy::handle_set(&service, revision, scope, PolicyEdit::Set { field: "api_key_fallback".into(), value: json!(value) }).await
+        }
+    };
+    let initial = rpc_policy::handle_get(&service).await.unwrap();
+    assert!(initial.policy.api_key_fallback && initial.fleet_policy.api_key_fallback, "on by default");
+    // Alone, nothing can be stalled.
+    assert!(!set(PolicyScope::Fleet, false).await.unwrap().policy.api_key_fallback);
+
+    let peer_dir = tempfile::tempdir().unwrap();
+    let peer = crate::native_settings::NativeSettingsStore::open(peer_dir.path(), "policy-peer".into()).unwrap();
+    settings.authorize("mesh-peer".into(), peer.identity().await.unwrap(), "fleet".into(), "Older laptop".into(), true).await.unwrap();
+    replica.heard_from("mesh-peer").await;
+    let revision = rpc_policy::handle_get(&service).await.unwrap().revision;
+    for scope in [PolicyScope::Fleet, PolicyScope::ThisMachine] {
+        let error = set(scope, true).await.unwrap_err();
+        let crate::runtime::Failure::Other { code, message, .. } = error else { panic!("{error:?}") };
+        assert_eq!(code, "gateway.policy_conflict");
+        assert!(message.contains("must be online and running the latest Noli"), "{message}");
+    }
+    let unchanged = rpc_policy::handle_get(&service).await.unwrap();
+    assert_eq!(unchanged.revision, revision, "a refused edit writes nothing");
+    assert!(!unchanged.policy.api_key_fallback);
+    // Other fields never wait for the probe.
+    rpc_policy::handle_set(&service, revision, PolicyScope::Fleet, PolicyEdit::Set { field: "keep_conversations_together".into(), value: json!(false) }).await.unwrap();
+
+    // An older peer answers the probe as an invalid sync payload.
+    let probe = || noli_ui_api::GatewaySyncPayload(json!({"gateway_policy_capabilities": 1}));
+    replica.policy_capabilities_disabled.store(true, std::sync::atomic::Ordering::Release);
+    let refused = replica.exchange("mesh-peer".into(), probe()).await.unwrap_err();
+    assert!(matches!(refused, crate::runtime::Failure::Other { code: "gateway.sync_invalid", .. }), "{refused:?}");
+    replica.policy_capabilities_disabled.store(false, std::sync::atomic::Ordering::Release);
+    assert!(set(PolicyScope::Fleet, true).await.is_err());
+    // The peer's own probe proves it accepts the field.
+    replica.exchange("mesh-peer".into(), probe()).await.unwrap();
+    assert!(set(PolicyScope::Fleet, true).await.unwrap().policy.api_key_fallback);
+    assert!(!set(PolicyScope::ThisMachine, false).await.unwrap().policy.api_key_fallback);
+}

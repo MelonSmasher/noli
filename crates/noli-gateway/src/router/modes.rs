@@ -32,21 +32,18 @@ impl Scheduler {
             ..Self::default()
         }
     }
-    fn tier(mode: ScheduleMode, choice: &Choice) -> u32 {
-        match mode {
-            ScheduleMode::SubscriptionsFirst => u32::from(!choice.subscription),
+    /// Subscriptions always lead: the metered tier (API keys) only orders the
+    /// failover after every ready subscription, and leads only when none is
+    /// ready. Within a tier the mode decides.
+    fn tier(mode: ScheduleMode, choice: &Choice) -> (bool, u32) {
+        let within = match mode {
             ScheduleMode::SaveForLater | ScheduleMode::LowestCost => {
-                if !choice.subscription {
-                    1
-                } else if choice.over_pace {
-                    2
-                } else {
-                    0
-                }
+                u32::from(choice.subscription && choice.over_pace)
             }
             ScheduleMode::OneAtATime | ScheduleMode::YourOrder => choice.order,
             _ => 0,
-        }
+        };
+        (!choice.subscription, within)
     }
     pub fn choose(&mut self, mode: ScheduleMode, pool: &str, choices: &mut [Choice]) -> usize {
         choices.sort_by(|a, b| {

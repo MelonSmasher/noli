@@ -35289,6 +35289,11 @@
           },
           "type": "object"
         },
+        "api_key_fallback": {
+          "default": true,
+          "description": "Subscriptions serve first in every mode. On, a model's API keys serve\nonce all its subscriptions are limited, cooling down or busy; off, the\nsubscription limit is reported instead. On by default.",
+          "type": "boolean"
+        },
         "auto_compaction": {
           "default": true,
           "description": "Native OMP auto-compaction default; thread choices override it.",
@@ -46841,10 +46846,25 @@
     "UsageRow": {
       "properties": {
         "key": {
+          "description": "Raw ledger key. Model rows keep the recorded id (including historical\nshortcuts such as `default`, and `\"\"` when no model was chosen).",
           "type": "string"
         },
         "label": {
           "type": "string"
+        },
+        "name": {
+          "description": "Model rows: display name from the gateway catalogs (retired models\nincluded). Absent when no catalog knows the id; never a shortcut's\ncurrent target.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "providers": {
+          "description": "Model rows: provider families of the attempts in the row.",
+          "items": {
+            "$ref": "#/$defs/ProviderKind"
+          },
+          "type": "array"
         },
         "totals": {
           "$ref": "#/$defs/UsageTotals"

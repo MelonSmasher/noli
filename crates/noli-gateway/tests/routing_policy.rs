@@ -937,3 +937,114 @@ fn review_and_council_routes_preserve_fleet_and_machine_composition() {
         }
     }
 }
+
+#[test]
+fn api_key_fallback_defaults_on_round_trips_and_replicates_with_machine_override() {
+    let mut stored = serde_json::to_value(RoutingPolicy::default()).unwrap();
+    assert_eq!(stored["api_key_fallback"], json!(true));
+    stored.as_object_mut().unwrap().remove("api_key_fallback");
+    let decoded: RoutingPolicy = serde_json::from_value(stored).unwrap();
+    assert!(decoded.api_key_fallback, "a stored policy without the field means on");
+    assert_eq!(settings::canonical_field("api_key_fallback").unwrap(), "/api_key_fallback");
+    assert!(settings::needs_fleet_capability("/api_key_fallback"));
+    assert!(settings::validate_edit("fleet", "/api_key_fallback", &DesiredValue::Set(json!("off"))).is_err());
+    let mut a = Node::new("a", 51);
+    let mut b = Node::new("b", 52);
+    a.trust(&b); b.trust(&a);
+    assert!(b.policy().api_key_fallback);
+    a.set("fleet", "/api_key_fallback", DesiredValue::Set(json!(false)));
+    a.send(&b);
+    assert!(!b.policy().api_key_fallback);
+    b.set("machine:b", "/api_key_fallback", DesiredValue::Set(json!(true)));
+    b.send(&a);
+    assert!(b.policy().api_key_fallback);
+    assert!(!a.policy().api_key_fallback);
+    b.set("machine:b", "/api_key_fallback", DesiredValue::Inherit);
+    assert!(!b.policy().api_key_fallback);
+    a.set("fleet", "/api_key_fallback", DesiredValue::Default);
+    a.send(&b);
+    assert!(b.policy().api_key_fallback);
+}
+
+#[test]
+fn newer_policy_fields_replicate_without_blocking_catchup_or_applying() {
+    let mut newer = Node::new("newer", 53);
+    let mut older = Node::new("older", 54);
+    newer.trust(&older);
+    older.trust(&newer);
+    let authority = newer.authority.clone();
+    let signer = newer.signer.clone();
+    let future = newer
+        .store
+        .write_blocking(move |db| {
+            // Malformed or non-portable unknown fields are still refused.
+            for (key, value) in [
+                ("future_setting", json!(true)),
+                ("/future~2setting", json!(true)),
+                ("/future/a/b/c", json!(true)),
+                ("/future_endpoint", json!("http://localhost:8080")),
+            ] {
+                assert!(journal::append(db, &authority, &signer, Domain::Policy, key.into(),
+                    json!({"profile":"fleet","desired":{"mode":"set","value":value}}), 1).is_err(), "{key}");
+            }
+            assert!(journal::append(db, &authority, &signer, Domain::Policy, "/future_setting".into(),
+                json!({"profile":"bad profile","desired":{"mode":"set","value":true}}), 1).is_err());
+            Ok(journal::append(db, &authority, &signer, Domain::Policy, "/future_setting".into(),
+                json!({"profile":"fleet","desired":{"mode":"set","value":{"nested":1}}}), 1).unwrap())
+        })
+        .unwrap();
+    // Authoring an unknown field through policy edits stays impossible.
+    assert!(settings::validate_edit("fleet", "/future_setting", &DesiredValue::Set(json!(true))).is_err());
+    newer.set("fleet", "/schedule", DesiredValue::Set(json!("take_turns")));
+    newer.send(&older);
+    assert_eq!(older.policy().schedule, ScheduleMode::TakeTurns, "later edits are not blocked");
+    let key = newer.signer.verifying_key();
+    older
+        .store
+        .write_blocking(move |db| {
+            let stored = journal::operation(db, &future.id).unwrap().unwrap();
+            stored.verify(&key).unwrap();
+            // Kept and projected for when this machine learns the field, never applied now.
+            assert_eq!(journal::candidates(db, "fleet", "/future_setting").unwrap().len(), 1);
+            let snapshot = settings::snapshot(db, "older")?;
+            assert!(snapshot.overrides.is_empty() && snapshot.conflicts.is_empty());
+            assert_eq!(snapshot.policy.schedule, ScheduleMode::TakeTurns);
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[test]
+fn solo_capability_gated_field_is_not_promoted_to_unconfirmed_members() {
+    let mut node = Node::new("local", 55);
+    let mut peer = Node::new("peer", 56);
+    node.trust(&peer);
+    peer.trust(&node);
+    let authority = node.authority.clone();
+    let signer = node.signer.clone();
+    node.store
+        .write_blocking(move |db| {
+            let mut solo = authority.clone();
+            solo.group = replicate::solo_group("local");
+            replicate::append(db, &solo, &signer, "fleet".into(), "/api_key_fallback".into(), DesiredValue::Set(json!(false)), 1).unwrap();
+            replicate::append(db, &solo, &signer, "fleet".into(), "/schedule".into(), DesiredValue::Set(json!("take_turns")), 2).unwrap();
+            replicate::promote(db, &authority, &signer, 3).unwrap();
+            let known = BTreeMap::from([(Domain::Policy, BTreeMap::new())]);
+            let accepted = BTreeMap::from([(Domain::Policy, ["local".into(), "peer".into()].into_iter().collect())]);
+            let page = exchange::page(db, &authority, "peer", &known, &accepted).unwrap();
+            assert_eq!(page.operations.iter().map(|op| op.key.as_str()).collect::<Vec<_>>(), ["/schedule"]);
+            Ok(())
+        })
+        .unwrap();
+    assert!(!node.policy().api_key_fallback, "the solo choice still applies here");
+    node.send(&peer);
+    assert!(peer.policy().api_key_fallback);
+    assert_eq!(peer.policy().schedule, ScheduleMode::TakeTurns);
+    // A later fleet edit, once allowed, supersedes the retained solo choice.
+    node.set("fleet", "/api_key_fallback", DesiredValue::Set(json!(true)));
+    assert!(node.policy().api_key_fallback);
+    let conflicts = node.store.write_blocking(|db| Ok(settings::snapshot(db, "local")?.conflicts)).unwrap();
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+    node.send(&peer);
+    assert!(peer.policy().api_key_fallback);
+}

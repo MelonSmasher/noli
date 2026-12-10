@@ -57,7 +57,7 @@ async function usageView() {
     "./gateway/policy-form": import.meta.resolve("./gateway/policy-form"),
     "$lib/usage-page": import.meta.resolve("../usage-page"),
     "$lib/usage-projects": new URL("../usage-projects.ts", import.meta.url).href,
-    "$lib/usage-models": new URL("../usage-models.ts", import.meta.url).href,
+    "@melonsmasher/noli-presentation/brand": import.meta.resolve("@melonsmasher/noli-presentation/brand"),
     "@melonsmasher/noli-presentation/metrics": import.meta.resolve("@melonsmasher/noli-presentation/metrics"),
     "$lib/format": module("export const relativeTime = () => 'now';"),
     "$lib/roving": module("export const roving = () => {};"),
@@ -237,15 +237,52 @@ test("Projects shows one row per repository across machines, named as in the pro
   }
 });
 
-test("Usage and Costs show catalog model names, provider marks and the original ID in the tooltip", async () => {
+// #177: names and marks come from the answering server's catalog-backed row
+// identity, never this client's picker catalog, so every machine shows the same.
+test("Usage and Costs name model rows honestly: catalog names, alias rows, unresolved requests and the ledger key", async () => {
   const seam = globalThis as { usageModels?: ModelOption[] };
-  seam.usageModels = [{ id: "noli-anthropic/claude-opus-5-5", name: "Claude Opus 5.5", provider: "Anthropic", reasoning: true, thinking_levels: [] }];
+  // A picker catalog that would mislabel the historical alias row; it must be ignored.
+  seam.usageModels = [{ id: "default", name: "Claude Opus 5.5", provider: "Anthropic", reasoning: true, thinking_levels: [] }];
+  const rows: UsageRow[] = [
+    { key: "default", label: "default", providers: ["anthropic"], totals: totals(9) },
+    { key: "claude-fable-5", label: "claude-fable-5", name: "Claude Fable 5", providers: ["anthropic"], totals: totals(8) },
+    { key: "claude-haiku-4-5", label: "claude-haiku-4-5", name: "Claude Haiku 4.5", providers: ["anthropic", "opencode"], totals: totals(7) },
+    { key: "claude-haiku-4-5-20251001", label: "claude-haiku-4-5-20251001", name: "Claude Haiku 4.5", providers: ["anthropic"], totals: totals(6) },
+    { key: "opus[1m]", label: "opus[1m]", providers: ["anthropic"], totals: totals(5) },
+    { key: "zen-mystery", label: "zen-mystery", providers: ["opencode"], totals: totals(4) },
+    { key: "", label: "", totals: totals(3) },
+  ];
   try {
     for (const activeTab of ["usage", "costs"] as const) {
-      const html = (await renderView)({ activeTab, overview, rows: [{ key: "claude-opus-5-5", label: "claude-opus-5-5", totals: totals(7) }] });
-      expect(html).toMatch(/class="name(?: [^"]*)?"[^>]*>Claude Opus 5\.5<\/span>/);
-      expect(html).toContain('aria-label="Anthropic"');
-      expect(html).toContain("Claude Opus 5.5 · claude-opus-5-5");
+      const html = (await renderView)({ activeTab, overview, rows });
+      const breakdown = html.match(new RegExp(`<ol[^>]*data-testid="${activeTab}-breakdown"[^>]*>([\\s\\S]*?)</ol>`))![1]!.replace(/<!--[^>]*-->/g, "");
+      const shown = breakdown.split("<li").slice(1).map(item => ({
+        tooltip: item.match(/class="row-identity[^"]*" data-tooltip="([^"]*)"/)![1]!.replaceAll("&#39;", "'").replaceAll("&quot;", '"').replaceAll("&amp;", "&"),
+        name: item.match(/class="name[^"]*"[^>]*>([^<]*)</)![1]!,
+        detail: item.match(/class="row-provider[^"]*"[^>]*>([^<]*)</)?.[1] ?? null,
+        unresolved: /class="name[^"]*\bunresolved\b/.test(item),
+        mark: /class="mark[ "]/.test(item),
+        claude: /class="vector[ "]/.test(item),
+      }));
+      expect(shown.map(row => row.name)).toEqual([
+        "Claude Code default (alias)", "Claude Fable 5", "Claude Haiku 4.5", "Claude Haiku 4.5", "Claude Code opus[1m] (alias)", "zen-mystery", "Model not resolved",
+      ]);
+      expect(html).not.toContain("Claude Opus 5.5");
+      // Rows are never merged by name; alike names show their ledger key.
+      expect(shown.map(row => row.detail)).toEqual([null, null, "claude-haiku-4-5", "claude-haiku-4-5-20251001", null, null, null]);
+      expect(new Set(shown.map(row => `${row.name}\0${row.detail}`)).size).toBe(rows.length);
+      expect(shown.map(row => row.tooltip)).toEqual([
+        "Recorded under Claude Code's default shortcut; the exact model was not recorded · default",
+        "Claude Fable 5 · claude-fable-5",
+        "Claude Haiku 4.5 · claude-haiku-4-5",
+        "Claude Haiku 4.5 · claude-haiku-4-5-20251001",
+        "Recorded under Claude Code's opus[1m] shortcut; the exact model was not recorded · opus[1m]",
+        "zen-mystery",
+        "Request failed before a model was chosen",
+      ]);
+      // Claude models and aliases carry the Claude mark; an unknown model its provider's; nothing for no model.
+      expect(shown.map(row => [row.mark, row.claude])).toEqual([[true, true], [true, true], [true, true], [true, true], [true, true], [true, false], [false, false]]);
+      expect(shown.map(row => row.unresolved)).toEqual([false, false, false, false, false, false, true]);
     }
   } finally { delete seam.usageModels; }
 });

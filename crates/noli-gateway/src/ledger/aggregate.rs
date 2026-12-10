@@ -8,7 +8,7 @@ use crate::pricing::card::{db, invalid};
 use crate::{ids::MachineId, store::StoreError};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 #[derive(Debug, Clone, Default)]
 pub enum Machines {
@@ -321,6 +321,16 @@ pub struct Bundle {
     pub dimensions: RequestDimensions,
     pub groups: Vec<AttemptGroup>,
 }
+/// One breakdown group. `key` is the raw ledger key; rows are never merged
+/// by label.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BreakdownRow {
+    pub key: String,
+    pub label: String,
+    /// Provider families (snake_case ids) of the attempts in this row.
+    pub providers: BTreeSet<String>,
+    pub totals: Totals,
+}
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cursor {
     pub at_ms: i64,
@@ -375,7 +385,7 @@ pub trait UsageSource: Send + Sync {
 }
 pub type OverviewWithAccounts = (
     Totals,
-    Vec<(String, String, Totals)>,
+    Vec<BreakdownRow>,
     Vec<(String, Option<i64>, bool)>,
 );
 
@@ -517,7 +527,7 @@ impl UsageReader {
         query: Query,
         by: Dimension,
         limit: u32,
-    ) -> Result<Vec<(String, String, Totals)>, StoreError> {
+    ) -> Result<Vec<BreakdownRow>, StoreError> {
         // The projection keeps no thread or task attribution.
         let (bundles, interval) = self.query_bundles(query, !matches!(by, Dimension::Thread | Dimension::Task))?;
         breakdown_bundles(&bundles, interval, by, limit)
@@ -779,7 +789,7 @@ fn breakdown_bundles(
     interval: Interval,
     by: Dimension,
     limit: u32,
-) -> Result<Vec<(String, String, Totals)>, StoreError> {
+) -> Result<Vec<BreakdownRow>, StoreError> {
     if matches!(
         by,
         Dimension::Project | Dimension::Thread | Dimension::Task | Dimension::Component
@@ -787,31 +797,38 @@ fn breakdown_bundles(
     {
         return Err(StoreError::UsageDetailExpired);
     }
-    let mut out: BTreeMap<String, (String, Totals)> = BTreeMap::new();
+    type Group = (String, BTreeSet<String>, Totals);
+    let mut out: BTreeMap<String, Group> = BTreeMap::new();
     for b in bundles {
-        let mut per_request: BTreeMap<String, (String, Totals)> = BTreeMap::new();
+        let mut per_request: BTreeMap<String, Group> = BTreeMap::new();
         for g in &b.groups {
             let (key, label) = dimension(&b.dimensions, &g.dimensions, by);
             let entry = per_request
                 .entry(key)
-                .or_insert_with(|| (label, Totals::default()));
-            entry.1.merge(&g.totals);
+                .or_insert_with(|| (label, BTreeSet::new(), Totals::default()));
+            entry.2.merge(&g.totals);
+            // Undispatched requests have no provider.
+            let provider = &g.dimensions.provider;
+            if !provider.is_empty() && !entry.1.contains(provider) {
+                entry.1.insert(provider.clone());
+            }
         }
-        for (key, (label, totals)) in per_request {
-            out.entry(key)
-                .or_insert_with(|| (label, Totals::default()))
-                .1
-                .merge(&totals);
+        for (key, (label, providers, totals)) in per_request {
+            let entry = out
+                .entry(key)
+                .or_insert_with(|| (label, BTreeSet::new(), Totals::default()));
+            entry.1.extend(providers);
+            entry.2.merge(&totals);
         }
     }
     let mut out = out
         .into_iter()
-        .map(|(k, (l, mut t))| {
-            t.interval = Some(interval);
-            (k, l, t)
+        .map(|(key, (label, providers, mut totals))| {
+            totals.interval = Some(interval);
+            BreakdownRow { key, label, providers, totals }
         })
         .collect::<Vec<_>>();
-    out.sort_by(|a, b| b.2.requests.cmp(&a.2.requests).then_with(|| a.0.cmp(&b.0)));
+    out.sort_by(|a, b| b.totals.requests.cmp(&a.totals.requests).then_with(|| a.key.cmp(&b.key)));
     out.truncate(limit.min(10_000) as usize);
     Ok(out)
 }

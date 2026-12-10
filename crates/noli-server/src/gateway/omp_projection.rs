@@ -330,6 +330,17 @@ pub(crate) fn picker(service: &GatewayService) -> noli_ui_api::ModelCatalog {
     }
 }
 
+/// The picker model a saved selector names. Role providers are private, and a
+/// managed model's transport provider follows the accounts serving it (a Codex
+/// subscription or an OpenAI API key), so a Noli selector the picker no longer
+/// lists names its model by id. Other selectors match exactly.
+pub(crate) fn catalog_option<'a>(catalog: &'a noli_ui_api::ModelCatalog, selector: &str) -> Option<&'a noli_ui_api::ModelOption> {
+    catalog.models.iter().find(|model| model.id == selector).or_else(|| {
+        let (_, id) = selector.split_once('/').filter(|(provider, _)| provider.starts_with("noli-"))?;
+        catalog.models.iter().find(|model| model.id.split_once('/').is_some_and(|(_, known)| known == id))
+    })
+}
+
 /// The picker, its execution config and the selectors the projection could not
 /// offer, each with the projection's own reason.
 pub(crate) fn picker_boundary(service: &GatewayService) -> Result<(noli_ui_api::ModelCatalog, Arc<noli_gateway::policy::project_router::RouterConfig>, BTreeMap<String, String>), AgentError> {
@@ -524,6 +535,20 @@ mod tests {
                 .map(|model| ModelRef::new(*model))
                 .collect(),
         }
+    }
+
+    #[test]
+    fn saved_noli_selectors_name_their_model_after_the_serving_transport_changes() {
+        let option = |id: &str| noli_ui_api::ModelOption { id: id.into(), name: id.into(), provider: "OpenAI".into(), context_window: None,
+            reasoning: false, thinking_levels: Vec::new(), context_pricing: None, metadata: None, controls: None, strict_tools: None };
+        let catalog = noli_ui_api::ModelCatalog { models: vec![option("noli-openai-responses/sol"), option("noli-anthropic/opus")], ..Default::default() };
+        let named = |selector: &str| catalog_option(&catalog, selector).map(|model| model.id.as_str());
+        // Codex subscriptions no longer serve it; the API-key transport does.
+        assert_eq!(named("noli-codex/sol"), Some("noli-openai-responses/sol"));
+        assert_eq!(named("noli-role-64656661756c74/opus"), Some("noli-anthropic/opus"));
+        assert_eq!(named("noli-anthropic/opus"), Some("noli-anthropic/opus"));
+        assert_eq!(named("openai/sol"), None, "other environments' selectors stay exact");
+        assert_eq!(named("noli-codex/missing"), None);
     }
 
     #[test]

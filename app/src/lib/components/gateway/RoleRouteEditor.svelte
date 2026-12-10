@@ -2,7 +2,7 @@
   import { styledSelect } from "$lib/styled-select";
   import { inheritedRoleRoute, roleInheritanceLabel } from "$lib/model-roles";
   import type { AccountView, ModelView, RoleRouteDto, RoutingPolicyDto } from "@melonsmasher/noli-contracts";
-  import { commonEfforts, EFFORT_LABEL } from "./policy-form";
+  import { commonEfforts, EFFORT_LABEL, isShortcut, selectableModels } from "./policy-form";
   import Icon from "../Icon.svelte";
 
   let { definition, policy, fleetPolicy, models, accounts = [], fleet, overridden, disabled, expanded, id, repairId, onrepair, canReconnect, ontoggle, onsave, onreset }: {
@@ -27,7 +27,10 @@
   const ownRoute = $derived(policy.roles[role]);
   const route = $derived(inheritedRoleRoute(policy, role) ?? { primary: "", effort: null, fallbacks: [] });
   const roleEfforts = $derived(commonEfforts(route, models));
-  const available = $derived(models.filter(model => model.enabled && !(model.status ?? "").startsWith("Not available")));
+  const available = $derived(selectableModels(models));
+  // A saved shortcut shows as the model it routes to.
+  const choice = (modelId: string) => { const model = models.find(candidate => candidate.id === modelId); return isShortcut(model) ? model?.metadata?.variant_of ?? modelId : modelId; };
+  const primaryChoice = $derived(choice(route.primary));
   const inheritedLabel = $derived(roleInheritanceLabel(role));
   const triggers = $derived(Object.entries(policy.switch_models_when ?? {}).filter(([, enabled]) => enabled).map(([key]) => key.replaceAll("_", " ")));
   const origin = $derived(overridden ? "Machine override" : ownRoute ? fleet ? "Fleet default" : "Inherits fleet default" : route.primary ? inheritedLabel : "Not configured");
@@ -36,7 +39,8 @@
     const available = model?.sources.some(source => source.available);
     const blockers = available ? [] : [...new Set(model?.sources.map(source => source.unavailable_reason).filter(Boolean))];
     const repairs = available ? [] : accounts.filter(account => account.status.status === "needs_sign_in" && canReconnect?.(account) && model?.sources.some(source => source.enabled && source.account_id === account.id));
-    return { modelId, name: model?.name ?? modelId, available, blockers, repairs, status: model?.status };
+    const unresolved = isShortcut(model) && !model?.metadata?.variant_of;
+    return { modelId, name: model ? unresolved ? `${model.name} (subscription shortcut)` : model.name : modelId, available, blockers, repairs, status: model?.status };
   }));
 
   async function save(next: RoleRouteDto) {
@@ -76,8 +80,8 @@
     <div class="role-edit">
       <p class="role-note">{definition.description} <span class="native-role">@{role}</span></p>
       <div class="fields">
-        <label>Model<select use:styledSelect class="select" aria-label={`${definition.label} role model`} value={route.primary} {disabled} onchange={event => void save({ ...route, primary: event.currentTarget.value, fallbacks: route.fallbacks.filter(id => id !== event.currentTarget.value) })}>
-          {#if route.primary && !available.some(model => model.id === route.primary)}<option value={route.primary}>{route.primary} · unavailable</option>{:else if !route.primary}<option value="" disabled>Choose a model</option>{/if}
+        <label>Model<select use:styledSelect class="select" aria-label={`${definition.label} role model`} value={primaryChoice} {disabled} onchange={event => void save({ ...route, primary: event.currentTarget.value, fallbacks: route.fallbacks.filter(id => choice(id) !== event.currentTarget.value) })}>
+          {#if route.primary && !available.some(model => model.id === primaryChoice)}<option value={primaryChoice}>{steps[0]?.name ?? route.primary} · unavailable</option>{:else if !route.primary}<option value="" disabled>Choose a model</option>{/if}
           {#each available as model}<option value={model.id}>{model.name}</option>{/each}
         </select></label>
         <label>Thinking effort<select use:styledSelect class="select" aria-label={`${definition.label} thinking effort`} value={route.effort && !roleEfforts.includes(route.effort) ? "unavailable" : route.effort ?? ""} {disabled} onchange={event => void save({ ...route, effort: event.currentTarget.value || null })}>
@@ -90,7 +94,7 @@
       <div class="fallbacks">
         <span class="caption">Then try, in order</span>
         {#each route.fallbacks as fallback, index (fallback)}
-          <div class="fallback-row"><span>{models.find(model => model.id === fallback)?.name ?? fallback}</span>
+          <div class="fallback-row"><span>{steps.find(step => step.modelId === fallback)?.name ?? fallback}</span>
             <button class="icon-btn" type="button" aria-label={`Move ${fallback} earlier`} disabled={disabled || index === 0} onclick={() => move(index, -1)}><Icon name="up" size={12} /></button>
             <button class="icon-btn down" type="button" aria-label={`Move ${fallback} later`} disabled={disabled || index === route.fallbacks.length - 1} onclick={() => move(index, 1)}><Icon name="up" size={12} /></button>
             <button class="icon-btn" type="button" aria-label={`Remove fallback ${fallback}`} {disabled} onclick={() => void save({ ...route, fallbacks: route.fallbacks.filter(id => id !== fallback) })}><Icon name="x" size={12} /></button>
@@ -98,7 +102,7 @@
         {/each}
         <select use:styledSelect class="select" aria-label={`Add a fallback for ${definition.label}`} value="" {disabled} onchange={event => { if (event.currentTarget.value) void save({ ...route, fallbacks: [...route.fallbacks, event.currentTarget.value] }); event.currentTarget.value = ""; }}>
           <option value="">Add fallback…</option>
-          {#each available.filter(model => model.id !== route.primary && !route.fallbacks.includes(model.id)) as model}<option value={model.id}>{model.name}</option>{/each}
+          {#each available.filter(model => model.id !== primaryChoice && !route.fallbacks.some(id => choice(id) === model.id)) as model}<option value={model.id}>{model.name}</option>{/each}
         </select>
       </div>
       {#if !fleet}

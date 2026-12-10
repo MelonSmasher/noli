@@ -115,8 +115,8 @@ fn assert_combined(usage: &UsageReader, old: &AccountRecord, current: &AccountRe
         let (totals, accounts, _) = usage.overview_with_accounts(q.clone()).unwrap();
         assert_totals(&totals, 2, 90);
         assert_eq!(accounts.len(), 1);
-        assert_eq!((&accounts[0].0, &accounts[0].1), (&current.id.to_string(), &current.label));
-        assert_eq!(accounts[0].2, totals);
+        assert_eq!((&accounts[0].key, &accounts[0].label), (&current.id.to_string(), &current.label));
+        assert_eq!(accounts[0].totals, totals);
         let breakdown = usage.breakdown(q.clone(), Dimension::Account, 100).unwrap();
         assert_eq!(breakdown, accounts);
         let series = usage.series(q.clone(), Bucket::Day).unwrap();
@@ -167,8 +167,8 @@ async fn relogin_associates_raw_projected_hourly_and_daily_usage_without_rewriti
         let (totals, accounts, _) = usage.overview_with_accounts(q).unwrap();
         assert_totals(&totals, 1, 30);
         assert_eq!(accounts.len(), 1);
-        assert_eq!(accounts[0].0, current.id.to_string());
-        assert_eq!(accounts[0].1, current.label);
+        assert_eq!(accounts[0].key, current.id.to_string());
+        assert_eq!(accounts[0].label, current.label);
     }
     assert_eq!(projection(), old_projection, "association changes reporting, not materialized usage");
     complete(&store, &current, T0 + 2_000, 60).await;
@@ -266,7 +266,7 @@ async fn provider_email_and_untrusted_labels_do_not_alias_unrelated_accounts() {
             if projected { refold_all(&usage); }
             let rows = usage.breakdown(query(), Dimension::Account, 100).unwrap();
             assert_eq!(rows.len(), 2, "provider={family:?}, label={label}");
-            assert_eq!(rows.iter().map(|row| row.0.as_str()).collect::<BTreeSet<_>>(), BTreeSet::from(["new", "old"]));
+            assert_eq!(rows.iter().map(|row| row.key.as_str()).collect::<BTreeSet<_>>(), BTreeSet::from(["new", "old"]));
             for (id, input) in [("old", 30), ("new", 60)] {
                 let mut q = query();
                 q.accounts = Some(vec![id.into()]);

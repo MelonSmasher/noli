@@ -9,7 +9,7 @@ A desktop control surface for coding agents, built around [Oh My Pi](https://git
 
 Noli runs agent threads per project with live, structured activity: turns, tool calls, questions and approvals, subagents and terminals. Its built-in Gateway routes model requests across your provider accounts. Mesh connects your own machines privately, so a desktop app can drive agents on any of them. Forge support for GitHub and GitLab covers issues, reviews, CI and releases.
 
-**Status:** 0.1.1, an early public release. Expect rough edges.
+**Status:** 0.1.2, an early public release. Expect rough edges.
 
 ## Components
 

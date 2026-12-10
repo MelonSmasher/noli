@@ -7,7 +7,7 @@
   import { accountField } from "./gateway/policy-form";
   import { cachedUsage, fillUsage, fleetUsage, rememberUsage } from "$lib/usage-page";
   import { collapseProjectRows, UsageProjectReader } from "$lib/usage-projects";
-  import { usageModelIdentity, usageModelIndex } from "$lib/usage-models";
+  import { markFor, modelIdentity, type ProviderMarkName } from "@melonsmasher/noli-presentation/brand";
   import { money, partialCostNote, partialTokenNote, tokens, totalCost, totalTokens, usdOf } from "@melonsmasher/noli-presentation/metrics";
   import { relativeTime } from "$lib/format";
   import UsageChart from "./usage/UsageChart.svelte";
@@ -45,6 +45,8 @@
   // The ledger ranks by requests and permits up to 10,000 groups. Fetch once so
   // cost sorting and zero-cost, high-volume usage do not compete for eight slots.
   const BREAKDOWN_LIMIT = 10_000;
+  // Claude Code quick picks, as the native client lists them (`claude.mjs`).
+  const CLAUDE_CODE_SHORTCUT = /^(?:default|fable|opus|sonnet|haiku|opusplan)(?:\[1m\])?$/;
   const viewId = $props.id();
   let activeTab = $state<(typeof TABS)[number]["id"]>("usage");
   let showAllRows = $state(false);
@@ -97,20 +99,24 @@
     .sort((a, b) => (totalTokens(b.totals).value ?? 0) - (totalTokens(a.totals).value ?? 0) || b.totals.requests - a.totals.requests || a.label.localeCompare(b.label)));
   const machineColor = $derived(new Map(fleetOrder.map((row, index) => [row.key, MACHINE_COLORS[index] ?? `color-mix(in srgb, ${MACHINE_COLORS[index % MACHINE_COLORS.length]} 55%, var(--text))`])));
   const fleetTotals = $derived(fleetUsage(fleetOrder));
-  const modelIndex = $derived(usageModelIndex(Object.values(store.servers[machineId]?.info?.model_catalogs ?? {}).flatMap(catalog => catalog?.models ?? [])));
   // Reuse the answering machine's account stream; never infer a provider from an email.
   const accountIndex = $derived(new Map(dimension === "account" ? gatewayFor(machineId).accounts?.map(account => [account.id, account] as const) : []));
   // Keep ledger keys and totals intact; only the presentation identity changes.
-  const breakdownRows = $derived<(UsageRow & { icon?: string; providers?: string[]; accountProvider?: string; providerLabel?: string })[]>(dimension === "project" ? collapseProjectRows(rows, store.projects.flatMap(checkout => {
-    const serverId = store.servers[checkout.machineId]?.info?.server_id;
-    return serverId ? [{ ...checkout, serverId, machineLabel: store.machineLabel(checkout.machineId) }] : [];
-  }), projectMetadata) : dimension === "model" ? rows.map(row => {
-    const identity = usageModelIdentity(row.key, row.label, modelIndex);
-    return { ...row, label: identity.name, providers: identity.providers };
-  }) : rows.map(row => {
-    const account = accountIndex.get(row.key);
-    return { ...row, accountProvider: account?.provider, providerLabel: row.key ? account?.provider_label || "Provider unavailable" : undefined };
-  }));
+  const breakdownRows = $derived.by<(UsageRow & { icon?: string; mark?: ProviderMarkName | null; detail?: string; tooltip?: string; unresolved?: boolean })[]>(() => {
+    if (dimension === "project") return collapseProjectRows(rows, store.projects.flatMap(checkout => {
+      const serverId = store.servers[checkout.machineId]?.info?.server_id;
+      return serverId ? [{ ...checkout, serverId, machineLabel: store.machineLabel(checkout.machineId) }] : [];
+    }), projectMetadata);
+    if (dimension !== "model") return rows.map(row => {
+      const account = accountIndex.get(row.key);
+      return { ...row, mark: account ? accountMark(account.provider, account.kind) : null, detail: row.key ? account?.provider_label || "Provider unavailable" : undefined };
+    });
+    const named = rows.map(modelRow);
+    // Rows are never merged by name: rows that read alike show their ledger key.
+    const seen = new Map<string, number>();
+    for (const row of named) seen.set(row.label, (seen.get(row.label) ?? 0) + 1);
+    return named.map(row => (seen.get(row.label) ?? 0) > 1 ? { ...row, detail: row.key } : row);
+  });
   const usageRows = $derived([...breakdownRows].sort((a, b) => b.totals.requests - a.totals.requests || b.totals.attempts - a.totals.attempts || a.label.localeCompare(b.label)));
   // Combined totals are computed once per row rather than once per comparison.
   const costRows = $derived(breakdownRows.map(row => ({ row, cost: usdOf(totalCost(row.totals)) }))
@@ -133,6 +139,31 @@
   const dimensionLabel = $derived(DIMENSIONS.find(item => item.id === dimension)?.label ?? "Models");
   const multi = $derived(fleetOrder.length > 1);
   function latency(ms: number | null | undefined): string { return ms == null ? "—" : `${(ms / 1000).toFixed(1)}s`; }
+  /** Subscriptions show their product (Claude, Codex); API keys and other accounts their vendor. */
+  function accountMark(provider: string | null | undefined, kind: string | undefined): ProviderMarkName | null {
+    return provider ? markFor({ kind: kind === "subscription" ? "product" : "vendor", provider }) : null;
+  }
+  /**
+   * A model row's identity from the server's catalog name and serving providers,
+   * the same on every machine. A Claude Code shortcut (`default`, `opus[1m]`)
+   * recorded before the gateway resolved it names no model: its target changes
+   * over time, so the row stays an honest alias row.
+   */
+  function modelRow(row: UsageRow): UsageRow & { mark: ProviderMarkName | null; tooltip: string; unresolved?: boolean } {
+    if (!row.key) return { ...row, label: "Model not resolved", mark: null, tooltip: "Request failed before a model was chosen", unresolved: true };
+    const providers = row.providers ?? [];
+    if (CLAUDE_CODE_SHORTCUT.test(row.key) && (!providers.length || providers.includes("anthropic"))) {
+      return { ...row, label: `Claude Code ${row.key} (alias)`, mark: markFor({ kind: "model", id: row.key, provider: "anthropic" }),
+        tooltip: `Recorded under Claude Code's ${row.key} shortcut; the exact model was not recorded · ${row.key}` };
+    }
+    // Older servers send no name; their label is the key itself.
+    const name = row.name ?? (row.label !== row.key ? row.label : undefined);
+    const identity = providers.map(provider => modelIdentity({ id: row.key, name, provider })).find(candidate => candidate.mark)
+      ?? modelIdentity({ id: row.key, name });
+    // An unknown model keeps its ID and still shows who served it.
+    const mark = identity.mark ?? providers.map(provider => markFor({ kind: "vendor", provider })).find(Boolean) ?? null;
+    return { ...row, label: identity.full, mark, tooltip: identity.full === row.key ? row.key : `${identity.full} · ${row.key}` };
+  }
   function segments(measure: "tokens" | "requests" | "api" | "plan"): RibbonSegment[] {
     return fleetOrder.map(row => {
       const token = totalTokens(row.totals), api = row.totals.api_charges_usd, plan = row.totals.subscription_value_usd;
@@ -538,18 +569,17 @@
                       {@const api = row.totals.api_charges_usd}
                       {@const plan = row.totals.subscription_value_usd}
                       {@const rowNote = costs ? partialCostNote(api, plan) : partialTokenNote(token)}
-                      {@const identityLabel = row.providerLabel ? `${row.label}, ${row.providerLabel}` : row.label}
+                      {@const identityLabel = row.detail ? `${row.label}, ${row.detail}` : row.label}
                       <li>
                         <div class="row" role="group" aria-label={`${identityLabel}: ${costs ? `${money(api)} API charges, ${money(plan)} plan usage at API prices` : `${tokens(token)} tokens, ${row.totals.requests} requests, ${row.totals.attempts} attempts`}${rowNote ? `. ${rowNote}` : ""}`}>
-                          <span class="row-identity" data-tooltip={dimension === "model" ? `${row.label} · ${row.key}` : identityLabel}>
-                            {#if dimension === "model"}
-                              {#each row.providers ?? [] as provider (provider)}<ProviderMark {provider} label={provider} size={22} />{/each}
-                            {:else if dimension === "project"}
+                          <span class="row-identity" data-tooltip={row.tooltip ?? identityLabel}>
+                            {#if dimension === "project"}
                               <UsageProjectIcon src={row.icon} label={row.label} identity={row.key} />
-                            {:else if row.accountProvider}
-                              <ProviderMark provider={row.accountProvider} label={row.providerLabel} size={22} />
+                            {:else if row.mark}
+                              <!-- Model marks are decorative; the name and tooltip identify the row. -->
+                              <ProviderMark provider={row.mark} label={dimension === "model" ? undefined : row.detail} size={22} />
                             {/if}
-                            <span class="row-name"><span class="name">{row.label}</span>{#if row.providerLabel}<span class="row-provider">{row.providerLabel}</span>{/if}</span>
+                            <span class="row-name"><span class="name" class:unresolved={row.unresolved}>{row.label}</span>{#if row.detail}<span class="row-provider">{row.detail}</span>{/if}</span>
                           </span>
                           {#if costs}
                             <span class="cost-bars" aria-hidden="true"><span class="bar" class:unknown={api.quality === "unknown" || api.usd == null || api.usd === 0 && api.completeness !== "complete"}><i class="api-bar" class:approximate={api.completeness !== "complete" || api.quality === "partial" || api.quality === "estimated"} style:width={`${usdOf(api) / costMax * 100}%`}></i></span><span class="bar" class:unknown={plan.quality === "unknown" || plan.usd == null || plan.usd === 0 && plan.completeness !== "complete"}><i class="plan-bar" class:approximate={plan.completeness !== "complete" || plan.quality === "partial" || plan.quality === "estimated"} style:width={`${usdOf(plan) / costMax * 100}%`}></i></span></span>
@@ -622,7 +652,7 @@
                   <li>
                     <article class="plan" data-testid={costs ? undefined : "quota-account"} aria-label={`${account.provider_label}, ${account.account_label}`}>
                       <header class="plan-head">
-                        <ProviderMark provider={account.provider} label={account.provider_label} size={26} />
+                        <ProviderMark provider={accountMark(account.provider, account.kind) ?? undefined} label={account.provider_label} size={26} />
                         <div class="plan-identity"><strong>{account.account_label}</strong><span class="plan-tier" data-testid={costs ? undefined : "account-tier"} data-tooltip={costs ? undefined : account.plan ? `Tier: ${account.plan}` : "Tier not reported"}>{accountPlanLabel(account.plan, account.kind)}</span></div>
                       </header>
                       {#if costs}<CreditBalances credits={account.credits ?? []} {now} />
@@ -722,6 +752,7 @@
   .row-name { display: flex; flex-direction: column; min-width: 0; }
   .row-provider { color: var(--text-2); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name.unresolved { color: var(--muted); }
   .bar { display: flex; height: 6px; border-radius: 3px; background: var(--panel-active); overflow: hidden; }
   .plan-bar { background: var(--info); }
   .api-bar { background: var(--accent); }

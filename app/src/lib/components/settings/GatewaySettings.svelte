@@ -14,6 +14,7 @@
   import { accountField, EFFORT_LABEL, EFFORT_LEVELS, familySelector, favoriteField, matchesScope, modelBlocked, modelField, scopeKey, ScopedRequests, sourceSelector, updateModelRule } from "../gateway/policy-form";
   import Icon from "../Icon.svelte";
   import ProviderMark, { accountPlanLabel } from "../gateway/ProviderMark.svelte";
+  import { markFor } from "@melonsmasher/noli-presentation/brand";
   import AddAccountDialog from "../gateway/AddAccountDialog.svelte";
   import CreditBalances from "../gateway/CreditBalances.svelte";
   import QuotaWindows from "../gateway/QuotaWindows.svelte";
@@ -123,7 +124,7 @@
   const MODES: { id: ScheduleMode; label: string; detail: string }[] = [
     { id: "expiring_soonest", label: "Expiring soonest", detail: "Use allowances that reset soonest to avoid wasting them." },
     { id: "balanced", label: "Balanced", detail: "Spread work across accounts so no allowance runs out first." },
-    { id: "subscriptions_first", label: "Subscriptions first", detail: "Use plan allowances before metered API keys." },
+    { id: "subscriptions_first", label: "Subscriptions first (same as Balanced)", detail: "Every mode now uses subscriptions before API keys, so this works like Balanced." },
     { id: "save_for_later", label: "Save for later", detail: "Pace plan usage until each allowance resets." },
     { id: "lowest_cost", label: "Lowest cost", detail: "Prefer the least expensive account for each request." },
     { id: "fastest", label: "Fastest", detail: "Prefer accounts with the shortest observed response time." },
@@ -539,17 +540,20 @@
       {#if policy}
       <ApprovalDefault {machineId} {profile} fleet={scope.fleet} />
       <SettingsRow title="Default effort">{#snippet description()}Used for new threads. Auto lets the model choose; disabled or unsupported defaults fall back to Auto.{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {EFFORT_LABEL[view?.fleet_policy.default_effort ?? "auto"]}</small>{/if}{#if overridden.has("default_effort")}<button class="reset" type="button" disabled={fieldDisabled("default_effort")} onclick={() => void edit("default_effort", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<select {id} use:styledSelect class="select" aria-label="Default effort" value={policy.default_effort ?? "auto"} disabled={fieldDisabled("default_effort")} onchange={event => void edit("default_effort", event.currentTarget.value)}><option value="auto">Auto</option>{#each EFFORT_LEVELS as level}<option value={level}>{EFFORT_LABEL[level]}</option>{/each}</select>{/snippet}</SettingsRow>
-      <SettingsRow title="Account selection">{#snippet description()}{MODES.find(mode => mode.id === policy.schedule)?.detail}{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {MODES.find(mode => mode.id === view?.fleet_policy.schedule)?.label}</small>{/if}{#if overridden.has("schedule")}<button class="reset" type="button" disabled={fieldDisabled("schedule")} onclick={() => void edit("schedule", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<select {id} use:styledSelect class="select" aria-label="Scheduling" value={policy.schedule} disabled={fieldDisabled("schedule")} onchange={event => void edit("schedule", event.currentTarget.value)}>{#each MODES as mode}<option value={mode.id}>{mode.label}</option>{/each}</select>{/snippet}</SettingsRow>
+      <SettingsRow title="Account selection">{#snippet description()}{MODES.find(mode => mode.id === policy.schedule)?.detail} Subscriptions are always used before API keys.{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {MODES.find(mode => mode.id === view?.fleet_policy.schedule)?.label}</small>{/if}{#if overridden.has("schedule")}<button class="reset" type="button" disabled={fieldDisabled("schedule")} onclick={() => void edit("schedule", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<select {id} use:styledSelect class="select" aria-label="Scheduling" value={policy.schedule} disabled={fieldDisabled("schedule")} onchange={event => void edit("schedule", event.currentTarget.value)}>{#each MODES.filter(mode => mode.id !== "subscriptions_first" || policy.schedule === "subscriptions_first") as mode}<option value={mode.id}>{mode.label}</option>{/each}</select>{/snippet}</SettingsRow>
       {#if policy.schedule === "your_order"}
         <ol class="account-order" aria-label="Account order">
           {#each accounts as account, index (account.id)}
-            <li><ProviderMark provider={account.provider} size={16} /><span><strong>{index + 1}. {account.label}</strong><small>{account.provider_label} · {status(account).text}</small></span>
+            <li><ProviderMark provider={markFor({ kind: account.kind === "subscription" ? "product" : "vendor", provider: account.provider }) ?? account.provider} size={16} /><span><strong>{index + 1}. {account.label}</strong><small>{account.provider_label} · {status(account).text}</small></span>
               <button class="btn ghost sm" aria-label={`Use ${account.label} earlier`} disabled={saving || index === 0} onclick={() => void moveAccount(index, -1)}>Earlier</button>
               <button class="btn ghost sm" aria-label={`Use ${account.label} later`} disabled={saving || index === accounts.length - 1} onclick={() => void moveAccount(index, 1)}>Later</button>
             </li>
           {/each}
         </ol>
         <p class="note order-note">Order does not make an unavailable account eligible.</p>
+      {/if}
+      {#if policy.api_key_fallback !== undefined}
+        <SettingsRow id="api-key-fallback" title="Fallback to API keys on subscription exhaustion">{#snippet description()}When every subscription account for a model is at its limit, cooling down or busy, use that model’s API keys. When off, the request reports the subscription limit instead. Models with only API keys are unaffected.{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {view?.fleet_policy.api_key_fallback === false ? "Off" : "On"}</small>{/if}{#if overridden.has("api_key_fallback")}<button class="reset" type="button" disabled={fieldDisabled("api_key_fallback")} onclick={() => void edit("api_key_fallback", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<input {id} type="checkbox" role="switch" aria-label="Fallback to API keys on subscription exhaustion" checked={policy.api_key_fallback} disabled={fieldDisabled("api_key_fallback")} onchange={event => void edit("api_key_fallback", event.currentTarget.checked)} />{/snippet}</SettingsRow>
       {/if}
       <SettingsRow title="Keep conversations together">{#snippet description()}Steadier replies and better prompt caching.{/snippet}{#snippet preference()}{#if !scope.fleet}<small>All machines: {view?.fleet_policy.keep_conversations_together ? "On" : "Off"}</small>{/if}{#if overridden.has("keep_conversations_together")}<button class="reset" type="button" disabled={fieldDisabled("keep_conversations_together")} onclick={() => void edit("keep_conversations_together", null, "inherit")}>Use All machines</button>{/if}{/snippet}{#snippet control({ id })}<input {id} type="checkbox" role="switch" aria-label="Keep conversations together" checked={policy.keep_conversations_together} disabled={fieldDisabled("keep_conversations_together")} onchange={event => void edit("keep_conversations_together", event.currentTarget.checked)} />{/snippet}</SettingsRow>
       {/if}
@@ -601,7 +605,7 @@
       <div class="provider-tabs" role="tablist" aria-label="Account providers" aria-orientation="vertical" use:roving data-testid="provider-tabs">
         {#each providerTabs as tab (tab.provider)}
           <button class="provider-tab" type="button" role="tab" id={`${tabId}-tab-${tab.provider}`} aria-controls={`${tabId}-panel-${tab.provider}`} aria-selected={providerTab.provider === tab.provider} class:active={providerTab.provider === tab.provider} onclick={() => selectedProvider = tab.provider}>
-            <ProviderMark provider={tab.provider} size={20} /><span><strong>{tab.label}</strong><small>{tab.ready} ready of {tab.total}</small></span>
+            <ProviderMark provider={markFor({ kind: "vendor", provider: tab.provider }) ?? tab.provider} size={20} /><span><strong>{tab.label}</strong><small>{tab.ready} ready of {tab.total}</small></span>
           </button>
         {/each}
       </div>
@@ -624,7 +628,7 @@
       {@const observedAt = Math.max(0, account.rate_limit?.observed_ms ?? 0, ...account.quota.map(window => window.observed_ms), ...(account.credits?.map(balance => balance.observed_ms) ?? []))}
       <div class="account" class:repair-target={repair?.account === account.id} data-testid="settings-account">
         <div class="account-head">
-          <ProviderMark provider={account.provider} label={account.provider_label} size={26} />
+          <ProviderMark provider={markFor({ kind: account.kind === "subscription" ? "product" : "vendor", provider: account.provider }) ?? account.provider} label={account.provider_label} size={26} />
           <div class="who"><strong>{account.label}</strong><small><span data-testid="account-tier">{accountPlanLabel(account.plan, account.kind)}</span> · {account.synced.kind === "from_machine" ? `Shared from ${account.synced.name}` : account.synced.kind === "this_machine_only" ? "Not shared" : "Shared with authorized machines"}</small><small>Observed on {store.machineLabel?.(observedOn) ?? scope.label}</small></div>
           <StatusChip tone={state.tone} label={state.text} />
           {#if policy?.schedule === "your_order" && ranks.has(account.id)}<button class="rank" type="button" aria-label={`#${ranks.get(account.id)} overall, open account selection`} onclick={openPolicy}>#{ranks.get(account.id)} overall</button>{/if}

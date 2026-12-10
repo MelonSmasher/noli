@@ -4,6 +4,7 @@
   import SettingsSection from "../settings/SettingsSection.svelte";
   import SettingsRow from "../settings/SettingsRow.svelte";
   import SettingsNotice from "../settings/SettingsNotice.svelte";
+  import { isShortcut } from "./policy-form";
 
   let { policy, fleetPolicy, models, roles, fleet, machineLabel, overridden, disabled, onsave, onreset }: {
     policy: RoutingPolicyDto;
@@ -62,7 +63,7 @@
       <select {id} aria-describedby={describedby} data-field="prewalk/target" use:styledSelect class="select" aria-label="Prewalk Planning model" value={prewalk.target} disabled={disabled("prewalk/target")} onchange={event => void onsave("prewalk/target", event.currentTarget.value)}>
         {#if !selectedListed}<option value={prewalk.target} disabled>{targetLabel(prewalk.target)} · unavailable</option>{/if}
         <optgroup label="OMP roles">{#each roleOptions as role (role.value)}<option value={role.value} disabled={!role.ready}>{role.label}{role.ready ? "" : " · unavailable"}</option>{/each}</optgroup>
-        <optgroup label="Shared models">{#each available as model (model.id)}<option value={model.id}>{model.name} · {model.id}</option>{/each}</optgroup>
+        <optgroup label="Shared models">{#each available.filter(model => !isShortcut(model) || model.id === prewalk.target) as model (model.id)}<option value={model.id}>{model.name} · {model.id}</option>{/each}</optgroup>
       </select>
     {/snippet}
   </SettingsRow>

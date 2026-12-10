@@ -49,14 +49,17 @@ function discoveredModels(rows) {
     // A family row describes the model more directly than the account default.
     if (!previous || previous.value === 'default') versions.set(id, row);
   }
+  // A shortcut's resolution is listed as a model (explicitly or from `versions`).
+  const target = row => typeof row.resolvedModel === 'string' && !!row.resolvedModel && !quickPick(row.resolvedModel) && row.resolvedModel !== row.value;
   const project = (row, id, shortcut) => ({ id,
     name: modelName(shortcut && typeof row.resolvedModel === 'string' ? row.resolvedModel : id, row.value === id ? row.displayName : id),
     ...(row.supportedEffortLevels && { efforts: row.supportedEffortLevels }),
     ...((row.supportsAdaptiveThinking === true || row.supportsEffort === true || row.supportedEffortLevels?.length > 0) && { reasoning: true }),
-    metadata: { ...row, ...(shortcut && { visibility: 'shortcut' }), nativeCapabilities: { tools: true, parallel_tools: true } },
+    metadata: { ...row, ...(shortcut && { visibility: 'shortcut', ...(target(row) && { variant_of: row.resolvedModel }) }), nativeCapabilities: { tools: true, parallel_tools: true } },
   });
-  // Existing native alias routes remain valid for saved roles/conversations,
-  // but picker lists contain only their explicitly reported version targets.
+  // Shortcuts stay routable for saved roles/conversations as aliases of the
+  // model they resolve to (`variant_of`), served by every account listing that
+  // model; picker lists contain only the explicitly reported version targets.
   return [
     ...rows.map(row => project(row, row.value, quickPick(row.value) || (typeof row.resolvedModel === 'string' && !!row.resolvedModel && row.resolvedModel !== row.value))),
     ...Array.from(versions, ([id, row]) => project(row, id, false)),

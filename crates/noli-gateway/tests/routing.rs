@@ -483,28 +483,36 @@ fn subscriptions_first_waits_for_every_plan_to_be_limited() {
     assert_eq!(sim.pick().account.as_str(), "a");
 }
 #[test]
-fn save_for_later_uses_measured_burn_and_every_window() {
+fn save_for_later_paces_plans_by_measured_burn_before_api_keys() {
     let sim = Simulation::new(
         ScheduleMode::SaveForLater,
         vec![
             model("a", Channel::Subscription),
             model("b", Channel::ApiKey { workspace_id: None }),
+            model("c", Channel::Subscription),
         ],
     );
     sim.window("a", 0.9, 1_000, 101_000);
-    sim.pick();
+    sim.window("c", 0.9, 1_000, 101_000);
+    assert_ne!(sim.pick().account.as_str(), "b");
     sim.clock.0.store(11_000, Ordering::Relaxed);
     sim.window("a", 0.89, 11_000, 101_000);
+    sim.window("c", 0.5, 11_000, 101_000);
     assert_eq!(sim.pick().account.as_str(), "a");
     sim.clock.0.store(21_000, Ordering::Relaxed);
     sim.window("a", 0.5, 21_000, 101_000);
-    assert_eq!(sim.pick().account.as_str(), "b");
+    sim.window("c", 0.49, 21_000, 101_000);
+    assert_eq!(sim.pick().account.as_str(), "c");
+    // Over pace is not exhausted: plans still beat the API key.
     sim.clock.0.store(31_000, Ordering::Relaxed);
-    sim.window("a", 0.49, 31_000, 101_000);
-    assert_eq!(sim.pick().account.as_str(), "a");
+    sim.window("a", 0.1, 31_000, 101_000);
+    sim.window("c", 0.1, 31_000, 101_000);
+    assert!(!sim.counts(20).contains_key("b"));
+    for account in ["a", "c"] { exhaust(&sim, account, Channel::Subscription); }
+    assert_eq!(sim.pick().account.as_str(), "b");
 }
 #[test]
-fn lowest_cost_orders_under_pace_then_card_prices_then_over_pace() {
+fn lowest_cost_uses_plans_first_then_card_prices() {
     let mut models = vec![
         model("a", Channel::Subscription),
         model("b", Channel::ApiKey { workspace_id: None }),
@@ -518,15 +526,108 @@ fn lowest_cost_orders_under_pace_then_card_prices_then_over_pace() {
         .lock()
         .extend([("expensive".into(), 12.0), ("cheap".into(), 2.0)]);
     sim.window("a", 0.9, 1_000, 101_000);
-    assert_eq!(sim.pick().account.as_str(), "c");
-    sim.clock.0.store(11_000, Ordering::Relaxed);
-    sim.window("a", 0.89, 11_000, 101_000);
     assert_eq!(sim.pick().account.as_str(), "a");
-    sim.clock.0.store(21_000, Ordering::Relaxed);
-    sim.window("a", 0.1, 21_000, 101_000);
+    let order: Vec<_> = sim.router.plan(&sim.request()).unwrap().into_iter().map(|candidate| candidate.account.to_string()).collect();
+    assert_eq!(order, ["a", "c", "b"], "API keys follow by card price as failover");
+    sim.clock.0.store(11_000, Ordering::Relaxed);
+    sim.window("a", 0.1, 11_000, 101_000);
+    assert_eq!(sim.pick().account.as_str(), "a", "over pace still beats a paid key");
+    exhaust(&sim, "a", Channel::Subscription);
     assert_eq!(sim.pick().account.as_str(), "c");
     sim.signals.prices.lock().remove("cheap");
     assert_eq!(sim.pick().account.as_str(), "b");
+}
+/// A usage-limit rejection: the same cooldown signal every mode honors.
+fn exhaust(sim: &Simulation, account: &str, channel: Channel) {
+    let upstream_model = sim.router.config().models["model"].iter()
+        .find(|model| model.account.as_str() == account).unwrap().upstream_model.clone();
+    sim.observe(
+        &RouteCandidate {
+            requested_model: "model".into(),
+            account: AccountId::new(account),
+            upstream_model,
+            channel,
+            reason: ReasonCode::ColdPick(ScheduleMode::Balanced),
+        },
+        AttemptResult::Failed {
+            class: ErrorClass::QuotaExhausted { scope: QuotaScope::Credential, resets_ms: Some(50_000) },
+            retry_after_ms: None,
+        },
+        None,
+        None,
+    );
+}
+#[test]
+fn every_mode_serves_subscriptions_first_and_api_keys_only_on_exhaustion() {
+    let key = || model("a-key", Channel::ApiKey { workspace_id: None });
+    for mode in ScheduleMode::ALL {
+        let sim = Simulation::new(mode, vec![key(), model("z-sub", Channel::Subscription)]);
+        // Give the API key every advantage a mode can rank: first in order,
+        // heavier, cheaper and faster.
+        sim.configure(|policy, _| {
+            policy.accounts.insert(AccountId::new("a-key"), AccountRule { order: 0, weight: 50, ..Default::default() });
+            policy.accounts.insert(AccountId::new("z-sub"), AccountRule { order: 9, ..Default::default() });
+        });
+        sim.signals.prices.lock().insert("upstream".into(), 0.0);
+        sim.window("z-sub", 0.5, 1_000, 90_000);
+        for candidate in sim.router.plan(&sim.request()).unwrap() {
+            let fast = candidate.account.as_str() == "a-key";
+            sim.observe(&candidate, AttemptResult::Succeeded, None, Some(if fast { 1 } else { 5_000 }));
+        }
+        // (a) A ready subscription beats a ready API key; the key stays failover.
+        assert_eq!(sim.counts(40), BTreeMap::from([("z-sub".into(), 40)]), "{mode:?}");
+        let order: Vec<_> = sim.router.plan(&sim.request()).unwrap().into_iter().map(|candidate| candidate.account.to_string()).collect();
+        assert_eq!(order, ["z-sub", "a-key"], "{mode:?}");
+        // (b) Every subscription at its limit: the key serves while fallback is on.
+        exhaust(&sim, "z-sub", Channel::Subscription);
+        assert_eq!(sim.pick().account.as_str(), "a-key", "{mode:?}");
+        sim.configure(|policy, _| policy.api_key_fallback = false);
+        let withheld = sim.router.plan(&sim.request()).unwrap_err();
+        let only = Simulation::new(mode, vec![model("z-sub", Channel::Subscription)]);
+        exhaust(&only, "z-sub", Channel::Subscription);
+        assert_eq!(withheld, only.router.plan(&only.request()).unwrap_err(), "{mode:?}: same error as a plan-only pool");
+        assert!(matches!(withheld, RouteError::PoolExhausted {
+            reason: noli_gateway::PoolExhaustionReason::QuotaExhausted, next_available_ms: Some(50_000),
+        }), "{mode:?}: {withheld:?}");
+        // Off never routes to the key while the plan is ready, not even as failover.
+        sim.clock.0.store(60_000, Ordering::Relaxed);
+        sim.window("z-sub", 0.5, 60_000, 90_000);
+        let order: Vec<_> = sim.router.plan(&sim.request()).unwrap().into_iter().map(|candidate| candidate.account.to_string()).collect();
+        assert_eq!(order, ["z-sub"], "{mode:?}");
+        // (c) A model offered only by API keys is unaffected by the toggle.
+        let keys = Simulation::new(mode, api_pair());
+        keys.configure(|policy, _| policy.api_key_fallback = false);
+        assert_eq!(keys.router.plan(&keys.request()).unwrap().len(), 2, "{mode:?}");
+        // A subscription that cannot serve this request is not a reason to withhold keys.
+        let image = Simulation::new(mode, vec![key(), model("z-sub", Channel::Subscription)]);
+        image.configure(|policy, models| {
+            policy.api_key_fallback = false;
+            for model in models { model.capabilities.image_in = model.account.as_str() == "a-key"; }
+        });
+        let mut needs = CapabilityNeeds::default();
+        needs.image_in = true;
+        let mut request = image.request();
+        request.needs = &needs;
+        assert_eq!(image.router.plan(&request).unwrap()[0].account.as_str(), "a-key", "{mode:?}");
+    }
+}
+#[test]
+fn conversation_on_an_api_key_returns_to_a_ready_subscription() {
+    let sim = Simulation::new(ScheduleMode::Balanced,
+        vec![model("a-key", Channel::ApiKey { workspace_id: None }), model("z-sub", Channel::Subscription)]);
+    sim.configure(|policy, _| policy.keep_conversations_together = true);
+    exhaust(&sim, "z-sub", Channel::Subscription);
+    let key = sim.pick();
+    assert_eq!(key.account.as_str(), "a-key");
+    let conversation = AffinityKey::for_caller(&sim.caller, "conversation");
+    sim.observe(&key, AttemptResult::Succeeded, Some(conversation.clone()), None);
+    let mut request = sim.request();
+    request.affinity = Some(conversation);
+    assert_eq!(sim.router.plan(&request).unwrap()[0].reason, ReasonCode::AffinityBound);
+    request.now_ms = 60_000;
+    let next = sim.router.plan(&request).unwrap();
+    assert_eq!(next[0].account.as_str(), "z-sub");
+    assert_ne!(next[0].reason, ReasonCode::AffinityBound);
 }
 #[test]
 fn fastest_exploration_is_bounded_and_samples_every_account() {
@@ -799,27 +900,23 @@ fn unmeasured_quota_window_never_claims_under_pace() {
         ScheduleMode::SaveForLater,
         vec![
             model("a", Channel::Subscription),
-            model("b", Channel::ApiKey { workspace_id: None }),
+            model("c", Channel::Subscription),
         ],
     );
     sim.window("a", 0.9, 1_000, 101_000);
+    sim.window("c", 0.9, 1_000, 101_000);
     sim.pick();
     sim.clock.0.store(11_000, Ordering::Relaxed);
     sim.window("a", 0.89, 11_000, 101_000);
+    sim.window("c", 0.5, 11_000, 101_000);
     assert_eq!(sim.pick().account.as_str(), "a");
-    sim.signals
-        .windows
-        .lock()
-        .get_mut(&AccountId::new("a"))
-        .unwrap()
-        .push(QuotaSignal {
-            window: "weekly".into(),
-            remaining: Some(0.9),
-            resets_ms: Some(1_000_000),
-            observed_ms: 11_000,
-            stale: false,
-        });
-    assert_eq!(sim.pick().account.as_str(), "b");
+    sim.clock.0.store(21_000, Ordering::Relaxed);
+    sim.window("c", 0.49, 21_000, 101_000);
+    sim.signals.windows.lock().insert(AccountId::new("a"), vec![
+        quota("window", Some(0.88), 21_000, 101_000),
+        quota("weekly", Some(0.9), 11_000, 1_000_000),
+    ]);
+    assert_eq!(sim.pick().account.as_str(), "c");
 }
 
 #[test]

@@ -4,6 +4,7 @@
   import { gatewayFor } from "$lib/gateway.svelte";
   import { store } from "$lib/store.svelte";
   import { ComparisonLoader, comparisonChart, comparisonCost, comparisonEffort, comparisonModelColors, comparisonOverview, comparisonPairKey, comparisonProvider, comparisonScore, comparisonSelection, describeComparisonPair, visibleComparison, type CostScale } from "@melonsmasher/noli-presentation/metrics";
+  import { modelIdentity, type ModelIdentity } from "@melonsmasher/noli-presentation/brand";
   import Icon from "../Icon.svelte";
   import { EFFORT_LABEL } from "../gateway/policy-form";
   import ProviderMark from "../gateway/ProviderMark.svelte";
@@ -44,7 +45,7 @@
   const modelProviders = $derived(new Map(Object.values(store.servers[machineId]?.info?.model_catalogs ?? {}).flatMap(catalog => catalog?.models.map(model => [model.id, model.provider.split(", ")[0]] as const) ?? [])));
   const modelColors = $derived(comparisonModelColors(pairs));
   const chart = $derived(comparisonChart(pairs, plotWidth, costScale));
-  const provider = (model: string) => comparisonProvider(model, modelProviders);
+  const identity = (pair: { model: string; name: string }) => modelIdentity({ id: pair.model, name: pair.name, provider: comparisonProvider(pair.model, modelProviders) });
   const effort = (value: string) => comparisonEffort(value, EFFORT_LABEL);
 
   $effect(() => connected ? gateway.watch() : undefined);
@@ -75,6 +76,8 @@
     plotHost?.querySelector<SVGGElement>(`[data-point-index="${target}"]`)?.focus();
   }
 </script>
+
+{#snippet modelName(shown: ModelIdentity)}{#if shown.short !== shown.full}<span aria-hidden="true">{shown.short}</span><span class="visually-hidden">{shown.full}</span>{:else}{shown.short}{/if}{/snippet}
 
 <section class="comparison" class:compact aria-labelledby={`${viewId}-title`} data-testid={compact ? "auto-model-preview" : "model-comparison"} aria-busy={view.loading}>
   <header class="heading">
@@ -112,7 +115,7 @@
       {#if compact}
         <p class="pair-count">{overview.frontier.length} on the best-value line, out of {pairs.length} option{pairs.length === 1 ? "" : "s"}</p>
         <ul class="frontier-preview" aria-label="Best-value options">
-          {#each overview.frontier as pair (comparisonPairKey(pair))}<li><span class="model-identity"><ProviderMark provider={provider(pair.model)} size={22} /><span>{pair.name} <small>{effort(pair.effort)}</small></span></span><span>{comparisonCost(pair.cost_per_task_micros)} <small>per task, {comparisonScore(pair.intelligence_milli)} intelligence</small></span></li>{/each}
+          {#each overview.frontier as pair (comparisonPairKey(pair))}{@const shown = identity(pair)}<li><span class="model-identity" data-tooltip={shown.full}><ProviderMark provider={shown.mark ?? undefined} size={22} /><span>{@render modelName(shown)} <small>{effort(pair.effort)}</small></span></span><span>{comparisonCost(pair.cost_per_task_micros)} <small>per task, {comparisonScore(pair.intelligence_milli)} intelligence</small></span></li>{/each}
         </ul>
       {:else}
         <dl class="poles">
@@ -162,8 +165,9 @@
           </figure>
           {#if selection.inspected}
             {@const inspected = selection.inspected}
+            {@const shown = identity(inspected)}
             <aside class="point-detail" aria-live="polite" aria-atomic="true" data-testid="model-comparison-detail">
-              <div class="detail-heading"><ProviderMark provider={provider(inspected.model)} size={28} /><div><strong>{inspected.name}</strong><span>{effort(inspected.effort)} effort</span></div></div>
+              <div class="detail-heading" data-tooltip={shown.full}><ProviderMark provider={shown.mark ?? undefined} size={28} /><div><strong>{@render modelName(shown)}</strong><span>{effort(inspected.effort)} effort</span></div></div>
               <dl><div><dt>Cost per task</dt><dd>{comparisonCost(inspected.cost_per_task_micros)}</dd></div><div><dt>Intelligence</dt><dd>{comparisonScore(inspected.intelligence_milli)}</dd></div></dl>
               <p class="frontier-label">{inspected.frontier ? "On the best-value line" : "Off the best-value line"}</p>
               <p>{inspected.judge_candidate ? result.enabled ? "Judge can pick this." : "Judge could pick this, but Auto Inference is off." : inspected.frontier ? "Not on Judge's shortlist." : "Another option scores higher for the same cost or less."}</p>
@@ -180,8 +184,9 @@
         <summary>All options ({pairs.length})</summary>
         <div class="table-scroll"><table><caption class="visually-hidden">Compared models, with cost, intelligence and best-value status</caption><thead><tr><th>Model and effort</th><th class="num">Cost per task</th><th class="num">Intelligence</th><th>Status</th></tr></thead><tbody>
           {#each pairs as pair (comparisonPairKey(pair))}
+            {@const shown = identity(pair)}
             <tr class:chosen={!compact && selection.selected === pair}>
-              <td><div class="model-identity"><ProviderMark provider={provider(pair.model)} size={22} /><div>{#if compact}<span>{pair.name}, {effort(pair.effort)}</span>{:else}<button class="pair-button" type="button" aria-pressed={selection.selected === pair} onclick={() => loader.select(pair)}>{pair.name}, {effort(pair.effort)}</button>{/if}<small>{pair.model}</small></div></div></td>
+              <td><div class="model-identity" data-tooltip={shown.full}><ProviderMark provider={shown.mark ?? undefined} size={22} /><div>{#if compact}<span>{@render modelName(shown)}, {effort(pair.effort)}</span>{:else}<button class="pair-button" type="button" aria-pressed={selection.selected === pair} onclick={() => loader.select(pair)}>{@render modelName(shown)}, {effort(pair.effort)}</button>{/if}<small>{pair.model}</small></div></div></td>
               <td class="num">{comparisonCost(pair.cost_per_task_micros)}</td><td class="num">{comparisonScore(pair.intelligence_milli)}</td><td>{pair.frontier ? "Best value" : "Available"}{pair.judge_candidate ? ", on Judge's shortlist" : ""}</td>
             </tr>
           {/each}

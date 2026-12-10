@@ -32,7 +32,7 @@ fn policy() -> Value {
     let document = json!({"schedule":"balanced", "default_effort":"auto", "image_generation":"enabled", "keep_conversations_together":true,
         "roles":{}, "switch_models_when":{"limit_reached":true,"unavailable":true,"overloaded":false},
         "switch_back":"when_available", "models":{}, "favorite_models":{}, "auto_compaction":true, "extended_context":false,
-        "prewalk":{"enabled":false,"target":"@smol"}, "auto_model":{"enabled":true,"default_for_new_threads":true}, "background_usage_polling":false, "accounts":{}, "patience":{"max_wait_s":30,"accounts_per_round":null}});
+        "prewalk":{"enabled":false,"target":"@smol"}, "auto_model":{"enabled":true,"default_for_new_threads":true}, "background_usage_polling":false, "api_key_fallback":false, "accounts":{}, "patience":{"max_wait_s":30,"accounts_per_round":null}});
     json!({"revision":1, "scope":{"scope":"fleet"}, "overrides":[], "conflicts":[], "preview":[],
         "policy":document, "fleet_policy":document})
 }
@@ -59,9 +59,11 @@ fn additive_effort_fields_default_in_legacy_policy_and_empty_catalogs() {
     let mut legacy = policy()["policy"].clone();
     legacy.as_object_mut().unwrap().remove("default_effort");
     legacy.as_object_mut().unwrap().remove("favorite_models");
+    legacy.as_object_mut().unwrap().remove("api_key_fallback");
     let decoded: RoutingPolicyDto = serde_json::from_value(legacy).unwrap();
     assert_eq!(decoded.default_effort, "auto");
     assert!(decoded.favorite_models.is_empty());
+    assert!(decoded.api_key_fallback, "an older server's policy means API-key fallback on");
     let legacy_catalog = json!({"models":[],"roles":[],"fetched_ms":null,"refreshing":false,"error":"unavailable"});
     let catalog: noli_ui_api::ModelCatalog = serde_json::from_value(legacy_catalog).unwrap();
     assert_eq!(catalog.default_effort, "auto");

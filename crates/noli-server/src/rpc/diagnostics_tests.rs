@@ -65,7 +65,7 @@ async fn diagnostics_gateway_saved_timeline_retains_only_typed_evidence_and_real
         phase:noli_gateway::canonical::UpstreamPhase::WebsocketStream,event:Some(noli_gateway::canonical::UpstreamEvent::Error),
         code:Some(noli_gateway::canonical::UpstreamErrorCode::InvalidValue),error_type:None,
         status_source:noli_gateway::canonical::UpstreamStatusSource::InBand,reported_status:Some(400),
-        transport_category:Some(noli_gateway::canonical::UpstreamTransportCategory::CloseFrame),websocket_close_code:Some(1006),context_tokens:None,detail:None,request_id:None,
+        transport_category:Some(noli_gateway::canonical::UpstreamTransportCategory::CloseFrame),websocket_close_code:Some(1006),context_tokens:None,detail:None,request_id:None,thinking_binding:None,
     }};
     shared.runtime.gateway.store().unwrap().write_blocking(move |db| {
         db.execute("INSERT INTO requests(id,origin_machine,caller_kind,thread_id,binding_id,client_protocol,requested_model,status,created_ms,finished_ms,first_byte_ms) VALUES ('private-request','private-machine','{}','private-thread','private-binding','private-protocol','private-model','succeeded',?1,?2,?3)",rusqlite::params![now,now+500,now+400]).unwrap();

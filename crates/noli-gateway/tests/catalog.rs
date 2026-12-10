@@ -68,10 +68,29 @@ fn claude_cache_controls_follow_upstream_profiles_not_display_aliases() {
     let projection = catalog.snapshot(1001).unwrap().projection(&scope(None), 1001).unwrap();
     let models = &projection.providers["noli-anthropic"].models;
     for (id, tools, effort) in cases.into_iter().chain([("fast", true, true), ("work/fast", true, true)]) {
-        let compat = models.iter().find(|model| model.id == id).unwrap().compat.as_ref().unwrap();
+        let model = models.iter().find(|model| model.id == id).unwrap();
+        let compat = model.compat.as_ref().unwrap();
         assert_eq!(compat.supports_long_cache_retention, Some(true), "{id}");
         assert_eq!(compat.supports_mid_conversation_tool_changes, Some(tools), "{id}");
         assert_eq!(compat.supports_per_message_effort, Some(effort), "{id}");
+        // Without a budget OMP keeps 5 images and rewrites older turns, which breaks
+        // the cache and every later prefix-bound thinking block.
+        assert_eq!(serde_json::to_value(model).unwrap()["imageCountBudget"], 90, "{id}");
+    }
+}
+
+#[test]
+fn codex_and_openai_models_register_omps_image_budget_not_its_default_five() {
+    let (_dir, db, catalog, _) = setup();
+    catalog.register(MockAdapter::new(ProviderFamily::OpenAi, WireProtocol::OpenAiResponses, vec![])).unwrap();
+    db.upsert(account("sub", ProviderFamily::OpenAi, Channel::Subscription)).unwrap();
+    db.upsert(account("key", ProviderFamily::OpenAi, Channel::ApiKey { workspace_id: None })).unwrap();
+    seed(&db, "sub", vec![model("codex-only")]);
+    seed(&db, "key", vec![model("key-only")]);
+    let projection = catalog.snapshot(1001).unwrap().projection(&scope(None), 1001).unwrap();
+    for (provider, id) in [("noli-codex", "codex-only"), ("noli-openai-responses", "key-only")] {
+        let model = projection.providers[provider].models.iter().find(|model| model.id == id).unwrap();
+        assert_eq!(serde_json::to_value(model).unwrap()["imageCountBudget"], 200, "{provider}/{id}");
     }
 }
 
@@ -1079,6 +1098,7 @@ async fn anthropic_projection_budgets_survive_real_pinned_sdk_requests() {
         prefer_websockets: None,
         omit_max_output_tokens: None,
         supports_tools: Some(true),
+        image_count_budget: None,
     };
     let root = std::env::var_os("NOLI_OMP_SDK_ROOT").expect("NOLI_OMP_SDK_ROOT");
     let home = tempfile::tempdir().unwrap();
@@ -1665,6 +1685,51 @@ fn identical_bare_upstream_ids_pool_families_with_one_omp_row_and_candidate_prot
     });
     assert_eq!(catalog.snapshot_with_policy(&policy, 1001).unwrap()
         .resolve("shared-alias", &scope(None), 1001).unwrap().len(), 2);
+}
+
+#[test]
+fn claude_code_shortcuts_alias_their_model_on_every_account_and_channel() {
+    let (_dir, db, catalog, _) = setup();
+    for id in ["plan", "legacy"] {
+        db.upsert(account(id, ProviderFamily::Anthropic, Channel::Subscription)).unwrap();
+    }
+    let shortcut = |id: &str, target: Option<&str>| {
+        let mut row = model(id);
+        let metadata = row.capabilities.as_mut().unwrap().metadata.get_or_insert_with(Default::default);
+        metadata.visibility = Some("shortcut".into());
+        metadata.variant_of = target.map(Into::into);
+        row
+    };
+    // "a" is an API key listing the model; "plan" reports what its shortcuts
+    // resolve to; "legacy" kept a row from before targets were recorded.
+    seed(&db, "a", vec![model("claude-opus-5-5")]);
+    seed(&db, "plan", vec![shortcut("default", Some("claude-opus-5-5")), shortcut("opusplan", None), model("claude-opus-5-5")]);
+    seed(&db, "legacy", vec![shortcut("default", None), model("claude-opus-5-5")]);
+    let snapshot = catalog.snapshot(1001).unwrap();
+    let routes = |snapshot: &noli_gateway::catalog::Catalog, id: &str| snapshot.resolve(id, &scope(None), 1001).unwrap().iter()
+        .map(|candidate| (candidate.account.as_str().to_owned(), candidate.upstream_model.clone(), candidate.requested_model.clone()))
+        .collect::<Vec<_>>();
+    let opus = |account: &str| (account.to_owned(), "claude-opus-5-5".to_owned(), "default".to_owned());
+    assert_eq!(routes(&snapshot, "default"), [opus("a"), opus("legacy"), opus("plan")], "subscription and API-key accounts serve the shortcut as the model");
+    let listed = snapshot.models().into_iter().find(|model| model.id == "default").unwrap();
+    let metadata = listed.capabilities.metadata.as_ref().unwrap();
+    assert_eq!((metadata.visibility.as_deref(), metadata.variant_of.as_deref()), (Some("shortcut"), Some("claude-opus-5-5")));
+    assert_eq!(listed.sources.len(), 3);
+    // An unresolved shortcut keeps its own native route.
+    assert_eq!(routes(&snapshot, "opusplan"), [("plan".to_owned(), "opusplan".to_owned(), "opusplan".to_owned())]);
+    // A role pinned to the shortcut validates and routes to every source.
+    let mut policy = RoutingPolicy::default();
+    policy.roles.insert(noli_gateway::policy::RoleName::new("default"), noli_gateway::policy::RoleRoute {
+        primary: noli_gateway::policy::ModelRef::new("default"), effort: None, fallbacks: vec![],
+    });
+    let config = noli_gateway::policy::project_router::RouterConfig::from_catalog(policy, snapshot, 1001);
+    assert_eq!(config.models["default"].len(), 3);
+    // Plans that disagree (`default` is Sonnet on one, Opus on the other) keep
+    // the shortcut's native route on each subscription, never losing it.
+    seed(&db, "legacy", vec![shortcut("default", Some("claude-sonnet-5-5")), model("claude-sonnet-5-5")]);
+    let snapshot = catalog.snapshot(1001).unwrap();
+    let native = |account: &str| (account.to_owned(), "default".to_owned(), "default".to_owned());
+    assert_eq!(routes(&snapshot, "default"), [native("legacy"), native("plan")]);
 }
 
 #[test]
