@@ -191,24 +191,44 @@ impl Locked {
         let install_path = self.journal.install_path.clone();
         let started_ms = now_ms();
         let backup_path = self.journal.backup_path(id);
-        let dir = backup_path.parent().ok_or_else(|| io::Error::other("Missing update backup directory"))?;
-        create_private_dir(dir)?;
-        match self.journal.package {
-            Package::AppImage => if fs::hard_link(&install_path, &backup_path).is_err() {
-                let mut source = noli_platform::fs::open(&install_path)?;
-                let mut backup = PrivateOpenOptions::new().write(true).create_new(true).executable(true).open(&backup_path)?;
-                io::copy(&mut source, &mut backup)?;
-                backup.sync_all()?;
-            },
-            Package::MacApp => clone_bundle(&install_path, &backup_path)?,
-            Package::Nsis => copy_tree(&install_path, &backup_path)?,
-        }
-        sync_dir(dir)?;
-        sync_dir(&self.journal.path)?;
-        if let Some(parent) = self.journal.path.parent() { sync_dir(parent)?; }
+        let dir = backup_path.parent().ok_or_else(|| io::Error::other("Missing update backup directory"))?.to_path_buf();
+        // Copy into a staging folder and move it into place only once complete:
+        // the startup sweep then reclaims a copy interrupted by a crash, while a
+        // recorded attempt's backup survives acknowledgment, as promised.
+        let preparing = self.journal.path.join(format!("staging-backup-{id}"));
+        create_private_dir(&preparing)?;
+        let prepared = preparing.join(self.journal.package.backup_name());
         let attempt = Attempt { id, offer_id, from_version, to_version, install_path, backup_path, phase: Phase::Handoff,
             message: None, started_ms, updated_ms: started_ms, pid: std::process::id() };
-        self.write(&attempt)?;
+        let recorded = (|| {
+            match self.journal.package {
+                Package::AppImage => if fs::hard_link(&attempt.install_path, &prepared).is_err() {
+                    let mut source = noli_platform::fs::open(&attempt.install_path)?;
+                    let mut backup = PrivateOpenOptions::new().write(true).create_new(true).executable(true).open(&prepared)?;
+                    io::copy(&mut source, &mut backup)?;
+                    backup.sync_all()?;
+                },
+                Package::MacApp => clone_bundle(&attempt.install_path, &prepared)?,
+                Package::Nsis => copy_tree(&attempt.install_path, &prepared)?,
+            }
+            sync_dir(&preparing)?;
+            fs::rename(&preparing, &dir)?;
+            sync_dir(&self.journal.path)?;
+            if let Some(parent) = self.journal.path.parent() { sync_dir(parent)?; }
+            self.write(&attempt)
+        })();
+        if let Err(error) = recorded {
+            // A full bundle or folder copy is large. Drop it unless the record
+            // naming it was persisted before the failure.
+            if self.read().ok().flatten().is_none_or(|recorded| recorded.id != id) {
+                for path in [&preparing, &dir] {
+                    if let Err(error) = fs::remove_dir_all(path) && error.kind() != io::ErrorKind::NotFound {
+                        tracing::warn!(%error, path = %path.display(), "Could not remove an unrecorded update backup");
+                    }
+                }
+            }
+            return Err(error);
+        }
         Ok(attempt)
     }
 
@@ -277,8 +297,10 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
         if kind.is_dir() {
             copy_tree(&entry.path(), &target)?;
         } else if kind.is_file() {
-            fs::copy(entry.path(), &target)?;
-            noli_platform::fs::open(&target)?.sync_all()?;
+            // Windows flushes only through a handle with write access.
+            let mut copy = PrivateOpenOptions::new().write(true).create_new(true).open(&target)?;
+            io::copy(&mut noli_platform::fs::open(entry.path())?, &mut copy)?;
+            copy.sync_all()?;
         } else {
             return Err(io::Error::other(format!("Unexpected link in the install folder: {}", entry.path().display())));
         }
@@ -411,9 +433,24 @@ mod tests {
         assert_eq!(fs::read(attempt.backup_path.join("noli-app.exe")).unwrap(), b"old app");
         assert_eq!(fs::read(attempt.backup_path.join("servers").join("noli-server.exe")).unwrap(), b"old server");
         assert_eq!(journal.read().unwrap().unwrap().backup_path, attempt.backup_path);
-        lock.complete(&attempt, true).unwrap();
-        assert!(!attempt.backup_path.exists());
-        assert!(journal.read().unwrap().is_none());
+        // A copy a crash interrupted before it was recorded.
+        let interrupted = journal.path.join(format!("staging-backup-{}", uuid::Uuid::now_v7()));
+        fs::create_dir_all(interrupted.join("previous")).unwrap();
+        // Acknowledging recovery keeps the backup; later sweeps must keep it too.
+        lock.complete(&attempt, false).unwrap();
+        drop(lock);
+        journal.clean_staging().unwrap();
+        assert!(!interrupted.exists(), "an interrupted copy is swept");
+        assert_eq!(fs::read(attempt.backup_path.join("noli-app.exe")).unwrap(), b"old app");
+        // A copy that fails leaves nothing behind.
+        fs::remove_dir_all(root.join("servers")).unwrap();
+        fs::remove_file(root.join("noli-app.exe")).unwrap();
+        fs::remove_dir(&root).unwrap();
+        let lock = journal.lock().unwrap();
+        assert!(lock.start(uuid::Uuid::now_v7(), "offer".into(), "1.0.0".into(), "1.1.0".into()).is_err());
+        let mut left = fs::read_dir(&journal.path).unwrap().map(|entry| entry.unwrap().file_name()).collect::<Vec<_>>();
+        left.sort();
+        assert_eq!(left, [std::ffi::OsString::from(attempt.id.to_string()), "install.lock".into()]);
     }
 
     #[test]

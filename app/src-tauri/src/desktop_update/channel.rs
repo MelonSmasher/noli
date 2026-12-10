@@ -196,7 +196,12 @@ fn locate(_: &Probe) -> Option<(Install, Access)> {
 
 #[cfg(windows)]
 fn locate(probe: &Probe) -> Option<(Install, Access)> {
-    let executable = tauri::utils::platform::current_exe().ok()?;
+    // NTFS is case-insensitive and the launch path keeps whatever spelling the
+    // shortcut or shell used. Use the on-disk spelling so one install always
+    // maps to one journal, lock and recorded install path.
+    let canonical = tauri::utils::platform::current_exe().ok()?.canonicalize().ok()?;
+    let executable = canonical.to_str().and_then(|path| path.strip_prefix(r"\\?\"))
+        .filter(|path| !path.starts_with(r"UNC\")).map_or(canonical.clone(), PathBuf::from);
     let root = executable.parent()?.to_path_buf();
     // A per-user NSIS install updates without elevation. Anything else (for
     // example under Program Files) would need an administrator.
