@@ -735,6 +735,11 @@ async fn anthropic_api_key_without_credit_fails_over_to_the_next_key() {
     assert!(!matches!(chunks.last(), Some(ClientChunk::Event(StreamEvent::Error(_)))), "{chunks:?}");
     assert_eq!(mock.requests().len(), 2);
     assert_eq!(fixture.rows(), vec![("failed_before_delivery".into(), Some(400)), ("succeeded".into(), Some(200))]);
+    let conn = rusqlite::Connection::open(fixture.store.path()).unwrap();
+    let accounts: Vec<String> = conn.prepare("SELECT account_id FROM attempts ORDER BY started_ms, n").unwrap()
+        .query_map([], |row| row.get(0)).unwrap().collect::<Result<_, _>>().unwrap();
+    assert_eq!(accounts.len(), 2);
+    assert_ne!(accounts[0], accounts[1], "the empty key must not be retried");
 }
 
 #[tokio::test]
