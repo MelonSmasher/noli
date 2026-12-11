@@ -8,7 +8,8 @@
 
 It answers one question: can a T3 Code fork run with [Noli Mesh](./mesh/) as its only way to reach
 another machine? It can. The findings, the diffstat and the upkeep cost are in
-[.noli-prototype/REPORT.md](./.noli-prototype/REPORT.md).
+[.noli-prototype/REPORT.md](./.noli-prototype/REPORT.md). The plan for moving Noli's features onto
+this fork is in [.noli-prototype/PORT-PLAN.md](./.noli-prototype/PORT-PLAN.md).
 
 ## What changed from upstream
 
