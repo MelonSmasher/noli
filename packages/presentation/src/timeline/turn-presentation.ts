@@ -297,7 +297,8 @@ function* derive(rows: GroupedConversationRow[], items: ConversationItem[], runn
       turn.erred = !!item.body.error && !item.body.aborted;
       turn.cutOff = item.body.aborted;
       if (item.body.aborted) cut.add(item.id);
-      if (replying) {
+      // A failed attempt's partial text is no reply, as a cut-off one is not: its retry's text is.
+      if (replying && !item.body.error) {
         const tool = item.body.blocks.findIndex(block => block.type === "tool_call");
         direct.set(item.id, tool < 0 ? Infinity : tool);
         if (tool >= 0) replying = false;
