@@ -5,7 +5,9 @@ pub(super) struct FinishState {
     pending: ui::PendingThreadFinish,
     input_epoch: u64,
     acknowledged: bool,
-    completed: bool,
+    pub(super) completed: bool,
+    /// Requested in a run OMP started itself, outside any Noli-started turn.
+    woken: bool,
 }
 
 impl Runtime {
@@ -182,7 +184,7 @@ impl Runtime {
     ) -> Result<Value> {
         let id = ThreadId::new(thread);
         let summary = self.core.thread(&id)?;
-        let (binding_id, generation, input_epoch, running) = {
+        let (binding_id, generation, input_epoch, in_turn) = {
             let state = sup.state.lock();
             if state.live.process != ui::ProcessState::Live || state.starting || state.branching {
                 return Err(Failure::conflict(
@@ -194,7 +196,7 @@ impl Runtime {
                 state.binding.clone(),
                 state.generation,
                 state.input_epoch,
-                state.running,
+                state.native_turn(),
             )
         };
         let binding = self
@@ -225,7 +227,7 @@ impl Runtime {
                         .map_err(|_| {
                             Failure::input("invalid_action", "Choose settle or archive.")
                         })?;
-                if !running {
+                if !in_turn {
                     return Err(Failure::conflict(
                         "no_turn",
                         "Finish must be requested during the owning agent's turn.",
@@ -243,7 +245,7 @@ impl Runtime {
                 if state.input_epoch != input_epoch
                     || state.generation != generation
                     || state.binding.as_ref() != Some(&binding.id)
-                    || !state.running
+                    || !state.native_turn()
                 {
                     return Err(Failure::conflict(
                         "session_changed",
@@ -261,6 +263,7 @@ impl Runtime {
                     input_epoch,
                     acknowledged: false,
                     completed: false,
+                    woken: !state.running,
                 });
                 Ok(
                     json!({"status":"scheduled","action":action,"requestId":request.id,
@@ -289,6 +292,27 @@ impl Runtime {
                     finish.completed = true;
                 }
             }
+            // A run OMP started itself (IRC, background-job or queued-message
+            // wake) has no TurnEnded: its terminal `agent_end` reports how it
+            // ended. So does a run resuming a Noli-started turn that already
+            // ended. Pauses decide nothing: OMP retries and recovers inside the
+            // run. While Noli's turn runs, its TurnEnded decides instead.
+            AgentEvent::Ext {
+                ext: p::ExtEvent::OmpRunEnded { terminal, succeeded },
+            } => {
+                let mut state = sup.state.lock();
+                if !terminal || state.running || state.finish.is_none() {
+                    return Ok(());
+                }
+                if *succeeded {
+                    if let Some(finish) = state.finish.as_mut() {
+                        finish.completed = true;
+                    }
+                } else {
+                    drop(state);
+                    self.clear_thread_finish(thread, sup)?;
+                }
+            }
             AgentEvent::TurnEnded { .. }
             | AgentEvent::BindingCreated { .. }
             | AgentEvent::SessionStatus {
@@ -296,6 +320,9 @@ impl Runtime {
             } => {
                 self.clear_thread_finish(thread, sup)?;
             }
+            // Only inside a Noli-started turn: outside one, the run's terminal
+            // end decides, since OMP retries and recovers after a persisted
+            // error or abort.
             AgentEvent::HistoryAppended { entry }
                 if matches!(
                     &entry.content,
@@ -303,7 +330,7 @@ impl Runtime {
                         stop: Some(p::StopReason::Error | p::StopReason::Aborted),
                         ..
                     }
-                ) =>
+                ) && sup.state.lock().running =>
             {
                 self.clear_thread_finish(thread, sup)?;
             }
@@ -344,9 +371,11 @@ impl Runtime {
     fn finish_ready(state: &Session) -> bool {
         state.live.process == ui::ProcessState::Live
             && !state.busy()
-            && !state.failed
             && state.finish.as_ref().is_some_and(|finish| {
-                finish.acknowledged
+                // `failed` describes the last Noli-started turn, which a finish
+                // requested in a later agent-woken run does not belong to.
+                (finish.woken || !state.failed)
+                    && finish.acknowledged
                     && finish.completed
                     && finish.pending.generation == state.generation
                     && finish.input_epoch == state.input_epoch

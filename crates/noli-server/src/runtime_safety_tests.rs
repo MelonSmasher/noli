@@ -10,8 +10,8 @@ struct Gate {
     returned: Notify,
 }
 
-struct Controlled {
-    inner: FakeAgent,
+pub(super) struct Controlled {
+    pub(super) inner: FakeAgent,
     gates: Mutex<HashMap<OpKind, Arc<Gate>>>,
     /// Scripted child bridge: `agents.output` for these ids pages their lines
     /// newest first like omp-noli, each read costing `read_cost` on the clock.
@@ -206,7 +206,7 @@ async fn shutdown_drain_stays_clean_when_a_child_transcript_is_permanently_rejec
 
 pub(super) struct Fixture {
     pub(super) runtime: Arc<Runtime>,
-    agent: Arc<Controlled>,
+    pub(super) agent: Arc<Controlled>,
     pub(super) thread: String,
     pub(super) other: String,
     live: Arc<Mutex<Vec<ui::LiveEvent>>>,
@@ -3223,6 +3223,91 @@ async fn thread_finish_adapter_cancel_requires_current_request_and_session() {
     f.event(&sup, native_finish_state(true));
     f.runtime.synchronize(&f.thread, &sup).await.unwrap();
     finish_unchanged(&f);
+}
+
+fn run_ended(succeeded: bool) -> AgentEvent {
+    AgentEvent::Ext { ext: p::ExtEvent::OmpRunEnded { terminal: true, succeeded } }
+}
+
+/// OMP starts runs itself (background-job, IRC and queued-message wakes): no
+/// TurnStarted or TurnEnded, so Noli's `running` stays false throughout, and
+/// the run's own end decides. An earlier failed Noli turn does not block it.
+#[tokio::test]
+async fn thread_finish_in_agent_woken_run_applies_after_its_successful_end() {
+    for after_failed_turn in [false, true] {
+        let f = Fixture::new(); let sup = f.start().await;
+        if after_failed_turn {
+            f.event(&sup, AgentEvent::TurnStarted { turn: None });
+            f.event(&sup, AgentEvent::TurnEnded { turn: None, end: p::TurnEnd::Failed, error: None });
+        }
+        f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpRunStarted { continues: false } });
+        f.event(&sup, AgentEvent::SessionStatus { status: p::SessionStatus::Running });
+        assert!(!sup.state.lock().running);
+        let ack = f.agent.gate(OpKind::ThreadControlReply);
+        let sync = f.agent.gate(OpKind::Synchronize);
+        let stop = f.agent.gate(OpKind::Stop);
+        f.event(&sup, finish_request("finish", p::ThreadFinishAction::Archive, FakeAgent::SESSION_ID));
+        notified(&ack.entered).await;
+        assert_eq!(f.runtime.summary(&f.thread).unwrap().pending_finish.unwrap().request_id, "finish");
+        ack.release.add_permits(1);
+        notified(&ack.returned).await;
+        // OMP persists a failed attempt, then retries it within the run.
+        f.event(&sup, finish_history(p::StopReason::Error));
+        assert_eq!(f.runtime.summary(&f.thread).unwrap().pending_finish.unwrap().request_id, "finish");
+        // Neither native settlement nor an idle status snapshot ends the run.
+        f.event(&sup, AgentEvent::SessionStatus { status: p::SessionStatus::Idle });
+        f.event(&sup, native_finish_state(true));
+        assert!(!sup.state.lock().finish.as_ref().unwrap().completed);
+        finish_unchanged(&f);
+        f.event(&sup, run_ended(true));
+        f.event(&sup, native_finish_state(true));
+        notified(&sync.entered).await;
+        sync.release.add_permits(1);
+        notified(&stop.entered).await;
+        stop.release.add_permits(1);
+        finish_wait(|| f.runtime.summary(&f.thread).unwrap().state == ui::ThreadState::Archived).await;
+    }
+}
+
+/// A woken run that ends without a normal final response (an error, abort,
+/// refusal or cost cap) cancels closure. Inside a Noli-started turn the run end
+/// decides nothing: that turn's TurnEnded does.
+#[tokio::test]
+async fn thread_finish_run_end_failure_cancels_woken_runs_only() {
+    let f = Fixture::new(); let sup = f.start().await;
+    f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpRunStarted { continues: false } });
+    f.event(&sup, AgentEvent::SessionStatus { status: p::SessionStatus::Running });
+    let ack = f.agent.gate(OpKind::ThreadControlReply);
+    f.event(&sup, finish_request("woken", p::ThreadFinishAction::Archive, FakeAgent::SESSION_ID));
+    notified(&ack.entered).await;
+    ack.release.add_permits(1);
+    notified(&ack.returned).await;
+    // A failed loop that OMP retries or recovers pauses the run: no decision.
+    for succeeded in [false, true] {
+        f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpRunEnded { terminal: false, succeeded } });
+        f.event(&sup, AgentEvent::Ext { ext: p::ExtEvent::OmpRunStarted { continues: true } });
+    }
+    assert!(!sup.state.lock().finish.as_ref().unwrap().completed);
+    assert_eq!(f.runtime.summary(&f.thread).unwrap().pending_finish.unwrap().request_id, "woken");
+    f.event(&sup, run_ended(false));
+    assert!(f.runtime.summary(&f.thread).unwrap().pending_finish.is_none());
+    f.event(&sup, AgentEvent::SessionStatus { status: p::SessionStatus::Idle });
+    f.event(&sup, native_finish_state(true));
+    f.runtime.synchronize(&f.thread, &sup).await.unwrap();
+    finish_unchanged(&f);
+
+    f.event(&sup, AgentEvent::TurnStarted { turn: None });
+    let ack = f.agent.gate(OpKind::ThreadControlReply);
+    f.event(&sup, finish_request("noli", p::ThreadFinishAction::Archive, FakeAgent::SESSION_ID));
+    notified(&ack.entered).await;
+    ack.release.add_permits(1);
+    notified(&ack.returned).await;
+    for succeeded in [true, false] {
+        f.event(&sup, run_ended(succeeded));
+        assert!(!sup.state.lock().finish.as_ref().unwrap().completed, "{succeeded}");
+    }
+    f.event(&sup, AgentEvent::TurnEnded { turn: None, end: p::TurnEnd::Failed, error: None });
+    assert!(f.runtime.summary(&f.thread).unwrap().pending_finish.is_none());
 }
 
 fn advisor_response_event(id: &str) -> AgentEvent {

@@ -2032,6 +2032,44 @@
           ]
         },
         {
+          "description": "A native agent run started (OMP `agent_start`), whoever started it.\n`continues` is true when the previous run ended non-terminally: this\nrun resumes it (a continuation or an awaited background-job result).",
+          "type": "object",
+          "properties": {
+            "continues": {
+              "type": "boolean"
+            },
+            "ext": {
+              "type": "string",
+              "const": "omp.run_started"
+            }
+          },
+          "required": [
+            "ext",
+            "continues"
+          ]
+        },
+        {
+          "description": "A native agent run ended (OMP `agent_end`). `terminal` is false when a\ncontinuation or async delivery remains. `succeeded` is true only when\nthe run's final assistant message stopped normally: errors, aborts,\nrefusals and runs ending without a final response are not successes.",
+          "type": "object",
+          "properties": {
+            "ext": {
+              "type": "string",
+              "const": "omp.run_ended"
+            },
+            "succeeded": {
+              "type": "boolean"
+            },
+            "terminal": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "ext",
+            "terminal",
+            "succeeded"
+          ]
+        },
+        {
           "description": "The available slash commands changed; list them again.",
           "type": "object",
           "properties": {

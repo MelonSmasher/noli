@@ -1088,6 +1088,17 @@ pub enum ExtEvent {
         max_attempts: u32,
         error: String,
     },
+    /// A native agent run started (OMP `agent_start`), whoever started it.
+    /// `continues` is true when the previous run ended non-terminally: this
+    /// run resumes it (a continuation or an awaited background-job result).
+    #[serde(rename = "omp.run_started")]
+    OmpRunStarted { continues: bool },
+    /// A native agent run ended (OMP `agent_end`). `terminal` is false when a
+    /// continuation or async delivery remains. `succeeded` is true only when
+    /// the run's final assistant message stopped normally: errors, aborts,
+    /// refusals and runs ending without a final response are not successes.
+    #[serde(rename = "omp.run_ended")]
+    OmpRunEnded { terminal: bool, succeeded: bool },
     /// The available slash commands changed; list them again.
     #[serde(rename = "omp.commands_changed")]
     OmpCommandsChanged,

@@ -62,13 +62,21 @@ impl Runtime {
         let id = ThreadId::new(thread);
         let binding = self.core.active_binding(&id)?.ok_or_else(|| Failure::conflict("no_binding", "No active session."))?;
         let latest = self.core.latest_user_directive(&id, &binding.id)?;
-        let direct = args.mode == OpenMode::Request && args.authorization.as_ref().is_some_and(|authorization| {
-            authorization.quote.len() <= 65536 && latest.as_ref().is_some_and(|(turn,text)| *turn == authorization.turn_id && *text == authorization.quote && explicit_open_directive(text))
-        });
         let state = sup.state.lock();
-        if state.live.process != ui::ProcessState::Live || state.starting || state.branching || !state.running || state.binding.as_ref() != Some(&binding.id) || binding.session != request.session {
-            return Err(Failure::conflict("session_changed", "The request must come from the live owning main-agent turn."));
+        if state.live.process != ui::ProcessState::Live || state.starting || state.branching {
+            return Err(Failure::conflict("not_running", "This Noli session is not ready."));
         }
+        if state.binding.as_ref() != Some(&binding.id) || binding.session != request.session {
+            return Err(Failure::conflict("session_changed", "The requesting session no longer owns this thread."));
+        }
+        // Only the directive that reached the current native turn creates a
+        // thread directly; any other evidence becomes a dock proposal. A
+        // proposal creates nothing until the user confirms it, so it needs
+        // only the live owning session, whoever started the turn.
+        let direct = args.mode == OpenMode::Request && args.authorization.as_ref().is_some_and(|authorization| {
+            authorization.quote.len() <= 65536 && latest.as_ref().is_some_and(|(turn,text)| *turn == authorization.turn_id && *text == authorization.quote
+                && state.directive_turn.as_ref() == Some(turn) && explicit_open_directive(text))
+        });
         if self.core.latest_user_directive(&id,&binding.id)? != latest {
             return Err(Failure::conflict("thread_open_stale", "User input changed while validating the request."));
         }
@@ -165,7 +173,7 @@ mod tests {
             context_source: None, images: vec![], delivery: ui::PromptDelivery::Prompt, origin: None,
         }]).unwrap();
         f.runtime.core.decide(&ThreadId::new(&f.thread),&[DecidedEvent::TurnDispatched { turn_id:p::TurnId::new("source") }]).unwrap();
-        sup.state.lock().running = true;
+        { let mut state = sup.state.lock(); state.running = true; state.directive_turn = Some("source".into()); }
         let request = |id: &str, turn: &str, quote: &str| p::ThreadControlRequest {
             id: id.into(), session: binding.session.clone(), tool: "noli_thread_open".into(),
             arguments: json!({"title":"Screenshot bug","problem":"Investigate referenced screenshot","mode":"request","authorization":{"turn_id":turn,"quote":quote}}), requester: None,
@@ -227,5 +235,81 @@ mod tests {
             f.runtime.core.rebuild_projections().unwrap();
             assert!(f.runtime.summary(&f.thread).unwrap().pending_thread_open.is_none());
         }
+    }
+
+    /// OMP starts turns itself (background-job, IRC and queued-message wakes);
+    /// Noli's `running` never covers them, yet the user's message reaches them.
+    #[tokio::test]
+    async fn agent_woken_turn_accepts_proposals_and_directed_requests() {
+        use super::*;
+        use crate::runtime::safety_tests::Fixture;
+        let f = Fixture::new_with_server("thread-open");
+        let mut capabilities = noli_adapter_fake::FakeAgent::default_capabilities();
+        for capability in [p::Capability::Resume, p::Capability::BranchFrom, p::Capability::SlashCommands, p::Capability::Steer, p::Capability::FollowUp] {
+            capabilities.set(capability, p::CapabilityState::Available { detail: "test".into() });
+        }
+        f.agent.inner.set_capabilities(capabilities);
+        let sup = f.start().await;
+        let binding = f.runtime.core.active_binding(&ThreadId::new(&f.thread)).unwrap().unwrap();
+        let request = |id: &str, mode: &str, turn: &str, quote: &str| p::ThreadControlRequest {
+            id: id.into(), session: binding.session.clone(), tool: "noli_thread_open".into(),
+            arguments: json!({"title":"Child","problem":"Fix another bug","mode":mode,"authorization":{"turn_id":turn,"quote":quote}}), requester: None,
+        };
+        let directive = |f: &Fixture| f.runtime.core.latest_user_directive(&ThreadId::new(&f.thread),&binding.id).unwrap();
+        let text = "open a new thread for the retention bug";
+
+        let proposed = |f: &Fixture, request_id: &str| f.runtime.summary(&f.thread).unwrap().pending_thread_open.is_some_and(|pending| pending.request_id == request_id && !pending.authorized_request);
+        let until = async |ready: &dyn Fn() -> bool| tokio::time::timeout(Duration::from_secs(5), async {
+            while !ready() { tokio::task::yield_now().await; }
+        }).await.unwrap();
+
+        // An earlier turn's directive, its turn over.
+        f.runtime.core.decide(&ThreadId::new(&f.thread),&[DecidedEvent::TurnSubmitted { turn_id:p::TurnId::new("earlier"),binding_id:binding.id.clone(),text:text.into(),context_source:None,images:vec![],delivery:ui::PromptDelivery::Prompt,origin:None },DecidedEvent::TurnDispatched { turn_id:p::TurnId::new("earlier") }]).unwrap();
+        let mut stale = request("stale","propose","earlier",text);
+        stale.session = p::NativeSessionId::new("old-session");
+        assert!(matches!(f.runtime.accept_thread_open(&f.thread,&sup,&stale), Err(Failure::Other { code: "session_changed", .. })));
+
+        // OMP wakes itself; Noli did not start this turn and no user input reached it.
+        let event = |f: &Fixture, event: AgentEvent| f.runtime.consume(&f.thread,&sup,event).unwrap();
+        event(&f, AgentEvent::Ext { ext: p::ExtEvent::OmpRunStarted { continues: false } });
+        event(&f, AgentEvent::SessionStatus { status: p::SessionStatus::Running });
+        assert!(!sup.state.lock().running);
+        // The earlier directive is still the latest, but it cannot be replayed
+        // into this turn: it becomes a dock proposal.
+        assert_eq!(directive(&f).unwrap().0,"earlier");
+        assert!(!f.runtime.accept_thread_open(&f.thread,&sup,&request("replayed","request","earlier",text)).unwrap());
+        assert!(proposed(&f,"replayed"));
+        f.runtime.dismiss_thread_open(&f.thread,"replayed").await.unwrap();
+
+        // A plain message becomes a native follow-up, which the agent sees only
+        // after this turn. A proposal still reaches the dock.
+        f.runtime.send(&f.thread,"Fix the flaky test".into(),vec![],ui::PromptDelivery::Prompt).await.unwrap();
+        until(&|| f.agent.inner.received().iter().any(|operation| matches!(operation, Operation::FollowUp { .. }))).await;
+        until(&|| directive(&f).is_none()).await;
+        assert!(!f.runtime.accept_thread_open(&f.thread,&sup,&request("follow-up","propose","earlier",text)).unwrap());
+        assert!(proposed(&f,"follow-up"));
+        f.runtime.dismiss_thread_open(&f.thread,"follow-up").await.unwrap();
+
+        // A steered directive reaches this turn and authorizes direct creation.
+        f.runtime.send(&f.thread,text.into(),vec![],ui::PromptDelivery::Steer).await.unwrap();
+        until(&|| directive(&f).is_some_and(|(turn,quoted)| quoted == text && sup.state.lock().directive_turn.as_ref() == Some(&turn))).await;
+        let (turn,_) = directive(&f).unwrap();
+        assert!(f.runtime.accept_thread_open(&f.thread,&sup,&request("direct","request",&turn,text)).unwrap());
+        f.runtime.reserve(&f.thread).unwrap();
+        f.runtime.approve_thread_open(&f.thread,"direct").await.unwrap();
+        assert_eq!(f.runtime.core.list_threads().unwrap().len(),3);
+
+        // A pause that OMP resumes (a non-terminal end, then a continuing run)
+        // is the same run, and so is an idle status snapshot; the next run OMP
+        // starts afresh is not.
+        event(&f, AgentEvent::Ext { ext: p::ExtEvent::OmpRunEnded { terminal: false, succeeded: true } });
+        event(&f, AgentEvent::SessionStatus { status: p::SessionStatus::Idle });
+        event(&f, AgentEvent::Ext { ext: p::ExtEvent::OmpRunStarted { continues: true } });
+        assert!(f.runtime.accept_thread_open(&f.thread,&sup,&request("continued","request",&turn,text)).unwrap());
+        f.runtime.dismiss_thread_open(&f.thread,"continued").await.unwrap();
+        event(&f, AgentEvent::Ext { ext: p::ExtEvent::OmpRunEnded { terminal: true, succeeded: true } });
+        event(&f, AgentEvent::Ext { ext: p::ExtEvent::OmpRunStarted { continues: false } });
+        assert!(!f.runtime.accept_thread_open(&f.thread,&sup,&request("woken","request",&turn,text)).unwrap());
+        assert!(proposed(&f,"woken"));
     }
 }
