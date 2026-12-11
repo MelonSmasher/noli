@@ -5,15 +5,11 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
-import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
   createContext,
   memo,
   type ReactNode,
-  useContext,
-  useEffect,
-  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -30,8 +26,6 @@ import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../provi
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { serverEnvironment } from "../../state/server";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
@@ -132,22 +126,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
-  const registry = useContext(RegistryContext);
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
-  });
-  const refreshModelCatalog = useEffectEvent(() => {
-    const environmentId = props.environmentId;
-    if (environmentId === null) return;
-    // An older server drops the field and probes every provider.
-    const config = registry.get(serverEnvironment.configValueAtom(environmentId));
-    if (config?.environment.capabilities.modelCatalogRefresh !== true) return;
-    void refreshProviders({ environmentId, input: { modelCatalogOnly: true } });
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the server for newly released models on every open; a parent, a keybinding or the palette can open the picker, so no one handler sees them all
-  useEffect(() => {
-    if (isMenuOpen) refreshModelCatalog();
-  }, [isMenuOpen]);
   const gt = useGT();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -409,8 +387,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                       driverKind={selection.entry.driverKind}
                       displayName={selection.entry.displayName}
                       accentColor={selection.entry.accentColor}
-                      acpRegistryAgentId={selection.entry.acpRegistryAgentId}
-                      acpRegistryIconUrl={selection.entry.acpRegistryIconUrl}
                       className="size-4 rounded-full bg-(--chat-composer-glass-surface,var(--background)) ring-2 ring-(--chat-composer-glass-surface,var(--background))"
                       iconClassName="size-4"
                     />
@@ -429,8 +405,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                 driverKind={activeEntry.driverKind}
                 displayName={activeEntry.displayName}
                 accentColor={activeEntry.accentColor}
-                acpRegistryAgentId={activeEntry.acpRegistryAgentId}
-                acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
                 showBadge={showInstanceBadge}
                 className="size-4"
                 iconClassName={cn("size-4", props.activeProviderIconClassName)}

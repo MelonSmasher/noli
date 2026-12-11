@@ -1,6 +1,5 @@
 import {
   AuthOrchestrationOperateScope,
-  buildRemoteOpenUrl,
   EDITORS,
   type ContextMenuItem,
   type EditorId,
@@ -16,11 +15,7 @@ import {
 } from "~/components/preview/fileExplorerLabel";
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { readLocalApi } from "./localApi";
-import {
-  openRemoteEditorUrl,
-  useRemoteCapableEditors,
-  useRemoteOpenResolution,
-} from "./remoteOpen";
+import { useRemoteOpenResolution } from "./remoteOpen";
 import { serverEnvironment } from "./state/server";
 import { useEnvironmentScope } from "./state/session";
 import { shellEnvironment } from "./state/shell";
@@ -116,18 +111,12 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   const resolve = useMessages();
 
   const remoteOpen = useRemoteOpenResolution(environmentId);
-  const remoteCapableEditors = useRemoteCapableEditors();
   const mode = environmentId !== null && remoteOpen.isResolved ? remoteOpen.state.mode : null;
   // Shell actions run on the server host, which is the viewer's machine only in local-exec.
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isLocalExec = mode === "local-exec" && canOperateHost;
-  const remoteHost = remoteOpen.state.mode === "remote-links" ? remoteOpen.state.host : null;
 
-  const availableEditors = isLocalExec
-    ? (serverConfig?.availableEditors ?? [])
-    : mode === "remote-links"
-      ? remoteCapableEditors
-      : [];
+  const availableEditors = isLocalExec ? (serverConfig?.availableEditors ?? []) : [];
   const capabilities: FileContextMenuCapabilities = {
     // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
     revealLabel:
@@ -161,22 +150,6 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     if (action === "open" && !capabilities.canOpenDefault) return;
     if (reveal && capabilities.revealLabel === undefined) return;
     if (action !== "open" && !reveal && !capabilities.editorIds.includes(editor)) return;
-
-    if (remoteHost !== null) {
-      const url = buildRemoteOpenUrl({
-        editor,
-        ...remoteHost,
-        absolutePath,
-        isFile: target.isDirectory !== true,
-      });
-      if (url !== undefined && (await openRemoteEditorUrl(url))) return;
-      toastManager.add({
-        type: "error",
-        title: editorFailureTitle(editor),
-        description: absolutePath,
-      });
-      return;
-    }
 
     const result = await openInEditor({
       environmentId,

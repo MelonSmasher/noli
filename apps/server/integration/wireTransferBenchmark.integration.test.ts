@@ -7,7 +7,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import {
   AuthEnvironmentScope,
@@ -70,7 +69,6 @@ import {
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { KEYBINDINGS_DEFAULTS_DIGEST } from "@t3tools/shared/keybindings";
 import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
-import * as RelayClient from "@t3tools/shared/relayClient";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
@@ -101,21 +99,15 @@ import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.ts";
-import * as NpmRelease from "../src/cloud/npmRelease.ts";
-import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as ServerConfigModule from "../src/config.ts";
 import * as DeviceService from "../src/device/DeviceService.ts";
 import * as ProcessDiagnostics from "../src/diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "../src/diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "../src/diagnostics/TraceDiagnostics.ts";
-import * as DirectEndpoints from "../src/environment/DirectEndpoints.ts";
-import * as RemoteOpenTargets from "../src/environment/RemoteOpenTargets.ts";
 import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
-import * as FeedbackStore from "../src/feedback/FeedbackStore.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
-import * as GuestShareService from "../src/guest/GuestShareService.ts";
 import * as ServerHttp from "../src/http.ts";
 import * as IssueService from "../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../src/issue/IssueTrackerConnections.ts";
@@ -139,7 +131,6 @@ import * as ThreadLaunchService from "../src/orchestration-v2/ThreadLaunchServic
 import * as ThreadManagementService from "../src/orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../src/orchestration-v2/ThreadSearch.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
-import * as PeerClientPairing from "../src/peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "../src/peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../src/peer/PeerLinks.ts";
 import * as PeerThreadRelay from "../src/peer/PeerThreadRelay.ts";
@@ -195,7 +186,6 @@ import * as SourceControlDiscovery from "../src/sourceControl/SourceControlDisco
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../src/sourceControl/SourceControlSignIn.ts";
 import * as StorageCleanup from "../src/storageCleanup.ts";
-import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
@@ -923,7 +913,7 @@ const SSE_BENCHMARK_EVENTS = Array.from({ length: 25 }, (_, index) => ({
   threadId: String(STREAM_THREAD_ID),
   summary: `Peer relay status update ${index + 1} for shared coding session`,
   payload:
-    `Streaming delta chunk ${index + 1}: verifying peer and guest SSE compression over remote transport links. `.repeat(
+    `Streaming delta chunk ${index + 1}: verifying compression of the peer thread event stream over HTTP. `.repeat(
       6,
     ),
 }));
@@ -996,7 +986,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
 ) {
   const remote = mode === "remote";
   const acceptEncoding = remote ? "zstd, gzip" : "identity";
-  const sessionSubject = remote ? "cloud-connect" : "desktop-bootstrap";
+  const sessionSubject = "desktop-bootstrap";
 
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -1009,8 +999,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       yield* fs.makeDirectory(terminalLogsDir, { recursive: true });
 
       const lateEditorsGate = yield* Deferred.make<void>();
-      const lateRemoteTargetsGate = yield* Deferred.make<void>();
-      const lateDirectEndpointsGate = yield* Deferred.make<void>();
       const providerChanges = yield* Queue.unbounded<ReadonlyArray<ServerProvider>>();
       const initialProviders = makeBenchmarkProviders(FIXED_ISO);
       let currentVcsLocalStatus = makeVcsLocalStatus(40, 0);
@@ -1321,10 +1309,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
         Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
         Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
-        Layer.mock(AnalyticsService.AnalyticsService)({
-          record: () => Effect.succeed(false),
-          recordOwners: () => Effect.void,
-        }),
         Layer.mock(AntigravityInstallation.AntigravityInstallation)({
           managedDirectory: "/unused",
           supported: true,
@@ -1343,7 +1327,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(PeerLinks.PeerLinks)({}),
         Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
         Layer.mock(PeerThreadRelay.PeerThreadRelay)({}),
-        Layer.mock(PeerClientPairing.PeerClientPairing)({}),
         Layer.mock(ThreadHandoff.ThreadHandoff)({}),
         Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),
         Layer.mock(PreviewManager.PreviewManager)({}),
@@ -1362,7 +1345,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
             { instanceId: CLAUDE_PROVIDER, snapshotForCwd: () => Effect.die("unused") } as never,
           ]),
         }),
-        Layer.mock(ProviderLatestVersions.ProviderLatestVersions)({}),
         Layer.mock(ProviderMaintenanceRunner.ProviderMaintenanceRunner)({}),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
@@ -1371,7 +1353,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadIssueService.ThreadIssueService)({}),
         Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
         Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
-        Layer.mock(RelayClient.RelayClient)({}),
         Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
         Layer.mock(ReviewService.ReviewService)({
           getDiffPreview: () => Effect.succeed(reviewDiffFixture),
@@ -1380,14 +1361,10 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
-        Layer.mock(FeedbackStore.FeedbackStore)({}),
         Layer.mock(SecretResolver.SecretResolver)({}),
-        Layer.mock(GuestShareService.GuestShareService)({}),
         Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
           enqueueCommand: (effect) => effect,
         }),
-        Layer.mock(ServerSelfUpdate.ServerSelfUpdate)({}),
-        Layer.mock(NpmRelease.NpmRelease)({}),
         Layer.mock(SourceControlDiscovery.SourceControlDiscovery)({}),
         Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
         Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
@@ -1467,27 +1444,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           resolveFileManagerRevealKind: () => Effect.succeed("file-explorer" as const),
           resolveSettledFileManagerRevealKind: () => Effect.succeed("file-explorer" as const),
         }),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
-          resolveTargets: () =>
-            Deferred.await(lateRemoteTargetsGate).pipe(
-              Effect.as([{ kind: "mdns" as const, host: "bench.local" }]),
-            ),
-          resolveSettledTargets: () =>
-            Deferred.await(lateRemoteTargetsGate).pipe(
-              Effect.as([{ kind: "mdns" as const, host: "bench.local" }]),
-            ),
-        }),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({
-          resolveAvailable: () =>
-            Effect.succeed([{ kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3773/" }]),
-          resolve: () =>
-            Deferred.await(lateDirectEndpointsGate).pipe(
-              Effect.as([
-                { kind: "lan" as const, httpBaseUrl: "http://127.0.0.1:3773/" },
-                { kind: "tailnet" as const, httpBaseUrl: "https://bench.ts.net/" },
-              ]),
-            ),
-        }),
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(BENCH_ENV_ID),
         }),
@@ -1528,7 +1484,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
         Layer.mock(SessionStore.SessionStore)({
           cookieName: "wire-bench-session",
-          legacyCookieName: undefined,
           markConnected: () => Effect.void,
           markDisconnected: () => Effect.void,
           awaitInvalidation: () => Effect.never,
@@ -1745,7 +1700,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
       );
 
-      // Late discovery: editors, remote targets, and direct endpoints resolve after snapshot.
+      // Editor discovery can resolve after the initial snapshot.
       yield* Deferred.succeed(lateEditorsGate, undefined);
       yield* collectUntil(
         configQueue,
@@ -1753,20 +1708,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           (isCompactSnapshotEvent(event) && event.config.availableEditors.includes("cursor")) ||
           (event.type === "discoveryUpdated" &&
             (event.payload.availableEditors?.includes("cursor") ?? false)),
-      );
-      yield* Deferred.succeed(lateRemoteTargetsGate, undefined);
-      yield* collectUntil(
-        configQueue,
-        (event) =>
-          (isCompactSnapshotEvent(event) && (event.config.remoteOpenTargets?.length ?? 0) > 0) ||
-          (event.type === "discoveryUpdated" && (event.payload.remoteOpenTargets?.length ?? 0) > 0),
-      );
-      yield* Deferred.succeed(lateDirectEndpointsGate, undefined);
-      yield* collectUntil(
-        configQueue,
-        (event) =>
-          (isCompactSnapshotEvent(event) && (event.config.directEndpoints?.length ?? 0) >= 2) ||
-          (event.type === "discoveryUpdated" && (event.payload.directEndpoints?.length ?? 0) >= 2),
       );
       yield* wsConfig.recorder.awaitFlushed;
       const afterLateDiscovery = wsConfig.recorder.totals();
@@ -2766,7 +2707,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
       );
 
-      // Real eventStreamResponse SSE route (peer & guest SSE compression visibility).
       const sseHttp = yield* httpGet("/api/benchmark/sse");
       assert.equal(sseHttp.status, 200);
       const sseBody = Buffer.from(sseHttp.decodedBody).toString();

@@ -19,7 +19,6 @@ import {
 } from "@t3tools/contracts";
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
-import * as DesktopClerk from "../app/DesktopClerk.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopPrimaryPaste from "../app/DesktopPrimaryPaste.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
@@ -51,7 +50,6 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
-import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 
@@ -508,6 +506,7 @@ export const make = Effect.gen(function* () {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        spellcheck: environment.platform === "darwin",
         webviewTag: true,
         // Guest fullscreen propagates to the embedder; both must opt out to keep it inside the webview.
         // The app's own fullscreen elements reach OS fullscreen through syncHtmlFullscreen.
@@ -648,6 +647,7 @@ export const make = Effect.gen(function* () {
       webPreferences.nodeIntegration = false;
       webPreferences.nodeIntegrationInSubFrames = false;
       webPreferences.contextIsolation = true;
+      webPreferences.spellcheck = environment.platform === "darwin";
       webPreferences.disableHtmlFullscreenWindowResize = true;
       // Default mode keys zoom by host across the partition and resets it to app zoom on every
       // cross-document commit; isolated keeps each tab's zoom on its own frame across navigations.
@@ -804,16 +804,6 @@ export const make = Effect.gen(function* () {
     window.webContents.session.setPermissionRequestHandler((_contents, permission, callback) =>
       callback(permission !== "openExternal"),
     );
-    // macOS's native checker follows the system languages; elsewhere Chromium keeps en-US.
-    if (environment.platform !== "darwin") {
-      const session = window.webContents.session;
-      const spellCheckerLanguages = resolveSpellCheckerLanguages(
-        session.getSpellCheckerLanguages(),
-        yield* electronApp.preferredSystemLanguages,
-        session.availableSpellCheckerLanguages,
-      );
-      if (spellCheckerLanguages) session.setSpellCheckerLanguages(spellCheckerLanguages);
-    }
     window.webContents.on("will-navigate", (event, url) => {
       if (
         isSameOriginRendererNavigation({
@@ -1080,7 +1070,6 @@ export const make = Effect.gen(function* () {
       {
         desktopOrigin: getDesktopOrigin(environment.isDevelopment),
         mainWebContentsId: window.webContents.id,
-        clerkFrontendApiHostname: DesktopClerk.desktopClerkFrontendApiHostname,
         devServerOrigin: Option.getOrUndefined(
           Option.map(environment.devServerUrl, (url) => url.origin),
         ),
@@ -1136,10 +1125,7 @@ export const make = Effect.gen(function* () {
     return window;
   }).pipe(Effect.withSpan("desktop.window.revealOrCreateMain"));
 
-  const waitingForBackend = Effect.gen(function* () {
-    if (yield* Ref.get(backendReadyRef)) return false;
-    return (yield* desktopSettings.get).localEnvironmentEnabled;
-  });
+  const waitingForBackend = Ref.get(backendReadyRef).pipe(Effect.map((ready) => !ready));
 
   const createMainIfBackendReady = Effect.gen(function* () {
     if (yield* Ref.get(desktopState.quitting)) return;

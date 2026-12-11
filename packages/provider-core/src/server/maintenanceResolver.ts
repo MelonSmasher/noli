@@ -1607,7 +1607,7 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
   snapshot: ServerProvider,
   maintenanceCapabilities?: ProviderMaintenanceCapabilities,
   options?: {
-    readonly enableProviderUpdateChecks?: boolean | undefined;
+    readonly lookupLatest?: boolean | undefined;
     readonly fallbackToStale?: boolean | undefined;
   },
 ) {
@@ -1616,7 +1616,7 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
   const currentVersion =
     snapshot.installedVersion !== undefined ? snapshot.installedVersion : snapshot.version;
   const shouldResolveLatestVersion =
-    options?.enableProviderUpdateChecks !== false &&
+    options?.lookupLatest === true &&
     snapshot.enabled &&
     snapshot.installed &&
     Boolean(currentVersion);

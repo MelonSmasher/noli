@@ -403,7 +403,6 @@ export const AntigravityDriver: ProviderDriver<
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const host = yield* ProviderHost.ProviderHost;
     const selfInvocation = yield* resolveSelfInvocation();
-    const driverScope = yield* Effect.scope;
     const installation = yield* AntigravityInstallation.AntigravityInstallation;
     const loggers = yield* ProviderEventLoggers.ProviderEventLoggers;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
@@ -497,10 +496,6 @@ export const AntigravityDriver: ProviderDriver<
     const managedRuntimeState = installation.state.pipe(
       Effect.map((state) => (settings.binaryPath.trim() === "" ? state : undefined)),
     );
-    const updateChecksEnabled = host.settings.get.pipe(
-      Effect.map((current) => current.enableProviderUpdateChecks),
-      Effect.orElseSucceed(() => true),
-    );
     const updateManagedRuntime: ProviderMaintenanceManagedAction["run"] = Effect.fn(
       "AntigravityDriver.updateManagedRuntime",
     )(function* (onProgress) {
@@ -567,9 +562,8 @@ export const AntigravityDriver: ProviderDriver<
         currentCatalog,
         managedRuntimeState,
         installation.latestVersion,
-        updateChecksEnabled,
       ]).pipe(
-        Effect.map(([catalog, state, manifestLatestVersion, checksEnabled]) => {
+        Effect.map(([catalog, state, manifestLatestVersion]) => {
           const listed = draft.models.map((model) => model.slug);
           const snapshot = stampIdentity(
             // The manifest default can be a runtime 1.3 ID; it marks the listed model it belongs to.
@@ -594,8 +588,8 @@ export const AntigravityDriver: ProviderDriver<
                 canInstall,
               },
             },
-            state: checksEnabled ? state : undefined,
-            manifestLatestVersion: checksEnabled ? manifestLatestVersion : null,
+            state,
+            manifestLatestVersion,
             activeObservation: observation,
             runManagedUpdate: updateManagedRuntime,
           });
@@ -947,20 +941,12 @@ export const AntigravityDriver: ProviderDriver<
 
     // Health checks must not open an ACP session; PATH agy only runs a cached --version / acp --help probe.
     const probe = Effect.gen(function* () {
-      yield* modelCatalog.refreshInBackground;
       if (authConfigIssue !== null) {
         return yield* new ProviderSetupError({
           instanceId,
           operation: "configure",
           detail: authConfigIssue,
         });
-      }
-      // Rate-limited and gated on the update-checks setting inside the installation. Runs before
-      // resolution, so a managed runtime this release refuses is still offered its update.
-      const managedState = yield* managedRuntimeState;
-      const checkedBeforeResolve = managedState?.installedVersion != null;
-      if (checkedBeforeResolve) {
-        yield* Effect.forkIn(installation.checkForUpdate, driverScope);
       }
       // A deferred periodic failure may be discarded with the ready draft kept, so it keeps the
       // observation that produced that draft. Accepted failures replace it.
@@ -994,9 +980,6 @@ export const AntigravityDriver: ProviderDriver<
               path,
             })
           : undefined;
-      if (managedState !== undefined && executable.source === "path" && !checkedBeforeResolve) {
-        yield* Effect.forkIn(installation.checkForUpdate, driverScope);
-      }
       const previousRejection = rejectedExternalRuntime;
       const identity =
         executable.version === null && previousRejection
@@ -1078,33 +1061,13 @@ export const AntigravityDriver: ProviderDriver<
       resolveMaintenance,
       canInstall: installation.supported && settings.binaryPath.trim() === "",
       snapshotInputChanges: Stream.merge(
-        Stream.merge(
-          installation.changes.pipe(
-            Stream.changesWith(
-              (previous, next) =>
-                previous.version === next.version &&
-                previous.installedVersion === next.installedVersion,
-            ),
-          ),
-          installation.latestVersionChanges.pipe(Stream.changes),
-        ),
-        host.settings.changes.pipe(
-          Stream.map((current) => current.enableProviderUpdateChecks),
-          Stream.changes,
-          Stream.tap((checksEnabled) =>
-            checksEnabled
-              ? managedRuntimeState.pipe(
-                  Effect.flatMap((state) =>
-                    state !== undefined &&
-                    (state.installedVersion != null ||
-                      activeObservation?.executable.source === "path")
-                      ? Effect.forkIn(installation.checkForUpdate, driverScope)
-                      : Effect.void,
-                  ),
-                )
-              : Effect.void,
+        installation.changes.pipe(
+          Stream.changesWith(
+            (previous, next) =>
+              previous.version === next.version && previous.installedVersion === next.installedVersion,
           ),
         ),
+        installation.latestVersionChanges.pipe(Stream.changes),
       ),
       probe,
       probeUsage: usage.probe,

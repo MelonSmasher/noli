@@ -7,7 +7,6 @@ import * as ProviderHost from "./ProviderHost.ts";
 
 export interface ProviderSnapshotSettings<Settings> {
   readonly provider: Settings;
-  readonly enableProviderUpdateChecks: boolean;
 }
 
 function makeProviderSnapshotSettings<Settings>(
@@ -16,7 +15,6 @@ function makeProviderSnapshotSettings<Settings>(
 ): ProviderSnapshotSettings<Settings> {
   return {
     provider,
-    enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
   };
 }
 

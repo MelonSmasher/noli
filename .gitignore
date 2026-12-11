@@ -51,3 +51,6 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# Verified Noli Mesh helper cache (node mesh/stage-helper.ts).
+/mesh/staged/

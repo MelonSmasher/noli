@@ -150,7 +150,6 @@ export const FxDriver: ProviderDriver<FxSettings, FxDriverEnv> = {
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
             enrichProviderSnapshotWithVersionAdvisory(currentSnapshot, maintenanceCapabilities, {
-              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
             }),
           ),
           Effect.flatMap(publishSnapshot),

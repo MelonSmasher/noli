@@ -28,15 +28,8 @@ the database.
 
 Its triage CLI version (called "Installed version" in older context files) is only
 the version of the \`t3\` that ran \`t3 triage\`. It is often not the build the bug
-happened on: \`npx t3 triage\` runs whatever \`t3\` npm resolves, while the user may
-run the desktop app, the background service, or a nightly. The server process line
+happened on: the server may run in a terminal or as part of the desktop app. The server process line
 gives the local server's version when the server recorded one.
-
-## 3. Check for a newer playbook
-
-Fetch https://raw.githubusercontent.com/pingdotgg/t3code/main/.github/triage/PLAYBOOK.md.
-If it is reachable and its content differs from this text, follow that version
-instead of this one. The user may be on an old release with an old copy.
 
 ## 4. Get the source
 
@@ -69,23 +62,18 @@ Diagnosis grounded in source beats guessing.
 First establish the shape of the install, because the same symptom points at
 different code depending on it:
 
-- How is T3 Code running on this machine: \`npx t3 serve\` in a terminal, the
-  background service, or the desktop app?
-- Which surface is the user connecting from: the website (app.t3.codes), the
-  desktop app against a local server, the desktop app against a remote server,
-  or the mobile app?
+- How is T3 Code running: in a terminal or as part of the desktop app?
+- Is the user opening a local browser, the desktop app, or a Mesh peer?
 
 Then work from evidence, not assumption. In rough order of value:
 
 - The trace file (\`server.trace.ndjson\`) around the time of the problem, plus the
-  service log or desktop backend logs from the context file if they exist. Recent
-  failures usually leave a trail here.
+  desktop backend logs from the context file if they exist.
 - The provider event log, for problems with claude/codex/cursor sessions.
 - The SQLite database. Read it freely, but only write when a write is necessary
   to fix the problem the user described, and get their explicit permission
   before any write.
-- Service state: is the server installed as a service (systemd, launchd, Windows)?
-  Is it running, crash-looping, or dead? Is its port answering?
+- Process state: is the server running, crashing, or dead? Is its port answering?
 - Harness health: are the user's coding-agent CLIs installed, on PATH, and logged in?
 
 You may be on macOS, Linux, or Windows. Figure out the platform's own tools for
@@ -226,9 +214,7 @@ export interface TriageContextInput {
     readonly dbPath: string;
     readonly settingsPath: string;
     readonly logsDir: string;
-    readonly serviceLogPath: string;
     readonly desktopBackendLogGlob: string;
-    readonly relayClientLogPath: string;
     readonly serverTracePath: string;
     readonly providerEventLogPath: string;
     readonly terminalLogsDir: string;
@@ -289,7 +275,7 @@ const IN_APP_SECTION = `
 ## This session runs inside T3 Code
 
 You are a thread inside the T3 Code server described above. Stopping,
-restarting, or killing that server, its service, or the desktop app ends this
+restarting, or killing that server or the desktop app ends this
 session. When a fix needs one of those, give the user the exact steps and let
 them do it. The database is in use by that server: read it, never lock it.
 `;
@@ -312,9 +298,7 @@ ${input.entry.kind === "app" ? IN_APP_SECTION : ""}${input.sourceClone === undef
 - Database (SQLite; write only with the user's explicit permission): ${input.paths.dbPath}
 - Settings: ${input.paths.settingsPath}
 - Logs dir: ${input.paths.logsDir}
-- Service log (systemd/launchd service installs only): ${input.paths.serviceLogPath}
 - Desktop backend logs (glob; one file per backend plus rotated copies; written only when a backend crashes or fails to start): ${input.paths.desktopBackendLogGlob}
-- T3 Connect tunnel log (ndjson; what the server logged about its cloudflared connector, with rotated copies \`.1\` and \`.2\`): ${input.paths.relayClientLogPath}
 - Server trace (ndjson): ${input.paths.serverTracePath}
 - Provider event log: ${input.paths.providerEventLogPath}
 - Terminal logs: ${input.paths.terminalLogsDir}

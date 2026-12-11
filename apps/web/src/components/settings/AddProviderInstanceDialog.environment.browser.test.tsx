@@ -176,7 +176,6 @@ describe("AddProviderInstanceDialog environment routing", () => {
         config: {
           agentId: "kilo",
           distribution: "auto",
-          registryIconUrl: "https://cdn.agentclientprotocol.com/registry/v1/latest/kilo.svg",
         },
       },
     });

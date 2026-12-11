@@ -174,7 +174,6 @@ export const PiDriver: ProviderDriver<PiSettings, PiDriverEnv, Path.Path> = {
             enrichPiSnapshot({
               snapshot: currentSnapshot,
               maintenanceCapabilities,
-              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
               publishSnapshot,
             }),
           ),

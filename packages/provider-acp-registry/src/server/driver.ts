@@ -1,7 +1,5 @@
 import {
-  officialAcpRegistryIconUrlForAgentId,
   ProviderDriverKind,
-  resolveOfficialAcpRegistryIconUrl,
   type AcpRegistryOperationError,
   type AcpRegistryProbeModel,
   type CustomModelSetting,
@@ -78,7 +76,6 @@ const decodeSettings = Schema.decodeSync(AcpRegistrySettings);
 // Cache only successful authenticated probes so sign-in changes remain visible.
 const PROBE_SUCCESS_TTL_MS = 15 * 60 * 1_000;
 const PROBE_PROVISIONAL_TTL_MS = 30 * 1_000;
-const REGISTRY_REFRESH_FAILURE_BACKOFF_MS = 60 * 1_000;
 
 function acpRegistryProbeTtlMs(provider: ServerProvider): number {
   const discoveredModels = provider.models.filter((model) => !model.isCustom);
@@ -284,17 +281,11 @@ function baseSnapshot(
     readonly probeError?: AcpRegistryOperationError;
   },
 ): ServerProvider {
-  const iconUrl =
-    input.settings.source === "local"
-      ? null
-      : (resolveOfficialAcpRegistryIconUrl(input.probe?.probe.icon) ??
-        officialAcpRegistryIconUrlForAgentId(input.settings.agentId));
   return {
     instanceId: input.instanceId,
     driver: DRIVER_KIND,
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
-    ...(iconUrl ? { iconUrl } : {}),
     continuation: { groupKey: input.continuationKey },
     enabled: input.settings.enabled,
     installed: input.installed,
@@ -884,14 +875,6 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         readonly runtimeChanged: boolean;
       }) => Effect.Effect<void>,
     ) {
-      if (hasRegistryAgent) {
-        yield* catalog
-          .refreshIndex({
-            maxAgeMs: PROBE_SUCCESS_TTL_MS,
-            failureBackoffMs: REGISTRY_REFRESH_FAILURE_BACKOFF_MS,
-          })
-          .pipe(Effect.ignore);
-      }
       const currentInspection = hasRegistryAgent
         ? yield* catalog.inspect(effectiveConfig, processEnvironment).pipe(Effect.option)
         : Option.none();
@@ -993,7 +976,6 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
       getSettings: snapshotSettings.getSettings,
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
-      // Inspection may fetch the registry when its disk cache is missing; creation must not wait on that.
       initialSnapshot: () => buildInitialAcpRegistrySnapshot(readinessInput),
       checkProvider,
       enrichSnapshot: Effect.fn("enrichSnapshot")(function* ({
@@ -1001,28 +983,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         getSnapshot,
         publishSnapshot,
       }) {
-        let targetSnapshot = snapshot;
-        if (!targetSnapshot.installed) {
-          if (!hasRegistryAgent) return;
-          const refresh = catalog
-            .refreshIndex({
-              maxAgeMs: PROBE_SUCCESS_TTL_MS,
-              failureBackoffMs: REGISTRY_REFRESH_FAILURE_BACKOFF_MS,
-            })
-            .pipe(Effect.orElseSucceed(() => false));
-          const refreshed = yield* Option.isSome(runtimeCoordinator)
-            ? runtimeCoordinator.value.runBackgroundProbe(effectiveConfig.agentId, refresh)
-            : refresh.pipe(Effect.asSome);
-          if (Option.isNone(refreshed)) return;
-          targetSnapshot = yield* checkProvider;
-          if (!targetSnapshot.installed) {
-            if (refreshed.value) {
-              yield* liveSnapshotSemaphore.withPermit(publishSnapshot(targetSnapshot));
-            }
-            return;
-          }
-          yield* liveSnapshotSemaphore.withPermit(publishSnapshot(targetSnapshot));
-        }
+        if (!snapshot.installed) return;
+        const targetSnapshot = snapshot;
         const publishEnriched = ({
           provider,
           generation,
@@ -1252,8 +1214,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
             Effect.andThen(Ref.set(lastAcceptedCatalog, null)),
             Effect.andThen(invalidateEnrichmentCache),
           ),
-        )
-        .pipe(Effect.andThen(hasRegistryAgent ? catalog.invalidateIndex() : Effect.void)),
+        ),
       orchestrationAdapter,
       textGeneration: yield* makeAcpRegistryTextGeneration({
         instanceId,

@@ -10,18 +10,10 @@ vi.mock("~/env", () => env);
 describe("browser target resolver", () => {
   beforeEach(() => readPreparedConnection.mockReset());
 
-  it("refuses public relay hosts until the authenticated gateway exists", async () => {
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://relay.example.com" });
-    const { resolveDiscoveredServerUrl } = await import("./browserTargetResolver");
-    expect(
-      resolveDiscoveredServerUrl(EnvironmentId.make("environment-1"), "http://localhost:5173"),
-    ).toBe("http://localhost:5173");
-  });
-
   it("refuses a system-browser localhost URL the client has no route to", async () => {
     const { resolveReachableExternalServerUrl } = await import("./browserTargetResolver");
     const environmentId = EnvironmentId.make("environment-1");
-    readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://relay.example.com" });
+    readPreparedConnection.mockReturnValue({ httpBaseUrl: "https://example.test" });
     expect(() =>
       resolveReachableExternalServerUrl(environmentId, "http://localhost:3000/docs"),
     ).toThrow();
@@ -84,13 +76,6 @@ describe("browser target resolver", () => {
       expect(resolveExternalServerUrl(EnvironmentId.make("environment-1"), "localhost:3001/")).toBe(
         "http://192.168.1.25:3001/",
       );
-      readPreparedConnection.mockReturnValue({
-        httpBaseUrl: "http://127.0.0.1:43123",
-        target: { _tag: "SshConnectionTarget" },
-      });
-      expect(
-        resolveExternalServerUrl(EnvironmentId.make("environment-1"), "http://[::1]:8081/config"),
-      ).toBe("http://localhost:8081/config");
     } finally {
       env.isElectron = false;
     }

@@ -121,30 +121,3 @@ export const latestMuseVersion = Effect.fn("latestMuseVersion")(function* (
     { ...options, fallbackToStale: options?.fresh !== true },
   );
 });
-
-export const enrichMuseSnapshot = Effect.fn("enrichMuseSnapshot")(function* (input: {
-  readonly snapshot: ServerProvider;
-  readonly maintenanceCapabilities: ProviderMaintenanceCapabilities;
-  readonly enableProviderUpdateChecks: boolean;
-  readonly environment: NodeJS.ProcessEnv;
-}) {
-  const { snapshot } = input;
-  const options = { enableProviderUpdateChecks: input.enableProviderUpdateChecks };
-  // Mise names the version it would install, so its answer alone counts.
-  if (input.maintenanceCapabilities.lookupLatestVersion) {
-    return yield* enrichProviderSnapshotWithVersionAdvisory(
-      snapshot,
-      input.maintenanceCapabilities,
-      options,
-    );
-  }
-  const latestVersion =
-    input.enableProviderUpdateChecks && snapshot.enabled && snapshot.installed && snapshot.version
-      ? yield* latestMuseVersion(input.environment)
-      : null;
-  return yield* enrichProviderSnapshotWithVersionAdvisory(
-    snapshot,
-    { ...input.maintenanceCapabilities, latestVersion },
-    options,
-  );
-});

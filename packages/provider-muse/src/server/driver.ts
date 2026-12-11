@@ -24,7 +24,8 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import { makeManagedServerProvider } from "@t3tools/provider-core/server/managedProvider";
 import type { ProviderUsageLimitsReport } from "@t3tools/provider-core/server/snapshot";
 import { makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
-import { enrichMuseSnapshot, latestMuseVersion, museMaintenance } from "./maintenance.ts";
+import { enrichProviderSnapshotWithVersionAdvisory } from "@t3tools/provider-core/server/maintenanceResolver";
+import { latestMuseVersion, museMaintenance } from "./maintenance.ts";
 import { makeMuseEnvironment } from "./sdk.ts";
 import { museUsageReader } from "./usage.ts";
 import type * as MuseUsageHome from "./MuseUsageHome.ts";
@@ -156,16 +157,7 @@ export const MuseDriver: ProviderDriver<
       return latestVersion !== undefined ? { ...capabilities, latestVersion } : capabilities;
     });
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<MuseSettings>>({
-      // Status refresh respects update checks; explicit updates use the resolver below.
-      resolveMaintenance: (options) =>
-        host.settings.get.pipe(
-          Effect.orDie,
-          Effect.flatMap((settings) =>
-            settings.enableProviderUpdateChecks
-              ? resolveMaintenance(options)
-              : resolveInstallation(options),
-          ),
-        ),
+      resolveMaintenance: resolveInstallation,
       getSettings: snapshotSettings.getSettings,
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
@@ -179,15 +171,10 @@ export const MuseDriver: ProviderDriver<
         Effect.provideService(Path.Path, path),
       ),
       awaitEnrichmentOnRefresh: true,
-      enrichSnapshot: ({ settings, snapshot: currentSnapshot, publishSnapshot }) =>
+      enrichSnapshot: ({ snapshot: currentSnapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
-            enrichMuseSnapshot({
-              snapshot: currentSnapshot,
-              maintenanceCapabilities,
-              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
-              environment: processEnvironment,
-            }),
+            enrichProviderSnapshotWithVersionAdvisory(currentSnapshot, maintenanceCapabilities),
           ),
           Effect.provideService(HttpClient.HttpClient, httpClient),
           Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),

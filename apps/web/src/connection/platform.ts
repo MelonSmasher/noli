@@ -9,7 +9,6 @@ import {
   BearerConnectionProfile,
   BearerConnectionRegistration,
   BearerConnectionTarget,
-  ConnectionBlockedError,
   type ConnectionAttemptError,
   ConnectionTransientError,
   Connectivity,
@@ -17,27 +16,22 @@ import {
   type PlatformConnectionRegistration,
   PrimaryConnectionRegistration,
   PrimaryConnectionTarget,
-  sshTargetKey,
   Wakeups,
 } from "@t3tools/client-runtime/connection";
 import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
 import { fetchRemoteEnvironmentDescriptor } from "@t3tools/client-runtime/environment";
-import { managedRelayAccountChanges, managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import { EnvironmentRpcRequestObserver } from "@t3tools/client-runtime/rpc";
 import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/state/issues";
 import {
   AuthStandardClientScopes,
-  type DesktopBridge,
   type DesktopEnvironmentBootstrap,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentTarget,
   type EnvironmentId,
+  type MeshPairedServer,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -53,9 +47,6 @@ import {
   type PrimaryEnvironmentTarget,
 } from "../environments/primary/target";
 import { clearComposerDraftsEnvironment } from "../composerDraftStore";
-import { isHostedStaticApp } from "../hostedPairing";
-import { isLocalEnvironmentDisabled } from "../localEnvironment";
-import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { acknowledgeRpcRequest, trackRpcRequestSent } from "../rpc/requestLatencyState";
 import {
@@ -65,6 +56,8 @@ import {
 } from "./desktopLocal";
 import * as ConnectionStorage from "./storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
+import * as MeshApi from "../mesh/api";
+import { meshConnectionId } from "../mesh/connection";
 import { clientPresentationMetadata } from "./clientMetadata";
 import { m } from "../i18n/messages";
 
@@ -165,9 +158,6 @@ const layerWakeups = Wakeups.layer({
             }),
         ).pipe(Effect.asVoid),
       ),
-      managedRelayAccountChanges(appAtomRegistry).pipe(
-        Stream.map(() => "credentials-changed" as const),
-      ),
       networkPathChanges,
     ],
     { concurrency: "unbounded" },
@@ -177,7 +167,6 @@ const layerWakeups = Wakeups.layer({
 export function currentClientMetadata() {
   return clientPresentationMetadata({
     appVersion: APP_VERSION,
-    hosted: isHostedStaticApp(),
     identity: {
       userAgent: navigator.userAgent,
       platform: navigator.platform,
@@ -187,260 +176,10 @@ export function currentClientMetadata() {
   });
 }
 
-function sshPreparationError(cause: unknown) {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  if (message.toLowerCase().includes("cancel")) {
-    return new ConnectionBlockedError({
-      reason: "authentication",
-      detail: message,
-    });
-  }
-  return new ConnectionTransientError({
-    reason: "remote-unavailable",
-    detail: m(msg`Could not prepare the SSH environment: ${{ message }}`),
-  });
-}
-
-// IPC keeps running after its waiter is interrupted. A retry can adopt only
-// that interrupted waiter's unfinished setup.
-const pendingSshSetups = new Map<
-  string,
-  { readonly promise: Promise<DesktopSshEnvironmentBootstrap>; signal: AbortSignal }
->();
-
-const releaseSshTunnelClaim = (bridge: DesktopBridge, claim: string) =>
-  Effect.tryPromise({
-    try: () => bridge.releaseSshTunnelClaim(claim),
-    catch: sshPreparationError,
-  }).pipe(Effect.ignore({ log: "Warn" }));
-
-const sshSetupKey = (target: DesktopSshEnvironmentTarget, claimTunnel: boolean) =>
-  `${claimTunnel}:${sshTargetKey(target)}`;
-
-const ensureDesktopSshEnvironment = (
-  bridge: DesktopBridge,
-  target: DesktopSshEnvironmentTarget,
-  claimTunnel: boolean,
-) =>
-  Effect.tryPromise({
-    try: (signal) => {
-      const key = sshSetupKey(target, claimTunnel);
-      const pending = pendingSshSetups.get(key);
-      if (pending?.signal.aborted) {
-        pending.signal = signal;
-        return pending.promise;
-      }
-      const setup = {
-        promise: bridge.ensureSshEnvironment(target, {
-          issuePairingToken: true,
-          ...(claimTunnel ? { claimTunnel } : {}),
-        }),
-        signal,
-      };
-      pendingSshSetups.set(key, setup);
-      const forget = () => {
-        if (pendingSshSetups.get(key) === setup) pendingSshSetups.delete(key);
-      };
-      void setup.promise.then((bootstrap) => {
-        forget();
-        if (setup.signal.aborted && bootstrap.tunnelClaim !== undefined) {
-          return Effect.runPromise(releaseSshTunnelClaim(bridge, bootstrap.tunnelClaim));
-        }
-      }, forget);
-      return setup.promise;
-    },
-    catch: sshPreparationError,
-  });
-
-export const provisionDesktopSshEnvironment = Effect.fn(
-  "web.connectionPlatform.ssh.provisionDesktop",
-)(function* (
-  bridge: DesktopBridge,
-  target: DesktopSshEnvironmentTarget,
-  expectedEnvironmentId?: EnvironmentId,
-  claimTunnel = false,
-) {
-  return yield* Effect.uninterruptibleMask((restore) =>
-    Effect.gen(function* () {
-      const bootstrap = yield* restore(ensureDesktopSshEnvironment(bridge, target, claimTunnel));
-      const claim = bootstrap.tunnelClaim;
-      const provisioned = yield* restore(
-        authenticateDesktopSshEnvironment(bridge, bootstrap, expectedEnvironmentId),
-      ).pipe(
-        Effect.onExit((exit) =>
-          Exit.isFailure(exit) && claim !== undefined
-            ? releaseSshTunnelClaim(bridge, claim)
-            : Effect.void,
-        ),
-      );
-      if (claim === undefined) return provisioned;
-      return {
-        ...provisioned,
-        finishTunnelClaim: (retain: boolean) =>
-          retain ? Effect.void : releaseSshTunnelClaim(bridge, claim),
-      };
-    }),
-  );
-});
-
-const authenticateDesktopSshEnvironment = Effect.fn(
-  "web.connectionPlatform.ssh.authenticateDesktop",
-)(function* (
-  bridge: DesktopBridge,
-  bootstrap: DesktopSshEnvironmentBootstrap,
-  expectedEnvironmentId: EnvironmentId | undefined,
-) {
-  const pairingToken = bootstrap.pairingToken;
-  if (pairingToken === null) {
-    return yield* new ConnectionBlockedError({
-      reason: "authentication",
-      detail: m(msg("The SSH environment did not issue a pairing credential.")),
-    });
-  }
-  const descriptor = yield* Effect.tryPromise({
-    try: () => bridge.fetchSshEnvironmentDescriptor(bootstrap.httpBaseUrl),
-    catch: sshPreparationError,
-  });
-  if (expectedEnvironmentId !== undefined && descriptor.environmentId !== expectedEnvironmentId) {
-    return yield* new ConnectionBlockedError({
-      reason: "configuration",
-      detail: m(
-        msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
-      ),
-    });
-  }
-  const access = yield* Effect.tryPromise({
-    try: () => bridge.bootstrapSshBearerSession(bootstrap.httpBaseUrl, pairingToken),
-    catch: (cause) => {
-      const error = sshPreparationError(cause);
-      // A reused remote server on another build can fail to decode the grant
-      // the desktop's runner just minted, and answers 500 on every retry.
-      if (
-        error._tag === "ConnectionBlockedError" ||
-        descriptor.serverVersion === APP_VERSION ||
-        !error.detail.includes("[ssh_http:500]")
-      ) {
-        return error;
-      }
-      return new ConnectionBlockedError({
-        reason: "configuration",
-        detail: m(
-          msg`${{ label: descriptor.label }} runs T3 Code ${{ serverVersion: descriptor.serverVersion }}, but this desktop is ${{ appVersion: APP_VERSION }}, and that server could not accept its pairing. Restart the T3 server on ${{ label: descriptor.label }} so it runs ${{ appVersion: APP_VERSION }}, then retry.`,
-        ),
-      });
-    },
-  });
-  return {
-    environmentId: descriptor.environmentId,
-    label: descriptor.label,
-    bootstrap,
-    bearerToken: access.access_token,
-  };
-});
-
-/** Reuses SSH pairing tokens with all standard scopes to avoid adding a session on each connection. */
-export const prepareDesktopSshEnvironment = Effect.fn("web.connectionPlatform.ssh.prepareDesktop")(
-  function* (
-    bridge: DesktopBridge,
-    input: {
-      readonly target: DesktopSshEnvironmentTarget;
-      readonly expectedEnvironmentId: EnvironmentId;
-      readonly bearerToken?: string;
-    },
-  ) {
-    const bearerToken = input.bearerToken;
-    if (bearerToken !== undefined) {
-      const bootstrap = yield* Effect.tryPromise({
-        try: () => bridge.ensureSshEnvironment(input.target, { issuePairingToken: false }),
-        catch: sshPreparationError,
-      });
-      // Check identity before sending saved credentials or pairing.
-      const descriptor = yield* Effect.tryPromise({
-        try: () => bridge.fetchSshEnvironmentDescriptor(bootstrap.httpBaseUrl),
-        catch: sshPreparationError,
-      });
-      if (descriptor.environmentId !== input.expectedEnvironmentId) {
-        return yield* new ConnectionBlockedError({
-          reason: "configuration",
-          detail: m(
-            msg`That host reaches ${{ label: descriptor.label }}, a different machine. Add it as its own environment instead.`,
-          ),
-        });
-      }
-      const session = yield* Effect.tryPromise({
-        try: () => bridge.fetchSshSessionState(bootstrap.httpBaseUrl, bearerToken),
-        catch: sshPreparationError,
-      });
-      // Stored grants never widen; re-pair tokens missing newer standard scopes.
-      const granted = session.permissions ?? session.scopes ?? [];
-      if (
-        session.authenticated &&
-        AuthStandardClientScopes.every((scope) => granted.includes(scope))
-      ) {
-        return { bootstrap, bearerToken };
-      }
-    }
-    const provisioned = yield* provisionDesktopSshEnvironment(
-      bridge,
-      input.target,
-      input.expectedEnvironmentId,
-    );
-    return { bootstrap: provisioned.bootstrap, bearerToken: provisioned.bearerToken };
-  },
-);
-
-const ANALYTICS_DEVICE_ID_KEY = "t3code:analytics-device-id";
-
-// Lives as long as this browser profile's site data. Storage can be blocked, which only drops the id.
-const analyticsDevice = {
-  id: Effect.sync(
-    Option.liftThrowable(() => {
-      const existing = window.localStorage.getItem(ANALYTICS_DEVICE_ID_KEY);
-      if (existing) return existing;
-      const created = randomUUID();
-      window.localStorage.setItem(ANALYTICS_DEVICE_ID_KEY, created);
-      return created;
-    }),
-  ),
-};
-
 const layerCapabilities = Layer.effectContext(
   Effect.sync(() => {
     const presentation = ClientCapabilities.ClientPresentation.of({
       metadata: currentClientMetadata(),
-    });
-    const cloudSession = ClientCapabilities.CloudSession.of({
-      identity: Effect.sync(() =>
-        Option.fromNullishOr(appAtomRegistry.get(managedRelaySessionAtom)),
-      ),
-      clerkToken: Effect.gen(function* () {
-        const session = appAtomRegistry.get(managedRelaySessionAtom);
-        if (session === null) {
-          return yield* new ConnectionBlockedError({
-            reason: "authentication",
-            detail: m(msg("Sign in to T3 Connect to connect this environment.")),
-          });
-        }
-        const token = yield* session.readClerkToken().pipe(
-          Effect.mapError(
-            (error) =>
-              new ConnectionTransientError({
-                reason: "network",
-                detail: error.message,
-              }),
-          ),
-        );
-        if (token === null) {
-          return yield* new ConnectionBlockedError({
-            reason: "authentication",
-            detail: m(msg("The T3 Connect session is unavailable.")),
-          });
-        }
-        return token;
-      }),
-    });
-    const identity = ClientCapabilities.RelayDeviceIdentity.of({
-      deviceId: Effect.succeedNone,
     });
     const primaryAuth = ClientCapabilities.PrimaryEnvironmentAuth.of({
       bearerToken: Effect.tryPromise({
@@ -454,53 +193,8 @@ const layerCapabilities = Layer.effectContext(
           }),
       }).pipe(Effect.map(Option.fromNullishOr)),
     });
-    const ssh = ClientCapabilities.SshEnvironmentGateway.of({
-      provision: Effect.fn("web.connectionPlatform.ssh.provision")(
-        function* (target, expectedEnvironmentId) {
-          const bridge = window.desktopBridge;
-          if (bridge === undefined) {
-            return yield* new ConnectionBlockedError({
-              reason: "unsupported",
-              detail: m(msg("SSH environments are only available in the desktop app.")),
-            });
-          }
-          return yield* provisionDesktopSshEnvironment(bridge, target, expectedEnvironmentId, true);
-        },
-      ),
-      prepare: Effect.fn("web.connectionPlatform.ssh.prepare")(function* (input) {
-        const bridge = window.desktopBridge;
-        if (bridge === undefined) {
-          return yield* new ConnectionBlockedError({
-            reason: "unsupported",
-            detail: m(msg("SSH environments are only available in the desktop app.")),
-          });
-        }
-        return yield* prepareDesktopSshEnvironment(bridge, input);
-      }),
-      disconnect: Effect.fn("web.connectionPlatform.ssh.disconnect")(function* (target) {
-        const bridge = window.desktopBridge;
-        if (bridge === undefined) {
-          return;
-        }
-        pendingSshSetups.delete(sshSetupKey(target, false));
-        pendingSshSetups.delete(sshSetupKey(target, true));
-        yield* Effect.tryPromise({
-          try: () => bridge.disconnectSshEnvironment(target),
-          catch: (cause) =>
-            new ConnectionTransientError({
-              reason: "remote-unavailable",
-              detail: m(msg`Could not disconnect the SSH environment: ${{ cause: String(cause) }}`),
-            }),
-        });
-      }),
-    });
-
-    return Context.make(ClientCapabilities.CloudSession, cloudSession).pipe(
-      Context.add(ClientCapabilities.AnalyticsDevice, analyticsDevice),
-      Context.add(ClientCapabilities.PrimaryEnvironmentAuth, primaryAuth),
-      Context.add(ClientCapabilities.RelayDeviceIdentity, identity),
+    return Context.make(ClientCapabilities.PrimaryEnvironmentAuth, primaryAuth).pipe(
       Context.add(ClientCapabilities.ClientPresentation, presentation),
-      Context.add(ClientCapabilities.SshEnvironmentGateway, ssh),
     );
   }),
 );
@@ -571,6 +265,78 @@ const loadSecondaryConnectionRegistration = Effect.fn(
     expiresAtEpochMs: secondaryBearerExpiresAtEpochMs(issuedAtEpochMs, access.expires_in),
     refreshAtEpochMs: secondaryBearerRefreshAtEpochMs(issuedAtEpochMs, access.expires_in),
   };
+});
+
+const loadMeshConnectionRegistration = Effect.fn(
+  "web.connectionPlatform.loadMeshConnectionRegistration",
+)(function* (server: MeshPairedServer) {
+  const route = yield* MeshApi.openRoute(server.instanceId);
+  const descriptor = yield* fetchRemoteEnvironmentDescriptor({
+    httpBaseUrl: route.httpBaseUrl,
+  }).pipe(Effect.mapError(mapRemoteEnvironmentError));
+  const connectionId = meshConnectionId(server.instanceId);
+  const label = descriptor.label || server.name;
+  return new BearerConnectionRegistration({
+    target: new BearerConnectionTarget({
+      environmentId: descriptor.environmentId,
+      label,
+      connectionId,
+    }),
+    profile: new BearerConnectionProfile({
+      connectionId,
+      environmentId: descriptor.environmentId,
+      label,
+      httpBaseUrl: route.httpBaseUrl,
+      wsBaseUrl: route.wsBaseUrl,
+    }),
+    credential: new BearerConnectionCredential({ token: route.bearerToken }),
+  });
+});
+
+const MESH_POLL_INTERVAL = "5 seconds";
+// A restart on either side changes the local port or the session; reopening picks both up.
+const MESH_ROUTE_REFRESH_MS = 20_000;
+
+interface MeshRouteEntry {
+  readonly registration: BearerConnectionRegistration;
+  readonly refreshAtEpochMs: number;
+}
+
+/**
+ * Paired servers stay registered while they are unreachable, so they show as offline rather
+ * than vanish. Only forgetting the pairing removes one.
+ */
+const refreshMeshRoutes = Effect.fn("web.connectionPlatform.refreshMeshRoutes")(function* (
+  routes: Ref.Ref<ReadonlyMap<string, MeshRouteEntry>>,
+) {
+  const status = yield* MeshApi.status.pipe(Effect.option);
+  // A helper that is restarting lists no servers; that is not the pairings being forgotten.
+  if (Option.isNone(status) || !status.value.available) return;
+  const previous = yield* Ref.get(routes);
+  const nowEpochMs = yield* Clock.currentTimeMillis;
+  const entries = yield* Effect.forEach(
+    status.value.servers,
+    (server) => {
+      const cached = previous.get(server.instanceId);
+      if (cached !== undefined && nowEpochMs < cached.refreshAtEpochMs) {
+        return Effect.succeed([server.instanceId, cached] as const);
+      }
+      return loadMeshConnectionRegistration(server).pipe(
+        Effect.option,
+        Effect.map((built) => {
+          const registration = Option.getOrUndefined(built) ?? cached?.registration;
+          return registration === undefined
+            ? undefined
+            : ([
+                server.instanceId,
+                { registration, refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS },
+              ] as const);
+        }),
+      );
+    },
+    { concurrency: "unbounded" },
+  );
+  yield* Ref.set(routes, new Map(entries.filter((entry) => entry !== undefined)));
 });
 
 // The bridge has no topology event. Cache registrations until bearer credentials near expiry.
@@ -709,13 +475,17 @@ export function secondaryRegistrationsToRetainAfterTopologyRead(
 const layerPlatformConnectionSource = Layer.effect(
   PlatformConnectionSource.PlatformConnectionSource,
   Effect.gen(function* () {
-    if (isHostedStaticApp() || isLocalEnvironmentDisabled()) {
-      return PlatformConnectionSource.PlatformConnectionSource.of({
-        registrations: Stream.empty,
-      });
-    }
     const cacheRef = yield* Ref.make(new Map<string, CachedPlatformRegistration>());
     const rejectedRef = yield* Ref.make(new Map<string, RejectedSecondaryBootstrap>());
+    // Dialling a paired server can take seconds; it must never delay this machine's own
+    // registrations, so the routes are kept current beside the poll below.
+    const meshRoutes = yield* Ref.make<ReadonlyMap<string, MeshRouteEntry>>(new Map());
+    yield* Stream.tick(MESH_POLL_INTERVAL).pipe(
+      Stream.mapEffect(() => refreshMeshRoutes(meshRoutes)),
+      Stream.runDrain,
+      Effect.provide(FetchHttpClient.layer),
+      Effect.forkScoped,
+    );
 
     const buildPlatformRegistrations = Effect.gen(function* () {
       const previous = yield* Ref.get(cacheRef);
@@ -861,6 +631,9 @@ const layerPlatformConnectionSource = Layer.effect(
         yield* Ref.set(rejectedRef, nextRejected);
       }
 
+      for (const { registration } of (yield* Ref.get(meshRoutes)).values()) {
+        registrations.push(registration);
+      }
       yield* Ref.set(cacheRef, next);
       return registrations as ReadonlyArray<PlatformConnectionRegistration>;
     }).pipe(Effect.provide(FetchHttpClient.layer));

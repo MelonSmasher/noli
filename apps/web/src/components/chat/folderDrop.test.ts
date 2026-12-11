@@ -1,4 +1,4 @@
-import { BearerConnectionTarget, SshConnectionTarget } from "@t3tools/client-runtime/connection";
+import { BearerConnectionTarget } from "@t3tools/client-runtime/connection";
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -69,17 +69,6 @@ describe("folderDropTarget", () => {
         connection: savedServer("http://192.168.1.20:3773"),
       },
       "local",
-    ],
-    [
-      "an SSH forward on loopback",
-      {
-        ...thinClient,
-        connection: {
-          target: new SshConnectionTarget({ ...base, connectionId: "ssh-1" }),
-          httpBaseUrl: "http://127.0.0.1:41000",
-        },
-      },
-      "remote",
     ],
   ] as const)("targets %s", (_name, input, expected) => {
     expect(folderDropTarget(input)).toEqual(expected);

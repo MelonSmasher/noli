@@ -1,5 +1,3 @@
-import { m } from "../i18n/messages";
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { AuthProvidersManageScope, PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
@@ -22,54 +20,6 @@ import {
 import { Button } from "./ui/button";
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
-
-// `refreshModels` always drops the server's hour-long latest-version cache. `modelCatalogOnly`
-// drops it only when the model manifest changed.
-export function useCheckProviderUpdates() {
-  const gt = useGT();
-  const { environments } = useEnvironments();
-  const manageableIds = useEnvironmentsWithScope(environments, AuthProvidersManageScope);
-  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
-    reportFailure: false,
-  });
-  const inFlight = useRef<Promise<void> | null>(null);
-
-  const check = async (quiet: boolean) => {
-    const failures = await Promise.all(
-      environments
-        .filter(
-          (environment) =>
-            environment.connection.phase === "connected" &&
-            manageableIds.has(environment.environmentId),
-        )
-        .map(async ({ environmentId, label }) => {
-          const result = await refreshProviders({ environmentId, input: { refreshModels: true } });
-          if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return [];
-          const error = squashAtomCommandFailure(result);
-          return [`${label}: ${thrownErrorMessage(error, m) ?? gt`Refresh failed.`}`];
-        }),
-    );
-    const lines = failures.flat();
-    if (quiet || lines.length === 0) return;
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Could not check provider updates`,
-        description: <span className="whitespace-pre-line">{lines.join("\n")}</span>,
-      }),
-    );
-  };
-
-  // A repeat click must not start a second model rediscovery while one is running.
-  return ({ quiet = false }: { readonly quiet?: boolean } = {}) => {
-    if (inFlight.current) return inFlight.current;
-    const running = check(quiet).finally(() => {
-      inFlight.current = null;
-    });
-    inFlight.current = running;
-    return running;
-  };
-}
 
 export function useProviderUpdates() {
   const { environments } = useEnvironments();

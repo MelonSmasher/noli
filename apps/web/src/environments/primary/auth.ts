@@ -2,7 +2,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type {
   AuthBrowserSessionResult,
   AuthClientMetadata,
-  AuthConnectDeviceRequest,
   AuthEnvironmentScope,
   ServerAuthSessionMethod,
   AuthSessionId,
@@ -28,12 +27,6 @@ const PrimaryEnvironmentRequestOperation = Schema.Literals([
   "fetch-session-state",
   "exchange-bootstrap-credential",
   "fetch-environment-descriptor",
-  "create-pairing-credential",
-  "list-pairing-links",
-  "revoke-pairing-link",
-  "list-client-sessions",
-  "revoke-client-session",
-  "revoke-other-client-sessions",
 ]);
 type PrimaryEnvironmentRequestOperation = typeof PrimaryEnvironmentRequestOperation.Type;
 
@@ -42,23 +35,17 @@ export class PrimaryEnvironmentRequestError extends Schema.TaggedError<PrimaryEn
   {
     operation: PrimaryEnvironmentRequestOperation,
     status: Schema.Number,
-    pairingLinkId: Schema.optional(Schema.String),
-    sessionId: Schema.optional(Schema.String),
     cause: Schema.Defect(),
   },
 ) {
   static fromCause(input: {
     readonly operation: PrimaryEnvironmentRequestOperation;
     readonly cause: unknown;
-    readonly pairingLinkId?: string;
-    readonly sessionId?: string;
   }): PrimaryEnvironmentRequestError {
     const status = readHttpApiStatus(input.cause) ?? 500;
     return new PrimaryEnvironmentRequestError({
       operation: input.operation,
       status,
-      ...(input.pairingLinkId !== undefined ? { pairingLinkId: input.pairingLinkId } : {}),
-      ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
       cause: input.cause,
     });
   }
@@ -108,16 +95,6 @@ export class PrimaryEnvironmentPairingCredentialRequiredError extends Schema.Tag
 }
 
 const isEnvironmentHttpCommonError = Schema.is(EnvironmentHttpCommonError);
-
-export interface ServerPairingLinkRecord {
-  readonly id: string;
-  readonly scopes: ReadonlyArray<AuthEnvironmentScope>;
-  readonly subject: string;
-  readonly label?: string;
-  readonly createdAt: string;
-  readonly expiresAt: string;
-  readonly connectDeviceRequest?: AuthConnectDeviceRequest;
-}
 
 export interface ServerClientSessionRecord {
   readonly sessionId: AuthSessionId;
@@ -211,7 +188,6 @@ function readEnvironmentHttpErrorStatus(error: EnvironmentHttpCommonErrorType): 
       return 401;
     case "EnvironmentScopeRequiredError":
     case "EnvironmentOperationForbiddenError":
-    case "EnvironmentConnectApprovalPendingError":
       return 403;
     case "EnvironmentResourceNotFoundError":
       return 404;

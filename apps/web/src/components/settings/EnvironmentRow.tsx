@@ -1,71 +1,27 @@
-import {
-  type ConnectionTarget,
-  connectionRouteId,
-  connectionRouteLabelText,
-  connectionRoutes,
-} from "@t3tools/client-runtime/connection";
-import type { DesktopSshEnvironmentTarget, EnvironmentMachineKind } from "@t3tools/contracts";
-import * as Option from "effect/Option";
+import type { EnvironmentMachineKind } from "@t3tools/contracts";
 import { msg, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
-import { usePreparedConnection } from "~/state/session";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
+import { isMeshConnectionTarget } from "~/mesh/connection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { m, type MessageResolver } from "../../i18n/messages";
 
-const T3_CONNECT_NAME = "T3 Connect";
-
-export function formatDesktopSshTarget(target: DesktopSshEnvironmentTarget): string {
-  const host =
-    target.port && target.hostname.includes(":") ? `[${target.hostname}]` : target.hostname;
-  const authority = target.username ? `${target.username}@${host}` : host;
-  return target.port ? `${authority}:${target.port}` : authority;
-}
-
 export function environmentTransportLabel(
   environment: EnvironmentPresentation,
-  activeTarget: ConnectionTarget | null = null,
   resolve: MessageResolver = m,
 ): string {
   const { entry } = environment;
   if (entry.target._tag === "PrimaryConnectionTarget") return resolve(msg("This machine"));
-  const routes = connectionRoutes(entry);
-  if (routes.length > 1) {
-    const active =
-      activeTarget === null
-        ? undefined
-        : routes.find(
-            (route) => connectionRouteId(route.target) === connectionRouteId(activeTarget),
-          );
-    return active === undefined
-      ? connectionRouteLabelText(routes[0]!, resolve)
-      : resolve(msg`via ${{ route: connectionRouteLabelText(active, resolve) }}`);
-  }
-  if (environment.relayManaged) return T3_CONNECT_NAME;
   if (isDesktopLocalConnectionTarget(entry.target)) return "WSL";
-  if (
-    entry.target._tag === "SshConnectionTarget" &&
-    Option.isSome(entry.profile) &&
-    entry.profile.value._tag === "SshConnectionProfile"
-  ) {
-    return `SSH ${formatDesktopSshTarget(entry.profile.value.target)}`;
-  }
-  return environment.displayUrl ?? resolve(msg("Remote link"));
+  if (isMeshConnectionTarget(entry.target)) return resolve(msg("Noli Mesh"));
+  return environment.label;
 }
 
 export function useEnvironmentTransportLabel(environment: EnvironmentPresentation): string {
-  const prepared = usePreparedConnection(environment.environmentId);
-  const resolve = useMessages();
-  return environmentTransportLabel(
-    environment,
-    environment.connection.phase === "connected" && prepared._tag === "Some"
-      ? prepared.value.target
-      : null,
-    resolve,
-  );
+  return environmentTransportLabel(environment, useMessages());
 }
 
 export function EnvironmentTransportLabel(props: {

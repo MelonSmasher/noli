@@ -1,0 +1,145 @@
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  MeshCommand,
+  MeshOpenRouteInput,
+  type MeshSessionGrant,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as Mesh from "./Mesh.ts";
+import * as MeshIngress from "./MeshIngress.ts";
+import * as MeshSessions from "./MeshSessions.ts";
+
+const NO_STORE = { "cache-control": "no-store" };
+const notFound = HttpServerResponse.empty({ status: 404 });
+
+/**
+ * What a paired controller may ask of this server: the session bootstrap, the descriptor, the
+ * sockets, and the API behind its session. Sign-in pages, credential exchange, session
+ * management, MCP OAuth, webhooks and the web app itself belong to people at this machine.
+ */
+const controllerMayRequest = (path: string) =>
+  path === "/ws" ||
+  path.startsWith("/ws/") ||
+  path === "/.well-known/t3/environment" ||
+  (path.startsWith("/api/") &&
+    !path.startsWith("/api/hooks/") &&
+    (!path.startsWith("/api/auth/") ||
+      path === "/api/auth/session" ||
+      path.startsWith("/api/auth/websocket-ticket")));
+
+export const layerIngressGate = HttpRouter.middleware(
+  (httpEffect) =>
+    Effect.flatMap(MeshIngress.MeshIngress, (ingress) =>
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+        Option.isNone(ingress.peerOf(request)) ||
+        controllerMayRequest(request.url.split("?", 1)[0] ?? "")
+          ? httpEffect
+          : Effect.succeed(notFound),
+      ),
+    ),
+  { global: true },
+);
+
+/**
+ * The paired controller's side of "no second code": its helper-authenticated stream asks for the
+ * session this server keeps for it. Nothing reaches this handler except through the ingress.
+ */
+const layerSessionRoute = HttpRouter.add(
+  "POST",
+  Mesh.MESH_SESSION_PATH,
+  Effect.gen(function* () {
+    const ingress = yield* MeshIngress.MeshIngress;
+    const sessions = yield* MeshSessions.MeshSessions;
+    const peer = ingress.peerOf(yield* HttpServerRequest.HttpServerRequest);
+    if (Option.isNone(peer)) return notFound;
+    return yield* sessions.tokenFor(peer.value).pipe(
+      Effect.map((bearerToken) =>
+        HttpServerResponse.jsonUnsafe({ bearerToken } satisfies MeshSessionGrant, {
+          headers: NO_STORE,
+        }),
+      ),
+      Effect.catch((error) =>
+        Effect.logWarning("Refused a Mesh controller session", { reason: error.reason }).pipe(
+          Effect.as(HttpServerResponse.empty({ status: 403 })),
+        ),
+      ),
+    );
+  }),
+);
+
+/**
+ * Mesh management belongs to a person at this machine. A controller reaching in over the Mesh
+ * must never approve pairings, revoke others or open routes onward from here.
+ */
+const localSession = Effect.fnUntraced(function* (scope: AuthEnvironmentScope) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  if (Option.isSome((yield* MeshIngress.MeshIngress).peerOf(request))) return false;
+  const auth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+  return Option.exists(session, (value) => value.scopes.includes(scope));
+});
+
+const unauthorized = HttpServerResponse.empty({ status: 401 });
+const meshFailure = (error: { readonly reason: string; readonly detail: string }) =>
+  HttpServerResponse.jsonUnsafe(
+    { reason: error.reason, detail: error.detail },
+    { status: 409, headers: NO_STORE },
+  );
+
+const decodeCommand = Schema.decodeUnknownEffect(MeshCommand);
+const decodeOpenRoute = Schema.decodeUnknownEffect(MeshOpenRouteInput);
+const badRequest = HttpServerResponse.empty({ status: 400 });
+
+const layerStatusRoute = HttpRouter.add(
+  "GET",
+  "/api/mesh/status",
+  Effect.gen(function* () {
+    if (!(yield* localSession(AuthAccessReadScope))) return unauthorized;
+    return HttpServerResponse.jsonUnsafe(yield* (yield* Mesh.Mesh).status, { headers: NO_STORE });
+  }),
+);
+
+const layerCommandRoute = HttpRouter.add(
+  "POST",
+  "/api/mesh/command",
+  Effect.gen(function* () {
+    if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const command = yield* request.json.pipe(Effect.flatMap(decodeCommand), Effect.option);
+    if (Option.isNone(command)) return badRequest;
+    return yield* (yield* Mesh.Mesh).run(command.value).pipe(
+      Effect.map((status) => HttpServerResponse.jsonUnsafe(status, { headers: NO_STORE })),
+      Effect.catch((error) => Effect.succeed(meshFailure(error))),
+    );
+  }),
+);
+
+const layerRouteRoute = HttpRouter.add(
+  "POST",
+  "/api/mesh/route",
+  Effect.gen(function* () {
+    if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const input = yield* request.json.pipe(Effect.flatMap(decodeOpenRoute), Effect.option);
+    if (Option.isNone(input)) return badRequest;
+    return yield* (yield* Mesh.Mesh).openRoute(input.value.instanceId).pipe(
+      Effect.map((route) => HttpServerResponse.jsonUnsafe(route, { headers: NO_STORE })),
+      Effect.catch((error) => Effect.succeed(meshFailure(error))),
+    );
+  }),
+);
+
+export const layerRoutes = Layer.mergeAll(
+  layerSessionRoute,
+  layerStatusRoute,
+  layerCommandRoute,
+  layerRouteRoute,
+);

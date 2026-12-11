@@ -313,24 +313,6 @@ export function applyServerConfigProjection(
               : { shellRevealInFileManagerKind: payload.shellRevealInFileManagerKind }),
           };
         }
-        if (payload.remoteOpenTargets !== undefined) {
-          next = {
-            ...next,
-            remoteOpenTargets: reuseUnchanged(
-              projection.config.remoteOpenTargets,
-              payload.remoteOpenTargets,
-            ),
-          };
-        }
-        if (payload.directEndpoints !== undefined) {
-          next = {
-            ...next,
-            directEndpoints: reuseUnchanged(
-              projection.config.directEndpoints,
-              payload.directEndpoints,
-            ),
-          };
-        }
         return {
           config: reuseUnchanged(projection.config, next),
           latestEvent: event,

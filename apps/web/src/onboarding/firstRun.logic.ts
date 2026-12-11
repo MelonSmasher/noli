@@ -145,9 +145,3 @@ export function resolveFirstRunDecision(input: FirstRunDecisionInput): {
     : { decision: "app", persistCompletion: input.workspaceAuthoritative };
 }
 
-export function resolveHostedFirstRunDecision(hydrated: boolean): {
-  readonly decision: FirstRunDecision;
-  readonly persistCompletion: boolean;
-} {
-  return { decision: hydrated ? "app" : "pending", persistCompletion: false };
-}

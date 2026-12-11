@@ -1,12 +1,9 @@
 import type {
   AuthAccessSnapshot,
-  AuthApproveConnectDeviceInput,
-  AuthRevokeConnectDeviceInput,
   AuthAccessStreamEvent,
   AuthAccessStreamSnapshotEvent,
   AuthCreatePairingCredentialInput,
   AuthRevokeClientSessionInput,
-  AuthRevokePairingLinkInput,
 } from "@t3tools/contracts";
 import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -22,7 +19,6 @@ import { createEnvironmentCommand, createEnvironmentSubscriptionAtomFamily } fro
 const ACCESS_REQUEST_TIMEOUT_MS = 8_000;
 
 export const EMPTY_AUTH_ACCESS_SNAPSHOT: AuthAccessSnapshot = {
-  pairingLinks: [],
   clientSessions: [],
 };
 
@@ -42,16 +38,6 @@ export function applyAuthAccessStreamEvent(
   switch (event.type) {
     case "snapshot":
       return event.payload;
-    case "pairingLinkUpserted":
-      return {
-        ...current,
-        pairingLinks: upsertByKey(current.pairingLinks, event.payload, (value) => value.id),
-      };
-    case "pairingLinkRemoved":
-      return {
-        ...current,
-        pairingLinks: current.pairingLinks.filter((value) => value.id !== event.payload.id),
-      };
     case "clientUpserted":
       return {
         ...current,
@@ -101,17 +87,6 @@ export function createAuthEnvironmentAtoms<R, E>(
           request: ({ client, headers }) => client.pairingCredential({ headers, payload: input }),
         }),
     }),
-    revokePairingLink: createEnvironmentCommand(runtime, {
-      label: "environment-data:server:auth-revoke-pairing-link",
-      execute: (input: AuthRevokePairingLinkInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.revokePairingLink(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.revokePairingLink({ headers, payload: input }),
-        }),
-    }),
     revokeClient: createEnvironmentCommand(runtime, {
       label: "environment-data:server:auth-revoke-client",
       execute: (input: AuthRevokeClientSessionInput) =>
@@ -133,29 +108,6 @@ export function createAuthEnvironmentAtoms<R, E>(
           timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
           request: ({ client, headers }) => client.revokeOtherClients({ headers }),
         }).pipe(Effect.map((result) => result.revokedCount)),
-    }),
-    approveConnectDevice: createEnvironmentCommand(runtime, {
-      label: "environment-data:server:auth-approve-connect-device",
-      execute: (input: AuthApproveConnectDeviceInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.approveConnectDevice(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) =>
-            client.approveConnectDevice({ headers, payload: input }),
-        }),
-    }),
-    revokeConnectDevice: createEnvironmentCommand(runtime, {
-      label: "environment-data:server:auth-revoke-connect-device",
-      execute: (input: AuthRevokeConnectDeviceInput) =>
-        executeConnectedEnvironmentHttpRequest({
-          group: "auth",
-          method: "POST",
-          url: (urls) => urls.revokeConnectDevice(),
-          timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.revokeConnectDevice({ headers, payload: input }),
-        }),
     }),
     accessChanges: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:auth-access-changes",

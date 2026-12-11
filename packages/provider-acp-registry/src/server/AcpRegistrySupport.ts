@@ -13,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 import type { AcpRegistryDistributionPreference } from "../settings.ts";
 import type { AcpRegistrySettings } from "../settings.ts";
-import { cliArchiveTarCommand } from "@t3tools/shared/cliRelease";
+import { cliArchiveTarCommand } from "@t3tools/shared/releaseArchive";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   mergePathEntries,
@@ -49,8 +49,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
-
-const ACP_REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
 const MAX_REGISTRY_BYTES = 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
@@ -533,11 +531,6 @@ export class AcpRegistryCatalog extends Context.Service<
     readonly prepare: (
       input: AcpRegistryPrepareInput,
     ) => Effect.Effect<AcpRegistryPrepareResult, AcpRegistryError>;
-    readonly refreshIndex: (options?: {
-      readonly maxAgeMs?: number;
-      readonly failureBackoffMs?: number;
-    }) => Effect.Effect<boolean, AcpRegistryError>;
-    readonly invalidateIndex: () => Effect.Effect<void>;
     readonly inspect: (
       settings: AcpRegistrySettings,
       environment?: NodeJS.ProcessEnv,
@@ -577,7 +570,6 @@ export interface AcpRegistryCatalogOptions {
   readonly toolsDir: string;
   /** Owns the temp files of agents whose unpacker cannot clean up after a kill. */
   readonly runtimeTempDir?: string;
-  readonly registryUrl?: string;
 }
 
 // Unpacks about 140 MB into TEMP on every launch and cannot remove it when the process is killed.
@@ -720,9 +712,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   });
   const linuxLibc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const platformTarget = resolveAcpRegistryPlatformTarget(platform, architecture, linuxLibc);
-  const registryUrl = input.registryUrl ?? ACP_REGISTRY_URL;
   const registryDirectory = path.join(input.cacheDir, "acp-registry");
-  const registryCachePath = path.join(registryDirectory, "registry.json");
   const installsDirectory = input.toolsDir;
   const agentInstallRoot = (agent: AcpRegistryAgent) =>
     path.join(installsDirectory, agent.id, encodeURIComponent(agent.version));
@@ -748,26 +738,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     );
   });
   const packageReceiptsDirectory = path.join(registryDirectory, "package-installs");
-  interface RegistryCacheState {
-    readonly index: AcpRegistryIndex | undefined;
-    // Unset while holding a cold disk cache, after a fallback, or after invalidateIndex.
-    readonly fetchedAtMs: number | undefined;
-    readonly failedAtMs: number | undefined;
-    readonly lastFailure: AcpRegistryError | undefined;
-    readonly fetchRevision: number;
-    readonly attemptRevision: number;
-    readonly invalidationGeneration: number;
-  }
-  const registryState = yield* Ref.make<RegistryCacheState>({
-    index: undefined,
-    fetchedAtMs: undefined,
-    failedAtMs: undefined,
-    lastFailure: undefined,
-    fetchRevision: 0,
-    attemptRevision: 0,
-    invalidationGeneration: 0,
-  });
-  const registrySemaphore = yield* Semaphore.make(1);
   // Long installs must only block operations on the same agent.
   const installPermits = new Map<string, Semaphore.Semaphore>();
   const withInstallPermit = (agentId: string) => {
@@ -904,304 +874,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     return value;
   });
 
-  const decodeRegistryText = Effect.fn("AcpRegistryCatalog.decodeRegistryText")(function* (
-    text: string,
-  ) {
-    const decoded = yield* decodeJson(text).pipe(
-      Effect.mapError(
-        (cause) =>
-          new AcpRegistryError({
-            reason: "registry_unavailable",
-            detail: "ACP Registry returned invalid JSON.",
-            cause,
-          }),
-      ),
-    );
-    const envelope = yield* decodeRegistryIndexEnvelope(decoded).pipe(
-      Effect.mapError(
-        (cause) =>
-          new AcpRegistryError({
-            reason: "registry_unavailable",
-            detail: "ACP Registry returned an invalid index.",
-            cause,
-          }),
-      ),
-    );
-    const agents = envelope.agents.flatMap((candidate) => {
-      const decodedAgent = decodeRegistryAgent(candidate);
-      return Option.isSome(decodedAgent) ? [decodedAgent.value] : [];
-    });
-    const discarded = envelope.agents.length - agents.length;
-    if (discarded > 0) {
-      yield* Effect.logWarning("ignored invalid ACP Registry entries", { discarded });
-    }
-    return { version: envelope.version, agents } satisfies AcpRegistryIndex;
-  });
-
-  const readCachedRegistry = fileSystem
-    .readFileString(registryCachePath)
-    .pipe(Effect.flatMap(decodeRegistryText), Effect.option);
-
-  const writeRegistryCache = (text: string) =>
-    random.uuidV4().pipe(
-      Effect.flatMap((id) => {
-        const temporaryPath = `${registryCachePath}.${process.pid}-${id}.tmp`;
-        return fileSystem
-          .makeDirectory(registryDirectory, { recursive: true })
-          .pipe(
-            Effect.andThen(fileSystem.writeFileString(temporaryPath, text)),
-            Effect.andThen(fileSystem.rename(temporaryPath, registryCachePath)),
-            Effect.ensuring(fileSystem.remove(temporaryPath, { force: true }).pipe(Effect.ignore)),
-          );
-      }),
-      Effect.ignore,
-    );
-
-  const fetchRegistry = Effect.fn("AcpRegistryCatalog.fetchRegistry")(function* () {
-    yield* assertHttpsUrl(registryUrl, "ACP Registry index URL must use HTTPS.");
-    const response = yield* httpClient.execute(HttpClientRequest.get(registryUrl)).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.mapError(
-        (cause) =>
-          new AcpRegistryError({
-            reason: "registry_unavailable",
-            detail: `Could not fetch ACP Registry index from ${registryUrl}.`,
-            cause,
-          }),
-      ),
-      Effect.timeoutOrElse({
-        duration: REGISTRY_REQUEST_TIMEOUT,
-        orElse: () =>
-          Effect.fail(
-            new AcpRegistryError({
-              reason: "registry_unavailable",
-              detail: "Timed out fetching ACP Registry index.",
-            }),
-          ),
-      }),
-    );
-    const collected = yield* collectUint8StreamText({
-      stream: response.stream,
-      maxBytes: MAX_REGISTRY_BYTES + 1,
-    }).pipe(
-      Effect.mapError(
-        (cause) =>
-          new AcpRegistryError({
-            reason: "registry_unavailable",
-            detail: "Could not read ACP Registry response body.",
-            cause,
-          }),
-      ),
-      Effect.timeoutOrElse({
-        duration: REGISTRY_REQUEST_TIMEOUT,
-        orElse: () =>
-          Effect.fail(
-            new AcpRegistryError({
-              reason: "registry_unavailable",
-              detail: "Timed out reading ACP Registry response body.",
-            }),
-          ),
-      }),
-    );
-    if (collected.truncated || collected.bytes > MAX_REGISTRY_BYTES) {
-      return yield* new AcpRegistryError({
-        reason: "registry_unavailable",
-        detail: `ACP Registry index exceeds ${MAX_REGISTRY_BYTES} bytes.`,
-      });
-    }
-    if (collected.invalidUtf8) {
-      return yield* new AcpRegistryError({
-        reason: "registry_unavailable",
-        detail: "ACP Registry index is not valid UTF-8.",
-      });
-    }
-    const registry = yield* decodeRegistryText(collected.text);
-    yield* writeRegistryCache(collected.text);
-    return registry;
-  });
-
-  const refreshRegistry = Effect.fn("AcpRegistryCatalog.refreshRegistry")(function* (options?: {
-    readonly maxAgeMs?: number;
-    readonly failureBackoffMs?: number;
-    readonly observedFetchRevision?: number;
-    readonly observedAttemptRevision?: number;
-  }) {
-    const initial = yield* Ref.get(registryState);
-    const startFetchRevision = options?.observedFetchRevision ?? initial.fetchRevision;
-    const startAttemptRevision = options?.observedAttemptRevision ?? initial.attemptRevision;
-    const maxAgeMs = options?.maxAgeMs;
-    const failureBackoffMs = options?.failureBackoffMs;
-    return yield* registrySemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        const current = yield* Ref.get(registryState);
-        const now = yield* Clock.currentTimeMillis;
-        if (
-          maxAgeMs !== undefined &&
-          current.index !== undefined &&
-          current.fetchedAtMs !== undefined &&
-          now >= current.fetchedAtMs &&
-          now - current.fetchedAtMs < maxAgeMs
-        ) {
-          return { index: current.index, changed: false };
-        }
-        if (
-          current.index !== undefined &&
-          (current.fetchRevision !== startFetchRevision ||
-            (failureBackoffMs !== undefined && current.attemptRevision !== startAttemptRevision))
-        ) {
-          return { index: current.index, changed: false };
-        }
-        if (
-          failureBackoffMs !== undefined &&
-          current.index === undefined &&
-          current.attemptRevision !== startAttemptRevision &&
-          current.lastFailure !== undefined
-        ) {
-          return yield* current.lastFailure;
-        }
-        if (
-          failureBackoffMs !== undefined &&
-          current.failedAtMs !== undefined &&
-          now >= current.failedAtMs &&
-          now - current.failedAtMs < failureBackoffMs
-        ) {
-          if (current.index !== undefined) return { index: current.index, changed: false };
-          if (current.lastFailure !== undefined) return yield* current.lastFailure;
-        }
-
-        const startInvalidationGeneration = current.invalidationGeneration;
-        const previousIndex = current.index;
-        const outcome = yield* fetchRegistry().pipe(
-          Effect.map((index) => ({ _tag: "fetched" as const, index })),
-          Effect.catch((networkError) =>
-            Effect.gen(function* () {
-              // Prefer an already-loaded index over disk so a cache-write failure cannot regress it.
-              const inMemory = (yield* Ref.get(registryState)).index;
-              if (inMemory !== undefined) {
-                return { _tag: "fallback" as const, index: inMemory, error: networkError };
-              }
-              const cached = yield* readCachedRegistry;
-              if (Option.isSome(cached)) {
-                return { _tag: "fallback" as const, index: cached.value, error: networkError };
-              }
-              return { _tag: "failed" as const, error: networkError };
-            }),
-          ),
-        );
-        const completedAt = yield* Clock.currentTimeMillis;
-        if (outcome._tag === "fetched") {
-          const changed =
-            previousIndex !== undefined &&
-            encodeUnknownJson(previousIndex) !== encodeUnknownJson(outcome.index);
-          yield* Ref.update(registryState, (state) => {
-            const invalidatedMidFlight =
-              state.invalidationGeneration !== startInvalidationGeneration;
-            return {
-              ...state,
-              index: outcome.index,
-              fetchedAtMs: invalidatedMidFlight ? state.fetchedAtMs : completedAt,
-              failedAtMs: invalidatedMidFlight ? state.failedAtMs : undefined,
-              lastFailure: invalidatedMidFlight ? state.lastFailure : undefined,
-              fetchRevision: invalidatedMidFlight ? state.fetchRevision : state.fetchRevision + 1,
-              attemptRevision: invalidatedMidFlight
-                ? state.attemptRevision
-                : state.attemptRevision + 1,
-            };
-          });
-          return { index: outcome.index, changed };
-        }
-        yield* Ref.update(registryState, (state) => {
-          const invalidatedMidFlight = state.invalidationGeneration !== startInvalidationGeneration;
-          return {
-            ...state,
-            index: state.index ?? (outcome._tag === "fallback" ? outcome.index : undefined),
-            fetchedAtMs: invalidatedMidFlight ? state.fetchedAtMs : undefined,
-            failedAtMs: invalidatedMidFlight ? state.failedAtMs : completedAt,
-            lastFailure: invalidatedMidFlight ? state.lastFailure : outcome.error,
-            attemptRevision: invalidatedMidFlight
-              ? state.attemptRevision
-              : state.attemptRevision + 1,
-          };
-        });
-        if (outcome._tag === "fallback") {
-          return { index: outcome.index, changed: false };
-        }
-        return yield* outcome.error;
-      }),
-    );
-  });
-
-  const recentRegistry = Effect.fn("AcpRegistryCatalog.recentRegistry")(function* (
-    maxAgeMs = REGISTRY_SEARCH_MAX_AGE_MS,
-    failureBackoffMs?: number,
-  ) {
-    const current = yield* Ref.get(registryState);
-    const now = yield* Clock.currentTimeMillis;
-    // A clock moved back makes the stamp untrustworthy, so it counts as stale.
-    if (
-      current.index !== undefined &&
-      current.fetchedAtMs !== undefined &&
-      now >= current.fetchedAtMs &&
-      now - current.fetchedAtMs < maxAgeMs
-    ) {
-      return { index: current.index, changed: false };
-    }
-    if (
-      failureBackoffMs !== undefined &&
-      current.index !== undefined &&
-      current.failedAtMs !== undefined &&
-      now >= current.failedAtMs &&
-      now - current.failedAtMs < failureBackoffMs
-    ) {
-      return { index: current.index, changed: false };
-    }
-    return yield* refreshRegistry({
-      maxAgeMs,
-      ...(failureBackoffMs === undefined ? {} : { failureBackoffMs }),
-      observedFetchRevision: current.fetchRevision,
-      observedAttemptRevision: current.attemptRevision,
-    });
-  });
-
-  const refreshIndex: AcpRegistryCatalog["Service"]["refreshIndex"] = Effect.fn(
-    "AcpRegistryCatalog.refreshIndex",
-  )(function* (options) {
-    const result =
-      options?.maxAgeMs === undefined
-        ? yield* refreshRegistry(
-            options?.failureBackoffMs === undefined
-              ? undefined
-              : { failureBackoffMs: options.failureBackoffMs },
-          )
-        : yield* recentRegistry(options.maxAgeMs, options.failureBackoffMs);
-    return result.changed;
-  });
-
-  const invalidateIndex: AcpRegistryCatalog["Service"]["invalidateIndex"] = Effect.fn(
-    "AcpRegistryCatalog.invalidateIndex",
-  )(function* () {
-    yield* Ref.update(registryState, (current) => ({
-      ...current,
-      fetchedAtMs: undefined,
-      failedAtMs: undefined,
-      lastFailure: undefined,
-      invalidationGeneration: current.invalidationGeneration + 1,
-    }));
-  });
-
-  const loadRegistry = Effect.fn("AcpRegistryCatalog.loadRegistry")(function* () {
-    const current = (yield* Ref.get(registryState)).index;
-    if (current !== undefined) return current;
-
-    const cached = yield* readCachedRegistry;
-    if (Option.isNone(cached)) return (yield* refreshRegistry()).index;
-    // Publish without waiting on an in-flight refresh, while letting a completed refresh win.
-    return yield* Ref.modify(registryState, (state) =>
-      state.index !== undefined
-        ? ([state.index, state] as const)
-        : ([cached.value, { ...state, index: cached.value }] as const),
-    );
-  });
+  const registry: AcpRegistryIndex = { version: "1", agents: [] };
 
   const runCommand = Effect.fn("AcpRegistryCatalog.runCommand")(function* (
     command: string,
@@ -1969,7 +1642,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
 
   const search: AcpRegistryCatalog["Service"]["search"] = Effect.fn("AcpRegistryCatalog.search")(
     function* (input) {
-      const { index: registry } = yield* recentRegistry();
       const ranked = [];
       const managerAvailability = new Map<string, boolean>();
       for (const agent of registry.agents) {
@@ -2008,7 +1680,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           license: agent.license ?? null,
           website: agent.website ?? null,
           repository: agent.repository ?? null,
-          icon: agent.icon ?? null,
+          icon: null,
           distribution: distribution.kind,
           integrity:
             distribution.kind === "binary" && distribution.binaryTarget?.sha256 !== undefined
@@ -2021,7 +1693,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
 
   const prepare: AcpRegistryCatalog["Service"]["prepare"] = Effect.fn("AcpRegistryCatalog.prepare")(
     function* (input) {
-      const { index: registry } = yield* refreshRegistry();
       const agent = yield* findAgent(registry, input.agentId);
       const distribution = yield* compatibleDistribution(agent, "auto");
       if (distribution.kind === "binary") {
@@ -2073,7 +1744,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       }
       const agentId = settings.agentId.trim();
       if (agentId.length === 0) return { status: "unconfigured" } as const;
-      const registry = yield* loadRegistry();
       const agent = registry.agents.find((candidate) => candidate.id === agentId);
       if (agent === undefined) return { status: "not_found", agentId } as const;
       const documentationUrl = agent.website ?? agent.repository;
@@ -2263,7 +1933,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
     } satisfies ResolvedAcpRegistryAgent;
   });
 
-  // A cached index can pin a version whose archive was since removed upstream.
   const resolve: AcpRegistryCatalog["Service"]["resolve"] = Effect.fn("AcpRegistryCatalog.resolve")(
     function* (settings, cwd, environment) {
       if (settings.source === "local") {
@@ -2299,31 +1968,7 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
           },
         } satisfies ResolvedAcpRegistryAgent;
       }
-      const registry = yield* loadRegistry();
-      return yield* resolveWithRegistry(settings, cwd, environment, registry).pipe(
-        Effect.catchIf(
-          (error) => error.reason === "download_failed",
-          (error) =>
-            Effect.gen(function* () {
-              const { index: latest } = yield* refreshRegistry().pipe(Effect.mapError(() => error));
-              const agentId = settings.agentId.trim();
-              const identityIn = (index: AcpRegistryIndex) => {
-                const agent = index.agents.find((candidate) => candidate.id === agentId);
-                if (agent === undefined) return undefined;
-                const distribution = resolveAcpRegistryDistribution({
-                  agent,
-                  preference: settings.distribution,
-                  platformTarget,
-                });
-                return distribution === undefined
-                  ? undefined
-                  : registryLaunchIdentity({ version: agent.version, distribution });
-              };
-              if (identityIn(latest) === identityIn(registry)) return yield* error;
-              return yield* resolveWithRegistry(settings, cwd, environment, latest);
-            }),
-        ),
-      );
+      return yield* resolveWithRegistry(settings, cwd, environment, registry);
     },
   );
 
@@ -2422,8 +2067,6 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
   return AcpRegistryCatalog.of({
     search,
     prepare,
-    refreshIndex,
-    invalidateIndex,
     inspect,
     resolve,
     uninstallManagedBinary,

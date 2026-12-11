@@ -9,10 +9,8 @@ import {
   type AuthBrowserSessionResult,
   type AuthClientMetadata,
   type AuthClientSession,
-  type AuthConnectDevice,
-  type AuthCreatePairingCredentialInput,
   type AuthEnvironmentScope,
-  type AuthPairingLink,
+
   type AuthPairingCredentialResult,
   type AuthSessionId,
   type AuthSessionState,
@@ -25,7 +23,6 @@ import {
   type DpopFailureReason as DpopFailureReasonType,
   mcpClientScopes,
 } from "@t3tools/contracts";
-import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -46,12 +43,11 @@ import * as EnvironmentAuthPolicy from "./EnvironmentAuthPolicy.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
+import * as MeshIngress from "../mesh/MeshIngress.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ManagedLimits from "../policy/managedLimits.ts";
-import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import {
   MCP_APPROVAL_SUBJECT_PREFIX,
   PEER_LINK_PAIRING_SUBJECT_PREFIX,
@@ -60,9 +56,6 @@ import { requestUrl } from "../requestUrl.ts";
 
 const DEFAULT_SESSION_SUBJECT = "cli-issued-session";
 export const INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT = "administrative-bootstrap";
-/** Sessions and pairing links T3 Connect minted for a device signed in to the linked account. */
-export const CLOUD_CONNECT_SUBJECT = "cloud-connect";
-
 export interface IssuedPairingLink {
   readonly id: string;
   readonly credential: string;
@@ -72,6 +65,8 @@ export interface IssuedPairingLink {
   readonly createdAt: DateTime.Utc;
   readonly expiresAt: DateTime.Utc;
 }
+
+type StartupPairingCredential = Pick<IssuedPairingLink, "id" | "credential" | "label" | "expiresAt">;
 
 export interface IssuedBearerSession {
   readonly sessionId: AuthSessionId;
@@ -279,99 +274,6 @@ export class ServerAuthDpopReplayKeyCalculationError extends Schema.TaggedError<
   }
 }
 
-export class ServerAuthLinkedCloudAccountVerificationError extends Schema.TaggedError<ServerAuthLinkedCloudAccountVerificationError>()(
-  "ServerAuthLinkedCloudAccountVerificationError",
-  {
-    ...serverAuthInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Could not verify the linked cloud account.";
-  }
-}
-
-export class ServerAuthLinkedCloudAccountReadError extends Schema.TaggedError<ServerAuthLinkedCloudAccountReadError>()(
-  "ServerAuthLinkedCloudAccountReadError",
-  {
-    ...serverAuthInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Could not read the linked cloud account.";
-  }
-}
-
-export class ServerAuthLinkedCloudAccountMissingError extends Schema.TaggedError<ServerAuthLinkedCloudAccountMissingError>()(
-  "ServerAuthLinkedCloudAccountMissingError",
-  {},
-) {
-  override get message(): string {
-    return "Cloud linked user is not installed for this environment.";
-  }
-}
-
-export class ServerAuthCloudLinkJwtSigningError extends Schema.TaggedError<ServerAuthCloudLinkJwtSigningError>()(
-  "ServerAuthCloudLinkJwtSigningError",
-  {
-    ...serverAuthInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to sign cloud link JWT.";
-  }
-}
-
-export class ServerAuthCloudMintPublicKeyMissingError extends Schema.TaggedError<ServerAuthCloudMintPublicKeyMissingError>()(
-  "ServerAuthCloudMintPublicKeyMissingError",
-  {},
-) {
-  override get message(): string {
-    return "Cloud mint public key is not installed for this environment.";
-  }
-}
-
-export class ServerAuthCloudRelayIssuerMissingError extends Schema.TaggedError<ServerAuthCloudRelayIssuerMissingError>()(
-  "ServerAuthCloudRelayIssuerMissingError",
-  {},
-) {
-  override get message(): string {
-    return "Cloud relay issuer is not installed for this environment.";
-  }
-}
-
-export class ServerAuthCloudHealthJwtSigningError extends Schema.TaggedError<ServerAuthCloudHealthJwtSigningError>()(
-  "ServerAuthCloudHealthJwtSigningError",
-  {
-    ...serverAuthInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to sign cloud health JWT.";
-  }
-}
-
-export class ServerAuthCloudMintJwtSigningError extends Schema.TaggedError<ServerAuthCloudMintJwtSigningError>()(
-  "ServerAuthCloudMintJwtSigningError",
-  {
-    ...serverAuthInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to sign cloud mint JWT.";
-  }
-}
-
-export class ServerAuthConnectDevicesError extends Schema.TaggedError<ServerAuthConnectDevicesError>()(
-  "ServerAuthConnectDevicesError",
-  {
-    ...serverAuthInternalErrorContext,
-  },
-) {
-  override get message(): string {
-    return "Failed to update T3 Connect devices.";
-  }
-}
-
 export const ServerAuthInternalError = Schema.Union([
   ServerAuthBootstrapCredentialValidationError,
   ServerAuthSessionCredentialValidationError,
@@ -387,15 +289,6 @@ export const ServerAuthInternalError = Schema.Union([
   ServerAuthWebSocketTokenIssueError,
   ServerAuthDpopReplayStateRecordError,
   ServerAuthDpopReplayKeyCalculationError,
-  ServerAuthLinkedCloudAccountVerificationError,
-  ServerAuthLinkedCloudAccountReadError,
-  ServerAuthLinkedCloudAccountMissingError,
-  ServerAuthCloudLinkJwtSigningError,
-  ServerAuthCloudMintPublicKeyMissingError,
-  ServerAuthCloudRelayIssuerMissingError,
-  ServerAuthCloudHealthJwtSigningError,
-  ServerAuthCloudMintJwtSigningError,
-  ServerAuthConnectDevicesError,
 ]);
 export type ServerAuthInternalError = typeof ServerAuthInternalError.Type;
 export const isServerAuthInternalError = Schema.is(ServerAuthInternalError);
@@ -467,16 +360,6 @@ export const serverAuthInvalidRequestReason = (
 ): "invalid_scope" | "scope_not_granted" =>
   error._tag === "ServerAuthInvalidScopeError" ? "invalid_scope" : "scope_not_granted";
 
-/** The credential is fine, but the host has not approved this T3 Connect device yet. */
-export class ServerAuthConnectApprovalPendingError extends Schema.TaggedError<ServerAuthConnectApprovalPendingError>()(
-  "ServerAuthConnectApprovalPendingError",
-  {},
-) {
-  override get message(): string {
-    return "This T3 Connect device is waiting for approval.";
-  }
-}
-
 export class ServerAuthMcpApprovalCodeError extends Schema.TaggedError<ServerAuthMcpApprovalCodeError>()(
   "ServerAuthMcpApprovalCodeError",
   { reason: Schema.Literals(["unknown_or_used", "not_a_pairing_code", "insufficient_scope"]) },
@@ -530,7 +413,6 @@ export class EnvironmentAuth extends Context.Service<
       AuthAccessTokenResult,
       | ServerAuthInvalidCredentialError
       | ServerAuthInvalidRequestError
-      | ServerAuthConnectApprovalPendingError
       | ServerAuthInternalError
     >;
     readonly renewAccessToken: (
@@ -549,54 +431,32 @@ export class EnvironmentAuth extends Context.Service<
       readonly proofKeyThumbprint?: string;
       readonly purpose?: "startup";
       readonly mcpApproval?: AuthMcpClientAccess;
-      readonly requiresConnectApproval?: boolean;
     }) => Effect.Effect<
       IssuedPairingLink,
-      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
-    >;
-    /**
-     * The one-time credential T3 Connect hands a device. With approval required, an untrusted
-     * device key gets one that waits for approval, and keeps it across retries.
-     */
-    readonly issueConnectCredential: (input: {
-      readonly proofKeyThumbprint: string;
-      readonly requireApproval: boolean;
-    }) => Effect.Effect<
-      { readonly credential: string; readonly expiresAt: DateTime.Utc },
-      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
-    >;
-    readonly approveConnectDevice: (
-      pairingLinkId: string,
-    ) => Effect.Effect<boolean, ServerAuthInternalError>;
-    /** Pairing link ids of waiting devices that show this code; more than one is ambiguous. */
-    readonly connectRequestsShowingCode: (
-      verificationCode: string,
-    ) => Effect.Effect<ReadonlyArray<string>, ServerAuthInternalError>;
-    /** Trusted devices that show this code; more than one is ambiguous. */
-    readonly connectDevicesShowingCode: (
-      verificationCode: string,
-    ) => Effect.Effect<ReadonlyArray<AuthConnectDevice>, ServerAuthInternalError>;
-    readonly listConnectDevices: () => Effect.Effect<
-      ReadonlyArray<AuthConnectDevice>,
       ServerAuthInternalError
     >;
-    /** Stops trusting a device key and ends the sessions it holds. */
-    readonly revokeConnectDevice: (
-      proofKeyThumbprint: string,
-    ) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly issuePairingCredential: (
-      input?: AuthCreatePairingCredentialInput,
+      input?: {
+        readonly access?: AuthMcpClientAccess;
+        readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
+        readonly purpose?: "peer-link";
+        readonly label?: string;
+      },
     ) => Effect.Effect<
-      AuthPairingCredentialResult,
-      ServerAuthInternalError | ManagedLimits.ManagedPolicyRefusedError
+      StartupPairingCredential & { readonly access?: AuthMcpClientAccess; readonly purpose?: "peer-link" },
+      ServerAuthInternalError
     >;
+    readonly issueMcpApprovalCode: (input: {
+      readonly access: AuthMcpClientAccess;
+      readonly label?: string;
+    }) => Effect.Effect<AuthPairingCredentialResult, ServerAuthInternalError>;
     readonly issueStartupPairingCredential: () => Effect.Effect<
-      AuthPairingCredentialResult,
+      StartupPairingCredential,
       ServerAuthInternalError
     >;
     readonly listPairingLinks: (input?: {
       readonly excludeSubjects?: ReadonlyArray<string>;
-    }) => Effect.Effect<ReadonlyArray<AuthPairingLink>, ServerAuthInternalError>;
+    }) => Effect.Effect<ReadonlyArray<PairingGrantStore.PairingLink>, ServerAuthInternalError>;
     readonly revokePairingLink: (id: string) => Effect.Effect<boolean, ServerAuthInternalError>;
     readonly issueSession: (input?: {
       readonly ttl?: Duration.Duration;
@@ -760,7 +620,6 @@ function parseDpopToken(request: HttpServerRequest.HttpServerRequest): string | 
 export function selectRequestCredential(
   request: HttpServerRequest.HttpServerRequest,
   cookieName: string,
-  legacyCookieName: string | undefined,
 ) {
   const cookieToken = request.cookies[cookieName];
   if (cookieToken) {
@@ -777,18 +636,13 @@ export function selectRequestCredential(
     return { token: dpopToken, source: "dpop" } as const;
   }
 
-  const legacyToken = legacyCookieName ? request.cookies[legacyCookieName] : undefined;
-  if (legacyToken !== undefined) {
-    return { token: legacyToken, source: "legacy-cookie" } as const;
-  }
-
   return undefined;
 }
 
 type RequestCredentialSource = NonNullable<ReturnType<typeof selectRequestCredential>>["source"];
 
 export const isBrowserCookieCredential = (source: RequestCredentialSource | "dev-cookie") =>
-  source === "cookie" || source === "legacy-cookie" || source === "dev-cookie";
+  source === "cookie" || source === "dev-cookie";
 
 function firstHeaderValue(value: string | undefined): string | undefined {
   const first = value?.split(",")[0]?.trim().toLowerCase();
@@ -813,8 +667,7 @@ function isBrowserOriginAllowed(
   }
   if (originHost === "") return false;
   return (
-    originHost === firstHeaderValue(request.headers.host) ||
-    originHost === firstHeaderValue(request.headers["x-forwarded-host"])
+    originHost === firstHeaderValue(request.headers.host)
   );
 }
 
@@ -827,8 +680,21 @@ export const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const descriptor = yield* policy.getDescriptor();
   const config = yield* ServerConfig.ServerConfig;
-  const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
   const devAuth = resolveReusableDevAuth(config);
+  const meshIngress = yield* MeshIngress.MeshIngress;
+
+  // A connection the Mesh helper handed in carries only its own controller's session, and that
+  // session is accepted on no other connection. Cookies and other tokens mean nothing there.
+  const admitOn =
+    (request: HttpServerRequest.HttpServerRequest) =>
+    <S extends { readonly subject: string }>(session: S) =>
+      MeshIngress.sessionAdmitted(meshIngress.peerOf(request), session.subject)
+        ? Effect.succeed(session)
+        : Effect.fail(
+            new ServerAuthInvalidCredentialError({
+              diagnostic: "This session is not accepted on this connection.",
+            }),
+          );
 
   const authenticateToken = (
     token: string,
@@ -859,11 +725,7 @@ export const make = Effect.gen(function* () {
     );
 
   const resolveRequestCredential = (request: HttpServerRequest.HttpServerRequest) => {
-    const selectedCredential = selectRequestCredential(
-      request,
-      sessions.cookieName,
-      sessions.legacyCookieName,
-    );
+    const selectedCredential = selectRequestCredential(request, sessions.cookieName);
     const hasAuthorization = request.headers.authorization !== undefined;
     const devCookieToken = devAuth ? request.cookies[devAuth.cookieName] : undefined;
     return (
@@ -900,6 +762,7 @@ export const make = Effect.gen(function* () {
       );
     }
     return authenticateToken(credential.token).pipe(
+      Effect.flatMap(admitOn(request)),
       Effect.flatMap((session) => {
         if (session.proofKeyThumbprint) {
           if (!dpopToken || dpopToken !== credential.token) {
@@ -955,9 +818,6 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.getSessionState"),
     );
 
-  // T3 Connect credential issuance, DPoP exchanges and device revocation take turns. Two mints
-  // at once would open two requests with one code, and a revoke landing between an exchange
-  // spending its credential and trusting the key would be undone by that exchange.
   const connectTrustLock = yield* Semaphore.make(1);
 
   // Counts "revoke all others" runs. An exchange or sign-in approval that began before a run
@@ -1056,31 +916,19 @@ export const make = Effect.gen(function* () {
       readonly requestedScopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly requiredScopes?: ReadonlyArray<AuthEnvironmentScope>;
       readonly allowedSubject?: string;
-      /** Shown to approvers when the credential waits on T3 Connect device approval. */
-      readonly requestMetadata?: AuthClientMetadata;
     },
   ): Effect.Effect<
     ResolvedBootstrapGrant,
     | ServerAuthInvalidCredentialError
     | ServerAuthInternalError
     | ServerAuthScopeNotGrantedError
-    | ServerAuthConnectApprovalPendingError
   > => {
     if (!devAuth?.matches(credential)) {
       return bootstrapCredentials.consume(credential, input).pipe(
-        Effect.catchTags({
-          BootstrapCredentialConnectApprovalPendingError: (pending) =>
-            recordConnectRequest(pending.pairingLinkId, input?.requestMetadata).pipe(
-              Effect.andThen(Effect.fail(new ServerAuthConnectApprovalPendingError({}))),
-            ),
-        }),
         Effect.mapError((cause) =>
           cause._tag === "BootstrapCredentialScopeNotGrantedError"
             ? new ServerAuthScopeNotGrantedError({})
-            : cause._tag === "ServerAuthConnectApprovalPendingError" ||
-                cause._tag === "ServerAuthConnectDevicesError"
-              ? cause
-              : toBootstrapExchangeError(cause),
+            : toBootstrapExchangeError(cause),
         ),
       );
     }
@@ -1145,18 +993,8 @@ export const make = Effect.gen(function* () {
       const exchangeSince = (revocationsAtStart: number) =>
         resolveBootstrapGrant(credential, {
           ...input,
-          requestMetadata,
           ...(requestedScopes !== undefined ? { requestedScopes } : {}),
         }).pipe(
-          // Every T3 Connect key that gets in is remembered, so turning approval on later
-          // keeps the devices already in use and lists them for review.
-          Effect.tap((grant) =>
-            grant.subject === CLOUD_CONNECT_SUBJECT && input?.proofKeyThumbprint
-              ? bootstrapCredentials
-                  .trustConnectDevice(input.proofKeyThumbprint, requestMetadata)
-                  .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })))
-              : Effect.void,
-          ),
           Effect.flatMap((grant) =>
             Effect.gen(function* () {
               const grantedScopes =
@@ -1166,8 +1004,7 @@ export const make = Effect.gen(function* () {
               if (grantedScopes.length === 0) {
                 return yield* new ServerAuthScopeNotGrantedError({});
               }
-              // Only plain pairing links renew. T3 Connect, CLI, desktop and peer sessions keep
-              // their own lifetimes, so unlinking Connect or rotating a credential still cuts off.
+              // Only plain pairing grants renew automatically.
               const renewable =
                 input?.proofKeyThumbprint !== undefined &&
                 grant.method === "one-time-token" &&
@@ -1211,7 +1048,7 @@ export const make = Effect.gen(function* () {
       );
     };
 
-  const toPairingCredential = (issued: IssuedPairingLink): AuthPairingCredentialResult => ({
+  const toPairingCredential = (issued: IssuedPairingLink): StartupPairingCredential => ({
     id: issued.id,
     credential: issued.credential,
     ...(issued.label ? { label: issued.label } : {}),
@@ -1229,7 +1066,6 @@ export const make = Effect.gen(function* () {
         ...(input?.proofKeyThumbprint ? { proofKeyThumbprint: input.proofKeyThumbprint } : {}),
         ...(input?.purpose ? { purpose: input.purpose } : {}),
         ...(input?.mcpApproval ? { mcpApproval: input.mcpApproval } : {}),
-        ...(input?.requiresConnectApproval ? { requiresConnectApproval: true } : {}),
       });
       return {
         id: issued.id,
@@ -1244,18 +1080,7 @@ export const make = Effect.gen(function* () {
     Effect.mapError((cause) => new ServerAuthPairingLinkCreationError({ cause })),
   );
 
-  const createPairingLink: EnvironmentAuth["Service"]["createPairingLink"] = Effect.fn(
-    "EnvironmentAuth.createPairingLink",
-  )(function* (input) {
-    // The startup link is for a browser on this machine; every other link lets a device pair.
-    if (input?.purpose !== "startup" && !ManagedLimits.allowsRemoteClients(managedPolicy)) {
-      return yield* ManagedLimits.refuseRemoteClients(
-        managedPolicy,
-        "so this server cannot create pairing links",
-      );
-    }
-    return yield* issuePairingLink(input);
-  });
+  const createPairingLink = issuePairingLink;
 
   const listPairingLinks: EnvironmentAuth["Service"]["listPairingLinks"] = (input) =>
     bootstrapCredentials.listActive().pipe(
@@ -1283,100 +1108,6 @@ export const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ServerAuthPairingLinkRevocationError({ cause })),
       Effect.withSpan("EnvironmentAuth.revokePairingLink"),
     );
-
-  const recordConnectRequest = (pairingLinkId: string, client: AuthClientMetadata | undefined) =>
-    client === undefined
-      ? Effect.void
-      : bootstrapCredentials
-          .recordConnectRequestClient(pairingLinkId, client)
-          .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
-
-  const issueConnectCredential: EnvironmentAuth["Service"]["issueConnectCredential"] = Effect.fn(
-    "EnvironmentAuth.issueConnectCredential",
-  )(function* ({ proofKeyThumbprint, requireApproval }) {
-    return yield* issueConnectCredentialLocked({ proofKeyThumbprint, requireApproval }).pipe(
-      connectTrustLock.withPermits(1),
-    );
-  });
-  // Untraced: the issueConnectCredential span above already covers it.
-  const issueConnectCredentialLocked = Effect.fnUntraced(function* ({
-    proofKeyThumbprint,
-    requireApproval,
-  }: Parameters<EnvironmentAuth["Service"]["issueConnectCredential"]>[0]) {
-    const mustWait =
-      requireApproval &&
-      !(yield* bootstrapCredentials
-        .isConnectDeviceTrusted(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause }))));
-    if (mustWait) {
-      const pending = yield* bootstrapCredentials
-        .findPendingConnect(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
-      if (Option.isSome(pending)) {
-        return { credential: pending.value.credential, expiresAt: pending.value.expiresAt };
-      }
-    }
-    const issued = yield* createPairingLink({
-      scopes: AuthStandardClientScopes,
-      subject: CLOUD_CONNECT_SUBJECT,
-      // Long enough for someone to notice the request and approve it.
-      ttl: mustWait ? Duration.minutes(10) : Duration.minutes(2),
-      label: "T3 Connect",
-      proofKeyThumbprint,
-      ...(mustWait ? { requiresConnectApproval: true } : {}),
-    });
-    return { credential: issued.credential, expiresAt: issued.expiresAt };
-  });
-
-  const approveConnectDevice: EnvironmentAuth["Service"]["approveConnectDevice"] = (
-    pairingLinkId,
-  ) =>
-    bootstrapCredentials.approveConnectRequest(pairingLinkId).pipe(
-      Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
-      Effect.withSpan("EnvironmentAuth.approveConnectDevice"),
-    );
-
-  const connectRequestsShowingCode: EnvironmentAuth["Service"]["connectRequestsShowingCode"] =
-    Effect.fn("EnvironmentAuth.connectRequestsShowingCode")(function* (verificationCode) {
-      const wanted = normalizeVerificationCode(verificationCode);
-      const links = yield* bootstrapCredentials
-        .listActive()
-        .pipe(Effect.mapError((cause) => new ServerAuthPairingLinksListError({ cause })));
-      return links.flatMap((link) =>
-        link.connectDeviceRequest !== undefined &&
-        normalizeVerificationCode(link.connectDeviceRequest.verificationCode) === wanted
-          ? [link.id]
-          : [],
-      );
-    });
-
-  const listConnectDevices: EnvironmentAuth["Service"]["listConnectDevices"] = () =>
-    bootstrapCredentials.listConnectDevices().pipe(
-      Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })),
-      Effect.withSpan("EnvironmentAuth.listConnectDevices"),
-    );
-
-  const revokeConnectDevice: EnvironmentAuth["Service"]["revokeConnectDevice"] = Effect.fn(
-    "EnvironmentAuth.revokeConnectDevice",
-  )(function* (proofKeyThumbprint) {
-    return yield* Effect.gen(function* () {
-      const removed = yield* bootstrapCredentials
-        .revokeConnectDevice(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
-      const revokedSessions = yield* sessions
-        .revokeByProofKey(proofKeyThumbprint)
-        .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-      return removed || revokedSessions > 0;
-    }).pipe(connectTrustLock.withPermits(1));
-  });
-
-  const connectDevicesShowingCode: EnvironmentAuth["Service"]["connectDevicesShowingCode"] =
-    Effect.fn("EnvironmentAuth.connectDevicesShowingCode")(function* (verificationCode) {
-      const wanted = normalizeVerificationCode(verificationCode);
-      return (yield* listConnectDevices()).filter(
-        (device) => normalizeVerificationCode(device.verificationCode) === wanted,
-      );
-    });
 
   const issueSession: EnvironmentAuth["Service"]["issueSession"] = (input) =>
     sessions
@@ -1409,7 +1140,7 @@ export const make = Effect.gen(function* () {
 
   const listSessions: EnvironmentAuth["Service"]["listSessions"] = () =>
     sessions.listActive().pipe(
-      Effect.map((activeSessions) => activeSessions.toSorted(bySessionPriority)),
+      Effect.map((activeSessions) => activeSessions.filter((session) => session.subject !== "cloud-connect").toSorted(bySessionPriority)),
       Effect.mapError((cause) => new ServerAuthSessionsListError({ cause })),
       Effect.withSpan("EnvironmentAuth.listSessions"),
     );
@@ -1446,9 +1177,14 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.issuePairingCredential"),
     );
 
+  const issueMcpApprovalCode: EnvironmentAuth["Service"]["issueMcpApprovalCode"] = (input) =>
+    createPairingLink({ scopes: mcpClientScopes(input.access), mcpApproval: input.access, ...(input.label === undefined ? {} : { label: input.label }) }).pipe(
+      Effect.map((issued) => ({ ...toPairingCredential(issued), access: input.access })),
+      Effect.withSpan("EnvironmentAuth.issueMcpApprovalCode"),
+    );
+
   const issueStartupPairingCredential: EnvironmentAuth["Service"]["issueStartupPairingCredential"] =
     () => {
-      // Unguarded: startup already refused auth policies the managed policy leaves out.
       const fallback = issuePairingLink({
         scopes: AuthAdministrativeClientScopes,
         subject: INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT,
@@ -1465,7 +1201,7 @@ export const make = Effect.gen(function* () {
               credential: devAuth.credential,
               label: "Reusable dev token",
               expiresAt: DateTime.toUtc(session.expiresAt ?? REUSABLE_DEV_SESSION_EXPIRES_AT),
-            }) satisfies AuthPairingCredentialResult,
+            }) satisfies StartupPairingCredential,
         ),
         Effect.catch((cause) =>
           SessionStore.isSessionCredentialInvalidError(cause)
@@ -1488,20 +1224,7 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.listClientSessions"),
     );
 
-  const proofKeyOf = (sessionId: AuthSessionId) =>
-    sessions
-      .proofKeyThumbprintOf(sessionId)
-      .pipe(Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })));
-
-  const revokeClient: EnvironmentAuth["Service"]["revokeClient"] = Effect.fn(
-    "EnvironmentAuth.revokeClient",
-  )(function* (sessionId) {
-    // A T3 Connect device would otherwise mint itself a new session right away.
-    return yield* Option.match(yield* proofKeyOf(sessionId), {
-      onNone: () => revokeSession(sessionId),
-      onSome: revokeConnectDevice,
-    });
-  });
+  const revokeClient = revokeSession;
 
   const revokeClientSession: EnvironmentAuth["Service"]["revokeClientSession"] = Effect.fn(
     "EnvironmentAuth.revokeClientSession",
@@ -1509,30 +1232,12 @@ export const make = Effect.gen(function* () {
     if (currentSessionId === targetSessionId) {
       return yield* new ServerAuthForbiddenOperationError({});
     }
-    const targetProofKey = Option.getOrUndefined(yield* proofKeyOf(targetSessionId));
-    // Revoking the caller's own device would cut off the caller too.
-    if (
-      targetProofKey !== undefined &&
-      Option.getOrUndefined(yield* proofKeyOf(currentSessionId)) === targetProofKey
-    ) {
-      return yield* revokeSession(targetSessionId);
-    }
     return yield* revokeClient(targetSessionId);
   });
 
   const revokeOtherClientSessions: EnvironmentAuth["Service"]["revokeOtherClientSessions"] =
     Effect.fn("EnvironmentAuth.revokeOtherClientSessions")(function* (currentSessionId) {
-      const currentProofKey = yield* sessions
-        .proofKeyThumbprintOf(currentSessionId)
-        .pipe(Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })));
-      return yield* Effect.gen(function* () {
-        yield* bootstrapCredentials
-          .revokeConnectDevicesExcept(Option.getOrNull(currentProofKey))
-          .pipe(Effect.mapError((cause) => new ServerAuthConnectDevicesError({ cause })));
-        return yield* revokeOtherSessionsExcept(currentSessionId);
-      }).pipe(
-        // Counted last, after unspent links and session rows are gone, so whatever reads the
-        // new count can no longer use either.
+      return yield* revokeOtherSessionsExcept(currentSessionId).pipe(
         Effect.ensuring(Ref.update(otherSessionRevocations, (count) => count + 1)),
         connectTrustLock.withPermits(1),
       );
@@ -1592,7 +1297,11 @@ export const make = Effect.gen(function* () {
         if (websocketTicket && websocketTicket.trim().length > 0) {
           const session = yield* sessions
             .verifyWebSocketToken(websocketTicket)
-            .pipe(mapSessionVerificationErrors, Effect.flatMap(rejectMcpClientAudience));
+            .pipe(
+              mapSessionVerificationErrors,
+              Effect.flatMap(rejectMcpClientAudience),
+              Effect.flatMap(admitOn(request)),
+            );
           if (session.audience !== undefined && session.audience !== use) {
             return yield* new ServerAuthInvalidCredentialError({
               diagnostic: `WebSocket ticket was issued for the ${session.audience} route.`,
@@ -1664,6 +1373,7 @@ export const make = Effect.gen(function* () {
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
     return sessions.verify(token).pipe(
       mapSessionVerificationErrors,
+      Effect.flatMap(admitOn(request)),
       Effect.flatMap(
         Effect.fnUntraced(function* (session) {
           if (session.subject !== MCP_CLIENT_SUBJECT || session.method !== "bearer-access-token") {
@@ -1746,8 +1456,6 @@ export const make = Effect.gen(function* () {
       Effect.catchTags({
         ServerAuthInvalidCredentialError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
-        ServerAuthConnectApprovalPendingError: () =>
-          Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "unknown_or_used" })),
         ServerAuthScopeNotGrantedError: () =>
           Effect.fail(new ServerAuthMcpApprovalCodeError({ reason: "insufficient_scope" })),
       }),
@@ -1759,11 +1467,6 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.consumeMcpApprovalCode"),
     );
 
-  yield* revokePairedClientsThePolicyDisallows(managedPolicy, {
-    sessions,
-    pairingLinks: bootstrapCredentials,
-  });
-
   return EnvironmentAuth.of({
     getDescriptor: Effect.fn("EnvironmentAuth.getDescriptor")(function () {
       return Effect.succeed(descriptor);
@@ -1773,13 +1476,8 @@ export const make = Effect.gen(function* () {
     exchangeBootstrapCredentialForAccessToken,
     renewAccessToken,
     createPairingLink,
-    issueConnectCredential,
-    approveConnectDevice,
-    connectRequestsShowingCode,
-    listConnectDevices,
-    revokeConnectDevice,
-    connectDevicesShowingCode,
     issuePairingCredential,
+    issueMcpApprovalCode,
     issueStartupPairingCredential,
     listPairingLinks,
     revokePairingLink,
@@ -1804,7 +1502,6 @@ export const make = Effect.gen(function* () {
 
 const isMcpClientAccess = Schema.is(AuthMcpClientAccess);
 
-const normalizeVerificationCode = (code: string) => code.toUpperCase().replace(/[^0-9A-Z]/g, "");
 
 /** The level an approval code's subject names, or undefined for any other code. */
 const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
@@ -1813,54 +1510,6 @@ const mcpApprovalLevel = (subject: string): AuthMcpClientAccess | undefined => {
     : undefined;
   return isMcpClientAccess(level) ? level : undefined;
 };
-
-/** Subjects of sessions and links a pairing link created, keyed by how the client paired. */
-const LINK_PAIRED_SUBJECTS = { link: "one-time-token", connect: CLOUD_CONNECT_SUBJECT } as const;
-
-/**
- * Revokes sessions and unused links from pairing the policy no longer allows, so a policy rolled
- * out to a machine that already had phones paired takes effect on the next start.
- */
-const revokePairedClientsThePolicyDisallows = Effect.fn(
-  "EnvironmentAuth.revokePairedClientsThePolicyDisallows",
-)(function* (
-  policy: ManagedPolicy.ManagedPolicy["Service"],
-  stores: {
-    readonly sessions: SessionStore.SessionStore["Service"];
-    readonly pairingLinks: PairingGrantStore.PairingGrantStore["Service"];
-  },
-) {
-  const remoteAllowed = ManagedLimits.allowsRemoteClients(policy);
-  const disallowed = new Set<string>();
-  if (!remoteAllowed) disallowed.add(LINK_PAIRED_SUBJECTS.link);
-  if (!ManagedLimits.allowsConnect(policy)) disallowed.add(LINK_PAIRED_SUBJECTS.connect);
-  if (disallowed.size === 0) return;
-  const sessions = (yield* stores.sessions.listActive()).filter(
-    (session) =>
-      disallowed.has(session.subject) ||
-      // The startup link also pairs browsers on this machine; only a device elsewhere goes.
-      (!remoteAllowed &&
-        session.subject === INTERNAL_ADMINISTRATIVE_BOOTSTRAP_SUBJECT &&
-        session.client.ipAddress !== undefined &&
-        !isLocalLoopbackHost(session.client.ipAddress)),
-  );
-  const links = (yield* stores.pairingLinks.listActive()).filter(
-    (link) =>
-      disallowed.has(link.subject) ||
-      // Approval codes let an agent elsewhere sign in, as plain codes do.
-      (!remoteAllowed && link.subject.startsWith(MCP_APPROVAL_SUBJECT_PREFIX)),
-  );
-  yield* Effect.forEach(sessions, (session) => stores.sessions.revoke(session.sessionId), {
-    discard: true,
-  });
-  yield* Effect.forEach(links, (link) => stores.pairingLinks.revoke(link.id), { discard: true });
-  if (sessions.length > 0 || links.length > 0) {
-    yield* Effect.logInfo("Revoked clients the managed policy does not allow.", {
-      sessions: sessions.length,
-      pairingLinks: links.length,
-    });
-  }
-});
 
 export const layer = Layer.effect(EnvironmentAuth, make).pipe(
   Layer.provideMerge(PairingGrantStore.layer),
@@ -1871,7 +1520,8 @@ export const layer = Layer.effect(EnvironmentAuth, make).pipe(
 const layerStorage = Layer.mergeAll(ServerSecretStore.layer, SqlitePersistence.layerCliConfig);
 
 export const layerRuntime = layer.pipe(
-  Layer.provideMerge(ManagedPolicy.layer),
+  // Commands run beside the server, which owns the ingress socket; nothing reaches them through it.
+  Layer.provide(MeshIngress.layerNone),
   Layer.provideMerge(layerStorage),
   Layer.provideMerge(ServerEnvironment.layerIdentity),
 );

@@ -4,6 +4,7 @@
 // docs/internals/16_performance-regressions.md.
 // @effect-diagnostics nodeBuiltinImport:off - NodeHttpServer takes a node:http server, and SourceMap has no Effect counterpart.
 import * as NodeHttp from "node:http";
+import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
@@ -262,13 +263,14 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     no_proxy: `${forge.env.no_proxy},storage.googleapis.com`,
   };
   const port = yield* freePort;
+  const credential = NodeCrypto.randomBytes(32).toString("hex");
   const child = yield* spawner.spawn(
     ChildProcess.make(
       node,
-      ["src/bin.ts", "serve", "--base-dir", baseDir, "--port", `${port}`, "--host", "127.0.0.1"],
+      ["src/bin.ts", "serve", "--base-dir", baseDir, "--port", `${port}`],
       {
         cwd: serverDir,
-        env,
+        env: { ...env, T3CODE_DEV_AUTH_TOKEN: credential },
         extendEnv: false,
         forceKillAfter: Duration.seconds(10),
         stdin: "ignore",
@@ -408,18 +410,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     "--json",
   ]).pipe(Effect.flatMap(({ stdout }) => threadIdOf(stdout)));
   const threads = Object.fromEntries([...ids, ["working", working]]) as Record<ThreadName, string>;
-  // Its output carries a pairing token, so errors name only its exit and length.
-  const pair = yield* cli(["pair", "--label", "client-metrics"]).pipe(
-    Effect.mapError(
-      (error) => new MetricsError({ message: "pair failed", cause: error.cause ?? error }),
-    ),
-  );
-  const pairingUrl = /https?:\/\/\S+\/pair#token=\S+/.exec(pair.stdout)?.[0];
-  if (!pairingUrl) {
-    return yield* new MetricsError({
-      message: `pair exited ${pair.exitCode} without a pairing URL (${pair.stdout.length} characters of output)`,
-    });
-  }
+  const pairingUrl = `${origin}/pair#token=${credential}`;
   const environmentId = yield* http.get(`${origin}/.well-known/t3/environment`).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.flatMap(

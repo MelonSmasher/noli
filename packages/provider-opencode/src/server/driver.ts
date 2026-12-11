@@ -790,7 +790,6 @@ export const OpenCodeDriver: ProviderDriver<
             resolveMaintenance().pipe(
               Effect.flatMap((maintenanceCapabilities) =>
                 enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenanceCapabilities, {
-                  enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
                 }),
               ),
               Effect.provideService(HttpClient.HttpClient, httpClient),

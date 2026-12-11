@@ -11,7 +11,6 @@ import { shallow } from "zustand/shallow";
 
 import { environmentCatalog } from "../connection/catalog";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
-import { expectsPrimaryEnvironment } from "./shell";
 
 const presentationConfigAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
@@ -56,7 +55,6 @@ export const environmentUnreachableAtom = Atom.family((environmentId: Environmen
     if (!catalog.isReady) return false;
     // The catalog is ready before primary discovery lands; until then it cannot prove absence.
     if (
-      expectsPrimaryEnvironment() &&
       !Array.from(catalog.entries.values()).some(
         (entry) => entry.target._tag === "PrimaryConnectionTarget",
       )

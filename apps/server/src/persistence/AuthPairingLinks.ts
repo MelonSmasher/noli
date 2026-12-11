@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlSchema from "effect/sql/SqlSchema";
 
-import { AuthClientMetadata, AuthEnvironmentScopes } from "@t3tools/contracts";
+import { AuthEnvironmentScopes } from "@t3tools/contracts";
 
 import {
   type AuthPairingLinkRepositoryError,
@@ -23,8 +23,6 @@ import {
 export const MCP_APPROVAL_SUBJECT_PREFIX = "mcp-approval:";
 export const PEER_LINK_PAIRING_SUBJECT_PREFIX = `${MCP_APPROVAL_SUBJECT_PREFIX}peer-link:`;
 
-const SqliteFlag = Schema.Literals([0, 1]);
-
 export const AuthPairingLinkRecord = Schema.Struct({
   id: Schema.String,
   credential: Schema.String,
@@ -37,10 +35,6 @@ export const AuthPairingLinkRecord = Schema.Struct({
   expiresAt: Schema.DateTimeUtcFromString,
   consumedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   revokedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-  /** Spendable only once `proofKeyThumbprint` is a trusted T3 Connect device. */
-  requiresConnectApproval: SqliteFlag,
-  connectApproved: SqliteFlag,
-  requestedClient: Schema.NullOr(Schema.fromJsonString(AuthClientMetadata)),
 });
 export type AuthPairingLinkRecord = typeof AuthPairingLinkRecord.Type;
 
@@ -52,7 +46,6 @@ export const CreateAuthPairingLinkInput = Schema.Struct({
   subject: Schema.String,
   label: Schema.NullOr(Schema.String),
   proofKeyThumbprint: Schema.NullOr(Schema.String),
-  requiresConnectApproval: Schema.optionalKey(Schema.Boolean),
   createdAt: Schema.DateTimeUtcFromString,
   expiresAt: Schema.DateTimeUtcFromString,
 });
@@ -92,30 +85,6 @@ export const GetActiveAuthPairingLinkByIdInput = Schema.Struct({
 });
 export type GetActiveAuthPairingLinkByIdInput = typeof GetActiveAuthPairingLinkByIdInput.Type;
 
-export const FindPendingConnectPairingLinkInput = Schema.Struct({
-  proofKeyThumbprint: Schema.String,
-  now: Schema.DateTimeUtcFromString,
-});
-export type FindPendingConnectPairingLinkInput = typeof FindPendingConnectPairingLinkInput.Type;
-
-/**
- * Unspent links bound to `proofKeyThumbprint`, or with `keepProofKeyThumbprint` every other bound
- * one. `includeUnbound` adds the links no key is bound to: pairing and approval codes.
- */
-export const RevokeUnspentByProofKeyInput = Schema.Struct({
-  proofKeyThumbprint: Schema.NullOr(Schema.String),
-  keepProofKeyThumbprint: Schema.NullOr(Schema.String),
-  includeUnbound: Schema.Boolean,
-  revokedAt: Schema.DateTimeUtcFromString,
-});
-export type RevokeUnspentByProofKeyInput = typeof RevokeUnspentByProofKeyInput.Type;
-
-export const RecordConnectRequestClientInput = Schema.Struct({
-  id: Schema.String,
-  client: Schema.fromJsonString(AuthClientMetadata),
-});
-export type RecordConnectRequestClientInput = typeof RecordConnectRequestClientInput.Type;
-
 const AuthPairingLinkRawDbRow = Schema.Struct({
   id: Schema.String,
   credential: Schema.Unknown,
@@ -128,9 +97,6 @@ const AuthPairingLinkRawDbRow = Schema.Struct({
   expiresAt: Schema.Unknown,
   consumedAt: Schema.Unknown,
   revokedAt: Schema.Unknown,
-  requiresConnectApproval: Schema.Unknown,
-  connectApproved: Schema.Unknown,
-  requestedClient: Schema.Unknown,
 });
 
 const decodeAuthPairingLinkDbRow = Schema.decodeUnknownEffect(AuthPairingLinkRecord);
@@ -156,17 +122,6 @@ export class AuthPairingLinkRepository extends Context.Service<
     readonly getActiveById: (
       input: GetActiveAuthPairingLinkByIdInput,
     ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
-    /** The device's open or denied request, so its retries do not stack up or re-prompt. */
-    readonly findPendingConnect: (
-      input: FindPendingConnectPairingLinkInput,
-    ) => Effect.Effect<Option.Option<AuthPairingLinkRecord>, AuthPairingLinkRepositoryError>;
-    /** Keeps the first description a device gave, so it cannot be swapped while someone decides. */
-    readonly recordConnectRequestClient: (
-      input: RecordConnectRequestClientInput,
-    ) => Effect.Effect<boolean, AuthPairingLinkRepositoryError>;
-    readonly revokeUnspentByProofKey: (
-      input: RevokeUnspentByProofKeyInput,
-    ) => Effect.Effect<ReadonlyArray<string>, AuthPairingLinkRepositoryError>;
   }
 >()("t3/persistence/AuthPairingLinks/AuthPairingLinkRepository") {}
 
@@ -201,7 +156,6 @@ export const make = Effect.gen(function* () {
           subject,
           label,
           proof_key_thumbprint,
-          requires_connect_approval,
           created_at,
           expires_at,
           consumed_at,
@@ -215,7 +169,6 @@ export const make = Effect.gen(function* () {
           ${input.subject},
           ${input.label},
           ${input.proofKeyThumbprint},
-          ${input.requiresConnectApproval ? 1 : 0},
           ${input.createdAt},
           ${input.expiresAt},
           NULL,
@@ -251,10 +204,7 @@ export const make = Effect.gen(function* () {
             proof_key_thumbprint IS NULL
             OR proof_key_thumbprint = ${proofKeyThumbprint}
           )
-          AND (
-            requires_connect_approval = 0
-            OR proof_key_thumbprint IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
-          )
+          AND subject <> 'cloud-connect'
           AND (${requestedScopes === undefined ? 1 : 0} OR EXISTS (
             SELECT 1
             FROM json_each(${JSON.stringify(requestedScopes ?? [])}) AS requested
@@ -280,13 +230,7 @@ export const make = Effect.gen(function* () {
           created_at AS "createdAt",
           expires_at AS "expiresAt",
           consumed_at AS "consumedAt",
-          revoked_at AS "revokedAt",
-          requires_connect_approval AS "requiresConnectApproval",
-          EXISTS (
-            SELECT 1 FROM auth_connect_devices
-            WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
-          ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          revoked_at AS "revokedAt"
       `,
   });
 
@@ -306,13 +250,7 @@ export const make = Effect.gen(function* () {
           created_at AS "createdAt",
           expires_at AS "expiresAt",
           consumed_at AS "consumedAt",
-          revoked_at AS "revokedAt",
-          requires_connect_approval AS "requiresConnectApproval",
-          EXISTS (
-            SELECT 1 FROM auth_connect_devices
-            WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
-          ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          revoked_at AS "revokedAt"
         FROM auth_pairing_links
         WHERE revoked_at IS NULL
           AND consumed_at IS NULL
@@ -327,17 +265,10 @@ export const make = Effect.gen(function* () {
     execute: ({ id, revokedAt }) =>
       sql`
         UPDATE auth_pairing_links
-        SET revoked_at = ${revokedAt},
-          -- Revoking a waiting approval request is a denial; see findPendingConnect.
-          connect_denied = requires_connect_approval
+        SET revoked_at = ${revokedAt}
         WHERE id = ${id}
           AND revoked_at IS NULL
           AND consumed_at IS NULL
-          -- An approved request is answered; denying it now would leave the device trusted.
-          AND NOT (
-            requires_connect_approval = 1
-            AND proof_key_thumbprint IN (SELECT proof_key_thumbprint FROM auth_connect_devices)
-          )
         RETURNING id AS "id"
       `,
   });
@@ -358,13 +289,7 @@ export const make = Effect.gen(function* () {
           created_at AS "createdAt",
           expires_at AS "expiresAt",
           consumed_at AS "consumedAt",
-          revoked_at AS "revokedAt",
-          requires_connect_approval AS "requiresConnectApproval",
-          EXISTS (
-            SELECT 1 FROM auth_connect_devices
-            WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
-          ) AS "connectApproved",
-          requested_client_json AS "requestedClient"
+          revoked_at AS "revokedAt"
         FROM auth_pairing_links
         WHERE credential = ${credential}
       `,
@@ -382,13 +307,7 @@ export const make = Effect.gen(function* () {
       created_at AS "createdAt",
       expires_at AS "expiresAt",
       consumed_at AS "consumedAt",
-      revoked_at AS "revokedAt",
-      requires_connect_approval AS "requiresConnectApproval",
-      EXISTS (
-        SELECT 1 FROM auth_connect_devices
-        WHERE auth_connect_devices.proof_key_thumbprint = auth_pairing_links.proof_key_thumbprint
-      ) AS "connectApproved",
-      requested_client_json AS "requestedClient"
+      revoked_at AS "revokedAt"
     FROM auth_pairing_links
   `;
 
@@ -402,38 +321,6 @@ export const make = Effect.gen(function* () {
           AND revoked_at IS NULL
           AND consumed_at IS NULL
           AND expires_at > ${now}
-      `,
-  });
-
-  const findPendingConnectPairingLinkRow = SqlSchema.findOneOption({
-    Request: FindPendingConnectPairingLinkInput,
-    Result: AuthPairingLinkRawDbRow,
-    execute: ({ proofKeyThumbprint, now }) =>
-      sql`
-        ${selectRow}
-        WHERE proof_key_thumbprint = ${proofKeyThumbprint}
-          AND requires_connect_approval = 1
-          -- A denied request stays the device's answer until it expires, so retries get a
-          -- dead credential back instead of prompting the approver again.
-          AND (revoked_at IS NULL OR connect_denied = 1)
-          AND consumed_at IS NULL
-          AND expires_at > ${now}
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1
-      `,
-  });
-
-  const recordConnectRequestClientRow = SqlSchema.findAll({
-    Request: RecordConnectRequestClientInput,
-    Result: Schema.Struct({ id: Schema.String }),
-    execute: ({ id, client }) =>
-      sql`
-        UPDATE auth_pairing_links
-        SET requested_client_json = ${client}
-        WHERE id = ${id}
-          AND requires_connect_approval = 1
-          AND requested_client_json IS NULL
-        RETURNING id AS "id"
       `,
   });
 
@@ -461,66 +348,6 @@ export const make = Effect.gen(function* () {
         ),
       ),
       Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.getActiveById:decodeRow")),
-    );
-
-  const findPendingConnect: AuthPairingLinkRepository["Service"]["findPendingConnect"] = (input) =>
-    findPendingConnectPairingLinkRow(input).pipe(
-      NodeSqliteClient.readOnly,
-      Effect.mapError(
-        toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.findPendingConnect:query",
-          "AuthPairingLinkRepository.findPendingConnect:decodeRow",
-        ),
-      ),
-      Effect.flatMap(decodeOptionalRow("AuthPairingLinkRepository.findPendingConnect:decodeRow")),
-    );
-
-  const recordConnectRequestClient: AuthPairingLinkRepository["Service"]["recordConnectRequestClient"] =
-    (input) =>
-      recordConnectRequestClientRow(input).pipe(
-        Effect.mapError(
-          toPersistenceSqlOrDecodeError(
-            "AuthPairingLinkRepository.recordConnectRequestClient:query",
-            "AuthPairingLinkRepository.recordConnectRequestClient:encodeRequest",
-            { pairingLinkId: input.id },
-          ),
-        ),
-        Effect.map((rows) => rows.length > 0),
-      );
-
-  const revokeUnspentByProofKeyRows = SqlSchema.findAll({
-    Request: RevokeUnspentByProofKeyInput,
-    Result: Schema.Struct({ id: Schema.String }),
-    execute: ({ proofKeyThumbprint, keepProofKeyThumbprint, includeUnbound, revokedAt }) =>
-      sql`
-        -- Only T3 Connect mints bind a proof key, so bound links are that key's connect credentials.
-        UPDATE auth_pairing_links
-        SET revoked_at = ${revokedAt}
-        WHERE revoked_at IS NULL
-          AND consumed_at IS NULL
-          AND (
-            (
-              proof_key_thumbprint IS NOT NULL
-              AND (${proofKeyThumbprint} IS NULL OR proof_key_thumbprint = ${proofKeyThumbprint})
-              AND proof_key_thumbprint IS NOT ${keepProofKeyThumbprint}
-            )
-            OR (proof_key_thumbprint IS NULL AND ${includeUnbound ? 1 : 0} = 1)
-          )
-        RETURNING id AS "id"
-      `,
-  });
-
-  const revokeUnspentByProofKey: AuthPairingLinkRepository["Service"]["revokeUnspentByProofKey"] = (
-    input,
-  ) =>
-    revokeUnspentByProofKeyRows(input).pipe(
-      Effect.mapError(
-        toPersistenceSqlOrDecodeError(
-          "AuthPairingLinkRepository.revokeUnspentByProofKey:query",
-          "AuthPairingLinkRepository.revokeUnspentByProofKey:decodeRows",
-        ),
-      ),
-      Effect.map((rows) => rows.map((row) => row.id)),
     );
 
   const create: AuthPairingLinkRepository["Service"]["create"] = (input) =>
@@ -630,9 +457,6 @@ export const make = Effect.gen(function* () {
     revoke,
     getByCredential,
     getActiveById,
-    findPendingConnect,
-    recordConnectRequestClient,
-    revokeUnspentByProofKey,
   } satisfies AuthPairingLinkRepository["Service"];
 });
 

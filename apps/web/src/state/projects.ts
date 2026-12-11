@@ -5,7 +5,7 @@ import { WS_METHODS } from "@t3tools/contracts";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { environmentShell, environmentSnapshotAtom, expectsPrimaryEnvironment } from "./shell";
+import { environmentShell, environmentSnapshotAtom } from "./shell";
 import { parseScopedProjectKey } from "@t3tools/client-runtime/environment";
 import { AVAILABLE_CONNECTION_STATE } from "@t3tools/client-runtime/connection";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -33,7 +33,6 @@ export const defaultProjectFallbackReadyAtom = Atom.family((projectKey: string |
     const catalog = get(environmentCatalog.catalogValueAtom);
     if (!catalog.isReady) return false;
     if (
-      expectsPrimaryEnvironment() &&
       !Array.from(catalog.entries.values()).some(
         (entry) => entry.target._tag === "PrimaryConnectionTarget",
       )

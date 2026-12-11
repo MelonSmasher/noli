@@ -52,7 +52,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     instanceId: options.instanceId,
     defaultReturnUrl: new URL(
       "/welcome",
-      config.devUrl ?? resolveLocalOrigin(config.host, config.port),
+      config.devUrl ?? resolveLocalOrigin(config.port),
     ).toString(),
   });
   const homeLayout = yield* resolveManagedCodexHomeLayout(
