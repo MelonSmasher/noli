@@ -1,11 +1,7 @@
 /**
- * Pairing comparison emoji, as Noli shows them.
- *
- * The Mesh helper reports a pairing's 64 TLS-exporter bits as lowercase `xxxx-xxxx-xxxx-xxxx`,
- * computed on each device and never sent. Read big-endian, the bits are ten 6-bit indices and a
- * final 4-bit one into the Matrix SAS emoji table (the Matrix specification's
- * `data-definitions/sas-emoji.json`, Apache-2.0), so no bit is lost and both Noli and this app
- * show the same 11 emoji for one code.
+ * The Mesh helper reports a pairing's 64 comparison bits as `xxxx-xxxx-xxxx-xxxx`. Read
+ * big-endian they are ten 6-bit indices and one 4-bit index into the Matrix SAS emoji table
+ * (Apache-2.0), so this app and Noli show the same 11 emoji for one code.
  */
 const SAS_EMOJI = [
   ["🐶", "Dog"],

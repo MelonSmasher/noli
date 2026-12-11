@@ -33,7 +33,7 @@ function Comparison({ code }: { readonly code: string }) {
           <span aria-hidden className="text-2xl leading-none">
             {entry.emoji}
           </span>
-          <span className="text-[10px] text-muted-foreground">{entry.name}</span>
+          <span className="text-3xs text-muted-foreground">{entry.name}</span>
         </li>
       ))}
     </ol>

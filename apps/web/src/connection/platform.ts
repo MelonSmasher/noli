@@ -25,7 +25,6 @@ import { clearIssueCommentDraftsEnvironment } from "@t3tools/client-runtime/stat
 import {
   AuthStandardClientScopes,
   type DesktopEnvironmentBootstrap,
-  type EnvironmentId,
   type MeshPairedServer,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";

@@ -169,6 +169,7 @@ async function verifyCache(directory: string, artifact: MeshArtifact) {
     throw new Error("Mesh Core cache inventory is incomplete");
   }
   if (
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone build script has no Effect runtime.
     process.platform !== "win32" &&
     ((await NodeFSP.lstat(NodePath.resolve(directory, artifact.executable.filename))).mode &
       0o111) !==
@@ -316,8 +317,10 @@ function hostTarget(): string {
       "linux/arm64": "linux-arm64",
       "win32/x64": "windows-amd64",
     } as Record<string, string>
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone build script has no Effect runtime.
   )[`${process.platform}/${process.arch}`];
   if (!target) {
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone build script has no Effect runtime.
     throw new Error(`Unsupported Mesh Core package target: ${process.platform}/${process.arch}`);
   }
   return target;

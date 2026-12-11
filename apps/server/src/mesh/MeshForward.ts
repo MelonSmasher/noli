@@ -80,10 +80,11 @@ const make = Effect.gen(function* () {
       },
       (effect) => lock.withPermits(1)(effect),
     ),
-    close: Effect.fn("MeshForward.close")(function* (instanceId) {
-      listeners.get(instanceId)?.close();
-      listeners.delete(instanceId);
-    }),
+    close: (instanceId) =>
+      Effect.sync(() => {
+        listeners.get(instanceId)?.close();
+        listeners.delete(instanceId);
+      }),
   });
 });
 

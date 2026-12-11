@@ -1,10 +1,7 @@
 /**
- * The fork ships under its own product name. Upstream spells its name in thousands of strings
- * across hundreds of files, so renaming it in source would conflict with almost every upstream
- * change. The bundles are renamed as they are built instead: this one file is the whole rename.
- *
- * Only the product name changes. Identifiers (`t3`, `T3CODE_*`, `~/.t3`, package names) stay,
- * because other programs and saved state depend on them.
+ * Renames the product as the bundles are built. Renaming it in source would touch thousands of
+ * upstream strings and conflict with nearly every upstream change. Identifiers (`t3`,
+ * `T3CODE_*`, `~/.t3`) stay: other programs and saved state depend on them.
  */
 export const PRODUCT_NAME = "Noli";
 
