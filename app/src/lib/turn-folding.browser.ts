@@ -49,16 +49,36 @@ said(0, { kind: "user_message", text: "Fix the parser" });
 said(1, working("Looking around. steers-hidden-1", "s1"));
 said(5, assistant("Reply one: the bug is in parser.ts."));
 said(6, { kind: "user_message", text: "Also add a test" });
-said(8, working("Writing it. steers-hidden-2", "s2"));
+// A steer's reply comes before its first tool call, so it stays visible (#191).
+said(8, working("Writing it. steer-reply-2", "s2"));
 said(10, assistant("Reply two: the test is added."));
 said(11, sent("Run the suite too", "steer"), "turn-steer-3");
-said(12, working("Running it. steers-hidden-3", "s3"));
+said(12, working("Running it. steer-reply-3", "s3"));
 said(20, assistant("Reply three: the suite is green."));
 said(21, sent("Update the docs", "follow_up"), "turn-follow-4");
 said(22, working("Editing. steers-hidden-4", "s4"));
 said(25, assistant("Reply four: the docs are updated."));
 said(26, { kind: "turn_ended", end: "completed", error: null, retryable: false });
-fixture = `window.__NOLI_FIXTURE__ = ${JSON.stringify({ threads: { "thread-steers": { title: "Steers fixture", items: steers } } })};\n${fixture}`;
+// Mid-turn answers (#191): each steer's reply is followed by more work; a steer ends the first run with no final answer,
+// a final answer ends the second and the third is still running. Every reply stays visible under its steer.
+const midTurn: unknown[] = [];
+function mid(seconds: number, body: unknown) {
+  midTurn.push({ id: `mid-${midTurn.length + 1}`, binding_id: "binding-mid", on_path: true, turn_id: "turn-mid", entry_id: `mid-entry-${midTurn.length + 1}`, created_ms: 1700006000000 + seconds * 1000, body });
+}
+const tool = (call: string) => ({ kind: "assistant", model: null, aborted: false, error: null, blocks: [{ type: "tool_call", name: "read", call_id: call, arguments: { path: `src/${call}.ts` }, result: { is_error: false, text: "contents" } }] });
+mid(0, { kind: "user_message", text: "Fix the lexer" });
+mid(1, working("Looking. mid-hidden-1", "m1"));
+mid(2, { kind: "user_message", text: "Which file is it in?" });
+mid(3, working("mid-reply-1: it is in lexer.ts.", "m2"));
+mid(4, working("Reading on. mid-hidden-2", "m3"));
+mid(5, sent("Is the parser affected?", "steer"));
+mid(6, working("mid-reply-2: the parser is fine.", "m4"));
+mid(7, tool("m5"));
+mid(9, assistant("mid-final-2: the lexer is fixed."));
+mid(10, { kind: "user_message", text: "Docs too?" });
+mid(11, working("mid-reply-3: checking the docs.", "m6"));
+mid(12, tool("m7"));
+fixture = `window.__NOLI_FIXTURE__ = ${JSON.stringify({ threads: { "thread-steers": { title: "Steers fixture", items: steers }, "thread-mid-turn": { title: "Mid-turn fixture", items: midTurn } } })};\n${fixture}`;
 const probe = String.raw`(() => {
   window.__turnFrames = 0;
   const frame = requestAnimationFrame.bind(window);
@@ -218,5 +238,23 @@ for (const [name, run] of [
   expect(seen.folds).toEqual(["Worked for 5.0s", "Continued for 4.0s", "Continued for 9.0s", "Worked for 5.0s"]);
   expect(seen.text).not.toContain("Replaced attempt");
   expect(seen.text).not.toContain("steers-hidden");
-  for (let turn = 1; turn <= 4; turn++) expect(seen.opened).toContain(`steers-hidden-${turn}`);
+  for (const turn of [1, 4]) expect(seen.opened).toContain(`steers-hidden-${turn}`);
+  // A steer's reply before its first tool call is the user's answer, outside the fold (#191).
+  for (const turn of [2, 3]) expect(seen.text).toContain(`steer-reply-${turn}`);
+}, 120000);
+browserTest("a steer's reply stays visible above its fold whether a steer ends the run, an answer does, or it still runs (#191)", async () => {
+  if (process.env.NOLI_TURN_BASELINE === "1") return;
+  await view!.navigate(`${origin}/?replies=12&older=0&backgroundThreads=1&seed=7`);
+  const seen = await evaluate<{ text: string; folds: string[] }>(`
+    await __turnWait('[data-thread-key="local/thread-mid-turn"] .row-hit');
+    document.querySelector('[data-thread-key="local/thread-mid-turn"] .row-hit').click();
+    await __turnWait('.thread .turn-fold'); await __turnSettle();
+    const timeline = document.querySelector('.thread .timeline');
+    return { text: timeline.textContent, folds: [...timeline.querySelectorAll('.turn-fold')].map(fold => fold.textContent.trim()) };`);
+  await screenshot("mid-turn-replies");
+  const order = ["Fix the lexer", "Worked for 1.0s", "Which file is it in?", "mid-reply-1", "Continued for 2.0s", "Is the parser affected?", "mid-reply-2", "Continued for 4.0s", "mid-final-2", "Docs too?", "mid-reply-3"];
+  for (const text of order) expect(seen.text).toContain(text);
+  expect(order.map(text => seen.text.indexOf(text))).toEqual(order.map(text => seen.text.indexOf(text)).sort((a, b) => a - b));
+  expect(seen.folds).toEqual(["Worked for 1.0s", "Continued for 2.0s", "Continued for 4.0s"]);
+  expect(seen.text).not.toContain("mid-hidden");
 }, 120000);

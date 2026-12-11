@@ -254,6 +254,40 @@ test("steers taken mid-run each end a turn: every reply stays visible, and the w
   // An edit stays with the answer of the turn that made it.
   expect(fileList(value).map(([id, files]) => [id, files.files.map(file => file.path)])).toEqual([["added:0:0", ["parser.test.ts"]]]);
 });
+// Mid-turn guidance answers a steer, then works on: that reply is never the final answer, yet it is the user's answer (#191).
+test("the reply to a steer, up to its first tool call, stays out of the fold whether the turn runs, a message ends it, or it answers (#191)", () => {
+  const steered = [
+    said("prompt", "Fix the parser", 0), item("look", blocks(read("r1")), 1 * s),
+    sent("steer", "Which file is it in?", "steer", 2 * s),
+    item("reply", blocks({ type: "thinking", text: "They asked." }, { type: "text", text: "It is in parser.ts." }, read("r2")), 3 * s),
+    item("more", blocks({ type: "text", text: "Checking the lexer." }, read("r3")), 5 * s),
+  ];
+  const cases = {
+    running: steered,
+    ended: [...steered, said("next", "Thanks", 6 * s)],
+    answered: [...steered, item("final", prose("Fixed."), 7 * s), ended("end", 8 * s)],
+  };
+  const expected = {
+    running: ["> Fix the parser", "Worked for 1.0s", "> Which file is it in?", "activity:reply:0", "It is in parser.ts.", "activity:tool:r2", "Checking the lexer.", "activity:tool:r3"],
+    ended: ["> Fix the parser", "Worked for 1.0s", "> Which file is it in?", "It is in parser.ts.", "Continued for 3.0s", "> Thanks"],
+    answered: ["> Fix the parser", "Worked for 1.0s", "> Which file is it in?", "It is in parser.ts.", "Continued for 6.0s", "Fixed."],
+  };
+  for (const [name, items] of Object.entries(cases) as [keyof typeof cases, ConversationItem[]][]) {
+    const value = present(items);
+    expect(reading(value)).toEqual(expected[name]);
+    // Only the steer's reply is kept: its thinking and the text after its first tool call fold.
+    if (name !== "running") expect(value.folds.at(-1)!.rows).toEqual(new Set(["activity:reply:0", "activity:tool:r2", "more:0:0", "activity:tool:r3"]));
+    expect([...value.terminal]).toEqual(name === "answered" ? ["final:0:0"] : []);
+    // Appending record by record projects the same.
+    const projector = new TurnPresentationProjector();
+    let projected = list(drain(projector.project([], [], "thread", new Map())));
+    for (let at = 1; at <= items.length; at++) projected = list(drain(projector.project(conversationRows(items.slice(0, at)), items.slice(0, at), "thread", new Map())));
+    expect(projected).toEqual(value.folds);
+  }
+  // A message that is no steer opens a turn whose reply folds as before.
+  const prompted = present([said("prompt", "Which file is it in?", 0), item("reply", blocks({ type: "text", text: "It is in parser.ts." }, read("r2")), 1 * s), item("more", blocks(read("r3")), 2 * s), item("final", prose("Fixed."), 3 * s), ended("end", 4 * s)]);
+  expect(reading(prompted)).toEqual(["> Which file is it in?", "Worked for 4.0s", "Fixed."]);
+});
 // A follow-up or prompt starts a response of its own in T3 (MessagesTimeline.logic.ts:917-922): Worked for….
 test("a follow-up taken mid-run ends the turn before it, whose answer stays visible; its own work folds as Worked for… (#337)", () => {
   const value = present([said("prompt", "Fix it", 0), item("work", blocks(read("r1")), 1 * s), item("answer", prose("Fixed."), 3 * s), sent("next", "And the docs?", "follow_up", 4 * s), item("edit", blocks(read("r2")), 5 * s), item("docs", prose("Docs updated."), 7 * s), ended("end", 8 * s)]);
