@@ -162,13 +162,24 @@ function answerRows(rows: GroupedConversationRow[], lastTool: ReadonlyMap<string
 }
 
 /**
+ * The agent's reply to a steer (#191): its response's text before the first tool call, whose
+ * block index `direct` holds per assistant item. Mid-turn guidance answers a steer and then works on,
+ * so the reply is never the final answer; it stays out of the fold.
+ */
+function directReply(row: GroupedConversationRow, direct: ReadonlyMap<string, number>, cut: ReadonlySet<string>): boolean {
+  if (row.kind !== "message" || !answerText(row, cut)) return false;
+  const limit = direct.get(row.item.id);
+  return limit !== undefined && Number(row.id.slice(row.item.id.length + 1).split(":")[0]) < limit;
+}
+
+/**
  * Whether a finished turn's row goes into its Worked for… history (noli#330,
- * T3 `deriveTurnFolds`). Only the final answer is outside it, with these
- * exceptions: the user's own messages, questions and approvals still waiting
- * for an answer or answered (T3 keeps an answered question, MessagesTimeline.logic.ts:1152),
- * delivered files and observed task changes (T3 likewise never folds rendered
- * output or notifications), live sub-agent cards, and work after the final
- * answer that is still running or failed.
+ * T3 `deriveTurnFolds`). Only the final answer and the reply to a steer are
+ * outside it, with these exceptions: the user's own messages, questions and
+ * approvals still waiting for an answer or answered (T3 keeps an answered
+ * question, MessagesTimeline.logic.ts:1152), delivered files and observed task
+ * changes (T3 likewise never folds rendered output or notifications), live
+ * sub-agent cards, and work after the final answer that is still running or failed.
  */
 function folds(row: GroupedConversationRow, trailing: boolean, keptLogs: ReadonlySet<string>): boolean {
   switch (row.kind) {
@@ -222,6 +233,10 @@ function* derive(rows: GroupedConversationRow[], items: ConversationItem[], runn
   const lastTool = new Map<string, number>();
   // Assistant items whose stream was cut off: their text is no answer.
   const cut = new Set<string>();
+  // The block index of the first tool call in each assistant item of a steer's reply: its text before it stays unfolded.
+  const direct = new Map<string, number>();
+  // Whether the running response is a steer's, before its first tool call.
+  let replying = false;
   let scope = "imported", activeTurnId = "imported", attempt = 0, processed = 0, running = runningBefore;
   let previous: Turn | undefined;
   // The current segment's turns; the next message from the user ends those still running.
@@ -264,7 +279,7 @@ function* derive(rows: GroupedConversationRow[], items: ConversationItem[], runn
       }
       if (position) segments.push({ index: segments.length, item: position, row: -1, ms: item.created_ms, prompt: item.id, running, folds: [], files: new Map(), cards: new Set(), terminal: new Set() });
       else segments[0]!.prompt = item.id;
-      open = []; opening = item; openingKind = steer ? "continued" : "worked"; seated = false; previous = undefined; running = true;
+      open = []; opening = item; openingKind = steer ? "continued" : "worked"; seated = false; previous = undefined; running = true; replying = steer;
       scope = item.id; activeTurnId = item.turn_id ?? "imported"; attempt = 0;
       prompts.set(item.id, segments.at(-1)!);
       continue;
@@ -282,13 +297,18 @@ function* derive(rows: GroupedConversationRow[], items: ConversationItem[], runn
       turn.erred = !!item.body.error && !item.body.aborted;
       turn.cutOff = item.body.aborted;
       if (item.body.aborted) cut.add(item.id);
+      if (replying) {
+        const tool = item.body.blocks.findIndex(block => block.type === "tool_call");
+        direct.set(item.id, tool < 0 ? Infinity : tool);
+        if (tool >= 0) replying = false;
+      }
       item.body.blocks.forEach((block, index) => {
         ids.set(`${item.id}:${index}`, turn); ids.set(`${item.id}:${index}:0`, turn);
         if (block.type === "tool_call") { ids.set(`tool:${block.call_id}`, turn); lastTool.set(item.id, index); }
       });
     }
     if (item.body.kind === "turn_ended") {
-      turn.ended = true; attempt++;
+      turn.ended = true; attempt++; replying = false;
       // T3 never folds a failed run (MessagesTimeline.logic.ts:988-999). A stop folds as "You stopped after…"
       // (:1170-1190) only if it cut nothing off (:1012-1023); a stopped stream's aborted message may still follow,
       // so that is decided over the whole turn, below.
@@ -355,10 +375,16 @@ function* derive(rows: GroupedConversationRow[], items: ConversationItem[], runn
     // A bounded log folds as one log: one entry that stays out keeps all of it visible (#326).
     const keptLogs = new Set<string>();
     turn.rows.forEach((row, index) => { if (row.kind === "activity" && row.log && row.entries.some(entry => keeps(entry, index > last))) keptLogs.add(row.log.id); });
-    const hidden = turn.rows.filter((row, index) => !answer.has(row.id) && folds(row, index > last, keptLogs));
+    // A steer's reply reads right under the steer: the disclosure opens after its last row, whatever folds before it.
+    const hidden: GroupedConversationRow[] = [];
+    let anchor: GroupedConversationRow | undefined;
+    turn.rows.forEach((row, index) => {
+      if (directReply(row, direct, cut)) anchor = undefined;
+      else if (!answer.has(row.id) && folds(row, index > last, keptLogs)) { hidden.push(row); anchor ??= row; }
+    });
     // Dividers alone (a compaction, a model change) are not work worth a disclosure.
     if (!hidden.some(row => !(row.kind === "message" && (row.item.body.kind === "compaction" || row.item.body.kind === "marker")))) continue;
-    segment.folds.push({ id: turn.id, kind: turn.kind, ...(turn.cause ? { cause: turn.cause } : {}), startedMs: turn.start, elapsedMs: Math.max(0, turn.end - turn.start), anchor: hidden[0]!.id, rows: new Set(hidden.map(row => row.id)) });
+    segment.folds.push({ id: turn.id, kind: turn.kind, ...(turn.cause ? { cause: turn.cause } : {}), startedMs: turn.start, elapsedMs: Math.max(0, turn.end - turn.start), anchor: (anchor ?? hidden[0]!).id, rows: new Set(hidden.map(row => row.id)) });
   }
   for (const turn of fileTurns.values()) {
     yield;
