@@ -1,13 +1,17 @@
 # Noli on T3 Code: port plan
 
-Written 2026-12-11. It plans the move of Noli's features onto the fork in this branch (`noli-t3-prototype`: T3 Code v0.1.15, commit `4a68c841`, with Noli Mesh as the only remote route). [REPORT.md](REPORT.md) describes what the prototype already does and what it left open.
+Written 2026-12-11 and revised the same day against Noli's `staging` branch. It plans the move of Noli's features onto the fork in this branch (`noli-t3-prototype`: T3 Code v0.1.15, commit `4a68c841`, with Noli Mesh as the only remote route). [REPORT.md](REPORT.md) describes what the prototype already does and what it left open.
 
 ## How to read this
 
-- **Paths.** `noli:` is `MelonSmasher/noli` (0.1.0). `mesh-core:` is `MelonSmasher/noli-mesh-core`. `noli-mobile:` is `MelonSmasher/noli-mobile`. A path with no prefix is in this fork. `base:` means the file exists at `4a68c841` and the fork removed it; restore it with `git show 4a68c841:<path>`.
+- **Paths.** `noli:` is `MelonSmasher/noli` at `staging`, commit `fa008266` (0.1.2). `mesh-core:` is `MelonSmasher/noli-mesh-core`. `noli-mobile:` is `MelonSmasher/noli-mobile`. A path with no prefix is in this fork. `base:` means the file exists at `4a68c841` and the fork removed it; restore it with `git show 4a68c841:<path>`.
 - **`[INFERENCE]`** marks a claim taken from reading around the code, not from reading or running the thing itself. Each one is a check to make before building on it.
 - **Sizes.** S: one seam and a new file or two. M: a new service with UI and tests. L: a new subsystem. XL: several subsystems.
-- **Line numbers** were read on 2026-12-11 and will drift.
+- **Line numbers** were read on 2026-12-11 and will drift. `noli:` line numbers refer to `staging`.
+- **Revisions on 2026-12-11.**
+  1. The first version read a Noli `main` checkout from 2026-11-30 (`be9d051a`), 92 commits behind `staging`, and wrongly said Noli has no app self-updater. Section 8 is rewritten. Sections 5.2, 5.4, 5.5, 6.1, 6.3 to 6.5, 7, 12 and 14 to 16 are corrected.
+  2. The owner set the harness direction: a short list of managed harnesses, and no OMP. Section 5.6 is new.
+  3. Mesh SSH moved from "not ported" to the port list (sections 5.2 and 12).
 
 ## 1. The decisions this plan makes
 
@@ -15,20 +19,21 @@ Each is argued in the section named. Section 16 lists the ones that are yours to
 
 1. **Routing moves from requests to turns** (section 2). Noli routes every model request through a gateway. T3 has no gateway: it runs each vendor's own agent. Accounts, fallback, effort, model choice and prewalk are therefore decided once per turn, in the orchestrator.
 2. **Rewrite in TypeScript inside the T3 server. Do not embed the Rust gateway** (section 2).
-3. **One account is one provider instance.** Credentials live in the server's secret store and are handed to the vendor CLI at launch, without its refresh token (section 6.1).
-4. **Fleet replication is a new protocol in the fork.** It keeps Noli's design and does not interoperate with Noli 0.1.0 servers (section 5.5).
-5. **Forge: keep T3's source-control packages, and make `gh` and `glab` managed tools** with private config directories and replicated credentials. Noli's forge crate and Tasks are not ported (section 7).
-6. **Auto-update: restore T3's updater and point it at Noli's releases.** Noli has no app self-updater to port (section 8).
-7. **Mobile: T3's `apps/mobile`, with the Mesh runtime module taken from noli-mobile** (section 10).
-8. **Prewalk becomes a plan-then-implement handoff at a turn boundary** (section 6.6).
-9. **Replay the prototype onto current upstream before anything else** (section 14).
-10. **New code goes in new directories**, with thin seams in upstream files (section 14).
+3. **A short list of managed harnesses** (section 5.6). Claude Code, Codex, Antigravity and Grok Build, plus others only if they pass the same test. Noli installs each client, owns its home and settings, and supplies its sign-in. T3's OpenCode, Pi and user-added ACP agents are removed. OMP is not added.
+4. **One account is one provider instance.** Credentials live in the server's secret store and are handed to the vendor CLI at launch, without its refresh token (section 6.1).
+5. **Fleet replication is a new protocol in the fork.** It keeps Noli's design and does not interoperate with Noli 0.1.x servers (section 5.5).
+6. **Forge: keep T3's source-control packages, and make `gh` and `glab` managed tools** with private config directories and replicated credentials. Noli's forge crate and Tasks are not ported (section 7).
+7. **Auto-update: port Noli's desktop updater to Electron**, with its release feed, signed manifest, install journal and health check. T3's `electron-updater` flow is not restored (section 8).
+8. **Mobile: T3's `apps/mobile`, with the Mesh runtime module taken from noli-mobile** (section 10).
+9. **Prewalk becomes a plan-then-implement handoff at a turn boundary** (section 6.6).
+10. **Replay the prototype onto current upstream before anything else** (section 14).
+11. **New code goes in new directories**, with thin seams in upstream files (section 14).
 
 ## 2. The structural difference
 
-| | Noli 0.1.0 | This fork |
+| | Noli 0.1.2 | This fork |
 |---|---|---|
-| Agent runtime | One: Oh My Pi (OMP), through the `omp-noli` bridge | Each vendor's own: Claude Agent SDK, Codex app-server, Antigravity, Cursor, OpenCode, Pi, ACP agents |
+| Agent runtime | One: Oh My Pi (OMP), through the `omp-noli` bridge | A short list of vendor harnesses, each managed by Noli: Claude Code, Codex, Antigravity, Grok Build (section 5.6) |
 | Between agent and provider | Noli Gateway (87k lines of Rust): every request is routed | Nothing: the vendor agent talks to its vendor |
 | Unit of routing | One model request | One turn (`run`) of one thread |
 | Account | Gateway `AccountRecord`; the vault holds the token | Provider instance with its own home directory |
@@ -48,12 +53,13 @@ What follows from this:
 | Id | Workstream | Size | Needs | Section |
 |---|---|---|---|---|
 | B | Base: replay on upstream, CI, tests, branding, rules | L | | 5.1, 14 |
+| HS | Harness set: remove unsupported drivers; managed homes and settings | M | B | 5.6 |
 | P | macOS and Windows | L | B | 9 |
-| U | Auto-update: app, server, managed tools | M | B, P (signing) | 8 |
-| MR | Mesh: roles, scopes, version handshake, less polling | M | B | 5.2 |
+| U | Auto-update: Noli's updater on Electron, release signing and qualification, managed tools | L | B, P (signing) | 8 |
+| MR | Mesh: roles, scopes, version handshake, less polling, SSH client | M | B | 5.2 |
 | MT | Managed tools service | M | B | 5.4 |
 | FJ | Fleet journal over Mesh | L | MR | 5.5 |
-| AC | Accounts and multi-account switching | L | MT | 6.1 |
+| AC | Accounts and multi-account switching | L | MT, HS | 6.1 |
 | AR | Account replication | L | FJ, AC | 6.2 |
 | FB | Fallback routing | M | AC | 6.3 |
 | AE | Auto effort | S | B | 6.4 |
@@ -67,10 +73,10 @@ What follows from this:
 
 | Milestone | Contents | Outcome |
 |---|---|---|
-| M0 | B, and spikes S1 to S4 (section 15) | The prototype on current upstream, with CI green and the risky assumptions tested |
+| M0 | B, HS (removal only), and spikes S1 to S4, S9 and S10 (section 15) | The prototype on current upstream with the unsupported drivers gone, CI green and the risky assumptions tested |
 | M1 | P, U | A signed, self-updating desktop app on Linux, macOS and Windows that pairs over Mesh |
 | M2 | MR, MT, FJ (policy domain only) | Paired machines share settings; tools install themselves |
-| M3 | AC, AR | Sign in once; every paired machine can use the account; switch accounts by hand |
+| M3 | AC, AR, HS (managed homes and settings) | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand |
 | M4 | FB, AE, AM, PW | Turns move to another account or model by themselves |
 | M5 | FG | `gh` and `glab` work on every paired machine with no local login |
 | M6 | MO | Phone app |
@@ -96,16 +102,25 @@ These are in REPORT.md and must be closed before the fork is more than a prototy
 
 | Gap | Change | Where |
 |---|---|---|
-| A paired controller gets terminals, files and loopback tunnelling | Give each controller a scope preset chosen at approval: full control, or chat only | `apps/server/src/mesh/MeshSessions.ts:15` (`MESH_CONTROLLER_SCOPES`); `apps/web/src/components/settings/MeshSettings.tsx` |
-| No fleet-sync grant | Send `role` with `pair_approve`. Mesh Core accepts `control` and `control_fleet_sync` and defaults to `control` | `apps/server/src/mesh/Mesh.ts:163`; `mesh-core:mesh/state.go:23-24`, `mesh-core:internal/desktop/control.go:29-31,120-123` |
+| A paired controller gets terminals, files and loopback tunnelling | Give each controller a scope preset chosen at approval: full control, or chat only. A narrower preset is real only once the helper can refuse SSH for that grant (below) | `apps/server/src/mesh/MeshSessions.ts:15` (`MESH_CONTROLLER_SCOPES`); `apps/web/src/components/settings/MeshSettings.tsx` |
+| No fleet-sync grant | Send `role` with `pair_approve`. Mesh Core accepts `control` and `control_fleet_sync` and defaults to `control`. Offer it only for a requester this machine discovered as a server; phones never sync. Give the terminal command the same switch, as Noli has: `mesh approve <request> --fleet-sync`. A host refuses a controller it has not allowed and the controller's UI says so | `apps/server/src/mesh/Mesh.ts:163`, `apps/server/src/cli/mesh.ts`; `mesh-core:mesh/state.go:23-24`, `mesh-core:internal/desktop/control.go:29-31,120-123`; `noli:crates/noli-server/src/mesh.rs:334-357` |
 | No version check between machines | Return protocol and build versions from `/api/mesh/session`; refuse with `client_update_required` or `server_update_required` | `apps/server/src/mesh/Mesh.ts:94-127`; pattern in `noli:crates/noli-client/src/protocol.rs:60-70` |
 | The client polls (2 s, 5 s, 20 s) | Push Mesh status over the existing WebSocket. The helper's control socket has `status` but no wait; the mobile C ABI has `noli_mesh_status_wait`. Add the same to the helper, or poll only while a client is subscribed | `apps/web/src/mesh/state.ts`, `apps/web/src/connection/platform.ts`; `mesh-core:internal/desktop/control.go:100` |
 | A controller learns of revocation on its next dial | Close that controller's live sockets when the grant goes | `apps/server/src/mesh/MeshIngress.ts` |
 | Linked environments are loopback only | Point `PeerLinks` at a `MeshForward` port | `apps/server/src/peer/PeerLinks.ts` |
+| No SSH client | Add the client half of Noli's Mesh SSH: a `mesh ssh-proxy` command that bridges standard input and output to the helper's `ssh_dial`; a managed OpenSSH alias with the host key from `ssh_info`; and "open in editor" for a workspace on a paired machine | `apps/server/src/cli/mesh.ts`, `apps/server/src/mesh/MeshControl.ts`; `noli:crates/noli-server/src/ssh_proxy.rs`, `noli:crates/noli-client/src/ssh.rs`, `noli:crates/noli-client/src/pool.rs:365-400`, `noli:app/src-tauri/src/editors.rs:665-772` |
 
 How the server learns a controller's role from the helper's `status` is `[INFERENCE]`: Mesh Core stores the role, and Noli's own client does not read it.
 
 Noli does **not** use the helper's separate context endpoint for replication. It uses the ordinary paired tunnel (`noli:crates/noli-mesh/src/lib.rs:216`). The context endpoint is for cross-machine context references (section 12, item 7).
+
+**The helper already serves SSH.** Mesh Core's helper contains an SSH server and has no switch for it (`mesh-core:internal/desktop/host.go:23-25`, `mesh-core:mesh/network.go:186-189`). This was read from the 0.1.0 source and not exercised in the prototype.
+
+- On Linux and macOS it gives any controller that holds an incoming grant a shell, SFTP, and forwarding to loopback ports and private sockets, as the helper's user (`mesh-core:internal/sshhost/ssh.go`, `ssh_session.go`, `ssh_forward.go`). It refuses to run as root. A Windows helper answers 501.
+- Sign-in is the pairing itself. The user must be `noli`, and there are no SSH keys.
+- The fork ships this helper, so the server half is present today. Nothing in the fork dials it.
+- T3 never had this. Upstream's SSH environments ran the system `ssh` client against the remote host's own SSH server, and the prototype removed them.
+- A pairing role narrower than "full control" is not real until Mesh Core can refuse SSH for a grant.
 
 ### 5.3 Secret store
 
@@ -115,7 +130,7 @@ On Windows `chmod` protects nothing. Either create the files with an owner-only 
 
 ### 5.4 Managed tools (workstream MT)
 
-One service that installs and updates the binaries the server depends on. It is a TypeScript port of the rules in `noli:crates/noli-server/src/provider_cli_updates.rs` (1,399 lines) and `release_http.rs` (334 lines).
+One service that installs and updates the binaries the server depends on. It is a TypeScript port of the rules in `noli:crates/noli-server/src/provider_cli_updates.rs` (1,659 lines) and `release_http.rs` (334 lines).
 
 **Rules, all from Noli:**
 
@@ -125,7 +140,7 @@ One service that installs and updates the binaries the server depends on. It is 
 - Never run package lifecycle scripts.
 - Run `--version` in an isolated home with a cleared environment.
 - Rename into `releases/<version>-<id>/`, write `provenance.json`, then swap `active.json` atomically. Keep the previous release for one manual rollback.
-- Checks never install. Installing is a user action, or an explicit "install when idle" setting (section 8).
+- Checks never install. Installing is a user action on an exact offer. The click names an offer id, a hash of the release's fields. A stale id is refused. If the recheck finds a different release, the new offer is published and nothing is installed (`provider_cli_updates.rs:112-131`).
 
 **Layout:** `<base>/managed/<tool>/{releases/, active.json, install.lock}`.
 
@@ -135,19 +150,21 @@ One service that installs and updates the binaries the server depends on. It is 
 |---|---|---|---|
 | Codex | npm platform package named by the wrapper's `optionalDependencies` | npm SHA-512 | `apps/server/src/provider/CodexInstallation.ts:167` |
 | Claude Code | npm platform package | npm SHA-512 | `apps/server/src/provider/Drivers/ClaudeMaintenance.ts:103` |
+| Antigravity | The vendor's installer, which `apps/server/src/provider/AntigravityInstallation.ts:143` drives today | Read that installer first | T3's own install step |
+| Grok Build | The client T3 loads in `packages/provider-cursor/src/server/sdk.ts` | Read that loader first | T3's own install step |
 | `gh` | GitHub release of `cli/cli` | Release checksum file `[INFERENCE]` | Bare `gh` on `PATH` |
 | `glab` | Release of `gitlab-org/cli` | Release checksum file `[INFERENCE]` | Bare `glab` on `PATH` |
 | `noli-mesh` | Pinned at build time by `mesh/mesh-core.lock.json` | SHA-256 and size per target | Stays bundled; updates with the app |
 
-T3's maintenance code (`apps/server/src/provider/providerMaintenanceRunner.ts:58,70`, `packages/provider-core/src/server/maintenanceResolver.ts:134`, `ProviderLatestVersions.ts:21`) already checks and updates vendor CLIs, and reaches npm, `releases.openai.com` and `downloads.claude.ai` to do it. Make the managed service the installer, and make each driver's default `binaryPath` resolve to the active managed release. A user who sets `binaryPath` keeps their own binary.
+T3's maintenance code (`apps/server/src/provider/providerMaintenanceRunner.ts:58,70`, `packages/provider-core/src/server/maintenanceResolver.ts:134`, `ProviderLatestVersions.ts:21`) already checks and updates vendor CLIs, and reaches npm, `releases.openai.com` and `downloads.claude.ai` to do it. Make the managed service the installer, and make each driver resolve its binary from the active managed release. There is no user-set binary (section 5.6).
 
 Noli's Gateway notes say managed client upgrades must be coordinated across the fleet, because a credential written by a newer client may not load in an older one. Show version skew in Settings and offer "Update all machines".
 
 ### 5.5 Fleet journal (workstream FJ)
 
-Replication of state between paired machines. Port the design of `noli:crates/noli-gateway/src/replica/` and `secrets_sync/`, not the code: `noli:crates/noli-server/src/gateway/replica.rs` is 5,705 lines that mix replication with capability probing, telemetry, icons and forge renewal.
+Replication of state between paired machines. Port the design of `noli:crates/noli-gateway/src/replica/` and `secrets_sync/`, not the code: `noli:crates/noli-server/src/gateway/replica.rs` is 5,940 lines that mix replication with capability probing, telemetry, icons and forge renewal.
 
-**No interoperation with Noli 0.1.0.** The fork signs with its own protocol tag. Moving a fleet means updating every machine and signing in once. An importer for an existing Noli vault is possible later and is not planned.
+**No interoperation with Noli 0.1.x.** The fork signs with its own protocol tag. Moving a fleet means updating every machine and signing in once. An importer for an existing Noli vault is possible later and is not planned.
 
 **Transport.** Each machine dials every server it is paired to (outgoing) over the existing Mesh route and calls one new ingress-only route, `POST /api/mesh/replica`. The call carries an envelope each way, so one dial replicates in both directions. The route requires a Mesh session whose controller holds `control_fleet_sync`. The ingress gate in `apps/server/src/mesh/http.ts` must admit it for those sessions only.
 
@@ -161,8 +178,8 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 | The projection and the receipt are written in one SQLite transaction | `replica/journal.rs:418` |
 | A machine that lost its journal does not sign until peers echo its own operations back | `replica/journal.rs:153` |
 | Grants per peer and per domain; only a local admin changes them, never a Mesh caller | `replica/domains.rs:13,43,131`; `noli:crates/noli-server/src/gateway/rpc_fleet.rs:34` |
-| Policy conflicts stay visible; they are not resolved by last writer | `policy/settings.rs:290` |
-| Version 1 codecs refuse unknown fields; changes ship as a new wrapper | `noli:crates/noli-server/src/gateway/replica.rs:2275` |
+| Policy conflicts stay visible; they are not resolved by last writer | `policy/settings.rs:370` |
+| Version 1 codecs refuse unknown fields. A new policy field is written only after every peer answers a capability probe. A machine that receives an unknown, well-formed policy field keeps and forwards it without applying it | `noli:crates/noli-server/src/gateway/replica.rs:425,2443-2445,5513`; `policy/settings.rs:17,20,47,354`; `policy/replicate.rs:44,106` |
 
 **Domains in the fork:** `policy` (routing policy and shared settings), `accounts` (metadata), `secrets` (sealed credentials and the refresh lease), and later `usage` and `skills`.
 
@@ -177,6 +194,56 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 - Wake the sync worker on local change and on a long-poll from peers. Noli's fallback poll is 300 s.
 
 **Never leaves the machine:** signing and sealing private keys, plaintext credentials, accounts marked "This machine only", proxy and header rules, paths, replica approvals and domain grants.
+
+### 5.6 Supported harnesses (workstream HS)
+
+**Direction, set by the owner on 2026-12-11.** The fork supports a short list of agent harnesses, and only as managed ones: Noli installs the client, owns its home and settings, and supplies its sign-in. A harness that Noli cannot sign in cleanly is not supported. OMP is not added.
+
+**The test.** A harness is supported when all of these hold:
+
+1. It has one vendor sign-in, and the vendor's own client performs it. A subscription is the normal case.
+2. Noli can install and verify the client (section 5.4).
+3. The client runs in a home Noli owns and reads nothing from the user's own home.
+4. The credential can be taken out of that home into the vault, handed back at launch by file or environment, and refreshed by one machine (sections 6.1 and 6.2). No OS keyring.
+
+**T3's drivers against the test** (`apps/server/src/provider/builtInDrivers.ts:31-42`):
+
+| Driver | Product | Sign-in and credential seam | Verdict |
+|---|---|---|---|
+| `claudeAgent` | Claude Code | Claude sign-in; `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` | Keep. Noli has export, import and refresh for it |
+| `codex` | Codex | ChatGPT sign-in; `auth.json` in a shadow home | Keep. Noli has export, import and refresh for it |
+| `antigravity` | Antigravity | Google account or Gemini Enterprise through the client's `--login`; a profile per instance under `providers/antigravity/<key>` with `GEMINI_HOME` | Keep. T3 already forces the sign-in into the profile and away from the OS keyring (`apps/server/src/provider/antigravityAuthSupport.ts:192,226-232`). Export and refresh are new work. Spike S9 |
+| `cursor` | Grok Build | The client's sign-in creates an API key; `CURSOR_API_KEY`; `CURSOR_CONFIG_DIR` | Keep. This is T3's Grok harness. A key in the environment, and nothing to refresh `[INFERENCE]`. Spike S10 |
+| `muse` | Muse Code | `muse login`; `META_API_KEY`; session and weekly limits | Candidate. Add only after its own spike |
+| `kiro` | Kiro | `kiro-cli login`; `KIRO_API_KEY` | Candidate |
+| `fx` | fx | `fx login`; `FX_HOME` | Candidate |
+| `opencode` | OpenCode | Its own `auth.json` covering many providers | Remove. The user brings the providers, so there is no single sign-in to manage |
+| `pi` | Pi | The user's own provider keys | Remove, for the same reason |
+| `acpRegistry` | Any ACP agent the user adds | The agent's own | Remove |
+| (none) | OMP | | Not added |
+
+Noli itself reaches subscriptions only through Claude Code and Codex (`noli:docs/gateway/inventory.md:8-11`); its Gemini and xAI support is metered API keys. So Noli has no sign-in code to port for Antigravity or Grok Build. That work starts from T3's drivers.
+
+**What "managed" changes in the fork.**
+
+- **No unmanaged instances.** The `binaryPath`, `homePath`, `shadowHomePath` and per-instance environment options leave the settings UI (`packages/contracts/src/settings.ts:767-785,850`). `settings.providerInstances` stops being edited by the user; instances come from accounts (section 6.1).
+- **Settings move to Noli.** Noli writes each managed home, so whatever a user would have set in `~/.claude` or `~/.codex` needs a place in Noli: instructions, MCP servers, skills, permission mode and default model. T3 already writes MCP servers into each harness (`apps/server/src/mcp/AgentMcpServers.ts:66`) and reads skills per driver (`apps/server/src/provider/Drivers/ClaudeSkills.ts`, `AntigravitySkills.ts`). These settings replicate in the `policy` domain (section 5.5), with per-machine overrides.
+- **First run.** Offer a one-time import of instructions, MCP servers and skills from the user's existing home. Credentials are not imported; the user signs in through Noli.
+- **Defaults Noli sets in every managed home:** the client's own updater off and its telemetry off. Where the client allows it, its retries are left to Noli. Noli does this for Claude Code today with `DISABLE_AUTOUPDATER=1` and `CLAUDE_CODE_MAX_RETRIES=0`.
+
+**Removal.** Do it with the base replay in M0; it is deletion.
+
+| Remove | Non-test lines |
+|---|---|
+| `packages/provider-opencode` | 18.0k |
+| `packages/provider-pi` | 8.1k |
+| `packages/provider-acp-registry` and its settings UI (`AcpRegistrySearchStep`, `AcpSessionManagementSection`) | 7.4k |
+| `packages/provider-muse`, `provider-kiro` and `provider-fx`, unless they are kept as candidates | 4.8k, 1.5k, 1.8k |
+
+- Keep `packages/provider-acp`. Antigravity runs over it.
+- Threads on a removed driver stay readable. T3 already does this for its retired Grok integration (`apps/server/src/provider/ProviderInstanceRegistry.ts:313-314`).
+- The prototype's end-to-end check uses a local ACP test agent through the registry driver. Move it to a test-only driver (`packages/provider-testing`) before the registry goes.
+- Each removed package turns later upstream edits to it into deletion conflicts. The deletion script of section 14 absorbs them.
 
 ## 6. Provider accounts and routing
 
@@ -194,17 +261,20 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 
 **Design.**
 
-- **Account record:** `{id, kind, label, identity{email, plan, host, login}, state: ready | needs_sign_in | disabled | withdrawn, scope: fleet | this_machine, enabled, order, weight, credentialGeneration}`. `kind` is `claude`, `codex`, an API key for a driver, `github` or `gitlab` (section 7). The id is the same on every machine.
+- **Account record:** `{id, kind, label, identity{email, plan, host, login}, state: ready | needs_sign_in | disabled | withdrawn, scope: fleet | this_machine, enabled, order, weight, credentialGeneration}`. `kind` is `claude`, `codex`, `antigravity`, `grok`, an API key for one of those harnesses, `github` or `gitlab` (section 7). An Anthropic API key may carry a workspace id (`noli:crates/noli-gateway/src/provider/mod.rs:96,183`). The id is the same on every machine.
 - **Projection to instances.** `apps/server/src/provider/ProviderInstanceRegistry.ts:36` merges `settings.providerInstances` with one generated instance per ready account. The instance id derives from the account id, so a thread's selection means the same account on every machine. Generated instances are not written back to settings.
 - **Homes.** One managed home per driver, shared by all its accounts, so any account can resume any session:
   - Codex: shared `homePath`, and a `shadowHomePath` per account holding only `auth.json`. This is T3's existing layout (`settings.ts:767-785`).
-  - Claude: one managed `CLAUDE_CONFIG_DIR`, and the account's access token in `CLAUDE_CODE_OAUTH_TOKEN`. Noli launches Claude Code this way (`noli:crates/noli-gateway/src/provider/native_cli/claude.mjs:485-505`). It also avoids the macOS Keychain entry that Claude Code names after the directory path (`ClaudeHome.ts:162`). Spike S1.
+  - Claude: one managed `CLAUDE_CONFIG_DIR`, and the account's access token in `CLAUDE_CODE_OAUTH_TOKEN`. Noli launches Claude Code this way (`noli:crates/noli-gateway/src/provider/native_cli/claude.mjs:493,505`). It also avoids the macOS Keychain entry that Claude Code names after the directory path (`ClaudeHome.ts:162`). Spike S1.
+  - Antigravity: T3's profile per instance (`antigravityAuthSupport.ts:192`), one per account. Its Google sign-in carries a refresh token, so it needs the lease of section 6.2. Whether two accounts can share one session store is unknown. Spike S9.
+  - Grok Build: one managed `CURSOR_CONFIG_DIR`, with the account's key in `CURSOR_API_KEY`. A key needs no refresher `[INFERENCE]`. Spike S10.
 - **Sign-in.** Keep T3's sign-in screens (`ProviderAuthenticationSection`, `ProviderAuthTerminal`, `ChatGptConnectionButton`). After a sign-in, export the vendor credential into the vault and remove it from the home. The native formats and the export, import and refresh calls are in `noli:crates/noli-gateway/src/auth/native.rs` (177 lines) and the `credentials`, `importCredentials` and `refresh` methods of `native_cli/{worker,claude,codex}.mjs`. Those scripts are plain JavaScript; drop their `infer` path.
-- **Launch with access only.** A session gets the access token without the refresh token (`allowRefresh:false` in `noli:native_cli/host.rs:288-296`). Only the refresher rotates tokens (section 6.2). Without this, two sessions holding the same refresh token invalidate each other.
-- **Account router.** New `apps/server/src/accounts/AccountRouter.ts`, a port of `noli:crates/noli-gateway/src/router/modes.rs` (167 lines) and `cooldown.rs` (346 lines):
+- **Launch with access only.** A session gets the access token without the refresh token (`allowRefresh:false` in `noli:native_cli/host.rs:293-301`). Only the refresher rotates tokens (section 6.2). Without this, two sessions holding the same refresh token invalidate each other.
+- **Account router.** New `apps/server/src/accounts/AccountRouter.ts`, a port of `noli:crates/noli-gateway/src/router/modes.rs` (164 lines) and `cooldown.rs` (346 lines):
   1. Drop accounts that are disabled, cooling down, or out of quota for this model (`packages/shared/src/usageLimits.ts:27`, `exhaustedUsageWindow`).
-  2. If the thread's last account is still eligible, keep it. This preserves native resume and the provider's prompt cache.
-  3. Otherwise pick by schedule.
+  2. Subscriptions lead in every schedule. API keys are a failover tier, used only when every subscription for the model is limited, cooling down or busy, and only if `apiKeyFallback` is on (`router/modes.rs:35-47`, `policy/model.rs:323-328`).
+  3. If the thread's last account is still eligible and in the leading tier, keep it. This preserves native resume and the provider's prompt cache. A thread that fell to an API key returns to a subscription as soon as one can serve (`router/engine.rs:556-568`).
+  4. Otherwise pick by schedule, within the tier.
 
 | Schedule | Per turn | Ship |
 |---|---|---|
@@ -212,11 +282,16 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 | One at a time | Drain one account before the next | First |
 | Balanced | Weighted by weight and headroom | First |
 | Expiring soonest | Account whose allowance resets soonest | First |
-| Subscriptions first | Subscriptions before API keys | First |
 | Save for later, Lowest cost | Need pricing data (section 12, item 5) | Later |
 | Take turns, Fastest | Tuned for requests, not turns | Not planned |
 
+  Noli still accepts "Subscriptions first" so that stored policies decode. It now behaves as Balanced (`policy/model.rs:76-78`); the fork does not need it.
+
   Cooldowns, from `noli:router/cooldown.rs:313`: rate limited, exponential from 1 s to 30 min; quota exhausted, until the reported reset; auth or forbidden, 30 min; not found, 12 h; overloaded or transient, 60 s.
+
+  Two rules from recent Noli fixes belong in the first version:
+  - A Claude rejection that names a weekly model bucket (`seven_day_opus`, `seven_day_sonnet`, `seven_day_overage_included`) cools only that model on that account. An organisation pause cools the whole account (`native_cli/host.rs:813-822`).
+  - A model served by several accounts offers only the effort levels every one of them encodes the same way (`noli:crates/noli-gateway/src/catalog/list.rs:367,600`).
 
 - **Where it runs.** `Orchestrator.dispatchMessage` sets `modelSelection = command.modelSelection ?? projection.thread.modelSelection` at `apps/server/src/orchestration-v2/Orchestrator.ts:8034`. Insert one resolver call there. It returns a concrete selection and the reasons; the run records both in `run.created` (`:8820`). Sections 6.3 to 6.6 extend the same resolver. Keep its logic outside `Orchestrator.ts`, which is 18,891 lines and where upstream changes most.
 - **Thread setting.** A thread can pin an account or choose "any account" for a provider. Represent "any" as one virtual instance per driver that the resolver maps to a real one.
@@ -243,11 +318,12 @@ Port the design of `noli:crates/noli-gateway/src/secrets_sync/{mod,seal,lease}.r
 
 **What T3 has.** `fallbackModelSelection` (`settings.ts:1506`) is used only when a new thread's default model has no quota (`packages/shared/src/usageLimits.ts:81`). `UsageLimitRecoveryWorker` re-sends "Continue where you left off." after the reset, on the same selection. Background text generation already falls back across instances and models (`apps/server/src/textGeneration/TextGeneration.ts:118-152`). Nothing reacts to a failed turn by choosing another account or model.
 
-**Policy.** A subset of `noli:crates/noli-gateway/src/policy/model.rs` (358 lines), stored in the `policy` domain with per-machine overrides:
+**Policy.** A subset of `noli:crates/noli-gateway/src/policy/model.rs` (370 lines), stored in the `policy` domain with per-machine overrides:
 
 ```
 RoutingPolicy {
   schedule
+  apiKeyFallback                          (default on)
   keepConversationsTogether
   switchWhen { limitReached, modelUnavailable, overloaded, authFailed }
   switchBack: next_turn | when_available | never
@@ -274,8 +350,10 @@ Roles in the fork: `default` (threads), `title` and `commit` (today's `textGener
 
 **Limits.**
 
-- At most three fallbacks per user turn (Noli allows three rounds).
-- No fallback on `validation_error`, or on `permission_error` that is not an auth failure.
+- At most three fallbacks per user turn. This cap is the fork's own; Noli's limit of three is retry rounds per model.
+- Skip a fallback that cannot serve: all its accounts refuse, or it cannot be routed. The failure that triggered the fallback stays the reported one (`noli:crates/noli-gateway/src/exec/engine.rs:326-335`).
+- No fallback on `validation_error`, with one exception to carry over. Anthropic answers an API key that has no credit with HTTP 400 `invalid_request_error`. Noli treats that as quota exhausted and moves to another account (`noli:crates/noli-gateway/src/exec/error.rs:103-118`). Classify it as `usage_limit` in the Claude adapter.
+- No fallback on `permission_error` that is not an auth failure.
 - A cross-driver handoff is refused while the thread has live background work (`Orchestrator.ts:9024-9042`). Then wait, or stay.
 - If nothing is eligible, T3's wait-for-reset behaviour applies unchanged.
 - Switch back: at the next user turn the resolver returns to the primary once its cooldown has passed, unless `switchBack` is `never`.
@@ -284,7 +362,7 @@ In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the ga
 
 ### 6.4 Auto effort (workstream AE)
 
-**In Noli** the default effort is `"auto"` (`noli:policy/model.rs:356`). Noli passes it to OMP, whose classifier picks a level for each prompt with the `judge` role, capped by `providers.autoThinkingMaxEffort`. The fork has no OMP, so it needs its own classifier.
+**In Noli** the default effort is `"auto"` (`noli:policy/model.rs:368`). Noli passes it to OMP, whose classifier picks a level for each prompt with the `judge` role, capped by `providers.autoThinkingMaxEffort`. The fork has no OMP, so it needs its own classifier.
 
 **Design.**
 
@@ -299,11 +377,11 @@ In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the ga
 
 ### 6.5 Auto model selection (workstream AM)
 
-Port `noli:crates/noli-server/src/auto_model.rs` (449 lines) and the benchmark snapshot `noli:crates/noli-gateway/src/benchmarks/bundled/{models.json,provenance.json}` (464 KB) with `benchmarks/schema.rs`.
+Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark snapshot `noli:crates/noli-gateway/src/benchmarks/bundled/{models.json,provenance.json}` (464 KB) with `benchmarks/schema.rs`.
 
 **What it does.** Once, before a thread's first launch, it chooses a model and an effort together:
 
-1. Candidates are models on signed-in accounts that have quota left and fit the task (context size, images).
+1. Candidates are models on signed-in accounts that have quota left and fit the task (context size, images). Claude Code's own shortcuts (`default`, `opus`) are not candidates (`auto_model.rs:123,300`).
 2. Build the Pareto frontier of intelligence against cost per task from the snapshot, at most 24 entries. Token prices are deliberately not used.
 3. A judge picks `{candidate, reason}` from the frontier, given at most 12 KiB of the task. Timeout 20 s.
 4. On any failure the thread uses the default selection.
@@ -313,7 +391,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (449 lines) and the benchmark s
 - New `apps/server/src/routing/AutoModel.ts`, called by the resolver when a thread's selection is "Auto" and the thread has no run.
 - The result is stored as the thread's concrete selection, with the reason shown as a read-only timeline row. Later turns do not re-choose.
 - Add "Auto" to the model picker and a "use Auto for new threads" setting (Noli: `AutoModelPolicy{enabled, default_for_new_threads}`).
-- When Auto chose the effort, auto effort does not run on that first turn. Prewalk is off while a thread is on Auto (Noli's rule, `noli:app/src/lib/chat-defaults.ts:77`).
+- When Auto chose the effort, auto effort does not run on that first turn. Prewalk is off while a thread is on Auto (Noli's rule, `noli:app/src/lib/chat-defaults.ts:79`).
 - The snapshot ships in the app and updates with it. No call-out.
 
 ### 6.6 Prewalk (workstream PW)
@@ -339,7 +417,9 @@ Port `noli:crates/noli-server/src/auto_model.rs` (449 lines) and the benchmark s
 
 **Direction.** Stop where Noli's forge and Tasks are today. Treat `gh` and `glab` the way section 6 treats Claude Code and Codex: a managed binary, a private profile per account, credentials in the vault, replicated over Mesh, one refresher.
 
-**Noli today, not ported:** `noli:crates/noli-forge` (36.0k lines), server `forge_*.rs` (18.1k), core `forge*` and `task*` (10.6k), server `task_*` (8.8k). It uses native HTTP with its own GitHub App and GitLab OAuth sign-ins and a durable approval journal, and never runs `gh` or `glab`.
+**Noli today, not ported:** `noli:crates/noli-forge` (36.7k lines), server `forge_*.rs` (18.1k), core `forge*` and `task*` (10.6k), server `task_*` (8.7k). It uses native HTTP with its own GitHub App and GitLab OAuth sign-ins and a durable approval journal. Its own forge code never runs `gh` or `glab`, and it ships neither.
+
+One thing Noli does do for the CLIs: it points managed agent sessions at the user's own `gh` and `glab` logins by setting `GH_CONFIG_DIR` and `GLAB_CONFIG_DIR`, because its private `XDG_CONFIG_HOME` would otherwise hide them (`noli:crates/noli-adapter-omp/src/profile.rs:94-143,451-473,569-573`; `noli:docs/forge-reviews.md:97`). It passes none of its stored forge credentials to them and strips `GITLAB_TOKEN`. Item 7 below goes further.
 
 **T3 today.**
 
@@ -367,10 +447,10 @@ Port `noli:crates/noli-server/src/auto_model.rs` (449 lines) and the benchmark s
    - GitLab: a personal access token pasted in Settings, or `glab auth login`. glab's browser sign-in returns to a loopback port, so it works only on the machine with the browser `[INFERENCE]`. Sign in on the machine you are at; replication carries the account to the rest.
 5. **Refresh.** GitHub tokens issued to `gh` do not expire `[INFERENCE]`. GitLab OAuth tokens expire after about two hours and rotate their refresh token `[INFERENCE]`, so GitLab OAuth accounts use the lease of section 6.2. The refresher runs one `glab` call in a separate profile that holds the refresh token, then reads the rotated pair back into the vault. Spike S4.
 6. **T3's HTTP GitHub client** takes the token from the vault. Add a `managed` source ahead of `settings | app | env | gh` in `GitHubCredentials.ts:37` and `GitHubRequestPolicy.ts:308-337`.
-7. **Agent shells.** When the server starts a provider session for a thread, put the managed binaries first on `PATH` and set `GH_CONFIG_DIR` and `GLAB_CONFIG_DIR` to the profiles bound to that thread's project. An agent's own `gh pr create` then works on a machine where nobody ever ran `gh auth login`. The agent can read the token from that profile, as it can today with `gh auth token`.
+7. **Agent shells.** When the server starts a provider session for a thread, put the managed binaries first on `PATH` and set `GH_CONFIG_DIR` and `GLAB_CONFIG_DIR` to the profiles bound to that thread's project. An agent's own `gh pr create` then works on a machine where nobody ever ran `gh auth login`. The agent can read the token from that profile, as it can today with `gh auth token`. Noli sets the same two variables today, but to the user's own login directories.
 8. **Git over HTTPS.** Clone and push use the user's git credential helper today. Add `credential.helper` pointing at the managed `gh auth git-credential` or `glab auth git-credential` through `serverGitConfigEnv` (`apps/server/src/vcs/VcsProcess.ts:255-277`). SSH remotes are unaffected.
 9. **Binding.** `sourceControlHosts[kind].hosts{host:{account}}` selects per host. Add a per-project override, and show the repository and acting account wherever a write happens.
-10. **Remove.** The "T3 Code for GitHub" sign-in (`GitHubAppSignIn.ts`, `SourceControlAppSignInSettings.tsx:84`) depends on T3's GitHub App registration and name. Turn the `env` and `PATH` sources off by default, behind one setting: "Use this machine's own `gh` and `glab` login".
+10. **Remove.** The "T3 Code for GitHub" sign-in (`GitHubAppSignIn.ts`, `SourceControlAppSignInSettings.tsx:84`) depends on T3's GitHub App registration and name. Turn the `env` and `PATH` sources off by default, behind one setting: "Use this machine's own `gh` and `glab` login". That setting is what Noli and T3 both do today.
 
 **Kept from T3 unchanged:** pull request and issue tools (`apps/server/src/mcp/toolkits/pullRequests/`), workflows (`apps/server/src/workflows/`), `pullRequestWatch.ts`, `ThreadSettlementService.ts`, and the other providers (`az`, `fj`, `cafe`, Bitbucket), which stay on the user's own tools.
 
@@ -384,30 +464,81 @@ If write approval is wanted later, it belongs in `McpToolAccess.writesWithCapabi
 
 ## 8. Auto-update (workstream U)
 
-**Noli has no app self-updater.** `noli:app/src-tauri/Cargo.toml` has no updater plugin, and builds are installed by hand from GitHub Releases. Noli's servers check every 15 minutes for new OMP, bridge, Codex and Claude Code versions and install only on a click, per machine. So this workstream has three parts, and only the third is a port.
+**Noli has an app self-updater.** Linux AppImages have updated themselves since 0.1.1. macOS and Windows support is merged on `staging` (commit `5daef3b7`, 2026-12-10) and is not released yet: it is in neither `v0.1.2` nor `main`. The first version of this plan read a `main` from before both and said the opposite. Port Noli's updater; do not restore T3's.
 
-**1. The desktop app: restore T3's updater.** At base it checked 15 s after start and then hourly, downloaded on request, and restarted to install.
+### 8.1 What Noli's updater does
 
-| Restore from base | Role |
-|---|---|
-| `apps/desktop/src/updates/DesktopUpdates.ts` (1,561 lines), `updateMachine.ts`, `updateChannels.ts`, `releaseNotes.ts`, `DesktopUpdatePolicy.ts` | Service, state machine, channels, managed policy |
-| `apps/desktop/src/electron/ElectronUpdater.ts` | Wraps `electron-updater` (AppImage, deb, macOS, NSIS) |
-| `apps/desktop/src/ipc/methods/updates.ts`; update types in `packages/contracts/src/ipc.ts` | Renderer bridge |
-| `packages/shared/src/cliRelease.ts` | Release repository (`pingdotgg/t3code` at `:6`), channels, feed file names |
-| `scripts/merge-update-manifests.ts`, `scripts/lib/update-manifest.ts`, `scripts/mock-update-server.ts` | Feed manifests and a local mock feed |
-| The `electron-updater` dependency; the GitHub `publish` block and the unversioned AppImage name in `scripts/build-desktop-artifact.ts` (base `:2740`, `:2998`) | Build side |
+Sources: `noli:docs/desktop-updates.md`; `noli:app/src-tauri/src/desktop_update/` (`mod.rs` 545 lines, `channel.rs` 316, `discovery.rs` 212, `install.rs` 359, `journal.rs` 461); `noli:crates/noli-update-manifest/src/` (`lib.rs` 495, `cli.rs` 245). File names in the table are in those two directories.
 
-Changes: point the release repository at Noli's. Wire `ManagedUpdatesPolicy` (`packages/contracts/src/managedPolicy.ts:47-56`, still in the fork and inert) back in, so an administrator can turn updates off or set a feed. Add a user setting to turn checks off. Add "Download and install automatically when idle"; the base only downloads on request.
+| Step | Behaviour | Source |
+|---|---|---|
+| Check | 3 s after start, then every 6 hours, or on request. After a failure: 15 minutes, doubling, capped at 6 hours. It honours `Retry-After` and `X-RateLimit-Reset` | `mod.rs:259-305`; `discovery.rs:9-10`, `retry_delay` |
+| Feed | Anonymous `GET api.github.com/repos/MelonSmasher/noli/releases/latest`, then `noli-updater.json` from that exact tag. No proxy, no referer. At most three redirects, only to GitHub's own hosts | `discovery.rs:69-72,114-137`; `lib.rs:18-19,33-51` |
+| Bounds | Release JSON 4 MiB, manifest 256 KiB, payload 1 GiB | `lib.rs:21-23` |
+| Offer | Stable releases only. Drafts, prereleases and versions that are not newer are refused. A release with no manifest, or with no payload for this target, is offered as a link | `lib.rs` `evaluate_release`, `select_payload`; `discovery.rs` `discover` |
+| Install channel | `self` (with `requires_admin` on macOS), `link{reason}` or `managed{reason}`. `self` needs one of: an outer AppImage that is writable in a writable directory; a macOS bundle that is not translocated and not on a read-only volume; a per-user NSIS install under the user's profile. Flatpak is `managed`. Source builds are `link` | `channel.rs:39-46`, `classify`, `locate` |
+| Download | Only after the user chooses **Update and relaunch** | `mod.rs:117-146`; `install.rs:44-63` |
+| Verify | Asset name and tag, size, SHA-256, a minisign signature from a pinned key whose signed comment carries the file name and version, and the package's magic bytes and architecture | `lib.rs` `verify_payload`, `check_signed_binding`, `check_package` |
+| Hand-off | Save drafts. Fence and drain the bundled server. Check that the running executable is still the file that started (device, inode, size, modification time). Take a lock for this install. Write `attempt.json` and a backup of the previous build | `install.rs:133-166,231-274`; `journal.rs:28-40`, `start`; `channel.rs` `file_identity` |
+| Install | AppImage: replace the file. macOS: swap the whole `Noli.app`, asking for an administrator if the user cannot write it. Windows: stop services, start the new NSIS installer in update mode without elevation, exit | `install.rs:67-96,215-229` |
+| Confirm | The new build reads the journal, then waits for its window and for its bundled server to report the new version, up to 180 s. Attempt phases: `handoff`, `confirming`, `interrupted`, `relaunch_failed`, `health_failed` | `mod.rs:22`, `reconcile`, `confirm_running`; `journal.rs:19` |
+| Recover | A failed attempt shows a recovery notice with the backup path. The user acknowledges it. Nothing retries by itself | `mod.rs:516-545`; `docs/desktop-updates.md`, "Recovery" |
 
-**2. Servers on other machines.** Restore `base:apps/server/src/cli/update.ts`, `base:apps/server/src/desktopUpdate/` and the `ServerSelfUpdate` calls removed from the contracts. Publish headless server archives with `SHA256SUMS` on the same release, as Noli does, in place of T3's npm launcher. Settings → Machines gets an Update button per machine and "Update all", sent to each machine's own server. The version handshake of section 5.2 blocks a pairing that is too far apart and says which side to update.
+Noli uses `tauri-plugin-updater` only for the last verify-and-install call (`install.rs:84-96`). Discovery, the offer, the journal and the health check are Noli's own code.
 
-**3. Managed tools.** Section 5.4. A check loop with jitter, check on demand, a notice per machine, and install on click or when idle.
+It does not cover Flatpak, source builds, headless or remote servers, or phones.
 
-**Release pipeline.** Restore `base:.github/workflows/release.yml` and `release-desktop.yml`. Drop the npm and AUR jobs. Keep the `SHA256SUMS` step and the `update_feed` job; that job exists because GitHub's release feed lists only the 10 newest tags.
+**Release side** (`noli:.github/workflows/release.yml:49-240`, `desktop-artifacts.yml`):
 
-**Signing.** macOS needs a Developer ID signature and notarisation; Noli signs but does not notarise. Windows can ship unsigned at first, with SmartScreen warnings, or use Azure Trusted Signing as base T3 did. Variables are in `scripts/build-desktop-artifact.ts:1098-1103,1384-1395`.
+1. On a stable tag, build and smoke-test five payloads: `Noli_<v>_amd64.AppImage`, `Noli_<v>_aarch64.AppImage`, `Noli_<v>_aarch64.app.tar.gz`, `Noli_<v>_x86_64.app.tar.gz` and `Noli_<v>_x64-setup.exe`.
+2. Qualify each one: an older packaged build updates itself to the exact final payload against a loopback feed (`noli:app/scripts/qualify-desktop-update.ts`, `qualify-native-desktop-update.ts`).
+3. A `release-signing` environment with required reviewers signs the five payloads. The private key never reaches pull-request CI.
+4. `noli-update-manifest build` checks the signatures and writes `noli-updater.json`.
+5. Create a draft release, download its assets again, check `SHA256SUMS`, run `noli-update-manifest verify`, and match each payload's digest to its passing qualification report.
+6. Publish. Mark it latest only if it is newer than the current latest. Prereleases are not signed for the updater.
 
-**Call-outs this adds:** the release repository on GitHub for the app and servers, and the publishers of each managed tool. All can be turned off.
+### 8.2 Port to Electron
+
+Keep the contract and replace the Tauri parts.
+
+| Piece | In the fork | Notes |
+|---|---|---|
+| Manifest and verification | `packages/shared/src/updateManifest.ts`, used by the desktop app and by the release scripts | A port of `noli-update-manifest`. Minisign needs Ed25519 and BLAKE2b-512; both are in `node:crypto` `[INFERENCE]`. Take Noli's tests (`noli:crates/noli-update-manifest/src/tests.rs`, 275 lines) |
+| Discovery, state, schedule | New files in `apps/desktop/src/updates/`, in the Electron main process | The same view model as `DesktopUpdateView` (`mod.rs:24-36`), so Noli's UI states carry over |
+| Install channel | The same three channels | The AppImage runtime sets `APPIMAGE`; the macOS bundle comes from the executable path |
+| Journal and health check | The same files and phases | The health signal is the bundled server's version, which the desktop learns when it starts the server `[INFERENCE]` |
+| Renderer bridge | Update methods in `packages/contracts/src/ipc.ts` and `apps/desktop/src/ipc/methods/` | Base T3 had this shape (`base:apps/desktop/src/ipc/methods/updates.ts`). Main window only, as in Noli (`mod.rs:476-481`) |
+| UI | A **Software updates** notice and a Settings section | Noli: `noli:app/src/lib/components/SoftwareUpdateNotice.svelte` (317 lines), `noli:app/src/lib/software-updates.svelte.ts` (349). Base T3 had React update components (`base:apps/web/src/components/sidebar/SidebarUpdatePill.tsx`, `UpdateEverythingDialog.tsx`); restore them as a starting point and drive them with Noli's view model |
+| Managed policy | `ManagedUpdatesPolicy` (`packages/contracts/src/managedPolicy.ts:47-56`, in the fork and inert) becomes the `managed` channel with a reason | Drop the policy's feed URL: the feed and the key are pinned |
+
+**The install step is the real work**, because `tauri-plugin-updater` did it for Noli:
+
+| System | What to write | Risk |
+|---|---|---|
+| Linux AppImage | Write the verified file beside the target, sync it, rename it over the target, sync the directory, relaunch with the AppImage variables removed | Low. Base T3 found that Electron leaks the AppImage runtime's descriptors into the relaunched process and worked around it (`base:apps/desktop/src/electron/ElectronUpdater.ts`, `CLOSE_INHERITED_FDS_THEN_EXEC`). Carry that over |
+| Windows NSIS | Run the verified installer in silent update mode and exit. Per-user installs only | Medium. electron-builder's installer takes different switches from Tauri's `[INFERENCE]` |
+| macOS | Unpack the `.app.tar.gz` beside the bundle, check its code signature and team, swap the bundles, relaunch. Ask for an administrator when the bundle is not writable | High. Node has no atomic swap call. It needs a small native addon, or two renames guarded by the journal `[INFERENCE]` |
+
+Do them in Noli's order: Linux first, then Windows and macOS.
+
+**Why not `electron-updater`.** Base T3 used it with an unsigned `latest*.yml` feed, and on Linux nothing but that feed's checksum `[INFERENCE]`. It has no journal and no health check, and base T3 already had to reach into its private methods. If the macOS install proves too costly, the fallback is `electron-updater` for that one system, with Noli's manifest check run on the downloaded file first.
+
+**What existing Noli installs will see.** If the fork publishes to `MelonSmasher/noli` with the same manifest name, key and payload names, every Noli build that can install updates itself will offer the T3-based build as an in-place update. That means Linux AppImages from 0.1.1, and macOS and Windows builds from the first release that carries their updater. It would replace the app and leave its data behind, since no importer is planned (section 5.5). Avoid it: publish the fork's manifest under a new asset name. Old builds then find no `noli-updater.json` and show the release as a link (`lib.rs` `evaluate_release`). Say in the release notes that it is a manual upgrade.
+
+### 8.3 Managed tools
+
+Section 5.4. Noli shows them in the same **Software updates** surface as the app, one row per tool and per machine (`noli:app/src/lib/software-updates.svelte.ts:9-19`).
+
+### 8.4 Servers on other machines
+
+Noli's updater does not cover headless or remote servers; they are reinstalled by hand. Base T3 could update them (`base:apps/server/src/cli/update.ts`, `base:apps/server/src/desktopUpdate/`). That is not a port and is not in M1. If it is wanted later, verify server archives with the same manifest and key. The version handshake of section 5.2 tells the user which side to update.
+
+### 8.5 Signing and call-outs
+
+- **Updater key.** A minisign key pair, separate from system code signing. The private key and its password live only in the `release-signing` environment, with an offline backup. Losing or rotating the key forces one manual upgrade.
+- **macOS.** Noli signs with a Developer ID and does not notarise. An in-app update carries no quarantine flag, so it relies on the updater signature and the bundle's signature. Notarisation matters for the first install.
+- **Windows.** Noli ships unsigned. Base T3 used Azure Trusted Signing (`scripts/build-desktop-artifact.ts:1384-1395`).
+- **Call-outs.** `api.github.com` and `github.com` for the app, anonymously, on the schedule above, and the publishers of each managed tool. Add a setting that turns the checks off.
 
 ## 9. macOS and Windows (workstream P)
 
@@ -497,27 +628,28 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 | # | Item | Why | Noli source | Fork state |
 |---|---|---|---|---|
 | 1 | Performance rules and UI rules | They cost nothing and decide how every item above is built | `PERFORMANCE.md`, `AGENTS.md` | Absent |
-| 2 | OMP as a provider | Noli is built on OMP; the fork cannot run it. Without it, bundled skills, the reviewer and council agents and OMP's own prewalk have nowhere to run | `crates/noli-adapter-omp`, `managed_omp.rs` | T3 has a Pi driver (`packages/provider-pi`) and an ACP driver; OMP has `omp acp`. Registering it as a local ACP agent is the cheapest route |
-| 3 | Skill management and the nine bundled skills | Install from a file, directory, archive or URL; enable and disable; per machine | `skill_install.rs`, `skill_operations.rs`, `bundled_skills.rs`, `docs/skills.md` | T3 reads skills per driver; no installer found |
-| 4 | Review and council roles | `noli-reviewer`, `noli-council-1..3`, each on its own provider | `bundled_agents.rs`, `model_roles.rs` | Absent. Needs the roles of section 6.3 |
+| 2 | Editor and terminal SSH to paired machines | Open a workspace on another machine in VS Code or a terminal over Mesh, with no SSH keys and no addresses | `crates/noli-server/src/ssh_proxy.rs`, `crates/noli-client/src/ssh.rs`, `app/src-tauri/src/editors.rs` | The helper's server half is already present. The client half is missing (section 5.2) |
+| 3 | Skill management | Install from a file, directory, archive or URL; enable and disable; per machine | `skill_install.rs`, `skill_operations.rs`, `docs/skills.md` | T3 reads skills per driver; no installer found. With managed homes Noli has to install skills itself (section 5.6). Noli's nine bundled skills call its forge tools and OMP agents, so they need rewriting, not copying |
+| 4 | Review and council roles | A second opinion from a different provider: `noli-reviewer`, `noli-council-1..3` | `bundled_agents.rs`, `model_roles.rs` | Absent. In the fork a role would be a child thread on another harness or account. Needs the roles of section 6.3 |
 | 5 | Fleet usage, pricing, credit balances | One usage view for all machines; cost; the "Save for later" and "Lowest cost" schedules need it | `replica/usage.rs` (782 lines), `pricing/`, `quota/` | T3 has a per-machine Usage page and per-account usage windows |
 | 6 | Mesh extras | QR pairing hint (needed by mobile), presence and device kinds, machine or fleet scope for settings | `crates/noli-mesh/src/pairing_hint.rs`, `mesh_presence.rs` (527 lines), `noli_preferences.rs` | Absent |
 | 7 | Context references between machines | Read a thread on another machine with authority the target issues, without a tunnel | `context_references.rs`, `context_resources.rs` | T3 has local thread references and thread handoff between linked environments. The fork does not serve the helper's context endpoint |
 | 8 | Linux packaging and the headless server | Flatpak, `.deb`, a server archive and a user service | `app/scripts/package-flatpak.ts`, `package-deb.ts`, `package-server.ts`, `headless-user-service.sh` | AppImage only |
 | 9 | Pinned dictation models | Speech models pinned by digest | `app/src-tauri/src/dictation-models.json` | T3 has dictation and downloads models from Hugging Face on demand |
 | 10 | OS keychain for server secrets | Section 5.3 | `crates/noli-server/src/secrets.rs`, `crates/noli-platform/src/credentials.rs` | Files |
+| 11 | Provider marks | Marks for Claude, Codex, DeepSeek, Qwen, Mistral and custom endpoints, with each owner's recolouring limits recorded | `packages/presentation/src/brand/provider-marks.ts`, `brand/LICENSE` | T3 has its own provider icons |
 
 **Already in T3; do not port:** snooze, archived threads, the message queue, themes and the theme editor, project icons, diagnostics, terminals, open in editor, attachments, thread titles, commit messages, subagent views, worktrees, settling a thread on merge, machine load balancing.
 
-**Not assessed:** `git_actions.rs` (guarded git changes), `elevation.rs`, `private_packages.rs`, `storage.rs`, `onboarding.rs`.
+**Not assessed:** `git_actions.rs` (guarded git changes), `elevation.rs`, `private_packages.rs`, `storage.rs`, `onboarding.rs`, and how the timeline folds a steer's reply (`packages/presentation/src/timeline/turn-presentation.ts`).
 
 ## 13. What is not ported
 
 - `noli-forge`, Tasks and their approval journal (section 7).
 - The gateway's request path: protocol translation, the execution engine, the ledger, native clients as inference workers (section 2).
-- Everything bound to OMP, unless item 2 above is taken: the managed OMP runtime, bridge updates, native settings sync, tool-report consent.
+- OMP and everything bound to it: the adapter, the managed OMP runtime, bridge updates, native settings sync, the advisor and tool-report consent (section 5.6).
+- T3's OpenCode, Pi and ACP-registry drivers (section 5.6).
 - The Tauri shell, the WebKit runtime build and the Svelte UI.
-- Mesh SSH (`dial_ssh`, `ssh_proxy.rs`). Terminals and files already travel over the Mesh route.
 - `noli-client-mobile` and the Noli wire protocol.
 
 ## 14. Upstream sync
@@ -531,6 +663,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
 - **Rename at build time**, as now (`scripts/lib/product-name.ts`). Upstream spells "T3 Code" 773 times in 321 files.
 - **Contracts.** Prefer optional fields to new variants in shared schemas.
 - **Cadence.** Merge on a schedule with `git rerere` on. If it stops paying, declare a hard fork and rename identifiers once.
+- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. Decide whether the fork's branch follows the same flow.
 
 ## 15. Spikes to run in M0
 
@@ -538,24 +671,26 @@ Each is small, and each can change a design above.
 
 | Id | Question | Pass | If it fails |
 |---|---|---|---|
-| S1 | Claude: one shared `CLAUDE_CONFIG_DIR` and a per-account `CLAUDE_CODE_OAUTH_TOKEN` | Two accounts resume the same session; nothing is written to the Keychain; an expired token fails cleanly | One home per account; switching Claude accounts replays history |
+| S1 | Claude: one shared `CLAUDE_CONFIG_DIR` and a per-account `CLAUDE_CODE_OAUTH_TOKEN` | Two accounts resume the same session; nothing is written to the Keychain; an expired token fails cleanly. Also try a subscription and an API key on one session: Noli drops signed thinking blocks across that line (`noli:crates/noli-gateway/src/provider/anthropic/replay.rs:196-212`) | One home per account; switching Claude accounts replays history |
 | S2 | Codex: `auth.json` with no refresh token in a shadow home | Sessions run; expiry is a classifiable failure; the app-server does not rewrite the file | The refresher watches the file, or Codex accounts are not replicated |
 | S3 | Windows: Node serves the ingress pipe and creates its key file | The helper accepts both | A small native addon, or the helper serves ingress |
 | S4 | `gh` and `glab` in private profiles written from the vault | No keyring or D-Bus use; the access-only profile works; the refresh profile rotates the GitLab token | GitLab accounts are tokens only |
 | S5 | Claude Agent SDK: change model inside a running turn | The model changes without a restart | Prewalk stays at the turn boundary |
 | S6 | Replay the prototype on upstream `main` | The gates in `checks/gate.mjs` and the Mesh checks pass | Stay on v0.1.15 and accept a hard fork |
 | S7 | Phone: the loopback forwarder across suspend and resume | Connections recover without a new pairing | A custom socket transport in `packages/client-runtime` |
-| S8 | Updater against a draft release, three systems, helper inside | Each installs and the helper still runs | Per-system fixes before M1 closes |
+| S8 | Updater against a loopback feed, as Noli qualifies it: an older packaged build updates to a newer one on each of the three systems, helper inside | Each installs, relaunches and passes the health check; the helper still runs; an interrupted install shows the recovery notice | Per-system fixes before M1 closes; `electron-updater` for macOS only |
+| S9 | Antigravity: take the Google sign-in out of one profile, write it into a fresh profile on a second machine, and refresh on one machine only | Sessions run on both; no OS keyring entry; the second machine never refreshes | Antigravity accounts are "This machine only" |
+| S10 | Grok Build: a managed `CURSOR_CONFIG_DIR` with the account key in `CURSOR_API_KEY` | Sessions run with nothing read from the user's own config; the key works on a second machine | Grok Build accounts are "This machine only" |
 
 ## 16. Decisions for you
 
 1. **Base.** Replay onto upstream `main` now (recommended), or stay on v0.1.15?
 2. **Upstream.** Keep merging, or declare a hard fork after M1?
-3. **OMP.** Keep it available as a provider (section 12, item 2), or leave it behind?
+3. **Harnesses.** Decided: Claude Code, Codex, Antigravity and Grok Build, managed; no OMP. Still open: keep Muse Code, Kiro or fx as candidates? May `binaryPath` and `homePath` go entirely, with no escape hatch? Offer the one-time import from existing homes?
 4. **Routing grain.** Accept turn-level switching, or pay for the gateway sidecar?
-5. **Existing fleets.** No interoperation with Noli 0.1.0 and sign in once (recommended), or an importer?
+5. **Existing fleets.** No interoperation with Noli 0.1.x and sign in once (recommended), or an importer?
 6. **Mobile.** T3's app with noli-mobile's Mesh module (recommended), or keep noli-mobile's UI and rewrite its data layer?
-7. **Updates.** Notify only, or install when idle? Which repository holds releases? Sign Windows builds from the start?
+7. **Updates.** Do the fork's releases go in `MelonSmasher/noli` or elsewhere? Existing Noli installs: a link to a manual upgrade (recommended), or an in-place update? Reuse Noli's updater key or make a new one? Sign Windows builds from the start?
 8. **Forge writes.** No approval, as in T3 (planned), or an approval gate on the write tools?
 9. **Identifiers.** Keep `t3`, `~/.t3` and `T3CODE_*`, or rename once after a hard fork?
-10. **Mesh Core.** May it change now? Three items want it: a status wait on the control socket, the role in status, and a Windows ARM target.
+10. **Mesh Core.** May it change now? Four items want it: a status wait on the control socket, the role in status, a way to refuse SSH for a grant, and a Windows ARM target.
