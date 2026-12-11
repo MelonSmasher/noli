@@ -321,6 +321,19 @@ struct RpcState {
     subagents: BTreeMap<String, SubagentInfo>,
     finished_subagents: HashSet<String>,
     agent_running: bool,
+    /// An OMP run is open: from its first `agent_start` to its terminal
+    /// `agent_end`. Loops inside it pause with non-terminal ends, and a loop end
+    /// that loses the race to the next loop's start is folded away unannounced.
+    run_open: bool,
+    /// Whether the current loop's last conversational `message_end` answered
+    /// normally (see `answered`). Oversized `agent_end` frames drop messages
+    /// already streamed, sometimes all of them.
+    loop_answered: Option<bool>,
+    /// The current loop failed whatever message ended it: OMP's cost gate
+    /// refused a model request (as in OMP's own `prompt_result`), or a retry
+    /// saga gave up. OMP marks a capped empty output failed only after its
+    /// `message_end` streamed.
+    loop_failed: bool,
     /// Set by `Stop`: the exit that follows is clean.
     stopping: bool,
     /// Set when startup fails, for the exit notice.
@@ -2323,6 +2336,20 @@ fn same_edit_input(left: &Value, right: &Value) -> bool {
         && right.keys().filter(|key| key.as_str() != "i").all(|key| left.contains_key(key))
 }
 
+/// For a conversational message, whether it is a normal final answer: an
+/// assistant message that stopped with `stop`, without an error (OMP keeps
+/// `stop` on an empty output it gave up retrying), not on a refusal or safety
+/// stop and not on `pause_turn` (OMP samples again after it). A refused
+/// request leaves no session message, so input after the last answer (a tool
+/// result, a steer) means that request never answered. Other roles: `None`.
+fn answered(message: &Value) -> Option<bool> {
+    let role = str_field(message, "role").filter(|role| matches!(*role, "assistant" | "user" | "toolResult"))?;
+    let unfinished = message.get("stopDetails").is_some_and(|details| ["type", "category"].iter()
+        .any(|key| matches!(str_field(details, key), Some("refusal" | "sensitive" | "pause_turn"))))
+        || str_field(message, "errorMessage").is_some_and(|error| !error.is_empty());
+    Some(role == "assistant" && str_field(message, "stopReason") == Some("stop") && !unfinished)
+}
+
 fn retire_edit(rpc: &Rpc, call: &str, edit: &StreamedEdit) {
     if edit.published.is_some() && !edit.completed {
         rpc.emit(AgentEvent::ToolCompleted { call: NativeToolCallId::new(call), is_error: false, interruption: None });
@@ -2491,12 +2518,33 @@ fn dispatch_frame(rpc: &Arc<Rpc>, frame: &Value) {
             rpc.refresh_state();
         }
         "agent_start" => {
-            rpc.state.lock().agent_running = true;
+            let continues = {
+                let mut state = rpc.state.lock();
+                state.agent_running = true;
+                state.loop_answered = None;
+                state.loop_failed = false;
+                std::mem::replace(&mut state.run_open, true)
+            };
+            rpc.emit(ext(ExtEvent::OmpRunStarted { continues }));
             rpc.emit_status(SessionStatus::Running);
         }
         "agent_end" => {
             clear_unexecuted_edits(rpc);
-            rpc.state.lock().agent_running = false;
+            let terminal = frame.get("isTerminal").and_then(Value::as_bool) != Some(false);
+            let last = frame.get("messages").and_then(Value::as_array)
+                .and_then(|messages| messages.iter().rev().find_map(answered));
+            let succeeded = {
+                let mut state = rpc.state.lock();
+                state.agent_running = false;
+                if terminal { state.run_open = false; }
+                // Every message streams a `message_end` first (refused answers
+                // included, which the frame's `messages` may lack); the frame
+                // covers a loop that ended while nothing streamed. A frame whose
+                // last message is no answer vetoes: OMP removed or failed the
+                // streamed one afterwards.
+                !state.loop_failed && state.loop_answered.or(last).unwrap_or(false) && last != Some(false)
+            };
+            rpc.emit(ext(ExtEvent::OmpRunEnded { terminal, succeeded }));
             rpc.emit_status(SessionStatus::Idle);
             rpc.refresh_state();
         }
@@ -2553,6 +2601,9 @@ fn dispatch_frame(rpc: &Arc<Rpc>, frame: &Value) {
             });
         }
         "message_end" => {
+            if let Some(normal) = frame.get("message").and_then(answered) {
+                rpc.state.lock().loop_answered = Some(normal);
+            }
             if let Some(message) = str_field(frame, "messageId") {
                 finish_edit_message(rpc, message, frame.get("message"));
                 rpc.emit(AgentEvent::MessageCompleted {
@@ -2683,7 +2734,12 @@ fn dispatch_frame(rpc: &Arc<Rpc>, frame: &Value) {
                 error: owned(frame, "errorMessage").unwrap_or_default(),
             }));
         }
-        "auto_retry_end" => rpc.refresh_state(),
+        "auto_retry_end" => {
+            if frame.get("success").and_then(Value::as_bool) == Some(false) {
+                rpc.state.lock().loop_failed = true;
+            }
+            rpc.refresh_state();
+        }
         "model_changed"
         | "compaction_committed"
         | "retry_fallback_applied"
@@ -2709,6 +2765,10 @@ fn dispatch_frame(rpc: &Arc<Rpc>, frame: &Value) {
                 Some("warning") => NoticeLevel::Warning,
                 _ => NoticeLevel::Info,
             };
+            // OMP's `COST_GATE_NOTICE_SOURCE`: the next model request was refused.
+            if level == NoticeLevel::Error && str_field(frame, "source") == Some("cost-gate") {
+                rpc.state.lock().loop_failed = true;
+            }
             // Routine prewalk state lives in the bottom-bar status, not banners.
             if level == NoticeLevel::Info && str_field(frame, "source") == Some("prewalk") {
                 return;
@@ -3899,6 +3959,82 @@ mod notification_tests {
         for ((name, source), path) in EXTENSIONS.iter().zip(&paths) {
             assert_eq!(std::path::Path::new(path), directory.path().join(name));
             assert_eq!(std::fs::read_to_string(path).unwrap(), *source);
+        }
+    }
+
+    /// Run boundaries and outcomes for runs Noli did not start: only a
+    /// non-terminal `agent_end` makes the next run a continuation, and only a
+    /// final normal assistant stop is success.
+    #[tokio::test]
+    async fn agent_run_boundaries_report_continuation_and_outcome() {
+        let (history, _) = mpsc::unbounded_channel();
+        let (_, exited) = watch::channel(false);
+        let rpc = Arc::new(Rpc {
+            hub: Arc::new(Hub::default()), state: Mutex::new(RpcState::default()),
+            stdin: tokio::sync::Mutex::new(None), next_id: AtomicU64::new(0),
+            history, state_refresh: Arc::new(Notify::new()), exited, pid: None, bridge: None,
+        });
+        let mut events = rpc.hub.subscribe();
+        let assistant = |stop: &str, details: Value| json!({"role":"assistant", "stopReason":stop, "stopDetails":details, "content":[]});
+        let tool_result = json!({"role":"toolResult", "content":[]});
+        let custom = json!({"role":"custom", "customType":"provider_refusal"});
+        let mut continues = false;
+        let stop = assistant("stop", Value::Null);
+        for (is_terminal, streamed, messages, succeeded) in [
+            (Value::Null, vec![], vec![assistant("toolUse", Value::Null), tool_result.clone(), stop.clone(), custom.clone()], true),
+            (json!(false), vec![], vec![stop.clone()], true),
+            (json!(true), vec![], vec![assistant("error", Value::Null)], false),
+            (json!(true), vec![], vec![assistant("aborted", Value::Null)], false),
+            (json!(true), vec![], vec![assistant("stop", json!({"type":"refusal"}))], false),
+            (json!(true), vec![], vec![assistant("stop", json!({"category":"sensitive"}))], false),
+            // OMP samples again after a paused turn; a capped retry leaves no answer.
+            (json!(true), vec![], vec![assistant("stop", json!({"type":"pause_turn"}))], false),
+            // A refused or cost-capped request after a tool result leaves no answer.
+            (json!(true), vec![], vec![assistant("toolUse", Value::Null), tool_result.clone(), custom.clone()], false),
+            (json!(true), vec![], vec![], false),
+            // An oversized frame drops messages already streamed, possibly all.
+            (json!(true), vec![assistant("toolUse", Value::Null), tool_result.clone(), stop.clone()], vec![], true),
+            (json!(true), vec![stop.clone(), tool_result.clone()], vec![custom.clone()], false),
+            // A classifier refusal streams but stays out of the transcript.
+            (json!(true), vec![stop.clone(), json!({"role":"user", "content":[]}), assistant("error", json!({"type":"refusal"}))], vec![stop.clone()], false),
+            // A capped empty output carries its error when the frame has it.
+            (json!(true), vec![], vec![json!({"role":"assistant", "stopReason":"stop", "errorMessage":"Assistant returned empty stop after retry cap", "content":[]})], false),
+            // An answer OMP removed after it streamed: the frame vetoes.
+            (json!(true), vec![assistant("toolUse", Value::Null), tool_result.clone(), stop.clone()], vec![assistant("toolUse", Value::Null), tool_result.clone()], false),
+        ] {
+            handle_frame(&rpc, &json!({"type":"agent_start"}));
+            assert_eq!(events.next().await, Some(ext(ExtEvent::OmpRunStarted { continues })));
+            assert_eq!(events.next().await, Some(AgentEvent::SessionStatus { status: SessionStatus::Running }));
+            for message in &streamed { handle_frame(&rpc, &json!({"type":"message_end", "message":message})); }
+            handle_frame(&rpc, &json!({"type":"agent_end", "isTerminal":is_terminal, "messages":messages}));
+            let terminal = is_terminal != json!(false);
+            assert_eq!(events.next().await, Some(ext(ExtEvent::OmpRunEnded { terminal, succeeded })), "{streamed:?} {messages:?}");
+            assert_eq!(events.next().await, Some(AgentEvent::SessionStatus { status: SessionStatus::Idle }));
+            continues = !terminal;
+        }
+        // A failure OMP reports after the answer streamed is the loop's outcome
+        // whatever message ended it: a cost-gate refusal of the next request, or
+        // a retry saga giving up (OMP drops a capped empty output afterwards).
+        for (failure, notice) in [
+            (json!({"type":"notice", "level":"error", "source":"cost-gate", "message":"Session cost cap reached"}), true),
+            (json!({"type":"auto_retry_end", "success":false, "attempt":3, "finalError":"Assistant returned empty stop after retry cap"}), false),
+        ] {
+            handle_frame(&rpc, &json!({"type":"agent_start"}));
+            assert_eq!(events.next().await, Some(ext(ExtEvent::OmpRunStarted { continues: false })));
+            assert_eq!(events.next().await, Some(AgentEvent::SessionStatus { status: SessionStatus::Running }));
+            handle_frame(&rpc, &json!({"type":"message_end", "message":stop}));
+            handle_frame(&rpc, &failure);
+            if notice { assert!(matches!(events.next().await, Some(AgentEvent::Notice { level: NoticeLevel::Error, .. }))); }
+            handle_frame(&rpc, &json!({"type":"agent_end", "messages":[stop]}));
+            assert_eq!(events.next().await, Some(ext(ExtEvent::OmpRunEnded { terminal: true, succeeded: false })), "{failure}");
+            assert_eq!(events.next().await, Some(AgentEvent::SessionStatus { status: SessionStatus::Idle }));
+        }
+        // A loop end that loses the race to the next start is folded into the
+        // still-open run: the next loop continues it.
+        for continues in [false, true] {
+            handle_frame(&rpc, &json!({"type":"agent_start"}));
+            assert_eq!(events.next().await, Some(ext(ExtEvent::OmpRunStarted { continues })));
+            assert_eq!(events.next().await, Some(AgentEvent::SessionStatus { status: SessionStatus::Running }));
         }
     }
 

@@ -751,6 +751,11 @@ struct Session {
     live: ui::LiveState,
     child_turns: usize,
     running: bool,
+    /// The user turn whose prompt or steer reached the current native turn.
+    /// Only it can authorize direct thread creation: an earlier directive
+    /// stays the latest after its turn ends, and agent-woken turns carry
+    /// background, IRC or subagent input, not the user's.
+    directive_turn: Option<String>,
     stopping: bool,
     maintenance: bool,
     committing: bool,
@@ -1689,6 +1694,7 @@ impl Runtime {
                 pending_switch: None,
                 live: empty_live(),
                 running: false,
+                directive_turn: None,
                 maintenance: false,
                 committing: false,
                 pending_settlement: false,
@@ -3562,8 +3568,13 @@ impl Runtime {
         };
         {
             let mut state = sup.state.lock();
-            if prompt && state.generation == owner.0 && state.binding == owner.1 {
-                state.running = true;
+            if state.generation == owner.0 && state.binding == owner.1 {
+                if prompt { state.running = true; }
+                // Before dispatch: the run this reaches may ask at once. A steer
+                // that lands as OMP's run ends starts a fresh run, whose start
+                // then fences this off; that costs a dock confirmation, whereas
+                // recording later could attach it to an unrelated woken run.
+                if !automatic && delivery != ui::PromptDelivery::FollowUp { state.directive_turn = Some(turn.to_string()); }
             }
         }
         #[cfg(test)]
@@ -5544,6 +5555,7 @@ impl Runtime {
     /// why a failed process ended (the agent's last reported error).
     fn clear_ended(s: &mut Session, failed: bool) -> Option<String> {
         s.running = false;
+        s.directive_turn = None;
         s.maintenance = false;
         s.pending_settlement = false;
         s.admission_unknown = false;
@@ -5715,6 +5727,7 @@ impl Runtime {
             sup.child_partial.lock().clear();
             sup.child_rejections.lock().clear();
             s.running = false;
+            s.directive_turn = None;
             s.started_turn = None;
             s.live.queue = ui::QueueView::default();
             s.live.running_tools.clear();
@@ -5931,6 +5944,7 @@ impl Runtime {
                 self.record_diagnostic(observation);
                 let mut s = sup.state.lock();
                 s.running = false;
+                s.directive_turn = None;
                 s.started_turn = None;
                 if let Some(session) = &mut s.live.session {
                     session.activity = ui::SessionActivity::Idle;
@@ -6219,6 +6233,14 @@ impl Runtime {
                 sup.children_changed.notify_one();
                 return;
             }
+            // A run OMP started itself (not a continuation of a paused run)
+            // received no user directive. `observe_thread_finish` reads run ends.
+            p::ExtEvent::OmpRunStarted { continues } => {
+                let mut s = sup.state.lock();
+                if !continues && !s.running { s.directive_turn = None; }
+                return;
+            }
+            p::ExtEvent::OmpRunEnded { .. } => return,
             p::ExtEvent::OmpOpenUrl {
                 url,
                 launch_url,
