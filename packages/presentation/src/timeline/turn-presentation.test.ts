@@ -287,6 +287,9 @@ test("the reply to a steer, up to its first tool call, stays out of the fold whe
   // A message that is no steer opens a turn whose reply folds as before.
   const prompted = present([said("prompt", "Which file is it in?", 0), item("reply", blocks({ type: "text", text: "It is in parser.ts." }, read("r2")), 1 * s), item("more", blocks(read("r3")), 2 * s), item("final", prose("Fixed."), 3 * s), ended("end", 4 * s)]);
   expect(reading(prompted)).toEqual(["> Which file is it in?", "Worked for 4.0s", "Fixed."]);
+  // A reply attempt that failed partway is no reply; its retry's is.
+  const retried = present([said("prompt", "Fix the parser", 0), item("look", blocks(read("r1")), 1 * s), sent("steer", "Which file is it in?", "steer", 2 * s), failing("failed", 3 * s), item("reply", blocks({ type: "text", text: "It is in parser.ts." }, read("r2")), 4 * s), said("next", "Thanks", 5 * s)]);
+  expect(reading(retried)).toEqual(["> Fix the parser", "Worked for 1.0s", "> Which file is it in?", "It is in parser.ts.", "Continued for 2.0s", "> Thanks"]);
 });
 // A follow-up or prompt starts a response of its own in T3 (MessagesTimeline.logic.ts:917-922): Worked for….
 test("a follow-up taken mid-run ends the turn before it, whose answer stays visible; its own work folds as Worked for… (#337)", () => {
