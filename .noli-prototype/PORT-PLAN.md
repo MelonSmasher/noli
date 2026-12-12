@@ -582,14 +582,17 @@ If a harness cannot answer fast enough by either route, its automatic features s
 
 **What changed.** In Noli the agent never saw a provider credential: a separate worker held it. In the fork the vendor client is the agent, so its shell and its tools can read what the client's home and environment hold.
 
-**What can be reached**, before spike S15 confirms it:
+**What can be reached**, measured by spike S15 on 2026-12-12 from a shell the agent ran inside a tool call (Claude Code, Codex and Antigravity at their pinned versions, Linux):
 
-| Client       | Where the credential is                               | How long it lasts                                                 |
-| ------------ | ----------------------------------------------------- | ----------------------------------------------------------------- |
-| Claude Code  | `CLAUDE_CODE_OAUTH_TOKEN` in the client's environment | An access token; short                                            |
-| Codex        | `auth.json` in the account's shadow home              | An access token; short                                            |
-| Antigravity  | The token file in the account's profile               | 60 minutes                                                        |
-| `gh`, `glab` | The profile's config file                             | GitHub: long `[INFERENCE]`. GitLab: about two hours `[INFERENCE]` |
+| Client       | What the agent's tool can read                                                                                     | How long it lasts                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| Claude Code  | Nothing of the credential: the client keeps `CLAUDE_CODE_OAUTH_TOKEN` out of its tools' environment                | An access token of about 8 hours                       |
+| Codex        | `auth.json` in the account's shadow home (`CODEX_HOME`): the access token, `refresh_token` empty                   | An access token of about 10 days                       |
+| Antigravity  | The token file in the account's profile: the access token, no refresh token                                        | 60 minutes                                             |
+| `gh`, `glab` | The profile's config file (spike S4)                                                                               | GitHub: does not expire. GitLab OAuth: about two hours |
+| Every client | Every path the owner can read: tools run as the owner's user. The file vault the spikes use was listable from each | Until the file is removed                              |
+
+The last row is the boundary. Environment scrubbing and a dead D-Bus socket keep credentials out of reach by accident, not against an agent that looks: a tool can name the real session bus or open any owner-readable file itself, and the server's vault (`<stateDir>/secrets`, owner-only files) is one. Keeping refresh tokens out of session profiles shortens what a careless agent leaks; it does not hide the vault from a deliberate one. Only a separate user or sandbox for the agent would.
 
 **Rules.**
 
@@ -599,7 +602,7 @@ If a harness cannot answer fast enough by either route, its automatic features s
 - For a vendor whose sign-in mints a key, prefer one key per machine if the vendor allows it, so one machine can be cut off without signing the others out.
 - Write the result down where a user can read it: what an agent on each harness can reach, and for how long.
 
-**Spike S15** produces that table from the running clients. The threat model is written before accounts ship in M3.
+The threat model is written from that table before accounts ship in M3.
 
 ### 6.9 Delegation, review and council (workstream DL)
 
@@ -934,7 +937,12 @@ Each is small, and each can change a design above.
 
 - **S6, run 2026-12-11: passed.** The renamed prototype tree installs with a frozen lockfile, typechecks in every package, keeps every translation, and is the same tree on a second run. The build, typecheck, removal and rename gates pass, and the Mesh checks pass: route, helper-stop on each side, revoke, pair. Nightly `v0.1.16-nightly.20261211.6081`, renamed and merged, conflicts in 138 paths (132 content, 6 upstream deletions of tests the fork trimmed), each one a file the fork changed; the trial merge without the rename conflicted in 314. Fixes the run forced: protect encoded data and patched-package versions from the rules, keep `patches/`, recompute the pnpmfile checksum, keep `scripts/check-identity.ts` out of the rename, and move `localAcp`'s client into `packages/provider-core` so the web bundle carries no test code.
 - **S8, run 2026-12-12: passed on both systems** with `scripts/qualify-desktop-update.ts`: an older packaged build discovers a signed offer on a loopback feed, a real click installs it, it relaunches, the bundled server reports the new version, the journal resolves and an unsent draft comes back. Linux x86-64: 0.2.0 → 0.2.1 under Xvfb with no session bus, twice. Apple-silicon macOS: 0.0.0 → 0.2.0 on GitHub's `macos-latest` runner with unsigned bundles (allowed only under the qualification gate), the arm64 helper inside. `electron-updater` was not needed for macOS. Fixes the runs forced: the relaunch keeps the launch switches; macOS bundle trees are touched with Electron's asar handling off; Mesh sockets fall back to `/tmp` when macOS's temporary directory is too long for a socket address. The recovery notice after an interrupted install is covered by unit tests, not by these runs.
-- **S1, S2, S4, S9, S14, S15:** scripts are in `.noli-prototype/spikes/`; they wait for the owner's sign-ins (its `README.md`).
+- **S1, run 2026-12-12 on two real Claude subscriptions and an API key: passed, one case left.** A session started on account A resumes on B and back on A with one shared `CLAUDE_CONFIG_DIR` and a per-account `CLAUDE_CODE_OAUTH_TOKEN`, and needs no flag to do it. A subscription and an API key share one session with thinking on, in both orders: signed thinking blocks are not rejected. A garbled token fails cleanly (`auth_invalid`). Nothing reaches the OS credential store. Left: an expired token, once the replaced one expires.
+- **S2, run 2026-12-12 on a real ChatGPT account: passed, one case left.** `codex exec`, `exec resume` and an app-server turn run from a shadow `auth.json` with no usable refresh token, and the app-server does not rewrite the file. The field must be present and empty: with `refresh_token` deleted, Codex reports "Not logged in". Left: expiry, after 2026-12-22.
+- **S4, run 2026-12-12 on real GitHub and gitlab.com accounts: the profiles work; `glab` asks D-Bus anyway.** `gh` and `glab` work from access-only profiles written from the vault, and the refresh profile rotates the GitLab token pair. `gh` never touches D-Bus. `glab` 1.138 connects to the session bus on every call to a GitLab OAuth profile, `GLAB_USE_KEYRING=false` and the access-only profile included; it reaches only the dead socket of section 7 item 2, never the real bus, runs no `dbus` program and writes nothing to the runtime directory. The dead socket is the defence, not an extra. The github.com token from `gh`'s device flow does not expire; the gitlab.com OAuth token lasts two hours.
+- **S9, run 2026-12-12 on a real Google account, one machine: passed.** A fresh profile holding only the exported access token runs a turn and reads quotas, with nothing in the keyring. A token rewritten during a turn is not picked up: the client keeps the token it started with, so renewal happens between turns and the next turn relaunches. The ACP server reads the token file from `HOME` without `GEMINI_HOME`. Left: the same on a second machine (the Mac).
+- **S15, run 2026-12-12: the table of section 6.8.** The spike's first run needed two fixes of its own: Codex needs the empty `refresh_token` of S2, and a label containing "no refresh token" counted as a refresh token.
+- **S14:** the script is in `.noli-prototype/spikes/`.
 
 ## 16. Decisions
 

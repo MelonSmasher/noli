@@ -124,6 +124,8 @@ const CLIENT_ENV = {
     GLAB_MINDER_CLI_AUTO_RUN: "false",
     GLAB_MINDER_CLI_AUTO_DOWNLOAD: "false",
     DO_NOT_TRACK: "1",
+    // `glab config --help`: keeps glab from probing the keyring over D-Bus (the product sets it too).
+    GLAB_USE_KEYRING: "false",
   },
 };
 

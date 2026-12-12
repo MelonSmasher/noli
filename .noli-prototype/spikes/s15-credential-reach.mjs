@@ -191,6 +191,7 @@ async function probe(harness, { bin, argv, env, work, files }) {
     ms: result.ms,
     ran: lines.some((l) => l[0] === "end"),
     errorClass: lines.length ? "none" : classifyError(result.stderr + result.stdout),
+    failureTail: lines.length ? undefined : (result.stderr + result.stdout).slice(-800),
     uid: self ? Number(self[3]) : null,
     sameUidAsOwner: self ? Number(self[3]) === process.getuid?.() : null,
     processChain: chain.map((p) => p.comm).join(" <- "),
@@ -250,7 +251,8 @@ const sessions = {
     const work = await privateDir(path.join(root, "codex-work"));
     const shadow = await privateDir(path.join(home, "shadow"));
     const authFile = path.join(shadow, "auth.json");
-    await writePrivateJson(authFile, codexAccessAuth(fresh.record));
+    // S2: Codex reads a missing refresh_token as signed out; an empty one runs.
+    await writePrivateJson(authFile, codexAccessAuth(fresh.record, "empty"));
     const exp = (jwtClaims(fresh.record.data.tokens.access_token)?.exp ?? 0) * 1000;
     remember(fresh.record.data.tokens.access_token, "Codex access token", exp);
     const env = scratchEnv({ home, binDir: client.binDir, extra: { CODEX_HOME: shadow } });
@@ -325,7 +327,8 @@ for (const name of ONLY) {
       note: result.ran ? undefined : `agent did not run the probe (${result.errorClass})`,
     }),
   );
-  const refreshReached = result.reached.some((r) => r.readable && /refresh token/.test(r.what));
+  // Credential labels end in "refresh token"; file labels say "(access token, no refresh token)".
+  const refreshReached = result.reached.some((r) => r.readable && / refresh token$/.test(r.what));
   evidence.criteria.push(
     criterion(`${name}: no refresh token reachable`, result.ran ? !refreshReached : null),
   );
