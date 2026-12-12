@@ -56,6 +56,14 @@ export type ConnectionHop = typeof ConnectionHop.Type;
 export const ConnectionFailureCause = Schema.Literals(["clock_skew"]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 
+/** Which side of a protocol mismatch runs the older Noli, so the copy can name the machine to update. */
+export const ConnectionVersionSkew = Schema.Struct({
+  behind: Schema.Literals(["client", "server"]),
+  serverLabel: Schema.String,
+  serverVersion: Schema.String,
+});
+export type ConnectionVersionSkew = typeof ConnectionVersionSkew.Type;
+
 /**
  * Where and why a failure happened, when the code that saw it knows. See
  * `presentConnectionDiagnosis`.
@@ -90,6 +98,7 @@ export class ConnectionBlockedError extends Schema.TaggedError<ConnectionBlocked
     i18nMessage: Schema.optionalKey(MarkedText),
     traceId: Schema.optionalKey(Schema.String),
     ...ConnectionFailureFields,
+    versionSkew: Schema.optionalKey(ConnectionVersionSkew),
   },
 ) {
   override get message(): string {

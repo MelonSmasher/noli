@@ -2623,16 +2623,6 @@
   "96e261ec462ae465": "Klar",
   "8ba17ef39c0af4ea": "Avslutad i förtid",
   "714fc58594f960e9": [["seconds"], " s"],
-  "9c707077ee352c90": [
-    "Den här klienten stöds inte av servern. Uppdatera appen eller använd en kompatibel version för att ansluta till ",
-    ["host"],
-    "."
-  ],
-  "973bf17659833d8d": [
-    "Den här klienten kräver en nyare server. Uppdatera Noli på ",
-    ["host"],
-    " för att ansluta."
-  ],
   "902342c86a2142be": "Klientversion",
   "eed7ea6dbd6b7ad1": "Serverversion",
   "66185fb44d236449": "Spårnings-ID",
@@ -20118,5 +20108,23 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "9960d89c4b3af47d": [
+    "Den här appen är äldre än ",
+    ["host"],
+    ". Uppdatera appen för att ansluta."
+  ],
+  "52359488ddf0b123": [
+    ["host"],
+    " kör en äldre version av Noli (",
+    ["version"],
+    "). Uppdatera Noli på ",
+    ["host"],
+    "; på en dator utan grafiskt gränssnitt kör du ",
+    ["command"],
+    " där."
+  ],
+  "92dff4556eada15b": [["host"], " kör en äldre version av Noli (", ["version"], ")"],
+  "cfecbd5b42294527": ["Den här appen är äldre än ", ["host"]],
+  "cbe7e7aaf3786acb": "Öppna Programuppdateringar"
 }

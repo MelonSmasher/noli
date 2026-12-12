@@ -2637,16 +2637,6 @@
   "96e261ec462ae465": "Abgeschlossen",
   "8ba17ef39c0af4ea": "Vorzeitig beendet",
   "714fc58594f960e9": [["seconds"], " s"],
-  "9c707077ee352c90": [
-    "Dieser Client wird von diesem Server nicht unterstützt. Aktualisiere deine App oder verwende eine kompatible Version, um dich mit ",
-    ["host"],
-    " zu verbinden."
-  ],
-  "973bf17659833d8d": [
-    "Dieser Client benötigt einen neueren Server. Aktualisiere Noli auf ",
-    ["host"],
-    ", um dich zu verbinden."
-  ],
   "902342c86a2142be": "Client-Version",
   "eed7ea6dbd6b7ad1": "Server-Version",
   "66185fb44d236449": "Trace-ID",
@@ -20254,5 +20244,23 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "9960d89c4b3af47d": [
+    "Diese App ist älter als ",
+    ["host"],
+    ". Aktualisiere diese App, um dich zu verbinden."
+  ],
+  "52359488ddf0b123": [
+    ["host"],
+    " verwendet eine ältere Noli-Version (",
+    ["version"],
+    "). Aktualisiere Noli auf ",
+    ["host"],
+    "; auf einem Headless-Rechner führe dort ",
+    ["command"],
+    " aus."
+  ],
+  "92dff4556eada15b": [["host"], " verwendet eine ältere Noli-Version (", ["version"], ")"],
+  "cfecbd5b42294527": ["Diese App ist älter als ", ["host"]],
+  "cbe7e7aaf3786acb": "Software-Updates öffnen"
 }

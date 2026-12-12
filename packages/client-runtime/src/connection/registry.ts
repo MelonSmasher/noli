@@ -57,10 +57,18 @@ import {
 
 function unsupportedState(
   entry: ConnectionCatalogEntry,
-): Pick<ConnectionCatalogEntry, "unsupportedReason"> {
+): Pick<ConnectionCatalogEntry, "unsupportedReason" | "versionSkew"> {
   return entry.unsupportedReason === undefined
     ? {}
-    : { unsupportedReason: entry.unsupportedReason };
+    : {
+        unsupportedReason: entry.unsupportedReason,
+        ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
+      };
+}
+
+function withoutUnsupported(entry: ConnectionCatalogEntry): ConnectionCatalogEntry {
+  const { unsupportedReason: _reason, versionSkew: _skew, ...rest } = entry;
+  return rest;
 }
 
 export class EnvironmentNotRegisteredError extends Schema.TaggedError<EnvironmentNotRegisteredError>()(
@@ -538,8 +546,7 @@ export const make = Effect.gen(function* () {
     if (pullRequestRoutingConnectionKey(previous) === pullRequestRoutingConnectionKey(next)) {
       return { entry: next, addressesChanged: false };
     }
-    const { unsupportedReason: _reason, ...rest } = next;
-    return { entry: rest, addressesChanged: true };
+    return { entry: withoutUnsupported(next), addressesChanged: true };
   };
 
   const assertKnownAddress = Effect.fn("EnvironmentRegistry.assertKnownAddress")(function* (
@@ -1014,6 +1021,7 @@ export const make = Effect.gen(function* () {
           return yield* new ConnectionBlockedError({
             reason: "unsupported",
             detail: entry.unsupportedReason,
+            ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
           });
         }
         if (entry.enabled === enabled && !retryUnsupported) {
@@ -1023,8 +1031,10 @@ export const make = Effect.gen(function* () {
           yield* registrations.setEnabled(environmentId, enabled);
         }
         // A cached rejection can outlive a server update.
-        const { unsupportedReason: _reason, ...rest } = entry;
-        const next: ConnectionCatalogEntry = { ...(retryUnsupported ? rest : entry), enabled };
+        const next: ConnectionCatalogEntry = {
+          ...(retryUnsupported ? withoutUnsupported(entry) : entry),
+          enabled,
+        };
         // Update the lease in place so the supervisor keeps its generation and
         // durable streams; `installEntryLocked` would tear it down instead.
         const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
@@ -1129,7 +1139,7 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const entry = (yield* SubscriptionRef.get(entries)).get(environmentId);
         if (entry === undefined || entry.unsupportedReason === error?.message) return;
-        const { unsupportedReason: _previousReason, ...rest } = entry;
+        const rest = withoutUnsupported(entry);
         // Compatibility pauses connections without changing the user's saved on/off choice.
         const next: ConnectionCatalogEntry =
           error === null
@@ -1137,6 +1147,7 @@ export const make = Effect.gen(function* () {
             : {
                 ...rest,
                 unsupportedReason: error.message,
+                ...(error.versionSkew === undefined ? {} : { versionSkew: error.versionSkew }),
               };
         const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
         if (lease !== undefined) {

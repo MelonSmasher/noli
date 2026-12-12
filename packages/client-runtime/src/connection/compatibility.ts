@@ -19,19 +19,18 @@ export function orchestrationProtocolCompatibilityError(
   if (serverProtocolVersion === ORCHESTRATION_PROTOCOL_VERSION) {
     return null;
   }
-  return serverProtocolVersion > ORCHESTRATION_PROTOCOL_VERSION
-    ? new ConnectionBlockedError({
-        reason: "unsupported",
-        ...translatableDetail(
-          msg`This client is not supported by this server. Update your app or use a compatible release to connect to ${{ host: descriptor.label }}.`,
-        ),
-      })
-    : new ConnectionBlockedError({
-        reason: "unsupported",
-        ...translatableDetail(
-          msg`This client requires a newer server. Update Noli on ${{ host: descriptor.label }} to connect.`,
-        ),
-      });
+  const host = descriptor.label;
+  const version = descriptor.serverVersion;
+  const behind = serverProtocolVersion > ORCHESTRATION_PROTOCOL_VERSION ? "client" : "server";
+  return new ConnectionBlockedError({
+    reason: "unsupported",
+    ...translatableDetail(
+      behind === "client"
+        ? msg`This app is older than ${{ host }}. Update this app to connect.`
+        : msg`${{ host }} runs an older Noli (${{ version }}). Update Noli on ${{ host }}; on a headless machine, run ${{ command: "noli update" }} there.`,
+    ),
+    versionSkew: { behind, serverLabel: host, serverVersion: version },
+  });
 }
 
 export function appendOrchestrationProtocol(socketUrl: string): string {

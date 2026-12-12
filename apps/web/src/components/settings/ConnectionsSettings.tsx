@@ -48,6 +48,7 @@ import {
   sortDesktopClientSessions,
   toDesktopClientSessionRecord,
 } from "./ConnectionsSettings.logic";
+import { VersionSkewNotice } from "./ConnectionDiagnosisDetails";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
 import { MeshSettings } from "./MeshSettings";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
@@ -76,6 +77,11 @@ function EnvironmentsSettings() {
             label={settingsScopeEnvironmentLabel(environment, environments)}
             subtitle={<EnvironmentTransportLabel environment={environment} />}
             dimmed={environment.connection.phase !== "connected"}
+            detail={
+              environment.connection.versionSkew !== undefined ? (
+                <VersionSkewNotice skew={environment.connection.versionSkew} />
+              ) : undefined
+            }
           />
         ))}
       </SettingsSection>

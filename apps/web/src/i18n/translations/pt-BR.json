@@ -2616,16 +2616,6 @@
   "96e261ec462ae465": "Concluída",
   "8ba17ef39c0af4ea": "Encerrada antes do fim",
   "714fc58594f960e9": [["seconds"], "s"],
-  "9c707077ee352c90": [
-    "Este cliente não é compatível com este servidor. Atualize o app ou use uma versão compatível para se conectar a ",
-    ["host"],
-    "."
-  ],
-  "973bf17659833d8d": [
-    "Este cliente exige um servidor mais recente. Atualize o Noli em ",
-    ["host"],
-    " para se conectar."
-  ],
   "902342c86a2142be": "Versão do cliente",
   "eed7ea6dbd6b7ad1": "Versão do servidor",
   "66185fb44d236449": "ID de rastreamento",
@@ -20248,5 +20238,23 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
+  "9960d89c4b3af47d": [
+    "Este app é mais antigo que ",
+    ["host"],
+    ". Atualize este app para se conectar."
+  ],
+  "52359488ddf0b123": [
+    ["host"],
+    " usa uma versão mais antiga do Noli (",
+    ["version"],
+    "). Atualize o Noli em ",
+    ["host"],
+    "; em uma máquina sem interface gráfica, execute ",
+    ["command"],
+    " nela."
+  ],
+  "92dff4556eada15b": [["host"], " usa uma versão mais antiga do Noli (", ["version"], ")"],
+  "cfecbd5b42294527": ["Este app é mais antigo que ", ["host"]],
+  "cbe7e7aaf3786acb": "Abrir Atualizações de software"
 }

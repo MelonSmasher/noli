@@ -3262,16 +3262,6 @@
   "96e261ec462ae465": "Zakończone",
   "8ba17ef39c0af4ea": "Zakończono wcześniej",
   "714fc58594f960e9": [["seconds"], "s"],
-  "9c707077ee352c90": [
-    "Ten klient nie jest obsługiwany przez ten serwer. Zaktualizuj aplikację lub użyj zgodnego wydania, aby połączyć się z ",
-    ["host"],
-    "."
-  ],
-  "973bf17659833d8d": [
-    "Ten klient wymaga nowszego serwera. Zaktualizuj Noli na ",
-    ["host"],
-    ", aby się połączyć."
-  ],
   "902342c86a2142be": "Wersja klienta",
   "eed7ea6dbd6b7ad1": "Wersja serwera",
   "66185fb44d236449": "Trace ID",
@@ -21727,5 +21717,23 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "9960d89c4b3af47d": [
+    "Ta aplikacja jest starsza niż ",
+    ["host"],
+    ". Zaktualizuj tę aplikację, aby się połączyć."
+  ],
+  "52359488ddf0b123": [
+    ["host"],
+    " ma starszą wersję Noli (",
+    ["version"],
+    "). Zaktualizuj Noli na ",
+    ["host"],
+    "; na maszynie bez interfejsu graficznego uruchom tam ",
+    ["command"],
+    "."
+  ],
+  "92dff4556eada15b": [["host"], " ma starszą wersję Noli (", ["version"], ")"],
+  "cfecbd5b42294527": ["Ta aplikacja jest starsza niż ", ["host"]],
+  "cbe7e7aaf3786acb": "Otwórz Aktualizacje oprogramowania"
 }

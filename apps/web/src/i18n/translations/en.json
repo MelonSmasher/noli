@@ -2586,16 +2586,6 @@
   "96e261ec462ae465": "Finished",
   "8ba17ef39c0af4ea": "Ended early",
   "714fc58594f960e9": [["seconds"], "s"],
-  "9c707077ee352c90": [
-    "This client is not supported by this server. Update your app or use a compatible release to connect to ",
-    ["host"],
-    "."
-  ],
-  "973bf17659833d8d": [
-    "This client requires a newer server. Update Noli on ",
-    ["host"],
-    " to connect."
-  ],
   "902342c86a2142be": "Client version",
   "eed7ea6dbd6b7ad1": "Server version",
   "66185fb44d236449": "Trace ID",
@@ -20047,5 +20037,19 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "9960d89c4b3af47d": ["This app is older than ", ["host"], ". Update this app to connect."],
+  "52359488ddf0b123": [
+    ["host"],
+    " runs an older Noli (",
+    ["version"],
+    "). Update Noli on ",
+    ["host"],
+    "; on a headless machine, run ",
+    ["command"],
+    " there."
+  ],
+  "92dff4556eada15b": [["host"], " runs an older Noli (", ["version"], ")"],
+  "cfecbd5b42294527": ["This app is older than ", ["host"]],
+  "cbe7e7aaf3786acb": "Open Software updates"
 }

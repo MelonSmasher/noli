@@ -6,7 +6,11 @@ import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
-import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
+import type {
+  ConnectionTarget,
+  ConnectionVersionSkew,
+  SupervisorConnectionState,
+} from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
 
 export type EnvironmentConnectionPhase =
@@ -24,6 +28,8 @@ export interface EnvironmentConnectionPresentation {
   /** `error` as marked text, when the failure carries it. Read both through `connectionErrorText`. */
   readonly i18nError?: MarkedText;
   readonly traceId: string | null;
+  /** Set when `phase` is `"unsupported"` because the protocol versions differ. */
+  readonly versionSkew?: ConnectionVersionSkew;
 }
 
 /**
@@ -51,6 +57,39 @@ function failureError(
   };
 }
 
+/** The presentation of an entry the registry has paused as incompatible, or null when it has not. */
+export function presentUnsupportedEntry(
+  entry: ConnectionCatalogEntry,
+): EnvironmentConnectionPresentation | null {
+  if (entry.unsupportedReason === undefined) return null;
+  return {
+    phase: "unsupported",
+    error: entry.unsupportedReason,
+    traceId: null,
+    ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
+  };
+}
+
+/** Names the machine that runs the older Noli. */
+export function versionSkewHeadline(skew: ConnectionVersionSkew, resolve: M = mFallback): string {
+  const host = skew.serverLabel;
+  const version = skew.serverVersion;
+  return skew.behind === "server"
+    ? resolve(msg`${{ host }} runs an older Noli (${{ version }})`)
+    : resolve(msg`This app is older than ${{ host }}`);
+}
+
+/** The headline plus what to do on the machine that is behind. */
+export function versionSkewSummary(skew: ConnectionVersionSkew, resolve: M = mFallback): string {
+  const host = skew.serverLabel;
+  const version = skew.serverVersion;
+  return skew.behind === "server"
+    ? resolve(
+        msg`${{ host }} runs an older Noli (${{ version }}). Update Noli on ${{ host }}; on a headless machine, run ${{ command: "noli update" }} there.`,
+      )
+    : resolve(msg`This app is older than ${{ host }}. Update this app to connect.`);
+}
+
 export function presentConnectionState(
   state: SupervisorConnectionState,
 ): EnvironmentConnectionPresentation {
@@ -71,11 +110,16 @@ export function presentConnectionState(
         phase: "reconnecting",
         ...failureError(state.lastFailure),
       };
-    case "blocked":
+    case "blocked": {
+      const failure = state.lastFailure;
       return {
-        phase: state.lastFailure?.reason === "unsupported" ? "unsupported" : "error",
-        ...failureError(state.lastFailure),
+        phase: failure?.reason === "unsupported" ? "unsupported" : "error",
+        ...failureError(failure),
+        ...(failure?._tag === "ConnectionBlockedError" && failure.versionSkew !== undefined
+          ? { versionSkew: failure.versionSkew }
+          : {}),
       };
+    }
   }
 }
 
@@ -109,7 +153,9 @@ export function connectionStatusText(
     case "connected":
       return resolve(msg({ context: "connection status" })`Connected`);
     case "unsupported":
-      return resolve(msg("Client not supported"));
+      return connection.versionSkew !== undefined
+        ? versionSkewHeadline(connection.versionSkew, resolve)
+        : resolve(msg("Client not supported"));
     case "error":
       return error
         ? resolve(msg`Connection failed. Reason: ${{ error }}`)

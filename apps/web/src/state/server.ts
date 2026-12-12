@@ -12,6 +12,7 @@ import {
 import {
   AVAILABLE_CONNECTION_STATE,
   presentConnectionState,
+  presentUnsupportedEntry,
   type EnvironmentPresentation,
 } from "@noli/client-runtime/connection";
 import { createServerEnvironmentAtoms } from "@noli/client-runtime/state/server";
@@ -143,10 +144,7 @@ const environmentConnectionsAtom = Atom.make((get) => {
       () => AVAILABLE_CONNECTION_STATE,
     );
     environments.set(environmentId, {
-      connection:
-        entry.unsupportedReason === undefined
-          ? presentConnectionState(state)
-          : { phase: "unsupported", error: entry.unsupportedReason, traceId: null },
+      connection: presentUnsupportedEntry(entry) ?? presentConnectionState(state),
       serverConfig: get(serverEnvironment.configValueAtom(environmentId)),
     });
   }

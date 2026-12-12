@@ -3,7 +3,12 @@ import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { BearerConnectionTarget, PrimaryConnectionTarget, type ConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+  type ConnectionTarget,
+  type ConnectionVersionSkew,
+} from "./model.ts";
 
 const ConnectionProfileBase = {
   connectionId: Schema.String,
@@ -52,6 +57,8 @@ export interface ConnectionCatalogEntry {
   readonly enabled: boolean;
   readonly pinned?: boolean;
   readonly unsupportedReason?: string;
+  /** Set with `unsupportedReason` when the verdict was a protocol mismatch; older entries carry the reason alone. */
+  readonly versionSkew?: ConnectionVersionSkew;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(

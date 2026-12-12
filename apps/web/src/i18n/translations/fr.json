@@ -2631,16 +2631,6 @@
   "96e261ec462ae465": "Terminée",
   "8ba17ef39c0af4ea": "Terminée prématurément",
   "714fc58594f960e9": [["seconds"], " s"],
-  "9c707077ee352c90": [
-    "Ce client n’est pas pris en charge par ce serveur. Mettez à jour votre app ou utilisez une version compatible pour vous connecter à ",
-    ["host"],
-    "."
-  ],
-  "973bf17659833d8d": [
-    "Ce client nécessite un serveur plus récent. Mettez à jour Noli sur ",
-    ["host"],
-    " pour vous connecter."
-  ],
   "902342c86a2142be": "Version du client",
   "eed7ea6dbd6b7ad1": "Version du serveur",
   "66185fb44d236449": "ID de trace",
@@ -20306,5 +20296,23 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "9960d89c4b3af47d": [
+    "Cette app est plus ancienne que ",
+    ["host"],
+    ". Mettez à jour cette app pour vous connecter."
+  ],
+  "52359488ddf0b123": [
+    ["host"],
+    " utilise une version plus ancienne de Noli (",
+    ["version"],
+    "). Mettez à jour Noli sur ",
+    ["host"],
+    " ; sur une machine sans interface graphique, exécutez-y ",
+    ["command"],
+    "."
+  ],
+  "92dff4556eada15b": [["host"], " utilise une version plus ancienne de Noli (", ["version"], ")"],
+  "cfecbd5b42294527": ["Cette app est plus ancienne que ", ["host"]],
+  "cbe7e7aaf3786acb": "Ouvrir Mises à jour logicielles"
 }

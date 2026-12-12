@@ -2,15 +2,20 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVAILABLE_CONNECTION_STATE,
   type ConnectionDiagnosis,
+  type ConnectionVersionSkew,
   connectionDiagnosisText,
   presentConnectionDiagnosis,
+  versionSkewSummary,
 } from "@noli/client-runtime/connection";
+import { Link } from "@tanstack/react-router";
 import { AsyncResult } from "effect/reactivity";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { APP_VERSION } from "~/branding";
 import { environmentCatalog } from "~/connection/catalog";
+import { isElectron } from "~/env";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
@@ -53,7 +58,44 @@ export function ConnectionDiagnosisHeadline({
 }: {
   readonly environment: EnvironmentPresentation;
 }) {
-  return useConnectionDiagnosis(environment).diagnosis?.headline ?? null;
+  const m = useMessages();
+  const { diagnosis } = useConnectionDiagnosis(environment);
+  const skew = environment.connection.versionSkew;
+  return skew !== undefined ? versionSkewSummary(skew, m) : (diagnosis?.headline ?? null);
+}
+
+/**
+ * Names the machine that runs the older Noli and what to do there. `serverUpdateAction` is the
+ * slot for a one-click update of a server that is behind.
+ */
+export function VersionSkewNotice({
+  skew,
+  serverUpdateAction,
+}: {
+  readonly skew: ConnectionVersionSkew;
+  readonly serverUpdateAction?: ReactNode;
+}) {
+  const m = useMessages();
+  return (
+    <div className="grid gap-1 text-xs">
+      <p className="text-muted-foreground">
+        {versionSkewSummary(skew, m)}
+        {skew.behind === "client" && isElectron ? (
+          <>
+            {" "}
+            <Link
+              to="/settings/about"
+              hash="software-updates"
+              className="underline underline-offset-2"
+            >
+              <T>Open Software updates</T>
+            </Link>
+          </>
+        ) : null}
+      </p>
+      {skew.behind === "server" ? serverUpdateAction : null}
+    </div>
+  );
 }
 
 const HOP_MARK = { ok: "✓", failed: "✕", unchecked: "–" } as const;
