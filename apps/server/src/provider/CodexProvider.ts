@@ -60,6 +60,7 @@ import {
 } from "./codexUsageLimits.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import packageJson from "../../package.json" with { type: "json" };
+import { scrubHarnessEnvironment } from "./harnessEnvironment.ts";
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 
 type CodexRateLimitsProbe =
@@ -605,12 +606,15 @@ const requestCodexChatGptModels = Effect.fn("requestCodexChatGptModels")(functio
   );
 });
 
-/** Set originator at spawn; the pre-initialize refresh otherwise overwrites shared cache with plain-CLI models. */
+/**
+ * Set originator at spawn; the pre-initialize refresh otherwise overwrites shared cache with
+ * plain-CLI models. Ambient OpenAI and Codex variables would move Codex off Noli's account or home.
+ */
 export const codexAppServerEnvironment = (
   environment: NodeJS.ProcessEnv | undefined,
 ): NodeJS.ProcessEnv => ({
+  ...(environment === undefined ? {} : scrubHarnessEnvironment("codex", environment)),
   CODEX_INTERNAL_ORIGINATOR_OVERRIDE: CODEX_CLIENT_NAME,
-  ...environment,
 });
 
 export function buildCodexInitializeParams(): CodexSchema.V1InitializeParams {
@@ -652,14 +656,15 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
   const spawnCommand = yield* resolveSpawnCommand(
     input.binaryPath,
     yield* resolveCodexAppServerArgs(input),
-    { env: environment, extendEnv: true },
+    // A given environment is the whole host environment, scrubbed; inheriting would undo the scrub.
+    { env: environment, extendEnv: input.environment === undefined },
   );
   const child = yield* spawner
     .spawn(
       ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         cwd: input.cwd,
         env: environment,
-        extendEnv: true,
+        extendEnv: input.environment === undefined,
         forceKillAfter: CODEX_APP_SERVER_PROBE_FORCE_KILL_AFTER,
         shell: spawnCommand.shell,
       }),

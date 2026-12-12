@@ -20196,5 +20196,19 @@
   "0f76020eb2fe072e": ["Entrar no ", ["provider"]],
   "7498cf755b4b4c02": "Usar o login do Codex",
   "136d2ef3b8ce4eab": ["Remover a conta ", ["account"], "?"],
-  "e1eb4a23c4ec3ccb": "As threads que a usaram mantêm o histórico."
+  "e1eb4a23c4ec3ccb": "As threads que a usaram mantêm o histórico.",
+  "a9c5cf915470dbd6": "Elas valem para todo o ambiente. Selecione Todos os projetos para alterá-las; um projeto adiciona as próprias no CLAUDE.md ou AGENTS.md dele.",
+  "49f8ce24c5292b9f": "Todo agente as lê: o Claude como CLAUDE.md, o Codex como AGENTS.md e o Antigravity como GEMINI.md. Os arquivos de instruções do próprio projeto continuam valendo.",
+  "86fd8684c7873ac1": "Limpar as instruções para agentes",
+  "1e1535f46876d4ad": "Instruções para agentes",
+  "7ccc438d959d3f64": "Misto. Digite instruções para aplicar a todos os ambientes selecionados.",
+  "6b6611c2b401ba2e": "Prefira commits pequenos. Pergunte antes de adicionar uma dependência.",
+  "cc7b6f811315fdf1": "Precisa de um segredo",
+  "d43f4079d962ea03": [
+    "Compartilhado de outra máquina sem o segredo. Os agentes daqui só o recebem depois que você editá-lo e digitar ",
+    ["names"],
+    " nesta máquina."
+  ],
+  "76ce876def907557": "Ele aponta para um endereço de rede privada, então suas outras máquinas não o recebem.",
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md regras memória prompt todo agente global instruções"
 }

@@ -2,6 +2,7 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
+  mcpServerMissingSecrets,
   mcpServerTransportSummary,
   type ProjectId,
   type ProviderInstanceId,
@@ -29,8 +30,9 @@ export function resolveAgentTools(
     resolveProjectSettings(settings, projectId).settings,
     threadOverrides,
   );
+  // A server shared by another machine starts here only once its secrets are entered here.
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
+    .filter(([, server]) => server.enabled && mcpServerMissingSecrets(server).length === 0)
     .map(([name, server]) => ({ name, transport: server.transport }))
     .toSorted((left, right) => left.name.localeCompare(right.name));
   return agentTools(servers, effective.disabledSkills);

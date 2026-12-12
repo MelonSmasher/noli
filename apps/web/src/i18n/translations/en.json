@@ -19992,5 +19992,19 @@
   "0f76020eb2fe072e": ["Sign in to ", ["provider"]],
   "7498cf755b4b4c02": "Use Codex sign-in",
   "136d2ef3b8ce4eab": ["Remove the ", ["account"], " account?"],
-  "e1eb4a23c4ec3ccb": "Threads that used it keep their history."
+  "e1eb4a23c4ec3ccb": "Threads that used it keep their history.",
+  "a9c5cf915470dbd6": "These apply to the whole environment. Select All projects to change them; a project adds its own in its CLAUDE.md or AGENTS.md.",
+  "49f8ce24c5292b9f": "Every agent reads these, as Claude's CLAUDE.md, Codex's AGENTS.md and Antigravity's GEMINI.md. A project's own instruction files still apply.",
+  "86fd8684c7873ac1": "Clear agent instructions",
+  "1e1535f46876d4ad": "Agent instructions",
+  "7ccc438d959d3f64": "Mixed. Enter instructions to apply to all selected environments.",
+  "6b6611c2b401ba2e": "Prefer small commits. Ask before adding a dependency.",
+  "cc7b6f811315fdf1": "Needs a secret",
+  "d43f4079d962ea03": [
+    "Shared from another machine without its secret. Agents here don't get it until you edit it and enter ",
+    ["names"],
+    " on this machine."
+  ],
+  "76ce876def907557": "It names an address on a private network, so your other machines don't get it.",
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md rules memory prompt every agent global"
 }

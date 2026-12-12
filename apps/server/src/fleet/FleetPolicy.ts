@@ -32,6 +32,7 @@ import {
   PORTABLE_POLICY_FIELDS,
   decodePolicySetting,
   encodePolicySetting,
+  overlayReplicatedMcpServers,
   policyFieldClass,
 } from "./policyFields.ts";
 
@@ -72,10 +73,16 @@ export const applyPolicySnapshot = (
       if (desired.mode === "default") {
         if (defaults[name] === undefined) delete result[name];
         else result[name] = defaults[name];
-        continue;
+      } else {
+        const decoded = decodePolicySetting(field, desired.value);
+        if (decoded !== undefined) result[name] = decoded.value;
       }
-      const decoded = decodePolicySetting(field, desired.value);
-      if (decoded !== undefined) result[name] = decoded.value;
+      if (name === "mcpServers") {
+        result.mcpServers = overlayReplicatedMcpServers(
+          settings.mcpServers,
+          result.mcpServers as ServerSettings["mcpServers"],
+        );
+      }
     }
   }
   const overlaid = result as ServerSettings;
@@ -111,6 +118,8 @@ const withStoredPortableFields = (
   const result: Record<string, unknown> = { ...after };
   const storedRecord: Record<string, unknown> = stored;
   for (const name of PORTABLE_POLICY_FIELDS) {
+    // Sensitive MCP values are stored per server in settings.json; the journal never holds them.
+    if (name === "mcpServers") continue;
     if (storedRecord[name] === undefined) delete result[name];
     else result[name] = storedRecord[name];
   }

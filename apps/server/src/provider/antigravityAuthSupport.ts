@@ -16,6 +16,8 @@ import * as AcpErrors from "effect-acp/errors";
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import { ANTIGRAVITY_MANAGED_ENVIRONMENT } from "../managedTools/managedExecutable.ts";
+import { antigravityInstructionsPath, writeAgentInstructionsFile } from "./AgentInstructions.ts";
+import { scrubHarnessEnvironment } from "./harnessEnvironment.ts";
 import { antigravityManagedProfiles } from "./managedHomes.ts";
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
@@ -52,28 +54,6 @@ const browserHelperSource =
   `"${ANTIGRAVITY_AUTH_BROWSER_MARKER}"+JSON.stringify(process.argv[1])+"\\n",` +
   `()=>process.exit(0))`;
 const browserPreflightUrl = "https://example.invalid/noli-antigravity-browser-preflight";
-
-const removedEnvironmentKeys = new Set([
-  "GEMINI_API_KEY",
-  "GOOGLE_API_KEY",
-  "GOOGLE_APPLICATION_CREDENTIALS",
-  "GOOGLE_CLOUD_PROJECT",
-  "GOOGLE_CLOUD_LOCATION",
-  "GOOGLE_CLOUD_QUOTA_PROJECT",
-  "GOOGLE_GENAI_USE_VERTEXAI",
-  "GCLOUD_PROJECT",
-  "CLOUDSDK_CORE_PROJECT",
-  "AGY_ACP_CCPA_PROJECT",
-  "AGY_ACP_ENABLE_OAUTH",
-  "GEMINI_HOME",
-  "AGY_ACP_FORCE_FILE_STORAGE",
-  "AGY_CLI_DISABLE_AUTO_UPDATE",
-  "BROWSER",
-  "PYTHONUNBUFFERED",
-  "ELECTRON_RUN_AS_NODE",
-  // An inherited pipe whose owner exited makes Electron-as-Node print Crashpad errors to stderr.
-  "CHROME_CRASHPAD_PIPE_NAME",
-]);
 
 export interface AntigravityProfile {
   readonly platform: NodeJS.Platform;
@@ -197,11 +177,7 @@ function antigravityEnvironment(
   baseEnv: NodeJS.ProcessEnv,
   auth: AntigravityAuthConfig,
 ) {
-  const environment: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    // Windows treats environment keys as case-insensitive. Remove aliases too.
-    if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
-  }
+  const environment = scrubHarnessEnvironment("antigravity", baseEnv);
   // Put the GCP pair in settings.json because GOOGLE_API_KEY takes precedence in the environment.
   const credential =
     auth.authMethod === "gemini-api-key" && auth.apiKey
@@ -264,10 +240,7 @@ export function antigravityUsageEnvironment(
   home: string,
   caBundlePath: string | undefined,
 ) {
-  const environment: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(baseEnv)) {
-    if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
-  }
+  const environment = scrubHarnessEnvironment("antigravity", baseEnv);
   return {
     ...environment,
     ...(caBundlePath !== undefined &&
@@ -290,6 +263,8 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   readonly runtimeExecutablePath?: string;
   readonly platform?: NodeJS.Platform;
   readonly auth?: AntigravityAuthConfig;
+  /** The user's agent instructions, written as this profile's global rules; empty removes them. */
+  readonly instructions?: string;
 }) {
   const auth = input.auth ?? ANTIGRAVITY_PERSONAL_AUTH;
   const fs = yield* FileSystem.FileSystem;
@@ -399,6 +374,16 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
         authSupportError("The Antigravity profile settings could not be written."),
       ),
     );
+  if (input.instructions !== undefined) {
+    yield* writeAgentInstructionsFile(
+      antigravityInstructionsPath(path, geminiHome),
+      input.instructions,
+    ).pipe(
+      Effect.mapError(() =>
+        authSupportError("The Antigravity profile instructions could not be written."),
+      ),
+    );
+  }
   return profile;
 });
 

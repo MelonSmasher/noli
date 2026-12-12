@@ -1376,6 +1376,13 @@ export const CloudSpeechCredentials = Schema.Struct({
   elevenlabs: CloudSpeechCredential,
 });
 
+/** Claude Code warns from 40,000 characters, and Antigravity budgets 20,000 tokens for every rule. */
+export const AGENT_INSTRUCTIONS_MAX_CHARS = 20_000;
+/** The user's instructions for every agent, written into each managed harness home. */
+export const AgentInstructions = TrimmedString.check(
+  Schema.isMaxLength(AGENT_INSTRUCTIONS_MAX_CHARS),
+);
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1629,6 +1636,8 @@ export const ServerSettings = Schema.Struct({
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  /** Rendered as CLAUDE.md, AGENTS.md and GEMINI.md in the homes Noli owns; empty writes none. */
+  agentInstructions: AgentInstructions.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2256,6 +2265,7 @@ export const ServerSettingsPatch = Schema.Struct({
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  agentInstructions: Schema.optionalKey(AgentInstructions),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 

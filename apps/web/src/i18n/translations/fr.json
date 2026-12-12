@@ -20260,5 +20260,19 @@
   "0f76020eb2fe072e": ["Se connecter à ", ["provider"]],
   "7498cf755b4b4c02": "Utiliser la connexion Codex",
   "136d2ef3b8ce4eab": ["Supprimer le compte ", ["account"], " ?"],
-  "e1eb4a23c4ec3ccb": "Les fils qui l'utilisaient conservent leur historique."
+  "e1eb4a23c4ec3ccb": "Les fils qui l'utilisaient conservent leur historique.",
+  "a9c5cf915470dbd6": "Elles s’appliquent à tout l’environnement. Sélectionnez Tous les projets pour les modifier ; un projet ajoute les siennes dans son CLAUDE.md ou son AGENTS.md.",
+  "49f8ce24c5292b9f": "Chaque agent les lit : Claude comme CLAUDE.md, Codex comme AGENTS.md et Antigravity comme GEMINI.md. Les fichiers d’instructions propres à un projet s’appliquent toujours.",
+  "86fd8684c7873ac1": "Effacer les instructions des agents",
+  "1e1535f46876d4ad": "Instructions des agents",
+  "7ccc438d959d3f64": "Mixte. Saisissez des instructions à appliquer à tous les environnements sélectionnés.",
+  "6b6611c2b401ba2e": "Privilégie les petits commits. Demande avant d’ajouter une dépendance.",
+  "cc7b6f811315fdf1": "Secret requis",
+  "d43f4079d962ea03": [
+    "Partagé depuis une autre machine sans son secret. Les agents d’ici ne le reçoivent pas tant que vous ne l’avez pas modifié pour saisir ",
+    ["names"],
+    " sur cette machine."
+  ],
+  "76ce876def907557": "Il désigne une adresse sur un réseau privé ; vos autres machines ne le reçoivent donc pas.",
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md règles mémoire prompt chaque agent global instructions"
 }

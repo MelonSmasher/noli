@@ -12,6 +12,7 @@ import * as CodexInstallation from "./CodexInstallation.ts";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 import { COMMAND_TIMEOUT_MS, TOKEN_REFRESH_INTERVAL_MS } from "./CodexManagedTokenProtocol.ts";
 import { materializeCodexShadowHome, resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
+import { scrubHarnessEnvironment } from "./harnessEnvironment.ts";
 import {
   CODEX_MANAGED_ARGS,
   type CodexRuntimeSettings,
@@ -118,13 +119,10 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     );
     // Ambient CLI overrides cannot redirect a Noli-owned token to a different provider.
     const environment: NodeJS.ProcessEnv = {
-      ...options.environment,
+      ...scrubHarnessEnvironment("codex", options.environment),
       CODEX_HOME: homePath,
     };
-    delete environment.ACCESS_TOKEN;
     delete environment.NOLI_CODEX_LAUNCH_ARGS;
-    delete environment.OPENAI_API_KEY;
-    delete environment.OPENAI_BASE_URL;
     return {
       config: {
         ...decodeSettings({

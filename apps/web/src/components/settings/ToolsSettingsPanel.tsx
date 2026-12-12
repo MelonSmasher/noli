@@ -1,6 +1,8 @@
 import {
   AuthSettingsWriteScope,
+  isMachineLocalMcpServer,
   isManagedSettingPath,
+  mcpServerMissingSecrets,
   type EnvironmentId,
   type McpGatewayServer,
   type McpServerConfig,
@@ -14,6 +16,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -34,6 +37,8 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { AgentInstructionsSettings } from "./AgentInstructionsSettings";
+import { FleetScopeMarker, useFleetView } from "./FleetScopeMarker";
 import { useMcpServerDialog } from "./McpServerDialog";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
@@ -112,27 +117,38 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
   const lockedReason = (name: string) =>
     isManagedSettingPath(policy, `mcpServers.${name}`) ? managed : undefined;
   const addLockedReason = policy?.lockedSettings.includes("mcpServers") ? managed : undefined;
+  // Replication is per machine: only this machine's own settings say what they share.
+  const isPrimary = usePrimaryEnvironmentId() === environmentId;
+  const fleetView = useFleetView(isPrimary ? environmentId : null);
+  const inFleet = fleetView !== null && fleetView.status.group !== null;
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="agent-instructions" title={gt`Instructions`}>
+        <AgentInstructionsSettings />
+      </SettingsSection>
       <SettingsSection
         id="mcp-servers"
         title={gt`MCP servers`}
         headerAction={
-          canManage ? (
-            <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
-              <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
-                <PlusIcon aria-hidden />
-                <T>Add server</T>
-              </Button>
-            </EditControl>
-          ) : null
+          <span className="flex items-center gap-2">
+            {isPrimary && !projectScoped ? <FleetScopeMarker settingKeys={["mcpServers"]} /> : null}
+            {canManage ? (
+              <EditControl lockedReason={addLockedReason} disabledReason={editDisabledReason}>
+                <Button size="sm" variant="outline" disabled={!canEdit} onClick={servers.add}>
+                  <PlusIcon aria-hidden />
+                  <T>Add server</T>
+                </Button>
+              </EditControl>
+            ) : null}
+          </span>
         }
       >
         <McpServerRows
           environmentId={environmentId}
           configs={configs}
           canManage={canManage}
+          inFleet={inFleet}
           canEdit={canEdit}
           editDisabledReason={editDisabledReason}
           lockedReason={lockedReason}
@@ -150,6 +166,7 @@ function McpServerRows({
   environmentId,
   configs,
   canManage,
+  inFleet,
   canEdit,
   editDisabledReason,
   lockedReason,
@@ -160,6 +177,8 @@ function McpServerRows({
   readonly environmentId: EnvironmentId;
   readonly configs: Readonly<Record<string, McpServerConfig>>;
   readonly canManage: boolean;
+  /** This machine replicates its settings, so a server kept off the journal says so. */
+  readonly inFleet: boolean;
   readonly canEdit: boolean;
   readonly editDisabledReason: string | undefined;
   /** Why an administrator's policy keeps this server as it is, if it does. */
@@ -277,6 +296,7 @@ function McpServerRows({
                 server={server}
                 config={configOf(configs, server.name)}
                 canManage={canManage}
+                inFleet={inFleet}
                 canEdit={canEdit}
                 isRefreshing={query.isPending}
                 divided={rowIndex > 0 || (!showGroupHeaders && groupIndex > 0)}
@@ -345,6 +365,7 @@ function McpGatewayServerRow({
   server,
   config,
   canManage,
+  inFleet,
   canEdit,
   isRefreshing,
   divided,
@@ -360,6 +381,7 @@ function McpGatewayServerRow({
   readonly server: McpGatewayServer;
   readonly config: McpServerConfig | undefined;
   readonly canManage: boolean;
+  readonly inFleet: boolean;
   /** Changing the server also needs settings:write, and the environment selected. */
   readonly canEdit: boolean;
   readonly isRefreshing: boolean;
@@ -449,6 +471,7 @@ function McpGatewayServerRow({
   }, [signInNext, offersSignIn, canManage, begin, onSignInNextHandled]);
 
   const note = mcpServerNote(server, config);
+  const missingSecrets = config === undefined ? [] : mcpServerMissingSecrets(config);
   const turnedOff = server.unavailable === "turned-off";
 
   const signInControl =
@@ -553,6 +576,20 @@ function McpGatewayServerRow({
               <BuildingIcon aria-hidden className="size-3.5" />
             </SharedTooltipTrigger>
           )}
+          {missingSecrets.length > 0 ? (
+            <McpServerFlag
+              tone="warning"
+              label={gt({ context: "MCP server lacks a secret on this machine" })`Needs a secret`}
+              detail={gt`Shared from another machine without its secret. Agents here don't get it until you edit it and enter ${{ names: missingSecrets.join(", ") }} on this machine.`}
+            />
+          ) : null}
+          {inFleet && config !== undefined && isMachineLocalMcpServer(config) ? (
+            <McpServerFlag
+              tone="muted"
+              label={gt`This machine only`}
+              detail={gt`It names an address on a private network, so your other machines don't get it.`}
+            />
+          ) : null}
           {note === null ? null : (
             <span className="inline-flex shrink-0 @min-[42rem]/tools-table:hidden">
               <McpServerNoteBadge note={note} />
@@ -618,6 +655,32 @@ function McpGatewayServerRow({
         </AlertDialogPopup>
       </AlertDialog>
     </>
+  );
+}
+
+/** A short flag beside a server's name, with its reason on hover or focus. */
+function McpServerFlag({
+  tone,
+  label,
+  detail,
+}: {
+  readonly tone: McpServerNoteTone;
+  readonly label: string;
+  readonly detail: string;
+}) {
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          tabIndex={0}
+          className="inline-flex shrink-0 cursor-default items-center gap-1.5 rounded-xs text-xs leading-5 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        />
+      }
+      label={detail}
+    >
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", NOTE_DOT_CLASSNAME[tone])} />
+      <span className="truncate">{label}</span>
+    </SharedTooltipTrigger>
   );
 }
 

@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import type { McpServerConfig, McpServers, McpServerVariable } from "./agentTools.ts";
 import type { ServerSettings } from "./settings.ts";
 
 /**
@@ -32,8 +33,146 @@ export const FLEET_PORTABLE_SETTINGS = [
   "reviewGuidesEnabled",
   "reviewGuideInstructions",
   "usageModelAliases",
+  "agentInstructions",
+  "mcpServers",
+  "disabledSkills",
 ] as const satisfies ReadonlyArray<keyof ServerSettings>;
 export type FleetPortableSetting = (typeof FLEET_PORTABLE_SETTINGS)[number];
+
+const PORTABLE_URL_PROTOCOLS = new Set(["http:", "https:", "socks5:", "socks5h:"]);
+// WHATWG URLs print every IPv4 host in dotted decimal and every IPv6 host in brackets.
+const IPV4_HOST = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+const portableIpv4 = (address: string): boolean => {
+  const [a = 0, b = 0] = address.split(".").map(Number);
+  return !(
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+};
+
+const portableIpv6 = (address: string): boolean => {
+  const lower = address.toLowerCase();
+  // WHATWG URLs print an IPv4-mapped address in hex: `::ffff:c0a8:1`.
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
+  if (mapped?.[1] !== undefined && mapped[2] !== undefined) {
+    const high = Number.parseInt(mapped[1], 16);
+    const low = Number.parseInt(mapped[2], 16);
+    return portableIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
+  }
+  return !(
+    lower === "::" ||
+    lower === "::1" ||
+    /^f[cd][0-9a-f]{0,2}:/.test(lower) ||
+    /^fe[89ab][0-9a-f]?:/.test(lower)
+  );
+};
+
+/** Whether an endpoint means the same thing on another machine: no userinfo, no private host. */
+const portableEndpoint = (url: URL): boolean => {
+  if (url.username !== "" || url.password !== "") return false;
+  const host = url.hostname.replace(/\.$/, "");
+  if (host === "") return false;
+  if (host.startsWith("[")) return portableIpv6(host.slice(1, -1));
+  if (IPV4_HOST.test(host)) return portableIpv4(host);
+  return !(
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    !host.includes(".")
+  );
+};
+
+/** Private network endpoints stay on this machine, even in a machine profile. */
+export const portablePolicyValue = (value: unknown): boolean => {
+  if (typeof value === "string") {
+    if (!URL.canParse(value)) return true;
+    const url = new URL(value);
+    return !PORTABLE_URL_PROTOCOLS.has(url.protocol) || portableEndpoint(url);
+  }
+  if (Array.isArray(value)) return value.every(portablePolicyValue);
+  if (typeof value === "object" && value !== null) {
+    return Object.values(value).every(portablePolicyValue);
+  }
+  return true;
+};
+
+const replicatedVariable = (variable: McpServerVariable): McpServerVariable =>
+  variable.sensitive
+    ? { name: variable.name, value: "", sensitive: true }
+    : { name: variable.name, value: variable.value, sensitive: false };
+
+/** A server as the journal carries it: every sensitive value blank, so no secret replicates. */
+const replicatedMcpServer = (config: McpServerConfig): McpServerConfig => {
+  const transport = config.transport;
+  if (transport.type === "stdio") {
+    return { ...config, transport: { ...transport, env: transport.env.map(replicatedVariable) } };
+  }
+  const secret = transport.oauth?.clientSecret;
+  return {
+    ...config,
+    transport: {
+      ...transport,
+      headers: transport.headers.map(replicatedVariable),
+      ...(transport.oauth === undefined
+        ? {}
+        : {
+            oauth: {
+              ...transport.oauth,
+              ...(secret === undefined
+                ? {}
+                : {
+                    clientSecret: secret.sensitive
+                      ? { value: "", sensitive: true }
+                      : { value: secret.value, sensitive: false },
+                  }),
+            },
+          }),
+    },
+  };
+};
+
+/**
+ * The private-endpoint rule for MCP servers: a server whose address, command line or any value
+ * names a private network host, or a URL with credentials, means something else on another
+ * machine, so it stays on this one and never enters the journal.
+ */
+export const isMachineLocalMcpServer = (config: McpServerConfig): boolean =>
+  !portablePolicyValue(replicatedMcpServer(config));
+
+/** `mcpServers` as the journal carries it: machine-local servers left out, secrets blanked. */
+export const replicatedMcpServers = (servers: McpServers): McpServers =>
+  Object.fromEntries(
+    Object.entries(servers).flatMap(([name, config]) =>
+      isMachineLocalMcpServer(config) ? [] : [[name, replicatedMcpServer(config)] as const],
+    ),
+  );
+
+const missingSecret = (variable: {
+  readonly value: string;
+  readonly sensitive: boolean;
+  readonly valueRedacted?: boolean | undefined;
+}) => variable.sensitive && variable.value === "" && variable.valueRedacted !== true;
+
+/**
+ * The sensitive values a server has nothing stored for on this machine, such as a server another
+ * machine shared without its secret. Agents here don't get the server until they are entered.
+ */
+export const mcpServerMissingSecrets = (config: McpServerConfig): ReadonlyArray<string> => {
+  const transport = config.transport;
+  if (transport.type === "stdio") {
+    return transport.env.filter(missingSecret).map((variable) => variable.name);
+  }
+  const secret = transport.oauth?.clientSecret;
+  return [
+    ...transport.headers.filter(missingSecret).map((variable) => variable.name),
+    ...(secret !== undefined && missingSecret(secret) ? ["clientSecret"] : []),
+  ];
+};
 
 /** Signed into every operation; a different tag can never verify, so there is no interop with other replicas. */
 const FLEET_REPLICA_TAG = "noli.fleet.replica.v1";

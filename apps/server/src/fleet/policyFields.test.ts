@@ -1,12 +1,22 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ServerSettings } from "@noli/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type FleetDesiredValue,
+  type McpServerConfig,
+  type McpServers,
+  ServerSettings,
+  isMachineLocalMcpServer,
+  mcpServerMissingSecrets,
+  portablePolicyValue,
+} from "@noli/contracts";
 
+import { applyPolicySnapshot } from "./FleetPolicy.ts";
 import {
   PORTABLE_POLICY_FIELDS,
   encodePolicyPointer,
+  encodePolicySetting,
   parsePolicyPointer,
   policyFieldClass,
-  portablePolicyValue,
   validPolicyOperation,
 } from "./policyFields.ts";
 
@@ -49,7 +59,6 @@ describe("policy field registry", () => {
       "providerInstances",
       "textGenerators",
       "observability",
-      "mcpServers",
       "enableAgentBrowserAccess",
       "linkedEnvironmentsEnabled",
       "environmentName",
@@ -105,5 +114,152 @@ describe("policy field registry", () => {
     ]) {
       expect(portablePolicyValue(value)).toBe(false);
     }
+  });
+});
+
+const shared: McpServerConfig = {
+  enabled: true,
+  transport: {
+    type: "http",
+    url: "https://mcp.example.com/mcp",
+    headers: [
+      { name: "Authorization", value: "Bearer header-secret", sensitive: true },
+      { name: "X-Team", value: "core", sensitive: false },
+    ],
+  },
+};
+const command: McpServerConfig = {
+  enabled: true,
+  transport: {
+    type: "stdio",
+    command: "npx",
+    args: ["example-mcp"],
+    env: [
+      { name: "API_TOKEN", value: "env-secret", sensitive: true },
+      { name: "REGION", value: "eu", sensitive: false },
+    ],
+  },
+};
+const onPrivateNetwork: McpServerConfig = {
+  enabled: true,
+  transport: { type: "http", url: "http://localhost:3000/mcp", headers: [] },
+};
+const servers = (entries: Record<string, McpServerConfig>) => entries as McpServers;
+const replicated = (value: unknown) => ({
+  fleet: new Map([["/mcpServers", { mode: "set", value } as FleetDesiredValue]]),
+  machine: new Map<string, FleetDesiredValue>(),
+});
+
+describe("harness settings in the fleet policy", () => {
+  it("replicates agent instructions, MCP servers, hidden skills and the runtime mode", () => {
+    for (const name of [
+      "agentInstructions",
+      "mcpServers",
+      "disabledSkills",
+      "defaultRuntimeMode",
+    ]) {
+      expect(policyFieldClass(`/${name}`)).toBe("portable");
+    }
+    expect(
+      validPolicyOperation(policyOp("/agentInstructions", { mode: "set", value: "Use pnpm." })),
+    ).toBe(true);
+    expect(
+      validPolicyOperation(
+        policyOp("/agentInstructions", { mode: "set", value: "x".repeat(20_001) }),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps an MCP server on a private network on this machine", () => {
+    expect(isMachineLocalMcpServer(onPrivateNetwork)).toBe(true);
+    expect(
+      isMachineLocalMcpServer({
+        ...command,
+        transport: { ...command.transport, args: ["--upstream", "http://192.168.1.5:8080"] },
+      } as McpServerConfig),
+    ).toBe(true);
+    expect(isMachineLocalMcpServer(shared)).toBe(false);
+    expect(isMachineLocalMcpServer(command)).toBe(false);
+  });
+
+  it("journals MCP servers without their secrets or private-network servers", () => {
+    const encoded = encodePolicySetting(
+      "/mcpServers",
+      servers({ shared, command, private: onPrivateNetwork }),
+    );
+    const json = JSON.stringify(encoded);
+    expect(Object.keys(encoded as object).toSorted()).toEqual(["command", "shared"]);
+    expect(json).not.toContain("header-secret");
+    expect(json).not.toContain("env-secret");
+    expect(json).toContain("core");
+    expect(validPolicyOperation(policyOp("/mcpServers", { mode: "set", value: encoded }))).toBe(
+      true,
+    );
+    // A changed secret alone is no new journal value.
+    const rotated = servers({
+      shared: {
+        ...shared,
+        transport: {
+          ...shared.transport,
+          headers: [{ name: "Authorization", value: "Bearer rotated", sensitive: true }],
+        },
+      } as McpServerConfig,
+    });
+    expect(JSON.stringify(encodePolicySetting("/mcpServers", rotated))).toBe(
+      JSON.stringify(
+        encodePolicySetting(
+          "/mcpServers",
+          servers({
+            shared: {
+              ...shared,
+              transport: {
+                ...shared.transport,
+                headers: [{ name: "Authorization", value: "", sensitive: true }],
+              },
+            } as McpServerConfig,
+          }),
+        ),
+      ),
+    );
+  });
+
+  it("fills the secrets this machine holds and shows the ones it lacks", () => {
+    const snapshot = replicated(encodePolicySetting("/mcpServers", servers({ shared, command })));
+    const origin = applyPolicySnapshot(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        mcpServers: servers({ shared, command, private: onPrivateNetwork }),
+      },
+      snapshot,
+    );
+    expect(origin.mcpServers).toEqual(servers({ shared, command, private: onPrivateNetwork }));
+
+    const removedElsewhere: McpServerConfig = {
+      enabled: true,
+      transport: { type: "http", url: "https://old.example.com/mcp", headers: [] },
+    };
+    const other = applyPolicySnapshot(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        mcpServers: servers({ db: onPrivateNetwork, old: removedElsewhere }),
+      },
+      snapshot,
+    );
+    expect(Object.keys(other.mcpServers).toSorted()).toEqual(["command", "db", "shared"]);
+    expect(mcpServerMissingSecrets(other.mcpServers["shared" as never]!)).toEqual([
+      "Authorization",
+    ]);
+    expect(mcpServerMissingSecrets(other.mcpServers["command" as never]!)).toEqual(["API_TOKEN"]);
+    expect(mcpServerMissingSecrets(origin.mcpServers["shared" as never]!)).toEqual([]);
+    // A secret saved in the secret store shows as redacted, not missing.
+    expect(
+      mcpServerMissingSecrets({
+        ...command,
+        transport: {
+          ...command.transport,
+          env: [{ name: "API_TOKEN", value: "", sensitive: true, valueRedacted: true }],
+        },
+      } as McpServerConfig),
+    ).toEqual([]);
   });
 });

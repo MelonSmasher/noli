@@ -20209,5 +20209,19 @@
   "0f76020eb2fe072e": ["Bei ", ["provider"], " anmelden"],
   "7498cf755b4b4c02": "Codex-Anmeldung verwenden",
   "136d2ef3b8ce4eab": ["Konto ", ["account"], " entfernen?"],
-  "e1eb4a23c4ec3ccb": "Threads, die es verwendet haben, behalten ihren Verlauf."
+  "e1eb4a23c4ec3ccb": "Threads, die es verwendet haben, behalten ihren Verlauf.",
+  "a9c5cf915470dbd6": "Diese gelten für die ganze Umgebung. Wähle „Alle Projekte“, um sie zu ändern; ein Projekt ergänzt eigene in seiner CLAUDE.md oder AGENTS.md.",
+  "49f8ce24c5292b9f": "Jeder Agent liest sie: Claude als CLAUDE.md, Codex als AGENTS.md und Antigravity als GEMINI.md. Die eigenen Anweisungsdateien eines Projekts gelten weiterhin.",
+  "86fd8684c7873ac1": "Agentenanweisungen löschen",
+  "1e1535f46876d4ad": "Agentenanweisungen",
+  "7ccc438d959d3f64": "Gemischt. Gib Anweisungen ein, die für alle ausgewählten Umgebungen gelten.",
+  "6b6611c2b401ba2e": "Bevorzuge kleine Commits. Frag, bevor du eine Abhängigkeit hinzufügst.",
+  "cc7b6f811315fdf1": "Braucht ein Geheimnis",
+  "d43f4079d962ea03": [
+    "Von einem anderen Rechner ohne sein Geheimnis geteilt. Agenten hier erhalten ihn erst, wenn du ihn bearbeitest und ",
+    ["names"],
+    " auf diesem Rechner eingibst."
+  ],
+  "76ce876def907557": "Er nennt eine Adresse in einem privaten Netzwerk, deshalb erhalten deine anderen Rechner ihn nicht.",
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md regeln gedächtnis prompt jeder agent global anweisungen"
 }

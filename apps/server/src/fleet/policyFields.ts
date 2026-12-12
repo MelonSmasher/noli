@@ -1,12 +1,16 @@
-import * as NodeNet from "node:net";
-
 import {
   type FleetOperation,
   FLEET_POLICY_DOMAIN,
   FLEET_PORTABLE_SETTINGS,
+  type McpServerConfig,
+  type McpServers,
+  type McpServerVariable,
   ServerSettings,
   decodeFleetPolicyValue,
   isFleetPolicyProfile,
+  isMachineLocalMcpServer,
+  portablePolicyValue,
+  replicatedMcpServers,
 } from "@noli/contracts";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
@@ -54,67 +58,6 @@ export const policyFieldClass = (field: string): PolicyFieldClass | undefined =>
   return "unknown";
 };
 
-const PORTABLE_URL_PROTOCOLS = new Set(["http:", "https:", "socks5:", "socks5h:"]);
-
-const portableIpv4 = (address: string): boolean => {
-  const [a = 0, b = 0] = address.split(".").map(Number);
-  return !(
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168)
-  );
-};
-
-const portableIpv6 = (address: string): boolean => {
-  const lower = address.toLowerCase();
-  // WHATWG URLs print an IPv4-mapped address in hex: `::ffff:c0a8:1`.
-  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
-  if (mapped?.[1] !== undefined && mapped[2] !== undefined) {
-    const high = Number.parseInt(mapped[1], 16);
-    const low = Number.parseInt(mapped[2], 16);
-    return portableIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
-  }
-  return !(
-    lower === "::" ||
-    lower === "::1" ||
-    /^f[cd][0-9a-f]{0,2}:/.test(lower) ||
-    /^fe[89ab][0-9a-f]?:/.test(lower)
-  );
-};
-
-/** Whether an endpoint means the same thing on another machine: no userinfo, no private host. */
-const portableEndpoint = (url: URL): boolean => {
-  if (url.username !== "" || url.password !== "") return false;
-  const host = url.hostname.replace(/\.$/, "").replace(/^\[|\]$/g, "");
-  if (host === "") return false;
-  const version = NodeNet.isIP(host);
-  if (version === 4) return portableIpv4(host);
-  if (version === 6) return portableIpv6(host);
-  return !(
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    !host.includes(".")
-  );
-};
-
-/** Private network endpoints stay on this machine, even in a machine profile. */
-export const portablePolicyValue = (value: unknown): boolean => {
-  if (typeof value === "string") {
-    if (!URL.canParse(value)) return true;
-    const url = new URL(value);
-    return !PORTABLE_URL_PROTOCOLS.has(url.protocol) || portableEndpoint(url);
-  }
-  if (Array.isArray(value)) return value.every(portablePolicyValue);
-  if (typeof value === "object" && value !== null) {
-    return Object.values(value).every(portablePolicyValue);
-  }
-  return true;
-};
-
 type SettingCodec = Schema.Codec<unknown, unknown>;
 
 const portableCodecs = new Map(
@@ -134,8 +77,78 @@ const settingValueValid = (name: SettingName, value: unknown): boolean => {
 
 /** A portable setting's value as the journal carries it; `undefined` when it has no JSON form. */
 export const encodePolicySetting = (field: string, value: unknown): unknown => {
-  const encoded = portableCodecs.get(field.slice(1) as SettingName)?.encode(value);
+  const name = field.slice(1) as SettingName;
+  // MCP servers replicate without their secrets and without servers on a private network.
+  const replicated =
+    name === "mcpServers" && value !== undefined
+      ? replicatedMcpServers(value as McpServers)
+      : value;
+  const encoded = portableCodecs.get(name)?.encode(replicated);
   return encoded !== undefined && Exit.isSuccess(encoded) ? encoded.value : undefined;
+};
+
+const withLocalSecrets = (
+  variables: ReadonlyArray<McpServerVariable>,
+  local: ReadonlyArray<McpServerVariable> | undefined,
+) =>
+  variables.map((variable) =>
+    variable.sensitive && variable.value === ""
+      ? (local?.find((own) => own.sensitive && own.name === variable.name) ?? variable)
+      : variable,
+  );
+
+/** A replicated server with the secrets this machine holds for its own server of that name. */
+const withLocalServerSecrets = (
+  replicated: McpServerConfig,
+  local: McpServerConfig | undefined,
+): McpServerConfig => {
+  const transport = replicated.transport;
+  const own = local?.transport.type === transport.type ? local.transport : undefined;
+  if (transport.type === "stdio") {
+    const env = own?.type === "stdio" ? own.env : undefined;
+    return {
+      ...replicated,
+      transport: { ...transport, env: withLocalSecrets(transport.env, env) },
+    };
+  }
+  const ownHttp = own?.type === "http" ? own : undefined;
+  const secret = transport.oauth?.clientSecret;
+  const ownSecret = ownHttp?.oauth?.clientSecret;
+  return {
+    ...replicated,
+    transport: {
+      ...transport,
+      headers: withLocalSecrets(transport.headers, ownHttp?.headers),
+      ...(transport.oauth === undefined ||
+      secret === undefined ||
+      !secret.sensitive ||
+      secret.value !== "" ||
+      ownSecret?.sensitive !== true
+        ? {}
+        : { oauth: { ...transport.oauth, clientSecret: ownSecret } }),
+    },
+  };
+};
+
+/**
+ * `mcpServers` as this machine uses it: the replicated servers, with the secrets this machine
+ * stores for them, plus this machine's own servers on a private network, which never replicate.
+ * Settings.json keeps every server, so a secret typed here has a stored entry to belong to.
+ */
+export const overlayReplicatedMcpServers = (
+  local: McpServers,
+  replicated: McpServers,
+): McpServers => {
+  const result: Record<string, McpServerConfig> = {};
+  for (const [name, config] of Object.entries(replicated)) {
+    const own = Object.hasOwn(local, name) ? local[name] : undefined;
+    if (own !== undefined && isMachineLocalMcpServer(own)) continue;
+    result[name] = withLocalServerSecrets(config, own);
+  }
+  for (const [name, config] of Object.entries(local)) {
+    if (isMachineLocalMcpServer(config)) result[name] = config;
+  }
+  return result as McpServers;
 };
 
 /** A replicated value as this machine's setting; `undefined` when it does not decode here. */

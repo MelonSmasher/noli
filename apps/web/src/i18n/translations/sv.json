@@ -20067,5 +20067,19 @@
   "0f76020eb2fe072e": ["Logga in på ", ["provider"]],
   "7498cf755b4b4c02": "Använd Codex-inloggning",
   "136d2ef3b8ce4eab": ["Ta bort kontot ", ["account"], "?"],
-  "e1eb4a23c4ec3ccb": "Trådar som använde det behåller sin historik."
+  "e1eb4a23c4ec3ccb": "Trådar som använde det behåller sin historik.",
+  "a9c5cf915470dbd6": "De gäller hela miljön. Välj Alla projekt för att ändra dem; ett projekt lägger till egna i sin CLAUDE.md eller AGENTS.md.",
+  "49f8ce24c5292b9f": "Alla agenter läser dem: Claude som CLAUDE.md, Codex som AGENTS.md och Antigravity som GEMINI.md. Ett projekts egna instruktionsfiler gäller fortfarande.",
+  "86fd8684c7873ac1": "Rensa agentinstruktionerna",
+  "1e1535f46876d4ad": "Agentinstruktioner",
+  "7ccc438d959d3f64": "Blandat. Ange instruktioner som ska gälla för alla valda miljöer.",
+  "6b6611c2b401ba2e": "Föredra små commits. Fråga innan du lägger till ett beroende.",
+  "cc7b6f811315fdf1": "Behöver en hemlighet",
+  "d43f4079d962ea03": [
+    "Delad från en annan dator utan sin hemlighet. Agenterna här får den inte förrän du redigerar den och anger ",
+    ["names"],
+    " på den här datorn."
+  ],
+  "76ce876def907557": "Den pekar på en adress i ett privat nätverk, så dina andra datorer får den inte.",
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md regler minne prompt alla agenter global instruktioner"
 }

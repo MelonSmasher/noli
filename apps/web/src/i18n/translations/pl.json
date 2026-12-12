@@ -21671,5 +21671,19 @@
   "0f76020eb2fe072e": ["Zaloguj się do ", ["provider"]],
   "7498cf755b4b4c02": "Użyj logowania Codex",
   "136d2ef3b8ce4eab": ["Usunąć konto ", ["account"], "?"],
-  "e1eb4a23c4ec3ccb": "Wątki, które z niego korzystały, zachowują historię."
+  "e1eb4a23c4ec3ccb": "Wątki, które z niego korzystały, zachowują historię.",
+  "a9c5cf915470dbd6": "Obowiązują w całym środowisku. Wybierz Wszystkie projekty, aby je zmienić; projekt dodaje własne w swoim CLAUDE.md lub AGENTS.md.",
+  "49f8ce24c5292b9f": "Czyta je każdy agent: Claude jako CLAUDE.md, Codex jako AGENTS.md, a Antigravity jako GEMINI.md. Własne pliki instrukcji projektu nadal obowiązują.",
+  "86fd8684c7873ac1": "Wyczyść instrukcje dla agentów",
+  "1e1535f46876d4ad": "Instrukcje dla agentów",
+  "7ccc438d959d3f64": "Mieszane. Wprowadź instrukcje, które mają obowiązywać we wszystkich wybranych środowiskach.",
+  "6b6611c2b401ba2e": "Preferuj małe commity. Zapytaj, zanim dodasz zależność.",
+  "cc7b6f811315fdf1": "Wymaga sekretu",
+  "d43f4079d962ea03": [
+    "Udostępniony z innego komputera bez sekretu. Agenci na tym komputerze go nie dostaną, dopóki nie edytujesz go i nie wprowadzisz tutaj: ",
+    ["names"],
+    "."
+  ],
+  "76ce876def907557": "Wskazuje adres w sieci prywatnej, więc Twoje pozostałe komputery go nie dostają.",
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md reguły pamięć prompt każdy agent globalne instrukcje"
 }
