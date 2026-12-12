@@ -146,8 +146,22 @@ export const rebrandTree = (tree: string) => {
     I18N_APPS.map((app) => [app.dir, readCatalogs(NodePath.join(tree, app.catalogs))]),
   );
 
+  const pruneEmptyParents = (file: string) => {
+    let dir = NodePath.dirname(NodePath.join(tree, file));
+    while (
+      dir.startsWith(tree) &&
+      dir !== tree &&
+      NodeFS.existsSync(dir) &&
+      NodeFS.readdirSync(dir).length === 0
+    ) {
+      NodeFS.rmdirSync(dir);
+      dir = NodePath.dirname(dir);
+    }
+  };
   for (const file of files) {
-    if (isRemoved(file)) NodeFS.rmSync(NodePath.join(tree, file), { force: true });
+    if (!isRemoved(file)) continue;
+    NodeFS.rmSync(NodePath.join(tree, file), { force: true });
+    pruneEmptyParents(file);
   }
 
   const remaining = files.filter((file) => !isRemoved(file));
@@ -179,18 +193,7 @@ export const rebrandTree = (tree: string) => {
     NodeFS.mkdirSync(NodePath.dirname(NodePath.join(tree, to)), { recursive: true });
     NodeFS.renameSync(NodePath.join(tree, from), NodePath.join(tree, to));
   }
-  for (const [from] of moves) {
-    let dir = NodePath.dirname(NodePath.join(tree, from));
-    while (
-      dir.startsWith(tree) &&
-      dir !== tree &&
-      NodeFS.existsSync(dir) &&
-      NodeFS.readdirSync(dir).length === 0
-    ) {
-      NodeFS.rmdirSync(dir);
-      dir = NodePath.dirname(dir);
-    }
-  }
+  for (const [from] of moves) pruneEmptyParents(from);
 
   // pnpm pins the pnpmfile by checksum, and the rules rewrite its comments.
   const pnpmfile = NodePath.join(tree, ".pnpmfile.cjs");

@@ -32,7 +32,7 @@ import {
 } from "@noli/provider-acp/server/sessionConfig";
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 
-import type { LocalAcpSettings } from "../settings.ts";
+import type { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import { makeLocalAcpRuntime, resolveLocalAcpSpawn } from "./launch.ts";
 
 const MAX_AUTH_METHODS = 32;

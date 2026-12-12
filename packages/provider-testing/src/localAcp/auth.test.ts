@@ -11,7 +11,7 @@ import * as Stream from "effect/Stream";
 import type * as AcpSchema from "effect-acp/compat";
 import { AcpRequestError } from "effect-acp/errors";
 
-import { LocalAcpSettings } from "./settings.ts";
+import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import { makeLocalAcpAuth } from "./server/auth.ts";
 
 const decodeSettings = Schema.decodeSync(LocalAcpSettings);

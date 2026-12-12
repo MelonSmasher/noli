@@ -5,7 +5,7 @@ import {
   isProviderDriverKind,
   ProviderDriverKind,
 } from "@noli/contracts";
-import { localAcpClient } from "@noli/provider-testing/localAcp/client";
+import { localAcpClient } from "@noli/provider-core/localAcp/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@noli/provider-core/client";
 import { modelShortName } from "@noli/provider-core/modelShortName";
 

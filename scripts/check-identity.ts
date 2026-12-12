@@ -6,7 +6,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { BINARY_EXTENSIONS, KEPT_PATHS } from "./lib/rebrand-table.ts";
+import { BINARY_EXTENSIONS, isOpaqueToken, KEPT_PATHS } from "./lib/rebrand-table.ts";
 import { rebrandPath, rebrandText } from "./rebrand.ts";
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
@@ -16,7 +16,7 @@ const README_CREDIT = /based on the MIT-licensed source of T3 Code/;
 
 /** Names that identify T3 in a minified bundle, where bare `t3` may be a mangled variable. */
 const BUILT_IDENTITY =
-  /T3 Code|T3CODE|t3code|@t3tools\/|t3\.codes|pingdotgg|well-known\/t3\b|T3 Tools|com\.t3tools/;
+  /T3 Code|T3CODE|t3code|@t3tools\/|t3\.codes|pingdotgg|well-known\/t3\b|T3 Tools|com\.t3tools/g;
 const BUILT_ROOTS = ["apps/server/dist", "apps/desktop/dist-electron"];
 const BUILT_EXTENSIONS = /\.(?:mjs|cjs|js|html|json|webmanifest|css|svg|xml|desktop)$/;
 
@@ -59,8 +59,14 @@ if (process.argv.includes("--built")) {
     }
     for (const file of walk(dir).filter((path) => BUILT_EXTENSIONS.test(path))) {
       const text = NodeFS.readFileSync(file, "utf8");
-      const match = BUILT_IDENTITY.exec(text);
-      if (match === null) continue;
+      // A match inside inlined base64 (wasm, fonts, images) is data, not a name.
+      const match = [...text.matchAll(BUILT_IDENTITY)].find((found) => {
+        const before = /[A-Za-z0-9+/=_-]*$/.exec(text.slice(0, found.index))?.[0] ?? "";
+        const after =
+          /^[A-Za-z0-9+/=_-]*/.exec(text.slice(found.index + found[0].length))?.[0] ?? "";
+        return !isOpaqueToken(before + found[0] + after);
+      });
+      if (match === undefined) continue;
       const around = text
         .slice(Math.max(0, match.index - 60), match.index + 60)
         .replaceAll("\n", " ");

@@ -33,7 +33,7 @@ import {
   type AcpAdapterV2RuntimeInput,
 } from "@noli/provider-acp/server/adapter";
 
-import { LocalAcpSettings } from "../settings.ts";
+import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import { makeLocalAcpRuntime, resolveLocalAcpSpawn } from "./launch.ts";
 import {
   localAcpLiveCatalogKey,

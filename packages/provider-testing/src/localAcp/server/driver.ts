@@ -42,7 +42,7 @@ import {
   type ProviderSnapshotSettings,
 } from "@noli/provider-core/server/snapshotSettings";
 
-import { LocalAcpSettings } from "../settings.ts";
+import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import { createLocalAcpAdapterV2, type LocalAcpAdapterV2DriverEnv } from "./adapter.ts";
 import { makeLocalAcpAuth } from "./auth.ts";
 import { inspectLocalAcp, type LocalAcpInspection } from "./launch.ts";

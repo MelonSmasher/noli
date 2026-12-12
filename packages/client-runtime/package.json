@@ -765,7 +765,6 @@
     "@noli/contracts": "workspace:*",
     "@noli/issue-tracker-linear": "workspace:*",
     "@noli/provider-core": "workspace:*",
-    "@noli/provider-testing": "workspace:*",
     "@noli/secret-provider-definitions": "workspace:*",
     "@noli/shared": "workspace:*",
     "@noli/source-control-core": "workspace:*",

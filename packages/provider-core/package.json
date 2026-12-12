@@ -7,6 +7,14 @@
       "types": "./src/client.ts",
       "import": "./src/client.ts"
     },
+    "./localAcp/client": {
+      "types": "./src/localAcp/client.ts",
+      "import": "./src/localAcp/client.ts"
+    },
+    "./localAcp/settings": {
+      "types": "./src/localAcp/settings.ts",
+      "import": "./src/localAcp/settings.ts"
+    },
     "./modelShortName": {
       "types": "./src/modelShortName.ts",
       "import": "./src/modelShortName.ts"

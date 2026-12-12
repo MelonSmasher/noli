@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { AcpRequestError, AcpTransportError } from "effect-acp/errors";
 
-import { LocalAcpSettings } from "./settings.ts";
+import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import { inspectLocalAcp, resolveLocalAcpSpawn } from "./server/launch.ts";
 import {
   localAcpProbeFailure,

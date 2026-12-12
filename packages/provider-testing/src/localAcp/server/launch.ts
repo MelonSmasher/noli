@@ -6,7 +6,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 
-import type { LocalAcpSettings } from "../settings.ts";
+import type { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 
 export type LocalAcpInspection =
   | { readonly status: "unconfigured" }

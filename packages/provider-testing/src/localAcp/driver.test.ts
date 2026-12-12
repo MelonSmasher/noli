@@ -15,7 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as TestProviderHost from "../TestProviderHost.ts";
-import { LocalAcpSettings } from "./settings.ts";
+import { LocalAcpSettings } from "@noli/provider-core/localAcp/settings";
 import {
   LocalAcpDriver,
   applyLocalAcpLiveConfiguration,

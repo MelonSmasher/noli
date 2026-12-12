@@ -7,17 +7,9 @@
       "types": "./src/fakeCli.ts",
       "import": "./src/fakeCli.ts"
     },
-    "./localAcp/client": {
-      "types": "./src/localAcp/client.ts",
-      "import": "./src/localAcp/client.ts"
-    },
     "./localAcp/server": {
       "types": "./src/localAcp/server.ts",
       "import": "./src/localAcp/server.ts"
-    },
-    "./localAcp/settings": {
-      "types": "./src/localAcp/settings.ts",
-      "import": "./src/localAcp/settings.ts"
     },
     "./replayGate": {
       "types": "./src/replayGate.ts",

@@ -41,6 +41,8 @@ const finish = (marker) => {
 const SOURCE = ["apps/server/src", "apps/web/src", "apps/desktop/src", "packages", "scripts"];
 const SOURCE_GLOBS = [
   "!node_modules",
+  // The rename's table lists the removed paths by name.
+  "!rebrand-table.ts",
   "!*.test.*",
   "!*.json",
   "!*.graphql",

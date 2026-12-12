@@ -594,7 +594,7 @@ export const KEPT_PATHS: ReadonlyArray<RegExp> = [
   /^apps\/[^/]+\/deps\/[^/]+\.tgz$/,
   /^\.repos\//,
   /^\.noli-prototype\//,
-  /^scripts\/rebrand(\.test)?\.ts$/,
+  /^scripts\/(?:rebrand(?:\.test)?|check-identity)\.ts$/,
   /^scripts\/lib\/rebrand-table\.ts$/,
 ];
 
