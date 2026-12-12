@@ -117,6 +117,69 @@ it.layer(layer)("AccountResolver", (it) => {
       expect(failure._tag).toBe("AccountRouteUnavailableError");
     }),
   );
+
+  it.effect("refuses a turn pinned to an account that needs a new sign-in", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(
+        (yield* AccountResolver.AccountResolver).resolve({
+          selection: { instanceId: accountInstanceId(signedOut), model: "gpt-5" },
+          projectId: null,
+        }),
+      );
+      expect(failure).toBeInstanceOf(AccountResolver.AccountPinUnavailableError);
+      expect(failure.message).toBe(
+        "Codex needs a new sign-in. Sign in again in Settings → Providers, or pick Any Codex account.",
+      );
+    }),
+  );
+});
+
+const turnedOff = AccountId.make("00000000-0000-4000-8000-000000000003");
+
+it.layer(
+  AccountResolver.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        AccountResolverTestkit.layerAccounts(
+          [{ ...account(turnedOff, "ready", 0), enabled: false }, account(signedIn, "ready", 1)],
+          [snapshot(turnedOff), snapshot(signedIn)],
+        ),
+        ServerSettings.layerTest({}),
+        ProviderInstanceRegistry.layerEmpty,
+      ),
+    ),
+  ),
+)("AccountResolver with an account turned off", (it) => {
+  it.effect("routes any account past it, even when the thread last ran on it", () =>
+    Effect.gen(function* () {
+      const resolved = yield* (yield* AccountResolver.AccountResolver).resolve({
+        selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        projectId: null,
+        lastInstanceId: accountInstanceId(turnedOff),
+      });
+      expect(resolved.selection.instanceId).toBe(accountInstanceId(signedIn));
+      expect(resolved.route?.skipped).toEqual([{ accountId: turnedOff, reason: "disabled" }]);
+    }),
+  );
+
+  it.effect("refuses a turn pinned to it, naming the account and the way out", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(
+        (yield* AccountResolver.AccountResolver).resolve({
+          selection: { instanceId: accountInstanceId(turnedOff), model: "gpt-5" },
+          projectId: null,
+        }),
+      );
+      expect(failure).toMatchObject({
+        _tag: "AccountPinUnavailableError",
+        accountId: turnedOff,
+        state: "turned_off",
+      });
+      expect(failure.message).toBe(
+        "Codex is turned off. Turn it back on in Settings → Providers, or pick Any Codex account.",
+      );
+    }),
+  );
 });
 
 it('offers one "Any Codex account" instance with the accounts\' models', () => {

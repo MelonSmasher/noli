@@ -16,7 +16,12 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@noli/shared/orchestrationV2ThreadError";
-import { anyAccountDriverOf, isAutoModelSelection, threadIssueKeysEqual } from "@noli/contracts";
+import {
+  accountIdOfInstance,
+  anyAccountDriverOf,
+  isAutoModelSelection,
+  threadIssueKeysEqual,
+} from "@noli/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@noli/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -1181,6 +1186,7 @@ function followsCurrentConversation(
   );
 }
 
+/** A run the router placed is routed again when it starts, so it skips an account turned off since. */
 function queuedRunModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "messages">,
   run: OrchestrationV2Run,
@@ -1188,21 +1194,22 @@ function queuedRunModelSelection(
   const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
   return followsCurrentConversation(message)
     ? projection.thread.modelSelection
-    : run.modelSelection;
+    : AccountResolver.pickedSelectionOf(run);
 }
 
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
 ): ModelSelection {
-  return (
-    queuedRunsInDeliveryOrder(projection).findLast(
-      (run) =>
-        !followsCurrentConversation(
-          projection.messages.find((message) => message.id === run.userMessageId),
-        ),
-    )?.modelSelection ?? projection.thread.modelSelection
+  const tail = queuedRunsInDeliveryOrder(projection).findLast(
+    (run) =>
+      !followsCurrentConversation(
+        projection.messages.find((message) => message.id === run.userMessageId),
+      ),
   );
+  return tail === undefined
+    ? projection.thread.modelSelection
+    : AccountResolver.pickedSelectionOf(tail);
 }
 
 function instanceDisabledForProject(
@@ -1953,6 +1960,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           Effect.as(false),
           Effect.orElseSucceed(() => true),
         );
+
+  /**
+   * Earlier builds wrote the account "any account" chose back to the thread as its pick. A thread
+   * whose pick is still that account, and whose first run was routed, asks for "any account" again.
+   */
+  const unpinRoutedThreadPick = Effect.fn("Orchestrator.unpinRoutedThreadPick")(function* (
+    command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
+    selection: ModelSelection,
+    thread: Pick<OrchestrationV2AppThread, "id" | "modelSelection">,
+  ) {
+    if (
+      accountIdOfInstance(selection.instanceId) === undefined ||
+      selection.instanceId !== thread.modelSelection.instanceId
+    ) {
+      return selection;
+    }
+    const firstRun = yield* projectionStore
+      .getRun(thread.id, idAllocator.derive.run({ threadId: thread.id, ordinal: 1 }))
+      .pipe(mapDispatchError(command));
+    const requested = firstRun?.accountRoute?.requestedInstanceId;
+    const driver = requested === undefined ? undefined : anyAccountDriverOf(requested);
+    if (requested === undefined || driver === undefined) return selection;
+    const adapter = yield* providerAdapters
+      .get(selection.instanceId)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    return adapter?.driver === driver ? { ...selection, instanceId: requested } : selection;
+  });
 
   const mapDelegatedCompletionError = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -2834,25 +2868,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const routed = yield* routeSelection(
-        {
-          commandId: CommandId.make(`command:system:start-queued:${storedQueuedRun.id}`),
-          type: "message.dispatch",
-        },
-        queuedRunModelSelection(projection, storedQueuedRun),
-        projection.thread,
-      );
-      const modelSelection = routed.selection;
-      // A run queued with its own pick keeps the account chosen when it was sent.
-      const { accountRoute: storedRoute, ...unroutedRun } = storedQueuedRun;
-      const accountRoute =
-        routed.route ??
-        (modelSelection === storedQueuedRun.modelSelection ? storedRoute : undefined);
+      // An account turned off while its run waited holds the queue, as a disabled instance does.
+      const routed = yield* accountResolver
+        .resolve({
+          selection: queuedRunModelSelection(projection, storedQueuedRun),
+          projectId: projection.thread.projectId,
+          lastInstanceId: projection.thread.providerInstanceId,
+        })
+        .pipe(
+          Effect.catchTags({ AccountPinUnavailableError: () => Effect.undefined }),
+          mapDispatchError({
+            commandId: CommandId.make(`command:system:start-queued:${storedQueuedRun.id}`),
+            type: "message.dispatch",
+          }),
+        );
+      const modelSelection = routed?.selection ?? storedQueuedRun.modelSelection;
+      const { accountRoute: _storedRoute, ...unroutedRun } = storedQueuedRun;
       const queuedRun = {
         ...unroutedRun,
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
-        ...(accountRoute === undefined ? {} : { accountRoute }),
+        ...(routed?.route === undefined ? {} : { accountRoute: routed.route }),
       };
       // A limited provider would fail and consume every waiting message.
       if (
@@ -2886,11 +2922,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         failedRun.workspacePreparation?.type === "worktree" &&
         projection.thread.worktreePath === null;
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
-      const instanceDisabled = instanceDisabledForProject(
-        settings,
-        projection.thread.projectId,
-        queuedRun.providerInstanceId,
-      );
+      const instanceDisabled =
+        routed === undefined ||
+        instanceDisabledForProject(
+          settings,
+          projection.thread.projectId,
+          queuedRun.providerInstanceId,
+        );
       const providerFailed =
         failureClass !== undefined &&
         failureClass !== "validation_error" &&
@@ -3050,10 +3088,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         updatedAt: now,
       };
       // An "any account" thread keeps that pick while its runs move between accounts.
-      const threadSelection =
-        queuedRun.accountRoute === undefined
-          ? queuedRun.modelSelection
-          : { ...queuedRun.modelSelection, instanceId: queuedRun.accountRoute.requestedInstanceId };
+      const threadSelection = AccountResolver.pickedSelectionOf(queuedRun);
       const selectionChanged = !modelSelectionsEqual(
         projection.thread.modelSelection,
         threadSelection,
@@ -7807,7 +7842,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         payload: {
           ...input.projection.thread,
           providerInstanceId: input.modelSelection.instanceId,
-          modelSelection: input.modelSelection,
+          modelSelection: input.threadModelSelection,
           updatedAt: now,
         },
       });
@@ -8430,7 +8465,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    const ownSelection = command.modelSelection ?? projection.thread.modelSelection;
+    const ownSelection = yield* unpinRoutedThreadPick(
+      command,
+      command.modelSelection ?? projection.thread.modelSelection,
+      projection.thread,
+    );
     const runPrewalk =
       command.prewalk ??
       (command.planFirst === true && preRouted === undefined
@@ -8889,10 +8928,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(accountRoute === undefined
           ? {}
           : {
-              threadModelSelection: {
-                ...modelSelection,
-                instanceId: accountRoute.requestedInstanceId,
-              },
+              threadModelSelection: AccountResolver.pickedSelectionOf({
+                modelSelection,
+                accountRoute,
+              }),
             }),
         delegatedCompletion,
         ...(notification === undefined ? {} : { notification }),
@@ -9396,10 +9435,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
     );
     const now = yield* DateTime.now;
-    const pickedSelection =
-      accountRoute === undefined
-        ? modelSelection
-        : { ...modelSelection, instanceId: accountRoute.requestedInstanceId };
+    const pickedSelection = AccountResolver.pickedSelectionOf({ modelSelection, accountRoute });
     const threadSelection =
       command.fallback === undefined
         ? pickedSelection
@@ -18350,6 +18386,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             commandType: command.type,
             cause: `Provider instance ${nextInstanceId} is disabled for this project. Choose another provider or enable it before sending this message.`,
           });
+        }
+        // Send now on a run that names a turned-off account says so instead of holding the queue.
+        if (selectedRun !== undefined && accountIdOfInstance(nextInstanceId) !== undefined) {
+          yield* routeSelection(command, queuedRunModelSelection(projection, selectedRun), thread);
         }
         // A later run can finish while an older worktree setup still blocks the queue.
         if (

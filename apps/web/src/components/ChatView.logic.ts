@@ -4,6 +4,7 @@ import { replaceComposerContextReferences } from "@noli/shared/composerContextRe
 import { msg, plural, part } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import {
+  anyAccountDriverOf,
   findProviderHandoffAtRewindBoundary,
   type OrchestrationV2ProviderTurn,
   type RunAttemptId,
@@ -546,6 +547,19 @@ export function buildLocalDraftThread(
     settledAt: null,
     deletedAt: null,
   });
+}
+
+/**
+ * The session's instance leads the composer's candidates, except under "any account": that pick
+ * stays the thread's, and the account the router chose shows only as the run's label.
+ */
+export function composerSessionCandidate(
+  sessionInstanceId: ProviderInstanceId | null | undefined,
+  threadInstanceId: ProviderInstanceId | null | undefined,
+): ProviderInstanceId | null | undefined {
+  return threadInstanceId != null && anyAccountDriverOf(threadInstanceId) !== undefined
+    ? threadInstanceId
+    : sessionInstanceId;
 }
 
 export function resolveComposerProviderSelection(input: {

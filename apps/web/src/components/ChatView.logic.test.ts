@@ -54,6 +54,7 @@ import type { Thread } from "../types";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture, makeThreadProjectionFixture } from "../test-fixtures";
 import {
+  composerSessionCandidate,
   getAntigravitySendBlockReason,
   resolveComposerProviderSelection,
   peekRememberedThreadTimeline,
@@ -349,6 +350,24 @@ describe("resolveComposerProviderSelection", () => {
         providers: [selected.snapshot, sessionEntry.snapshot],
       }),
     ).toBe(sessionEntry.driverKind);
+  });
+
+  it('keeps "any account" picked while the session runs on the account it chose', () => {
+    const anyAccount = entry("claudeAgent", "claudeAgent");
+    const account = entry("claudeAgent", "account-00000000-0000-4000-8000-00000000000a");
+    const resolve = (threadInstanceId: ProviderInstanceId) =>
+      resolveComposerProviderSelection({
+        entries: [anyAccount, account],
+        candidateInstanceIds: [
+          composerSessionCandidate(account.instanceId, threadInstanceId),
+          threadInstanceId,
+        ],
+        lockedProvider: null,
+        lockedInstanceId: account.instanceId,
+      }).selectedProviderEntry?.instanceId;
+
+    expect(resolve(anyAccount.instanceId)).toBe(anyAccount.instanceId);
+    expect(resolve(ProviderInstanceId.make("claude_work"))).toBe(account.instanceId);
   });
 
   it("keeps a signed-out selection instead of silently switching providers", () => {

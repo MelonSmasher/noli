@@ -33,6 +33,7 @@ import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationServic
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
+import { pickedSelectionOf } from "../routing/AccountResolver.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -419,6 +420,20 @@ export const layerExecutor: Layer.Layer<
                       message.delegatedCompletion !== undefined ||
                       message.notification !== undefined ||
                       error.steerDeclined === true;
+                    const ranOn =
+                      error.steerDeclined && effect.request.modelSelection !== undefined
+                        ? effect.request.modelSelection
+                        : message.delegatedCompletion === undefined
+                          ? undefined
+                          : run.modelSelection;
+                    // The router chose the run's account, so the follow-up asks for "any account" again.
+                    const followUpSelection =
+                      ranOn?.instanceId === run.providerInstanceId
+                        ? pickedSelectionOf({
+                            modelSelection: ranOn,
+                            accountRoute: run.accountRoute,
+                          })
+                        : ranOn;
                     // Reuse message ids and receipts so retries cannot duplicate messages or follow-ups.
                     yield* threads
                       .dispatch({
@@ -436,11 +451,9 @@ export const layerExecutor: Layer.Layer<
                         text: message.text,
                         ...(message.context ? { context: message.context } : {}),
                         attachments: message.attachments,
-                        ...(error.steerDeclined && effect.request.modelSelection !== undefined
-                          ? { modelSelection: effect.request.modelSelection }
-                          : message.delegatedCompletion === undefined
-                            ? {}
-                            : { modelSelection: run.modelSelection }),
+                        ...(followUpSelection === undefined
+                          ? {}
+                          : { modelSelection: followUpSelection }),
                         dispatchMode: {
                           type: queued ? "queue_after_active" : "start_immediately",
                         },

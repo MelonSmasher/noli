@@ -1,10 +1,13 @@
 /**
  * Turns a selection that names "any account" into one of the harness's real account instances.
  * Every path that starts a turn or calls a harness asks here first, so a virtual instance never
- * reaches an adapter; a selection that already names an instance passes through unchanged.
+ * reaches an adapter. A selection that names an account passes through while that account can
+ * serve; one that is turned off, withdrawn or signed out is refused.
  */
 import {
-  type AccountId,
+  AccountId,
+  accountDriverKind,
+  accountIdOfInstance,
   accountScheduleFor,
   anyAccountDriverOf,
   type ModelSelection,
@@ -37,6 +40,41 @@ export class AccountRouteUnavailableError extends Schema.TaggedError<AccountRout
   }
 }
 
+/** A turn names one account and that account cannot serve; the router never picks it either. */
+export class AccountPinUnavailableError extends Schema.TaggedError<AccountPinUnavailableError>()(
+  "AccountPinUnavailableError",
+  {
+    accountId: AccountId,
+    label: Schema.String,
+    driver: Schema.optional(ProviderDriverKind),
+    state: Schema.Literals(["turned_off", "withdrawn", "needs_sign_in"]),
+  },
+) {
+  override get message(): string {
+    const any =
+      this.driver === undefined
+        ? "Any account"
+        : `Any ${PROVIDER_DISPLAY_NAMES[this.driver] ?? this.driver} account`;
+    switch (this.state) {
+      case "turned_off":
+        return `${this.label} is turned off. Turn it back on in Settings → Providers, or pick ${any}.`;
+      case "withdrawn":
+        return `${this.label} was withdrawn from this machine. Add it again in Settings → Providers, or pick ${any}.`;
+      case "needs_sign_in":
+        return `${this.label} needs a new sign-in. Sign in again in Settings → Providers, or pick ${any}.`;
+    }
+  }
+}
+
+/** What the user picked for a run: "any account" when the router chose its account. */
+export const pickedSelectionOf = (run: {
+  readonly modelSelection: ModelSelection;
+  readonly accountRoute?: OrchestrationV2AccountRoute | undefined;
+}): ModelSelection =>
+  run.accountRoute === undefined
+    ? run.modelSelection
+    : { ...run.modelSelection, instanceId: run.accountRoute.requestedInstanceId };
+
 export interface AccountResolveInput {
   readonly selection: ModelSelection;
   readonly projectId: ProjectId | null;
@@ -60,7 +98,10 @@ export class AccountResolver extends Context.Service<
   {
     readonly resolve: (
       input: AccountResolveInput,
-    ) => Effect.Effect<AccountResolution, AccountRouteUnavailableError>;
+    ) => Effect.Effect<
+      AccountResolution,
+      AccountRouteUnavailableError | AccountPinUnavailableError
+    >;
   }
 >()("noli/routing/AccountResolver") {}
 
@@ -73,6 +114,28 @@ export const make = Effect.gen(function* () {
   const scores: ScheduleScores = new Map();
   return AccountResolver.of({
     resolve: Effect.fn("AccountResolver.resolve")(function* (input) {
+      const pinnedAccountId = accountIdOfInstance(input.selection.instanceId);
+      if (pinnedAccountId !== undefined) {
+        const pinned = (yield* accounts.list).find((account) => account.id === pinnedAccountId);
+        const state =
+          pinned === undefined
+            ? undefined
+            : !pinned.enabled || pinned.state === "disabled"
+              ? ("turned_off" as const)
+              : pinned.state === "ready"
+                ? undefined
+                : pinned.state;
+        if (pinned !== undefined && state !== undefined) {
+          const pinnedDriver = accountDriverKind(pinned.kind);
+          return yield* new AccountPinUnavailableError({
+            accountId: pinned.id,
+            label: pinned.label,
+            ...(pinnedDriver === undefined ? {} : { driver: pinnedDriver }),
+            state,
+          });
+        }
+        return { selection: input.selection };
+      }
       const driver = anyAccountDriverOf(input.selection.instanceId);
       // A registered instance under a driver's id is that instance, not "any account".
       if (

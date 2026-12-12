@@ -34,7 +34,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
+  AccountId,
+  type AccountRecord,
+  accountInstanceId,
   type ApplicationStoredEvent,
+  type ServerProvider,
   CheckpointId,
   CheckpointRef,
   CommandId,
@@ -308,30 +312,32 @@ const antigravityProviderInstance = {
   },
 } satisfies ProviderInstance;
 
-const layerTestProviderInstanceRegistry = Layer.mergeAll(
-  AccountResolverTestkit.layerAccounts(),
-  ModelManifest.layerTest,
-  Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-    getInstance: (instanceId) =>
-      Effect.succeed(
-        [
-          providerInstance,
-          alternateProviderInstance,
-          claudeProviderInstance,
-          antigravityProviderInstance,
-        ].find((instance) => instanceId === instance.instanceId),
-      ),
-    listInstances: Effect.succeed([
-      providerInstance,
-      alternateProviderInstance,
-      claudeProviderInstance,
-      antigravityProviderInstance,
-    ]),
-    listUnavailable: Effect.succeed([]),
-    streamChanges: Stream.empty,
-    subscribeChanges: Effect.never,
-  }),
-);
+const layerProviderInstanceRegistryOf = (
+  instances: ReadonlyArray<ProviderInstance>,
+  accounts: ReadonlyArray<AccountRecord> = [],
+  providers: ReadonlyArray<ServerProvider> = [],
+) =>
+  Layer.mergeAll(
+    AccountResolverTestkit.layerAccounts(accounts, providers),
+    ModelManifest.layerTest,
+    Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+      getInstance: (instanceId) =>
+        Effect.succeed(instances.find((instance) => instanceId === instance.instanceId)),
+      listInstances: Effect.succeed(instances),
+      listUnavailable: Effect.succeed([]),
+      streamChanges: Stream.empty,
+      subscribeChanges: Effect.never,
+    }),
+  );
+
+const testProviderInstances: ReadonlyArray<ProviderInstance> = [
+  providerInstance,
+  alternateProviderInstance,
+  claudeProviderInstance,
+  antigravityProviderInstance,
+];
+
+const layerTestProviderInstanceRegistry = layerProviderInstanceRegistryOf(testProviderInstances);
 
 const layerProjectServiceTest = RuntimeLayer.layerProjectService.pipe(
   Layer.provide(layerProjectEnrichmentNoop),
@@ -6014,6 +6020,252 @@ it.layer(layerPrewalkTest)("prewalk", (it) => {
         "selection_changed",
       );
       assert.isFalse(settled.runs.some((run) => run.prewalk?.phase === "implement"));
+    }),
+  );
+});
+
+// Noli: "Any Claude account" across turns, with two Claude accounts.
+const workAccount = AccountId.make("00000000-0000-4000-8000-00000000000a");
+const homeAccount = AccountId.make("00000000-0000-4000-8000-00000000000b");
+const anyClaude = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "claude-opus-4-6",
+} satisfies ModelSelection;
+const claudeAccountRecord = (id: AccountId, label: string, order: number): AccountRecord => ({
+  id,
+  kind: "claude",
+  label,
+  identity: {},
+  state: "ready",
+  scope: "fleet",
+  enabled: true,
+  order,
+  weight: 1,
+  credentialGeneration: 0,
+});
+const claudeAccountInstance = (id: AccountId) => {
+  const instanceId = accountInstanceId(id);
+  return {
+    ...claudeProviderInstance,
+    instanceId,
+    displayName: `Claude ${id}`,
+    orchestrationAdapter: { ...claudeProviderInstance.orchestrationAdapter, instanceId },
+  } satisfies ProviderInstance;
+};
+const claudeAccountSnapshot = (id: AccountId) =>
+  ({
+    instanceId: accountInstanceId(id),
+    driver: claudeDriver,
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-12-12T12:00:00.000Z",
+    models: [{ slug: anyClaude.model, name: "Opus" }],
+    slashCommands: [],
+    skills: [],
+  }) as unknown as ServerProvider;
+// The resolver reads this list on every turn, so a test turns an account off by editing it.
+const claudeAccounts: Array<AccountRecord> = [];
+const setClaudeAccounts = (workEnabled: boolean) => {
+  claudeAccounts.splice(
+    0,
+    claudeAccounts.length,
+    { ...claudeAccountRecord(workAccount, "Work Claude", 0), enabled: workEnabled },
+    claudeAccountRecord(homeAccount, "Home Claude", 1),
+  );
+};
+
+const layerAnyAccountTest = Layer.mergeAll(
+  RuntimeLayer.layer,
+  RuntimeLayer.layerEventSink,
+  ProjectStore.layer,
+  ProjectionStore.layer,
+  EffectOutbox.layer,
+  ThreadCommandExecutor.layer,
+).pipe(
+  Layer.provide(layerGitWorkflowTest),
+  Layer.provide(layerProjectServiceTest),
+  Layer.provide(McpSessionRegistryTestkit.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
+  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(layerCheckpointStoreTest),
+  Layer.provide(layerServerConfig),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provide(
+    layerProviderInstanceRegistryOf(
+      [
+        ...testProviderInstances,
+        claudeAccountInstance(workAccount),
+        claudeAccountInstance(homeAccount),
+      ],
+      claudeAccounts,
+      [claudeAccountSnapshot(workAccount), claudeAccountSnapshot(homeAccount)],
+    ),
+  ),
+  Layer.provide(layerPlatformTest),
+);
+
+it.layer(layerAnyAccountTest)("any account across turns", (it) => {
+  const anyAccountThread = (name: string) =>
+    Effect.gen(function* () {
+      setClaudeAccounts(true);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(`any-account:${name}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Any account",
+        modelSelection: anyClaude,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      return threadId;
+    });
+
+  // Sends a turn the way the composer does, naming its pick, and returns the run it made.
+  const send = (threadId: ThreadId, turn: string, selection: ModelSelection = anyClaude) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const messageId = MessageId.make(`${threadId}:${turn}`);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:${turn}`),
+        threadId,
+        messageId,
+        text: `Turn ${turn}.`,
+        attachments: [],
+        modelSelection: selection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      return projection.runs.find((run) => run.userMessageId === messageId)!;
+    });
+
+  const complete = (run: OrchestrationV2Run) =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${run.id}:completed`),
+            type: "run.updated",
+            threadId: run.threadId,
+            runId: run.id,
+            ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+            payload: { ...run, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* TestClock.adjust("1 second");
+    });
+
+  it.effect("keeps the thread on any account after a routed turn", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("stays-any");
+
+      const first = yield* send(threadId, "1");
+      assert.equal(first.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(first.accountRoute?.requestedInstanceId, anyClaude.instanceId);
+      let thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(thread.modelSelection.instanceId, anyClaude.instanceId);
+      assert.equal(thread.providerInstanceId, accountInstanceId(workAccount));
+
+      yield* complete(first);
+      const second = yield* send(threadId, "2");
+      assert.equal(second.providerInstanceId, accountInstanceId(workAccount));
+      assert.equal(second.accountRoute?.reason, "kept_last_account");
+      thread = (yield* orchestrator.getThreadProjection(threadId)).thread;
+      assert.equal(thread.modelSelection.instanceId, anyClaude.instanceId);
+    }),
+  );
+
+  it.effect("moves the next turn to a new session on another account when one is turned off", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("turned-off");
+      const first = yield* send(threadId, "1");
+      yield* complete(first);
+
+      setClaudeAccounts(false);
+      const second = yield* send(threadId, "2");
+      assert.equal(second.providerInstanceId, accountInstanceId(homeAccount));
+      assert.equal(second.accountRoute?.accountId, homeAccount);
+      assert.deepInclude(second.accountRoute?.skipped ?? [], {
+        accountId: workAccount,
+        reason: "disabled",
+      });
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(projection.thread.modelSelection.instanceId, anyClaude.instanceId);
+      // The work account's provider thread and its session are left behind, not reused.
+      const firstThread = projection.providerThreads.find(
+        (row) => row.id === first.providerThreadId,
+      );
+      const secondThread = projection.providerThreads.find(
+        (row) => row.id === second.providerThreadId,
+      );
+      assert.notEqual(second.providerThreadId, first.providerThreadId);
+      assert.equal(secondThread?.providerInstanceId, accountInstanceId(homeAccount));
+      assert.notEqual(secondThread?.providerSessionId, firstThread?.providerSessionId);
+    }),
+  );
+
+  it.effect("refuses a turn pinned to an account that is turned off", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("pinned-off");
+      setClaudeAccounts(false);
+
+      const refused = yield* send(threadId, "1", {
+        ...anyClaude,
+        instanceId: accountInstanceId(workAccount),
+      }).pipe(Effect.flip);
+      assert.instanceOf(refused, Orchestrator.OrchestratorDispatchError);
+      const cause = (refused as Orchestrator.OrchestratorDispatchError).cause;
+      assert.instanceOf(cause, AccountResolver.AccountPinUnavailableError);
+      assert.include(cause, { accountId: workAccount, state: "turned_off" });
+      assert.equal(
+        (cause as AccountResolver.AccountPinUnavailableError).message,
+        "Work Claude is turned off. Turn it back on in Settings → Providers, or pick Any Claude account.",
+      );
+      assert.deepEqual((yield* orchestrator.getThreadProjection(threadId)).runs, []);
+    }),
+  );
+
+  it.effect("routes again a thread an earlier build pinned to its first account", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = yield* anyAccountThread("pinned-by-bug");
+      const first = yield* send(threadId, "1");
+      yield* complete(first);
+      // What the bug left: the thread's own pick is the account the router chose.
+      const pinned = { ...anyClaude, instanceId: accountInstanceId(workAccount) };
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pin`),
+        threadId,
+        modelSelection: pinned,
+      });
+
+      const second = yield* send(threadId, "2", pinned);
+      assert.equal(second.accountRoute?.requestedInstanceId, anyClaude.instanceId);
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.modelSelection.instanceId,
+        anyClaude.instanceId,
+      );
     }),
   );
 });
