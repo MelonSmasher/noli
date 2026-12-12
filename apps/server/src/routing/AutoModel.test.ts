@@ -97,7 +97,7 @@ const record = (
   deprecated: false,
 });
 
-/** Synthetic measurements; no publisher data is in this repository. */
+/** Synthetic measurements, so the frontier is under the test's control. */
 const snapshot: Benchmarks.BenchmarkSnapshot = {
   snapshotId: "synthetic",
   exclusions: [],
@@ -282,7 +282,7 @@ const message = (
   }) as Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
 const layerAutoModel = (input: {
-  readonly snapshot?: Benchmarks.BenchmarkSnapshot;
+  readonly snapshot: Benchmarks.BenchmarkSnapshot;
   readonly verdict: Judge.JudgeVerdict<{ candidate: number; reason: string }>;
   readonly runs?: ReadonlyArray<unknown>;
   readonly asked: Array<string>;
@@ -292,7 +292,7 @@ const layerAutoModel = (input: {
       Layer.mergeAll(
         ProviderRegistryMock.layer([accountProvider(1, claude, claudeModels)]),
         ServerSettings.layerTest({ defaultModelSelection: defaultSelection }),
-        input.snapshot === undefined ? Benchmarks.layer : Benchmarks.layerSnapshot(input.snapshot),
+        Benchmarks.layerSnapshot(input.snapshot),
         Layer.succeed(
           Judge.Judge,
           Judge.Judge.of({
@@ -356,7 +356,6 @@ describe("AutoModel.prepareMessage", () => {
   it.effect("uses the default selection, and says why, whenever Auto cannot choose", () =>
     Effect.gen(function* () {
       const cases = [
-        { input: { verdict: noOpinion }, reason: "no_benchmark_data" },
         { input: { snapshot, verdict: noOpinion }, reason: "judge_no_opinion" },
         {
           input: {

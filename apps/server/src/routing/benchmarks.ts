@@ -1,7 +1,6 @@
 /**
- * Benchmark measurements for Auto model, decoded from the publisher's signed document. No
- * document ships: the publisher states no terms allowing redistribution, so `layer` has no
- * snapshot until the owner decides, and Auto then uses the default selection.
+ * Benchmark measurements for Auto model, decoded from the publisher's signed document (port plan
+ * §6.5). The build bundles Noli's pinned copy; `BenchmarkFeed.ts` keeps it fresh.
  */
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Ed25519 verification has no Effect API.
 import * as NodeCrypto from "node:crypto";
@@ -11,14 +10,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-/** Where Noli's snapshot comes from; recorded so the owner can review its terms. */
+/** Where the publisher's document is fetched from, by the server and by the release build. */
 export const BENCHMARK_SOURCE_URL =
   "https://raw.githubusercontent.com/MelonSmasher/model-data/refs/heads/main/models.json";
 /** The publisher's Ed25519 key, as Noli pins it. */
 export const BENCHMARK_PUBLISHER_KEY_HEX =
   "bc0baa31bf03d846f57bdcf8809f14132ca37a4e3680830e2f4f7b1680729cec";
 
-const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
+export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
 const MAX_RECORDS = 2048;
 
 /** Labs whose first-party models a harness runs. Other labs' rows stay excluded. */
@@ -200,20 +199,55 @@ export function decodeBenchmarkDocument(
   };
 }
 
+/** What the release build records beside the bundled document; Noli's `provenance.json`. */
+export interface BenchmarkProvenance {
+  readonly version: 1;
+  readonly source_url: string;
+  readonly sha256: string;
+  readonly snapshot_id: string;
+  readonly public_key_sha256: string;
+  readonly signature_algorithm: "Ed25519";
+  readonly canonicalization: "js-sorted-keys-v1";
+  readonly published_ms: null;
+  readonly records: number;
+}
+
+export const benchmarkProvenance = (
+  snapshot: BenchmarkSnapshot,
+  publicKeyHex: string = BENCHMARK_PUBLISHER_KEY_HEX,
+): BenchmarkProvenance => ({
+  version: 1,
+  source_url: BENCHMARK_SOURCE_URL,
+  sha256: snapshot.snapshotId.slice("sha256-".length),
+  snapshot_id: snapshot.snapshotId,
+  public_key_sha256: NodeCrypto.createHash("sha256")
+    .update(Buffer.from(publicKeyHex, "hex"))
+    .digest("hex"),
+  signature_algorithm: "Ed25519",
+  canonicalization: "js-sorted-keys-v1",
+  published_ms: null,
+  records: snapshot.records.length + snapshot.exclusions.length,
+});
+
+/** Decodes the bundled pair: the signed document, and the provenance that pins its SHA-256. */
+export function decodeBundledBenchmarks(
+  models: Uint8Array,
+  provenance: Uint8Array,
+  publicKeyHex: string = BENCHMARK_PUBLISHER_KEY_HEX,
+): BenchmarkSnapshot {
+  const snapshot = decodeBenchmarkDocument(models, publicKeyHex);
+  const recorded: unknown = JSON.parse(new TextDecoder().decode(provenance));
+  const expected = benchmarkProvenance(snapshot, publicKeyHex);
+  if (JSON.stringify(canonical(recorded)) !== JSON.stringify(canonical(expected))) {
+    invalid("bundled benchmark provenance does not match its document");
+  }
+  return snapshot;
+}
+
 export class BenchmarkSnapshots extends Context.Service<
   BenchmarkSnapshots,
-  { readonly current: Effect.Effect<BenchmarkSnapshot | undefined> }
+  { readonly current: Effect.Effect<BenchmarkSnapshot> }
 >()("noli/routing/benchmarks/BenchmarkSnapshots") {}
-
-/** No bundled snapshot: see the module comment. */
-const BUNDLED_SNAPSHOT: BenchmarkSnapshot | undefined = undefined;
-
-/** Whether this build can choose a model for Auto; clients offer Auto only then. */
-export const autoModelAvailable = BUNDLED_SNAPSHOT !== undefined;
-
-export const layer = Layer.succeed(BenchmarkSnapshots, {
-  current: Effect.succeed(BUNDLED_SNAPSHOT),
-});
 
 export const layerSnapshot = (snapshot: BenchmarkSnapshot) =>
   Layer.succeed(BenchmarkSnapshots, { current: Effect.succeed(snapshot) });

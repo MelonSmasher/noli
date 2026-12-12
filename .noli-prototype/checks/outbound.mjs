@@ -2,6 +2,7 @@
 // both servers (and everything they spawned) plus, when present, a DNS capture (`dns.txt`, tcpdump
 // text) for names. With `--allow <file>`, exits 1 when a destination is not on that list.
 // Usage: node outbound.mjs <capture dir> [<destinations.json>] [--allow <allowed.json>]
+import * as dns from "node:dns";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -145,8 +146,9 @@ if (outFile) {
   console.log(`every destination written to ${outFile} (${rows.size} rows)`);
 }
 if (allowFile) {
-  // A row is admitted when its process may reach anything, or when process, address and port
-  // match one listed destination.
+  // A row is admitted when its process may reach anything, when process, address and port match
+  // one listed destination, or when process and port match a listed host name whose addresses
+  // (from the DNS capture, or looked up now) include the row's address.
   const allowed = JSON.parse(fs.readFileSync(allowFile, "utf8"));
   const anyDestination = new Set((allowed.anyDestination ?? []).map((entry) => entry.process));
   const destinations = new Set(
@@ -154,6 +156,16 @@ if (allowFile) {
       (entry) => `${entry.process}|${entry.ip.toLowerCase()}|${Number(entry.port)}`,
     ),
   );
+  for (const entry of allowed.hosts ?? []) {
+    const addresses = new Set(
+      [...names].filter(([, hostNames]) => hostNames.has(entry.name)).map(([ip]) => ip),
+    );
+    const found = await dns.promises.lookup(entry.name, { all: true }).catch(() => []);
+    for (const { address } of found) addresses.add(address);
+    for (const ip of addresses) {
+      destinations.add(`${entry.process}|${ip.toLowerCase()}|${Number(entry.port)}`);
+    }
+  }
   if (processes.size === 0 || unparsed > 0) {
     console.log(
       processes.size === 0

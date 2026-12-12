@@ -101,7 +101,7 @@ export type OrchestrationV2RunAutoEffort = typeof OrchestrationV2RunAutoEffort.T
 
 /** Why Auto used the default selection instead of choosing. */
 export const AutoModelFallbackReason = Schema.Literals([
-  /** No benchmark measurements ship with this build. */
+  /** No longer sent: every build bundles measurements. Kept so older timeline rows still decode. */
   "no_benchmark_data",
   /** No signed-in model with quota left has a measured level. */
   "no_candidates",

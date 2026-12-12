@@ -309,7 +309,6 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
-import { autoModelAvailable } from "./routing/benchmarks.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
@@ -2307,7 +2306,8 @@ export const layerWsRpc = (
           secretReferences: true,
           secretRequestReferences: true,
           ...((yield* testDriversEnabled) ? { testDrivers: true } : {}),
-          ...(autoModelAvailable ? { autoModel: true } : {}),
+          // Every build bundles a verified benchmark snapshot, so Auto model can always choose.
+          autoModel: true,
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
             tanstackSource: featureFlags.tanstackSource,

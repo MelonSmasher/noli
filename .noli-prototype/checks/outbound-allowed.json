@@ -12,5 +12,13 @@
       "port": 443,
       "why": "Chromium's IPv6 reachability probe"
     }
+  ],
+  "hosts": [
+    {
+      "process": "noli",
+      "name": "raw.githubusercontent.com",
+      "port": 443,
+      "why": "port plan §6.5: the server's 8-hourly refresh of Auto model's signed benchmark snapshot (MelonSmasher/model-data). Its CDN's addresses change, so the name is allowed"
+    }
   ]
 }

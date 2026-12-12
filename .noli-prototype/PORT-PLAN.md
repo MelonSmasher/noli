@@ -542,7 +542,7 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
 - The result is stored as the thread's concrete selection, with the reason shown as a read-only timeline row. Later turns do not re-choose.
 - Add "Auto" to the model picker and a "use Auto for new threads" setting (Noli: `AutoModelPolicy{enabled, default_for_new_threads}`).
 - When Auto chose the effort, auto effort does not run on that first turn. Prewalk is off while a thread is on Auto (Noli's rule, `noli:app/src/lib/chat-defaults.ts:79`).
-- The snapshot ships in the app and updates with it. No call-out.
+- **The snapshot, as Noli does it (owner, 2026-12-12).** The fork commits Noli's bundled `models.json` and `provenance.json` byte for byte. It refreshes from `MelonSmasher/model-data` every 8 hours, checking the Ed25519 signature against the pinned key, and keeps the last good copy under the state directory (`noli:crates/noli-gateway/src/benchmarks/mod.rs`). A release build bundles the newest signed snapshot (`noli:app/scripts/benchmarks/prepare.ts`). That is one call-out, to `raw.githubusercontent.com`, on the outbound allowlist.
 
 ### 6.6 Prewalk (workstream PW)
 

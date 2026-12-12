@@ -11,3 +11,6 @@ apps/server/schema/** linguist-generated
 # Noli source kept byte-for-byte for the port, and the git bundle that restores its branch.
 .noli-prototype/reference/** -text linguist-vendored
 *.bundle binary
+# Benchmark data whose exact bytes a digest and signature pin (port plan §6.5): never converted.
+apps/server/src/routing/benchmarks/bundled/models.json -text
+apps/server/src/routing/benchmarks/bundled/provenance.json -text

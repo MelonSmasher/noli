@@ -413,7 +413,6 @@ const make = Effect.gen(function* () {
 
   const choose = Effect.fn("AutoModel.choose")(function* (task: AutoModelTask) {
     const snapshot = yield* benchmarks.current;
-    if (snapshot === undefined) return yield* fallBack(task.projectId, "no_benchmark_data");
     const full = frontier((yield* currentEligibility(snapshot)).candidates);
     if (full.length === 0) return yield* fallBack(task.projectId, "no_candidates");
     const represented = judgeRepresentation(full);
