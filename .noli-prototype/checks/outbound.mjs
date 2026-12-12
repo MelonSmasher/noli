@@ -1,17 +1,28 @@
 // Lists every non-loopback destination the prototype's processes reached, from strace logs of
-// both servers (and everything they spawned) plus a DNS capture for names.
-// Usage: node outbound.mjs <capture dir>
+// both servers (and everything they spawned) plus, when present, a DNS capture (`dns.txt`, tcpdump
+// text) for names. With `--allow <file>`, exits 1 when a destination is not on that list.
+// Usage: node outbound.mjs <capture dir> [<destinations.json>] [--allow <allowed.json>]
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const dir = process.argv[2];
+const args = process.argv.slice(2);
+const allowAt = args.indexOf("--allow");
+const allowFile = allowAt === -1 ? undefined : args.splice(allowAt, 2)[1];
+if (allowAt !== -1 && allowFile === undefined) throw new Error("--allow needs a file");
+const [dir, outFile] = args;
 const isLoopback = (ip) => ip.startsWith("127.") || ip === "::1" || ip === "0.0.0.0" || ip === "::";
 
 // DNS: correlate each response with its question by client address, port and query id.
 const questions = new Map();
 const names = new Map();
-for (const line of fs.readFileSync(path.join(dir, "dns.txt"), "utf8").split("\n")) {
-  const query = line.match(/IP6? (\S+) > (\S+)\.53: (\d+)\+?(?: \[[^\]]*\])? (A|AAAA|HTTPS|SVCB|TXT|PTR|SRV)\? (\S+)/);
+const dnsFile = path.join(dir, "dns.txt");
+const dnsLines = fs.existsSync(dnsFile) ? fs.readFileSync(dnsFile, "utf8").split("\n") : [];
+if (dnsLines.length === 0)
+  console.log("no dns.txt in the capture: destinations are listed without names");
+for (const line of dnsLines) {
+  const query = line.match(
+    /IP6? (\S+) > (\S+)\.53: (\d+)\+?(?: \[[^\]]*\])? (A|AAAA|HTTPS|SVCB|TXT|PTR|SRV)\? (\S+)/,
+  );
   if (query) {
     questions.set(`${query[1]}|${query[3]}`, query[5].replace(/\.$/, ""));
     continue;
@@ -43,12 +54,16 @@ for (const file of fs.readdirSync(dir).filter((name) => name.startsWith("strace-
     if (!head) continue;
     const [, , comm, call] = head;
     // Names this process asked the system resolver for (nss-resolve speaks JSON to systemd-resolved).
-    for (const asked of line.matchAll(/ResolveHostname\\?",\\?"parameters\\?":\{\\?"name\\?":\\?"([^"\\]+)/g)) {
+    for (const asked of line.matchAll(
+      /ResolveHostname\\?",\\?"parameters\\?":\{\\?"name\\?":\\?"([^"\\]+)/g,
+    )) {
       const key = `${env}|${comm}`;
       if (!dnsNames.has(key)) dnsNames.set(key, new Set());
       dnsNames.get(key).add(asked[1]);
     }
-    for (const address of line.matchAll(/sa_family=AF_INET6?, sin6?_port=htons\((\d+)\)(?:, sin6_flowinfo=htonl\(\d+\))?, (?:sin_addr=inet_addr\("([^"]+)"\)|inet_pton\(AF_INET6, "([^"]+)")/g)) {
+    for (const address of line.matchAll(
+      /sa_family=AF_INET6?, sin6?_port=htons\((\d+)\)(?:, sin6_flowinfo=htonl\(\d+\))?, (?:sin_addr=inet_addr\("([^"]+)"\)|inet_pton\(AF_INET6, "([^"]+)")/g,
+    )) {
       const port = address[1];
       const ip = address[2] ?? address[3];
       if (isLoopback(ip)) continue;
@@ -80,13 +95,22 @@ for (const [key, list] of [...byProcess].sort()) {
   for (const row of list) {
     const label = [...(names.get(row.ip) ?? [])].sort().join(",") || "(no DNS name seen)";
     const groupKey = `${row.proto}|${label}|${row.port}`;
-    const group = grouped.get(groupKey) ?? { proto: row.proto, label, port: row.port, ips: new Set(), count: 0, unreachable: 0 };
+    const group = grouped.get(groupKey) ?? {
+      proto: row.proto,
+      label,
+      port: row.port,
+      ips: new Set(),
+      count: 0,
+      unreachable: 0,
+    };
     group.ips.add(row.ip);
     group.count += row.count;
     group.unreachable += row.unreachable;
     grouped.set(groupKey, group);
   }
-  for (const group of [...grouped.values()].sort((a, b) => a.label.localeCompare(b.label) || a.port - b.port)) {
+  for (const group of [...grouped.values()].sort(
+    (a, b) => a.label.localeCompare(b.label) || a.port - b.port,
+  )) {
     const ips = [...group.ips];
     console.log(
       `  ${group.proto.padEnd(8)} ${group.label}:${group.port}  [${ips.slice(0, 4).join(", ")}${ips.length > 4 ? `, +${ips.length - 4} more` : ""}]  x${group.count}${group.unreachable ? ` (${group.unreachable} unreachable)` : ""}`,
@@ -95,10 +119,51 @@ for (const [key, list] of [...byProcess].sort()) {
 }
 const processes = new Set();
 for (const file of fs.readdirSync(dir).filter((name) => name.startsWith("strace-"))) {
-  for (const match of fs.readFileSync(path.join(dir, file), "utf8").matchAll(/^\d+<([^>]*)>/gm)) processes.add(match[1]);
+  for (const match of fs.readFileSync(path.join(dir, file), "utf8").matchAll(/^\d+<([^>]*)>/gm))
+    processes.add(match[1]);
 }
 console.log(`\nprocesses traced: ${[...processes].sort().join(", ")}`);
-if (process.argv[3]) {
-  fs.writeFileSync(process.argv[3], JSON.stringify([...rows.values()].map((row) => ({ ...row, names: [...(names.get(row.ip) ?? [])] })), null, 1));
-  console.log(`every destination written to ${process.argv[3]} (${rows.size} rows)`);
+if (outFile) {
+  fs.writeFileSync(
+    outFile,
+    JSON.stringify(
+      [...rows.values()].map((row) => ({ ...row, names: [...(names.get(row.ip) ?? [])] })),
+      null,
+      1,
+    ),
+  );
+  console.log(`every destination written to ${outFile} (${rows.size} rows)`);
+}
+if (allowFile) {
+  // A row is admitted when its process may reach anything, or when process, address and port
+  // match one listed destination.
+  const allowed = JSON.parse(fs.readFileSync(allowFile, "utf8"));
+  const anyDestination = new Set((allowed.anyDestination ?? []).map((entry) => entry.process));
+  const destinations = new Set(
+    (allowed.destinations ?? []).map(
+      (entry) => `${entry.process}|${entry.ip.toLowerCase()}|${Number(entry.port)}`,
+    ),
+  );
+  if (processes.size === 0) {
+    console.log(
+      `\nFAILED: ${dir} holds no strace log, so nothing was checked against ${allowFile}`,
+    );
+    process.exit(1);
+  }
+  const refused = [...rows.values()].filter(
+    (row) =>
+      !anyDestination.has(row.comm) &&
+      !destinations.has(`${row.comm}|${row.ip.toLowerCase()}|${Number(row.port)}`),
+  );
+  for (const row of refused) {
+    const label = [...(names.get(row.ip) ?? [])].join(",");
+    console.log(
+      `NOT ALLOWED: env ${row.env} ${row.comm} ${row.proto} ${row.ip}:${row.port}${label ? ` (${label})` : ""} x${row.count}`,
+    );
+  }
+  if (refused.length > 0) {
+    console.log(`\n${refused.length} destination(s) are not in ${allowFile}`);
+    process.exit(1);
+  }
+  console.log(`every destination is allowed by ${allowFile}`);
 }

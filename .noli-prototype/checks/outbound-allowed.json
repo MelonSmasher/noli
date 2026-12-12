@@ -1,0 +1,16 @@
+{
+  "anyDestination": [
+    {
+      "process": "noli-mesh",
+      "why": "the Mesh helper: Tailscale control plane, DERP, STUN, port mapping and WireGuard peers. Its Go runtime threads inherit this comm; the captures of 2026-12-11 show no other helper comm"
+    }
+  ],
+  "destinations": [
+    {
+      "process": "Chrome_ChildIOT",
+      "ip": "2001:4860:4860::8888",
+      "port": 443,
+      "why": "Chromium's IPv6 reachability probe"
+    }
+  ]
+}

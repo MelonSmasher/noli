@@ -1,0 +1,37 @@
+# Static checks for every change to the fork's train (port plan, section 18): formatting, lint,
+# typecheck, the identity check and the rename gate. No test suite runs here; a promotion runs
+# them all at once (next-promotion.yml).
+name: next checks
+
+on:
+  push:
+    branches: [next/staging]
+  pull_request:
+    branches: [next/staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: next-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Static checks (Linux x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vp fmt --check
+      - run: pnpm exec vp lint --report-unused-disable-directives
+      - run: pnpm exec vp run -r --cache typecheck
+      - run: node scripts/check-identity.ts

@@ -15,15 +15,15 @@ The helper needed no change. Mesh is about 2,330 new lines. The cost of keeping 
 
 ## What was checked
 
-| Done criterion | Result |
-|---|---|
-| Server and desktop build and run on this machine | Web, server and desktop build (6/6 tasks). The server ran as two environments. The desktop app ran from the build output on a virtual display, not as a packaged AppImage. |
-| Two environments pair over Mesh | Both pairing screens showed the same 11 emoji; B approved, A confirmed, B appeared as an environment on A. |
-| Open a thread on the other, run a turn, watch it stream | From A's web client and from the desktop app: project added on B, thread opened, 24 paragraphs arrived progressively over 6.8 to 7.1 s. The agent was a local ACP test agent, so no provider was involved. |
-| Stopping the helper drops the connection | A's helper stopped: open WebSocket closed in 1 to 2 ms where I timed it, the route answered 409 until the server restarted the helper (7 s). B's helper stopped: A's socket closed in five of six runs (4 and 5 ms in the two I timed); in the first run it had not closed after 4 s. A's UI showed B as not connected 65 ms after the stop. |
-| Revoking the grant refuses it | A's next route was refused with the helper's text "the paired server refused this device; pair with it again", the old route was reset, B's session for A was gone, and A's UI showed B as not connected. |
-| No Connect, cloudflared or SSH path reachable | Directories gone, no such dependency in any manifest or the lockfile, no source match, no CLI command, no page. The server listens on 127.0.0.1 only. |
-| Outbound capture | The fork's own processes opened no connection off this machine. Everything else is listed below. |
+| Done criterion                                          | Result                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server and desktop build and run on this machine        | Web, server and desktop build (6/6 tasks). The server ran as two environments. The desktop app ran from the build output on a virtual display, not as a packaged AppImage.                                                                                                                                                                   |
+| Two environments pair over Mesh                         | Both pairing screens showed the same 11 emoji; B approved, A confirmed, B appeared as an environment on A.                                                                                                                                                                                                                                   |
+| Open a thread on the other, run a turn, watch it stream | From A's web client and from the desktop app: project added on B, thread opened, 24 paragraphs arrived progressively over 6.8 to 7.1 s. The agent was a local ACP test agent, so no provider was involved.                                                                                                                                   |
+| Stopping the helper drops the connection                | A's helper stopped: open WebSocket closed in 1 to 2 ms where I timed it, the route answered 409 until the server restarted the helper (7 s). B's helper stopped: A's socket closed in five of six runs (4 and 5 ms in the two I timed); in the first run it had not closed after 4 s. A's UI showed B as not connected 65 ms after the stop. |
+| Revoking the grant refuses it                           | A's next route was refused with the helper's text "the paired server refused this device; pair with it again", the old route was reset, B's session for A was gone, and A's UI showed B as not connected.                                                                                                                                    |
+| No Connect, cloudflared or SSH path reachable           | Directories gone, no such dependency in any manifest or the lockfile, no source match, no CLI command, no page. The server listens on 127.0.0.1 only.                                                                                                                                                                                        |
+| Outbound capture                                        | The fork's own processes opened no connection off this machine. Everything else is listed below.                                                                                                                                                                                                                                             |
 
 The session mapping has no second code: A's helper-authenticated stream asks B for a session, and B issues one for subject `mesh:<controller id>`. That session is refused on B's loopback listener, B's own local token is refused on the Mesh ingress, and a Mesh controller gets 404 for B's web app, sign-in, session management and MCP OAuth, and 401 for B's Mesh management.
 
@@ -31,23 +31,23 @@ The session mapping has no second code: A's helper-authenticated stream asks B f
 
 1,253 files changed, 10,249 insertions, 224,349 deletions (20 added, 768 deleted, 464 modified, 1 renamed).
 
-| Area | Files | Added | Deleted | What |
-|---|---|---|---|---|
-| `apps/server` | 261 | 1,865 | 53,135 | Connect, relay, telemetry, feedback, guest shares, update checks out; Mesh in |
-| `apps/web` | 325 | 872 | 41,210 | Account sign-in, Connect, SSH and pairing UI out; Mesh panel in |
-| `infra` | 209 | 0 | 40,128 | Hosted relay and task cache |
-| `scripts` | 118 | 80 | 22,757 | Release, mobile and relay scripts; rename plugin in |
-| Root files | 5 | 4,818 | 17,618 | Mostly `pnpm-lock.yaml` (4,805 / 17,248) |
-| `apps/desktop` | 94 | 202 | 12,641 | SSH environments, auto-update |
-| `packages/client-runtime` | 85 | 203 | 11,116 | Relay and remote route kinds |
-| Repo config | 48 | 3 | 11,099 | `.github` workflows, `.env.example` |
-| `packages/ssh` | 12 | 0 | 6,046 | Whole package |
-| `packages/contracts` | 29 | 170 | 3,309 | |
-| `packages/shared` | 35 | 151 | 3,116 | |
-| `packages/tailscale` | 5 | 0 | 1,337 | Whole package |
-| Provider and forge packages | 20 | 17 | 483 | Feedback hooks, registry icons |
-| `packaging` | 5 | 0 | 354 | AUR packaging |
-| `mesh` | 2 | 1,868 | 0 | Helper lock (1,493 lines, a copy of Noli's) and staging script |
+| Area                        | Files | Added | Deleted | What                                                                          |
+| --------------------------- | ----- | ----- | ------- | ----------------------------------------------------------------------------- |
+| `apps/server`               | 261   | 1,865 | 53,135  | Connect, relay, telemetry, feedback, guest shares, update checks out; Mesh in |
+| `apps/web`                  | 325   | 872   | 41,210  | Account sign-in, Connect, SSH and pairing UI out; Mesh panel in               |
+| `infra`                     | 209   | 0     | 40,128  | Hosted relay and task cache                                                   |
+| `scripts`                   | 118   | 80    | 22,757  | Release, mobile and relay scripts; rename plugin in                           |
+| Root files                  | 5     | 4,818 | 17,618  | Mostly `pnpm-lock.yaml` (4,805 / 17,248)                                      |
+| `apps/desktop`              | 94    | 202   | 12,641  | SSH environments, auto-update                                                 |
+| `packages/client-runtime`   | 85    | 203   | 11,116  | Relay and remote route kinds                                                  |
+| Repo config                 | 48    | 3     | 11,099  | `.github` workflows, `.env.example`                                           |
+| `packages/ssh`              | 12    | 0     | 6,046   | Whole package                                                                 |
+| `packages/contracts`        | 29    | 170   | 3,309   |                                                                               |
+| `packages/shared`           | 35    | 151   | 3,116   |                                                                               |
+| `packages/tailscale`        | 5     | 0     | 1,337   | Whole package                                                                 |
+| Provider and forge packages | 20    | 17    | 483     | Feedback hooks, registry icons                                                |
+| `packaging`                 | 5     | 0     | 354     | AUR packaging                                                                 |
+| `mesh`                      | 2     | 1,868 | 0       | Helper lock (1,493 lines, a copy of Noli's) and staging script                |
 
 The Mesh code itself: `apps/server/src/mesh/` (8 files, 1,175 lines), `apps/server/src/cli/mesh.ts` (228), `packages/contracts/src/mesh.ts` (100), `packages/shared/src/meshComparison.ts` (93), `apps/web/src/mesh/` (94), `MeshSettings.tsx` (230), plus seams in `EnvironmentAuth.ts`, `server.ts`, `binCli.ts` and `apps/web/src/connection/platform.ts`.
 
@@ -66,11 +66,11 @@ The rename is one build plugin, `scripts/lib/product-name.ts` (36 lines), not a 
 
 Upstream `main` was 1,206 commits past v0.1.15 four days after the tag. Merged once in a throwaway worktree (removed afterwards):
 
-| | Paths | By area |
-|---|---|---|
-| Fork deleted, upstream changed | 225 | infra 61, server 59, scripts 35, web 31, desktop 13, client-runtime 9, .github 8, ssh 4, tailscale 3, shared 1, contracts 1 |
-| Both changed (180 conflict hunks) | 89 | server 35, web 21, desktop 12, client-runtime 12, root files 4, contracts 3, scripts 1, provider-muse 1 |
-| Merged cleanly | 2,290 | |
+|                                   | Paths | By area                                                                                                                     |
+| --------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------- |
+| Fork deleted, upstream changed    | 225   | infra 61, server 59, scripts 35, web 31, desktop 13, client-runtime 9, .github 8, ssh 4, tailscale 3, shared 1, contracts 1 |
+| Both changed (180 conflict hunks) | 89    | server 35, web 21, desktop 12, client-runtime 12, root files 4, contracts 3, scripts 1, provider-muse 1                     |
+| Merged cleanly                    | 2,290 |                                                                                                                             |
 
 The 225 are mechanical (keep the deletion) but each can hide a new caller of removed code. The 89 include every file where the removal cut into shared code: `server.ts`, `ws.ts`, `EnvironmentAuth.ts`, `auth/http.ts`, `settings.ts`, the client connection registry, `CommandPalette.tsx`. Mesh's own files did not conflict; its seams in `server.ts`, `EnvironmentAuth.ts`, `binCli.ts` and `settingsSearch.ts` did, because the removal touched the same files.
 
@@ -78,17 +78,17 @@ The 225 are mechanical (keep the deletion) but each can hide a new caller of rem
 
 Two captures with `strace` on every process each server or the desktop app started, from a cold start, through one turn and two minutes idle. Full list: `.noli-prototype/evidence/outbound-destinations.json` (2,335 rows), summary in `outbound-summary.txt`.
 
-| Process | Destination | Why |
-|---|---|---|
-| T3 server (Node), desktop main and renderer | none off this machine | |
-| Electron's network thread | `2001:4860:4860::8888` port 443, 4 `connect()` calls; 3 logged as "network unreachable", the fourth's result was cut off | Likely Chromium's IPv6 reachability probe; I did not confirm that |
-| Helper | `controlplane.tailscale.com` TCP 443, 80 and 53 | Tailscale control plane |
-| Helper | one Tailscale DERP relay, TCP 443 | Tailscale relay |
-| Helper | UDP 3478 to 52 to 54 addresses | STUN |
-| Helper | the LAN gateway, UDP 5351 and 1900, and `239.255.255.250:1900` | Port-mapping probes |
-| Helper | UDP to several hundred addresses | WireGuard endpoint candidates of the devices on your tailnet |
-| `gh` (first capture only) | `api.github.com:443` | T3's source-control status probe (`GitHubSourceControlProvider.ts:209`) |
-| `glab` (first capture only) | the GitLab host configured on the test machine, port 443 | Same probe for GitLab (`GitLabSourceControlProvider.ts:154`) |
+| Process                                     | Destination                                                                                                              | Why                                                                     |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| T3 server (Node), desktop main and renderer | none off this machine                                                                                                    |                                                                         |
+| Electron's network thread                   | `2001:4860:4860::8888` port 443, 4 `connect()` calls; 3 logged as "network unreachable", the fourth's result was cut off | Likely Chromium's IPv6 reachability probe; I did not confirm that       |
+| Helper                                      | `controlplane.tailscale.com` TCP 443, 80 and 53                                                                          | Tailscale control plane                                                 |
+| Helper                                      | one Tailscale DERP relay, TCP 443                                                                                        | Tailscale relay                                                         |
+| Helper                                      | UDP 3478 to 52 to 54 addresses                                                                                           | STUN                                                                    |
+| Helper                                      | the LAN gateway, UDP 5351 and 1900, and `239.255.255.250:1900`                                                           | Port-mapping probes                                                     |
+| Helper                                      | UDP to several hundred addresses                                                                                         | WireGuard endpoint candidates of the devices on your tailnet            |
+| `gh` (first capture only)                   | `api.github.com:443`                                                                                                     | T3's source-control status probe (`GitHubSourceControlProvider.ts:209`) |
+| `glab` (first capture only)                 | the GitLab host configured on the test machine, port 443                                                                 | Same probe for GitLab (`GitLabSourceControlProvider.ts:154`)            |
 
 Not exercised, so not verified:
 
@@ -111,18 +111,18 @@ Known gaps in the prototype:
 
 ## Out of scope: where each would attach
 
-| Item | Where in T3's code |
-|---|---|
-| Multi-account switching | Provider instances: `packages/contracts/src/providerInstance.ts`, `apps/server/src/provider/ProviderRegistry.ts` |
-| Fallback routing | Instance and model choice at run start: `apps/server/src/orchestration-v2/RunExecutionService.ts`, `ProviderSessionManager.ts` |
-| Auto effort | Where a turn's model options are resolved, in `RunExecutionService.ts` |
-| Prewalk | Before the provider turn starts: `RunExecutionService.ts` and `packages/provider-core/src/server/runtimeInstructions.ts` |
-| Fleet sync | `apps/server/src/serverSettings.ts`, carried over the helper's context ingress, which `MeshIngress.ts` does not use yet |
-| Forge approvals | `apps/server/src/mcp/toolkits/pullRequests/` and `apps/server/src/mcp/McpToolAccess.ts` |
-| Linked environments | `apps/server/src/peer/PeerLinks.ts`, pointed at a `MeshForward` port with a Mesh session |
-| Mobile apps | `apps/mobile` (in the tree, out of the workspace); needs the helper as a library and a Mesh target in `packages/client-runtime/src/connection/` |
+| Item                     | Where in T3's code                                                                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Multi-account switching  | Provider instances: `packages/contracts/src/providerInstance.ts`, `apps/server/src/provider/ProviderRegistry.ts`                                         |
+| Fallback routing         | Instance and model choice at run start: `apps/server/src/orchestration-v2/RunExecutionService.ts`, `ProviderSessionManager.ts`                           |
+| Auto effort              | Where a turn's model options are resolved, in `RunExecutionService.ts`                                                                                   |
+| Prewalk                  | Before the provider turn starts: `RunExecutionService.ts` and `packages/provider-core/src/server/runtimeInstructions.ts`                                 |
+| Fleet sync               | `apps/server/src/serverSettings.ts`, carried over the helper's context ingress, which `MeshIngress.ts` does not use yet                                  |
+| Forge approvals          | `apps/server/src/mcp/toolkits/pullRequests/` and `apps/server/src/mcp/McpToolAccess.ts`                                                                  |
+| Linked environments      | `apps/server/src/peer/PeerLinks.ts`, pointed at a `MeshForward` port with a Mesh session                                                                 |
+| Mobile apps              | `apps/mobile` (in the tree, out of the workspace); needs the helper as a library and a Mesh target in `packages/client-runtime/src/connection/`          |
 | macOS and Windows builds | `mesh/stage-helper.ts` already maps those targets; `scripts/build-desktop-artifact.ts` must ship the helper; `MeshPaths.ts` needs named pipes on Windows |
-| Upstream sync | The merge above; `scripts/lib/product-name.ts` keeps the rename out of it |
+| Upstream sync            | The merge above; `scripts/lib/product-name.ts` keeps the rename out of it                                                                                |
 
 ## Side effects of running it
 

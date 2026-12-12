@@ -1,0 +1,58 @@
+# A promotion takes one fixed commit of next/staging to next/main and runs everything on it
+# (port plan, section 18): every suite, the whole-repository typecheck and lint, the build and the
+# identity check of the built app, on both shipped systems. The Mesh end-to-end checks and the
+# outbound capture need enrolled test identities and run on the owner's machines
+# (`node scripts/promote.ts`).
+name: next promotion
+
+on:
+  pull_request:
+    branches: [next/main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: next-promotion-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  promote:
+    name: Promotion (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux x64
+            runner: ubuntu-24.04
+          - system: macOS arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - name: Restore test and type caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules/.vitest-cache
+            **/*.tsbuildinfo
+          key: promotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: promotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+        working-directory: apps/web
+      - run: pnpm exec vp fmt --check
+      - run: pnpm exec vp lint --report-unused-disable-directives
+      - run: pnpm exec vp run -r --cache typecheck
+      - run: pnpm exec vp run -r --cache test
+      - run: pnpm exec vp run build
+      - run: node scripts/check-identity.ts --built
