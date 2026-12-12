@@ -12,20 +12,42 @@ import * as MeshApi from "./api";
 
 const isMeshError = Schema.is(MeshError);
 
-/** Opens a folder on a paired machine through this machine's server. False, with a toast, on failure. */
+/** A failed editor launch on a paired machine, worded for the user. */
+export class MeshEditorError extends Schema.TaggedError<MeshEditorError>()("MeshEditorError", {
+  detail: Schema.String,
+}) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+const describeFailure = (cause: Cause.Cause<unknown>): string => {
+  const error = Cause.squash(cause);
+  return isMeshError(error) && error.reason === "chat_only"
+    ? m(msg("This machine allows chat only from this device."))
+    : error instanceof Error
+      ? error.message
+      : m(msg("This machine's server did not answer."));
+};
+
+/** Opens a file or folder on a paired machine through this machine's server. */
+export const openOverMesh = (
+  input: MeshOpenInEditorInput,
+): Promise<Exit.Exit<void, MeshEditorError>> =>
+  Effect.runPromiseExit(MeshApi.openInEditor(input)).then((exit) =>
+    Exit.isSuccess(exit)
+      ? Exit.void
+      : Exit.fail(new MeshEditorError({ detail: describeFailure(exit.cause) })),
+  );
+
+/** {@link openOverMesh}, false with a toast on failure. */
 export async function openInEditorOverMesh(input: MeshOpenInEditorInput): Promise<boolean> {
-  const exit = await Effect.runPromiseExit(MeshApi.openInEditor(input));
+  const exit = await openOverMesh(input);
   if (Exit.isSuccess(exit)) return true;
-  const error = Cause.squash(exit.cause);
   toastManager.add({
     type: "error",
     title: m(msg("Could not open the editor")),
-    description:
-      isMeshError(error) && error.reason === "chat_only"
-        ? m(msg("This machine allows chat only from this device."))
-        : error instanceof Error
-          ? error.message
-          : m(msg("This machine's server did not answer.")),
+    description: describeFailure(exit.cause),
   });
   return false;
 }

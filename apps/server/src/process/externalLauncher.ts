@@ -546,20 +546,36 @@ export class ExternalLauncher extends Context.Service<
 export interface RemoteEditorInput {
   readonly editor: EditorId;
   readonly host: string;
-  /** Absolute, on the remote machine. */
+  /** Absolute and exact, on the remote machine. */
   readonly path: string;
+  readonly position?: LaunchEditorInput["position"];
 }
 
 /**
- * The editor arguments that open a remote folder over OpenSSH, or undefined for an editor with no
- * remote-SSH support. VS Code and Cursor take Remote-SSH's authority; Zed takes an ssh:// URL.
+ * The editor arguments that open a remote file or folder over OpenSSH, or undefined for an editor
+ * with no remote-SSH support. VS Code and Cursor take Remote-SSH's authority; Zed takes an ssh://
+ * URL, which carries no position.
  */
 export const remoteEditorArgs = (input: RemoteEditorInput): ReadonlyArray<string> | undefined => {
   switch (input.editor) {
     case "vscode":
     case "vscode-insiders":
-    case "cursor":
-      return ["--new-window", "--remote", `ssh-remote+${input.host}`, input.path];
+    case "cursor": {
+      const line = input.position?.line;
+      const column = input.position?.column;
+      // VS Code splits every numeric colon segment, so such a path opens without its position.
+      const goto =
+        line !== undefined &&
+        input.path.split(":").every((segment) => Number.isNaN(Number(segment)));
+      return [
+        "--new-window",
+        "--remote",
+        `ssh-remote+${input.host}`,
+        ...(goto
+          ? ["--goto", `${input.path}:${line}${column === undefined ? "" : `:${column}`}`]
+          : [input.path]),
+      ];
+    }
     case "zed":
       return [`ssh://${input.host}${input.path.split("/").map(encodeURIComponent).join("/")}`];
     default:

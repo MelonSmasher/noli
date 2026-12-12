@@ -15,7 +15,8 @@ import {
 } from "~/components/preview/fileExplorerLabel";
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { readLocalApi } from "./localApi";
-import { useRemoteOpenResolution } from "./remoteOpen";
+import { openInEditorOverMesh } from "./mesh/editor";
+import { useCanOpenOverMesh, useOpenInEditors, useRemoteOpenResolution } from "./remoteOpen";
 import { serverEnvironment } from "./state/server";
 import { useEnvironmentScope } from "./state/session";
 import { shellEnvironment } from "./state/shell";
@@ -25,6 +26,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { msg, useMessages } from "gt-react";
 
 import type { MessageResolver } from "./i18n/messages";
+
+const NO_EDITORS: ReadonlyArray<EditorId> = [];
 
 export type FileContextMenuAction =
   | "reveal-in-folder"
@@ -115,8 +118,16 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
   // Shell actions run on the server host, which is the viewer's machine only in local-exec.
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const isLocalExec = mode === "local-exec" && canOperateHost;
+  // A paired machine's file opens in an editor here, over its SSH alias; nothing runs there.
+  const canOpenOverMesh = useCanOpenOverMesh(remoteOpen);
+  const meshInstanceId =
+    canOpenOverMesh && remoteOpen.state.mode === "mesh-ssh" ? remoteOpen.state.instanceId : null;
+  const openInEditors = useOpenInEditors(
+    remoteOpen.state,
+    serverConfig?.availableEditors ?? NO_EDITORS,
+  );
 
-  const availableEditors = isLocalExec ? (serverConfig?.availableEditors ?? []) : [];
+  const availableEditors = isLocalExec || meshInstanceId !== null ? openInEditors : NO_EDITORS;
   const capabilities: FileContextMenuCapabilities = {
     // WSL can reveal in Windows Explorer despite reporting Linux; use server wording.
     revealLabel:
@@ -150,6 +161,11 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     if (action === "open" && !capabilities.canOpenDefault) return;
     if (reveal && capabilities.revealLabel === undefined) return;
     if (action !== "open" && !reveal && !capabilities.editorIds.includes(editor)) return;
+
+    if (meshInstanceId !== null) {
+      await openInEditorOverMesh({ instanceId: meshInstanceId, path: absolutePath, editor });
+      return;
+    }
 
     const result = await openInEditor({
       environmentId,

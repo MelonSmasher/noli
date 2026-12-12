@@ -321,12 +321,17 @@ const layerEditorRoute = HttpRouter.add(
     ) {
       return badRequest;
     }
-    const { instanceId, path, editor } = input.value;
+    const { instanceId, path, editor, position } = input.value;
     const launcher = yield* ExternalLauncher.ExternalLauncher;
     return yield* (yield* MeshSsh.MeshSsh).aliasFor(instanceId).pipe(
       Effect.flatMap((host) =>
         launcher
-          .launchRemoteEditor({ editor, host, path })
+          .launchRemoteEditor({
+            editor,
+            host,
+            path,
+            ...(position === undefined ? {} : { position }),
+          })
           .pipe(
             Effect.mapError(
               (error) => new MeshError({ reason: "rejected", detail: error.message }),

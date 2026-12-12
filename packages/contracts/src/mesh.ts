@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { EditorId } from "./editor.ts";
+import { EditorId, LaunchEditorInput } from "./editor.ts";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
 
 /** A Noli application the Mesh helper found on the tailnet. */
@@ -208,12 +208,13 @@ export const MeshSshStatus = Schema.Struct({
 });
 export type MeshSshStatus = typeof MeshSshStatus.Type;
 
-/** Opens a folder on a paired server in an editor on this machine, over the server's SSH alias. */
+/** Opens a file or folder on a paired server in an editor on this machine, over the server's SSH alias. */
 export const MeshOpenInEditorInput = Schema.Struct({
   instanceId: Schema.String,
-  /** Absolute, on the paired server. */
+  /** Absolute and exact, on the paired server. */
   path: Schema.String,
   editor: EditorId,
+  position: LaunchEditorInput.fields.position,
 });
 export type MeshOpenInEditorInput = typeof MeshOpenInEditorInput.Type;
 

@@ -1,4 +1,5 @@
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   EDITORS,
   EditorId,
@@ -13,13 +14,17 @@ import {
 import { parseFileUrlHref, splitFilePathPosition } from "@noli/shared/fileLinks";
 import { safeDecodeURIComponent } from "@noli/shared/markdownLinks";
 import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "./hooks/useLocalStorage";
 import { m } from "./i18n/messages";
+import { type MeshEditorError, openOverMesh } from "./mesh/editor";
+import { useOpenInEditors, useRemoteOpenState } from "./remoteOpen";
 import { shellEnvironment } from "./state/shell";
 import { useAtomCommand } from "./state/use-atom-command";
+import { readPrimaryEnvironmentId } from "./state/environments";
 import { readEnvironmentScope } from "./state/session";
 
 const LAST_EDITOR_KEY = "noli:last-editor";
@@ -92,6 +97,8 @@ export function useOpenInPreferredEditor(
     reportFailure: false,
   });
   type OpenInEditorError = AtomCommandFailure<Awaited<ReturnType<typeof openInEditor>>>;
+  const remote = useRemoteOpenState(environmentId);
+  const editors = useOpenInEditors(remote, availableEditors);
 
   return async (
     targetPath: string,
@@ -102,6 +109,7 @@ export function useOpenInPreferredEditor(
       | PreferredEditorEnvironmentRequiredError
       | PreferredEditorUnavailableError
       | EnvironmentAuthorizationError
+      | MeshEditorError
     >
   > => {
     if (environmentId === null) {
@@ -113,30 +121,49 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
-    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+    // A paired machine's file opens through this machine's server, which Mesh access governs.
+    const scopeEnvironmentId =
+      remote.mode === "mesh-ssh" ? readPrimaryEnvironmentId() : environmentId;
+    const requiredScope =
+      remote.mode === "mesh-ssh" ? AuthAccessWriteScope : AuthOrchestrationOperateScope;
+    if (scopeEnvironmentId === null || !readEnvironmentScope(scopeEnvironmentId, requiredScope)) {
       return AsyncResult.failure(
         Cause.fail(
           new EnvironmentAuthorizationError({
-            requiredScope: AuthOrchestrationOperateScope,
+            requiredScope,
             message: m(msg("This connection cannot open an editor on this environment.")),
           }),
         ),
       );
     }
-    const editor = resolveAndPersistPreferredEditor(availableEditors);
+    const editor = resolveAndPersistPreferredEditor(editors);
     if (!editor) {
       return AsyncResult.failure(
         Cause.fail(
           new PreferredEditorUnavailableError({
             environmentId,
             targetPath,
-            availableEditorIds: availableEditors,
+            availableEditorIds: editors,
           }),
         ),
       );
     }
     const uri = /^file:\/\//iu.test(targetPath) ? parseFileUrlHref(targetPath) : null;
     const { line, column } = uri ? splitFilePathPosition("", uri.hash) : {};
+    if (remote.mode === "mesh-ssh") {
+      const target = uri
+        ? { path: safeDecodeURIComponent(uri.path), line, column }
+        : splitFilePathPosition(targetPath);
+      const exit = await openOverMesh({
+        instanceId: remote.instanceId,
+        path: target.path,
+        editor,
+        ...(target.line === undefined
+          ? {}
+          : { position: { line: target.line, column: target.column } }),
+      });
+      return Exit.isSuccess(exit) ? AsyncResult.success(editor) : AsyncResult.failure(exit.cause);
+    }
     const result = await openInEditor({
       environmentId,
       input: {
