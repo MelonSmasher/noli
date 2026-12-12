@@ -1,6 +1,7 @@
 // Drives the fork's own Mesh HTTP API on two running environments (A controls B).
 // Usage: node mesh-api.mjs <pair|route|revoke> ; env A on :3811, env B on :3812.
 import { execFileSync } from "node:child_process";
+import * as fs from "node:fs";
 import * as path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -13,6 +14,45 @@ const assert = (condition, message) => {
   if (!condition) throw new Error(`ASSERTION FAILED: ${message}`);
   console.log(`  ok: ${message}`);
 };
+
+// The env's helper: the one noli-mesh descendant of the server that owns the env's port, never a
+// process found by name.
+function helperPid(side) {
+  const port = new URL(ENV[side].url).port;
+  const owners = execFileSync("ss", ["-H", "-ltnp", `sport = :${port}`], { encoding: "utf8" });
+  const servers = [...new Set([...owners.matchAll(/pid=(\d+)/g)].map((m) => Number(m[1])))];
+  assert(servers.length === 1, `one process owns ${side.toUpperCase()}'s port ${port}`);
+  // A process may exit while it is being read; it then has no children and no name.
+  const read = (file) => {
+    try {
+      return fs.readFileSync(file, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const children = (pid) => {
+    let tasks = [];
+    try {
+      tasks = fs.readdirSync(`/proc/${pid}/task`);
+    } catch {}
+    return tasks
+      .flatMap((task) => read(`/proc/${pid}/task/${task}/children`).split(/\s+/).filter(Boolean))
+      .map(Number);
+  };
+  const helpers = [];
+  for (const queue = [servers[0]]; queue.length > 0;) {
+    const pid = queue.shift();
+    for (const child of children(pid)) {
+      queue.push(child);
+      const comm = read(`/proc/${child}/comm`).trim();
+      const cmdline = read(`/proc/${child}/cmdline`).replaceAll("\0", " ");
+      if (comm === "noli-mesh" && cmdline.includes(`--state-dir ${ENV[side].base}/userdata/mesh`))
+        helpers.push(child);
+    }
+  }
+  assert(helpers.length === 1, `${side.toUpperCase()}'s server runs one Mesh helper (${helpers})`);
+  return helpers[0];
+}
 
 const tokens = {};
 function localToken(env) {
@@ -266,19 +306,15 @@ if (step === "helper-stop") {
   const closed = new Promise((resolve) =>
     socket.addEventListener("close", () => resolve(Date.now())),
   );
-  const pid = Number(
-    execFileSync("pgrep", ["-f", `noli-mesh serve --state-dir ${ENV[side].base}/userdata/mesh`], {
-      encoding: "utf8",
-    })
-      .trim()
-      .split("\n")[0],
-  );
+  const pid = helperPid(side);
   const stoppedAt = Date.now();
   process.kill(pid, "SIGTERM");
   const closedAt = await Promise.race([closed, sleep(30000).then(() => null)]);
   assert(
     closedAt !== null,
-    `the WebSocket closed ${closedAt - stoppedAt} ms after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`,
+    closedAt === null
+      ? `the WebSocket closed within 30 s after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`
+      : `the WebSocket closed ${closedAt - stoppedAt} ms after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`,
   );
   const during = await fetch(`${httpBaseUrl}/api/auth/session`, {
     headers: auth,
