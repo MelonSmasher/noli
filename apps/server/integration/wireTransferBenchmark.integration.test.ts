@@ -118,6 +118,7 @@ import * as CommandOutputHub from "../src/orchestration-v2/CommandOutputHub.ts";
 import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
 import * as OrchestrationHttp from "../src/orchestration-v2/http.ts";
+import * as Mesh from "../src/mesh/Mesh.ts";
 import * as NativeChildWorkQuery from "../src/orchestration-v2/NativeChildWorkQuery.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
@@ -1366,6 +1367,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(SourceControlSignIn.SourceControlSignIn)({}),
         Layer.mock(StorageCleanup.StorageCleanup)({}),
         Layer.mock(DatabaseStorage.DatabaseStorage)({}),
+        Layer.mock(Mesh.Mesh)({}),
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(UsageService.UsageService)({}),

@@ -105,6 +105,42 @@ const renderLaunchdPlist = (input: {
   ].join("\n");
 };
 
+/** A job that runs once when it is bootstrapped and is not started again when it exits. */
+export const renderLaunchdJob = (input: {
+  readonly label: string;
+  readonly programArguments: ReadonlyArray<string>;
+  readonly environmentPath: string;
+  readonly logPath: string;
+}) =>
+  [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
+    `<plist version="1.0">`,
+    `<dict>`,
+    `  <key>Label</key>`,
+    `  <string>${escapeXmlText(input.label)}</string>`,
+    `  <key>ProgramArguments</key>`,
+    `  <array>`,
+    ...input.programArguments.map((argument) => `    <string>${escapeXmlText(argument)}</string>`),
+    `  </array>`,
+    `  <key>EnvironmentVariables</key>`,
+    `  <dict>`,
+    `    <key>PATH</key>`,
+    `    <string>${escapeXmlText(input.environmentPath)}</string>`,
+    `  </dict>`,
+    `  <key>RunAtLoad</key>`,
+    `  <true/>`,
+    `  <key>KeepAlive</key>`,
+    `  <false/>`,
+    `  <key>StandardOutPath</key>`,
+    `  <string>${escapeXmlText(input.logPath)}</string>`,
+    `  <key>StandardErrorPath</key>`,
+    `  <string>${escapeXmlText(input.logPath)}</string>`,
+    `</dict>`,
+    `</plist>`,
+    ``,
+  ].join("\n");
+
 class UserServiceUnsupportedError extends Schema.TaggedError<UserServiceUnsupportedError>()(
   "UserServiceUnsupportedError",
   { platform: Schema.String },

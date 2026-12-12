@@ -20126,5 +20126,22 @@
   ],
   "92dff4556eada15b": [["host"], " kör en äldre version av Noli (", ["version"], ")"],
   "cfecbd5b42294527": ["Den här appen är äldre än ", ["host"]],
-  "cbe7e7aaf3786acb": "Öppna Programuppdateringar"
+  "cbe7e7aaf3786acb": "Öppna Programuppdateringar",
+  "a5e6f7fdded34621": ["Uppdaterar till Noli ", ["version"], "…"],
+  "fbccdd822aec5d43": [
+    "Uppdateringen till Noli ",
+    ["version"],
+    " blev inte klar. Kör ",
+    ["command"],
+    " på den datorn för att se varför."
+  ],
+  "17d67a565555735a": "Uppdatera skrivbordsappen på den datorn.",
+  "15dfd692bf565604": "Den installerades inte med install.sh. Uppdatera den på den datorn.",
+  "9a53adb0de2f1d75": "Den körs inte som en tjänst och kan därför inte starta om sig själv. Uppdatera den på den datorn.",
+  "04daf0e89c9c9ad8": "Den kan inte uppdatera sig själv härifrån.",
+  "48129a6df6d000aa": ["Noli ", ["version"], " finns tillgänglig."],
+  "2eb499c63d2792a1": "Uppdatera",
+  "2db632124d3dac19": "Parkopplade servrar",
+  "500714a5493d315e": "Uppdatera varje parkopplad server som har en nyare Noli.",
+  "4b615738deb70c94": "Uppdatera alla"
 }

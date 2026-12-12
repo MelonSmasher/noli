@@ -1,10 +1,12 @@
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthEnvironmentMaintainScope,
   type AuthEnvironmentScope,
   MeshCommand,
   MeshOpenRouteInput,
   type MeshSessionGrant,
+  meshUpdateRunning,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +15,9 @@ import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as Mesh from "./Mesh.ts";
+import * as MeshControl from "./MeshControl.ts";
 import * as MeshIngress from "./MeshIngress.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 
@@ -73,6 +77,59 @@ const layerSessionRoute = HttpRouter.add(
       ),
     );
   }),
+);
+
+/**
+ * `/api/mesh/update` answers only a controller through the ingress whose Mesh grant here carries
+ * environment:maintain. Every grant carries the same scopes, that one among them: holding a
+ * grant is the port plan's "full control". Unversioned, so an older server can still update.
+ */
+const updateRefusal = Effect.fnUntraced(function* () {
+  const ingress = yield* MeshIngress.MeshIngress;
+  const peer = ingress.peerOf(yield* HttpServerRequest.HttpServerRequest);
+  if (Option.isNone(peer)) return Option.some(notFound);
+  const status = yield* (yield* MeshControl.MeshControl).status.pipe(Effect.option);
+  const granted =
+    Option.exists(status, (helper) =>
+      helper.controllers.some((grant) => grant.controller_id === peer.value.controllerId),
+    ) && MeshSessions.MESH_CONTROLLER_SCOPES.includes(AuthEnvironmentMaintainScope);
+  return granted ? Option.none() : Option.some(HttpServerResponse.empty({ status: 403 }));
+});
+
+export const layerUpdateRoutes = Layer.mergeAll(
+  HttpRouter.add(
+    "GET",
+    Mesh.MESH_UPDATE_PATH,
+    Effect.gen(function* () {
+      const refused = yield* updateRefusal();
+      if (Option.isSome(refused)) return refused.value;
+      const status = yield* (yield* HeadlessUpdate.HeadlessUpdate).meshStatus;
+      return HttpServerResponse.jsonUnsafe(status, { headers: NO_STORE });
+    }),
+  ),
+  HttpRouter.add(
+    "POST",
+    Mesh.MESH_UPDATE_PATH,
+    Effect.gen(function* () {
+      const refused = yield* updateRefusal();
+      if (Option.isSome(refused)) return refused.value;
+      return yield* (yield* HeadlessUpdate.HeadlessUpdate).startDetached.pipe(
+        Effect.map((status) =>
+          HttpServerResponse.jsonUnsafe(status, {
+            status: meshUpdateRunning(status) ? 202 : 409,
+            headers: NO_STORE,
+          }),
+        ),
+        Effect.catchTags({
+          HeadlessUpdateDetachError: (error) =>
+            Effect.logWarning("Could not start an update a Mesh controller asked for", {
+              command: error.command,
+              exitCode: error.exitCode,
+            }).pipe(Effect.as(HttpServerResponse.empty({ status: 500 }))),
+        }),
+      );
+    }),
+  ),
 );
 
 /**
@@ -139,6 +196,7 @@ const layerRouteRoute = HttpRouter.add(
 
 export const layerRoutes = Layer.mergeAll(
   layerSessionRoute,
+  layerUpdateRoutes,
   layerStatusRoute,
   layerCommandRoute,
   layerRouteRoute,

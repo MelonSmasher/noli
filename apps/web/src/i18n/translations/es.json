@@ -20242,5 +20242,22 @@
   ],
   "92dff4556eada15b": [["host"], " usa una versión anterior de Noli (", ["version"], ")"],
   "cfecbd5b42294527": ["Esta app es más antigua que ", ["host"]],
-  "cbe7e7aaf3786acb": "Abrir Actualizaciones de software"
+  "cbe7e7aaf3786acb": "Abrir Actualizaciones de software",
+  "a5e6f7fdded34621": ["Actualizando a Noli ", ["version"], "…"],
+  "fbccdd822aec5d43": [
+    "La actualización a Noli ",
+    ["version"],
+    " no terminó. Ejecuta ",
+    ["command"],
+    " en esa máquina para ver por qué."
+  ],
+  "17d67a565555735a": "Actualiza la aplicación de escritorio en esa máquina.",
+  "15dfd692bf565604": "No se instaló con install.sh. Actualízalo en esa máquina.",
+  "9a53adb0de2f1d75": "No se ejecuta como servicio, así que no puede reiniciarse solo. Actualízalo en esa máquina.",
+  "04daf0e89c9c9ad8": "No puede actualizarse solo desde aquí.",
+  "48129a6df6d000aa": ["Noli ", ["version"], " está disponible."],
+  "2eb499c63d2792a1": "Actualizar",
+  "2db632124d3dac19": "Servidores emparejados",
+  "500714a5493d315e": "Actualiza todos los servidores emparejados que tengan un Noli más reciente.",
+  "4b615738deb70c94": "Actualizar todos"
 }

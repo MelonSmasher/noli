@@ -8,6 +8,7 @@ import {
   type MeshRoute,
   MeshSessionGrant,
   type MeshStatus,
+  MeshUpdateStatus,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,8 +20,9 @@ import * as MeshForward from "./MeshForward.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 
 export const MESH_SESSION_PATH = "/api/mesh/session";
-const SESSION_GRANT_LIMIT_BYTES = 16 * 1024;
-const SESSION_GRANT_TIMEOUT = "15 seconds";
+export const MESH_UPDATE_PATH = "/api/mesh/update";
+const MESH_RESPONSE_LIMIT_BYTES = 16 * 1024;
+const MESH_REQUEST_TIMEOUT = "15 seconds";
 
 const UNAVAILABLE: MeshStatus = {
   available: false,
@@ -86,20 +88,19 @@ const toMeshError = (error: MeshControl.MeshControlError) =>
   });
 
 const decodeSessionGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionGrant));
+const decodeUpdateStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshUpdateStatus));
 
 /**
- * Asks the paired server for the session it keeps for this device. The stream itself is the
- * credential: the server's helper verified this device's pinned key before bridging it.
+ * One request to a paired server over a dialled stream. The stream itself is the credential:
+ * the server's helper verified this device's pinned key before bridging it.
  */
-const requestSessionGrant = (socket: NodeNet.Socket) =>
-  Effect.callback<string, MeshError>((resume) => {
-    const refused = (detail: string) =>
-      resume(Effect.fail(new MeshError({ reason: "protocol", detail })));
+const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: string) =>
+  Effect.callback<{ readonly status: number; readonly body: string }, MeshError>((resume) => {
     const request = NodeHttp.request(
       {
         createConnection: () => socket,
-        method: "POST",
-        path: MESH_SESSION_PATH,
+        method,
+        path,
         headers: { host: "mesh.invalid", "content-length": "0", connection: "close" },
       },
       (response) => {
@@ -107,16 +108,23 @@ const requestSessionGrant = (socket: NodeNet.Socket) =>
         response.setEncoding("utf8");
         response.on("data", (chunk: string) => {
           body += chunk;
-          if (body.length > SESSION_GRANT_LIMIT_BYTES) request.destroy();
+          if (body.length > MESH_RESPONSE_LIMIT_BYTES) request.destroy();
         });
         response.once("end", () =>
-          response.statusCode === 200
-            ? resume(Effect.succeed(body))
-            : refused("The paired server did not open a session for this device."),
+          resume(Effect.succeed({ status: response.statusCode ?? 0, body })),
         );
       },
     );
-    request.once("error", () => refused("The paired server closed the Mesh stream."));
+    request.once("error", () =>
+      resume(
+        Effect.fail(
+          new MeshError({
+            reason: "protocol",
+            detail: "The paired server closed the Mesh stream.",
+          }),
+        ),
+      ),
+    );
     request.end();
     // The dial hands the socket over paused.
     socket.resume();
@@ -134,6 +142,10 @@ export class Mesh extends Context.Service<
     readonly run: (command: MeshCommand) => Effect.Effect<MeshStatus, MeshError>;
     /** A loopback route to a paired server and the session that server keeps for this device. */
     readonly openRoute: (instanceId: string) => Effect.Effect<MeshRoute, MeshError>;
+    /** Whether a paired server can update itself, and how its update is going. */
+    readonly updateStatus: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
+    /** Tells a paired server to update itself; answers once its update has started. */
+    readonly requestUpdate: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
   }
 >()("noli/mesh/Mesh") {}
 
@@ -174,6 +186,26 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const exchange = (instanceId: string, method: "GET" | "POST", path: string) =>
+    control.dial(instanceId).pipe(
+      Effect.mapError(toMeshError),
+      Effect.flatMap((socket) =>
+        meshRequest(socket, method, path).pipe(
+          Effect.timeoutOrElse({
+            duration: MESH_REQUEST_TIMEOUT,
+            orElse: () =>
+              Effect.fail(
+                new MeshError({
+                  reason: "unavailable",
+                  detail: "The paired server did not answer in time.",
+                }),
+              ),
+          }),
+          Effect.ensuring(Effect.sync(() => socket.destroy())),
+        ),
+      ),
+    );
+
   const openRoute: Mesh["Service"]["openRoute"] = Effect.fn("Mesh.openRoute")(
     function* (instanceId) {
       const port = yield* forward
@@ -183,9 +215,14 @@ const make = Effect.gen(function* () {
             (error) => new MeshError({ reason: "unavailable", detail: error.message }),
           ),
         );
-      const socket = yield* control.dial(instanceId).pipe(Effect.mapError(toMeshError));
-      const grant = yield* requestSessionGrant(socket).pipe(
-        Effect.flatMap(decodeSessionGrant),
+      const response = yield* exchange(instanceId, "POST", MESH_SESSION_PATH);
+      if (response.status !== 200) {
+        return yield* new MeshError({
+          reason: "protocol",
+          detail: "The paired server did not open a session for this device.",
+        });
+      }
+      const grant = yield* decodeSessionGrant(response.body).pipe(
         Effect.catchTags({
           SchemaError: () =>
             Effect.fail(
@@ -195,17 +232,6 @@ const make = Effect.gen(function* () {
               }),
             ),
         }),
-        Effect.timeoutOrElse({
-          duration: SESSION_GRANT_TIMEOUT,
-          orElse: () =>
-            Effect.fail(
-              new MeshError({
-                reason: "unavailable",
-                detail: "The paired server did not answer in time.",
-              }),
-            ),
-        }),
-        Effect.ensuring(Effect.sync(() => socket.destroy())),
       );
       return {
         instanceId,
@@ -216,6 +242,39 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Untraced: `updateStatus` and `requestUpdate` name the span.
+  const update = Effect.fnUntraced(function* (instanceId: string, method: "GET" | "POST") {
+    const response = yield* exchange(instanceId, method, MESH_UPDATE_PATH);
+    // A 409 carries the status too: the server did not start an update, and the status says why.
+    if (response.status === 200 || response.status === 202 || response.status === 409) {
+      return yield* decodeUpdateStatus(response.body).pipe(
+        Effect.catchTags({
+          SchemaError: () =>
+            Effect.fail(
+              new MeshError({
+                reason: "protocol",
+                detail: "The paired server answered with an invalid update status.",
+              }),
+            ),
+        }),
+      );
+    }
+    return yield* response.status === 403
+      ? new MeshError({
+          reason: "rejected",
+          detail: "The paired server does not let this device update it.",
+        })
+      : response.status === 404
+        ? new MeshError({
+            reason: "protocol",
+            detail: "The paired server cannot be updated from another machine.",
+          })
+        : new MeshError({
+            reason: "protocol",
+            detail: "The paired server could not start its update.",
+          });
+  });
+
   return Mesh.of({
     status,
     run: Effect.fn("Mesh.run")(function* (command) {
@@ -223,6 +282,12 @@ const make = Effect.gen(function* () {
       return yield* status;
     }),
     openRoute,
+    updateStatus: Effect.fn("Mesh.updateStatus")(function* (instanceId) {
+      return yield* update(instanceId, "GET");
+    }),
+    requestUpdate: Effect.fn("Mesh.requestUpdate")(function* (instanceId) {
+      return yield* update(instanceId, "POST");
+    }),
   });
 });
 

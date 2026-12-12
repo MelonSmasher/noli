@@ -1,0 +1,78 @@
+# Headless servers
+
+A headless server is Noli without the desktop app: the `noli` command, running as a service for your user on a machine you reach from your other machines over Noli Mesh.
+
+## Which systems?
+
+The same two systems as the desktop app: Linux on x86-64 and macOS on Apple silicon. Download `noli-<version>-linux-x64.tar.gz` or `noli-<version>-darwin-arm64.tar.gz` from [Noli Releases](https://github.com/MelonSmasher/noli/releases).
+
+## How do I install it?
+
+Unpack the archive and run its installer as your normal user, without `sudo`:
+
+```sh
+tar -xzf noli-<version>-linux-x64.tar.gz
+./noli-<version>-linux-x64/install.sh
+```
+
+`install.sh` runs `noli --version` first, so a build that does not run on the machine changes nothing. It then copies the folder to `~/.local/lib/noli/<version>/`, points `~/.local/lib/noli/current` at it, links `~/.local/bin/noli` to `current/noli` and installs the service. It refuses to replace a file or link it did not write. One previous version stays for rollback; older ones are removed. Set `NOLI_INSTALL_SKIP_SERVICE=1` to skip the service.
+
+Put `~/.local/bin` on your `PATH` if it is not there already. Running `install.sh` from a newer archive installs that version the same way.
+
+## How do I keep it running?
+
+`noli service install` runs `noli serve` as a service for your user, started at login and restarted if it stops. It writes one file, which it marks as its own, and refuses to touch a file of the same name that you wrote:
+
+- **Linux:** a systemd user unit, `~/.config/systemd/user/noli.service`. A user service stops when you log out unless lingering is on for your user; `noli service install` says so and prints the `loginctl enable-linger` command, which may need an administrator. Logs: `journalctl --user -u noli`.
+- **macOS:** a launch agent, `~/Library/LaunchAgents/codes.noli.server.plist`. Logs: `~/Library/Logs/codes.noli.server.log`.
+
+`noli service status` shows whether the service is installed, starts at login and runs. `noli service restart` restarts it. `noli service uninstall` stops it and removes the file, and leaves Noli and its data in place.
+
+The service runs `~/.local/lib/noli/current/noli`, so it keeps working across updates.
+
+## How do I reach it from my other machines?
+
+Over Noli Mesh, and only after you pair. With the service running:
+
+1. On the server, run `noli mesh login`. It turns Noli Mesh on and, the first time, prints a Tailscale sign-in link to open in any browser.
+2. On the machine you work from, open **Settings → Connections**, choose **Find machines** under **Noli Mesh**, then **Pair** next to the server.
+3. On the server, run `noli mesh status`. It lists the pairing request with its id and emoji. Run `noli mesh approve <request id>` only if both machines show the same emoji in the same order.
+4. Confirm on the machine you work from. The server then appears under your connections. No code or sign-in is needed after that.
+
+`noli mesh status` also lists the devices that may use this server. `noli mesh revoke <device id>` stops one and ends its session. `noli mesh disconnect` turns Noli Mesh off on the server.
+
+A paired device can do anything on the server that the server's own user can, including updating it.
+
+## How do I update it?
+
+```sh
+noli update --check   # only report whether a newer Noli is published
+noli update           # update, after asking; --yes skips the question
+```
+
+`noli update` finds the latest stable release the same way the desktop app does, and reads the same signed `noli-updater.json`. It downloads the archive for this machine and checks its size, SHA-256 and updater signature before unpacking it. Then it runs the new `noli --version`, moves the new version to `~/.local/lib/noli/<version>/`, switches `current` to it in one step, restarts the service and waits up to three minutes for the server to report the new version. The previous version stays installed; older ones are removed.
+
+It updates only an install made by `install.sh`. A `noli` run from anywhere else, or from a version folder that is not `current`, refuses and says why. Only one update runs at a time: while one runs, `~/.local/lib/noli/update.lock` holds its process id, and a second `noli update` stops with "An update is already running". A lock left by a process that has ended is replaced.
+
+### When an update fails
+
+A failure before `current` switches changes nothing. After the switch, Noli does not roll back by itself: the new version may already have migrated your database. It records the attempt in `~/.local/lib/noli/update-attempt.json`, with the phase it reached (`swapping`, `restarting`, `health_check`, then `health_failed` or `interrupted`), and refuses new updates until you decide. `noli update` prints the steps for this attempt:
+
+- To keep the new version, run `noli update --resolve`. It clears the attempt.
+- To go back, stop the service, restore the database copy the new version took before migrating (`statev2.sqlite.pre-migration-v<number>` beside the database, when the update names one), then run the previous version's own `noli update --rollback`. It switches `current` back, clears the attempt and restarts the service.
+
+The service logs, above, show why the new version did not start.
+
+## Can I update it from another machine?
+
+Yes, from any machine paired to it. In **Settings → Connections**, each paired server under **Noli Mesh** says when a newer Noli is available and shows **Update**. **Update all** appears when more than one can update. When a connection fails because the server runs an older Noli, the notice under that machine offers **Update** as well.
+
+The server starts `noli update --yes` on its own, outside the service, so restarting the service does not stop it: on Linux as a systemd user unit named `noli-update-<id>`, on macOS as a one-shot launch agent `codes.noli.update.<id>`. The row then shows the update until it ends. Logs: `journalctl --user -u 'noli-update-*'` on Linux, `~/Library/Logs/codes.noli.update.log` on macOS.
+
+A server that cannot update from here says why instead of showing **Update**:
+
+- the server runs inside the desktop app: update the desktop app on that machine;
+- it was not installed with `install.sh`, or it does not run as a service: update it on that machine;
+- an earlier update did not finish: run `noli update` on that machine for the steps above.
+
+Asking for updates needs access management on the machine you ask from. The server answers only devices paired to it.

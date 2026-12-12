@@ -20051,5 +20051,22 @@
   ],
   "92dff4556eada15b": [["host"], " runs an older Noli (", ["version"], ")"],
   "cfecbd5b42294527": ["This app is older than ", ["host"]],
-  "cbe7e7aaf3786acb": "Open Software updates"
+  "cbe7e7aaf3786acb": "Open Software updates",
+  "a5e6f7fdded34621": ["Updating to Noli ", ["version"], "…"],
+  "fbccdd822aec5d43": [
+    "The update to Noli ",
+    ["version"],
+    " did not finish. Run ",
+    ["command"],
+    " on that machine to see why."
+  ],
+  "17d67a565555735a": "Update the desktop app on that machine.",
+  "15dfd692bf565604": "It was not installed with install.sh. Update it on that machine.",
+  "9a53adb0de2f1d75": "It does not run as a service, so it cannot restart itself. Update it on that machine.",
+  "04daf0e89c9c9ad8": "It cannot update itself from here.",
+  "48129a6df6d000aa": ["Noli ", ["version"], " is available."],
+  "2eb499c63d2792a1": "Update",
+  "2db632124d3dac19": "Paired servers",
+  "500714a5493d315e": "Update every paired server that has a newer Noli.",
+  "4b615738deb70c94": "Update all"
 }

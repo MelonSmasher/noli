@@ -30,6 +30,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverRunStorageCleanup]: AuthSettingsWriteScope,
   // Restarts the server, as an update does.
   [WS_METHODS.serverReclaimDatabaseSpace]: AuthEnvironmentMaintainScope,
+  // Mesh is managed by whoever may manage access; the server it dials decides on its own grant.
+  [WS_METHODS.meshUpdateStatus]: AuthAccessWriteScope,
+  [WS_METHODS.meshRequestUpdate]: AuthAccessWriteScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.

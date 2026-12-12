@@ -21,6 +21,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -29,7 +30,9 @@ import * as HeadlessUpdate from "./HeadlessUpdate.ts";
 
 const TAG = "v2.0.0";
 const ARCHIVE = targetAssetName("linux-x86_64-server", "2.0.0");
+const DARWIN_ARCHIVE = targetAssetName("darwin-aarch64-server", "2.0.0");
 const TOP = "noli-2.0.0-linux-x64";
+const UID = 501;
 // No process has this id, so an unfinished attempt it wrote reads as interrupted.
 const DEAD_PID = 2_147_483_646;
 
@@ -121,6 +124,8 @@ interface FixtureOptions {
   readonly healthy?: boolean;
   /** Runs `noli` from outside `~/.local/lib/noli`. */
   readonly executable?: "installed" | "elsewhere";
+  /** The system the server runs on; the release has a package for both. */
+  readonly system?: "linux" | "darwin";
 }
 
 async function fixture(options: FixtureOptions = {}) {
@@ -183,6 +188,13 @@ async function fixture(options: FixtureOptions = {}) {
           size: archive.length,
           sha256: NodeCrypto.createHash("sha256").update(digested).digest("hex"),
         },
+        "darwin-aarch64-server": {
+          url: urls.asset(TAG, DARWIN_ARCHIVE),
+          signature: sign(keys, archive, DARWIN_ARCHIVE, "2.0.0"),
+          name: DARWIN_ARCHIVE,
+          size: archive.length,
+          sha256: NodeCrypto.createHash("sha256").update(archive).digest("hex"),
+        },
       },
       noli: { schema: MANIFEST_SCHEMA, repository: UPDATE_REPOSITORY, tag: TAG, channel: "stable" },
     }),
@@ -197,6 +209,7 @@ async function fixture(options: FixtureOptions = {}) {
       assets: [
         [MANIFEST_ASSET, manifest],
         [ARCHIVE, archive],
+        [DARWIN_ARCHIVE, archive],
       ].map(([name, bytes]) => ({
         name,
         size: (bytes as Buffer).length,
@@ -209,6 +222,7 @@ async function fixture(options: FixtureOptions = {}) {
   routes.set(path(urls.latestRelease), () => release);
   routes.set(path(urls.asset(TAG, MANIFEST_ASSET)), () => manifest);
   routes.set(path(urls.asset(TAG, ARCHIVE)), () => archive);
+  routes.set(path(urls.asset(TAG, DARWIN_ARCHIVE)), () => archive);
 
   NodeFS.writeFileSync(
     NodePath.join(stateDir, "server-runtime.json"),
@@ -248,6 +262,33 @@ async function fixture(options: FixtureOptions = {}) {
     options.executable === "elsewhere"
       ? NodePath.join(root, "elsewhere", "noli")
       : NodePath.join(lib, "1.0.0", "noli");
+  // Starting an update in the background is recorded, not run; every other command runs.
+  const detached: Array<ReadonlyArray<string>> = [];
+  const layerRunner = Layer.effect(
+    ProcessRunner.ProcessRunner,
+    Effect.gen(function* () {
+      const real = yield* ProcessRunner.ProcessRunner;
+      return ProcessRunner.ProcessRunner.of({
+        run: (input) =>
+          input.command === "systemd-run" || input.command === "launchctl"
+            ? Effect.sync(() => {
+                detached.push([input.command, ...input.args]);
+                return {
+                  stdout: "",
+                  stderr: "",
+                  code: ChildProcessSpawner.ExitCode(0),
+                  timedOut: false,
+                  stdoutTruncated: false,
+                  stderrTruncated: false,
+                  stdoutInvalidUtf8: false,
+                  stderrInvalidUtf8: false,
+                };
+              })
+            : real.run(input),
+      });
+    }),
+  ).pipe(Layer.provide(ProcessRunner.layer));
+  const darwin = options.system === "darwin";
   const provide = <A, E>(
     use: (updates: HeadlessUpdate.HeadlessUpdate["Service"]) => Effect.Effect<A, E>,
   ) =>
@@ -256,7 +297,7 @@ async function fixture(options: FixtureOptions = {}) {
       Effect.provide(
         HeadlessUpdate.layer({ healthTimeout: "400 millis", healthInterval: "20 millis" }).pipe(
           Layer.provide(Layer.succeed(UserService.UserService, userService)),
-          Layer.provide(ProcessRunner.layer),
+          Layer.provide(layerRunner),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(ServerConfig.layerTest(root, baseDir)),
           Layer.provide(NodeServices.layer),
@@ -264,16 +305,18 @@ async function fixture(options: FixtureOptions = {}) {
       ),
       Effect.provideService(HostProcess.HomeDirectory, home),
       Effect.provideService(HostProcess.ExecutablePath, executable),
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HostProcess.Architecture, "x64"),
+      Effect.provideService(HostProcess.Platform, darwin ? "darwin" : "linux"),
+      Effect.provideService(HostProcess.Architecture, darwin ? "arm64" : "x64"),
+      Effect.provideService(HostProcess.UserId, UID),
       Effect.provideService(HostProcess.Environment, {
+        PATH: "/usr/bin:/bin",
         NOLI_UPDATE_QUALIFICATION: "1",
         NOLI_UPDATE_QUALIFICATION_API: bases.api,
         NOLI_UPDATE_QUALIFICATION_WEB: bases.web,
         NOLI_UPDATE_QUALIFICATION_PUBKEY: keys.wrapped,
       }),
     );
-  return { lib, baseDir, calls, provide };
+  return { home, lib, baseDir, calls, detached, provide };
 }
 
 const listing = (lib: string) => NodeFS.readdirSync(lib).toSorted();
@@ -284,6 +327,11 @@ const attemptOf = (lib: string) =>
     readonly from: string;
     readonly to: string;
   };
+
+const writeLock = (lib: string, pid: number) =>
+  NodeFS.writeFileSync(NodePath.join(lib, "update.lock"), JSON.stringify({ pid, to: "2.0.0" }));
+const lockOf = (lib: string): unknown =>
+  JSON.parse(NodeFS.readFileSync(NodePath.join(lib, "update.lock"), "utf8"));
 
 /** Checks for the release, then installs it. */
 const update = (updates: HeadlessUpdate.HeadlessUpdate["Service"], steps: Array<string> = []) =>
@@ -405,6 +453,120 @@ describe("HeadlessUpdate", () => {
       expect(error).toMatchObject({ _tag: "HeadlessUpdateNotInstalledError" });
       expect((error as Error).message).toContain("https://github.com/MelonSmasher/noli/releases");
       expect(listing(lib)).toEqual(before);
+    }),
+  );
+
+  it.live("holds the update lock through the health check and replaces a stale one", () =>
+    Effect.gen(function* () {
+      const { lib, provide } = yield* Effect.promise(() => fixture());
+      writeLock(lib, DEAD_PID);
+      const held: Array<readonly [string, unknown]> = [];
+      yield* provide((updates) =>
+        updates.check.pipe(
+          Effect.flatMap((offer) =>
+            offer === null
+              ? Effect.die("no offer")
+              : updates.install(offer, (step) => Effect.sync(() => held.push([step, lockOf(lib)]))),
+          ),
+        ),
+      );
+
+      const lock = { pid: process.pid, to: "2.0.0" };
+      expect(held).toEqual(
+        ["download", "unpack", "switch", "restart", "health"].map((step) => [step, lock]),
+      );
+      expect(listing(lib)).not.toContain("update.lock");
+    }),
+  );
+
+  it.live("refuses a second update while another one holds the lock", () =>
+    Effect.gen(function* () {
+      const { lib, calls, provide } = yield* Effect.promise(() => fixture());
+      // The test runner's parent: alive, and not this process.
+      writeLock(lib, process.ppid);
+      const error = yield* provide((updates) => update(updates)).pipe(Effect.flip);
+
+      expect(error).toMatchObject({ _tag: "HeadlessUpdateBusyError", pid: process.ppid });
+      expect((error as Error).message).toContain("An update is already running");
+      expect(currentOf(lib)).toBe("1.0.0");
+      expect(calls).toEqual([]);
+      expect(lockOf(lib)).toEqual({ pid: process.ppid, to: "2.0.0" });
+      const status = yield* provide((updates) => updates.meshStatus);
+      expect(status).toMatchObject({
+        canUpdate: true,
+        attempt: { phase: "downloading", to: "2.0.0" },
+      });
+    }),
+  );
+
+  it.live("starts a requested update in a systemd unit of its own, once, and follows it", () =>
+    Effect.gen(function* () {
+      const { lib, detached, provide } = yield* Effect.promise(() => fixture());
+      const [first, second, running, ended] = yield* provide((updates) =>
+        Effect.gen(function* () {
+          const first = yield* updates.startDetached;
+          const second = yield* updates.startDetached;
+          // The job takes the lock, then gives up before switching versions.
+          writeLock(lib, process.ppid);
+          const running = yield* updates.meshStatus;
+          NodeFS.rmSync(NodePath.join(lib, "update.lock"));
+          const ended = yield* updates.meshStatus;
+          return [first, second, running, ended] as const;
+        }),
+      );
+
+      expect(first).toMatchObject({
+        v: 1,
+        canUpdate: true,
+        offer: { version: "2.0.0" },
+        attempt: { phase: "starting", to: "2.0.0" },
+      });
+      expect(second.attempt).toEqual({ phase: "starting", to: "2.0.0" });
+      expect(detached).toEqual([
+        [
+          "systemd-run",
+          "--user",
+          expect.stringMatching(/^--unit=noli-update-[0-9a-f-]{36}$/),
+          "--collect",
+          "--quiet",
+          "--",
+          NodePath.join(lib, "current", "noli"),
+          "update",
+          "--yes",
+        ],
+      ]);
+      expect(running.attempt).toEqual({ phase: "downloading", to: "2.0.0" });
+      expect(ended).toMatchObject({
+        canUpdate: true,
+        offer: { version: "2.0.0" },
+        attempt: { phase: "failed", to: "2.0.0" },
+      });
+    }),
+  );
+
+  it.live("starts a requested update on macOS as a one-shot launchd job", () =>
+    Effect.gen(function* () {
+      const { home, lib, detached, provide } = yield* Effect.promise(() =>
+        fixture({ system: "darwin" }),
+      );
+      const status = yield* provide((updates) => updates.startDetached);
+
+      expect(status.attempt).toEqual({ phase: "starting", to: "2.0.0" });
+      expect(detached).toHaveLength(1);
+      const [command, verb, domain, plistPath = ""] = detached[0] ?? [];
+      expect([command, verb, domain]).toEqual(["launchctl", "bootstrap", `gui/${UID}`]);
+      expect(NodePath.dirname(plistPath)).toBe(NodePath.join(lib, "update-jobs"));
+      const label = NodePath.basename(plistPath, ".plist");
+      expect(label).toMatch(/^codes\.noli\.update\.[0-9a-f-]{36}$/);
+      const plist = NodeFS.readFileSync(plistPath, "utf8");
+      expect(plist).toContain(`<string>${label}</string>`);
+      expect(plist).toContain(
+        [NodePath.join(lib, "current", "noli"), "update", "--yes"]
+          .map((argument) => `    <string>${argument}</string>`)
+          .join("\n"),
+      );
+      expect(plist).toContain("<key>KeepAlive</key>\n  <false/>");
+      expect(plist).toContain(NodePath.join(home, "Library", "Logs", "codes.noli.update.log"));
     }),
   );
 });

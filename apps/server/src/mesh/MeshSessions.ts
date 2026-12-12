@@ -12,7 +12,7 @@ import * as MeshControl from "./MeshControl.ts";
 import * as MeshIngress from "./MeshIngress.ts";
 
 // Who may reach this server is decided by Mesh grants on this machine, never by a remote session.
-const MESH_CONTROLLER_SCOPES = AuthStandardClientScopes.filter(
+export const MESH_CONTROLLER_SCOPES = AuthStandardClientScopes.filter(
   (scope) => scope !== AuthAccessWriteScope,
 );
 

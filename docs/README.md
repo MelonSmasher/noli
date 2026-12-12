@@ -34,3 +34,4 @@ anything.
 ### Using Noli
 
 - [Desktop updates and recovery](./desktop-updates.md)
+- [Headless servers: install, service, Mesh and updates](./headless.md)

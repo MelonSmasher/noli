@@ -20314,5 +20314,22 @@
   ],
   "92dff4556eada15b": [["host"], " utilise une version plus ancienne de Noli (", ["version"], ")"],
   "cfecbd5b42294527": ["Cette app est plus ancienne que ", ["host"]],
-  "cbe7e7aaf3786acb": "Ouvrir Mises à jour logicielles"
+  "cbe7e7aaf3786acb": "Ouvrir Mises à jour logicielles",
+  "a5e6f7fdded34621": ["Mise à jour vers Noli ", ["version"], "…"],
+  "fbccdd822aec5d43": [
+    "La mise à jour vers Noli ",
+    ["version"],
+    " n’a pas abouti. Exécutez ",
+    ["command"],
+    " sur cette machine pour en connaître la raison."
+  ],
+  "17d67a565555735a": "Mettez à jour l’application de bureau sur cette machine.",
+  "15dfd692bf565604": "Il n’a pas été installé avec install.sh. Mettez-le à jour sur cette machine.",
+  "9a53adb0de2f1d75": "Il ne s’exécute pas en tant que service et ne peut donc pas redémarrer seul. Mettez-le à jour sur cette machine.",
+  "04daf0e89c9c9ad8": "Il ne peut pas se mettre à jour seul depuis ici.",
+  "48129a6df6d000aa": ["Noli ", ["version"], " est disponible."],
+  "2eb499c63d2792a1": "Mettre à jour",
+  "2db632124d3dac19": "Serveurs appairés",
+  "500714a5493d315e": "Mettre à jour chaque serveur appairé pour lequel un Noli plus récent existe.",
+  "4b615738deb70c94": "Tout mettre à jour"
 }

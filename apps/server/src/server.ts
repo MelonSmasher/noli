@@ -50,6 +50,8 @@ import * as MeshHttp from "./mesh/http.ts";
 import * as MeshIngress from "./mesh/MeshIngress.ts";
 import * as MeshPaths from "./mesh/MeshPaths.ts";
 import * as MeshSessions from "./mesh/MeshSessions.ts";
+import * as UserService from "./service/UserService.ts";
+import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -763,6 +765,8 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   Layer.provideMerge(ExternalLauncher.layer),
   Layer.provideMerge(ServerLifecycleEvents.layer),
+  // A paired controller's `/api/mesh/update`, which starts the update it asks for.
+  Layer.provideMerge(HeadlessUpdate.layer().pipe(Layer.provide(UserService.layer))),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),

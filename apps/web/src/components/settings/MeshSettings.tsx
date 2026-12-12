@@ -1,21 +1,143 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { AuthAccessWriteScope, type MeshCommand, type MeshPairing } from "@noli/contracts";
+import {
+  AuthAccessWriteScope,
+  type EnvironmentId,
+  type MeshCommand,
+  type MeshPairedServer,
+  type MeshPairing,
+} from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, Var } from "gt-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import * as MeshApi from "~/mesh/api";
 import { meshStatusAtom } from "~/mesh/state";
+import { meshRequestUpdate, meshServerUpdatesAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { Button } from "../ui/button";
+import { MeshServerUpdateText, meshUpdateOffered, useMeshServerUpdate } from "./MeshServerUpdate";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+
+function PairedServerRow({
+  server,
+  update,
+  control,
+}: {
+  readonly server: MeshPairedServer;
+  readonly update?: ReactNode;
+  readonly control: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <SettingsRow
+      title={server.name}
+      description={gt`This machine can use it.`}
+      status={update}
+      control={control}
+    />
+  );
+}
+
+/** Paired servers, with Update for each that can update itself when this session may ask. */
+function PairedServers({
+  servers,
+  forget,
+}: {
+  readonly servers: ReadonlyArray<MeshPairedServer>;
+  readonly forget: (server: MeshPairedServer) => ReactNode;
+}) {
+  const environmentId = usePrimaryEnvironmentId();
+  const allowed = useAtomValue(meshRequestUpdate.permissionAtom(environmentId));
+  if (environmentId === null || !allowed) {
+    return servers.map((server) => (
+      <PairedServerRow key={server.instanceId} server={server} control={forget(server)} />
+    ));
+  }
+  return <UpdatablePairedServers environmentId={environmentId} servers={servers} forget={forget} />;
+}
+
+function UpdatablePairedServers({
+  environmentId,
+  servers,
+  forget,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly servers: ReadonlyArray<MeshPairedServer>;
+  readonly forget: (server: MeshPairedServer) => ReactNode;
+}) {
+  const gt = useGT();
+  const updates = useAtomValue(
+    meshServerUpdatesAtom(
+      environmentId,
+      servers.map((server) => server.instanceId),
+    ),
+  );
+  const { start, pending, failures } = useMeshServerUpdate(environmentId);
+  const offered = updates.filter((entry) => meshUpdateOffered(entry.result));
+  return (
+    <>
+      {offered.length > 1 ? (
+        <SettingsRow
+          title={gt`Paired servers`}
+          description={gt`Update every paired server that has a newer Noli.`}
+          control={
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() => void start(offered.map((entry) => entry.instanceId))}
+            >
+              {gt`Update all`}
+            </Button>
+          }
+        />
+      ) : null}
+      {servers.map((server) => {
+        const result = updates.find((entry) => entry.instanceId === server.instanceId)?.result;
+        const failure = failures[server.instanceId];
+        return (
+          <PairedServerRow
+            key={server.instanceId}
+            server={server}
+            update={
+              result === undefined && failure === undefined ? undefined : (
+                <>
+                  {result === undefined ? null : <MeshServerUpdateText result={result} />}
+                  {failure === undefined ? null : (
+                    <span role="alert" className="block text-destructive">
+                      {failure}
+                    </span>
+                  )}
+                </>
+              )
+            }
+            control={
+              <div className="flex flex-wrap justify-end gap-2">
+                {result !== undefined && meshUpdateOffered(result) ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void start([server.instanceId])}
+                  >
+                    {gt({ context: "verb, installs a newer version" })`Update`}
+                  </Button>
+                ) : null}
+                {forget(server)}
+              </div>
+            }
+          />
+        );
+      })}
+    </>
+  );
+}
 
 const isOpen = (pairing: MeshPairing) =>
   pairing.state === "pending" || pairing.state === "approved";
@@ -192,18 +314,12 @@ export function MeshSettings() {
           <Comparison code={pairing.code} />
         </SettingsRow>
       ))}
-      {status.servers.map((server) => (
-        <SettingsRow
-          key={server.instanceId}
-          title={server.name}
-          description={gt`This machine can use it.`}
-          control={action(
-            gt`Forget`,
-            { _tag: "forgetServer", instanceId: server.instanceId },
-            true,
-          )}
-        />
-      ))}
+      <PairedServers
+        servers={status.servers}
+        forget={(server) =>
+          action(gt`Forget`, { _tag: "forgetServer", instanceId: server.instanceId }, true)
+        }
+      />
       {status.controllers.map((controller) => (
         <SettingsRow
           key={controller.controllerId}

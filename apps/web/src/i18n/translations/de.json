@@ -20262,5 +20262,22 @@
   ],
   "92dff4556eada15b": [["host"], " verwendet eine ältere Noli-Version (", ["version"], ")"],
   "cfecbd5b42294527": ["Diese App ist älter als ", ["host"]],
-  "cbe7e7aaf3786acb": "Software-Updates öffnen"
+  "cbe7e7aaf3786acb": "Software-Updates öffnen",
+  "a5e6f7fdded34621": ["Aktualisierung auf Noli ", ["version"], "…"],
+  "fbccdd822aec5d43": [
+    "Die Aktualisierung auf Noli ",
+    ["version"],
+    " wurde nicht abgeschlossen. Führe ",
+    ["command"],
+    " auf diesem Rechner aus, um den Grund zu sehen."
+  ],
+  "17d67a565555735a": "Aktualisiere die Desktop-App auf diesem Rechner.",
+  "15dfd692bf565604": "Er wurde nicht mit install.sh installiert. Aktualisiere ihn auf diesem Rechner.",
+  "9a53adb0de2f1d75": "Er läuft nicht als Dienst und kann sich daher nicht selbst neu starten. Aktualisiere ihn auf diesem Rechner.",
+  "04daf0e89c9c9ad8": "Er kann sich von hier aus nicht selbst aktualisieren.",
+  "48129a6df6d000aa": ["Noli ", ["version"], " ist verfügbar."],
+  "2eb499c63d2792a1": "Aktualisieren",
+  "2db632124d3dac19": "Gekoppelte Server",
+  "500714a5493d315e": "Jeden gekoppelten Server aktualisieren, für den es ein neueres Noli gibt.",
+  "4b615738deb70c94": "Alle aktualisieren"
 }

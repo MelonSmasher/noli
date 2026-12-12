@@ -13,3 +13,11 @@ export function isMeshConnectionTarget(target: ConnectionTarget): boolean {
     target.connectionId.startsWith(MESH_CONNECTION_ID_PREFIX)
   );
 }
+
+/** The paired server a Mesh connection reaches, or null for any other connection. */
+export function meshInstanceId(target: ConnectionTarget): string | null {
+  return target._tag === "BearerConnectionTarget" &&
+    target.connectionId.startsWith(MESH_CONNECTION_ID_PREFIX)
+    ? target.connectionId.slice(MESH_CONNECTION_ID_PREFIX.length)
+    : null;
+}

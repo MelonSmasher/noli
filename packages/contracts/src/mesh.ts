@@ -89,6 +89,42 @@ export type MeshRoute = typeof MeshRoute.Type;
 export const MeshSessionGrant = Schema.Struct({ bearerToken: Schema.String });
 export type MeshSessionGrant = typeof MeshSessionGrant.Type;
 
+/** Names one paired server, as this device knows it. */
+export const MeshServerInput = Schema.Struct({ instanceId: Schema.String });
+export type MeshServerInput = typeof MeshServerInput.Type;
+
+/**
+ * What a server answers a paired controller on `/api/mesh/update`. The route is unversioned so an
+ * older server can still be told to update: keep this tiny, add only optional fields, and never
+ * reference another contract from it.
+ */
+export const MeshUpdateStatus = Schema.Struct({
+  v: Schema.Number,
+  version: Schema.String,
+  canUpdate: Schema.Boolean,
+  /** Why it cannot: `desktop`, `not_installed`, `no_service`, `unsupported_platform`, `unresolved`. */
+  reason: Schema.optionalKey(Schema.String),
+  /** A newer release this server can install. */
+  offer: Schema.optionalKey(Schema.Struct({ version: Schema.String })),
+  /**
+   * The update running or last left over: `starting`, `downloading`, `swapping`, `restarting`,
+   * `health_check`; or the final `failed` (ended before switching, so updating again is fine),
+   * `health_failed` and `interrupted` (both resolved on that machine).
+   */
+  attempt: Schema.optionalKey(Schema.Struct({ phase: Schema.String, to: Schema.String })),
+});
+export type MeshUpdateStatus = typeof MeshUpdateStatus.Type;
+
+const FINAL_UPDATE_PHASES: Record<string, true> = {
+  failed: true,
+  health_failed: true,
+  interrupted: true,
+};
+
+/** An update is running on that server: worth asking again until it ends. */
+export const meshUpdateRunning = (status: MeshUpdateStatus) =>
+  status.attempt !== undefined && !Object.hasOwn(FINAL_UPDATE_PHASES, status.attempt.phase);
+
 export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
   reason: Schema.Literals(["unavailable", "rejected", "protocol", "not_local"]),
   /** For `rejected`, the helper's own static application text; safe to show. */

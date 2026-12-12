@@ -50,6 +50,7 @@ import {
 } from "./ConnectionsSettings.logic";
 import { VersionSkewNotice } from "./ConnectionDiagnosisDetails";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
+import { MeshServerUpdateAction } from "./MeshServerUpdate";
 import { MeshSettings } from "./MeshSettings";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
@@ -79,7 +80,10 @@ function EnvironmentsSettings() {
             dimmed={environment.connection.phase !== "connected"}
             detail={
               environment.connection.versionSkew !== undefined ? (
-                <VersionSkewNotice skew={environment.connection.versionSkew} />
+                <VersionSkewNotice
+                  skew={environment.connection.versionSkew}
+                  serverUpdateAction={<MeshServerUpdateAction target={environment.entry.target} />}
+                />
               ) : undefined
             }
           />

@@ -455,6 +455,7 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
+import { MeshError, MeshServerInput, MeshUpdateStatus } from "./mesh.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -599,6 +600,8 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  meshUpdateStatus: "mesh.updateStatus",
+  meshRequestUpdate: "mesh.requestUpdate",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1001,6 +1004,20 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+/** Asks a paired server, over Mesh, whether it can update itself and how its update is going. */
+const WsMeshUpdateStatusRpc = Rpc.make(WS_METHODS.meshUpdateStatus, {
+  payload: MeshServerInput,
+  success: MeshUpdateStatus,
+  error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
+});
+
+/** Tells a paired server to update itself; answers once its update has started. */
+const WsMeshRequestUpdateRpc = Rpc.make(WS_METHODS.meshRequestUpdate, {
+  payload: MeshServerInput,
+  success: MeshUpdateStatus,
+  error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2567,6 +2584,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsMeshUpdateStatusRpc,
+  WsMeshRequestUpdateRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

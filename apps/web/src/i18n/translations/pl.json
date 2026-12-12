@@ -21735,5 +21735,22 @@
   ],
   "92dff4556eada15b": [["host"], " ma starszą wersję Noli (", ["version"], ")"],
   "cfecbd5b42294527": ["Ta aplikacja jest starsza niż ", ["host"]],
-  "cbe7e7aaf3786acb": "Otwórz Aktualizacje oprogramowania"
+  "cbe7e7aaf3786acb": "Otwórz Aktualizacje oprogramowania",
+  "a5e6f7fdded34621": ["Aktualizowanie do Noli ", ["version"], "…"],
+  "fbccdd822aec5d43": [
+    "Aktualizacja do Noli ",
+    ["version"],
+    " nie została ukończona. Uruchom ",
+    ["command"],
+    " na tamtym komputerze, aby zobaczyć dlaczego."
+  ],
+  "17d67a565555735a": "Zaktualizuj aplikację desktopową na tamtym komputerze.",
+  "15dfd692bf565604": "Nie został zainstalowany za pomocą install.sh. Zaktualizuj go na tamtym komputerze.",
+  "9a53adb0de2f1d75": "Nie działa jako usługa, więc nie może sam się uruchomić ponownie. Zaktualizuj go na tamtym komputerze.",
+  "04daf0e89c9c9ad8": "Nie może sam się zaktualizować stąd.",
+  "48129a6df6d000aa": ["Noli ", ["version"], " jest dostępny."],
+  "2eb499c63d2792a1": "Zaktualizuj",
+  "2db632124d3dac19": "Sparowane serwery",
+  "500714a5493d315e": "Zaktualizuj każdy sparowany serwer, dla którego jest nowsze Noli.",
+  "4b615738deb70c94": "Zaktualizuj wszystkie"
 }
