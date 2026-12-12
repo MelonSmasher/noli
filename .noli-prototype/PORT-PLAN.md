@@ -15,6 +15,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   4. The owner answered six of the open decisions. Section 16 records them, and sections 5.2, 5.5, 5.6 and 8 follow them.
   5. Noli's Antigravity sign-in work, on an unpushed branch, was read and folded into sections 5.4, 5.6, 6.1 and 15. It is now kept in this repository (`.noli-prototype/reference/antigravity/`).
   6. The owner answered the remaining decisions: stable releases only, seamless switching, no approvals, Noli identity only, mobile outside this repository. Sections 5.7, 6.3, 7, 10, 14 and 16 follow them.
+  7. A review for what the plan misses added section 17.
 
 ## 1. The decisions this plan makes
 
@@ -770,7 +771,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
 
 - **Follow stable releases only.** Decided by the owner. Upstream's latest stable release is v0.1.15, published 2026-12-08, and it is the prototype's base. There is nothing to replay today. Upstream `main` and its nightlies (several a day, now at `v0.1.16-nightly`) are never merged. The first merge is v0.1.16 when it is released.
 - **Rename upstream, then merge.** Keep three branches:
-  1. `upstream/stable`: upstream's stable tags, untouched.
+  1. `upstream/stable`: one commit per upstream stable tag, holding that tag's tree untouched. Import each tag with a shallow fetch; upstream's full history is about 1.7 GB and is not needed.
   2. `upstream/noli`: one commit per stable tag. Its tree is `scripts/rebrand.ts` (section 5.7) applied to that tag, and its parent is the previous such commit.
   3. The fork's own branch, which merges `upstream/noli`.
 
@@ -827,3 +828,44 @@ Each is small, and each can change a design above.
 - The updater reuses Noli's existing signing key, and Windows ships unsigned as Noli does today (section 8.5).
 - Workspace packages take the scope `@noli/`, the home directory is `~/.noli` and the command is `noli` (section 5.7).
 - Antigravity's two Google Cloud sign-in methods are left out of the first version (section 5.6).
+
+## 17. Gaps found on review
+
+A review of this plan against both codebases, made after the decisions above. None of these has a workstream yet.
+
+**These change a design above or need their own workstream:**
+
+| # | Gap | Evidence | What it needs |
+|---|---|---|---|
+| 1 | **Small completions are slow.** Auto effort, auto model, auto-prewalk, titles and commit messages all need a quick model call. Through a vendor client, each call starts a new client process, with a 180 s timeout. The 4 s limit in section 6.4 would mostly be missed `[INFERENCE]`, and the feature would silently do nothing | `apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377` | Measure it per harness first. Then keep one warm judging session per harness, or give the judge a managed API-key generator (`apps/server/src/textGeneration/textGeneratorDrivers.ts:266-269`) |
+| 2 | **Headless and remote machines have no install or update path.** Noli treats the headless server as a first-class install. Here, section 8.4 defers remote updates and nothing schedules a server package or a service. The client and server must also agree on one protocol number exactly, so a protocol change strands every machine that cannot update itself | `packages/contracts/src/environment.ts:15`, `environmentHttp.ts:114`; `noli:README.md`, "Headless server" | A workstream before M2: a server archive and service unit, enrolment from the terminal, and an update that a paired machine can trigger |
+| 3 | **No ceiling on client versions.** Managed tools offer the publisher's latest. T3's adapters follow each client closely, and this fork only takes upstream's stable releases, so a new client can outrun the adapter the fork ships | Section 5.4; T3 already carries per-version advisories (`packages/contracts/src/server.ts:220-229`) | Offer only client versions that the merged upstream release supports. Raise the ceiling when a release is merged and qualified |
+| 4 | **Credentials sit inside processes the agent controls.** In Noli the agent never saw a provider credential: a separate worker held it. Here the vendor client is the agent, and its shell can read its own home and environment. Access tokens are short-lived, but Grok Build's key and GitHub tokens are not | Sections 6.1 and 7 | A written threat model. Remove credentials from the environment a client passes to its tools wherever the client allows it. Never place a long-lived key where a short-lived one works |
+| 5 | **More is lost with the gateway than section 13 says.** With OpenCode and Pi removed, nothing can run a metered API key outside the seven vendors, an OpenAI-compatible endpoint, OpenRouter or a local model. A subagent on another provider inside one thread is also gone; T3's agent tools `delegate_task` and `create_threads` are the nearest replacement | `apps/server/src/provider/builtInDrivers.ts:31-42`; `apps/server/src/mcp/toolkits/orchestrator/` | Say so in the release notes. Build review and council on those two tools |
+| 6 | **Upstream is not re-audited at each merge.** Upstream adds telemetry events and relay dependencies continuously. The plan says to run the gates but does not make the outbound capture one of them | `.noli-prototype/checks/outbound.mjs`, `checks/gate.mjs` | Run the removal gates and the outbound capture on every stable merge, and fail the merge on a new destination |
+
+**These are used today and are in no milestone:**
+
+| # | Gap | Where the plan leaves it |
+|---|---|---|
+| 7 | Thread references between machines | Section 12, item 7 |
+| 8 | Skill installation, the bundled skills, and the review and council roles | Section 12, items 3 and 4 |
+| 9 | Usage and cost across the fleet | Section 12, item 5 |
+
+**The rest of T3 was never audited.** This plan lists what to port from Noli and which harness drivers to remove. It does not decide the rest of what the fork inherits:
+
+- Integrations with their own credentials, none of them managed or replicated: Jira and Linear (`packages/issue-tracker-*`), 1Password (`packages/secret-provider-onepassword`), and four more source-control providers (Azure DevOps, Bitbucket, Forgejo, GitCafe).
+- Features that reach third parties when used: cloud voice, speech-model downloads, the browser download.
+- Product areas with no Noli counterpart: workflows, scheduled tasks, triage, device hosts.
+- `apps/marketing` (108 files), `apps/docs` and `docs/` (92 files) describe T3's product under T3's name. The identity rule of section 5.7 means deleting the first and rewriting or dropping the others.
+
+**Smaller items:**
+
+- **Repository cut-over.** When this branch replaces Noli's `staging` and `main`, where the Rust and Tauri code is archived, and what happens to `omp-noli` and the website.
+- **Version numbers.** Releases must be numbered above Noli 0.1.2 and independently of upstream's tags, or Noli's updater will not see them as newer.
+- **First run.** Mesh sign-in, tool installation and provider sign-in need one guided sequence. Nothing designs it.
+- **Which settings are shared.** Section 5.5 replicates "shared settings" without listing which of T3's settings are per machine and which are for the fleet.
+- **Licence notices for the Mesh helper.** Its release carries a notice inventory; the licences panel must show it.
+- **Windows elevation.** Noli's server refuses to run elevated (`noli:crates/noli-server/src/elevation.rs`). The fork's server should too; today only the helper does.
+- **A decision control in the timeline.** T3 puts an approval button in the timeline (`apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`), which Noli's UI rule forbids.
+- **Other vendors' terms.** Carrying one subscription sign-in to several machines is accepted for Claude Code and Codex in Noli today. It has not been checked for Grok Build, Muse Code, Kiro or fx.
