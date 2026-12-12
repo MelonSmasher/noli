@@ -89,6 +89,10 @@ What follows from this:
 | CS  | Credentials inside agent processes: threat model and environment scrubbing                              | M    | AC                                                      | 6.8          |
 | JD  | Judge calls: fast small completions                                                                     | M    | AC                                                      | 6.7          |
 | DL  | Delegation across providers; review and council                                                         | M    | FB                                                      | 6.9          |
+| TR  | Thread references between machines, with authority the target machine issues                            | M    | MR, FJ                                                  | 12 item 7    |
+| SK  | Skill installation and Noli's bundled skills                                                            | M    | B                                                       | 12 item 3    |
+| US  | Usage, pricing and credit balances across the fleet                                                     | L    | FJ, AC                                                  | 12 item 5    |
+| RN  | Renewal resume: a turn broken by its account's token renewal continues on the new token                 | M    | AR                                                      | 6.2          |
 
 ## 4. Order of work
 
@@ -100,7 +104,8 @@ What follows from this:
 | M3                | AC, AR, CS, HS (managed homes and settings)                                                                            | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand                                                     |
 | M4                | JD first, then FB, AE, AM, PW, DL                                                                                      | Turns move to another account or model by themselves; review and council run across providers                                                                               |
 | M5                | FG                                                                                                                     | `gh` and `glab` work on every paired machine with no local login                                                                                                            |
-| Any time after M0 | RA, VO                                                                                                                 | Radio and voice. They touch nothing else; radio is a good first change                                                                                                      |
+| M6                | RN first, then RA, SK, TR, US. Decided by the owner, 2026-12-12: these must come over                                  | A token renewal no longer breaks a turn; Noli's radio, skills, cross-machine thread references and fleet usage are in the fork                                              |
+| Any time after M0 | VO                                                                                                                     | Voice. It touches nothing else                                                                                                                                              |
 
 M1 comes before the feature work because every later milestone ships through the updater, and because macOS shapes the signing and packaging choices.
 
@@ -993,13 +998,13 @@ A review of this plan against both codebases, made after the decisions above.
 | 5   | More is lost with the gateway than section 13 says          | DL         | 6.9     |
 | 6   | Upstream is not re-audited at each merge                    | UA         | 14      |
 
-**These are used today and are in no milestone:**
+**Gaps 7 to 9 are workstreams of M6**, by the owner's decision of 2026-12-12 ("these are things that must come over"), with radio (RA):
 
-| #   | Gap                                                                                                                               | Where the plan leaves it |
-| --- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 7   | Thread references between machines                                                                                                | Section 12, item 7       |
-| 8   | Skill installation and the bundled skills. The review and council roles, and the two skills that use them, moved to workstream DL | Section 12, item 3       |
-| 9   | Usage and cost across the fleet                                                                                                   | Section 12, item 5       |
+| #   | Gap                                                                                                                               | Workstream |
+| --- | --------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 7   | Thread references between machines                                                                                                | TR         |
+| 8   | Skill installation and the bundled skills. The review and council roles, and the two skills that use them, moved to workstream DL | SK         |
+| 9   | Usage and cost across the fleet                                                                                                   | US         |
 
 **The rest of T3 was never audited.** This plan lists what to port from Noli and which harness drivers to remove. It does not decide the rest of what the fork inherits:
 
