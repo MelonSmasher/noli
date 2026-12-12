@@ -114,9 +114,9 @@ vi.mock(import("../../state/query"), async (original) => ({
 }));
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
-  useEnvironmentSettings: ((environmentId: string) => {
+  useEnvironmentSettings: ((environmentId: string, select?: (settings: unknown) => unknown) => {
     state.readEnvironmentIds.push(environmentId);
-    return state.settings;
+    return select === undefined ? state.settings : select(state.settings);
   }) as never,
   useUpdateEnvironmentSettings: ((environmentId: string) => {
     state.updateEnvironmentIds.push(environmentId);

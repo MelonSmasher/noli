@@ -13,7 +13,6 @@ import {
   OrchestratorMcpCreateThreadsResult,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpDelegateTaskResult,
-  OrchestratorMcpModelRolesInput,
   OrchestratorMcpModelRolesResult,
   OrchestratorMcpDeleteScheduledTaskInput,
   OrchestratorMcpDeleteScheduledTaskResult,
@@ -94,7 +93,6 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
 const ModelRolesTool = Tool.make("noli_model_roles", {
   description:
     "Read this machine's routing roles (judge, review, council-1..3): configured state, provider, model, and ordered fallbacks. An unconfigured role has no model; never substitute one. Pass a role to `delegate_task` as `modelRole`.",
-  parameters: OrchestratorMcpModelRolesInput,
   success: OrchestratorMcpModelRolesResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",

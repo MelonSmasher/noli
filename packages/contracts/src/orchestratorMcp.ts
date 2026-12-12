@@ -837,9 +837,6 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
 });
 export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabilitiesResult.Type;
 
-export const OrchestratorMcpModelRolesInput = Schema.Struct({});
-export type OrchestratorMcpModelRolesInput = typeof OrchestratorMcpModelRolesInput.Type;
-
 export const OrchestratorMcpModelRoleModel = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   model: Schema.String,

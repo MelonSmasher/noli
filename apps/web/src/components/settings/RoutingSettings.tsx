@@ -167,8 +167,10 @@ export function RoutingSettings({
           readOnly={readOnly}
           selection={policy.roles[role]}
           onChange={(selection) => {
-            const { [role]: _cleared, ...roles } = policy.roles;
-            updatePolicy({ roles: selection === null ? roles : { ...roles, [role]: selection } });
+            const roles = { ...policy.roles };
+            if (selection === null) delete roles[role];
+            else roles[role] = selection;
+            updatePolicy({ roles });
           }}
         />
       ))}
