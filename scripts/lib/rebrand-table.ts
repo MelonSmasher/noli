@@ -670,6 +670,7 @@ export const CONTENT_RULES: ReadonlyArray<ContentRule> = [
   // Case is kept: code compares and lowercases owner names.
   rule(/\bpingdotgg\b/g, "melonsmasher"),
   rule(/\bPingdotgg\b/g, "MelonSmasher"),
+  rule(/\bPingDotGG\b/g, "MelonSmasher"),
   rule(/\bt3dotgg\b/g, "melonsmasher"),
   rule(/\bT3 Tools,? Inc\.?/g, "MelonSmasher"),
   rule(/\bT3 Tools\b/g, "MelonSmasher"),
@@ -699,6 +700,8 @@ export const CONTENT_RULES: ReadonlyArray<ContentRule> = [
   // Namespaced ids such as the ACP session option `_t3/session-mode`.
   rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)_t3(?=\/)/g, "_noli"),
   rule(/(?<=\$)t3(?=:)/g, "noli"),
+  // URL-encoded ids such as `urn%3At3%3Apairing`.
+  rule(/(?<=%[0-9A-Fa-f]{2})t3(?=%[0-9A-Fa-f]{2})/g, "noli"),
   // Bare t3: the command, the package, home and project directories, service keys, git refs.
   rule(/(?<![A-Za-z0-9_$])(?<!(?<!\\)(?:\\\\)*\\)t3(?![A-Za-z0-9_$])/g, "noli"),
 ];

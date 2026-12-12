@@ -54,6 +54,13 @@ describe("rebrandText", () => {
     );
   });
 
+  it("renames owners in any case and ids inside URL encoding", () => {
+    assert.strictEqual(
+      rebrandText('repository: "PingDotGG/T3Code", body: "urn%3At3%3Apairing"', "x.ts"),
+      'repository: "MelonSmasher/Noli", body: "urn%3Anoli%3Apairing"',
+    );
+  });
+
   it("never rewrites encoded data", () => {
     const integrity =
       "sha512-EuIvU8imMY3c/deOHm9/gEh9VJga8R7jjWiIKfjKHbDXjgMo/O3NDN15H0dLc/aT3Bf/QpY0xinfnv7xpf7Rw==";
