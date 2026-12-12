@@ -24,11 +24,11 @@ import { ScenarioError } from "./shell.ts";
 const BASE_WEB_PORT = 5733;
 // The replay agent `vp run dev` registers: free, recorded turns through the real adapter.
 const REPLAY = { instanceId: "devReplay", model: "showcase" };
-// Generated text (titles) cannot go to the replay agent: the server swaps an ACP agent for the
-// first enabled real provider, else its default, Codex. So every provider it could fall back to
-// is off and Codex is a command that only fails: no run reaches a paid model.
+// No paid model: harness instances come only from accounts (`userdata/accounts.json`) and run only
+// releases under `managed/`; the fresh home has neither, and both are added only on request.
+// Default instances stay off so Usage does not ask to read their history.
 // Mirror of TEXT_GENERATION_FALLBACK_DRIVERS in shared/serverSettings.
-const REAL_PROVIDERS = ["codex", "claudeAgent", "cursor", "muse", "pi", "opencode", "antigravity"];
+const REAL_PROVIDERS = ["codex", "claudeAgent", "antigravity"];
 
 /** Captures must not depend on, or show, the machine that made them. */
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
@@ -60,24 +60,12 @@ export const prepareHome = Effect.fn("startApp.prepareHome")(function* (home: st
       'renameSync(temp, new URL("../editor-args.txt", import.meta.url));',
     ].join("\n"),
   });
-  const noModel = writeFakeCli({
-    directory: path.join(home, "bin"),
-    name: "no-model",
-    source: 'process.stderr.write("scenarios run no model\\n");\nprocess.exit(1);',
-  });
   yield* fs.writeFileString(
     path.join(home, "userdata/settings.json"),
     yield* encodeSettings({
       defaultModelSelection: REPLAY,
       providerInstances: Object.fromEntries(
-        REAL_PROVIDERS.map((driver) => [
-          driver,
-          {
-            driver,
-            enabled: false,
-            ...(driver === "codex" ? { config: { binaryPath: noModel } } : {}),
-          },
-        ]),
+        REAL_PROVIDERS.map((driver) => [driver, { driver, enabled: false }]),
       ),
     }),
   );

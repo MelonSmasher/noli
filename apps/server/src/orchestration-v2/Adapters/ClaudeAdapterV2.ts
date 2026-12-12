@@ -12650,7 +12650,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               }
               if (message.error === "authentication_failed") {
                 context.authenticationFailureMessage = claudeSignedOutMessage({
-                  configDir: adapterOptions.environment.CLAUDE_CONFIG_DIR,
+                  configDir: adapterOptions.settings.homePath,
                   cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
                 });
               }
