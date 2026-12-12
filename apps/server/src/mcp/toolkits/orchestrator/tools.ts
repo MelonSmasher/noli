@@ -107,7 +107,7 @@ const ModelRolesTool = Tool.make("noli_model_roles", {
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
-    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Review or council child: `modelRole`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`.",
+    "Start one child agent with only `task`. No parent history. Separate checkout or PR per child: `isolation:'worktree'`. Review or council child: `modelRole`. Keep `taskId` for `task_status` and `task_cancel`. No secrets in `task`: pass a pasted one through `request_secret` `value` and name its file.",
   parameters: OrchestratorMcpDelegateTaskInput,
   success: OrchestratorMcpDelegateTaskResult,
   failure: OrchestratorMcpFailure,
