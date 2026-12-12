@@ -15,6 +15,15 @@ const assert = (condition, message) => {
   console.log(`  ok: ${message}`);
 };
 
+// A route's session is granted (bearerToken) or refused with updateRequired (the version handshake).
+const granted = (route) => {
+  assert(
+    route?.session?._tag === "granted",
+    `the route's Mesh session is granted (${JSON.stringify(route?.session?._tag ?? route?.session)})`,
+  );
+  return { ...route, bearerToken: route.session.bearerToken };
+};
+
 // The env's helper: the one noli-mesh descendant of the server that owns the env's port, never a
 // process found by name.
 function helperPid(side) {
@@ -163,7 +172,7 @@ if (step === "pair" || step === "route") {
     opened.status === 200 && opened.json.httpBaseUrl.startsWith("http://127.0.0.1:"),
     `A opens a route to B (${opened.status} ${JSON.stringify(opened.json).slice(0, 90)})`,
   );
-  const { httpBaseUrl, bearerToken } = opened.json;
+  const { httpBaseUrl, bearerToken } = granted(opened.json);
   // The descriptor moved to /.well-known/noli/ with the rename; older builds serve /.well-known/t3/.
   const described = await fetch(`${httpBaseUrl}/.well-known/noli/environment`);
   const descriptor = await (
@@ -241,9 +250,9 @@ if (step === "pair" || step === "route") {
 }
 
 if (step === "revoke") {
-  const { httpBaseUrl, bearerToken } = (
-    await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })
-  ).json;
+  const { httpBaseUrl, bearerToken } = granted(
+    (await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })).json,
+  );
   const before = await (
     await fetch(`${httpBaseUrl}/api/auth/session`, {
       headers: { authorization: `Bearer ${bearerToken}` },
@@ -288,9 +297,9 @@ if (step === "revoke") {
 if (step === "helper-stop") {
   // node mesh-api.mjs helper-stop <a|b>: stops that side's helper while a socket is open.
   const side = process.argv[3] ?? "a";
-  const { httpBaseUrl, wsBaseUrl, bearerToken } = (
-    await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })
-  ).json;
+  const { httpBaseUrl, wsBaseUrl, bearerToken } = granted(
+    (await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })).json,
+  );
   const auth = { authorization: `Bearer ${bearerToken}` };
   const ticket = await (
     await fetch(`${httpBaseUrl}/api/auth/websocket-ticket/rpc`, { method: "POST", headers: auth })
