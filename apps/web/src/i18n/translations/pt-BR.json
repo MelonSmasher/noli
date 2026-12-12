@@ -20248,5 +20248,21 @@
   "05ca049054aeb614": "Roteamento",
   "2fc17db2f7a1c836": "contas agendamento sua ordem uma de cada vez equilibrado expira primeiro chave de api recorrer juiz revisão conselho papel modelos",
   "d43e0a76115048b5": "Chave de API da Anthropic",
-  "ed947f6e5f251db8": "Chave de API da OpenAI"
+  "ed947f6e5f251db8": "Chave de API da OpenAI",
+  "03fcf0b6e6f0edd9": ["Movido para ", ["target"]],
+  "75146d7756223b1c": [
+    [
+      "reason",
+      "select",
+      {
+        "auth": "Falha no login",
+        "forbidden": "Acesso negado",
+        "not_found": "Modelo indisponível",
+        "other": "Erro do provedor",
+        "overloaded": "Provedor sobrecarregado",
+        "rate_limited": "Limite de taxa atingido",
+        "usage_limit": "Limite de uso atingido"
+      }
+    ]
+  ]
 }

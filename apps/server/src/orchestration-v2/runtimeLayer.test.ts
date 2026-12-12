@@ -10,6 +10,7 @@ import * as ThreadIssueService from "./ThreadIssueService.ts";
 import { PullRequestProviderError } from "@noli/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@noli/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import * as FallbackPlan from "./FallbackPlan.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@noli/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -8094,6 +8095,134 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         assert.equal(shell?.status, "failed");
         assert.equal(shell?.lastErrorClass, "usage_limit");
       }),
+  );
+
+  it.effect("re-sends a limited turn on another account, as moved rather than failed", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("runtime-layer-fallback");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Fallback",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:message`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:message`),
+        text: "Refactor the parser.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const failed = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      assert.isNotNull(failed.rootNodeId);
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:error`),
+            type: "turn-item.updated",
+            threadId,
+            runId: failed.id,
+            nodeId: failed.rootNodeId,
+            providerInstanceId: failed.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make(`${threadId}:error`),
+              type: "error",
+              threadId,
+              runId: failed.id,
+              nodeId: failed.rootNodeId,
+              providerThreadId: failed.providerThreadId,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 2,
+              status: "failed",
+              title: "Provider failure",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              failure: {
+                class: "usage_limit",
+                reason: "usage_limit",
+                message: "Usage limit reached.",
+                code: "usage_limit",
+                retryable: null,
+                resetAt: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
+              },
+            },
+          },
+          {
+            id: EventId.make(`${threadId}:failed`),
+            type: "run.updated",
+            threadId,
+            runId: failed.id,
+            nodeId: failed.rootNodeId,
+            providerInstanceId: failed.providerInstanceId,
+            occurredAt: now,
+            payload: { ...failed, status: "failed", completedAt: now },
+          },
+        ],
+      });
+      const switchWhen = { limitReached: true, unavailable: true, overloaded: false };
+      const source = FallbackPlan.fallbackSource(
+        yield* orchestrator.getThreadProjection(threadId),
+        switchWhen,
+      );
+      assert.isNotNull(source);
+      const target = {
+        step: "account" as const,
+        selection: { ...modelSelection, instanceId: alternateInstanceId },
+      };
+      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 0));
+
+      const moved = yield* orchestrator.getThreadProjection(threadId);
+      const fallbackRun = moved.runs.find((run) => run.fallback?.ofRunId === failed.id);
+      assert.isDefined(fallbackRun);
+      assert.equal(fallbackRun.providerInstanceId, alternateInstanceId);
+      assert.deepEqual(fallbackRun.fallback, {
+        ofRunId: failed.id,
+        reason: "usage_limit",
+        step: "account",
+        count: 1,
+        to: target.selection,
+      });
+      // The turn is sent again, and the timeline shows where it moved instead of the prompt.
+      const resent = moved.turnItems.find(
+        (item) => item.type === "user_message" && item.runId === fallbackRun.id,
+      );
+      assert.equal(resent?.type === "user_message" ? resent.text : null, "Refactor the parser.");
+      assert.equal(resent?.type === "user_message" ? resent.fallback?.ofRunId : null, failed.id);
+      // when_available: the thread keeps its own pick, so the next user turn goes back to it.
+      assert.deepEqual(moved.thread.modelSelection, modelSelection);
+      assert.equal(moved.thread.providerInstanceId, alternateInstanceId);
+      const shell = (yield* orchestrator.getShellSnapshot()).threads.find(
+        (thread) => thread.id === threadId,
+      );
+      assert.equal(shell?.latestRunId, fallbackRun.id);
+      assert.isNull(shell?.lastError);
+      assert.isNull(shell?.lastErrorClass);
+
+      // A second try for the same failed run is refused without another run.
+      yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 1));
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 2);
+      assert.isNull(FallbackPlan.fallbackSource(moved, switchWhen));
+    }),
   );
 
   // A thread fed by agent messages, with helpers to end its runs as a provider would.

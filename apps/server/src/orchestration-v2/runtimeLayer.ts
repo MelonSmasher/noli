@@ -1,5 +1,6 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
+import * as FallbackWorker from "./FallbackWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as AccountCooldownFeed from "../routing/AccountCooldownFeed.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
@@ -473,6 +474,17 @@ export const layerProduction = Layer.mergeAll(
   ),
   AccountCooldownFeed.layer.pipe(
     Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerOrchestratorProvided)),
+    Layer.provide(AccountResolver.layer),
+  ),
+  FallbackWorker.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer,
+        layerThreadManagementProvided,
+        layerOrchestratorProvided,
+      ),
+    ),
+    // The same resolver reference as the cooldown feed, so it reads the cooldowns the feed writes.
     Layer.provide(AccountResolver.layer),
   ),
   layerProviderContinuationWorkerProvided,

@@ -48,7 +48,7 @@ import {
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
+import { FallbackRow, FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -267,6 +267,11 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const ctx = use(TimelineRowCtx);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
+  const fallback = item?.type === "user_message" ? item.fallback : undefined;
+  // A moved turn repeats the prompt above it, so only the row saying where it moved shows.
+  if (fallback) {
+    return <FallbackRow environmentId={ctx.activeThreadEnvironmentId} fallback={fallback} />;
+  }
   return (
     <>
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}

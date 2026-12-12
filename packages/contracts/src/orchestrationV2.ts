@@ -888,6 +888,42 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 });
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
+/**
+ * Why the provider refused, in Noli's cooldown classes: the account router cools and falls back
+ * by these. `usage_limit` is a spent allowance (with `resetAt` when known); `validation` and
+ * `refused_prompt` say nothing about the account. A failure stored without one means `other`.
+ */
+export const OrchestrationV2ProviderFailureReason = Schema.Literals([
+  "rate_limited",
+  "usage_limit",
+  "auth",
+  "forbidden",
+  "not_found",
+  "overloaded",
+  "transient",
+  "validation",
+  "refused_prompt",
+  "other",
+]);
+export type OrchestrationV2ProviderFailureReason = typeof OrchestrationV2ProviderFailureReason.Type;
+
+/** At most this many fallbacks follow one user turn; the last failure then stands. */
+export const ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN = 3;
+
+/**
+ * A run that re-sends a failed run's turn on another account, model or harness. `count` is its
+ * place in the user turn's chain of fallbacks, from 1.
+ */
+export const OrchestrationV2RunFallback = Schema.Struct({
+  ofRunId: RunId,
+  reason: OrchestrationV2ProviderFailureReason,
+  step: Schema.Literals(["account", "model", "driver"]),
+  count: PositiveInt,
+  /** The selection the turn moved to. */
+  to: ModelSelection,
+});
+export type OrchestrationV2RunFallback = typeof OrchestrationV2RunFallback.Type;
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -936,6 +972,8 @@ export const OrchestrationV2Run = Schema.Struct({
   output: Schema.optional(OrchestrationV2RunOutput),
   /** Set when the selection named "any account": the account the router chose, and why. */
   accountRoute: Schema.optional(OrchestrationV2AccountRoute),
+  /** Set on a run that re-sends a failed run's turn elsewhere. */
+  fallback: Schema.optional(OrchestrationV2RunFallback),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 
@@ -1843,25 +1881,6 @@ export const OrchestrationV2ProviderFailureClass = Schema.Literals([
 ]);
 export type OrchestrationV2ProviderFailureClass = typeof OrchestrationV2ProviderFailureClass.Type;
 
-/**
- * Why the provider refused, in Noli's cooldown classes: the account router cools and falls back
- * by these. `usage_limit` is a spent allowance (with `resetAt` when known); `validation` and
- * `refused_prompt` say nothing about the account. A failure stored without one means `other`.
- */
-export const OrchestrationV2ProviderFailureReason = Schema.Literals([
-  "rate_limited",
-  "usage_limit",
-  "auth",
-  "forbidden",
-  "not_found",
-  "overloaded",
-  "transient",
-  "validation",
-  "refused_prompt",
-  "other",
-]);
-export type OrchestrationV2ProviderFailureReason = typeof OrchestrationV2ProviderFailureReason.Type;
-
 const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4_096),
 );
@@ -2142,6 +2161,8 @@ export const OrchestrationV2TurnItem = Schema.Union([
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
     modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
+    /** The turn moved here from a failed run; clients show a quiet row instead of the prompt again. */
+    fallback: Schema.optional(OrchestrationV2RunFallback),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -3200,6 +3221,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
     modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
+    fallback: Schema.optional(OrchestrationV2RunFallback),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -4010,6 +4032,8 @@ export const OrchestrationV2Command = Schema.Union([
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
+    /** Server only: re-sends a failed run's turn on the selection the fallback worker chose. */
+    fallback: Schema.optional(OrchestrationV2RunFallback),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
     explicitQueue: Schema.optional(Schema.Literal(true)),
     delegatedCompletion: Schema.optional(

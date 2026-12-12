@@ -18921,5 +18921,21 @@
   "05ca049054aeb614": "路由",
   "2fc17db2f7a1c836": "账户 调度 你的顺序 逐个使用 均衡 最早到期 API 密钥 回退 评判 审查 评审团 角色 模型",
   "d43e0a76115048b5": "Anthropic API 密钥",
-  "ed947f6e5f251db8": "OpenAI API 密钥"
+  "ed947f6e5f251db8": "OpenAI API 密钥",
+  "03fcf0b6e6f0edd9": ["已转移到 ", ["target"]],
+  "75146d7756223b1c": [
+    [
+      "reason",
+      "select",
+      {
+        "auth": "登录失败",
+        "forbidden": "访问被拒绝",
+        "not_found": "模型不可用",
+        "other": "提供商错误",
+        "overloaded": "提供商过载",
+        "rate_limited": "请求频率受限",
+        "usage_limit": "已达到使用上限"
+      }
+    ]
+  ]
 }

@@ -20044,5 +20044,21 @@
   "05ca049054aeb614": "Routing",
   "2fc17db2f7a1c836": "accounts schedule your order one at a time balanced expiring soonest api key fallback judge review council role models",
   "d43e0a76115048b5": "Anthropic API key",
-  "ed947f6e5f251db8": "OpenAI API key"
+  "ed947f6e5f251db8": "OpenAI API key",
+  "03fcf0b6e6f0edd9": ["Moved to ", ["target"]],
+  "75146d7756223b1c": [
+    [
+      "reason",
+      "select",
+      {
+        "auth": "Sign-in failed",
+        "forbidden": "Access denied",
+        "not_found": "Model unavailable",
+        "other": "Provider error",
+        "overloaded": "Provider overloaded",
+        "rate_limited": "Rate limited",
+        "usage_limit": "Usage limit reached"
+      }
+    ]
+  ]
 }

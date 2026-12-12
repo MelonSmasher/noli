@@ -20261,5 +20261,21 @@
   "05ca049054aeb614": "Routing",
   "2fc17db2f7a1c836": "Konten Zeitplan Reihenfolge eins nach dem anderen ausgewogen am frühesten ablaufend API-Schlüssel Ausweichen Richter Review Rat Rolle Modelle",
   "d43e0a76115048b5": "Anthropic-API-Schlüssel",
-  "ed947f6e5f251db8": "OpenAI-API-Schlüssel"
+  "ed947f6e5f251db8": "OpenAI-API-Schlüssel",
+  "03fcf0b6e6f0edd9": ["Verschoben nach ", ["target"]],
+  "75146d7756223b1c": [
+    [
+      "reason",
+      "select",
+      {
+        "auth": "Anmeldung fehlgeschlagen",
+        "forbidden": "Zugriff verweigert",
+        "not_found": "Modell nicht verfügbar",
+        "other": "Anbieterfehler",
+        "overloaded": "Anbieter überlastet",
+        "rate_limited": "Ratenlimit erreicht",
+        "usage_limit": "Nutzungslimit erreicht"
+      }
+    ]
+  ]
 }

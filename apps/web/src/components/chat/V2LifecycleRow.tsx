@@ -1,4 +1,4 @@
-import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
+import { T, Var, msg, select, useGT, useMessages, type Msg } from "gt-react";
 import { runStopReasonLabel } from "@noli/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
@@ -31,6 +31,7 @@ import {
   type ModelSelection,
   type OrchestrationV2ModelSwitch,
   type OrchestrationV2Notification,
+  type OrchestrationV2RunFallback,
   type OrchestrationV2TurnItem,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2Subagent,
@@ -669,6 +670,46 @@ export function ModelSwitchRow(props: {
   return (
     <TimelineSystemDivider
       label={`${describe(from, change.effort?.from)} → ${describe(to, change.effort?.to)}`}
+    />
+  );
+}
+
+/** A failed turn the server re-sent on another account, model or harness. Read-only. */
+export function FallbackRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly fallback: OrchestrationV2RunFallback;
+}) {
+  const gt = useGT();
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
+    EMPTY_SERVER_PROVIDERS;
+  const { to, reason, step } = props.fallback;
+  const provider = providers.find((candidate) => candidate.instanceId === to.instanceId);
+  const model = provider?.models.find((candidate) => candidate.slug === to.model);
+  const modelName = model ? getTriggerDisplayModelName(model, provider?.driver) : to.model;
+  const instanceName = provider?.displayName ?? to.instanceId;
+  const target =
+    step === "account"
+      ? instanceName
+      : step === "model"
+        ? modelName
+        : `${instanceName} ${modelName}`;
+  return (
+    <TimelineSystemDivider
+      label={gt`Moved to ${{ target }}`}
+      icon={ArrowRightLeftIcon}
+      detail={gt`${select(
+        { reason },
+        {
+          usage_limit: "Usage limit reached",
+          rate_limited: "Rate limited",
+          auth: "Sign-in failed",
+          forbidden: "Access denied",
+          not_found: "Model unavailable",
+          overloaded: "Provider overloaded",
+          other: "Provider error",
+        },
+      )}`}
     />
   );
 }

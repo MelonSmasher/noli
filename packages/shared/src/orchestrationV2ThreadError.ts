@@ -103,13 +103,21 @@ export function runRanAfter(
   return end(run) === end(other) ? run.ordinal > other.ordinal : end(run) > end(other);
 }
 
+/** A failed run whose turn a fallback re-sent elsewhere: it moved, so it is no thread error. */
+export function movedByFallback(
+  run: Pick<OrchestrationV2Run, "id">,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "fallback">>,
+): boolean {
+  return runs.some((candidate) => candidate.fallback?.ofRunId === run.id);
+}
+
 export function usageLimitBlockedRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
   sessionError: string | null,
 ): OrchestrationV2Run | null {
   const executed = latestExecutedRun(runs);
-  if (executed?.status !== "failed") return null;
+  if (executed?.status !== "failed" || movedByFallback(executed, runs)) return null;
   const summary = threadErrorSummary(latestRootProviderFailure(executed, turnItems), sessionError);
   return summary.lastErrorClass === "usage_limit" ? executed : null;
 }

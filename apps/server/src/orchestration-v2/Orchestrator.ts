@@ -9,6 +9,7 @@ import type {
 import {
   latestExecutedRun,
   latestRootProviderFailure,
+  movedByFallback,
   orchestrationV2WorktreePending,
   runRanAfter,
   usageLimitBlockedRun,
@@ -23,6 +24,7 @@ import {
   legacyThreadPullRequestKey,
 } from "../sourceControl/threadPullRequests.ts";
 import {
+  ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   type ChatAttachment,
   CommandId,
@@ -92,6 +94,7 @@ import { threadToolOverridesEqual } from "@noli/shared/agentTools";
 import { modelSelectionsEqual } from "@noli/shared/model";
 import { expandAssistantCitationsForProvider } from "@noli/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
+import { threadSelectionAfterFallback } from "./FallbackPlan.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -927,7 +930,8 @@ function mayStartSubagentFollowup(
   return (
     command.createdBy === "user" ||
     command.creationSource === "mcp" ||
-    command.usageLimitContinuationOfRunId !== undefined
+    command.usageLimitContinuationOfRunId !== undefined ||
+    command.fallback !== undefined
   );
 }
 
@@ -7750,6 +7754,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.manualContinuationOfRunId,
       command.restartContinuationOfRunId,
       command.usageLimitContinuationOfRunId,
+      command.fallback?.ofRunId,
       command.steerFollowUpOfRunId,
       command.delegatedCompletion?.parentRunId,
       ...(command.dispatchMode.type === "steer_active" ||
@@ -7882,6 +7887,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? { limitRecovery: { ...recovery, requestId: command.commandId } }
               : {}),
           },
+        });
+        return;
+      }
+    }
+    // A fallback re-sends the latest run's turn once; anything that happened since makes it stale.
+    if (command.fallback !== undefined) {
+      const fallback = command.fallback;
+      const source = projection.runs.find((run) => run.id === fallback.ofRunId);
+      if (
+        command.createdBy !== "agent" ||
+        command.creationSource !== "server" ||
+        command.dispatchMode.type !== "start_immediately" ||
+        command.modelSelection === undefined ||
+        !modelSelectionsEqual(command.modelSelection, fallback.to) ||
+        source?.status !== "failed" ||
+        latestExecutedRun(projection.runs)?.id !== source.id ||
+        movedByFallback(source, projection.runs) ||
+        projection.runs.some(isActiveRun) ||
+        fallback.count !== (source.fallback?.count ?? 0) + 1 ||
+        fallback.count > ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN ||
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null ||
+        projection.thread.settledOverride === "settled" ||
+        projection.runtimeRequests.some((request) => request.status === "pending")
+      ) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: command.threadId,
+          occurredAt: yield* DateTime.now,
+          payload: projection.thread,
         });
         return;
       }
@@ -8184,7 +8222,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const continuedRunId =
       command.restartContinuationOfRunId ??
       command.usageLimitContinuationOfRunId ??
-      command.manualContinuationOfRunId;
+      command.manualContinuationOfRunId ??
+      command.fallback?.ofRunId;
     const outputSchema =
       command.outputSchema ??
       (continuedRunId === undefined
@@ -8825,6 +8864,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+        ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
@@ -9021,10 +9061,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (transfer) => transfer.id !== pendingMergeBackTransfer?.id,
     );
     const now = yield* DateTime.now;
-    const threadSelection =
+    const pickedSelection =
       accountRoute === undefined
         ? modelSelection
         : { ...modelSelection, instanceId: accountRoute.requestedInstanceId };
+    const threadSelection =
+      command.fallback === undefined
+        ? pickedSelection
+        : threadSelectionAfterFallback({
+            thread: projection.thread.modelSelection,
+            ranOn: modelSelection,
+            step: command.fallback.step,
+            switchBack: (yield* serverSettings.getSettings.pipe(Effect.orDie)).accountRouting
+              .switchBack,
+          });
     if (
       !modelSelectionsEqual(projection.thread.modelSelection, threadSelection) ||
       projection.thread.providerInstanceId !== modelSelection.instanceId
@@ -9257,6 +9307,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+        ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
           ? { workspacePreparation: dispatchMode.workspaceStrategy }
           : {}),
@@ -9350,6 +9401,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         attachments: command.attachments,
         ...(freshContext ? { freshContext: true } : {}),
         ...(run.contextHandoffId === null ? modelSwitchSince(projection, modelSelection) : {}),
+        ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =
         dispatchMode.type === "defer_start"
@@ -10115,6 +10167,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
+      ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
       ...output,
@@ -10209,6 +10262,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             sideChatFork ? undefined : sourceRun?.modelSelection,
           )
         : {}),
+      ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
     };
     // A side chat's "Context from" divider already marks its copied context.
     const activeHandoff =

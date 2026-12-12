@@ -20316,5 +20316,21 @@
   "05ca049054aeb614": "Routage",
   "2fc17db2f7a1c836": "comptes planification votre ordre un à la fois équilibré expire le plus tôt clé d’api repli juge revue conseil rôle modèles",
   "d43e0a76115048b5": "Clé d’API Anthropic",
-  "ed947f6e5f251db8": "Clé d’API OpenAI"
+  "ed947f6e5f251db8": "Clé d’API OpenAI",
+  "03fcf0b6e6f0edd9": ["Déplacé vers ", ["target"]],
+  "75146d7756223b1c": [
+    [
+      "reason",
+      "select",
+      {
+        "auth": "Échec de la connexion",
+        "forbidden": "Accès refusé",
+        "not_found": "Modèle indisponible",
+        "other": "Erreur du fournisseur",
+        "overloaded": "Fournisseur surchargé",
+        "rate_limited": "Limite de débit atteinte",
+        "usage_limit": "Limite d’utilisation atteinte"
+      }
+    ]
+  ]
 }
