@@ -23,6 +23,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { desktopWslAccessStateAtom, refreshDesktopWslState } from "~/state/desktopWslState";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
+import { environmentCatalog } from "~/connection/catalog";
 import { m as resolveMessage } from "~/i18n/messages";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -79,11 +80,21 @@ function EnvironmentsSettings() {
             subtitle={<EnvironmentTransportLabel environment={environment} />}
             dimmed={environment.connection.phase !== "connected"}
             detail={
+              environment.entry.sessionOnly === true ||
               environment.connection.versionSkew !== undefined ? (
-                <VersionSkewNotice
-                  skew={environment.connection.versionSkew}
-                  serverUpdateAction={<MeshServerUpdateAction target={environment.entry.target} />}
-                />
+                <>
+                  {environment.entry.sessionOnly === true ? (
+                    <SessionOnlyNotice environmentId={environment.environmentId} />
+                  ) : null}
+                  {environment.connection.versionSkew !== undefined ? (
+                    <VersionSkewNotice
+                      skew={environment.connection.versionSkew}
+                      serverUpdateAction={
+                        <MeshServerUpdateAction target={environment.entry.target} />
+                      }
+                    />
+                  ) : null}
+                </>
               ) : undefined
             }
           />
@@ -91,6 +102,43 @@ function EnvironmentsSettings() {
       </SettingsSection>
       <MeshSettings />
     </SettingsPageContainer>
+  );
+}
+
+/** A connection no keyring could save lives until Noli quits; Remember saves it once one exists. */
+function SessionOnlyNotice({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const messages = useMessages();
+  const remember = useAtomCommand(environmentCatalog.remember, { reportFailure: false });
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const save = async () => {
+    setSaving(true);
+    setFailure(null);
+    const result = await remember(environmentId);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      setFailure(thrownErrorMessage(squashAtomCommandFailure(result), messages));
+    }
+    setSaving(false);
+  };
+  return (
+    <div className="grid gap-1 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-muted-foreground">
+          <T>
+            Not remembered: no keyring is available, so Noli will forget this connection when it
+            quits.
+          </T>
+        </p>
+        <Button size="compact" variant="outline" disabled={saving} onClick={() => void save()}>
+          <T context="button, saves a connection so it survives a restart">Remember</T>
+        </Button>
+      </div>
+      {failure ? (
+        <p role="alert" className="text-destructive">
+          {failure}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

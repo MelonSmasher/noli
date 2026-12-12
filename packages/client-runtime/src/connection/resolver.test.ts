@@ -44,7 +44,7 @@ const makeDependencies = Effect.fn("TestConnectionResolver.makeDependencies")((o
     put: (profile) => Effect.sync(() => void profiles.set(profile.connectionId, profile)),
     remove: (connectionId) => Effect.sync(() => void profiles.delete(connectionId)),
   });
-  const credentialStore = ConnectionCredentialStore.ConnectionCredentialStore.of({
+  const credentialStore = ConnectionCredentialStore.make({
     get: (connectionId) => Effect.succeed(Option.fromNullishOr(credentials.get(connectionId))),
     put: (connectionId, credential) =>
       Effect.sync(() => void credentials.set(connectionId, credential)),

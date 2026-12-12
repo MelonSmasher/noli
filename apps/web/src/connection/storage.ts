@@ -170,15 +170,21 @@ const DESKTOP_KEYRING_UNAVAILABLE = msg(
   "No keyring is available, so Noli cannot remember this connection's credentials. Install and unlock a Secret Service keyring (for example GNOME Keyring or KWallet), then try again.",
 );
 
-/** Keeps the keyring message whole, since a prefix would bury the step that fixes it. */
+/**
+ * Keeps the keyring message whole, since a prefix would bury the step that fixes it, and marks the
+ * refusal so the registry can keep the connection for this session instead.
+ */
 export function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: unknown) {
-  return new Persistence.ConnectionPersistenceError({
-    operation,
-    message:
-      errorI18nMessage(cause)?.includes(DESKTOP_KEYRING_UNAVAILABLE) === true
-        ? m(DESKTOP_KEYRING_UNAVAILABLE)
-        : m(PERSISTENCE_FAILURE[operation]({ cause: String(cause) })),
-  });
+  return errorI18nMessage(cause)?.includes(DESKTOP_KEYRING_UNAVAILABLE) === true
+    ? new Persistence.ConnectionPersistenceError({
+        operation,
+        message: m(DESKTOP_KEYRING_UNAVAILABLE),
+        reason: "keyring-unavailable",
+      })
+    : new Persistence.ConnectionPersistenceError({
+        operation,
+        message: m(PERSISTENCE_FAILURE[operation]({ cause: String(cause) })),
+      });
 }
 
 const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* () {
@@ -571,6 +577,7 @@ export function makeDesktopCatalogBackend(
             : Effect.fail(
                 new ConnectionTransientError({
                   reason: "remote-unavailable",
+                  failureCause: "keyring_unavailable",
                   ...translatableDetail(DESKTOP_KEYRING_UNAVAILABLE),
                 }),
               ),

@@ -102,7 +102,8 @@ export function PullRequestRoutingSettings({
             disabled={
               !catalog.isReady ||
               saving ||
-              pullRequestRoutingConnectionKey(environment.entry) === null
+              pullRequestRoutingConnectionKey(environment.entry) === null ||
+              environment.entry.sessionOnly === true
             }
             onValueChange={(permission) => {
               if (permission === null) return;

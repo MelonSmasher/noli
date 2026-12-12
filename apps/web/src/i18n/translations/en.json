@@ -20004,5 +20004,7 @@
   "27195ba91dbb8d5a": "Use this",
   "a2fefaceb567b05b": "The default",
   "85b71ce4d3e8273c": "The shared value",
-  "b447d6cc43e835b5": "On"
+  "b447d6cc43e835b5": "On",
+  "74f6fb146e7c3ae8": "Remember",
+  "d3c45573ca28a305": "Not remembered: no keyring is available, so Noli will forget this connection when it quits."
 }

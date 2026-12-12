@@ -16,6 +16,13 @@ consume the runtime. Keeping retry and session ownership here prevents competing
 - The [registry](../../packages/client-runtime/src/connection/registry.ts) scopes connections by
   environment. An involuntary disconnect keeps the registration and cached projections; explicit
   removal closes the scope and clears credentials, caches, and drafts.
+- A connection whose save the platform refused only because no OS keyring can encrypt it
+  (`ConnectionPersistenceError.reason`) is installed `sessionOnly`: its credential lives in the
+  credential store's in-memory layer and the registry writes nothing for it, including route,
+  on/off, pin and pull request routing changes, until `remember` saves it whole. It is gone after a
+  restart by design; never add a plaintext fallback. A platform bearer (Mesh, WSL) refused the
+  same way (`failureCause: "keyring_unavailable"`) is held in that memory layer too, with no
+  marker, since platforms register again on every launch.
 
 ## HTTP authorization vs. socket lifetime
 

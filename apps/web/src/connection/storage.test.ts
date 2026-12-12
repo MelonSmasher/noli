@@ -103,10 +103,12 @@ describe("ConnectionStorage.makeCatalogStore", () => {
 
       expect(failure).toBeInstanceOf(ConnectionTransientError);
       expect(failure.message).toBe(keyringMessage);
+      expect(failure.failureCause).toBe("keyring_unavailable");
       expect(ConnectionStorage.persistenceError("register-connection", failure)).toMatchObject({
         _tag: "ConnectionPersistenceError",
         operation: "register-connection",
         message: keyringMessage,
+        reason: "keyring-unavailable",
       });
       expect(written).toHaveLength(1);
       expect(yield* store.read).toEqual(emptyCatalog);

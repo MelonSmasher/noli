@@ -48,6 +48,8 @@ export class ConnectionPersistenceError extends Schema.TaggedError<ConnectionPer
       "clear-environment",
     ]),
     message: Schema.String,
+    /** Set when the platform refused the write only because no OS keyring can encrypt it. */
+    reason: Schema.optionalKey(Schema.Literal("keyring-unavailable")),
   },
 ) {}
 

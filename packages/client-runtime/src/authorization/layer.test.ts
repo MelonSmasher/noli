@@ -121,11 +121,15 @@ const prepareDirectBearer = Effect.fn("TestRemoteAuthorization.prepareDirectBear
           put: unused,
           remove: unused,
         }),
-        Layer.succeed(ConnectionCredentialStore.ConnectionCredentialStore, {
-          get: () => Effect.succeedSome(new BearerConnectionCredential({ token: "bearer-token" })),
-          put: unused,
-          remove: unused,
-        }),
+        Layer.succeed(
+          ConnectionCredentialStore.ConnectionCredentialStore,
+          ConnectionCredentialStore.make({
+            get: () =>
+              Effect.succeedSome(new BearerConnectionCredential({ token: "bearer-token" })),
+            put: unused,
+            remove: unused,
+          }),
+        ),
         Layer.succeed(ClientCapabilities.PrimaryEnvironmentAuth, {
           bearerToken: Effect.succeedNone,
         }),

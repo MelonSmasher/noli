@@ -6,7 +6,9 @@ import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";
-import { AVAILABLE_CONNECTION_STATE } from "../connection/model.ts";
+import { AVAILABLE_CONNECTION_STATE, ConnectionBlockedError } from "../connection/model.ts";
+import { translatableDetail } from "../errors/translatable.ts";
+import { msg } from "gt-i18n";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import {
   PullRequestRoutingPermissions,
@@ -109,6 +111,12 @@ export function createEnvironmentCatalogAtoms<R, E>(
           environmentId: input.environmentId,
         });
       const permissions = yield* PullRequestRoutingPermissions;
+      // The grant stores the connection's addresses, which a session-only connection never writes.
+      if (entry.sessionOnly === true)
+        return yield* new ConnectionBlockedError({
+          reason: "configuration",
+          ...translatableDetail(msg("This environment does not have a saved connection endpoint.")),
+        });
       yield* permissions.set(entry, input.permission);
     }),
   });
@@ -161,6 +169,15 @@ export function createEnvironmentCatalogAtoms<R, E>(
     execute: (environmentId: EnvironmentIdType) =>
       EnvironmentRegistry.EnvironmentRegistry.pipe(
         Effect.flatMap((registry) => registry.remove(environmentId)),
+      ),
+  });
+  const remember = createRuntimeCommand(runtime, {
+    label: "environment-catalog:remember",
+    scheduler: commandScheduler,
+    concurrency: serial,
+    execute: (environmentId: EnvironmentIdType) =>
+      EnvironmentRegistry.EnvironmentRegistry.pipe(
+        Effect.flatMap((registry) => registry.remember(environmentId)),
       ),
   });
   const setEnabled = createRuntimeCommand(runtime, {
@@ -224,6 +241,7 @@ export function createEnvironmentCatalogAtoms<R, E>(
     sessionGenerationAtom,
     register,
     remove,
+    remember,
     removeRoute,
     reorderRoutes,
     retryNow,

@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import {
+  BearerConnectionRegistration,
   type ConnectionCatalogEntry,
   type ConnectionCredential,
   type ConnectionProfile,
@@ -125,6 +126,16 @@ export class EnvironmentRegistry extends Context.Service<
       | ConnectionAttemptError
       | EnvironmentNotRegisteredError
       | PlatformEnvironmentRemovalError
+    >;
+    /**
+     * Saves a session-only environment, the one a missing keyring kept in memory, without
+     * reconnecting it. Fails with the keyring error while there is still none.
+     */
+    readonly remember: (
+      environmentId: EnvironmentId,
+    ) => Effect.Effect<
+      void,
+      Persistence.ConnectionPersistenceError | EnvironmentNotRegisteredError
     >;
     /**
      * Removing an environment's last route removes the environment, the same as
@@ -537,6 +548,52 @@ export const make = Effect.gen(function* () {
   const persistedRoutes = (entry: ConnectionCatalogEntry) =>
     connectionRoutes(entry).map((route) => route.target as PersistedConnectionTarget);
 
+  const removeSessionCredentials = (routes: ReadonlyArray<ConnectionRoute>) =>
+    Effect.forEach(
+      routes,
+      ({ target }) =>
+        target._tag === "BearerConnectionTarget"
+          ? credentials.removeSession(target.connectionId)
+          : Effect.void,
+      { discard: true },
+    );
+
+  /**
+   * Writes a session-only environment whole: every route's credential may exist only in memory,
+   * and its on/off and pin choices were never saved.
+   */
+  const saveSessionEntryLocked = Effect.fn("EnvironmentRegistry.saveSessionEntryLocked")(function* (
+    entry: ConnectionCatalogEntry,
+  ) {
+    const environmentId = entry.target.environmentId;
+    const routes = persistedRoutes(entry);
+    for (const { target, profile } of connectionRoutes(entry)) {
+      if (target._tag !== "BearerConnectionTarget" || Option.isNone(profile)) continue;
+      const credential = yield* credentials.get(target.connectionId).pipe(
+        Effect.mapError(
+          (error) =>
+            new Persistence.ConnectionPersistenceError({
+              operation: "register-connection",
+              message: error.message,
+            }),
+        ),
+      );
+      if (Option.isNone(credential)) continue;
+      yield* registrations.register(
+        new BearerConnectionRegistration({
+          target,
+          profile: profile.value,
+          credential: credential.value,
+        }),
+        routes,
+      );
+    }
+    yield* registrations.setEnabled(environmentId, entry.enabled);
+    yield* registrations.setPinned(environmentId, entry.pinned === true);
+    yield* Ref.update(persistedEnvironmentIds, (current) => new Set(current).add(environmentId));
+    yield* removeSessionCredentials(connectionRoutes(entry));
+  });
+
   /**
    * Pull request routing trust and an unsupported verdict both belong to the saved addresses: a changed set may
    * reach a different server, so both are dropped and the next connection decides.
@@ -605,11 +662,38 @@ export const make = Effect.gen(function* () {
           }
           entry = entryWithLabel(next.entry, reported);
         }
-        yield* registrations.register(registration, persistedRoutes(entry));
-        yield* Ref.update(persistedEnvironmentIds, (current) =>
-          new Set(current).add(environmentId),
+        const { sessionOnly: heldInMemory, ...saveable } = entry;
+        // A session-only environment's other routes have no saved credential yet.
+        if (heldInMemory === true) {
+          yield* credentials.putSession(registration.target.connectionId, registration.credential);
+        }
+        const saved = yield* (
+          heldInMemory === true
+            ? saveSessionEntryLocked(saveable)
+            : registrations
+                .register(registration, persistedRoutes(saveable))
+                .pipe(
+                  Effect.andThen(
+                    Ref.update(persistedEnvironmentIds, (current) =>
+                      new Set(current).add(environmentId),
+                    ),
+                  ),
+                  Effect.andThen(removeSessionCredentials(connectionRoutes(saveable))),
+                )
+        ).pipe(
+          Effect.as(true),
+          Effect.catchIf(
+            (error) => error.reason === "keyring-unavailable",
+            () => Effect.succeed(false),
+          ),
         );
-        yield* installEntryLocked(entry);
+        if (saved) {
+          yield* installEntryLocked(saveable);
+        } else {
+          // No keyring can encrypt it, so it stays usable until Noli quits and is never written.
+          yield* credentials.putSession(registration.target.connectionId, registration.credential);
+          yield* installEntryLocked({ ...saveable, sessionOnly: true });
+        }
         return true;
       }),
     );
@@ -625,7 +709,14 @@ export const make = Effect.gen(function* () {
     if (next.addressesChanged) {
       yield* forgetRoutingTrust(environmentId, "set-connection-routes");
     }
-    yield* registrations.setRoutes(environmentId, persistedRoutes(next.entry));
+    if (previous.sessionOnly === true) {
+      const kept = new Set(routes.map((route) => connectionRouteId(route.target)));
+      yield* removeSessionCredentials(
+        connectionRoutes(previous).filter((route) => !kept.has(connectionRouteId(route.target))),
+      );
+    } else {
+      yield* registrations.setRoutes(environmentId, persistedRoutes(next.entry));
+    }
     yield* installEntryLocked(next.entry);
   });
 
@@ -732,6 +823,15 @@ export const make = Effect.gen(function* () {
               .put(registration.target.connectionId, registration.credential)
               .pipe(
                 Effect.as(true),
+                // Platforms register again on every launch, so a bearer no keyring can store
+                // only needs to last this session.
+                Effect.catchIf(
+                  (error) => error.failureCause === "keyring_unavailable",
+                  () =>
+                    credentials
+                      .putSession(registration.target.connectionId, registration.credential)
+                      .pipe(Effect.as(true)),
+                ),
                 Effect.catch((error) =>
                   Effect.logWarning("Could not store the platform bearer credential.", {
                     environmentId: target.environmentId,
@@ -888,10 +988,16 @@ export const make = Effect.gen(function* () {
         environmentId,
       });
     }
-    yield* getEntry(environmentId);
-
-    yield* pullRequestRoutingPermissions.forget(environmentId);
-    yield* registrations.remove(environmentId);
+    const entry = yield* getEntry(environmentId);
+    // A session-only environment saved nothing, unless it replaced one that was saved.
+    if (
+      entry.sessionOnly !== true ||
+      (yield* Ref.get(persistedEnvironmentIds)).has(environmentId)
+    ) {
+      yield* pullRequestRoutingPermissions.forget(environmentId);
+      yield* registrations.remove(environmentId);
+    }
+    if (entry.sessionOnly === true) yield* removeSessionCredentials(connectionRoutes(entry));
     yield* Ref.update(persistedEnvironmentIds, (current) => {
       const next = new Set(current);
       next.delete(environmentId);
@@ -927,6 +1033,29 @@ export const make = Effect.gen(function* () {
 
   const remove = Effect.fn("EnvironmentRegistry.remove")(function* (environmentId: EnvironmentId) {
     return yield* withLeaseLock(environmentId, removeLocked(environmentId));
+  });
+
+  const remember = Effect.fn("EnvironmentRegistry.remember")(function* (
+    environmentId: EnvironmentId,
+  ) {
+    yield* withLeaseLock(
+      environmentId,
+      Effect.gen(function* () {
+        const { sessionOnly, ...next } = yield* getEntry(environmentId);
+        if (sessionOnly !== true) return;
+        yield* saveSessionEntryLocked(next);
+        // The connection itself is unchanged, so the live service keeps running.
+        const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
+        if (lease !== undefined) {
+          yield* SubscriptionRef.update(serviceScopes, (current) =>
+            new Map(current).set(environmentId, { ...lease, entry: next }),
+          );
+        }
+        yield* SubscriptionRef.update(entries, (current) =>
+          new Map(current).set(environmentId, next),
+        );
+      }).pipe(Effect.uninterruptible),
+    );
   });
 
   const removeRoute = Effect.fn("EnvironmentRegistry.removeRoute")(function* (
@@ -984,7 +1113,10 @@ export const make = Effect.gen(function* () {
         const routes = routesWithLabel(connectionRoutes(entry), reported);
         if (routes === null) return Option.none<ConnectionCatalogEntry>();
         const next = entryWithRoutes(entry, routes);
-        if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+        if (
+          !(yield* Ref.get(platformEnvironmentIds)).has(environmentId) &&
+          entry.sessionOnly !== true
+        ) {
           yield* registrations.setRoutes(environmentId, persistedRoutes(next));
         }
         // The live service keeps running: only the labels changed.
@@ -1027,7 +1159,10 @@ export const make = Effect.gen(function* () {
         if (entry.enabled === enabled && !retryUnsupported) {
           return;
         }
-        if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
+        if (
+          !(yield* Ref.get(platformEnvironmentIds)).has(environmentId) &&
+          entry.sessionOnly !== true
+        ) {
           yield* registrations.setEnabled(environmentId, enabled);
         }
         // A cached rejection can outlive a server update.
@@ -1070,7 +1205,7 @@ export const make = Effect.gen(function* () {
         if ((entry.pinned === true) === pinned) {
           return;
         }
-        yield* registrations.setPinned(environmentId, pinned);
+        if (entry.sessionOnly !== true) yield* registrations.setPinned(environmentId, pinned);
         yield* Ref.update(pinnedEnvironmentIds, (current) => {
           const next = new Set(current);
           if (pinned) next.add(environmentId);
@@ -1172,6 +1307,7 @@ export const make = Effect.gen(function* () {
     assertKnownAddress,
     reconcilePlatform,
     remove,
+    remember,
     removeRoute,
     reorderRoutes,
     followServerLabel,

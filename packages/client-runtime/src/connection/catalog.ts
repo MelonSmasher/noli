@@ -59,6 +59,11 @@ export interface ConnectionCatalogEntry {
   readonly unsupportedReason?: string;
   /** Set with `unsupportedReason` when the verdict was a protocol mismatch; older entries carry the reason alone. */
   readonly versionSkew?: ConnectionVersionSkew;
+  /**
+   * Saving it failed only because no OS keyring could encrypt it, so it and its credential live in
+   * memory until Noli quits. `EnvironmentRegistry.remember` retries the save.
+   */
+  readonly sessionOnly?: true;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(

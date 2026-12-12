@@ -125,6 +125,8 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     readonly configEvents?: Stream.Stream<ServerConfigStreamEvent>;
     readonly beforeProfilePut?: Effect.Effect<void, ConnectionTransientError>;
     readonly beforeSetRoutes?: Effect.Effect<void>;
+    /** Runs before every registration store write, as a platform with no keyring refuses them all. */
+    readonly beforeRegistrationWrite?: Effect.Effect<void, Persistence.ConnectionPersistenceError>;
   },
 ) {
   const storedTargets = yield* Ref.make<ReadonlyArray<ConnectionTarget>>(initialTargets);
@@ -152,7 +154,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     listRemoved: Ref.get(storedRemoved).pipe(Effect.map((ids) => [...ids])),
     listPinned: Ref.get(storedPinned).pipe(Effect.map((ids) => [...ids])),
   });
-  const registrationStore = Persistence.ConnectionRegistrationStore.of({
+  const storedRegistrations = Persistence.ConnectionRegistrationStore.of({
     register: (registration, routes) =>
       Effect.gen(function* () {
         yield* options?.beforeRegistrationRegister?.(registration) ?? Effect.void;
@@ -239,6 +241,23 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
         return next;
       }),
   });
+  const registrationWrites = yield* Ref.make(0);
+  const write = Ref.update(registrationWrites, (count) => count + 1).pipe(
+    Effect.andThen(options?.beforeRegistrationWrite ?? Effect.void),
+  );
+  const registrationStore = Persistence.ConnectionRegistrationStore.of({
+    register: (registration, routes) =>
+      Effect.andThen(write, storedRegistrations.register(registration, routes)),
+    setRoutes: (environmentId, routes) =>
+      Effect.andThen(write, storedRegistrations.setRoutes(environmentId, routes)),
+    remove: (environmentId, removeOptions) =>
+      Effect.andThen(write, storedRegistrations.remove(environmentId, removeOptions)),
+    setEnabled: (environmentId, enabled) =>
+      Effect.andThen(write, storedRegistrations.setEnabled(environmentId, enabled)),
+    forgetRemoved: Effect.andThen(write, storedRegistrations.forgetRemoved),
+    setPinned: (environmentId, pinned) =>
+      Effect.andThen(write, storedRegistrations.setPinned(environmentId, pinned)),
+  });
   const cacheStore = Persistence.EnvironmentCacheStore.of({
     loadShell: (environmentId) =>
       Ref.get(shellCache).pipe(
@@ -302,7 +321,7 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
         return next;
       }),
   });
-  const credentialStore = ConnectionCredentialStore.ConnectionCredentialStore.of({
+  const credentialStore = ConnectionCredentialStore.make({
     get: (connectionId) =>
       Ref.get(storedCredentials).pipe(
         Effect.map((current) => Option.fromUndefinedOr(current.get(connectionId))),
@@ -422,6 +441,8 @@ const makeHarness = Effect.fn("TestEnvironmentRegistry.makeHarness")(function* (
     storedCredentials,
     storedDisabled,
     storedPinned,
+    registrationWrites,
+    credentialStore,
     networkStatus,
     connectedRoutes,
   };
@@ -815,12 +836,61 @@ describe("EnvironmentRegistry", () => {
         failCredentialWrites = true;
         yield* registry.reconcilePlatform([registration("new-bearer")]);
         expect(yield* preparedToken).toBe("old-bearer");
+        expect((yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId)).toEqual(
+          new BearerConnectionCredential({ token: "old-bearer" }),
+        );
 
         failCredentialWrites = false;
         yield* registry.reconcilePlatform([registration("new-bearer")]);
 
         expect(yield* preparedToken).toBe("new-bearer");
         expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("a platform bearer no keyring can store connects for this session", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness([], [], [], {
+        beforeCredentialPut: () =>
+          Effect.fail(
+            new ConnectionTransientError({
+              reason: "remote-unavailable",
+              detail: "No keyring is available.",
+              failureCause: "keyring_unavailable",
+            }),
+          ),
+      });
+
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.reconcilePlatform([
+          new BearerConnectionRegistration({
+            target: BEARER_TARGET,
+            profile: BEARER_PROFILE,
+            credential: BEARER_CREDENTIAL,
+          }),
+        ]);
+        yield* awaitConnectionState(
+          registry,
+          BEARER_TARGET.environmentId,
+          (state) => state.phase === "connected",
+        );
+        const prepared = yield* registry.run(
+          BEARER_TARGET.environmentId,
+          Effect.flatMap(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+            SubscriptionRef.get(supervisor.prepared),
+          ),
+        );
+        expect(Option.getOrThrow(prepared).httpAuthorization).toEqual({
+          _tag: "Bearer",
+          token: BEARER_CREDENTIAL.token,
+        });
+        expect((yield* Ref.get(harness.storedCredentials)).size).toBe(0);
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(BEARER_TARGET.environmentId)
+            ?.sessionOnly,
+        ).toBeUndefined();
       }).pipe(Effect.provide(harness.layer), Effect.scoped);
     }),
   );
@@ -1089,5 +1159,118 @@ describe("EnvironmentRegistry routes", () => {
           expect(yield* Ref.get(harness.storedPinned)).toEqual(new Set());
         }).pipe(Effect.provide(harness.layer), Effect.scoped);
       }),
+  );
+});
+
+describe("EnvironmentRegistry without a keyring", () => {
+  const keyringRefusal = new Persistence.ConnectionPersistenceError({
+    operation: "register-connection",
+    message: "No keyring is available.",
+    reason: "keyring-unavailable",
+  });
+  const registration = new BearerConnectionRegistration({
+    target: BEARER_TARGET,
+    profile: BEARER_PROFILE,
+    credential: BEARER_CREDENTIAL,
+  });
+  const environmentId = BEARER_TARGET.environmentId;
+
+  const makeKeyringHarness = Effect.fn(function* () {
+    const keyringMissing = yield* Ref.make(true);
+    const harness = yield* makeHarness([], [], [], {
+      beforeRegistrationWrite: Effect.flatMap(Ref.get(keyringMissing), (missing) =>
+        missing ? Effect.fail(keyringRefusal) : Effect.void,
+      ),
+    });
+    return { ...harness, keyringMissing };
+  });
+
+  it.effect("keeps the connection for this session and remembers it once a keyring exists", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeKeyringHarness();
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        expect(yield* registry.register(registration)).toBe(true);
+        expect((yield* SubscriptionRef.get(registry.entries)).get(environmentId)).toMatchObject({
+          target: BEARER_TARGET,
+          sessionOnly: true,
+        });
+        yield* awaitConnectionState(
+          registry,
+          environmentId,
+          (state) => state.phase === "connected",
+        );
+        const prepared = yield* registry.run(
+          environmentId,
+          Effect.flatMap(EnvironmentSupervisor.EnvironmentSupervisor, (supervisor) =>
+            SubscriptionRef.get(supervisor.prepared),
+          ),
+        );
+        expect(Option.getOrThrow(prepared).httpAuthorization).toEqual({
+          _tag: "Bearer",
+          token: BEARER_CREDENTIAL.token,
+        });
+        expect(yield* Ref.get(harness.storedTargets)).toEqual([]);
+        expect((yield* Ref.get(harness.storedCredentials)).size).toBe(0);
+
+        expect(yield* Effect.flip(registry.remember(environmentId))).toEqual(keyringRefusal);
+        expect((yield* SubscriptionRef.get(registry.entries)).get(environmentId)?.sessionOnly).toBe(
+          true,
+        );
+        expect(yield* Ref.get(harness.storedTargets)).toEqual([]);
+
+        yield* Ref.set(harness.keyringMissing, false);
+        yield* registry.remember(environmentId);
+        expect(
+          (yield* SubscriptionRef.get(registry.entries)).get(environmentId)?.sessionOnly,
+        ).toBeUndefined();
+        expect(yield* Ref.get(harness.storedTargets)).toEqual([BEARER_TARGET]);
+        expect((yield* Ref.get(harness.storedCredentials)).get(BEARER_TARGET.connectionId)).toEqual(
+          BEARER_CREDENTIAL,
+        );
+        expect(yield* Ref.get(harness.sessions)).toHaveLength(1);
+        expect(yield* Ref.get(harness.releasedSessions)).toBe(0);
+        expect((yield* registry.state(environmentId)).phase).toBe("connected");
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("still fails a registration whose save fails for another reason", () =>
+    Effect.gen(function* () {
+      const failure = new Persistence.ConnectionPersistenceError({
+        operation: "register-connection",
+        message: "Disk full.",
+      });
+      const harness = yield* makeHarness([], [], [], {
+        beforeRegistrationWrite: Effect.fail(failure),
+      });
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        expect(yield* Effect.flip(registry.register(registration))).toEqual(failure);
+        expect((yield* SubscriptionRef.get(registry.entries)).has(environmentId)).toBe(false);
+        expect(yield* harness.credentialStore.get(BEARER_TARGET.connectionId)).toEqual(
+          Option.none(),
+        );
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
+  );
+
+  it.effect("removes a session-only connection without writing anything", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeKeyringHarness();
+      yield* Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.register(registration);
+        const attempted = yield* Ref.get(harness.registrationWrites);
+        yield* registry.setPinned(environmentId, true);
+
+        yield* registry.remove(environmentId);
+        expect(yield* Ref.get(harness.registrationWrites)).toBe(attempted);
+        expect((yield* SubscriptionRef.get(registry.entries)).has(environmentId)).toBe(false);
+        expect(yield* harness.credentialStore.get(BEARER_TARGET.connectionId)).toEqual(
+          Option.none(),
+        );
+      }).pipe(Effect.provide(harness.layer), Effect.scoped);
+    }),
   );
 });
