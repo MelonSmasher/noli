@@ -77,7 +77,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
   /** Instances that share one Claude config directory share one sign-in. */
   readonly credentialKey: string;
   readonly binaryPath: string;
-  /** The instance's Claude environment, including CLAUDE_CONFIG_DIR when it has its own home. */
+  /** The instance's Claude environment, with CLAUDE_CONFIG_DIR set to Noli's home for Claude. */
   readonly environment: NodeJS.ProcessEnv;
   /** Re-probes the provider after its sign-in changed. */
   readonly onChanged: Effect.Effect<void>;

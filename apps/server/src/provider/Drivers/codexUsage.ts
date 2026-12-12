@@ -557,15 +557,15 @@ export const codexUsageReader: ProviderUsageReader<
     }
     return speeds;
   }),
-  directories: Effect.fn("codexUsageReader.directories")(function* ({ config, environment }) {
+  // Every Codex instance shares Noli's one home; its sessions are the only ones read.
+  directories: Effect.fn("codexUsageReader.directories")(function* ({
+    config,
+    instanceId,
+    stateDir,
+  }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
-    const environmentHome = environment.CODEX_HOME?.trim();
-    const layout = yield* resolveCodexHomeLayout(
-      config.setupMode !== "managed" && !config.homePath.trim() && environmentHome
-        ? { ...config, homePath: environmentHome }
-        : config,
-    );
-    return [{ dir: path.resolve(layout.sharedHomePath, "sessions") }];
+    const layout = yield* resolveCodexHomeLayout(stateDir, instanceId);
+    return [{ dir: path.join(layout.sharedHomePath, "sessions") }];
   }),
 };

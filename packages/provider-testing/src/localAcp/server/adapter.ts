@@ -16,7 +16,7 @@ import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSess
 import * as ProviderContinuationRequests from "@noli/provider-core/server/ProviderContinuationRequests";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@noli/provider-core/server/failure";
 import {
@@ -188,7 +188,7 @@ export const createLocalAcpAdapterV2 = Effect.fn("createLocalAcpAdapterV2")(
     return yield* makeLocalAcpAdapterV2({
       instanceId: input.instanceId,
       settings: { ...input.config, enabled: input.enabled },
-      environment: yield* mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
+      environment: stripAppImageRuntimeEnv(hostEnvironment),
       selfInvocation,
       ...(sessionReports === undefined ? {} : { sessionReports }),
       continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,

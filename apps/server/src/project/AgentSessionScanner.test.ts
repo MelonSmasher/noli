@@ -32,6 +32,7 @@ import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
+import { claudeManagedHome, codexManagedSharedHome } from "../provider/managedHomes.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 
@@ -86,6 +87,24 @@ const layerRuntimeRepository = (imported: ScannerTestInput["importedTranscripts"
       ),
   });
 
+// The scanner reads Noli's own homes under the state dir; each test links them to its fixtures.
+const layerManagedHomes = (input: ScannerTestInput) =>
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      for (const [home, fixture] of [
+        [claudeManagedHome(path, stateDir), input.claudeHomePath],
+        [codexManagedSharedHome(path, stateDir), input.codexHomePath],
+      ] as const) {
+        yield* fileSystem.makeDirectory(path.dirname(home), { recursive: true });
+        yield* fileSystem.remove(home, { force: true });
+        yield* fileSystem.symlink(fixture, home);
+      }
+    }),
+  );
+
 const layerScannerTest = (input: ScannerTestInput) =>
   (input.processRunner === undefined
     ? AgentSessionScanner.layer
@@ -93,18 +112,15 @@ const layerScannerTest = (input: ScannerTestInput) =>
         Layer.provide(input.processRunner),
       )
   ).pipe(
+    Layer.provide(layerManagedHomes(input)),
     Layer.provide(
       Layer.mergeAll(
         ServerSettings.layerTest({
           providerInstances: {
             [ProviderInstanceId.make("claudeAgent")]: {
               driver: ProviderDriverKind.make("claudeAgent"),
-              config: { homePath: input.claudeHomePath },
             },
-            [ProviderInstanceId.make("codex")]: {
-              driver: ProviderDriverKind.make("codex"),
-              config: { homePath: input.codexHomePath },
-            },
+            [ProviderInstanceId.make("codex")]: { driver: ProviderDriverKind.make("codex") },
             ...input.providerInstances,
           },
         }),
@@ -192,14 +208,10 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
     const claudeHomePath = yield* makeTempDir("noli-large-id-claude-");
     const codexHomePath = yield* makeTempDir("noli-large-id-codex-");
     const workspace = yield* makeTempDir("noli-large-id-workspace-");
-    const filePath = path.join(
-      codexHomePath,
-      "sessions",
-      "2026",
-      "08",
-      "24",
-      "rollout-identity.jsonl",
-    );
+    const sessionFile = path.join("sessions", "2026", "08", "24", "rollout-identity.jsonl");
+    const filePath = path.join(codexHomePath, sessionFile);
+    // The scanner reaches the file through the managed home's link, so match by its place there.
+    const isTranscript = (target: string) => target.endsWith(sessionFile);
     const replacementPath = `${filePath}.replacement`;
     const savedPath = `${filePath}.saved`;
     for (const [target, sessionId] of [
@@ -226,7 +238,7 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
     const birthtime = Option.some(DateTime.toDateUtc(DateTime.makeUnsafe(nowMs)));
     const ids = new Map<bigint, bigint>();
     const effectIdentity = (target: string, info: FileSystem.File.Info) => {
-      if (target !== filePath) return info;
+      if (!isTranscript(target)) return info;
       const realInode = Option.getOrThrow(info.ino);
       const inode = ids.get(realInode) ?? (ids.size === 0 ? originalInode : replacementInode);
       ids.set(realInode, inode);
@@ -238,7 +250,7 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
       stat: (target) =>
         fileSystem.stat(target).pipe(Effect.map((info) => effectIdentity(target, info))),
       open: (target, options) => {
-        if (target === filePath) opens += 1;
+        if (isTranscript(target)) opens += 1;
         return fileSystem.open(target, options).pipe(
           Effect.map((file) => ({
             ...file,
@@ -248,8 +260,10 @@ const makeFileIdentityFixture = Effect.fn("AgentSessionScanner.test.makeFileIden
         );
       },
     });
+    // The scanner outlives this layer, so its state dir, which links the homes, is the test's.
+    const configBaseDir = yield* makeTempDir("noli-large-id-base-");
     const scanner = yield* AgentSessionScanner.AgentSessionScanner.pipe(
-      Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })),
+      Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath, configBaseDir })),
       Effect.provideService(FileSystem.FileSystem, simulatedFileSystem),
     );
     return {
@@ -397,25 +411,24 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect("scans each distinct home across multiple instances once", () =>
+    it.effect("scans the home every instance shares once", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const claudeHomePath = yield* makeTempDir("noli-claude-home-");
         const codexHomePath = yield* makeTempDir("noli-codex-home-");
-        const otherCodexHome = yield* makeTempDir("noli-codex-other-");
         const workspace = yield* makeTempDir("noli-workspace-");
-        const otherWorkspace = yield* makeTempDir("noli-workspace-other-");
-
-        for (const [home, cwd] of [
-          [codexHomePath, workspace],
-          [otherCodexHome, otherWorkspace],
-        ] as const) {
-          yield* writeTranscript({
-            filePath: path.join(home, "sessions", "2026", "01", "01", "rollout-session.jsonl"),
-            contents: codexRolloutLine(cwd),
-            mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-          });
-        }
+        yield* writeTranscript({
+          filePath: path.join(
+            codexHomePath,
+            "sessions",
+            "2026",
+            "01",
+            "01",
+            "rollout-session.jsonl",
+          ),
+          contents: codexRolloutLine(workspace),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
 
         const result = yield* runScan({
           claudeHomePath,
@@ -423,73 +436,14 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           providerInstances: {
             [ProviderInstanceId.make("codex-personal")]: {
               driver: ProviderDriverKind.make("codex"),
-              config: { homePath: codexHomePath },
             },
-            [ProviderInstanceId.make("codex-work")]: {
-              driver: ProviderDriverKind.make("codex"),
-              config: { homePath: otherCodexHome },
-            },
+            [ProviderInstanceId.make("codex-work")]: { driver: ProviderDriverKind.make("codex") },
           },
         });
 
-        expect(result.candidates).toHaveLength(2);
-        expect(result.candidates.map((candidate) => candidate.threadCount)).toEqual([1, 1]);
-        expect(result.candidates.map((candidate) => candidate.path).sort()).toEqual(
-          [workspace, otherWorkspace].sort(),
-        );
-      }),
-    );
-
-    it.effect("honors provider instance home directory environment variables", () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const claudeHomePath = yield* makeTempDir("noli-claude-legacy-");
-        const codexHomePath = yield* makeTempDir("noli-codex-legacy-");
-        const claudeEnvironmentHome = yield* makeTempDir("noli-claude-env-");
-        const codexEnvironmentHome = yield* makeTempDir("noli-codex-env-");
-        const claudeWorkspace = yield* makeTempDir("noli-workspace-claude-");
-        const codexWorkspace = yield* makeTempDir("noli-workspace-codex-");
-        yield* writeTranscript({
-          filePath: path.join(claudeEnvironmentHome, "projects", "-actual", "session.jsonl"),
-          contents: claudeSessionLine(claudeWorkspace),
-          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-        });
-        yield* writeTranscript({
-          filePath: path.join(
-            codexEnvironmentHome,
-            "sessions",
-            "2026",
-            "01",
-            "01",
-            "rollout-session.jsonl",
-          ),
-          contents: codexRolloutLine(codexWorkspace),
-          mtimeMs: Date.parse("2026-01-02T00:00:00.000Z"),
-        });
-
-        const result = yield* runScan({
-          claudeHomePath,
-          codexHomePath,
-          providerInstances: {
-            [ProviderInstanceId.make("claudeAgent")]: {
-              driver: ProviderDriverKind.make("claudeAgent"),
-              environment: [
-                { name: "CLAUDE_CONFIG_DIR", value: claudeEnvironmentHome, sensitive: false },
-              ],
-              config: {},
-            },
-            [ProviderInstanceId.make("codex")]: {
-              driver: ProviderDriverKind.make("codex"),
-              environment: [{ name: "CODEX_HOME", value: codexEnvironmentHome, sensitive: false }],
-              config: {},
-            },
-          },
-        });
-
-        expect(result.candidates.map((candidate) => [candidate.path, candidate.sources])).toEqual([
-          [codexWorkspace, ["codex"]],
-          [claudeWorkspace, ["claudeAgent"]],
-        ]);
+        expect(
+          result.candidates.map((candidate) => [candidate.path, candidate.threadCount]),
+        ).toEqual([[workspace, 1]]);
       }),
     );
 
@@ -989,47 +943,6 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           ["Review this code", "Looks good"],
           ["Fix the project", "Done"],
         ]);
-      }),
-    );
-
-    it.effect("keeps the provider instance that owns a custom session home", () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
-        yield* TestClock.setTime(nowMs);
-        const claudeHomePath = yield* makeTempDir("noli-claude-home-");
-        const codexHomePath = yield* makeTempDir("noli-codex-home-");
-        const customHome = yield* makeTempDir("noli-codex-custom-");
-        const workspace = yield* makeTempDir("noli-workspace-");
-
-        yield* writeTranscript({
-          filePath: path.join(customHome, "sessions", "2026", "08", "24", "rollout-custom.jsonl"),
-          contents: [
-            encodeTranscriptRecord({
-              type: "session_meta",
-              payload: { id: "custom-session", cwd: workspace },
-            }),
-            encodeTranscriptRecord({
-              type: "event_msg",
-              payload: { type: "user_message", message: "Use my work account" },
-            }),
-          ].join("\n"),
-          mtimeMs: nowMs,
-        });
-
-        const threads = yield* runRecentThreads({
-          claudeHomePath,
-          codexHomePath,
-          workspaceRoot: workspace,
-          providerInstances: {
-            [ProviderInstanceId.make("codex-work")]: {
-              driver: ProviderDriverKind.make("codex"),
-              config: { homePath: customHome },
-            },
-          },
-        });
-
-        expect(threads[0]?.providerInstanceId).toBe("codex-work");
       }),
     );
 

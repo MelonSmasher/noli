@@ -59,10 +59,6 @@
       "types": "./src/server/IdAllocator.ts",
       "import": "./src/server/IdAllocator.ts"
     },
-    "./server/instanceEnvironment": {
-      "types": "./src/server/instanceEnvironment.ts",
-      "import": "./src/server/instanceEnvironment.ts"
-    },
     "./server/instanceIdentity": {
       "types": "./src/server/instanceIdentity.ts",
       "import": "./src/server/instanceIdentity.ts"

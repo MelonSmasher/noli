@@ -67,7 +67,6 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import { ProviderDriverError } from "@noli/provider-core/server/errors";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@noli/provider-core/server/maintenanceResolver";
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
 import * as ProviderHostPathWatcher from "./ProviderHostPathWatcher.ts";
@@ -84,14 +83,18 @@ const encodeServerProvider = Schema.encodeSync(ServerProvider);
 const defaultClaudeSettings: ClaudeRuntimeSettings = {
   ...Schema.decodeSync(ClaudeSettings)({}),
   binaryPath: "claude",
+  // A home that does not exist: these cases read no Claude settings.
+  homePath: "/nonexistent/noli-claude-home",
 };
 const decodeCodexSettingsSchema = Schema.decodeSync(CodexSettings);
 const decodeCodexSettings = ({
   binaryPath,
+  homePath = "",
   ...settings
-}: Partial<CodexSettings> & { readonly binaryPath: string }): CodexRuntimeSettings => ({
+}: Partial<CodexRuntimeSettings> & { readonly binaryPath: string }): CodexRuntimeSettings => ({
   ...decodeCodexSettingsSchema(settings),
   binaryPath,
+  homePath,
 });
 const defaultCodexSettings = decodeCodexSettings({ binaryPath: "codex" });
 
@@ -2910,20 +2913,8 @@ it.layer(
       ),
     );
 
-    it.effect.each([
-      { source: "inherited HTTPS endpoint", baseUrl: "https://proxy.example/api", overrides: [] },
-      {
-        source: "instance HTTP endpoint overriding Anthropic",
-        baseUrl: "https://api.anthropic.com",
-        overrides: [
-          { name: "ANTHROPIC_BASE_URL", value: "http://localhost:8080", sensitive: false },
-        ],
-      },
-    ])("keeps Claude ready with an empty first-party account: $source", ({ baseUrl, overrides }) =>
+    it.effect("keeps Claude ready with an empty first-party account behind an HTTPS endpoint", () =>
       Effect.gen(function* () {
-        const environment = yield* mergeProviderInstanceEnvironment(overrides, {
-          ANTHROPIC_BASE_URL: baseUrl,
-        });
         const status = yield* checkClaudeProviderStatus(
           defaultClaudeSettings,
           claudeCapabilities({
@@ -2931,7 +2922,7 @@ it.layer(
             apiKeySource: "none",
             apiProvider: "firstParty",
           }),
-          environment,
+          { ANTHROPIC_BASE_URL: "https://proxy.example/api" },
         );
         assert.strictEqual(status.status, "ready");
         assert.strictEqual(status.auth.status, "authenticated");
@@ -3000,13 +2991,9 @@ it.layer(
     );
 
     it.effect.each(["https://api.anthropic.com"])(
-      "keeps Claude logged out when the instance endpoint is %s",
+      "keeps Claude logged out when the endpoint is %s",
       (baseUrl) =>
         Effect.gen(function* () {
-          const environment = yield* mergeProviderInstanceEnvironment(
-            [{ name: "ANTHROPIC_BASE_URL", value: baseUrl, sensitive: false }],
-            { ANTHROPIC_BASE_URL: "https://proxy.example/api" },
-          );
           const status = yield* checkClaudeProviderStatus(
             defaultClaudeSettings,
             claudeCapabilities({
@@ -3014,7 +3001,7 @@ it.layer(
               apiKeySource: "none",
               apiProvider: "firstParty",
             }),
-            environment,
+            { ANTHROPIC_BASE_URL: baseUrl },
           );
           assert.strictEqual(status.status, "error");
           assert.strictEqual(status.auth.status, "unauthenticated");

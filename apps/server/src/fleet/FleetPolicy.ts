@@ -25,7 +25,6 @@ import * as Semaphore from "effect/Semaphore";
 import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
-import { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
@@ -33,7 +32,7 @@ import {
   PORTABLE_POLICY_FIELDS,
   decodePolicySetting,
   encodePolicySetting,
-  policyApplication,
+  policyFieldClass,
 } from "./policyFields.ts";
 
 /** The replicated layers: per field, the value this machine's fleet and machine heads agree on. */
@@ -54,21 +53,21 @@ export type FleetPolicyScope = "fleet" | "machine";
 
 /**
  * Settings as this machine uses them: settings.json, then the fleet profile, then this machine's
- * profile. Local-only settings are never replicated, so the file decides them. A value naming an
- * instance this machine lacks, or a field this version does not know, waits instead of applying.
+ * profile. Local-only settings are never replicated, so the file decides them. A field this
+ * version does not know waits instead of applying. Instance ids derive from account ids, so a
+ * model selection applies as it is: it names the same account on every machine.
  */
 export const applyPolicySnapshot = (
   settings: ServerSettings,
   snapshot: FleetPolicySnapshot,
 ): ServerSettings => {
   if (snapshot.fleet.size === 0 && snapshot.machine.size === 0) return settings;
-  const instances = new Set(Object.keys(deriveProviderInstanceConfigMap(settings)));
   const result: Record<string, unknown> = { ...settings };
   const defaults: Record<string, unknown> = DEFAULT_SERVER_SETTINGS;
   for (const layer of [snapshot.fleet, snapshot.machine]) {
     for (const [field, desired] of layer) {
       if (desired.mode === "inherit") continue;
-      if (policyApplication(field, desired, instances) === "keep") continue;
+      if (policyFieldClass(field) !== "portable") continue;
       const name = field.slice(1);
       if (desired.mode === "default") {
         if (defaults[name] === undefined) delete result[name];

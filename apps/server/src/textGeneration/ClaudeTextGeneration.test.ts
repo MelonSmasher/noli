@@ -70,6 +70,8 @@ function withFakeClaudeEnv<A, E, R>(
     cwdMustNotBe?: string;
     settingsLog?: string;
     claudeConfig?: Partial<ClaudeSettings>;
+    /** `CLAUDE_CONFIG_DIR`; a missing directory in the case's temp dir by default. */
+    homePath?: string;
   },
   effectFn: (textGeneration: TextGeneration.TextGeneration["Service"]) => Effect.Effect<A, E, R>,
 ) {
@@ -107,7 +109,11 @@ function withFakeClaudeEnv<A, E, R>(
     };
 
     // `claude` resolves to the fake CLI on this environment's PATH.
-    const config = { ...decodeClaudeSettings(input.claudeConfig ?? {}), binaryPath: "claude" };
+    const config = {
+      ...decodeClaudeSettings(input.claudeConfig ?? {}),
+      binaryPath: "claude",
+      homePath: input.homePath ?? (yield* Path.Path).join(tempDir, "claude-home"),
+    };
     const textGeneration = yield* makeClaudeTextGeneration(
       config,
       environment,
@@ -158,7 +164,8 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           argsMustNotContain: "ENDPOINT",
           expectedTools: "Read,Grep,Glob,Bash",
           settingsLog,
-          claudeConfig: { homePath: home, launchArgs: `--settings '${launchSettings}'` },
+          homePath: home,
+          claudeConfig: { launchArgs: `--settings '${launchSettings}'` },
         },
         (textGeneration) =>
           textGeneration.generateReviewGuide({
@@ -266,7 +273,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("runs Claude text generation with the configured CLAUDE_CONFIG_DIR", () =>
+  it.effect("runs Claude text generation with its CLAUDE_CONFIG_DIR", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
       const claudeConfigDir = path.join(process.cwd(), ".claude-work-test");
@@ -278,7 +285,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             },
           }),
           configDirMustBe: claudeConfigDir,
-          claudeConfig: { homePath: claudeConfigDir },
+          homePath: claudeConfigDir,
         },
         (textGeneration) =>
           Effect.gen(function* () {

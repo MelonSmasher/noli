@@ -1,15 +1,13 @@
-import type { ClaudeSettings, ProviderInstanceEnvironment } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import {
   CLAUDE_MANAGED_ENVIRONMENT,
   type ClaudeRuntimeSettings,
 } from "../../managedTools/managedExecutable.ts";
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import * as HostProcess from "@noli/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
@@ -17,38 +15,11 @@ import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
 
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
-export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
-  environment?: NodeJS.ProcessEnv,
-): Effect.fn.Return<string, never, Path.Path> {
-  const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  const homePath = config.homePath.trim();
-  if (homePath.length > 0) {
-    return path.resolve(expandHomePath(homePath, home));
-  }
-  // Inherited env vars are not shell-expanded, so a literal `~` stays literal.
-  const inherited = environment?.CLAUDE_CONFIG_DIR?.trim() ?? "";
-  if (inherited.length > 0) {
-    return path.resolve(inherited);
-  }
-  return path.resolve(path.join(home, ".claude"));
-});
-
-export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
-  baseEnv?: NodeJS.ProcessEnv,
-): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
-  const resolvedBaseEnv = baseEnv ?? process.env;
-  const homePath = config.homePath.trim();
-  if (homePath.length === 0) return resolvedBaseEnv;
-  const resolvedHomePath = yield* resolveClaudeHomePath(config);
-  return {
-    ...resolvedBaseEnv,
-    // Changing HOME hides macOS Keychain credentials; use CLAUDE_CONFIG_DIR to keep login access.
-    CLAUDE_CONFIG_DIR: resolvedHomePath,
-  };
-});
+/** Points Claude Code at Noli's home; HOME stays, so nothing else it starts moves. */
+export const makeClaudeEnvironment = (
+  config: Pick<ClaudeRuntimeSettings, "homePath">,
+  baseEnv: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv => ({ ...baseEnv, CLAUDE_CONFIG_DIR: config.homePath });
 
 // A Claude Code session that launched Noli exports these. A claude spawned with them acts as part of
 // that session: its session id, messaging socket and token, and effort.
@@ -72,26 +43,22 @@ const CLAUDE_HOST_SESSION_VARIABLES = [
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so Noli applies that override itself.
  */
 export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnvironment")(function* (
-  config: Pick<ClaudeSettings, "homePath" | "enabled">,
-  instanceEnvironment: ProviderInstanceEnvironment | undefined,
+  config: Pick<ClaudeRuntimeSettings, "homePath" | "enabled">,
   hostEnvironment: NodeJS.ProcessEnv,
 ) {
+  // Commands Claude runs inherit this env; the AppImage mount's libraries would shadow the system's.
   const baseEnvironment: NodeJS.ProcessEnv = {
-    ...hostEnvironment,
+    ...stripAppImageRuntimeEnv(hostEnvironment),
     CLAUDE_CODE_ENTRYPOINT: "noli-code",
   };
   for (const name of CLAUDE_HOST_SESSION_VARIABLES) delete baseEnvironment[name];
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (Noli itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
-  // Claude's own updater and retries stay off: Settings → Tools updates it, Noli moves turns on.
-  const environment: NodeJS.ProcessEnv = {
-    ...(yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment)),
-    ...CLAUDE_MANAGED_ENVIRONMENT,
-  };
+  const environment: NodeJS.ProcessEnv = { ...baseEnvironment, ...CLAUDE_MANAGED_ENVIRONMENT };
   // A turned-off Claude never runs, so its settings stay unread.
   if (!config.enabled) return environment;
-  const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, undefined, environment))
+  const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, environment))
     .CLAUDE_CODE_ENTRYPOINT;
   return settingsEntrypoint
     ? { ...environment, CLAUDE_CODE_ENTRYPOINT: settingsEntrypoint }
@@ -154,32 +121,24 @@ export const claudeLocalSettingsDirectory = Effect.fn("claudeLocalSettingsDirect
   }
 });
 
+/** Every Claude instance shares Noli's one home, so any account resumes any session. */
 export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationGroupKey")(
   function* (
-    config: Pick<ClaudeSettings, "homePath">,
-    environment?: NodeJS.ProcessEnv,
-  ): Effect.fn.Return<string, never, Path.Path | FileSystem.FileSystem> {
+    config: Pick<ClaudeRuntimeSettings, "homePath">,
+  ): Effect.fn.Return<string, never, FileSystem.FileSystem> {
     const fileSystem = yield* FileSystem.FileSystem;
-    const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
-    // Two instances that reach one Claude home through a symlink share sessions, so they can resume.
     // Only the key uses the real path: the spawn keeps the literal path, which names the Keychain login.
     const canonicalHomePath = yield* fileSystem
-      .realPath(resolvedHomePath)
-      .pipe(Effect.orElseSucceed(() => resolvedHomePath));
+      .realPath(config.homePath)
+      .pipe(Effect.orElseSucceed(() => config.homePath));
     return `claude:home:${canonicalHomePath}`;
   },
 );
 
-export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesCacheKey")(
-  function* (
-    config: Pick<ClaudeRuntimeSettings, "binaryPath" | "homePath">,
-    cwd?: string,
-    environment?: NodeJS.ProcessEnv,
-  ): Effect.fn.Return<string, never, Path.Path> {
-    const resolvedHomePath = yield* resolveClaudeHomePath(config, environment);
-    return `${config.binaryPath}\0${resolvedHomePath}\0${cwd ?? ""}`;
-  },
-);
+export const makeClaudeCapabilitiesCacheKey = (
+  config: Pick<ClaudeRuntimeSettings, "binaryPath" | "homePath">,
+  cwd?: string,
+) => `${config.binaryPath}\0${config.homePath}\0${cwd ?? ""}`;
 
 /** Separate spawn env from login commands to preserve literal paths, including relative inherited values. */
 export const claudeSignedOutMessage = (input: {

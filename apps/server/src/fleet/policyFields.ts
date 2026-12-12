@@ -1,7 +1,6 @@
 import * as NodeNet from "node:net";
 
 import {
-  type FleetDesiredValue,
   type FleetOperation,
   FLEET_POLICY_DOMAIN,
   FLEET_PORTABLE_SETTINGS,
@@ -15,15 +14,6 @@ import * as Schema from "effect/Schema";
 type SettingName = keyof typeof ServerSettings.fields;
 
 export const PORTABLE_POLICY_FIELDS: ReadonlySet<SettingName> = new Set(FLEET_PORTABLE_SETTINGS);
-
-const MODEL_SELECTION_FIELDS: ReadonlySet<SettingName> = new Set<SettingName>([
-  "defaultModelSelection",
-  "fallbackModelSelection",
-  "textGenerationModelSelection",
-  "sourceControlWriterModelSelection",
-  "reviewGuideModelSelection",
-  "speechPostProcessingModelSelection",
-]);
 
 const MAX_POINTER_PARTS = 3;
 const MAX_POINTER_PART_BYTES = 512;
@@ -173,43 +163,4 @@ export const validPolicyOperation = (
   if (fieldClass === "unknown") return true;
   if (fieldClass !== "portable") return false;
   return desired.mode !== "set" || settingValueValid(op.key.slice(1) as SettingName, desired.value);
-};
-
-/** Instance ids a portable value names: model selections, favorites and per-instance preferences. */
-const policyInstanceIds = (field: string, value: unknown): ReadonlyArray<string> => {
-  const name = field.slice(1) as SettingName;
-  if (typeof value !== "object" || value === null) return [];
-  if (MODEL_SELECTION_FIELDS.has(name) && !Array.isArray(value)) {
-    const id =
-      "instanceId" in value ? value.instanceId : "provider" in value ? value.provider : undefined;
-    return typeof id === "string" ? [id] : [];
-  }
-  if (name === "favorites" && Array.isArray(value)) {
-    return value.flatMap((favorite: unknown) =>
-      typeof favorite === "object" &&
-      favorite !== null &&
-      "provider" in favorite &&
-      typeof favorite.provider === "string"
-        ? [favorite.provider]
-        : [],
-    );
-  }
-  if (name === "providerModelPreferences" && !Array.isArray(value)) return Object.keys(value);
-  return [];
-};
-
-/**
- * Whether this machine applies a replicated value now, or keeps it like an unknown field. Instance
- * ids are machine-local until accounts derive them, so a value naming a missing instance waits.
- */
-export const policyApplication = (
-  field: string,
-  desired: FleetDesiredValue,
-  localInstanceIds: ReadonlySet<string>,
-): "apply" | "keep" => {
-  if (policyFieldClass(field) !== "portable") return "keep";
-  if (desired.mode !== "set") return "apply";
-  return policyInstanceIds(field, desired.value).every((id) => localInstanceIds.has(id))
-    ? "apply"
-    : "keep";
 };

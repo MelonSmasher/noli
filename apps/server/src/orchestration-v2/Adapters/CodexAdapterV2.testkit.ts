@@ -131,7 +131,6 @@ export function layer(input: {
     CodexAdapterV2.createCodexAdapterV2({
       instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
       displayName: undefined,
-      environment: [],
       enabled: true,
       config: DEFAULT_CODEX_SETTINGS,
     }).pipe(Effect.map((adapter) => [adapter])),

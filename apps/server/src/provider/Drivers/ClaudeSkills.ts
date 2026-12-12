@@ -1,4 +1,5 @@
 import type { ClaudeSettings, ServerProviderSkill } from "@noli/contracts";
+import type { ClaudeRuntimeSettings } from "../../managedTools/managedExecutable.ts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -9,8 +10,6 @@ import { tokenizeCliArgs } from "@noli/shared/cliArgs";
 import { fromLenientJson } from "@noli/shared/schemaJson";
 import { SKILL_MENTION_PATTERN } from "@noli/shared/composerInlineTokens";
 import { parse as parseYamlDocument } from "yaml";
-
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 
 import { claudeAccountConfigPath, readClaudeOauthAccount } from "../claudeResetCredits.ts";
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
@@ -483,14 +482,12 @@ const pluginSkillRoots = Effect.fn("pluginSkillRoots")(function* (
 
 /** The `<org>_<account>` folder Claude syncs the signed-in account's claude.ai plugins into. */
 const resolveSyncedPluginBucket = Effect.fn("resolveSyncedPluginBucket")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
   configDirPath: string,
   environment: NodeJS.ProcessEnv,
 ) {
-  const accountConfigPath = yield* claudeAccountConfigPath(
-    config.homePath.trim() || environment.CLAUDE_CONFIG_DIR?.trim() ? configDirPath : undefined,
+  const account = yield* readClaudeOauthAccount(
+    claudeAccountConfigPath(yield* Path.Path, configDirPath),
   );
-  const account = yield* readClaudeOauthAccount(accountConfigPath);
   const organizationId = environment.CLAUDE_CODE_ORGANIZATION_UUID ?? account?.organizationUuid;
   // A stored claude.ai login names its own account; an injected token uses the env account.
   const environmentAccountId = environment.CLAUDE_CODE_ACCOUNT_UUID;
@@ -545,7 +542,6 @@ const discoverInlinePluginSkillRoots = Effect.fn("discoverInlinePluginSkillRoots
   managedPluginNames: ReadonlySet<string>,
 ) {
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
   const platform = yield* HostProcess.Platform;
   const roots: Array<ClaudeSkillRoot> = [];
   const names = new Set<string>();
@@ -555,10 +551,11 @@ const discoverInlinePluginSkillRoots = Effect.fn("discoverInlinePluginSkillRoots
     ...launchArgPluginDirectories
       .filter((directory) => directory && (cwd || path.isAbsolute(directory)))
       .map((directory) => path.resolve(cwd ?? ".", directory)),
-    // Claude skips relative CLAUDE_CODE_PLUGIN_DIRS entries rather than resolving them.
+    // Claude skips relative CLAUDE_CODE_PLUGIN_DIRS entries rather than resolving them. A `~`
+    // entry would name the user's own home, which Noli never reads.
     ...(environmentPluginDirectories ?? "")
       .split(platform === "win32" ? ";" : ":")
-      .map((entry) => expandHomePath(entry.trim(), home))
+      .map((entry) => entry.trim())
       .filter((directory) => directory && path.isAbsolute(directory))
       .map((directory) => path.resolve(directory)),
   ];
@@ -592,11 +589,11 @@ const discoverPluginSkillRoots = Effect.fn("discoverPluginSkillRoots")(function*
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
   const pluginDirectory = environment.CLAUDE_CODE_PLUGIN_CACHE_DIR;
-  const pluginsPath = pluginDirectory
-    ? path.resolve(cwd ?? ".", expandHomePath(pluginDirectory, home))
-    : path.join(configDirPath, "plugins");
+  const pluginsPath =
+    pluginDirectory && !pluginDirectory.startsWith("~")
+      ? path.resolve(cwd ?? ".", pluginDirectory)
+      : path.join(configDirPath, "plugins");
   const installed = yield* fileSystem
     .readFileString(path.join(pluginsPath, "installed_plugins.json"))
     .pipe(
@@ -733,13 +730,12 @@ const discoverPluginSkillRoots = Effect.fn("discoverPluginSkillRoots")(function*
 const SYNCED_SKILL_PREFIX = "anthropic-skills";
 
 const discoverSyncedSkillRoot = Effect.fn("discoverSyncedSkillRoot")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
   configDirPath: string,
   environment: NodeJS.ProcessEnv,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const bucket = yield* resolveSyncedPluginBucket(config, configDirPath, environment);
+  const bucket = yield* resolveSyncedPluginBucket(configDirPath, environment);
   if (bucket === undefined) return [];
   const syncedPath = path.join(configDirPath, "skills", "synced");
   const hasBucketMarker = yield* fileSystem
@@ -756,25 +752,6 @@ const discoverSyncedSkillRoot = Effect.fn("discoverSyncedSkillRoot")(function* (
   ];
 });
 
-const resolveClaudeConfigDirPath = Effect.fn("resolveClaudeConfigDirPath")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
-  environment: NodeJS.ProcessEnv,
-  cwd?: string,
-): Effect.fn.Return<string, never, Path.Path> {
-  const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  const homePath = config.homePath.trim();
-  if (homePath.length > 0) {
-    return path.resolve(expandHomePath(homePath, home));
-  }
-  // Match the spawned CLI: preserve a literal ~ and resolve relative config against workspace cwd.
-  const environmentConfigDir = environment.CLAUDE_CONFIG_DIR?.trim() ?? "";
-  if (environmentConfigDir.length > 0) {
-    return cwd ? path.resolve(cwd, environmentConfigDir) : path.resolve(environmentConfigDir);
-  }
-  return path.join(home, ".claude");
-});
-
 const SettingsEnv = Schema.Struct({
   ANTHROPIC_BASE_URL: Schema.optional(Schema.String),
   CLAUDE_CODE_ENTRYPOINT: Schema.optional(Schema.String),
@@ -789,14 +766,13 @@ const decodeSettingsEnv = Schema.decodeUnknownEffect(
 
 /** The `env` values Noli reads from Claude's user and managed settings; later files win. */
 export const readClaudeSettingsEnv = Effect.fn("readClaudeSettingsEnv")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
-  cwd: string | undefined,
+  config: Pick<ClaudeRuntimeSettings, "homePath">,
   environment: NodeJS.ProcessEnv,
 ): Effect.fn.Return<typeof SettingsEnv.Type, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
+  const configDirPath = config.homePath;
   const settingsEnv: typeof SettingsEnv.Type = {};
   for (const settingsPath of claudeSettingsPaths(
     path,
@@ -821,13 +797,11 @@ const decodeSettingsRecord = Schema.decodeUnknownEffect(
 
 /** Claude's user settings file as written; undefined when it is missing or not a JSON object. */
 export const readClaudeUserSettings = Effect.fn("readClaudeUserSettings")(function* (
-  config: Pick<ClaudeSettings, "homePath">,
-  cwd: string | undefined,
-  environment: NodeJS.ProcessEnv,
+  config: Pick<ClaudeRuntimeSettings, "homePath">,
 ): Effect.fn.Return<Record<string, unknown> | undefined, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const configDirPath = yield* resolveClaudeConfigDirPath(config, environment, cwd);
+  const configDirPath = config.homePath;
   return yield* fileSystem.readFileString(path.join(configDirPath, "settings.json")).pipe(
     Effect.flatMap(decodeSettingsRecord),
     Effect.orElseSucceed(() => undefined),
@@ -891,14 +865,14 @@ export function claudeLaunchArgPluginDirectories(launchArgs?: string): ReadonlyA
 
 /** First name wins: managed skills, then user skills, then project skills. */
 export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* (
-  config: Pick<ClaudeSettings, "homePath"> & Partial<Pick<ClaudeSettings, "launchArgs">>,
+  config: Pick<ClaudeRuntimeSettings, "homePath"> & Partial<Pick<ClaudeSettings, "launchArgs">>,
   cwd?: string,
   environment?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<ReadonlyArray<ServerProviderSkill>, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const env = environment ?? process.env;
-  const configDirPath = yield* resolveClaudeConfigDirPath(config, env, cwd);
+  const configDirPath = config.homePath;
   const {
     skillOverrides,
     enabledPlugins,
@@ -914,11 +888,11 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
       .exists(path.join(configDirPath, "plugins", "synced"))
       .pipe(Effect.orElseSucceed(() => false)));
   const syncedBucket = hasSyncedPlugins
-    ? yield* resolveSyncedPluginBucket(config, configDirPath, env)
+    ? yield* resolveSyncedPluginBucket(configDirPath, env)
     : undefined;
   // Claude applies its settings `env` over the inherited environment.
   const inlinePluginDirectories =
-    (yield* readClaudeSettingsEnv(config, cwd, env)).CLAUDE_CODE_PLUGIN_DIRS ??
+    (yield* readClaudeSettingsEnv(config, env)).CLAUDE_CODE_PLUGIN_DIRS ??
     env.CLAUDE_CODE_PLUGIN_DIRS;
   const inlinePlugins = yield* discoverInlinePluginSkillRoots(
     claudeLaunchArgPluginDirectories(config.launchArgs),
@@ -941,7 +915,7 @@ export const discoverClaudeSkills = Effect.fn("discoverClaudeSkills")(function* 
         scope: "project" as const,
       })),
     // Ahead of plugins: Claude Code reserves `anthropic-skills:` names for synced skills.
-    ...(syncedSkillsHidden ? [] : yield* discoverSyncedSkillRoot(config, configDirPath, env)),
+    ...(syncedSkillsHidden ? [] : yield* discoverSyncedSkillRoot(configDirPath, env)),
     ...inlinePlugins.roots,
     ...(yield* discoverPluginSkillRoots(
       configDirPath,

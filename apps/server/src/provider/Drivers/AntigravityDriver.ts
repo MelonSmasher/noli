@@ -96,10 +96,10 @@ import {
   type ProviderDriver,
   type ProviderInstance,
 } from "@noli/provider-core/server/driver";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import { withInstanceIdentity } from "@noli/provider-core/server/instanceIdentity";
 import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
-import { discoverAntigravitySkills, resolveAntigravityUserHome } from "./AntigravitySkills.ts";
+import { discoverAntigravitySkills } from "./AntigravitySkills.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -154,7 +154,6 @@ export const AntigravityDriver: ProviderDriver<
     instanceId,
     displayName,
     accentColor,
-    environment,
     enabled,
     usageAccess = Effect.succeed(false),
     config,
@@ -182,16 +181,12 @@ export const AntigravityDriver: ProviderDriver<
       gcpLocation: settings.gcpLocation,
     };
     const authConfigIssue = antigravityAuthConfigIssue(auth);
+    // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
     const processEnvironment = {
-      ...(yield* mergeProviderInstanceEnvironment(environment)),
+      ...stripAppImageRuntimeEnv(yield* HostProcess.Environment),
       ...ANTIGRAVITY_MANAGED_ENVIRONMENT,
     };
     const hostPlatform = yield* HostProcess.Platform;
-    const userHome = resolveAntigravityUserHome(
-      hostPlatform,
-      processEnvironment,
-      yield* HostProcess.HomeDirectory,
-    );
     const directories = yield* resolveAntigravityInstanceDirectories(
       host.paths.stateDir,
       instanceId,
@@ -315,7 +310,6 @@ export const AntigravityDriver: ProviderDriver<
         profileDirectory,
         baseEnv: processEnvironment,
         auth,
-        userHome,
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
@@ -812,7 +806,7 @@ export const AntigravityDriver: ProviderDriver<
       snapshotForCwd: (cwd) =>
         !enabled
           ? provider.snapshot.getSnapshot
-          : discoverAntigravitySkills({ cwd, userHome, profileDirectory }).pipe(
+          : discoverAntigravitySkills({ cwd, profileDirectory }).pipe(
               Effect.provideService(FileSystem.FileSystem, fileSystem),
               Effect.provideService(Path.Path, path),
               Effect.flatMap((skills) => provider.snapshotForCwd(cwd, skills)),

@@ -7,7 +7,7 @@ import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CodexSettings, EnvironmentId, ProviderInstanceId } from "@noli/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@noli/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ServerConfig from "../config.ts";
+import { codexManagedSharedHome } from "./managedHomes.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
@@ -26,7 +27,6 @@ import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
 import { codexAppServerArgs } from "./codexLaunchArgs.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const decodeSettings = Schema.decodeSync(CodexSettings);
 const decodeCommand = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Array(Schema.String)])),
 );
@@ -39,7 +39,8 @@ it.live.each((["primary", "additional"] as const).map((account) => ({ account })
       );
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const sharedHome = yield* fs.makeTempDirectoryScoped({ prefix: "codex-shared-home-" });
+      const sharedHome = codexManagedSharedHome(path, (yield* ServerConfig.ServerConfig).stateDir);
+      yield* fs.makeDirectory(sharedHome, { recursive: true });
       yield* fs.writeFileString(path.join(sharedHome, "auth.json"), "native-auth-unchanged");
       yield* fs.writeFileString(path.join(sharedHome, "config.toml"), "# shared config\n");
       const data = new Map<string, Uint8Array>();
@@ -93,41 +94,44 @@ it.live.each((["primary", "additional"] as const).map((account) => ({ account })
         const runtime = yield* makeCodexManagedRuntime({
           instanceId,
           enabled: true,
-          config: decodeSettings({ setupMode: "managed", homePath: sharedHome }),
           environment: ambient,
         });
         yield* Effect.gen(function* () {
           const effective = yield* runtime.resolve;
-          // Codex's own updater stays off: Settings → Tools installs every release.
-          assert.include(
-            codexAppServerArgs(effective.config.launchArgs),
+          // Codex's own updater, analytics and feedback stay off, and Noli's provider never retries.
+          const args = codexAppServerArgs(effective.config.launchArgs);
+          for (const quiet of [
             "check_for_update_on_startup=false",
+            "analytics.enabled=false",
+            "feedback.enabled=false",
+            'cli_auth_credentials_store="file"',
+          ]) {
+            assert.include(args, quiet);
+          }
+          const tokenProvider = args.find((arg) =>
+            arg.startsWith("model_providers.openai_token_sharing="),
           );
+          assert.include(tokenProvider, "request_max_retries=0");
+          assert.include(tokenProvider, "stream_max_retries=0");
           assert.strictEqual(effective.config.binaryPath, executable.executablePath);
           assert.notStrictEqual(effective.config.homePath, ambient.CODEX_HOME);
           assert.equal(runtime.homeLayout.sharedHomePath, sharedHome);
-          if (account === "primary") {
-            assert.equal(effective.config.homePath, sharedHome);
-            assert.equal(runtime.homeLayout.mode, "direct");
-          } else {
-            assert.include(effective.config.homePath, instanceId);
-            assert.include(effective.config.homePath, "userdata/providers/codex");
-            assert.equal(runtime.homeLayout.mode, "authOverlay");
-            assert.equal(
-              yield* fs.readLink(path.join(effective.config.homePath, "sessions")),
-              path.join(sharedHome, "sessions"),
-            );
-            assert.equal(
-              yield* fs.readLink(path.join(effective.config.homePath, "config.toml")),
-              path.join(sharedHome, "config.toml"),
-            );
-            assert.isFalse(yield* fs.exists(path.join(effective.config.homePath, "auth.json")));
-          }
+          // Every account has its own shadow home over the one shared home.
+          assert.include(effective.config.homePath, instanceId);
+          assert.include(effective.config.homePath, "userdata/providers/codex/instances");
+          assert.equal(
+            yield* fs.readLink(path.join(effective.config.homePath, "sessions")),
+            path.join(sharedHome, "sessions"),
+          );
+          assert.equal(
+            yield* fs.readLink(path.join(effective.config.homePath, "config.toml")),
+            path.join(sharedHome, "config.toml"),
+          );
+          assert.isFalse(yield* fs.exists(path.join(effective.config.homePath, "auth.json")));
           assert.isUndefined(effective.environment.ACCESS_TOKEN);
           assert.isUndefined(effective.environment.OPENAI_API_KEY);
           assert.isUndefined(effective.environment.OPENAI_BASE_URL);
           assert.isUndefined(effective.environment.NOLI_CODEX_LAUNCH_ARGS);
-          const args = codexAppServerArgs(effective.config.launchArgs);
           assert.include(args, 'model_provider="openai_token_sharing"');
           const provider = args.find((arg) =>
             arg.startsWith("model_providers.openai_token_sharing="),

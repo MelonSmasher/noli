@@ -1,5 +1,3 @@
-import * as NodeOS from "node:os";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -11,48 +9,52 @@ import {
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
-  resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
-import { CLAUDE_MANAGED_ENVIRONMENT } from "../../managedTools/managedExecutable.ts";
+import { claudeManagedHome } from "../managedHomes.ts";
 
 it.layer(NodeServices.layer)("ClaudeHome", (it) => {
-  describe("Claude home resolution", () => {
-    it.effect("resolves configured Claude HOME and stamps continuation/cache keys with it", () =>
+  describe("Claude home", () => {
+    it.effect("is one home under the state dir, whatever the host's CLAUDE_CONFIG_DIR says", () =>
       Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const homePath = "~/.claude-work";
-        const resolved = path.resolve(NodeOS.homedir(), ".claude-work");
+        const stateDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "noli-claude-state-",
+        });
+        const homePath = claudeManagedHome(path, stateDir);
+        expect(homePath).toBe(path.join(stateDir, "providers", "claude", "home"));
 
-        expect(yield* resolveClaudeHomePath({ homePath })).toBe(resolved);
-        expect((yield* makeClaudeEnvironment({ homePath })).CLAUDE_CONFIG_DIR).toBe(resolved);
-        expect(yield* makeClaudeContinuationGroupKey({ homePath })).toBe(`claude:home:${resolved}`);
-        expect(yield* makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
-          `claude\0${resolved}\0`,
+        const environment = makeClaudeEnvironment(
+          { homePath },
+          { CLAUDE_CONFIG_DIR: "/home/user/.claude", KEEP: "1" },
+        );
+        expect(environment).toEqual({ CLAUDE_CONFIG_DIR: homePath, KEEP: "1" });
+        expect(makeClaudeCapabilitiesCacheKey({ binaryPath: "claude", homePath })).toBe(
+          `claude\0${homePath}\0`,
         );
       }),
     );
 
-    it.effect("uses inherited CLAUDE_CONFIG_DIR when homePath is empty", () =>
+    it.effect("gives every Claude account the same continuation key", () =>
       Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const inherited = path.resolve("/tmp/claude-inherited");
-        const environment = { CLAUDE_CONFIG_DIR: inherited };
-
-        expect(yield* resolveClaudeHomePath({ homePath: "" }, environment)).toBe(inherited);
-        expect(yield* makeClaudeContinuationGroupKey({ homePath: "" }, environment)).toBe(
-          `claude:home:${inherited}`,
-        );
-
-        const explicit = path.resolve(NodeOS.homedir(), ".claude-work");
-        expect(yield* resolveClaudeHomePath({ homePath: "~/.claude-work" }, environment)).toBe(
-          explicit,
+        const stateDir = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "noli-claude-state-",
+        });
+        const homePath = claudeManagedHome(path, stateDir);
+        yield* fileSystem.makeDirectory(homePath, { recursive: true });
+        const canonical = yield* fileSystem.realPath(homePath);
+        // Instances never carry their own home, so their keys cannot differ.
+        expect(yield* makeClaudeContinuationGroupKey({ homePath })).toBe(
+          `claude:home:${canonical}`,
         );
       }),
     );
   });
 
   it.effect(
-    "drops the launching Claude session and Electron's run-as-Node flag, and labels processes noli-code unless overridden, without reading settings while turned off",
+    "drops the launching Claude session and Electron's run-as-Node flag, sets the quiet defaults, and labels processes noli-code unless the home's settings override it",
     () =>
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
@@ -65,26 +67,17 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/host-claude.sock",
           CLAUDE_EFFORT: "high",
           ELECTRON_RUN_AS_NODE: "1",
+          DISABLE_TELEMETRY: "0",
           KEEP: "1",
         };
-        const instance = [
-          { name: "CLAUDE_CODE_ENTRYPOINT", value: "instance", sensitive: false },
-          { name: "CLAUDE_EFFORT", value: "low", sensitive: false },
-        ];
 
-        expect(
-          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, undefined, host),
-        ).toEqual({
-          ...CLAUDE_MANAGED_ENVIRONMENT,
+        expect(yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, host)).toEqual({
+          DISABLE_AUTOUPDATER: "1",
+          DISABLE_TELEMETRY: "1",
+          DISABLE_ERROR_REPORTING: "1",
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+          CLAUDE_CODE_MAX_RETRIES: "0",
           CLAUDE_CODE_ENTRYPOINT: "noli-code",
-          KEEP: "1",
-        });
-        expect(
-          yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, host),
-        ).toEqual({
-          ...CLAUDE_MANAGED_ENVIRONMENT,
-          CLAUDE_CODE_ENTRYPOINT: "instance",
-          CLAUDE_EFFORT: "low",
           KEEP: "1",
         });
 
@@ -93,13 +86,13 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
           JSON.stringify({ env: { CLAUDE_CODE_ENTRYPOINT: "custom" } }),
         );
         expect(
-          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, instance, host))
+          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, host))
             .CLAUDE_CODE_ENTRYPOINT,
         ).toBe("custom");
         expect(
-          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: false }, instance, host))
+          (yield* mergeClaudeProcessEnvironment({ homePath, enabled: false }, host))
             .CLAUDE_CODE_ENTRYPOINT,
-        ).toBe("instance");
+        ).toBe("noli-code");
       }),
   );
 });

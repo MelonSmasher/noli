@@ -1,4 +1,4 @@
-import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@noli/contracts";
+import type { EnvironmentId, McpServerConfig } from "@noli/contracts";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -35,15 +35,14 @@ import {
 
 type Mode =
   | { readonly kind: "add" }
-  | { readonly kind: "edit"; readonly name: string; readonly config: McpServerConfig }
-  | { readonly kind: "import"; readonly name: string; readonly server: AgentMcpServer };
+  | { readonly kind: "edit"; readonly name: string; readonly config: McpServerConfig };
 
-/** Adding, editing and importing an environment's MCP servers, which every agent there gets. */
+/** Adding and editing an environment's MCP servers, which every agent there gets. */
 export function useMcpServerDialog(options: {
   readonly environmentId: EnvironmentId;
   /** The environment's server names. */
   readonly names: ReadonlySet<string>;
-  /** After a server is added, by hand or from an agent's config. */
+  /** After a server is added. */
   readonly onAdded?: (name: string, config: McpServerConfig) => void;
 }) {
   const [session, setSession] = useState<{ readonly mode: Mode; readonly id: number } | null>(null);
@@ -75,7 +74,6 @@ export function useMcpServerDialog(options: {
   return {
     add: () => open({ kind: "add" }),
     edit: (name: string, config: McpServerConfig) => open({ kind: "edit", name, config }),
-    importServer: (server: AgentMcpServer, name: string) => open({ kind: "import", name, server }),
     dialog,
   };
 }
@@ -86,8 +84,6 @@ function initialDraft(mode: Mode): McpServerDraft {
       return draftOf("");
     case "edit":
       return draftOf(mode.name, mode.config.transport);
-    case "import":
-      return draftOf(mode.name, mode.server.transport);
   }
 }
 
@@ -164,18 +160,10 @@ function McpServerForm({
     <>
       <DialogHeader>
         <DialogTitle>
-          {mode.kind === "add"
-            ? gt`Add an MCP server`
-            : mode.kind === "edit"
-              ? gt`Edit ${{ server: mode.name }}`
-              : gt`Add ${{ server: mode.name }} to Noli`}
+          {mode.kind === "add" ? gt`Add an MCP server` : gt`Edit ${{ server: mode.name }}`}
         </DialogTitle>
         <DialogDescription>
-          {mode.kind === "import" ? (
-            <T>Every agent gets it from Noli. The agent's own config stays as it is.</T>
-          ) : (
-            <T>Every agent in this environment gets it.</T>
-          )}
+          <T>Every agent in this environment gets it.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -392,11 +380,6 @@ function McpServerForm({
                 </>
               ) : null}
             </div>
-          ) : null}
-          {mode.kind === "import" && mode.server.dropped.length > 0 ? (
-            <p className="text-xs text-muted-foreground">
-              {gt`Noli doesn't keep these settings: ${{ settings: mode.server.dropped.join(", ") }}.`}
-            </p>
           ) : null}
           {failure !== null ? (
             <p role="alert" className="text-sm text-destructive-foreground">

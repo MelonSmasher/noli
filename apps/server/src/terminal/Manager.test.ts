@@ -14,10 +14,11 @@ import {
   TerminalAttachStreamEvent,
   type TerminalEvent,
   type TerminalOpenInput,
-  ProviderDriverKind,
   ProviderInstanceId,
+  AccountId,
+  type AccountRecord,
+  accountInstanceId,
   retainedTerminalHistory,
-  SecretProviderId,
   terminalSequenceEnd,
   terminalSequenceStateAfter,
   TerminalProviderInstanceNotFoundError,
@@ -2033,7 +2034,6 @@ it.layer(
               PROVIDER_SECRET: requestedId === providerInstanceId ? "secret-value" : "wrong",
               CODEX_HOME: "/accounts/codex-work",
             },
-            unset: [],
           }),
       });
 
@@ -2050,49 +2050,21 @@ it.layer(
     }),
   );
 
-  it.effect("keeps an inherited value out of a provider secret that did not resolve", () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const serverSettings = yield* ServerSettings.ServerSettingsService;
-      const { manager, ptyAdapter } = yield* createManager(5, {
-        env: { OPENAI_API_KEY: "host-value", TEST_TERMINAL_KEEP: "keep-me" },
-        resolveProviderInstanceEnvironment: (rawProviderInstanceId, env) =>
-          TerminalManager.resolveProviderInstanceTerminalEnvironment({
-            deriveProviderInstanceConfigMap,
-            serverSettings,
-            path,
-            baseDir: "/noli-base",
-            rawProviderInstanceId,
-            env,
-          }),
-      });
-
-      yield* manager.open(openInput({ providerInstanceId: ProviderInstanceId.make("codex_work") }));
-
-      expect(ptyAdapter.spawnInputs[0]?.env).not.toHaveProperty("OPENAI_API_KEY");
-      expect(ptyAdapter.spawnInputs[0]?.env.TEST_TERMINAL_KEEP).toBe("keep-me");
-    }).pipe(
-      Effect.provide(
-        ServerSettings.layerTest({
-          providerInstances: {
-            [ProviderInstanceId.make("codex_work")]: {
-              driver: ProviderDriverKind.make("codex"),
-              environment: [
-                {
-                  name: "OPENAI_API_KEY",
-                  value: {
-                    provider: SecretProviderId.make("personal"),
-                    reference: "op://Private/OpenAI/credential",
-                  },
-                  sensitive: true,
-                },
-              ],
-            },
-          },
-        }),
-      ),
-    ),
-  );
+  // Harness instances exist only for accounts; the settings entry under its id carries options.
+  const terminalAccountId = AccountId.make("3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a");
+  const terminalInstanceId = accountInstanceId(terminalAccountId);
+  const terminalAccount = (kind: AccountRecord["kind"]): AccountRecord => ({
+    id: terminalAccountId,
+    kind,
+    label: "Work",
+    identity: {},
+    state: "ready",
+    scope: "fleet",
+    enabled: true,
+    order: 0,
+    weight: 1,
+    credentialGeneration: 1,
+  });
 
   it.effect("fails closed when a provider instance is missing", () =>
     Effect.gen(function* () {
@@ -2118,73 +2090,38 @@ it.layer(
 
   it.effect.each([
     {
-      name: "Codex home",
+      name: "CODEX_HOME",
       driver: "codex",
-      variable: "CODEX_HOME",
-      config: { homePath: "/configured/codex" },
-      expectedHome: "/configured/codex",
+      expectedHome: `/noli-base/userdata/providers/codex/instances/${terminalInstanceId}`,
       managedBin: "/noli-base/managed/codex/current/bin",
     },
     {
-      name: "Claude home",
+      name: "CLAUDE_CONFIG_DIR",
       driver: "claudeAgent",
-      variable: "CLAUDE_CONFIG_DIR",
-      config: { homePath: "/configured/claude" },
-      expectedHome: "/configured/claude",
+      expectedHome: "/noli-base/userdata/providers/claude/home",
       managedBin: "/noli-base/managed/claude-code/current/package",
     },
   ])(
-    "prefers $name over the instance environment, with the managed CLI first on PATH",
-    ({ driver, variable, config, expectedHome, managedBin }) =>
+    "points $name at Noli's home, with the managed CLI first on PATH",
+    ({ name, driver, expectedHome, managedBin }) =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
         const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
           deriveProviderInstanceConfigMap,
+          accounts: [terminalAccount(driver === "codex" ? "codex" : "claude")],
           serverSettings,
           path,
           baseDir: "/noli-base",
-          rawProviderInstanceId: "configured_home",
-          env: undefined,
+          stateDir: "/noli-base/userdata",
+          rawProviderInstanceId: terminalInstanceId,
+          env: { [name]: "/home/me/.own-home" },
         });
 
-        expect(environment.env[variable]).toBe(path.resolve(expectedHome));
+        expect(environment.env[name]).toBe(expectedHome);
         // A sign-in terminal runs the CLI Settings → Tools installed, not another copy on PATH.
         expect(environment.env.PATH?.startsWith(`${managedBin}:`)).toBe(true);
-      }).pipe(
-        Effect.provide(
-          ServerSettings.layerTest({
-            providerInstances: {
-              [ProviderInstanceId.make("configured_home")]: {
-                driver: ProviderDriverKind.make(driver),
-                environment: [
-                  { name: variable, value: "~/.environment-account", sensitive: false },
-                ],
-                config,
-              },
-            },
-          }),
-        ),
-      ),
-  );
-
-  it.effect(
-    "keeps a running terminal when only the order of unset provider variables changes",
-    () =>
-      Effect.gen(function* () {
-        const providerInstanceId = ProviderInstanceId.make("codex_work");
-        let unset = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"];
-        const { manager, ptyAdapter } = yield* createManager(5, {
-          resolveProviderInstanceEnvironment: () => Effect.succeed({ env: {}, unset }),
-        });
-
-        yield* manager.open(openInput({ providerInstanceId }));
-        unset = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"];
-        yield* manager.open(openInput({ providerInstanceId }));
-
-        expect(ptyAdapter.processes[0]?.killed).toBe(false);
-        expect(ptyAdapter.spawnInputs).toHaveLength(1);
-      }),
+      }).pipe(Effect.provide(ServerSettings.layerTest())),
   );
 
   it.effect("force-kills a closed terminal that ignores SIGTERM when the manager shuts down", () =>

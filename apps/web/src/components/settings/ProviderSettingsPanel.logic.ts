@@ -10,6 +10,22 @@ import {
   type ServerSettings,
   type SessionGrantInput,
 } from "@noli/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@noli/contracts/settings";
+
+/**
+ * Turning off the instance text generation runs on resets text generation to its default, whether
+ * the instance is a settings entry or an account. Turning it back on restores nothing.
+ */
+export function textGenerationSelectionAfterDisable(input: {
+  readonly instanceId: ProviderInstanceId;
+  readonly wasEnabled: boolean;
+  readonly enabled: boolean;
+  readonly textGenerationInstanceId: ProviderInstanceId | undefined;
+}): ServerSettings["textGenerationModelSelection"] | undefined {
+  return input.wasEnabled && !input.enabled && input.textGenerationInstanceId === input.instanceId
+    ? DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection
+    : undefined;
+}
 
 export interface ProviderEnvironmentOptionLike {
   readonly environmentId: EnvironmentId;

@@ -22,7 +22,8 @@ import {
   probeCodexSkillsForCwd,
 } from "../CodexProvider.ts";
 import { makeManagedServerProvider } from "@noli/provider-core/server/managedProvider";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
+import * as HostProcess from "@noli/shared/HostProcess";
 import {
   type ProviderDriverCreateInput,
   type ProviderInstance,
@@ -47,8 +48,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const runtime = yield* makeCodexManagedRuntime({
     instanceId,
     enabled,
-    config,
-    environment: yield* mergeProviderInstanceEnvironment(input.environment),
+    // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
+    environment: stripAppImageRuntimeEnv(yield* HostProcess.Environment),
   });
   const continuationIdentity = codexContinuationIdentity(runtime.homeLayout);
   const stamp = withInstanceIdentity({
@@ -61,7 +62,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const setup = { canAuthenticate: true, canInstall: true };
   const runtimePaths = {
     homePath: runtime.homeLayout.sharedHomePath,
-    shadowHomePath: runtime.homeLayout.mode === "authOverlay" ? runtime.homePath : null,
+    shadowHomePath: runtime.homePath,
   };
   const pending = makePendingCodexProvider({ ...config, enabled, customModels: [] }).pipe(
     Effect.map((draft) =>
@@ -263,7 +264,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     ),
   );
   const nativeGeneration = yield* makeCodexTextGeneration(
-    { ...config, binaryPath: currentExecutablePath(store, "codex") },
+    { ...config, binaryPath: currentExecutablePath(store, "codex"), homePath: runtime.homePath },
     undefined,
     snapshot.getSnapshot,
     resolveRuntime,

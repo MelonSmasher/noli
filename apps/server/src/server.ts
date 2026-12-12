@@ -115,7 +115,6 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as McpSessionRegistry from "./mcp/McpSessionRegistry.ts";
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
 import * as McpGateway from "./mcp/McpGateway.ts";
-import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpServerIcons from "./mcp/McpServerIcons.ts";
 import * as McpSignInNotices from "./mcp/McpSignInNotices.ts";
 import * as McpGatewayHttp from "./mcp/McpGatewayHttp.ts";
@@ -187,6 +186,9 @@ import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import * as FleetSecrets from "./fleet/FleetSecrets.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
+import * as FleetAccounts from "./fleet/FleetAccounts.ts";
+import * as AccountSignIn from "./accounts/AccountSignIn.ts";
+import * as AccountStore from "./accounts/AccountStore.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -271,6 +273,9 @@ const layerFleetPolicy = FleetPolicy.layer.pipe(
   Layer.provideMerge(FleetIdentity.layer),
   Layer.provide(ServerSecretStore.layer),
 );
+
+// Account records share the journal and its membership; the account store lays them over its file.
+const layerFleetAccounts = FleetAccounts.layer.pipe(Layer.provideMerge(layerFleetPolicy));
 
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
@@ -668,6 +673,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
   ManagedTools.layer,
+  AccountSignIn.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(
@@ -729,11 +735,14 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
-  // The replica route asks for the worker per request, so it lives in the server's context.
-  Layer.provideMerge(FleetSync.layer.pipe(Layer.provide(layerFleetPolicy))),
+  // The replica route asks for the worker per request, and builds it over these accounts, so
+  // both live in the server's context.
+  Layer.provideMerge(FleetSync.layer.pipe(Layer.provideMerge(layerFleetAccounts))),
   Layer.provideMerge(layerMesh),
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(Layer.merge(AssetSigner.layer, WorkspacePreviewRevisions.layer)),
+  // Accounts project to provider instances and terminals, and remove their vault entries.
+  Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(layerFleetAccounts))),
   Layer.provideMerge(ServerSecretStore.layer),
   // The managed-tool store and its shared state: drivers, terminals, source control and the
   // managed-tools service all lease from the one store.
@@ -967,7 +976,6 @@ const layerMakeServer = Layer.unwrap(
           Layer.provideMerge(McpClientOAuth.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         ),
       ),
-      Layer.provideMerge(AgentMcpServers.layer),
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
       Layer.provide(layerActivation),

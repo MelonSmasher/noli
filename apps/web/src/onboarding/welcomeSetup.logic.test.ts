@@ -133,13 +133,13 @@ describe("welcomeSetupStep", () => {
 });
 
 describe("setUpInstance", () => {
-  it("turns the agent on and out of ChatGPT account mode unless policy holds the mode", () => {
+  it("turns the agent on and onto Codex's own sign-in unless policy holds the mode", () => {
     const driver = ProviderDriverKind.make("codex");
-    const managed = { driver, enabled: false, config: { setupMode: "managed", homePath: "~/x" } };
+    const managed = { driver, enabled: false, config: { setupMode: "managed", launchArgs: "-x" } };
     expect(setUpInstance(managed, false)).toEqual({
       driver,
       enabled: true,
-      config: { setupMode: "existing", homePath: "~/x" },
+      config: { launchArgs: "-x" },
     });
     expect(setUpInstance(managed, true).config).toEqual(managed.config);
   });

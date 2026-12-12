@@ -1,6 +1,7 @@
 import {
   AgentToolsListError,
   FleetRpcError,
+  AccountsRpcError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@noli/contracts";
@@ -13,10 +14,10 @@ import { KEYBINDINGS_DEFAULTS_DIGEST, extractKeybindingOverrides } from "@noli/s
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
+import * as AccountStore from "./accounts/AccountStore.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -1814,7 +1815,6 @@ export const layerWsRpc = (
 
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpSignIn = yield* McpSignIn.McpSignIn;
-      const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const commandOutputHub = yield* CommandOutputHub.CommandOutputHub;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
@@ -1888,6 +1888,7 @@ export const layerWsRpc = (
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const mesh = yield* Mesh.Mesh;
       const fleetSync = yield* FleetSync.FleetSync;
+      const accountStore = yield* AccountStore.AccountStore;
       const managedTools = yield* ManagedTools.ManagedTools;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const secretResolver = yield* SecretResolver.SecretResolver;
@@ -3197,6 +3198,31 @@ export const layerWsRpc = (
             Effect.mapError(() => new FleetRpcError({ reason: "storage" })),
             Effect.flatMap((shown) => fleetSync.setScope(input, shown)),
           ),
+        [WS_METHODS.accountsAdd]: (input) =>
+          accountStore.add(input).pipe(
+            Effect.catchTags({
+              AccountStorePersistError: () =>
+                Effect.fail(new AccountsRpcError({ reason: "storage" })),
+            }),
+          ),
+        [WS_METHODS.accountsUpdate]: (input) =>
+          accountStore.update(input).pipe(
+            Effect.catchTags({
+              AccountNotFoundError: () =>
+                Effect.fail(new AccountsRpcError({ reason: "not_found" })),
+              AccountStorePersistError: () =>
+                Effect.fail(new AccountsRpcError({ reason: "storage" })),
+            }),
+          ),
+        [WS_METHODS.accountsRemove]: ({ id }) =>
+          accountStore.remove(id).pipe(
+            Effect.catchTags({
+              AccountNotFoundError: () =>
+                Effect.fail(new AccountsRpcError({ reason: "not_found" })),
+              AccountStorePersistError: () =>
+                Effect.fail(new AccountsRpcError({ reason: "storage" })),
+            }),
+          ),
         [WS_METHODS.managedToolsState]: () => managedTools.state,
         [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
         [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
@@ -3222,7 +3248,6 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
-        [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
             input.threadId === undefined
@@ -4208,6 +4233,8 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
         [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
+        [WS_METHODS.accountsList]: (_input) =>
+          accountStore.changes.pipe(Stream.map((accounts) => ({ accounts }))),
         [WS_METHODS.subscribeAuthAccess]: (_input) =>
           Stream.unwrap(
             Effect.gen(function* () {

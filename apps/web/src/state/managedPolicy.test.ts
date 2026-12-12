@@ -11,17 +11,16 @@ const policy: ManagedPolicySummary = {
   limits: {
     providers: {
       lockedInstanceFields: {
-        [codex]: ["config.binaryPath", "environment.OPENAI_BASE_URL", "environment.HTTPS_PROXY"],
+        [codex]: ["config.launchArgs", "config.setupMode"],
       },
     },
   },
 };
 
 describe("managedInstanceLocks", () => {
-  it("splits locked instance paths into config keys and environment names", () => {
+  it("lists the locked instance config keys", () => {
     const locks = managedInstanceLocks(policy, codex);
-    expect(locks && [...locks.configKeys]).toEqual(["binaryPath"]);
-    expect(locks && [...locks.environmentNames]).toEqual(["OPENAI_BASE_URL", "HTTPS_PROXY"]);
+    expect(locks && [...locks.configKeys]).toEqual(["launchArgs", "setupMode"]);
     expect(locks?.reason).toBe("Managed by Example Corp.");
   });
 });

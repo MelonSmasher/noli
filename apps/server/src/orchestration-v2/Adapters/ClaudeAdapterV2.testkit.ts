@@ -1048,12 +1048,17 @@ function layerClaudeProviderAdapterRegistryReplay(
             {
               instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
               displayName: undefined,
-              environment: [{ name: "CLAUDE_CODE_TMPDIR", value: tmpRoot, sensitive: false }],
               enabled: true,
               config: DEFAULT_CLAUDE_SETTINGS,
             },
             {},
-          ).pipe(Effect.map((adapter) => [adapter])),
+          ).pipe(
+            Effect.provideService(HostProcess.Environment, {
+              ...process.env,
+              CLAUDE_CODE_TMPDIR: tmpRoot,
+            }),
+            Effect.map((adapter) => [adapter]),
+          ),
         ),
       ),
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

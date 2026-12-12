@@ -1,5 +1,4 @@
 import { type AntigravitySettings, ProviderInstanceId, UsageReadError } from "@noli/contracts";
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import type {
   ProviderUsageInstance,
@@ -7,7 +6,6 @@ import type {
   ProviderUsageScan,
 } from "@noli/provider-core/server/usage";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
-import * as HostProcess from "@noli/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -21,6 +19,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
+import { antigravityManagedProfiles } from "../managedHomes.ts";
 import {
   ANTIGRAVITY_CACHE_FILE_NAME,
   antigravityRateModel,
@@ -134,30 +133,6 @@ const make = Effect.gen(function* () {
   });
   yield* Effect.addFinalizer(() => awaitPersisted);
 
-  const dataRoots = Effect.fn("AntigravityUsage.dataRoots")(function* (
-    environment: NodeJS.ProcessEnv,
-  ) {
-    const home = yield* HostProcess.HomeDirectory;
-    const configured = environment["ANTIGRAVITY_DATA_DIR"]
-      ?.split(",")
-      .map((value) => value.trim())
-      .filter(Boolean);
-    const defaults = [
-      ...["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-backup"].map((name) =>
-        path.join(home, ".gemini", name),
-      ),
-      path.join(home, ".config", "antigravity"),
-    ];
-    const canonical = new Set<string>();
-    for (const root of configured?.length ? configured : defaults) {
-      const resolved = path.resolve(expandHomePath(root, home));
-      canonical.add(
-        yield* fileSystem.realPath(resolved).pipe(Effect.orElseSucceed(() => resolved)),
-      );
-    }
-    return [...canonical];
-  });
-
   const profileDirectory = (instanceId: ProviderInstanceId) =>
     resolveAntigravityInstanceDirectories(host.paths.stateDir, instanceId).pipe(
       Effect.map((directories) => directories.profile),
@@ -217,8 +192,8 @@ const make = Effect.gen(function* () {
     // No allowed instance means nothing to count, not even Noli's own Antigravity profiles.
     if (instances.length === 0) return [];
     yield* ensureLoaded;
+    // Only Noli's own profiles: the user's ~/.gemini is never read.
     const roots: Array<string> = [];
-    for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
     for (const { instanceId } of instances) {
       roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
     }
@@ -226,7 +201,7 @@ const make = Effect.gen(function* () {
     for (const instanceId of unreadInstanceIds)
       unreadProfiles.add(yield* profileDirectory(instanceId));
     // Profiles of removed or renamed instances keep their history on disk; keep counting it.
-    const profilesDir = path.join(host.paths.stateDir, "providers", "antigravity");
+    const profilesDir = antigravityManagedProfiles(path, host.paths.stateDir);
     const profiles = yield* fileSystem
       .readDirectory(profilesDir)
       .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));

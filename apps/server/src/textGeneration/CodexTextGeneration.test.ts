@@ -225,6 +225,7 @@ function withFakeCodexEnv<A, E, R>(
         customModels: input.customModels,
       }),
       binaryPath: codexPath,
+      homePath: `${tempDir}/codex-home`,
     };
     const textGeneration = yield* makeCodexTextGeneration(
       config,

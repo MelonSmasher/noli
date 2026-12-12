@@ -37,7 +37,6 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@noli/provider-core/server/driver";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import type {
   ProviderUsageInstance,
   TranscriptUsageFormat,
@@ -55,7 +54,6 @@ import {
 import { createOverrideRateTable, parseRateTable, type RateTable } from "./usagePricing.ts";
 import {
   DESKTOP_HOST_SCOPE_ENV,
-  hashCacheDiscriminator,
   listTranscriptFiles,
   readDirectoryVolumeId,
   readPhysicalSourceId,
@@ -532,18 +530,13 @@ export const make = Effect.gen(function* () {
             ? instance.usageAccess === "allowed"
             : instance.usageAccess === undefined),
       ),
-      Effect.fnUntraced(function* ([id, instance]) {
-        const instanceConfig: ProviderUsageInstance<Config> = {
+      ([id, instance]) =>
+        Effect.succeed<ProviderUsageInstance<Config>>({
           instanceId: ProviderInstanceId.make(id),
           config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
-          environment: yield* mergeProviderInstanceEnvironment(
-            instance.environment,
-            hostEnvironment,
-          ),
+          stateDir: config.stateDir,
           configured: Object.hasOwn(settings.providerInstances, id),
-        };
-        return instanceConfig;
-      }),
+        }),
     );
   });
 
@@ -707,14 +700,6 @@ export const make = Effect.gen(function* () {
     readonly ratesCacheMtimeMs: number;
   } | null = null;
 
-  const SAFE_USAGE_ENV_KEYS = new Set([
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
-    "HOME",
-    "USERPROFILE",
-    "ANTIGRAVITY_DATA_DIR",
-  ]);
-
   const persistedSummarySettings = (settings: ServerSettingsValue) => ({
     usageHistoryRetentionDays: settings.usageHistoryRetentionDays,
     usagePriceOverrides: settings.usagePriceOverrides,
@@ -725,32 +710,12 @@ export const make = Effect.gen(function* () {
           typeof instance.config === "object" && instance.config !== null
             ? (instance.config as Record<string, unknown>)
             : undefined;
-        const normalizeEnvName = (name: string) =>
-          hostPlatform === "win32" ? name.toUpperCase() : name;
-        const safeEnvMap = new Map<string, string | null>();
-        for (const variable of instance.environment ?? []) {
-          const normalizedName = normalizeEnvName(variable.name);
-          if (!SAFE_USAGE_ENV_KEYS.has(normalizedName)) continue;
-          // Like mergeProviderInstanceEnvironment, an unresolved secret reference unsets the name.
-          if (typeof variable.value !== "string") {
-            safeEnvMap.set(normalizedName, null);
-            continue;
-          }
-          const encodedValue = variable.sensitive
-            ? `sha256:${hashCacheDiscriminator(variable.value)}`
-            : variable.value;
-          safeEnvMap.set(normalizedName, encodedValue);
-        }
-        const safeEnv = [...safeEnvMap.entries()].sort(([a], [b]) => a.localeCompare(b));
         return [
           id,
           instance.driver,
           resolveProviderInstanceEnabled(instance),
           instance.usageAccess ?? null,
           typeof instanceConfig?.["setupMode"] === "string" ? instanceConfig["setupMode"] : null,
-          typeof instanceConfig?.["homePath"] === "string" ? instanceConfig["homePath"] : null,
-          typeof instanceConfig?.["binaryPath"] === "string" ? instanceConfig["binaryPath"] : null,
-          safeEnv,
         ] as const;
       })
       .sort(([a], [b]) => a.localeCompare(b)),

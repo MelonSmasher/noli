@@ -73,8 +73,8 @@ import {
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
-  resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
+import { claudeManagedHome } from "../managedHomes.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
@@ -116,7 +116,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     instanceId,
     displayName,
     accentColor,
-    environment,
     enabled,
     usageAccess = Effect.succeed(false),
     config,
@@ -135,32 +134,28 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const modelCatalog = catalogService
       .current(DRIVER_KIND)
       .pipe(Effect.map(resolveClaudeModelCatalog));
+    const effectiveConfig: ClaudeRuntimeSettings = {
+      ...config,
+      enabled,
+      binaryPath: currentExecutablePath(store, "claude-code"),
+      homePath: claudeManagedHome(path, stateDir),
+    };
     const processEnv = yield* mergeClaudeProcessEnvironment(
-      { ...config, enabled },
-      environment,
-      process.env,
+      effectiveConfig,
+      yield* HostProcess.Environment,
     );
     const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,
     });
     const homeDirectory = yield* HostProcess.HomeDirectory;
-    const effectiveConfig: ClaudeRuntimeSettings = {
-      ...config,
-      enabled,
-      binaryPath: currentExecutablePath(store, "claude-code"),
-    };
     const resolveMaintenance = () =>
       Effect.succeed(
         makeManualOnlyProviderMaintenanceCapabilities({ provider: DRIVER_KIND, packageName: null }),
       );
-    const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig, processEnv);
-    const configDir = yield* resolveClaudeHomePath(effectiveConfig, processEnv);
-    const accountConfigPath = yield* ClaudeResetCredits.claudeAccountConfigPath(
-      effectiveConfig.homePath.trim() || processEnv.CLAUDE_CONFIG_DIR?.trim()
-        ? configDir
-        : undefined,
-    );
+    const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig);
+    const configDir = effectiveConfig.homePath;
+    const accountConfigPath = ClaudeResetCredits.claudeAccountConfigPath(path, configDir);
     const stampInstanceIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
@@ -175,18 +170,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
-    // The SDK's user source is the host's home, not a custom one; same rule as the adapter.
-    const customHome =
-      effectiveConfig.homePath.trim().length > 0 ||
-      processEnv.CLAUDE_CONFIG_DIR !== (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+    // Claude runs in Noli's home, so the SDK's user source (the host's home) is not its own.
     // Only a successful probe records routes, so a failed one never sends turns back to slugs
     // the backend rejects.
     const modelRoutes = yield* makeClaudeCodeModelRoutes(
       (cwd) =>
-        resolveClaudeModelSettingsKey(
-          customHome ? ["project", "local"] : ["user", "project", "local"],
-          cwd,
-        ).pipe(
+        resolveClaudeModelSettingsKey(["project", "local"], cwd).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
@@ -200,7 +189,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         instanceId,
         displayName,
         accentColor,
-        environment,
         enabled,
         config,
       },
@@ -289,11 +277,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             : Duration.zero,
       },
     );
-    const capabilitiesCacheKey = yield* makeClaudeCapabilitiesCacheKey(
-      effectiveConfig,
-      stateDir,
-      processEnv,
-    );
+    const capabilitiesCacheKey = makeClaudeCapabilitiesCacheKey(effectiveConfig, stateDir);
     // A probe holds the organization ID only if access was allowed, so a changed answer probes again.
     const resolveCapabilities = usageAccess.pipe(
       Effect.flatMap((allowed) =>
@@ -461,7 +445,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       instanceId,
       credentialKey: continuationGroupKey,
       binaryPath: effectiveConfig.binaryPath,
-      environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+      environment: makeClaudeEnvironment(effectiveConfig, processEnv),
       onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignore,
@@ -553,7 +537,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         resolveClaudeModeAvailability({
           settings: effectiveConfig,
           homePath: configDir,
-          customHome,
           cwd,
           fileSystem,
           path,

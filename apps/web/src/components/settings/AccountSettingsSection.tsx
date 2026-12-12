@@ -1,0 +1,111 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { AccountRecord, AccountState, EnvironmentId } from "@noli/contracts";
+import { useGT } from "gt-react";
+
+import { accounts } from "../../state/accounts";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
+import { Switch } from "../ui/switch";
+import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+
+const NO_GROUPING = { useGrouping: false } as const;
+
+/** What the account list holds about one account: its state, identity, and how the router weighs it. */
+export function AccountSettingsSection({
+  environmentId,
+  account,
+  readOnly,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly account: AccountRecord;
+  readonly readOnly: boolean;
+}) {
+  const gt = useGT();
+  const canManage = useAtomValue(accounts.update.permissionAtom(environmentId)) && !readOnly;
+  const update = useAtomCommand(accounts.update);
+  const stateLabels: Record<AccountState, string> = {
+    ready: gt({ context: "account state" })`Ready`,
+    needs_sign_in: gt({ context: "account state" })`Needs sign-in`,
+    disabled: gt({ context: "account state" })`Disabled`,
+    withdrawn: gt({ context: "account state" })`Withdrawn`,
+  };
+  const identity = [account.identity.email, account.identity.plan].filter(Boolean).join(" · ");
+  const save = (patch: Omit<Parameters<typeof update>[0]["input"], "id">) =>
+    void update({ environmentId, input: { id: account.id, ...patch } });
+  const commitInteger =
+    (key: "order" | "weight", min: number, max: number) => (value: number | null) => {
+      if (value === null) return;
+      const next = Math.min(max, Math.max(min, Math.round(value)));
+      if (next !== account[key]) save({ [key]: next });
+    };
+
+  return (
+    <SettingsSection
+      title={gt({ context: "noun, a signed-in provider account" })`Account`}
+      inert={!canManage}
+      aria-disabled={!canManage || undefined}
+      className={!canManage ? "opacity-50 select-none" : undefined}
+    >
+      <SettingsRow
+        title={gt`Status`}
+        description={identity || gt`Sign in to see the account and its plan.`}
+        control={<span className="text-sm text-foreground">{stateLabels[account.state]}</span>}
+      />
+      <SettingsRow
+        title={gt`This machine only`}
+        description={gt`Keep this account's sign-in on this machine instead of sharing it with your other machines.`}
+        control={
+          <Switch
+            checked={account.scope === "this_machine"}
+            onCheckedChange={(checked) => save({ scope: checked ? "this_machine" : "fleet" })}
+            aria-label={gt`This machine only`}
+          />
+        }
+      />
+      <SettingsRow
+        title={gt({ context: "position in a list" })`Order`}
+        description={gt`Lower numbers are used first.`}
+        control={
+          <NumberField
+            value={account.order}
+            min={0}
+            format={NO_GROUPING}
+            size="sm"
+            className="w-20"
+            onValueCommitted={commitInteger("order", 0, Number.MAX_SAFE_INTEGER)}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput
+                aria-label={gt`Account order`}
+                onKeyDown={commitNumberFieldOnEnter}
+              />
+            </NumberFieldGroup>
+          </NumberField>
+        }
+      />
+      <SettingsRow
+        title={gt`Weight`}
+        description={gt`Share of new turns when accounts are balanced, from 1 to 100.`}
+        control={
+          <NumberField
+            value={account.weight}
+            min={1}
+            max={100}
+            format={NO_GROUPING}
+            size="sm"
+            className="w-20"
+            onValueCommitted={commitInteger("weight", 1, 100)}
+          >
+            <NumberFieldGroup>
+              <NumberFieldInput
+                aria-label={gt`Account weight`}
+                onKeyDown={commitNumberFieldOnEnter}
+              />
+            </NumberFieldGroup>
+          </NumberField>
+        }
+      />
+    </SettingsSection>
+  );
+}

@@ -25,7 +25,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import { ProviderDriverError } from "@noli/provider-core/server/errors";
 import { makeManagedServerProvider } from "@noli/provider-core/server/managedProvider";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import {
   defaultProviderContinuationIdentity,
   type ProviderDriver,
@@ -208,7 +208,7 @@ export function buildLocalAcpSnapshot(
       : undefined;
   const authenticationMessage = advertisedAuthMethod
     ? advertisedAuthMethod.type === "env_var" && (advertisedAuthMethod.envVarNames?.length ?? 0) > 0
-      ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} under this instance's environment variables in provider settings. Noli will detect it on the next provider refresh.`
+      ? `Set ${advertisedAuthMethod.envVarNames!.join(", ")} in the environment Noli starts from. Noli will detect it on the next provider refresh.`
       : `Sign in in provider settings using "${advertisedAuthMethod.name}".`
     : undefined;
   const message = input.probeError
@@ -337,7 +337,6 @@ export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv>
     instanceId,
     displayName,
     accentColor,
-    environment,
     enabled,
     config,
   }) {
@@ -356,10 +355,8 @@ export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv>
       continuationKey: continuationIdentity.continuationKey,
     };
     const settings = { ...config, enabled } satisfies LocalAcpSettings;
-    const processEnvironment = yield* mergeProviderInstanceEnvironment(
-      environment,
-      yield* HostProcess.Environment,
-    );
+    // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
+    const processEnvironment = stripAppImageRuntimeEnv(yield* HostProcess.Environment);
     const operationInput = { instanceId, settings, environment: processEnvironment };
     const provideOperationServices = <A, E>(
       effect: Effect.Effect<
@@ -392,7 +389,7 @@ export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv>
     const invalidateProbe = Ref.set(probed, null);
 
     const orchestrationAdapter = yield* createLocalAcpAdapterV2(
-      { instanceId, displayName, accentColor, environment, enabled, config },
+      { instanceId, displayName, accentColor, enabled, config },
       {
         onAvailableCommands: (commands) =>
           Ref.set(liveCommands, Option.some(commands)).pipe(

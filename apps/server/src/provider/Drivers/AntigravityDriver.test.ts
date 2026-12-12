@@ -306,19 +306,25 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     enabled: options.enabled ?? true,
     ...(options.usageAccess !== undefined ? { usageAccess: options.usageAccess } : {}),
     config: { ...AntigravityDriver.defaultConfig(), ...options.config },
-    environment: [
-      { name: "PATH", value: instancePath },
-      { name: "NOLI_ACP_ANTIGRAVITY", value: "1" },
-      { name: "NOLI_ACP_REQUEST_LOG_PATH", value: requestLog },
-      { name: "GEMINI_API_KEY", value: "must-not-be-used" },
-      { name: "google_api_key", value: "must-not-be-used" },
-      { name: "GOOGLE_APPLICATION_CREDENTIALS", value: "/must-not-be-used.json" },
-      { name: "GOOGLE_GENAI_USE_VERTEXAI", value: "true" },
-      { name: "GEMINI_HOME", value: "/must-not-be-used" },
-      { name: "BROWSER", value: "must-not-run" },
-      ...(options.environment ?? []),
-    ].map((variable) => ({ ...variable, sensitive: false })),
   }).pipe(
+    // The driver starts from the environment the server runs in.
+    Effect.provideService(HostProcess.Environment, {
+      ...process.env,
+      ...Object.fromEntries(
+        [
+          { name: "PATH", value: instancePath },
+          { name: "NOLI_ACP_ANTIGRAVITY", value: "1" },
+          { name: "NOLI_ACP_REQUEST_LOG_PATH", value: requestLog },
+          { name: "GEMINI_API_KEY", value: "must-not-be-used" },
+          { name: "google_api_key", value: "must-not-be-used" },
+          { name: "GOOGLE_APPLICATION_CREDENTIALS", value: "/must-not-be-used.json" },
+          { name: "GOOGLE_GENAI_USE_VERTEXAI", value: "true" },
+          { name: "GEMINI_HOME", value: "/must-not-be-used" },
+          { name: "BROWSER", value: "must-not-run" },
+          ...(options.environment ?? []),
+        ].map((variable) => [variable.name, variable.value]),
+      ),
+    }),
     Effect.provide(layerInstallation),
     Effect.provideService(ManagedToolsStateRef, managedToolsState),
     Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, observedSpawner),
@@ -427,6 +433,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         for (const launch of agentLaunches) {
           expect(launch.args).toEqual([
             "acp",
+            "--disable-telemetry",
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
@@ -542,6 +549,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           });
           expect(h.launches.at(-1)?.args).toEqual([
             "acp",
+            "--disable-telemetry",
             "--gemini-dir",
             h.profileDirectory,
             "--app-data-dir",
@@ -869,7 +877,6 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           displayName: "Sweep",
           enabled: false,
           config: AntigravityDriver.defaultConfig(),
-          environment: [],
         }).pipe(
           Effect.provide(
             Layer.mock(AntigravityInstallation.AntigravityInstallation)({

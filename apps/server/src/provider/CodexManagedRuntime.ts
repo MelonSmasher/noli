@@ -1,4 +1,3 @@
-import { resolveManagedCodexHomeLayout } from "./CodexManagedHome.ts";
 import { CodexSettings, ProviderSetupError, type ProviderInstanceId } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -12,9 +11,9 @@ import { resolveSelfInvocation, selfInvocationArgs } from "@noli/shared/nodeRunt
 import * as CodexInstallation from "./CodexInstallation.ts";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 import { COMMAND_TIMEOUT_MS, TOKEN_REFRESH_INTERVAL_MS } from "./CodexManagedTokenProtocol.ts";
-import { materializeCodexShadowHome } from "./Drivers/CodexHomeLayout.ts";
+import { materializeCodexShadowHome, resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
 import {
-  CODEX_UPDATER_OFF_ARGS,
+  CODEX_MANAGED_ARGS,
   type CodexRuntimeSettings,
 } from "../managedTools/managedExecutable.ts";
 
@@ -27,8 +26,9 @@ const decodeSettings = Schema.decodeSync(CodexSettings);
 const managedCodexLaunchArgs = (command: string, args: ReadonlyArray<string>) =>
   [
     'model_provider="openai_token_sharing"',
-    // Codex persists this provider ID in rollouts and needs it unchanged to resume.
-    `model_providers.openai_token_sharing={name="OpenAI Token Sharing",base_url="https://api.openai.com/v1",model_catalog_url="https://api.openai.com/v1/models",wire_api="responses",requires_openai_auth=false,supports_websockets=false,auth={command=${JSON.stringify(command)},args=${JSON.stringify(args)},timeout_ms=${COMMAND_TIMEOUT_MS},refresh_interval_ms=${TOKEN_REFRESH_INTERVAL_MS}}}`,
+    // Codex persists this provider ID in rollouts and needs it unchanged to resume. Its retries
+    // stay off: Noli moves a turn on instead.
+    `model_providers.openai_token_sharing={name="OpenAI Token Sharing",base_url="https://api.openai.com/v1",model_catalog_url="https://api.openai.com/v1/models",wire_api="responses",requires_openai_auth=false,supports_websockets=false,request_max_retries=0,stream_max_retries=0,auth={command=${JSON.stringify(command)},args=${JSON.stringify(args)},timeout_ms=${COMMAND_TIMEOUT_MS},refresh_interval_ms=${TOKEN_REFRESH_INTERVAL_MS}}}`,
     "features.api_key_model_discovery=true",
     "features.multi_agent=false",
     "features.multi_agent_v2=false",
@@ -42,7 +42,6 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
   readonly instanceId: ProviderInstanceId;
   readonly enabled: boolean;
   readonly environment: NodeJS.ProcessEnv;
-  readonly config: CodexSettings;
 }) {
   const installation = yield* CodexInstallation.CodexInstallation;
   const config = yield* ServerConfig.ServerConfig;
@@ -59,12 +58,8 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
       config.devUrl ?? resolveLocalOrigin(config.port),
     ).toString(),
   });
-  const homeLayout = yield* resolveManagedCodexHomeLayout(
-    config.stateDir,
-    options.instanceId,
-    options.config,
-  );
-  const homePath = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
+  const homeLayout = yield* resolveCodexHomeLayout(config.stateDir, options.instanceId);
+  const homePath = homeLayout.effectiveHomePath;
   const resolve = Effect.gen(function* () {
     // Establish renewal availability before auth.access can consume a refresh token.
     const endpoint = yield* broker.endpoint.pipe(
@@ -135,10 +130,10 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
         ...decodeSettings({
           enabled: options.enabled,
           setupMode: "managed",
-          homePath,
-          launchArgs: `${CODEX_UPDATER_OFF_ARGS} ${managedCodexLaunchArgs(invocation.command, authArgs)}`,
+          launchArgs: `${CODEX_MANAGED_ARGS} ${managedCodexLaunchArgs(invocation.command, authArgs)}`,
         }),
         binaryPath: executable.executablePath,
+        homePath,
       },
       environment,
       revision: profileKey,

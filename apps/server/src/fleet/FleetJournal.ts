@@ -4,6 +4,9 @@ import {
   FLEET_MAX_PAGE_BYTES,
   FLEET_MAX_PAGE_OPS,
   FLEET_POLICY_DOMAIN,
+  FLEET_ACCOUNTS_DOMAIN,
+  accountIdOfFleetKey,
+  decodeFleetAccountValue,
   FLEET_PROTOCOL,
   type FleetDomain,
   type FleetDomainAuthors,
@@ -144,7 +147,7 @@ export type JournalError =
   | FleetRecoveringError
   | SqlError.SqlError;
 
-const DEFAULT_GRANTED_DOMAINS: ReadonlyArray<FleetDomain> = [FLEET_POLICY_DOMAIN];
+export const DEFAULT_GRANTED_DOMAINS: ReadonlyArray<FleetDomain> = [FLEET_POLICY_DOMAIN];
 const DEFAULT_GRANTED_DOMAINS_JSON = canonicalJson(DEFAULT_GRANTED_DOMAINS);
 const VERIFY_CONCURRENCY = 8;
 
@@ -257,7 +260,11 @@ const decodeUnsigned = Schema.decodeUnknownExit(FleetUnsignedOperation, {
 
 // Reserved domains have no consumer yet; their operations are refused until one exists.
 const validOperation = (op: Pick<FleetOperation, "domain" | "key" | "payload">): boolean =>
-  op.domain === FLEET_POLICY_DOMAIN && validPolicyOperation(op);
+  op.domain === FLEET_POLICY_DOMAIN
+    ? validPolicyOperation(op)
+    : op.domain === FLEET_ACCOUNTS_DOMAIN &&
+      accountIdOfFleetKey(op.key) !== undefined &&
+      Exit.isSuccess(decodeFleetAccountValue(op.payload));
 
 const mergeInto = (target: Record<string, number>, author: string, seq: number) => {
   target[author] = Math.max(target[author] ?? 0, seq);
@@ -419,6 +426,8 @@ const make = Effect.gen(function* () {
 
   // Concurrent heads stay; a late predecessor never resurrects after its successor applied.
   const projectBuiltin = Effect.fnUntraced(function* (op: FleetOperation) {
+    // Account heads are their consumer's projection.
+    if (op.domain === FLEET_ACCOUNTS_DOMAIN) return;
     if (op.domain !== FLEET_POLICY_DOMAIN) return yield* new FleetInvalidOperationError();
     const value = decodeFleetPolicyValue(op.payload);
     if (Exit.isFailure(value)) return yield* new FleetInvalidOperationError();

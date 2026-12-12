@@ -42,7 +42,11 @@ import {
   prefersClientCallback,
   readChatGptSignInRouting,
 } from "./providerSignInRouting";
-import { settleAuthorizationPage, settleHandoffAuthorizationPage } from "./CodexSetupSection.logic";
+import {
+  type CodexSetupMode,
+  settleAuthorizationPage,
+  settleHandoffAuthorizationPage,
+} from "./CodexSetupSection.logic";
 import { randomUUID } from "../../lib/utils";
 import { managedInstallOutcome, managedToolProgressLabel } from "../../updates/managedTools.logic";
 import { managedToolsStateAtom, useManagedTool } from "../../updates/useManagedTool";
@@ -53,10 +57,10 @@ interface CodexSetupSectionProps {
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
-  readonly mode: "managed" | "existing";
+  readonly mode: CodexSetupMode;
   readonly enabled: boolean;
   readonly readOnly?: boolean;
-  readonly onModeChange: (mode: "managed" | "existing") => void;
+  readonly onModeChange: (mode: CodexSetupMode) => void;
   readonly autoStart?: boolean;
   readonly onAutoStartConsumed?: () => void;
   readonly onSignInCancelled?: (() => void) | undefined;
@@ -65,7 +69,7 @@ interface CodexSetupSectionProps {
 export function CodexSetupSection(props: CodexSetupSectionProps) {
   const gt = useGT();
   const content =
-    props.mode === "existing" ? null : !props.provider?.setup?.canAuthenticate ? (
+    props.mode === "cli" ? null : !props.provider?.setup?.canAuthenticate ? (
       <SettingsRow title={gt`ChatGPT account`} description={gt`Preparing sign-in.`} />
     ) : (
       <ManagedCodexSetup
@@ -778,9 +782,9 @@ function ManagedCodexSetup({
                     size="sm"
                     variant="ghost"
                     disabled={readOnly || busy}
-                    onClick={() => onModeChange("existing")}
+                    onClick={() => onModeChange("cli")}
                   >
-                    <T>Use existing CLI</T>
+                    <T>Use Codex sign-in</T>
                   </Button>
                 ) : null}
               </>

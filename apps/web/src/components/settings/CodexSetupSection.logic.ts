@@ -1,12 +1,22 @@
 import type { ChatGptHandoffState, ProviderAuthState } from "@noli/contracts";
 
-export function readCodexSetupMode(config: unknown): "managed" | "existing" {
+/** `managed` is Noli's own ChatGPT sign-in; `cli` is Codex's own sign-in inside Noli's home. */
+export type CodexSetupMode = "managed" | "cli";
+
+export function readCodexSetupMode(config: unknown): CodexSetupMode {
   return config !== null &&
     typeof config === "object" &&
     "setupMode" in config &&
     config.setupMode === "managed"
     ? "managed"
-    : "existing";
+    : "cli";
+}
+
+/** `config` switched to `mode`: Codex's own sign-in is the absence of a setup mode. */
+export function withCodexSetupMode(config: unknown, mode: CodexSetupMode) {
+  const { setupMode: _setupMode, ...rest } =
+    config !== null && typeof config === "object" ? (config as Record<string, unknown>) : {};
+  return mode === "managed" ? { ...rest, setupMode: mode } : rest;
 }
 
 /**

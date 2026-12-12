@@ -3,25 +3,21 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 
-import { CodexSettings } from "@noli/contracts";
+import { ProviderInstanceId } from "@noli/contracts";
 import {
+  type CodexHomeLayout,
   CodexShadowHomeEntryConflictError,
-  CodexShadowHomePathConflictError,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
 import { symlinksSupported } from "@noli/shared/testing/symlinks";
-const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
 
-const decodeCodexSettings = (input: {
-  readonly enabled?: boolean;
-  readonly homePath?: string;
-  readonly shadowHomePath?: string;
-  readonly customModels?: readonly string[];
-  readonly binaryPath?: string;
-}): CodexSettings => decodeCodexSettingsValue(input);
+const layoutOf = (sharedHomePath: string, effectiveHomePath: string): CodexHomeLayout => ({
+  sharedHomePath,
+  effectiveHomePath,
+  continuationKey: `codex:home:${sharedHomePath}`,
+});
 
 const makeTempDir = Effect.fn("CodexHomeLayout.test.makeTempDir")(function* (prefix: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -40,26 +36,25 @@ const writeTextFile = Effect.fn("CodexHomeLayout.test.writeTextFile")(function* 
 
 it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
   describe("resolveCodexHomeLayout", () => {
-    it.effect("uses the shared home for continuation and the shadow home for runtime", () =>
+    it.effect("gives every instance its own shadow over one shared home under the state dir", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
-        const sharedHome = yield* makeTempDir("noli-codex-shared-");
-        const shadowRoot = yield* makeTempDir("noli-codex-shadow-root-");
-        const shadowHome = path.join(shadowRoot, "shadow");
-
-        const layout = yield* resolveCodexHomeLayout(
-          decodeCodexSettings({
-            homePath: sharedHome,
-            shadowHomePath: shadowHome,
-          }),
+        const stateDir = yield* makeTempDir("noli-codex-state-");
+        const work = yield* resolveCodexHomeLayout(stateDir, ProviderInstanceId.make("codex"));
+        const personal = yield* resolveCodexHomeLayout(
+          stateDir,
+          ProviderInstanceId.make("codex_personal"),
         );
 
-        expect(layout).toMatchObject({
-          mode: "authOverlay",
+        const sharedHome = path.join(stateDir, "providers", "codex", "home");
+        expect(work).toEqual({
           sharedHomePath: sharedHome,
-          effectiveHomePath: shadowHome,
+          effectiveHomePath: path.join(stateDir, "providers", "codex", "instances", "codex"),
           continuationKey: `codex:home:${sharedHome}`,
         });
+        // Accounts of one driver share its home, so any one resumes another's session.
+        expect(personal.continuationKey).toBe(work.continuationKey);
+        expect(personal.effectiveHomePath).not.toBe(work.effectiveHomePath);
       }),
     );
   });
@@ -91,12 +86,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
             path.join(shadowHome, "models_cache.json"),
           );
 
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({
-              homePath: sharedHome,
-              shadowHomePath: shadowHome,
-            }),
-          );
+          const layout = layoutOf(sharedHome, shadowHome);
 
           yield* materializeCodexShadowHome(layout);
 
@@ -141,12 +131,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           yield* writeTextFile(sharedLock, "");
           yield* writeTextFile(shadowLock, "");
 
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({
-              homePath: sharedHome,
-              shadowHomePath: shadowHome,
-            }),
-          );
+          const layout = layoutOf(sharedHome, shadowHome);
 
           yield* materializeCodexShadowHome(layout);
 
@@ -173,12 +158,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           yield* fileSystem.makeDirectory(path.join(shadowHome, "memories"), { recursive: true });
           yield* fileSystem.makeDirectory(path.join(shadowHome, "tmp"), { recursive: true });
 
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({
-              homePath: sharedHome,
-              shadowHomePath: shadowHome,
-            }),
-          );
+          const layout = layoutOf(sharedHome, shadowHome);
 
           yield* materializeCodexShadowHome(layout);
 
@@ -200,29 +180,6 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
         }),
     );
 
-    it.effect("rejects shadow homes that point at the shared home", () =>
-      Effect.gen(function* () {
-        const sharedHome = yield* makeTempDir("noli-codex-shared-");
-        const layout = yield* resolveCodexHomeLayout(
-          decodeCodexSettings({
-            homePath: sharedHome,
-            shadowHomePath: sharedHome,
-          }),
-        );
-
-        const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
-
-        expect(error).toBeInstanceOf(CodexShadowHomePathConflictError);
-        expect(error).toMatchObject({
-          sharedHomePath: sharedHome,
-          effectiveHomePath: sharedHome,
-        });
-        expect(error.message).toBe(
-          `Codex shadow home path '${sharedHome}' must be different from the shared home path '${sharedHome}'.`,
-        );
-      }),
-    );
-
     it.effect.skipIf(!symlinksSupported)(
       "rejects shared entries that already exist in the shadow home as real files",
       () =>
@@ -234,12 +191,7 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
           yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
           yield* writeTextFile(path.join(shadowHome, "config.toml"), 'model = "local"\n');
 
-          const layout = yield* resolveCodexHomeLayout(
-            decodeCodexSettings({
-              homePath: sharedHome,
-              shadowHomePath: shadowHome,
-            }),
-          );
+          const layout = layoutOf(sharedHome, shadowHome);
 
           const error = yield* materializeCodexShadowHome(layout).pipe(Effect.flip);
 

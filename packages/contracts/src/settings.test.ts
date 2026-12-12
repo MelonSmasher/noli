@@ -3,14 +3,11 @@ import * as Schema from "effect/Schema";
 
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
-import {
-  ProviderDriverKind,
-  ProviderInstanceEnvironment,
-  ProviderInstanceId,
-} from "./providerInstance.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
   ClaudeSettings,
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
@@ -24,14 +21,7 @@ import {
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
-const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
-const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
-// The environment variable shape builds released before secret references decode.
-const decodeStringOnlyEnvironment = Schema.decodeUnknownSync(
-  Schema.Array(
-    Schema.Struct({ name: Schema.String, value: Schema.String, sensitive: Schema.Boolean }),
-  ),
-);
+const decodeCodexSettings = Schema.decodeUnknownSync(CodexSettings);
 const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
@@ -76,46 +66,47 @@ describe("storage cleanup settings", () => {
   });
 });
 
-describe("ServerSettings secret providers", () => {
-  it("stores a provider environment secret reference in a layout older builds still decode", () => {
-    const providerInstances = (secret: unknown) => ({
-      codex: {
-        driver: "codex",
-        environment: [
-          { name: "OPENAI_API_KEY", sensitive: true, value: "", secret },
-          { name: "BASE_URL", value: "https://example.test" },
-        ],
+describe("settings from before Noli owned the homes", () => {
+  it("still decode, and their home paths, setup mode and environment are dropped", () => {
+    const settings = decodeServerSettings({
+      providerInstances: {
+        codex: {
+          driver: "codex",
+          environment: [
+            { name: "CODEX_HOME", value: "~/.codex" },
+            { name: "OPENAI_API_KEY", sensitive: true, value: "", secret: { provider: "p" } },
+          ],
+          config: {
+            setupMode: "existing",
+            homePath: "~/.codex",
+            shadowHomePath: "~/.codex-noli/personal",
+            launchArgs: "--verbose",
+          },
+        },
+        claudeAgent: { driver: "claudeAgent", config: { homePath: "~/.claude" } },
       },
     });
-    const secret = { provider: "personal", reference: "op://Private/OpenAI/credential" };
-    const environment = decodeServerSettings({ providerInstances: providerInstances(secret) })
-      .providerInstances[ProviderInstanceId.make("codex")]?.environment;
-    expect(environment).toEqual([
-      { name: "OPENAI_API_KEY", value: secret, sensitive: true },
-      { name: "BASE_URL", value: "https://example.test", sensitive: false },
-    ]);
-
-    const encoded = encodeProviderInstanceEnvironment(environment ?? []);
-    expect(encoded).toEqual([
-      { name: "OPENAI_API_KEY", value: "", sensitive: true, secret },
-      { name: "BASE_URL", value: "https://example.test", sensitive: false },
-    ]);
-    expect(decodeProviderInstanceEnvironment(encoded)).toEqual(environment);
-    expect(decodeStringOnlyEnvironment(encoded)).toEqual([
-      { name: "OPENAI_API_KEY", value: "", sensitive: true },
-      { name: "BASE_URL", value: "https://example.test", sensitive: false },
-    ]);
-
-    for (const invalid of [
-      { provider: "My Vault", reference: "op://a/b/c" },
-      { provider: "personal", reference: " " },
-      { provider: "personal", reference: "op://Private/OpenAI\n/credential" },
-      { provider: "personal", reference: "x".repeat(1025) },
-    ]) {
-      expect(() =>
-        decodeServerSettings({ providerInstances: providerInstances(invalid) }),
-      ).toThrow();
-    }
+    const codex = settings.providerInstances[ProviderInstanceId.make("codex")];
+    expect(codex).toEqual({
+      driver: "codex",
+      config: {
+        setupMode: "existing",
+        homePath: "~/.codex",
+        shadowHomePath: "~/.codex-noli/personal",
+        launchArgs: "--verbose",
+      },
+    });
+    expect(decodeCodexSettings(codex?.config)).toEqual({
+      enabled: true,
+      launchArgs: "--verbose",
+      customModels: [],
+    });
+    expect(decodeCodexSettings({ setupMode: "managed" }).setupMode).toBe("managed");
+    expect(
+      decodeClaudeSettings(
+        settings.providerInstances[ProviderInstanceId.make("claudeAgent")]?.config,
+      ),
+    ).not.toHaveProperty("homePath");
   });
 });
 

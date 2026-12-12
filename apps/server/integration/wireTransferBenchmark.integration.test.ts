@@ -110,7 +110,6 @@ import * as ServerHttp from "../src/http.ts";
 import * as IssueService from "../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../src/issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../src/keybindings.ts";
-import * as AgentMcpServers from "../src/mcp/AgentMcpServers.ts";
 import * as McpAppRequests from "../src/mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "../src/mcpApps/McpSignIn.ts";
 import * as OtlpEndpointCheck from "../src/observability/OtlpEndpointCheck.ts";
@@ -120,6 +119,7 @@ import * as EventStore from "../src/orchestration-v2/EventStore.ts";
 import * as OrchestrationHttp from "../src/orchestration-v2/http.ts";
 import * as Mesh from "../src/mesh/Mesh.ts";
 import * as FleetSync from "../src/fleet/FleetSync.ts";
+import * as AccountStore from "../src/accounts/AccountStore.ts";
 import * as ManagedTools from "../src/managedTools/ManagedTools.ts";
 import * as ManagedToolStore from "../src/managedTools/ManagedToolStore.ts";
 import * as NativeChildWorkQuery from "../src/orchestration-v2/NativeChildWorkQuery.ts";
@@ -1342,7 +1342,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
         Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
         Layer.mock(IssueService.IssueService)({}),
-        Layer.mock(AgentMcpServers.AgentMcpServers)({}),
         Layer.mock(ThreadIssueService.ThreadIssueService)({}),
         Layer.mock(IssueTrackerConnections.IssueTrackerConnections)({}),
         Layer.mock(PullRequestSyncReactor.PullRequestSyncReactor)({}),
@@ -1365,6 +1364,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(DatabaseStorage.DatabaseStorage)({}),
         Layer.mock(Mesh.Mesh)({}),
         Layer.mock(FleetSync.FleetSync)({}),
+        Layer.mock(AccountStore.AccountStore)({}),
         Layer.mock(ManagedTools.ManagedTools)({}),
         Layer.mock(ManagedToolStore.ManagedToolStore)({
           lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),

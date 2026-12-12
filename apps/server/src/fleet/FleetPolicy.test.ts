@@ -110,8 +110,10 @@ it("lays the file, then the fleet, then this machine's profile; local-only field
       ["/snoozeLimitedThreads", { mode: "default" }],
       ["/worktreesDirectory", set("/from/fleet")],
       ["/newerSetting", set("x")],
-      ["/defaultModelSelection", set({ instanceId: "missing-instance", model: "m" })],
-      ["/textGenerationModelSelection", set({ instanceId: "codex", model: "gpt-5" })],
+      [
+        "/defaultModelSelection",
+        set({ instanceId: "account-6f1d3c2b-8a4e-4f5d-9c7b-0e1a2b3c4d5e", model: "m" }),
+      ],
     ]),
     machine: new Map<string, FleetDesiredValue>([
       ["/branchNamePrefix", set("mine")],
@@ -124,9 +126,11 @@ it("lays the file, then the fleet, then this machine's profile; local-only field
   assert.strictEqual(shown.snoozeLimitedThreads, DEFAULT_SERVER_SETTINGS.snoozeLimitedThreads);
   assert.strictEqual(shown.worktreesDirectory, "/from/file");
   assert.isFalse("newerSetting" in shown);
-  // An instance this machine lacks waits; a built-in default instance exists everywhere.
-  assert.deepEqual(shown.defaultModelSelection, baseline.defaultModelSelection);
-  assert.strictEqual(shown.textGenerationModelSelection.model, "gpt-5");
+  // An instance id names one account everywhere, so a selection applies even before it exists here.
+  assert.strictEqual(
+    shown.defaultModelSelection?.instanceId,
+    "account-6f1d3c2b-8a4e-4f5d-9c7b-0e1a2b3c4d5e",
+  );
   assert.strictEqual(
     FleetPolicy.applyPolicySnapshot(baseline, FleetPolicy.EMPTY_POLICY_SNAPSHOT),
     baseline,

@@ -769,7 +769,7 @@ it("signs in through the terminal on a server that cannot sign in for the user",
   expect(state.startProviderAuth).not.toHaveBeenCalled();
 });
 
-it("keeps a signed-in ChatGPT account ready, and moves a signed-out one to the Codex CLI", async () => {
+it("keeps a signed-in ChatGPT account ready, and moves a signed-out one to Codex's own sign-in", async () => {
   const codexWork = ProviderInstanceId.make("codex-work");
   const managed = {
     [ProviderInstanceId.make("codex")]: {
@@ -804,7 +804,7 @@ it("keeps a signed-in ChatGPT account ready, and moves a signed-out one to the C
   await vi.waitFor(() => expect(state.mutateProviderInstance).toHaveBeenCalledOnce());
   const saved = () =>
     state.mutateProviderInstance.mock.lastCall![0].input.providerInstanceMutation.instance;
-  expect(saved().config).toEqual({ setupMode: "existing" });
+  expect(saved().config).toEqual({});
 
   // Turn on only enables a second account; it keeps its ChatGPT account mode.
   await click("Add more agents");
@@ -813,7 +813,7 @@ it("keeps a signed-in ChatGPT account ready, and moves a signed-out one to the C
   expect(saved()).toMatchObject({ enabled: true, config: { setupMode: "managed" } });
 });
 
-it("installs the Codex CLI after Set up moves a signed-out ChatGPT account to the CLI", async () => {
+it("installs the Codex CLI after Set up moves a signed-out ChatGPT account to Codex's own sign-in", async () => {
   type Instances = Record<string, { readonly config?: { readonly setupMode?: string } }>;
   type Config = { readonly settings: { readonly providerInstances: Instances } };
   type Mutation = { readonly instanceId: string; readonly instance: Instances[string] };
@@ -842,9 +842,7 @@ it("installs the Codex CLI after Set up moves a signed-out ChatGPT account to th
 
   await click("Set up Codex");
   await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalledOnce());
-  expect(appAtomRegistry.get(config).settings.providerInstances.codex?.config).toEqual({
-    setupMode: "existing",
-  });
+  expect(appAtomRegistry.get(config).settings.providerInstances.codex?.config).toEqual({});
   state.refreshProviders.mockClear();
   await act(async () =>
     setTool("codex", {

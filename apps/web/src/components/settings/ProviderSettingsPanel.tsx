@@ -11,6 +11,11 @@ import {
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
 import {
+  type AccountRecord,
+  AccountSignInKind,
+  accountDriverKind,
+  accountIdOfInstance,
+  accountInstanceId,
   defaultInstanceIdForDriver,
   type EnvironmentId,
   ProviderDriverKind,
@@ -22,13 +27,15 @@ import {
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
 } from "@noli/contracts";
-import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@noli/contracts/settings";
+import type { UnifiedSettings } from "@noli/contracts/settings";
 import {
   getBackgroundActivityPresetSettings,
   resolveServerBackgroundActivitySettings,
 } from "@noli/shared/backgroundActivitySettings";
 import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
+import * as Equal from "effect/Equal";
+import { AsyncResult } from "effect/reactivity";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
@@ -83,17 +90,18 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { AccountSettingsSection } from "./AccountSettingsSection";
+import { accounts } from "../../state/accounts";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
-import { useSecretSources } from "./SecretSourceInput";
 import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
-import { readCodexSetupMode } from "./CodexSetupSection.logic";
+import { readCodexSetupMode, withCodexSetupMode } from "./CodexSetupSection.logic";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
@@ -122,6 +130,7 @@ import {
   type ProviderOperateAccess,
   resolveRemoteOperateAccess,
   resolveSelectedProviderEnvironmentId,
+  textGenerationSelectionAfterDisable,
 } from "./ProviderSettingsPanel.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -156,6 +165,12 @@ const PROVIDER_SETTINGS = providerClients.definitions.map((definition) => ({
   provider: definition.driverKind,
   hasDefaultInstance: definition.hasDefaultInstance !== false,
 }));
+
+/** Harnesses whose instances come only from accounts. */
+const ACCOUNT_DRIVERS = new Set<string>(
+  AccountSignInKind.literals.flatMap((kind) => accountDriverKind(kind) ?? []),
+);
+const NO_ACCOUNTS: ReadonlyArray<AccountRecord> = [];
 
 // Subscribe only in the label so checkedAt updates and manual refreshes do not rerender the panel.
 function ProviderLastChecked({ environmentId }: { environmentId: EnvironmentId }) {
@@ -559,6 +574,11 @@ export function EnvironmentProviderSettings({
   const toggleModelFavorite = useToggleEnvironmentModelFavorite(environmentId);
   const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
   const serverProviders = useAtomValue(providersIgnoringCheckedAtAtom(environmentId));
+  const accountList =
+    AsyncResult.getOrElse(useAtomValue(accounts.list({ environmentId, input: {} })), () => null)
+      ?.accounts ?? NO_ACCOUNTS;
+  const updateAccount = useAtomCommand(accounts.update);
+  const removeAccount = useAtomCommand(accounts.remove);
   // Hide overrides on older servers that silently ignore providerInstances patches.
   const supportsProjectProviderOverrides = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
@@ -622,6 +642,8 @@ export function EnvironmentProviderSettings({
     readonly driver: ProviderDriverKind;
     readonly isDefault: boolean;
     readonly isDirty?: boolean;
+    /** Harness rows are accounts; their instance's options stay in settings under its id. */
+    readonly account?: AccountRecord;
   }
 
   const instancesByDriver = new Map<
@@ -648,15 +670,33 @@ export function EnvironmentProviderSettings({
 
   for (const providerSettings of PROVIDER_SETTINGS) {
     const driver = providerSettings.provider;
+    if (ACCOUNT_DRIVERS.has(driver)) {
+      for (const account of accountList.toSorted((a, b) => a.order - b.order)) {
+        if (accountDriverKind(account.kind) !== driver) continue;
+        const instanceId = accountInstanceId(account.id);
+        const stored = settings.providerInstances?.[instanceId];
+        rows.push({
+          instanceId,
+          explicitInstance: {
+            ...(stored?.driver === driver ? stored : undefined),
+            driver,
+            displayName: account.label,
+            enabled: account.enabled,
+          },
+          driver,
+          isDefault: false,
+          account,
+        });
+      }
+      continue;
+    }
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
     const explicitInstance = settings.providerInstances?.[defaultInstanceId];
     const isDirty = explicitInstance !== undefined;
     const hasDefaultSlot = providerSettings.hasDefaultInstance || explicitInstance !== undefined;
     if (
       hasDefaultSlot &&
-      (driver === "codex" ||
-        driver === "claudeAgent" ||
-        isDirty ||
+      (isDirty ||
         resolveProviderInstanceEnabled(explicitInstance ?? { driver }) ||
         defaultInstanceId === targetInstanceId)
     ) {
@@ -679,7 +719,7 @@ export function EnvironmentProviderSettings({
     }
   }
   for (const [driver, list] of instancesByDriver) {
-    if (visibleDriverKinds.has(driver)) continue;
+    if (visibleDriverKinds.has(driver) || ACCOUNT_DRIVERS.has(driver)) continue;
     for (const [id, instance] of list) {
       rows.push({
         instanceId: id,
@@ -741,32 +781,101 @@ export function EnvironmentProviderSettings({
     return result._tag !== "Failure";
   };
 
+  const accountOf = (instanceId: ProviderInstanceId) => {
+    const id = accountIdOfInstance(instanceId);
+    return id === undefined ? undefined : accountList.find((account) => account.id === id);
+  };
+
+  // Only a session that may write settings changes the text generation selection.
+  const textGenerationAfterDisable = (
+    instanceId: ProviderInstanceId,
+    wasEnabled: boolean,
+    enabled: boolean,
+  ) =>
+    readEnvironmentScope(environmentId, AuthSettingsWriteScope)
+      ? textGenerationSelectionAfterDisable({
+          instanceId,
+          wasEnabled,
+          enabled,
+          textGenerationInstanceId: resolveAppModelSelectionState(settings, serverProviders)
+            .instanceId,
+        })
+      : undefined;
+
+  // An account owns its label and switch; the rest are its instance's options, kept in settings.
+  const updateAccountInstance = async (
+    account: AccountRecord,
+    instanceId: ProviderInstanceId,
+    previous: ProviderInstanceConfig,
+    next: ProviderInstanceConfig,
+  ) => {
+    const label = next.displayName?.trim();
+    const enabled = resolveProviderInstanceEnabled(next);
+    const patch = {
+      ...(label && label !== account.label ? { label } : {}),
+      ...(enabled !== account.enabled ? { enabled } : {}),
+    };
+    if (Object.keys(patch).length > 0) {
+      const result = await updateAccount({ environmentId, input: { id: account.id, ...patch } });
+      if (result._tag === "Failure") return false;
+    }
+    const textGenerationModelSelection = textGenerationAfterDisable(
+      instanceId,
+      account.enabled,
+      enabled,
+    );
+    const { displayName: _nextName, enabled: _nextEnabled, ...options } = next;
+    const { displayName: _previousName, enabled: _previousEnabled, ...previousOptions } = previous;
+    if (!Equal.equals(options, previousOptions)) {
+      return persistInstance(instanceId, options, textGenerationModelSelection);
+    }
+    if (textGenerationModelSelection !== undefined)
+      updateSettings({ textGenerationModelSelection });
+    return true;
+  };
+
   const updateInstance = useStableCallback(
     (
       instanceId: ProviderInstanceId,
       previous: ProviderInstanceConfig,
       next: ProviderInstanceConfig,
     ) => {
-      const isDisabling = next.enabled === false && resolveProviderInstanceEnabled(previous);
-      const shouldClearTextGen =
-        isDisabling &&
-        resolveAppModelSelectionState(settings, serverProviders).instanceId === instanceId &&
-        readEnvironmentScope(environmentId, AuthSettingsWriteScope);
+      const account = accountOf(instanceId);
+      if (account) return updateAccountInstance(account, instanceId, previous, next);
       return persistInstance(
         instanceId,
         next,
-        shouldClearTextGen ? DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection : undefined,
+        textGenerationAfterDisable(
+          instanceId,
+          resolveProviderInstanceEnabled(previous),
+          next.enabled !== false,
+        ),
       );
     },
   );
 
   const enableInstance = useStableCallback(
-    (instanceId: ProviderInstanceId, next: ProviderInstanceConfig) =>
-      persistInstance(instanceId, next),
+    (instanceId: ProviderInstanceId, next: ProviderInstanceConfig) => {
+      const account = accountOf(instanceId);
+      const previous = rows.find((row) => row.instanceId === instanceId)?.explicitInstance;
+      return account && previous
+        ? updateAccountInstance(account, instanceId, previous, next)
+        : persistInstance(instanceId, next);
+    },
   );
 
   const deleteInstance = useStableCallback(
     async (instanceId: ProviderInstanceId, instance: ProviderInstanceConfig) => {
+      const account = accountOf(instanceId);
+      if (account) {
+        const confirmed = await confirmProviderInstanceRemoval(
+          gt`Remove the ${{ account: account.label }} account?`,
+          ` ${gt`Threads that used it keep their history.`}`,
+        );
+        if (!confirmed) return;
+        await removeAccount({ environmentId, input: { id: account.id } });
+        return;
+      }
       const confirmed = await confirmProviderInstanceRemoval(
         gt`Remove the ${{ provider: providerInstanceName(instance) }} provider instance?`,
       );
@@ -990,6 +1099,14 @@ export function EnvironmentProviderSettings({
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
                 <div className="space-y-6 py-4">
                   {renderProviderInstance(selectedRow, "editor")}
+                  {selectedRow.account ? (
+                    <AccountSettingsSection
+                      key={selectedRow.account.id}
+                      environmentId={environmentId}
+                      account={selectedRow.account}
+                      readOnly={readOnly}
+                    />
+                  ) : null}
                 </div>
               </ScrollArea>
             ) : (
@@ -1176,7 +1293,6 @@ function ProviderInstanceRow({
 }) {
   const gt = useGT();
   const allProjects = useProjects();
-  const secretSources = useSecretSources(environmentId);
   const acpProjects =
     mode === "editor" && liveProvider?.driver === "localAcp"
       ? allProjects.filter((project) => project.environmentId === environmentId)
@@ -1201,7 +1317,6 @@ function ProviderInstanceRow({
   return (
     <ProviderInstanceCard
       environmentId={environmentId}
-      secretSources={secretSources}
       acpProjects={acpProjects}
       projectOverride={projectOverride}
       instanceId={instanceId}
@@ -1243,13 +1358,7 @@ function ProviderInstanceRow({
               actions.enableInstance(instanceId, {
                 ...instance,
                 enabled: true,
-                config: {
-                  ...(instance.config !== null && typeof instance.config === "object"
-                    ? instance.config
-                    : {}),
-                  enabled: true,
-                  setupMode,
-                },
+                config: { ...withCodexSetupMode(instance.config, setupMode), enabled: true },
               })
             }
           />

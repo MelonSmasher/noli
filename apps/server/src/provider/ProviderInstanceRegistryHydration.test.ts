@@ -1,4 +1,7 @@
 import {
+  type AccountRecord,
+  AccountId,
+  accountInstanceId,
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
@@ -13,6 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { describe, expect, it } from "vite-plus/test";
+import * as AccountStore from "../accounts/AccountStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import {
   deriveProviderInstanceConfigMap,
@@ -21,41 +25,139 @@ import {
 import { ProviderInstanceRegistryMutator } from "./ProviderInstanceRegistryMutator.ts";
 
 const projectId = ProjectId.make("project-a");
-const instanceId = ProviderInstanceId.make("codex_work");
+const instanceId = ProviderInstanceId.make("acp_work");
+const acp = ProviderDriverKind.make("localAcp");
+const codex = ProviderDriverKind.make("codex");
 
 function settingsWith(overrides: Partial<ServerSettings>): ServerSettings {
   return { ...DEFAULT_SERVER_SETTINGS, ...overrides };
 }
 
+const account = (overrides: Partial<AccountRecord> & Pick<AccountRecord, "id">): AccountRecord => ({
+  kind: "codex",
+  label: "work@example.com",
+  identity: { email: "work@example.com" },
+  state: "ready",
+  scope: "fleet",
+  enabled: true,
+  order: 0,
+  weight: 1,
+  credentialGeneration: 1,
+  ...overrides,
+});
+
+const workId = AccountId.make("6f1d3c2b-8a4e-4f5d-9c7b-0e1a2b3c4d5e");
+const homeId = AccountId.make("a9b8c7d6-e5f4-4a3b-8c2d-1e0f9a8b7c6d");
+
 describe("deriveProviderInstanceConfigMap", () => {
   it("turns a machine-disabled instance on when a project enables it", () => {
     const settings = settingsWith({
       providerInstances: {
-        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: false },
+        [instanceId]: { driver: acp, enabled: false },
       },
       projectSettingsOverrides: {
         [projectId]: { providerInstances: { [instanceId]: { enabled: true } } },
       },
     });
 
-    const merged = deriveProviderInstanceConfigMap(settings);
+    const merged = deriveProviderInstanceConfigMap(settings, []);
 
-    expect(merged[instanceId]).toEqual({ driver: ProviderDriverKind.make("codex"), enabled: true });
+    expect(merged[instanceId]).toEqual({ driver: acp, enabled: true });
   });
 
   it("ignores a project override that disables an instance, leaving the machine's config in charge", () => {
     const settings = settingsWith({
       providerInstances: {
-        [instanceId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+        [instanceId]: { driver: acp, enabled: true },
       },
       projectSettingsOverrides: {
         [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
       },
     });
 
-    const merged = deriveProviderInstanceConfigMap(settings);
+    const merged = deriveProviderInstanceConfigMap(settings, []);
 
     expect(merged[instanceId]).toBe(settings.providerInstances[instanceId]);
+  });
+
+  it("makes one harness instance per account, and none from settings or defaults", () => {
+    const settings = settingsWith({
+      providerInstances: {
+        [ProviderInstanceId.make("codex_personal")]: { driver: codex },
+        [instanceId]: { driver: acp },
+      },
+    });
+
+    const merged = deriveProviderInstanceConfigMap(settings, [
+      account({ id: workId }),
+      account({ id: homeId, kind: "claude", label: "Home", state: "needs_sign_in" }),
+    ]);
+
+    expect(Object.keys(merged).toSorted()).toEqual(
+      [accountInstanceId(workId), accountInstanceId(homeId), instanceId].toSorted(),
+    );
+    expect(merged[accountInstanceId(workId)]).toEqual({
+      driver: codex,
+      displayName: "work@example.com",
+      enabled: true,
+    });
+    expect(merged[accountInstanceId(homeId)]?.driver).toBe("claudeAgent");
+  });
+
+  it("makes no instance for a disabled, withdrawn or forge account", () => {
+    const merged = deriveProviderInstanceConfigMap(settingsWith({}), [
+      account({ id: workId, state: "disabled" }),
+      account({ id: homeId, state: "withdrawn" }),
+      account({ id: AccountId.make("11111111-2222-4333-8444-555555555555"), kind: "github" }),
+    ]);
+
+    expect(merged).toEqual({});
+  });
+
+  it("keeps an account's driver options and turns it off with the account", () => {
+    const id = accountInstanceId(workId);
+    const settings = settingsWith({
+      providerInstances: {
+        [id]: {
+          driver: codex,
+          accentColor: "#ff0000",
+          config: { enabled: false, launchArgs: "-x" },
+        },
+      },
+    });
+
+    expect(deriveProviderInstanceConfigMap(settings, [account({ id: workId })])[id]).toEqual({
+      driver: codex,
+      accentColor: "#ff0000",
+      displayName: "work@example.com",
+      enabled: true,
+      config: { enabled: true, launchArgs: "-x" },
+    });
+    expect(
+      deriveProviderInstanceConfigMap(settings, [account({ id: workId, enabled: false })])[id]
+        ?.enabled,
+    ).toBe(false);
+  });
+
+  it("keeps a thread's selection on the same instance when the account is renamed", () => {
+    const selection = { instanceId: accountInstanceId(workId), model: "gpt-5" };
+    const renamed = deriveProviderInstanceConfigMap(settingsWith({}), [
+      account({ id: workId, label: "Work (renamed)" }),
+    ]);
+
+    expect(renamed[selection.instanceId]?.displayName).toBe("Work (renamed)");
+  });
+});
+
+describe("accountInstanceId", () => {
+  it("is the same for the same account and fits instance and fleet identifiers", () => {
+    const id = accountInstanceId(workId);
+
+    expect(id).toBe(accountInstanceId(AccountId.make(String(workId))));
+    expect(ProviderInstanceId.make(id)).toBe(id);
+    expect(id.length).toBeLessThanOrEqual(64);
+    expect(id).toMatch(/^[a-zA-Z][a-zA-Z0-9_-]*$/);
+    expect(id).toMatch(/^[A-Za-z0-9._-]{1,256}$/);
   });
 });
 
@@ -79,8 +181,14 @@ describe("layerSettingsWatcher", () => {
         rebuild: () => Effect.void,
         applySecret: () => Effect.succeed([]),
       });
+      const accounts = Layer.mock(AccountStore.AccountStore)({
+        list: Effect.succeed([]),
+        changes: Stream.empty,
+      });
       yield* Layer.build(
-        layerSettingsWatcher(Stream.fromQueue(changes), initial).pipe(Layer.provide(mutator)),
+        layerSettingsWatcher(Stream.fromQueue(changes), initial).pipe(
+          Layer.provide(Layer.merge(mutator, accounts)),
+        ),
       );
       return {
         reloads: () => reloads,

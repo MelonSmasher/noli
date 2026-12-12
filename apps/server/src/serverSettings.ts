@@ -970,7 +970,7 @@ const make = Effect.gen(function* () {
     function* (settings: ServerSettings) {
       const pending: SettingsSecret[] = [];
       mapSettingsSecrets(settings, (secret) => {
-        if (secret.kind === "field" && !secret.redacted && secret.value.length > 0) {
+        if (!secret.redacted && secret.value.length > 0) {
           pending.push(secret);
         }
         return secret;
@@ -1142,8 +1142,6 @@ const make = Effect.gen(function* () {
               new ServerSettingsError({
                 settingsPath,
                 operation: "read-secret",
-                providerInstanceId: secret.providerInstanceId,
-                environmentVariable: secret.environmentVariable,
                 cause,
               }),
           ),
@@ -1170,7 +1168,7 @@ const make = Effect.gen(function* () {
             secret.sensitive && secret.redacted
               ? (storedSecrets.get(secret.secretName) ?? "")
               : secret.value,
-          redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
+          redacted: false,
         })),
         mcpSecrets,
       );
@@ -1215,8 +1213,6 @@ const make = Effect.gen(function* () {
 
   type SecretChange = {
     readonly secretName: string;
-    readonly providerInstanceId?: string;
-    readonly environmentVariable?: string;
   } & (
     | { readonly kind: "write"; readonly value: Uint8Array }
     // A renamed MCP server or variable: the value moves to the new name.
@@ -1243,15 +1239,7 @@ const make = Effect.gen(function* () {
       const writtenSecretNames = new Set<string>();
       const inlineWrites = new Map<string, SecretChange>();
       const settings = mapSettingsSecrets(withEchoedSecretReferences(current, next), (secret) => {
-        const metadata = {
-          secretName: secret.secretName,
-          ...(secret.providerInstanceId !== undefined
-            ? { providerInstanceId: secret.providerInstanceId }
-            : {}),
-          ...(secret.environmentVariable !== undefined
-            ? { environmentVariable: secret.environmentVariable }
-            : {}),
-        };
+        const metadata = { secretName: secret.secretName };
         if (!secret.sensitive) {
           changes.push({ ...metadata, kind: "remove", operation: "remove-secret" });
           return { value: secret.value, redacted: false };
@@ -1289,12 +1277,6 @@ const make = Effect.gen(function* () {
           kind: "remove",
           secretName: secret.secretName,
           operation: "remove-stale-secret",
-          ...(secret.providerInstanceId !== undefined
-            ? { providerInstanceId: secret.providerInstanceId }
-            : {}),
-          ...(secret.environmentVariable !== undefined
-            ? { environmentVariable: secret.environmentVariable }
-            : {}),
         });
       }
       // A redacted row still claims its stored secret, so a duplicate row must not remove it.
@@ -1323,8 +1305,6 @@ const make = Effect.gen(function* () {
     writes: ReadonlyArray<{
       readonly secretName: string;
       readonly previousValue: Option.Option<Uint8Array>;
-      readonly providerInstanceId?: string;
-      readonly environmentVariable?: string;
     }>,
   ) =>
     Effect.forEach(
@@ -1336,8 +1316,7 @@ const make = Effect.gen(function* () {
         ).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("failed to roll back settings secret", {
-              providerInstanceId: write.providerInstanceId,
-              environmentVariable: write.environmentVariable,
+              secretName: write.secretName,
               cause,
             }),
           ),
@@ -1349,8 +1328,6 @@ const make = Effect.gen(function* () {
     const applied: Array<{
       readonly secretName: string;
       readonly previousValue: Option.Option<Uint8Array>;
-      readonly providerInstanceId?: string;
-      readonly environmentVariable?: string;
     }> = [];
     const rollback = Effect.suspend(() => rollbackSettingsSecretWrites(applied));
     const readSecret = (change: SecretChange, secretName: string) =>
@@ -1360,8 +1337,6 @@ const make = Effect.gen(function* () {
             new ServerSettingsError({
               settingsPath,
               operation: "read-secret",
-              providerInstanceId: change.providerInstanceId,
-              environmentVariable: change.environmentVariable,
               cause,
             }),
         ),
@@ -1396,8 +1371,6 @@ const make = Effect.gen(function* () {
                         : value === undefined
                           ? "remove-secret"
                           : "write-secret",
-                    providerInstanceId: change.providerInstanceId,
-                    environmentVariable: change.environmentVariable,
                     cause,
                   }),
               ),
@@ -1542,7 +1515,6 @@ const make = Effect.gen(function* () {
           Effect.logWarning("failed to materialize settings secrets", {
             operation: error.operation,
             providerInstanceId: error.providerInstanceId,
-            environmentVariable: error.environmentVariable,
             cause: error.cause,
           }).pipe(Effect.as(toEffective(settings, fleet))),
         ),

@@ -2,7 +2,6 @@ import type { ClaudeSettings } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import {
   parseTimestampMs,
   tokenCount,
@@ -10,7 +9,7 @@ import {
   type TranscriptUsageFormat,
   type UsageRecord,
 } from "@noli/provider-core/server/usage";
-import * as HostProcess from "@noli/shared/HostProcess";
+import { claudeManagedHome } from "../managedHomes.ts";
 
 // Claude Code uses this model for local placeholders that never reached the API.
 export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
@@ -136,14 +135,10 @@ export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, Path.Path> =
   kind: "transcripts",
   provider: "claude",
   format: claudeUsageFormat,
-  directories: Effect.fn("claudeUsageReader.directories")(function* ({ config, environment }) {
+  // Every Claude instance shares Noli's one home; its transcripts are the only ones read.
+  directories: Effect.fn("claudeUsageReader.directories")(function* ({ config, stateDir }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
-    const homeDirectory = yield* HostProcess.HomeDirectory;
-    const configured = config.homePath.trim();
-    const home = configured
-      ? expandHomePath(configured, homeDirectory)
-      : environment.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDirectory, ".claude");
-    return [{ dir: path.resolve(home, "projects") }];
+    return [{ dir: path.join(claudeManagedHome(path, stateDir), "projects") }];
   }),
 };

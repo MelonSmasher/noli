@@ -1,0 +1,361 @@
+/**
+ * Accounts live in `<stateDir>/accounts.json`, apart from settings: a settings save never rewrites
+ * them. Accounts shared with the fleet are also in the fleet journal, whose snapshot this store
+ * lays over the file. Reads come from memory; each write lands on disk before it is published.
+ */
+import {
+  AccountId,
+  type AccountAddInput,
+  type AccountIdentity,
+  type AccountKind,
+  type AccountRecord,
+  AccountRecords,
+  type AccountUpdateInput,
+  type FleetAccountFields,
+  PROVIDER_DISPLAY_NAMES,
+  accountDriverKind,
+  canonicalJson,
+} from "@noli/contracts";
+import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as FleetAccounts from "../fleet/FleetAccounts.ts";
+import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
+
+export class AccountNotFoundError extends Schema.TaggedError<AccountNotFoundError>()(
+  "AccountNotFoundError",
+  { accountId: Schema.String },
+) {
+  override get message(): string {
+    return "That account no longer exists.";
+  }
+}
+
+export class AccountStorePersistError extends Schema.TaggedError<AccountStorePersistError>()(
+  "AccountStorePersistError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "The account list could not be written.";
+  }
+}
+
+/** What a harness reports about its sign-in, read from its provider status. */
+export interface AccountSignInReport {
+  readonly status: "authenticated" | "unauthenticated" | "unknown";
+  readonly email?: string | undefined;
+  readonly plan?: string | undefined;
+}
+
+export class AccountStore extends Context.Service<
+  AccountStore,
+  {
+    readonly list: Effect.Effect<ReadonlyArray<AccountRecord>>;
+    /** The current accounts, then the whole list again after each change. */
+    readonly changes: Stream.Stream<ReadonlyArray<AccountRecord>>;
+    readonly add: (
+      input: AccountAddInput,
+    ) => Effect.Effect<AccountRecord, AccountStorePersistError>;
+    readonly update: (
+      input: AccountUpdateInput,
+    ) => Effect.Effect<AccountRecord, AccountNotFoundError | AccountStorePersistError>;
+    /** Removes the account and every credential the vault holds for it. */
+    readonly remove: (
+      id: AccountId,
+    ) => Effect.Effect<void, AccountNotFoundError | AccountStorePersistError>;
+    /** Follows the harness: signed in makes the account ready, signed out asks for a sign-in. */
+    readonly reportSignIn: (
+      id: AccountId,
+      report: AccountSignInReport,
+    ) => Effect.Effect<void, AccountStorePersistError>;
+  }
+>()("noli/accounts/AccountStore") {}
+
+const StoredAccounts = Schema.Struct({ version: Schema.Literal(1), accounts: AccountRecords });
+const decodeStored = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredAccounts));
+const encodeStored = Schema.encodeEffect(Schema.fromJsonString(StoredAccounts));
+
+/** The label an account starts with; the first sign-in replaces it with the email. */
+const defaultLabel = (kind: AccountKind): string => {
+  const driver = accountDriverKind(kind);
+  return (driver && PROVIDER_DISPLAY_NAMES[driver]) ?? kind;
+};
+
+const sameIdentity = (a: AccountIdentity, b: AccountIdentity) =>
+  a.email === b.email && a.plan === b.plan && a.host === b.host && a.login === b.login;
+
+/** The account after a sign-in report, or the same object when nothing changes. */
+export const applySignInReport = (
+  account: AccountRecord,
+  report: AccountSignInReport,
+): AccountRecord => {
+  if (account.state === "disabled" || account.state === "withdrawn") return account;
+  if (report.status === "unknown") return account;
+  if (report.status === "unauthenticated") {
+    return account.state === "needs_sign_in" ? account : { ...account, state: "needs_sign_in" };
+  }
+  const identity: AccountIdentity = {
+    ...account.identity,
+    ...(report.email ? { email: report.email } : {}),
+    ...(report.plan ? { plan: report.plan } : {}),
+  };
+  const signedIn = account.state === "needs_sign_in";
+  if (!signedIn && sameIdentity(identity, account.identity)) return account;
+  return {
+    ...account,
+    state: "ready",
+    identity,
+    label:
+      account.label === defaultLabel(account.kind) && identity.email
+        ? identity.email
+        : account.label,
+    credentialGeneration: account.credentialGeneration + (signedIn ? 1 : 0),
+  };
+};
+
+const fleetFieldsOf = (account: AccountRecord): FleetAccountFields => ({
+  kind: account.kind,
+  label: account.label,
+  identity: account.identity,
+  enabled: account.enabled,
+  order: account.order,
+  weight: account.weight,
+});
+
+/**
+ * The accounts this machine shows: accounts.json, under what the fleet journal resolved. Shared
+ * fields come from the journal; state and credential generation stay this machine's, and an
+ * account received without a local record waits for its sign-in. A tombstone hides an account
+ * everywhere; a withdrawal hides it everywhere but on the author that kept it, as This machine only.
+ */
+export const overlayFleetAccounts = (
+  local: ReadonlyArray<AccountRecord>,
+  shared: ReadonlyMap<AccountId, FleetAccounts.FleetSharedAccount>,
+  author: string,
+): ReadonlyArray<AccountRecord> => {
+  const result: Array<AccountRecord> = [];
+  const seen = new Set<string>();
+  for (const account of local) {
+    seen.add(account.id);
+    const entry = shared.get(account.id);
+    if (entry === undefined) {
+      result.push(account);
+    } else if (
+      entry.tombstone ||
+      (entry.withdrawnBy !== undefined && entry.withdrawnBy !== author)
+    ) {
+      continue;
+    } else if (entry.withdrawnBy === author) {
+      result.push({ ...account, scope: "this_machine" });
+    } else {
+      result.push({ ...account, ...entry.fields, scope: "fleet" });
+    }
+  }
+  for (const entry of shared.values()) {
+    if (seen.has(entry.accountId) || entry.tombstone || entry.withdrawnBy !== undefined) continue;
+    if (entry.fields === undefined) continue;
+    result.push({
+      id: entry.accountId,
+      ...entry.fields,
+      state: "needs_sign_in",
+      scope: "fleet",
+      credentialGeneration: 0,
+    });
+  }
+  return result;
+};
+
+const make = Effect.gen(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
+  const config = yield* ServerConfig.ServerConfig;
+  const filePath = path.join(config.stateDir, "accounts.json");
+  const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const loaded = yield* fileSystem.readFileString(filePath).pipe(
+    Effect.flatMap(decodeStored),
+    Effect.map((stored) => stored.accounts),
+    Effect.catch((cause) =>
+      "reason" in cause && cause.reason._tag === "NotFound"
+        ? Effect.succeed([])
+        : // Moved aside rather than overwritten by the next save, so the owner can recover it.
+          Effect.logError("Account list is unreadable; starting empty", cause).pipe(
+            Effect.andThen(fileSystem.rename(filePath, `${filePath}.unreadable`)),
+            Effect.ignore,
+            Effect.as([]),
+          ),
+    ),
+  );
+  const fleet = yield* FleetAccounts.FleetAccounts;
+  const local = yield* Ref.make<ReadonlyArray<AccountRecord>>(loaded);
+  const view = yield* SubscriptionRef.make(
+    overlayFleetAccounts(loaded, yield* fleet.snapshot, fleet.author),
+  );
+  const writer = yield* Semaphore.make(1);
+
+  const recompute = Effect.gen(function* () {
+    const next = overlayFleetAccounts(yield* Ref.get(local), yield* fleet.snapshot, fleet.author);
+    if (canonicalJson(next) !== canonicalJson(yield* SubscriptionRef.get(view))) {
+      yield* SubscriptionRef.set(view, next);
+    }
+  });
+  yield* fleet.changes.pipe(
+    Stream.runForEach(() => writer.withPermits(1)(recompute)),
+    Effect.forkScoped,
+  );
+
+  const saveLocal = Effect.fnUntraced(function* (next: ReadonlyArray<AccountRecord>) {
+    const contents = yield* encodeStored({ version: 1, accounts: next }).pipe(
+      Effect.mapError((cause) => new AccountStorePersistError({ cause })),
+    );
+    yield* writeFileStringAtomically({ filePath, contents }).pipe(
+      Effect.provide(services),
+      Effect.mapError((cause) => new AccountStorePersistError({ cause })),
+    );
+    yield* Ref.set(local, next);
+  });
+
+  /** Keeps `record` in accounts.json; a received account enters the file on its first local change. */
+  const saveRecord = Effect.fnUntraced(function* (record: AccountRecord) {
+    const current = yield* Ref.get(local);
+    const index = current.findIndex((account) => account.id === record.id);
+    yield* saveLocal(index === -1 ? [...current, record] : current.with(index, record));
+  });
+
+  const isAccountStorePersistError = Schema.is(AccountStorePersistError);
+  const persisted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    effect.pipe(
+      Effect.mapError((cause) =>
+        isAccountStorePersistError(cause) ? cause : new AccountStorePersistError({ cause }),
+      ),
+    );
+
+  // The journal is written first and is the authority for shared fields, so a restart between the
+  // two writes keeps the edit: the overlay shows the journal's fields over the file's.
+  const share = (previous: AccountRecord | undefined, next: AccountRecord) => {
+    if (next.scope === "this_machine") {
+      return previous?.scope === "fleet" ? fleet.withdraw(next.id, true) : Effect.void;
+    }
+    return fleet.publish(next.id, fleetFieldsOf(next));
+  };
+
+  const find = Effect.fnUntraced(function* (id: AccountId) {
+    const account = (yield* SubscriptionRef.get(view)).find((candidate) => candidate.id === id);
+    return account ?? (yield* new AccountNotFoundError({ accountId: id }));
+  });
+
+  const add: AccountStore["Service"]["add"] = Effect.fn("AccountStore.add")(function* (input) {
+    const id = AccountId.make(yield* random.uuidV4().pipe(Effect.orDie));
+    return yield* writer.withPermits(1)(
+      persisted(
+        Effect.gen(function* () {
+          const current = yield* SubscriptionRef.get(view);
+          const account: AccountRecord = {
+            id,
+            kind: input.kind,
+            label: defaultLabel(input.kind),
+            identity: {},
+            state: "needs_sign_in",
+            scope: "fleet",
+            enabled: true,
+            order: current.reduce((max, candidate) => Math.max(max, candidate.order + 1), 0),
+            weight: 1,
+            credentialGeneration: 0,
+          };
+          yield* share(undefined, account);
+          yield* saveRecord(account);
+          yield* recompute;
+          return account;
+        }),
+      ),
+    );
+  });
+
+  const update: AccountStore["Service"]["update"] = Effect.fn("AccountStore.update")(function* ({
+    id,
+    ...patch
+  }) {
+    return yield* writer.withPermits(1)(
+      Effect.gen(function* () {
+        const previous = yield* find(id);
+        const next: AccountRecord = { ...previous, ...patch };
+        if (canonicalJson(next) === canonicalJson(previous)) return previous;
+        yield* persisted(
+          Effect.gen(function* () {
+            yield* share(previous, next);
+            yield* saveRecord(next);
+            yield* recompute;
+          }),
+        );
+        return next;
+      }),
+    );
+  });
+
+  const remove: AccountStore["Service"]["remove"] = Effect.fn("AccountStore.remove")(
+    function* (id) {
+      yield* writer.withPermits(1)(
+        Effect.gen(function* () {
+          yield* find(id);
+          yield* persisted(
+            Effect.gen(function* () {
+              // A tombstone on every machine; a never-shared account has nothing to withdraw.
+              yield* fleet.withdraw(id, false);
+              yield* saveLocal((yield* Ref.get(local)).filter((account) => account.id !== id));
+              yield* recompute;
+            }),
+          );
+        }),
+      );
+      // The record is gone first, so no instance can start on a credential about to vanish.
+      yield* ProviderCredentialStore.removeAccount(id).pipe(
+        Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        Effect.catch((cause) =>
+          Effect.logError("Could not remove an account's credentials", cause),
+        ),
+      );
+    },
+  );
+
+  const reportSignIn: AccountStore["Service"]["reportSignIn"] = Effect.fn(
+    "AccountStore.reportSignIn",
+  )(function* (id, report) {
+    yield* writer.withPermits(1)(
+      persisted(
+        Effect.gen(function* () {
+          const previous = (yield* SubscriptionRef.get(view)).find((account) => account.id === id);
+          if (previous === undefined) return;
+          const next = applySignInReport(previous, report);
+          if (next === previous) return;
+          yield* share(previous, next);
+          yield* saveRecord(next);
+          yield* recompute;
+        }),
+      ),
+    );
+  });
+
+  return AccountStore.of({
+    list: SubscriptionRef.get(view),
+    changes: SubscriptionRef.changes(view),
+    add,
+    update,
+    remove,
+    reportSignIn,
+  });
+});
+
+export const layer = Layer.effect(AccountStore, make);

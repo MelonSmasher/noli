@@ -214,7 +214,7 @@ describe("buildLocalAcpSnapshot", () => {
       }),
     });
     expect(snapshot.message).toBe(
-      "Set DEMO_API_KEY under this instance's environment variables in provider settings. Noli will detect it on the next provider refresh.",
+      "Set DEMO_API_KEY in the environment Noli starts from. Noli will detect it on the next provider refresh.",
     );
   });
 
@@ -526,7 +526,6 @@ it.layer(driverLayer, { excludeTestServices: true })("LocalAcpDriver", (it) => {
         instanceId: identity.instanceId,
         displayName: identity.displayName,
         enabled: true,
-        environment: [],
         config: decodeSettings({}),
       });
       expect(instance.continuationIdentity.continuationKey).toBe(identity.continuationKey);
@@ -551,7 +550,6 @@ it.layer(driverLayer, { excludeTestServices: true })("LocalAcpDriver", (it) => {
         instanceId: identity.instanceId,
         displayName: identity.displayName,
         enabled: true,
-        environment: [],
         config: decodeSettings({
           commandPath: process.execPath,
           commandArgs: [agentPath, modelsPath],

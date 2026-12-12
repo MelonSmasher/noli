@@ -61,7 +61,7 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
   vault: Map<string, Array<string | undefined>>,
   dependentReads: ReadonlyArray<SecretReference> = [wanted],
   options: {
-    readonly dependentConfig?: unknown;
+    readonly dependentConfig?: object;
     readonly beforeRead?: (reference: string) => Effect.Effect<void>;
   } = {},
 ) {
@@ -107,7 +107,7 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
       Effect.sync(() => {
         created.push({
           instanceId: input.instanceId,
-          secrets: input.environment.map((variable) => variable.value),
+          secrets: Object.values(input.config.keys),
         });
         createdConfigs.push(input.config);
         const snapshot = providerSnapshot(input.instanceId);
@@ -138,14 +138,12 @@ const setup = Effect.fn("SecretCheckTest.setup")(function* (
         } satisfies ProviderInstance;
       }),
   };
-  const instanceConfig = (secrets: ReadonlyArray<SecretReference>, config: unknown = {}) => ({
+  const instanceConfig = (secrets: ReadonlyArray<SecretReference>, config: object = {}) => ({
     driver: driverKind,
-    config,
-    environment: secrets.map((secret, index) => ({
-      name: `API_KEY_${index}`,
-      value: secret,
-      sensitive: true,
-    })),
+    config: {
+      ...config,
+      keys: Object.fromEntries(secrets.map((secret, index) => [`API_KEY_${index}`, secret])),
+    },
   });
 
   const resolverContext = yield* Layer.build(

@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
@@ -28,6 +29,7 @@ const set = (value: unknown) => ({ mode: "set", value }) as FleetDesiredValue;
 
 const layerFleet = (seed: Uint8Array) =>
   FleetPeers.layer.pipe(
+    Layer.provideMerge(FleetAccounts.layer),
     Layer.provideMerge(FleetPolicy.layer),
     Layer.provideMerge(FleetJournal.layer),
     Layer.provideMerge(FleetDatabase.layerMemory),
@@ -287,7 +289,11 @@ it.effect(
         ]);
         assert.deepEqual(
           view.value.grants.filter((grant) => grant.transport === transport),
-          [{ transport, domain: "fleet.policy", granted: true }],
+          [
+            { transport, domain: "fleet.policy", granted: true },
+            // Accounts are shared only by an explicit grant.
+            { transport, domain: "fleet.accounts", granted: false },
+          ],
         );
 
         // Picking a candidate ends the conflict on this machine at once.

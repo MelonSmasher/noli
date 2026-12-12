@@ -133,10 +133,10 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as ManagedProjectFolders from "./project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
-import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
+import * as AccountStore from "./accounts/AccountStore.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as ManagedToolStore from "./managedTools/ManagedToolStore.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
@@ -1618,7 +1618,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(HostResources.HostResources)({}),
   Layer.mock(McpAppRequests.McpAppRequests)({}),
   Layer.mock(McpSignIn.McpSignIn)({}),
-  Layer.mock(AgentMcpServers.AgentMcpServers)({}),
   Layer.mock(ModelManifest.ModelManifest)({}),
   Layer.mock(OrchestrationEventStore.OrchestrationEventStore)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
@@ -1663,6 +1662,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(Mesh.Mesh)({}),
   Layer.mock(FleetSync.FleetSync)({}),
+  Layer.mock(AccountStore.AccountStore)({}),
   Layer.mock(ManagedTools.ManagedTools)({}),
   Layer.mock(ManagedToolStore.ManagedToolStore)({
     lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),

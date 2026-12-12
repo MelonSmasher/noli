@@ -133,6 +133,7 @@ const decodeClaudeSettingsSchema = Schema.decodeSync(ClaudeSettings);
 const decodeClaudeSettings = (input: Partial<ClaudeSettings>): ClaudeRuntimeSettings => ({
   ...decodeClaudeSettingsSchema(input),
   binaryPath: "claude",
+  homePath: "/noli-state/providers/claude/home",
 });
 const DEFAULT_CLAUDE_SETTINGS = decodeClaudeSettings({});
 const AUTO_COMPACT_CLAUDE_SETTINGS = decodeClaudeSettings({ autoCompactWindow: "300000" });
@@ -1585,7 +1586,6 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
     {
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
       displayName: undefined,
-      environment: [],
       enabled: true,
       config: DEFAULT_CLAUDE_SETTINGS,
     },
@@ -4627,9 +4627,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       ),
     );
 
-    // regression: #21806 bypass policy reads the custom home and project, never ambient ~/.claude
+    // regression: #21806 bypass policy reads Noli's Claude home and project, never ambient ~/.claude
     it.effect(
-      "combines a normalized custom home with project policy without reading the ambient user tier",
+      "combines Noli's Claude home with project policy without reading the ambient user tier",
       () =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
@@ -4651,7 +4651,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             sources: [{ source: "project", settings: { disableAutoMode: "disable" } }],
           });
           const harness = yield* makeWakeHarnessWithOptions({
-            settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: " ~/profile " },
+            settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: path.join(home, "profile") },
           }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
           yield* harness.runtime.startTurn(
             makeClaudeTestTurnInput({
@@ -10639,12 +10639,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const configDir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({
         prefix: "noli-claude-tasks-",
       });
-      const path = yield* Path.Path;
+      // Noli always launches Claude with its own home, an absolute path.
       const harness = yield* makeWakeHarnessWithOptions({
-        environment: {
-          CLAUDE_CONFIG_DIR: path.relative(CLAUDE_TEST_RUNTIME_POLICY.cwd ?? ".", configDir),
-          ...environment,
-        },
+        environment: { CLAUDE_CONFIG_DIR: configDir, ...environment },
       });
       let sequence = 600;
       let turn = 0;

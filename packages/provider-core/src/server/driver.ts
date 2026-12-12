@@ -6,7 +6,6 @@ import type {
   AcpOperationError,
   AcpSetProviderInput,
   ProviderDriverKind,
-  ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
   ProviderRuntimeModeLimit,
   ServerProvider,
@@ -118,7 +117,6 @@ export interface ProviderDriverCreateInput<Config> {
   readonly instanceId: ProviderInstanceId;
   readonly displayName: string | undefined;
   readonly accentColor?: string | undefined;
-  readonly environment: ResolvedProviderInstanceEnvironment;
   readonly enabled: boolean;
   /**
    * Whether the user lets Noli read this provider's usage files and sign-in. Absent means not

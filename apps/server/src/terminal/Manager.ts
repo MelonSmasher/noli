@@ -40,9 +40,8 @@ import {
   type TerminalSessionStatus,
   type TerminalSummary,
   type TerminalWriteInput,
-  ClaudeSettings,
-  CodexSettings,
   ProviderInstanceId,
+  type AccountRecord,
 } from "@noli/contracts";
 import { makeKeyedCoalescingWorker } from "@noli/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@noli/shared/KeyedLock";
@@ -78,15 +77,15 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import {
   MANAGED_PROVIDER_EXECUTABLES,
   type ManagedProviderTool,
 } from "../managedTools/managedExecutable.ts";
 import { currentToolDirectory } from "../managedTools/ManagedToolStore.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
-import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
+import { claudeManagedHome } from "../provider/managedHomes.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
+import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@noli/provider-core/server/pathExpansion";
@@ -154,8 +153,6 @@ const TERMINAL_ENV_BLOCKLIST = new Set([
 ]);
 const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const MAX_TERMINAL_LABEL_LENGTH = 128;
-const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
-const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 
 class TerminalSubprocessCheckError extends Schema.TaggedError<TerminalSubprocessCheckError>()(
   "TerminalSubprocessCheckError",
@@ -372,8 +369,6 @@ interface TerminalSessionState {
   hasRunningSubprocess: boolean;
   childCommandLabel: string | null;
   runtimeEnv: Record<string, string> | null;
-  /** Inherited variables the shell must not see, such as an instance secret that did not resolve. */
-  runtimeUnsetEnv: ReadonlyArray<string>;
   stopOnSettle: boolean;
   startupError: string | null;
 }
@@ -1867,32 +1862,17 @@ function shouldExcludeTerminalEnvKey(key: string): boolean {
   return TERMINAL_ENV_BLOCKLIST.has(normalizedKey);
 }
 
-// Unset names are applied as a set (case-insensitively on Windows), so order and duplicates
-// must not count as a change to the shell environment.
-function normalizedRuntimeUnsetEnv(
-  unsetEnv: ReadonlyArray<string> | undefined,
-  platform: NodeJS.Platform,
-): ReadonlyArray<string> {
-  if (!unsetEnv || unsetEnv.length === 0) return [];
-  const names = unsetEnv.map((name) => (platform === "win32" ? name.toUpperCase() : name));
-  return [...new Set(names)].toSorted();
-}
-
 function createTerminalSpawnEnv(
   baseEnv: NodeJS.ProcessEnv,
   runtimeEnv: Record<string, string> | null | undefined,
-  runtimeUnsetEnv: ReadonlyArray<string>,
   platform: NodeJS.Platform,
   home: string,
   threadId: string,
 ): NodeJS.ProcessEnv {
-  const envName = (key: string) => (platform === "win32" ? key.toUpperCase() : key);
-  const unset = new Set(runtimeUnsetEnv.map(envName));
   const spawnEnv: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     if (value === undefined) continue;
     if (shouldExcludeTerminalEnvKey(key)) continue;
-    if (unset.has(envName(key))) continue;
     if (platform === "win32") {
       const normalizedKey = key.toUpperCase();
       if (normalizedKey === "TERM_PROGRAM" || normalizedKey === "TERM_PROGRAM_VERSION") continue;
@@ -1933,11 +1913,6 @@ function createTerminalSpawnEnv(
   }
   return stripAppImageRuntimeEnv(spawnEnv);
 }
-
-interface LaunchEnvironmentUnset {
-  readonly unsetEnv?: ReadonlyArray<string>;
-}
-
 function normalizedRuntimeEnv(
   env: Record<string, string> | undefined,
 ): Record<string, string> | null {
@@ -1984,11 +1959,6 @@ interface TerminalManagerOptions {
 
 interface ProviderInstanceTerminalEnvironment {
   readonly env: Record<string, string>;
-  /**
-   * Names the instance sets from a secret reference. Terminals are not given secret values, and
-   * the host's value of the same name must not stand in for the instance's, so they are unset.
-   */
-  readonly unset: ReadonlyArray<string>;
 }
 
 const TERMINAL_MANAGED_TOOLS: Partial<Record<string, ManagedProviderTool>> = {
@@ -2001,10 +1971,13 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   "terminal.resolveProviderInstanceTerminalEnvironment",
 )(function* (input: {
   readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
+  readonly accounts: ReadonlyArray<AccountRecord>;
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
   readonly path: Path.Path;
   /** The server's base directory, which holds the managed tools. */
   readonly baseDir: string;
+  /** The server's state directory, which holds the homes Noli owns for each harness. */
+  readonly stateDir: string;
   readonly rawProviderInstanceId: string;
   readonly env: Record<string, string> | undefined;
 }) {
@@ -2012,28 +1985,22 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   const settings = yield* input.serverSettings.getSettings.pipe(
     Effect.mapError((cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause })),
   );
-  const instance = input.deriveProviderInstanceConfigMap(settings)[providerInstanceId];
+  const instance = input.deriveProviderInstanceConfigMap(settings, input.accounts)[
+    providerInstanceId
+  ];
   if (instance === undefined) {
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  // A sign-in terminal signs in to the home the instance runs in, which is Noli's own.
+  let resolved: NodeJS.ProcessEnv = { ...input.env };
   if (instance.driver === "codex") {
-    const config = decodeCodexSettings(instance.config ?? {});
-    if (Option.isSome(config)) {
-      const layout = yield* resolveCodexHomeLayout(config.value).pipe(
-        Effect.provideService(Path.Path, input.path),
-      );
-      if (layout.effectiveHomePath)
-        resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
-    }
+    const layout = yield* resolveCodexHomeLayout(input.stateDir, providerInstanceId).pipe(
+      Effect.provideService(Path.Path, input.path),
+    );
+    resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
   } else if (instance.driver === "claudeAgent") {
-    const config = decodeClaudeSettings(instance.config ?? {});
-    if (Option.isSome(config)) {
-      resolved = yield* makeClaudeEnvironment(config.value, resolved).pipe(
-        Effect.provideService(Path.Path, input.path),
-      );
-    }
+    resolved = { ...resolved, CLAUDE_CONFIG_DIR: claudeManagedHome(input.path, input.stateDir) };
   }
   const tool = TERMINAL_MANAGED_TOOLS[instance.driver];
   if (tool !== undefined) {
@@ -2063,9 +2030,6 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     env: Object.fromEntries(
       Object.entries(resolved).filter((entry): entry is [string, string] => entry[1] !== undefined),
     ),
-    unset: (instance.environment ?? []).flatMap((variable) =>
-      typeof variable.value === "string" ? [] : [variable.name],
-    ),
   } satisfies ProviderInstanceTerminalEnvironment;
 });
 
@@ -2073,24 +2037,27 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
-  const { terminalLogsDir, baseDir } = yield* ServerConfig.ServerConfig;
+  const { terminalLogsDir, baseDir, stateDir } = yield* ServerConfig.ServerConfig;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
+  const accountStore = yield* AccountStore.AccountStore;
   const resolveProviderInstanceEnvironment = Effect.fn(
     "terminal.resolveProviderInstanceEnvironment",
-  )((rawProviderInstanceId: string, env: Record<string, string> | undefined) =>
-    resolveProviderInstanceTerminalEnvironment({
+  )(function* (rawProviderInstanceId: string, env: Record<string, string> | undefined) {
+    return yield* resolveProviderInstanceTerminalEnvironment({
       deriveProviderInstanceConfigMap: deriveConfigMap,
+      accounts: yield* accountStore.list,
       serverSettings,
       path,
       baseDir,
+      stateDir,
       rawProviderInstanceId,
       env,
-    }),
-  );
+    });
+  });
   return yield* makeWithOptions({
     logsDir: terminalLogsDir,
     ptyAdapter,
@@ -2127,7 +2094,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     function* <Input extends TerminalOpenInput | TerminalAttachInput>(
       input: Input,
     ): Effect.fn.Return<
-      Input & LaunchEnvironmentUnset,
+      Input,
       TerminalProviderInstanceNotFoundError | TerminalProviderEnvironmentError
     > {
       if (input.providerInstanceId === undefined) return input;
@@ -2137,9 +2104,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           providerInstanceId: ProviderInstanceId.make(input.providerInstanceId),
         });
       }
-      const { env, unset } = yield* resolver(input.providerInstanceId, input.env);
+      const { env } = yield* resolver(input.providerInstanceId, input.env);
       const resolved: Input = { ...input, env };
-      return Object.assign(resolved, { unsetEnv: unset });
+      return resolved;
     },
   );
   // Share one process table per poll; per-terminal scans can exhaust PIDs on busy hosts.
@@ -3428,7 +3395,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,
               session.runtimeEnv,
-              session.runtimeUnsetEnv,
               platform,
               yield* HostProcess.HomeDirectory,
               session.threadId,
@@ -3801,7 +3767,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   );
 
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
-    requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
+    requestedInput: TerminalOpenInput,
   ) {
     const terminalId = requestedInput.terminalId;
     yield* assertValidCwd(requestedInput.cwd);
@@ -3870,7 +3836,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         hasRunningSubprocess: false,
         childCommandLabel: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
-        runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
       };
@@ -3903,13 +3868,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const liveSession = existing;
     if (input.stopOnSettle !== undefined) liveSession.stopOnSettle = input.stopOnSettle;
     const nextRuntimeEnv = normalizedRuntimeEnv(input.env);
-    const nextRuntimeUnsetEnv = normalizedRuntimeUnsetEnv(input.unsetEnv, platform);
     const currentRuntimeEnv = liveSession.runtimeEnv;
     const targetCols = input.cols ?? liveSession.cols;
     const targetRows = input.rows ?? liveSession.rows;
-    const runtimeEnvChanged =
-      !Equal.equals(currentRuntimeEnv, nextRuntimeEnv) ||
-      liveSession.runtimeUnsetEnv.join("\0") !== nextRuntimeUnsetEnv.join("\0");
+    const runtimeEnvChanged = !Equal.equals(currentRuntimeEnv, nextRuntimeEnv);
     const nextWorktreePath =
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
     const launchContextChanged =
@@ -3922,7 +3884,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.cwd = input.cwd;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.runtimeEnv = nextRuntimeEnv;
-      liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
@@ -3932,7 +3893,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       yield* persistHistory(liveSession.threadId, liveSession.terminalId, liveSession.history);
     } else if (liveSession.status === "exited" || liveSession.status === "error") {
       liveSession.runtimeEnv = nextRuntimeEnv;
-      liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.worktreePath = nextWorktreePath;
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
@@ -3964,10 +3924,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return liveSession;
   });
 
-  const openLocked = (
-    input: TerminalOpenInput & LaunchEnvironmentUnset,
-    supportsSnapshotSequenceState?: boolean,
-  ) =>
+  const openLocked = (input: TerminalOpenInput, supportsSnapshotSequenceState?: boolean) =>
     withWorkspaceLease(
       path.resolve(input.worktreePath ?? input.cwd),
       openWithWorkspaceLease(input).pipe(

@@ -143,10 +143,11 @@ import {
 } from "../../provider/EventNdjsonLogger.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import { resolveCodexLaunchArgs } from "../../provider/codexLaunchArgs.ts";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import {
   acquireManagedExecutable,
-  CODEX_UPDATER_OFF_ARGS,
+  CODEX_MANAGED_ARGS,
+  type CodexRuntimeSettings,
 } from "../../managedTools/managedExecutable.ts";
 import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import * as McpProviderSession from "@noli/provider-core/server/mcpSession";
@@ -1709,13 +1710,16 @@ type CodexSubAgentActivityItem = Extract<
   { readonly type: "subAgentActivity" }
 >;
 
+/** What a session runs with: the instance's settings and its home in Noli's state. */
+export type CodexSessionSettings = Omit<CodexRuntimeSettings, "binaryPath">;
+
 export interface CodexAppServerClientFactoryShape {
   readonly open: (input: {
     readonly instanceId: ProviderInstanceId;
     readonly threadId: ThreadId;
     readonly providerSessionId: OrchestrationV2ProviderSession["id"];
     readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
-    readonly settings: CodexSettings;
+    readonly settings: CodexSessionSettings;
     readonly environment: NodeJS.ProcessEnv;
   }) => Effect.Effect<
     CodexClient.CodexAppServerClient["Service"],
@@ -2114,7 +2118,7 @@ export const layerAppServerClientFactory: Layer.Layer<
         const scope = yield* Scope.Scope;
         const environment = {
           ...codexAppServerEnvironment(input.environment),
-          ...(input.settings.homePath ? { CODEX_HOME: input.settings.homePath } : {}),
+          CODEX_HOME: input.settings.homePath,
         };
         // The active managed release, kept on disk for as long as this session runs.
         const { executablePath: binaryPath } = yield* acquireManagedExecutable("codex").pipe(
@@ -2190,7 +2194,7 @@ export type CodexAdapterV2DriverEnv =
   | ServerConfig;
 
 export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapterV2")(function* (
-  { instanceId, environment, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
+  { instanceId, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
   hooks: Pick<
     CodexAdapterV2Options,
     "onUsageLimits" | "resolveRuntime" | "compatibility" | "models"
@@ -2204,7 +2208,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const serverConfig = yield* ServerConfig;
-  const homeLayout = yield* resolveCodexHomeLayout(config);
+  const homeLayout = yield* resolveCodexHomeLayout(serverConfig.stateDir, instanceId);
 
   yield* materializeCodexShadowHome(homeLayout).pipe(
     Effect.mapError(
@@ -2221,14 +2225,15 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
   const settings = {
     ...config,
     enabled,
-    homePath: homeLayout.effectiveHomePath ?? "",
-    launchArgs: `${CODEX_UPDATER_OFF_ARGS} ${codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs)}`,
-  } satisfies CodexSettings;
+    homePath: homeLayout.effectiveHomePath,
+    launchArgs: `${CODEX_MANAGED_ARGS} ${codexHomeLaunchArgs(yield* Path.Path, homeLayout, config.launchArgs)}`,
+  } satisfies CodexSessionSettings;
 
   return yield* makeCodexAdapterV2({
     instanceId,
     settings,
-    environment: yield* mergeProviderInstanceEnvironment(environment, hostEnvironment),
+    // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
+    environment: stripAppImageRuntimeEnv(hostEnvironment),
     clientFactory,
     digest,
     fileSystem,
@@ -2242,7 +2247,7 @@ export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapter
 
 export interface CodexAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
-  readonly settings: CodexSettings;
+  readonly settings: CodexSessionSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly clientFactory: CodexAppServerClientFactoryShape;
   readonly onUsageLimits?: ManagedServerProvider["applyUsageLimits"];

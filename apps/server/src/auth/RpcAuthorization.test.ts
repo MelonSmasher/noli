@@ -313,16 +313,6 @@ describe("settings mutation authorization", () => {
           instanceId: ProviderInstanceId.make("codex_work"),
           instance: {
             driver: ProviderDriverKind.make("codex"),
-            environment: [
-              {
-                name: "OPENAI_API_KEY",
-                sensitive: true,
-                value: {
-                  provider: SecretProviderId.make("personal"),
-                  reference: "op://Private/OpenAI/credential",
-                },
-              },
-            ],
           },
         },
       });

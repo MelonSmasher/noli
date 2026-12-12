@@ -70,6 +70,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeAuthAccess
   | typeof WS_METHODS.subscribeMeshStatus
   | typeof WS_METHODS.subscribeFleet
+  | typeof WS_METHODS.accountsList
   | typeof WS_METHODS.managedToolsState
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle

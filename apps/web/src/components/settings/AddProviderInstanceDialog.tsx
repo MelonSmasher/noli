@@ -15,12 +15,15 @@ import {
 import { squashAtomCommandFailure } from "@noli/client-runtime/state/runtime";
 import type { ProviderClientDefinition } from "@noli/provider-core/client";
 import {
+  accountInstanceId,
+  AuthAccessWriteScope,
   AuthProvidersManageScope,
   ProviderInstanceId,
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceConfig,
   isManagedDriverAllowed,
+  signInKindForDriver,
 } from "@noli/contracts";
 
 import {
@@ -32,6 +35,8 @@ import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { serverEnvironment } from "../../state/server";
+import { accounts } from "../../state/accounts";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -183,6 +188,7 @@ export function AddProviderInstanceDialog({
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [createdInstanceId, setCreatedInstanceId] = useState<ProviderInstanceId | null>(null);
+  const canAddAccount = useAtomValue(accounts.add.permissionAtom(environmentId));
 
   // Reserve Codex/Claude default ids because they run before configuration; other unconfigured slots are
   // available.
@@ -258,17 +264,29 @@ export function AddProviderInstanceDialog({
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
   const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
 
-  // `signIn` moves on to the new instance's sign-in instead of closing, as Sign in to Codex does.
-  const handleSave = async ({ signIn = false } = {}) => {
+  // A harness gets an account, which waits for its sign-in; the wizard then runs that sign-in.
+  const signInKind = signInKindForDriver(driver);
+  const addAccount = useAtomCommand(accounts.add);
+  const handleAddAccount = async () => {
+    if (signInKind === undefined || isSaving || createdInstanceId) return;
+    if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
+    setIsSaving(true);
+    const result = await addAccount({ environmentId, input: { kind: signInKind } });
+    setIsSaving(false);
+    if (result._tag === "Failure") return;
+    const accountInstance = accountInstanceId(result.value.id);
+    onCreated?.(accountInstance, driver);
+    setCreatedInstanceId(accountInstance);
+    setWizardStep(2);
+  };
+
+  const handleSave = async () => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving || createdInstanceId) return;
     setHasAttemptedSubmit(true);
     if (instanceIdError !== null) return;
 
-    const config =
-      driver === "codex"
-        ? { ...configByDriver[driver], setupMode: "existing" }
-        : (configByDriver[driver] ?? {});
+    const config = configByDriver[driver] ?? {};
     const hasConfig = Object.keys(config).length > 0;
     const normalizedAccentColor = normalizeProviderAccentColor(accentColor);
 
@@ -300,12 +318,6 @@ export function AddProviderInstanceDialog({
       return;
     }
     onCreated?.(brandedId, driver);
-    if (signIn) {
-      setCreatedInstanceId(brandedId);
-      setIsSaving(false);
-      setWizardStep(2);
-      return;
-    }
     toastManager.add({
       type: "success",
       title: gt`Provider instance added`,
@@ -532,19 +544,14 @@ export function AddProviderInstanceDialog({
               >
                 {wizardStep === 0 ? gt`Cancel` : gt`Back`}
               </Button>
-              {wizardStep === 0 && driver === "codex" ? (
-                <>
-                  <Button variant="outline" size="sm" onClick={() => navigateToStep(1)}>
-                    <T>Configure manually</T>
-                  </Button>
-                  <Button
-                    size="sm"
-                    disabled={isSaving || !canManageProviders || instanceIdError !== null}
-                    onClick={() => void handleSave({ signIn: true })}
-                  >
-                    {isSaving ? gt`Adding...` : gt`Sign in to Codex`}
-                  </Button>
-                </>
+              {wizardStep === 0 && signInKind !== undefined ? (
+                <Button
+                  size="sm"
+                  disabled={isSaving || !canAddAccount}
+                  onClick={() => void handleAddAccount()}
+                >
+                  {isSaving ? gt`Adding...` : gt`Sign in to ${{ provider: driverOption.label }}`}
+                </Button>
               ) : wizardStep < 2 ? (
                 <Button size="sm" onClick={() => navigateToStep(wizardStep + 1)}>
                   <T>Next</T>

@@ -58,7 +58,12 @@ const FLEET_DOMAINS = [
 export const FleetDomain = Schema.Literals(FLEET_DOMAINS);
 export type FleetDomain = typeof FleetDomain.Type;
 export const FLEET_POLICY_DOMAIN: FleetDomain = "fleet.policy";
-export const FLEET_ACTIVE_DOMAINS: ReadonlyArray<FleetDomain> = [FLEET_POLICY_DOMAIN];
+/** Account records; their credentials travel in `fleet.secrets`. Shared only by explicit grant. */
+export const FLEET_ACCOUNTS_DOMAIN: FleetDomain = "fleet.accounts";
+export const FLEET_ACTIVE_DOMAINS: ReadonlyArray<FleetDomain> = [
+  FLEET_POLICY_DOMAIN,
+  FLEET_ACCOUNTS_DOMAIN,
+];
 
 const isFleetDomainName = (value: string): value is FleetDomain =>
   (FLEET_DOMAINS as ReadonlyArray<string>).includes(value);

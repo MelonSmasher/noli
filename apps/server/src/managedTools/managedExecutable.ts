@@ -56,21 +56,55 @@ const LABELS: Record<ManagedProviderTool, string> = {
   antigravity: "Antigravity",
 };
 
-/** A driver's settings with the executable it runs, which the user never sets. */
-export type CodexRuntimeSettings = CodexSettings & { readonly binaryPath: string };
-export type ClaudeRuntimeSettings = ClaudeSettings & { readonly binaryPath: string };
+/** A driver's settings with the executable it runs and the home Noli owns for it; the user sets neither. */
+export type CodexRuntimeSettings = CodexSettings & {
+  readonly binaryPath: string;
+  /** The instance's `CODEX_HOME`. */
+  readonly homePath: string;
+};
+export type ClaudeRuntimeSettings = ClaudeSettings & {
+  readonly binaryPath: string;
+  /** `CLAUDE_CONFIG_DIR`, shared by every Claude instance. */
+  readonly homePath: string;
+};
 
-/** Codex's own updater stays off: `ManagedTools` installs every release (`config.toml` key). */
-export const CODEX_UPDATER_OFF_ARGS = '-c "check_for_update_on_startup=false"';
+/**
+ * Codex's quiet defaults (`config.toml` keys): its own updater off (`ManagedTools` installs every
+ * release), analytics and feedback uploads off, and its sign-in kept in a file, never a keyring.
+ * Retries belong to a model provider entry; Codex refuses to redefine its built-in `openai`, so
+ * only Noli's own provider turns them off (`CodexManagedRuntime.ts`).
+ */
+export const CODEX_MANAGED_ARGS = [
+  "check_for_update_on_startup=false",
+  "analytics.enabled=false",
+  "feedback.enabled=false",
+  'cli_auth_credentials_store="file"',
+]
+  .map((setting) => `-c ${JSON.stringify(setting)}`)
+  .join(" ");
 
-/** Claude Code's own updater and its retries stay off; Noli moves a turn on instead. */
+/**
+ * Claude Code's quiet defaults: its updater, telemetry, error reports and other nonessential
+ * traffic off, and its retries off so Noli moves a turn on instead.
+ */
 export const CLAUDE_MANAGED_ENVIRONMENT = {
   DISABLE_AUTOUPDATER: "1",
+  DISABLE_TELEMETRY: "1",
+  DISABLE_ERROR_REPORTING: "1",
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
   CLAUDE_CODE_MAX_RETRIES: "0",
 } as const;
 
-/** Antigravity's own updater stays off. */
-export const ANTIGRAVITY_MANAGED_ENVIRONMENT = { AGY_CLI_DISABLE_AUTO_UPDATE: "true" } as const;
+/**
+ * Antigravity's quiet defaults: its updater off (only the literal "true" works), its model retries
+ * off, and its sign-in kept in a file, never a keyring. Telemetry is a flag on `acp`
+ * (`--disable-telemetry`), not a variable.
+ */
+export const ANTIGRAVITY_MANAGED_ENVIRONMENT = {
+  AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+  AGY_CLI_MODEL_API_MAX_RETRIES: "0",
+  AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+} as const;
 
 export class ManagedToolNotInstalledError extends Schema.TaggedError<ManagedToolNotInstalledError>()(
   "ManagedToolNotInstalledError",

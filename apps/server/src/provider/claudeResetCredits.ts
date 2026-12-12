@@ -240,14 +240,9 @@ export const readClaudeOrganizationId = (accountConfigPath: string) =>
     Effect.map((account) => account?.organizationUuid?.trim() || undefined),
   );
 
-export const claudeAccountConfigPath = Effect.fn("claudeAccountConfigPath")(function* (
-  configDir: string | undefined,
-) {
-  const path = yield* Path.Path;
-  return configDir
-    ? path.join(configDir, ".claude.json")
-    : path.join(yield* HostProcess.HomeDirectory, ".claude.json");
-});
+/** Claude Code keeps its account record beside the rest of the home Noli gives it. */
+export const claudeAccountConfigPath = (path: Path.Path, configDir: string) =>
+  path.join(configDir, ".claude.json");
 
 const CLAIM_OUTCOMES = {
   reset: "reset",

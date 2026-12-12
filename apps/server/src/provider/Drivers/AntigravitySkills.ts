@@ -7,24 +7,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { parse as parseYamlDocument } from "yaml";
 
-/** Match Python os.path.expanduser: USERPROFILE, then HOMEDRIVE+HOMEPATH on Windows; HOME elsewhere. */
-export function resolveAntigravityUserHome(
-  platform: NodeJS.Platform,
-  environment: NodeJS.ProcessEnv,
-  home: string,
-): string {
-  if (platform === "win32") {
-    if (environment.USERPROFILE) return environment.USERPROFILE;
-    if (environment.HOMEDRIVE && environment.HOMEPATH) {
-      return `${environment.HOMEDRIVE}${environment.HOMEPATH}`;
-    }
-    return home;
-  }
-  return environment.HOME || home;
-}
-
-/** Link private GEMINI_HOME skills to ~/.gemini; ~/.agents/skills is ignored because .agents/skills is project-only. */
-export function antigravityUserSkillDirectories(
+/** User skills in the private GEMINI_HOME; ~/.agents/skills is ignored because .agents/skills is project-only. */
+function antigravityUserSkillDirectories(
   path: Path.Path,
   geminiHome: string,
 ): readonly [configSkills: string, cliSkills: string] {
@@ -252,11 +236,13 @@ function resolveSkillsConfigPath(path: Path.Path, rawPath: string, baseDir: stri
   return path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(baseDir, rawPath);
 }
 
-/** Keep read errors typed so workspace snapshots cannot cache partial results. */
+/**
+ * The skills agy loads from the instance's private profile and from the project. The user's own
+ * ~/.gemini is never read. Keep read errors typed so workspace snapshots cannot cache partial results.
+ */
 export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(function* (input: {
   readonly cwd: string;
-  readonly userHome: string;
-  /** The instance's GEMINI_HOME, where agy loads plugins from. */
+  /** The instance's GEMINI_HOME, where agy loads user skills and plugins from. */
   readonly profileDirectory: string;
 }): Effect.fn.Return<
   ReadonlyArray<ServerProviderSkill>,
@@ -265,10 +251,7 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
 > {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const [configSkills, cliSkills] = antigravityUserSkillDirectories(
-    path,
-    path.join(input.userHome, ".gemini"),
-  );
+  const [configSkills, cliSkills] = antigravityUserSkillDirectories(path, input.profileDirectory);
   const roots = [
     { directory: configSkills, scope: "user" },
     { directory: path.resolve(input.cwd, ".gemini", "skills"), scope: "project" },
@@ -428,15 +411,9 @@ export const discoverAntigravitySkills = Effect.fn("discoverAntigravitySkills")(
       baseDir: input.cwd,
       scope: "project",
     },
-    // agy loads this one (GEMINI_HOME); ~/.gemini's is linked or copied in only at launch.
     {
       configPath: path.join(input.profileDirectory, "config", "skills.json"),
       baseDir: path.join(input.profileDirectory, "config"),
-      scope: "user",
-    },
-    {
-      configPath: path.join(input.userHome, ".gemini", "config", "skills.json"),
-      baseDir: path.join(input.userHome, ".gemini", "config"),
       scope: "user",
     },
   ]) {

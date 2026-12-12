@@ -1,17 +1,16 @@
-import { ProviderDriverKind, type CodexSettings } from "@noli/contracts";
+import { ProviderDriverKind, type ProviderInstanceId } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as PlatformError from "effect/PlatformError";
 
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
-import * as HostProcess from "@noli/shared/HostProcess";
+import { codexManagedShadowHome, codexManagedSharedHome } from "../managedHomes.ts";
 
+/** One instance's shadow home over the home every Codex instance shares, both Noli's own. */
 export interface CodexHomeLayout {
-  readonly mode: "direct" | "authOverlay";
   readonly sharedHomePath: string;
-  readonly effectiveHomePath: string | undefined;
+  readonly effectiveHomePath: string;
   readonly continuationKey: string;
 }
 
@@ -47,33 +46,16 @@ const REPLACEABLE_SHARED_RUNTIME_ENTRIES = new Set([
   ".sqlite-maintenance.lock",
 ]);
 
-function resolveHomePath(path: Path.Path, home: string, value: string | undefined): string {
-  const expanded =
-    value && value.trim().length > 0 ? expandHomePath(value, home) : path.join(home, ".codex");
-  return path.resolve(expanded);
-}
-
 export const resolveCodexHomeLayout = Effect.fn("resolveCodexHomeLayout")(function* (
-  config: CodexSettings,
+  stateDir: string,
+  instanceId: ProviderInstanceId,
 ): Effect.fn.Return<CodexHomeLayout, never, Path.Path> {
   const path = yield* Path.Path;
-  const home = yield* HostProcess.HomeDirectory;
-  const sharedHomePath = resolveHomePath(path, home, config.homePath);
-  const shadowHomePath = config.shadowHomePath.trim();
-  if (shadowHomePath.length === 0) {
-    return {
-      mode: "direct",
-      sharedHomePath,
-      effectiveHomePath: config.homePath.trim().length > 0 ? sharedHomePath : undefined,
-      continuationKey: `codex:home:${sharedHomePath}`,
-    };
-  }
-
-  const effectiveHomePath = path.resolve(expandHomePath(shadowHomePath, home));
+  const sharedHomePath = codexManagedSharedHome(path, stateDir);
   return {
-    mode: "authOverlay",
     sharedHomePath,
-    effectiveHomePath,
+    effectiveHomePath: codexManagedShadowHome(path, stateDir, instanceId),
+    // Every instance shares the one home, so any account resumes any session.
     continuationKey: `codex:home:${sharedHomePath}`,
   };
 });
@@ -85,9 +67,12 @@ const BUNDLED_MARKETPLACE = "openai-bundled";
 const quoteCliArg = (value: string) => `"${value.replace(/["\\$`]/g, "\\$&")}"`;
 
 export function codexHomeLaunchArgs(path: Path.Path, layout: CodexHomeLayout, launchArgs: string) {
-  const homePath = layout.effectiveHomePath;
-  if (layout.mode !== "authOverlay" || homePath === undefined) return launchArgs;
-  const source = path.join(homePath, ".tmp", "bundled-marketplaces", BUNDLED_MARKETPLACE);
+  const source = path.join(
+    layout.effectiveHomePath,
+    ".tmp",
+    "bundled-marketplaces",
+    BUNDLED_MARKETPLACE,
+  );
   const setting = `marketplaces.${BUNDLED_MARKETPLACE}.source=${JSON.stringify(source)}`;
   const override = `-c ${quoteCliArg(setting)}`;
   // User launch args come last so an explicit source still wins.
@@ -113,15 +98,6 @@ export class CodexShadowHomeFileSystemError extends Schema.TaggedError<CodexShad
   override get message(): string {
     const target = this.targetPath === undefined ? "" : ` to '${this.targetPath}'`;
     return `Codex shadow home filesystem operation '${this.operation}' failed for '${this.path}'${target}.`;
-  }
-}
-
-export class CodexShadowHomePathConflictError extends Schema.TaggedError<CodexShadowHomePathConflictError>()(
-  "CodexShadowHomePathConflictError",
-  CodexShadowHomeContext,
-) {
-  override get message(): string {
-    return `Codex shadow home path '${this.effectiveHomePath}' must be different from the shared home path '${this.sharedHomePath}'.`;
   }
 }
 
@@ -154,7 +130,6 @@ export class CodexShadowHomePrivateEntrySymlinkError extends Schema.TaggedError<
 
 export const CodexShadowHomeError = Schema.Union([
   CodexShadowHomeFileSystemError,
-  CodexShadowHomePathConflictError,
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePrivateEntrySymlinkError,
 ]);
@@ -373,15 +348,7 @@ const ensureShadowAuthIsPrivate = Effect.fn("CodexHomeLayout.ensureShadowAuthIsP
 export const materializeCodexShadowHome = Effect.fn("materializeCodexShadowHome")(function* (
   layout: CodexHomeLayout,
 ) {
-  if (layout.mode !== "authOverlay") return;
   const effectiveHomePath = layout.effectiveHomePath;
-  if (!effectiveHomePath) return;
-  if (layout.sharedHomePath === effectiveHomePath) {
-    return yield* new CodexShadowHomePathConflictError({
-      sharedHomePath: layout.sharedHomePath,
-      effectiveHomePath,
-    });
-  }
 
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

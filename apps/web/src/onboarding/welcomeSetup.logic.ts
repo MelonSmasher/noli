@@ -7,7 +7,10 @@ import {
   type ServerSettings,
 } from "@noli/contracts";
 
-import { readCodexSetupMode } from "../components/settings/CodexSetupSection.logic";
+import {
+  readCodexSetupMode,
+  withCodexSetupMode,
+} from "../components/settings/CodexSetupSection.logic";
 import { isBrokenVersion, turnedOnInstance, welcomeAgentState } from "./welcomePage.logic";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
@@ -60,15 +63,14 @@ export function welcomeSetupStep(
   return "done";
 }
 
-/** The instance Set up saves: turned on, and out of ChatGPT account mode unless policy holds it. */
+/** The instance Set up saves: turned on, and on Codex's own sign-in unless policy holds the mode. */
 export function setUpInstance(
   instance: ProviderInstanceConfig,
   setupModeLocked: boolean,
 ): ProviderInstanceConfig {
   const on = turnedOnInstance(instance);
   if (setupModeLocked || readCodexSetupMode(on.config) !== "managed") return on;
-  const config = typeof on.config === "object" && on.config !== null ? on.config : {};
-  return { ...on, config: { ...config, setupMode: "existing" } };
+  return { ...on, config: withCodexSetupMode(on.config, "cli") };
 }
 
 /** The host a sign-in page lives on, such as `claude.ai`, which the row names. */

@@ -31,6 +31,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
 import * as FleetPeers from "./FleetPeers.ts";
+import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
 import * as FleetTransport from "./FleetTransport.ts";
 
@@ -109,6 +110,7 @@ const refusalOf = (error: { readonly _tag: string }): FleetRefusal =>
 
 const make = Effect.gen(function* () {
   const policy = yield* FleetPolicy.FleetPolicy;
+  const accounts = yield* FleetAccounts.FleetAccounts;
   const journal = yield* FleetJournal.FleetJournal;
   const peers = yield* FleetPeers.FleetPeers;
   const identity = yield* FleetIdentity.FleetIdentity;
@@ -267,6 +269,7 @@ const make = Effect.gen(function* () {
         }
         yield* journal.receive({ authority, peer: state.transport, envelope: answer.envelope });
         yield* policy.applyReceived;
+        yield* accounts.applyReceived;
         // The first round learns what the server holds; later rounds stop once nothing moves.
         if (
           round > 0 &&
@@ -352,6 +355,7 @@ const make = Effect.gen(function* () {
       const answer = yield* Effect.gen(function* () {
         yield* journal.receive({ authority, peer, envelope: frame.envelope });
         yield* policy.applyReceived;
+        yield* accounts.applyReceived;
         return yield* journal.page({
           authority,
           peer,
@@ -412,8 +416,10 @@ const make = Effect.gen(function* () {
       FLEET_ACTIVE_DOMAINS.map((domain) => ({
         transport: peer.transport,
         domain,
-        // A peer with no row yet is offered the defaults on its next exchange.
-        granted: stored.get(`${peer.transport}\u0000${domain}`) ?? true,
+        // A peer with no row yet is offered the defaults on its next exchange; accounts need a grant.
+        granted:
+          stored.get(`${peer.transport}\u0000${domain}`) ??
+          FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(domain),
       })),
     );
     const conflicts = (yield* policy.conflicts).map((conflict) => ({

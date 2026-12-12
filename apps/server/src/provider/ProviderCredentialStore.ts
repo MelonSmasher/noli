@@ -1,23 +1,70 @@
+import { accountIdOfInstance, type AccountId } from "@noli/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
+import * as Option from "effect/Option";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
+/** The vault ref of one kind of credential an account holds. */
+const accountSecretRef = (accountId: AccountId, namespace: string) =>
+  `account:${accountId}:${namespace}`;
+
+// Every namespace a driver stores under an account, so removing the account removes them all.
+const ACCOUNT_CREDENTIAL_NAMESPACES = ["codex-chatgpt", "codex-chatgpt-registration"];
+
+/** Removes everything the vault holds for an account. */
+export const removeAccount = Effect.fn("ProviderCredentialStore.removeAccount")(function* (
+  accountId: AccountId,
+) {
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  yield* Effect.forEach(
+    ACCOUNT_CREDENTIAL_NAMESPACES,
+    (namespace) => secrets.remove(accountSecretRef(accountId, namespace)),
+    { discard: true },
+  );
+});
+
 export const make = Effect.fn("ProviderCredentialStore.make")(function* (
-  driver: string,
+  namespace: string,
   bindingId: string,
 ) {
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const digest = yield* Digest.Digest;
   // Hash the tuple so arbitrary bindings cannot escape or exceed a filename.
   const bindingHash = yield* digest
-    .digest(Digest.sha256, new TextEncoder().encode(`${driver.length}:${driver}${bindingId}`))
+    .digest(Digest.sha256, new TextEncoder().encode(`${namespace.length}:${namespace}${bindingId}`))
     .pipe(Effect.map(Hex.encode), Effect.orDie);
-  const key = `provider-auth-${bindingHash}`;
+  const legacyKey = `provider-auth-${bindingHash}`;
+  const accountId = accountIdOfInstance(bindingId);
+  if (accountId === undefined) {
+    return {
+      binding: { owner: "noli" as const, key: legacyKey },
+      get: secrets.get(legacyKey),
+      set: (credentials: Uint8Array) => secrets.set(legacyKey, credentials),
+      remove: secrets.remove(legacyKey),
+    };
+  }
+  const key = accountSecretRef(accountId, namespace);
+  // A credential saved before accounts keyed the vault moves to the account's ref on first read.
+  const get = secrets
+    .get(key)
+    .pipe(
+      Effect.filterOrElse(Option.isSome, () =>
+        secrets
+          .get(legacyKey)
+          .pipe(
+            Effect.tap((legacy) =>
+              Option.isSome(legacy)
+                ? secrets.set(key, legacy.value).pipe(Effect.andThen(secrets.remove(legacyKey)))
+                : Effect.void,
+            ),
+          ),
+      ),
+    );
   return {
     binding: { owner: "noli" as const, key },
-    get: secrets.get(key),
+    get,
     set: (credentials: Uint8Array) => secrets.set(key, credentials),
-    remove: secrets.remove(key),
+    remove: secrets.remove(key).pipe(Effect.andThen(secrets.remove(legacyKey))),
   };
 });

@@ -15,6 +15,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -35,6 +36,7 @@ import * as ModelManifest from "../ModelManifest.ts";
 import { layerManagedToolsTest } from "../../managedTools/managedExecutable.testkit.ts";
 import { codexAppServerArgs } from "../codexLaunchArgs.ts";
 import { CodexDriver } from "./CodexDriver.ts";
+import { codexManagedShadowHome, codexManagedSharedHome } from "../managedHomes.ts";
 import * as CodexAdapterV2 from "../../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
@@ -169,7 +171,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         const executable = { executablePath: "/user/bin/codex", version: "0.156.1" };
         const installation = yield* CodexInstallation.CodexInstallation;
         const serverConfig = yield* ServerConfig.ServerConfig;
-        const sharedHome = NodePath.join(serverConfig.stateDir, "shared-codex-home");
+        const path = yield* Path.Path;
+        const sharedHome = codexManagedSharedHome(path, serverConfig.stateDir);
         const launches: Array<
           Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]
         > = [];
@@ -201,8 +204,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
           instanceId,
           displayName: "Restored account",
           enabled: true,
-          environment: [{ name: "OPENAI_API_KEY", value: "ambient-key", sensitive: true }],
-          config: { ...CodexDriver.defaultConfig(), setupMode: "managed", homePath: sharedHome },
+          config: { ...CodexDriver.defaultConfig(), setupMode: "managed" },
         }).pipe(
           Effect.provideService(
             CodexAdapterV2.CodexAppServerClientFactory,
@@ -267,8 +269,8 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(catalogTokens).toEqual(["Bearer dummy-owned-access"]);
         expect(restored.auth.email).toBe("account@example.test");
         expect(restored.runtimePaths?.homePath).toBe(sharedHome);
-        expect(restored.runtimePaths?.shadowHomePath).toContain(
-          NodePath.join("providers", "codex", instanceId, "shadow"),
+        expect(restored.runtimePaths?.shadowHomePath).toBe(
+          codexManagedShadowHome(path, serverConfig.stateDir, instanceId),
         );
         const scan = yield* instance.snapshotForCwd!(serverConfig.stateDir).pipe(Effect.exit);
         expect(Exit.isFailure(scan)).toBe(true);
@@ -299,7 +301,6 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(launch.environment.ACCESS_TOKEN).toBeUndefined();
         expect(launch.settings.launchArgs).toContain("__managed-chatgpt-token");
         expect(launch.settings.launchArgs).not.toContain("dummy-owned-access");
-        expect(launch.environment.OPENAI_API_KEY).toBeUndefined();
         expect(launch.environment.CODEX_HOME).toBe(launch.settings.homePath);
         const before = yield* instance.auth!.subscribe("test-owner").pipe(Stream.runHead);
         expect(Option.getOrThrow(before).phase).toBe("idle");
@@ -354,21 +355,20 @@ it.layer(layerTest)("CodexDriver", (it) => {
   it.effect("points a shadow home's bundled marketplace at the shadow CODEX_HOME", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
       const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-driver-" });
-      const sharedHome = NodePath.join(tempDir, "codex home");
-      const shadowHome = NodePath.join(tempDir, "codex shadow");
+      const instanceId = ProviderInstanceId.make("codex-shadow");
+      const shadowHome = codexManagedShadowHome(path, stateDir, instanceId);
       const launches: Array<
         Parameters<CodexAdapterV2.CodexAppServerClientFactoryShape["open"]>[0]
       > = [];
       const instance = yield* CodexDriver.create({
-        instanceId: ProviderInstanceId.make("codex-shadow"),
+        instanceId,
         displayName: "Codex test",
         enabled: false,
-        environment: [],
         config: {
           ...CodexDriver.defaultConfig(),
-          homePath: sharedHome,
-          shadowHomePath: shadowHome,
           launchArgs: "-c model_auto_compact_token_limit=250000",
         },
       }).pipe(
@@ -409,9 +409,15 @@ it.layer(layerTest)("CodexDriver", (it) => {
         "app-server",
         "-c",
         "thread_unload_delay_secs=0",
-        // The managed release is updated by Noli, never by Codex itself.
+        // The managed release is updated by Noli, never by Codex itself, and stays quiet.
         "-c",
         "check_for_update_on_startup=false",
+        "-c",
+        "analytics.enabled=false",
+        "-c",
+        "feedback.enabled=false",
+        "-c",
+        'cli_auth_credentials_store="file"',
         "-c",
         `marketplaces.openai-bundled.source=${JSON.stringify(bundledSource)}`,
         "-c",
@@ -420,20 +426,20 @@ it.layer(layerTest)("CodexDriver", (it) => {
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
   );
 
-  it.effect("uses each instance's environment CODEX_HOME for continuation", () =>
+  it.effect("gives every instance the one continuation key of the shared home", () =>
     Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-driver-" });
-      for (const [index, account] of ["work", "personal", "work "].entries()) {
-        const codexHome = NodePath.join(tempDir, account);
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      for (const account of ["work", "personal"]) {
         const instance = yield* CodexDriver.create({
-          instanceId: ProviderInstanceId.make(`account-${index}`),
+          instanceId: ProviderInstanceId.make(`account-${account}`),
           displayName: account,
           enabled: false,
-          environment: [{ name: "CODEX_HOME", value: codexHome, sensitive: false }],
           config: CodexDriver.defaultConfig(),
         });
-        expect(instance.continuationIdentity.continuationKey).toBe(`codex:home:${codexHome}`);
+        expect(instance.continuationIdentity.continuationKey).toBe(
+          `codex:home:${codexManagedSharedHome(path, stateDir)}`,
+        );
       }
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
   );
@@ -441,16 +447,20 @@ it.layer(layerTest)("CodexDriver", (it) => {
   it.effect("probes again when auth.json in the Codex home changes", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const codexHome = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-auth-watch-" });
+      const instanceId = ProviderInstanceId.make("codex-auth-watch");
+      const codexHome = codexManagedShadowHome(
+        yield* Path.Path,
+        (yield* ServerConfig.ServerConfig).stateDir,
+        instanceId,
+      );
       const watchedPath = yield* Deferred.make<string>();
       const homeEvents = yield* Queue.unbounded<FileSystem.WatchEvent>();
       const probes = yield* Queue.unbounded<void>();
       yield* CodexDriver.create({
-        instanceId: ProviderInstanceId.make("codex-auth-watch"),
+        instanceId,
         displayName: "Codex auth watch",
         enabled: true,
-        environment: [],
-        config: { ...CodexDriver.defaultConfig(), homePath: codexHome },
+        config: CodexDriver.defaultConfig(),
       }).pipe(
         // OS watchers can miss events written right after they start, so the test supplies them.
         Effect.provideService(FileSystem.FileSystem, {
@@ -491,19 +501,22 @@ it.layer(layerTest)("CodexDriver", (it) => {
   it.effect("does not rewatch the Codex home when files inside it change", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-home-change-" });
-      const codexHome = NodePath.join(parent, "home");
-      yield* fs.makeDirectory(codexHome);
+      const instanceId = ProviderInstanceId.make("codex-home-change");
+      const codexHome = codexManagedShadowHome(
+        yield* Path.Path,
+        (yield* ServerConfig.ServerConfig).stateDir,
+        instanceId,
+      );
+      const parent = NodePath.dirname(codexHome);
       parentWatches.set(parent, undefined);
       let homeWatches = 0;
       const firstWatch = yield* Deferred.make<void>();
       const probes = yield* Queue.unbounded<void>();
       yield* CodexDriver.create({
-        instanceId: ProviderInstanceId.make("codex-home-change"),
+        instanceId,
         displayName: "Codex home change",
         enabled: true,
-        environment: [],
-        config: { ...CodexDriver.defaultConfig(), homePath: codexHome },
+        config: CodexDriver.defaultConfig(),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
@@ -539,7 +552,9 @@ it.layer(layerTest)("CodexDriver", (it) => {
       expect(homeWatches).toBe(1);
 
       // Windows reports "change" for the home on its parent whenever Codex writes inside it.
-      yield* fromTimer(Effect.sync(() => parentWatches.get(parent)?.("change", "home")));
+      yield* fromTimer(
+        Effect.sync(() => parentWatches.get(parent)?.("change", NodePath.basename(codexHome))),
+      );
       yield* TestClock.adjust("2 seconds");
 
       // A rewatch rechecks sign-in status, which starts another Codex app-server.
@@ -550,31 +565,43 @@ it.layer(layerTest)("CodexDriver", (it) => {
   it.effect("probes again once a missing Codex home is created and watched", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const parent = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-missing-home-" });
-      const codexHome = NodePath.join(parent, "fresh");
-      parentWatches.set(parent, undefined);
-      const homeChecks = yield* Queue.unbounded<boolean>();
+      const instanceId = ProviderInstanceId.make("codex-missing-home");
+      const codexHome = codexManagedShadowHome(
+        yield* Path.Path,
+        (yield* ServerConfig.ServerConfig).stateDir,
+        instanceId,
+      );
+      parentWatches.set(NodePath.dirname(codexHome), undefined);
+      // The driver creates its home; the fixture hides it, as when the user deletes it.
+      let homeMissing = true;
+      const homeExists = (path: string) =>
+        path === codexHome && homeMissing ? Effect.succeed(false) : fs.exists(path);
+      const watchFoundNoHome = yield* Deferred.make<void>();
+      const homeFound = yield* Deferred.make<void>();
       const watchedPath = yield* Deferred.make<string>();
       const watchRegistered = yield* Deferred.make<void>();
       let registered = false;
       const probes = yield* Queue.unbounded<boolean>();
       yield* CodexDriver.create({
-        instanceId: ProviderInstanceId.make("codex-missing-home"),
+        instanceId,
         displayName: "Codex missing home",
         enabled: true,
-        environment: [],
-        config: { ...CodexDriver.defaultConfig(), homePath: codexHome },
+        config: CodexDriver.defaultConfig(),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, {
           ...fs,
           exists: (path) =>
             path === codexHome
-              ? fs.exists(path).pipe(Effect.tap((exists) => Queue.offer(homeChecks, exists)))
+              ? homeExists(path).pipe(
+                  Effect.tap((exists) =>
+                    exists ? Deferred.succeed(homeFound, undefined) : Effect.void,
+                  ),
+                )
               : fs.exists(path),
           // The test controls when the watch is ready; a login written before then has no event.
           watch: (path, options) =>
             Stream.unwrap(
-              fs.exists(path).pipe(
+              homeExists(path).pipe(
                 Effect.flatMap((exists) =>
                   exists
                     ? Deferred.await(watchRegistered).pipe(
@@ -588,14 +615,16 @@ it.layer(layerTest)("CodexDriver", (it) => {
                         Effect.andThen(Deferred.succeed(watchedPath, path)),
                         Effect.as(Stream.never),
                       )
-                    : Effect.succeed(
-                        Stream.fail(
-                          PlatformError.systemError({
-                            _tag: "NotFound",
-                            module: "FileSystem",
-                            method: "watch",
-                            pathOrDescriptor: path,
-                          }),
+                    : Deferred.succeed(watchFoundNoHome, undefined).pipe(
+                        Effect.as(
+                          Stream.fail(
+                            PlatformError.systemError({
+                              _tag: "NotFound",
+                              module: "FileSystem",
+                              method: "watch",
+                              pathOrDescriptor: path,
+                            }),
+                          ),
                         ),
                       ),
                 ),
@@ -621,11 +650,12 @@ it.layer(layerTest)("CodexDriver", (it) => {
         ),
       );
       expect(yield* Queue.take(probes)).toBe(false);
-      expect(yield* Queue.take(homeChecks)).toBe(false);
+      yield* Deferred.await(watchFoundNoHome);
 
-      yield* fs.makeDirectory(codexHome);
+      homeMissing = false;
+      yield* fs.makeDirectory(codexHome, { recursive: true });
       yield* TestClock.adjust("1 second");
-      expect(yield* Queue.take(homeChecks)).toBe(true);
+      yield* Deferred.await(homeFound);
       expect(yield* Deferred.await(watchedPath)).toBe(codexHome);
       yield* TestClock.adjust("250 millis");
 

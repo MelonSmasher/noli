@@ -568,7 +568,10 @@ describe("CodexAdapterV2 fork boundary", () => {
   );
 });
 
-const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
+const DEFAULT_CODEX_SETTINGS = {
+  ...Schema.decodeSync(CodexSettings)({}),
+  homePath: "/noli-state/providers/codex/instances/codex",
+};
 const CHATGPT_SHARING_LIMIT_MESSAGE =
   "stream disconnected before completion: The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.";
 const CODEX_TEST_MODEL_SELECTION = {

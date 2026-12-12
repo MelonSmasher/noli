@@ -284,6 +284,10 @@
       "types": "./src/delayedStatus.ts",
       "default": "./src/delayedStatus.ts"
     },
+    "./state/accounts": {
+      "types": "./src/state/accounts.ts",
+      "default": "./src/state/accounts.ts"
+    },
     "./state/connections": {
       "types": "./src/state/connections.ts",
       "default": "./src/state/connections.ts"

@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { CliArgsString, isNonBlank, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderDriverKind, ProviderInstanceEnvironmentVariableName } from "./providerInstance.ts";
+import { ProviderDriverKind } from "./providerInstance.ts";
 import { isRuntimeModeAbove, RuntimeMode } from "./providerPolicy.ts";
 
 /**
@@ -20,15 +20,10 @@ export type ManagedPolicySetting = typeof ManagedPolicySetting.Type;
  * Fields an administrator pins on every instance of one driver, merged over the user's instance
  * when settings are read. `launchArgs` lands in the driver's `config`, so a driver without that
  * config field rejects the policy. `locked: false` fills only what the user left empty. There is no
- * binary to pin: every driver runs its managed tool.
+ * binary, home or environment to pin: every driver runs its managed tool in Noli's own home.
  */
 export const ManagedProviderInstance = Schema.Struct({
   locked: Schema.Boolean,
-  environment: Schema.optionalKey(
-    Schema.Array(
-      Schema.Struct({ name: ProviderInstanceEnvironmentVariableName, value: Schema.String }),
-    ),
-  ),
   launchArgs: Schema.optionalKey(CliArgsString.check(isNonBlank)),
 });
 export type ManagedProviderInstance = typeof ManagedProviderInstance.Type;
@@ -107,9 +102,7 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
       allowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
       /**
        * Per driver, the instance fields users cannot change, as dot paths into the instance
-       * envelope: `config.launchArgs`, `environment.<NAME>`. A bare
-       * `environment` means every variable, as under `maxRuntimeMode`, where each driver's
-       * launch configuration belongs to the administrator.
+       * envelope, such as `config.launchArgs`.
        */
       lockedInstanceFields: Schema.optionalKey(
         Schema.Record(ProviderDriverKind, Schema.Array(Schema.String)),

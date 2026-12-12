@@ -126,12 +126,8 @@ const setup = Effect.gen(function* () {
       providerInstances: {
         [ProviderInstanceId.make("claudeAgent")]: {
           driver: ProviderDriverKind.make("claudeAgent"),
-          config: { homePath: NodePath.join(home, "claude") },
         },
-        [ProviderInstanceId.make("codex")]: {
-          driver: ProviderDriverKind.make("codex"),
-          config: { homePath: NodePath.join(home, "codex") },
-        },
+        [ProviderInstanceId.make("codex")]: { driver: ProviderDriverKind.make("codex") },
       },
     },
   };
@@ -219,13 +215,21 @@ const layerService = (input: {
     Layer.provideMerge(Layer.succeed(HostProcess.Hostname, input.hostname ?? "usage-test-host")),
     Layer.provideMerge(Layer.succeed(HostProcess.HomeDirectory, input.home)),
     Layer.provideMerge(ServerSettings.layerTest(grantUsageAccess(input.settings))),
+    // Usage reads Noli's own homes under the state dir; they are linked to `home/claude` and
+    // `home/codex`, where the cases write transcripts.
     Layer.provideMerge(
       Layer.effectDiscard(
         Effect.gen(function* () {
-          if (input.ratesDocument === undefined) return;
           const { stateDir } = yield* ServerConfig.ServerConfig;
           yield* Effect.promise(async () => {
             await NodeFSP.mkdir(stateDir, { recursive: true });
+            for (const driver of ["claude", "codex"]) {
+              const managedHome = NodePath.join(stateDir, "providers", driver, "home");
+              await NodeFSP.mkdir(NodePath.dirname(managedHome), { recursive: true });
+              await NodeFSP.rm(managedHome, { recursive: true, force: true });
+              await NodeFSP.symlink(NodePath.join(input.home, driver), managedHome, "junction");
+            }
+            if (input.ratesDocument === undefined) return;
             await NodeFSP.writeFile(
               NodePath.join(stateDir, "usage-model-rates.json"),
               JSON.stringify({ fetchedAtMs: 0, document: input.ratesDocument }),
@@ -717,21 +721,13 @@ describe("UsageService", () => {
       }),
   );
 
-  it.effect("reads enabled accounts once across shared and aliased homes", () =>
+  it.effect("reads the home every instance of a driver shares once", () =>
     Effect.gen(function* () {
       const { transcript, settings, home } = yield* setup;
-      const codexHome = NodePath.join(home, "codex-account");
-      const alias = NodePath.join(home, "codex-alias");
-      const claudeHome = NodePath.join(home, "claude-account");
+      const codexHome = NodePath.join(home, "codex");
       yield* Effect.promise(async () => {
         await NodeFSP.writeFile(transcript, claudeLine(1, 5));
-        await NodeFSP.mkdir(NodePath.join(claudeHome, "projects"), { recursive: true });
-        await NodeFSP.writeFile(
-          NodePath.join(claudeHome, "projects", "session.jsonl"),
-          claudeLine(2, 7),
-        );
         await NodeFSP.mkdir(NodePath.join(codexHome, "sessions"), { recursive: true });
-        await NodeFSP.symlink(codexHome, alias, "junction");
         await NodeFSP.writeFile(
           NodePath.join(codexHome, "sessions", "rollout.jsonl"),
           [
@@ -762,27 +758,13 @@ describe("UsageService", () => {
                 [ProviderInstanceId.make("claude-work")]: {
                   driver: ProviderDriverKind.make("claudeAgent"),
                   enabled: false,
-                  environment: [{ name: "CLAUDE_CONFIG_DIR", value: claudeHome, sensitive: false }],
                 },
                 [ProviderInstanceId.make("codex-work")]: {
                   driver: ProviderDriverKind.make("codex"),
-                  config: { shadowHomePath: NodePath.join(home, "work-shadow") },
-                  environment: [{ name: "CODEX_HOME", value: codexHome, sensitive: false }],
                 },
-                [ProviderInstanceId.make("codex-alias")]: {
+                [ProviderInstanceId.make("codex-chatgpt")]: {
                   driver: ProviderDriverKind.make("codex"),
-                  config: { homePath: alias },
-                },
-                [ProviderInstanceId.make("codex-shadow")]: {
-                  driver: ProviderDriverKind.make("codex"),
-                  config: { homePath: codexHome, shadowHomePath: NodePath.join(home, "shadow") },
-                  environment: [
-                    {
-                      name: "CODEX_HOME",
-                      value: NodePath.join(home, "ignored"),
-                      sensitive: false,
-                    },
-                  ],
+                  config: { setupMode: "managed" },
                 },
               },
             },
@@ -790,13 +772,8 @@ describe("UsageService", () => {
         ),
       );
       const summary = yield* service.readSummary(WINDOW);
-      // claude-work is disabled, so its 7 tokens are neither read nor offered for access.
+      // claude-work is disabled and is not offered for access either.
       assert.strictEqual(totalOutputTokens(summary), 39);
-      assert.isFalse(
-        summary.sources.some(
-          (source) => source.fingerprint.resolvedHomePath === NodePath.join(claudeHome, "projects"),
-        ),
-      );
       assert.deepStrictEqual(summary.accessRequests, []);
       yield* Effect.promise(() =>
         NodeFSP.rename(
@@ -829,12 +806,10 @@ describe("UsageService", () => {
     Effect.gen(function* () {
       const { transcript, settings, home } = yield* setup;
       yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
-      const claude = {
-        driver: ProviderDriverKind.make("claudeAgent"),
-        config: { homePath: NodePath.join(home, "claude") },
-      };
+      const claude = { driver: ProviderDriverKind.make("claudeAgent") };
       yield* Effect.gen(function* () {
         const settingsService = yield* ServerSettings.ServerSettingsService;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
         const setClaude = (instance: ProviderInstanceConfig) =>
           Effect.flatMap(settingsService.getSettings, (current) =>
             settingsService.updateSettings({
@@ -855,7 +830,7 @@ describe("UsageService", () => {
             instanceId: ProviderInstanceId.make("claudeAgent"),
             driver: ProviderDriverKind.make("claudeAgent"),
             provider: "claude",
-            paths: [NodePath.join(home, "claude", "projects")],
+            paths: [NodePath.join(stateDir, "providers", "claude", "home", "projects")],
           },
         ]);
 
@@ -880,91 +855,6 @@ describe("UsageService", () => {
         ),
       );
     }),
-  );
-
-  it.effect(
-    "uses explicit account settings before environment and default homes, then refreshes them",
-    () =>
-      Effect.gen(function* () {
-        const { transcript, settings, home } = yield* setup;
-        const configured = NodePath.join(home, "configured");
-        const environmentHome = NodePath.join(home, "environment");
-        yield* Effect.promise(async () => {
-          await NodeFSP.writeFile(transcript, claudeLine(1, 100));
-          for (const [index, root] of [configured, environmentHome].entries()) {
-            await NodeFSP.mkdir(NodePath.join(root, "projects"), { recursive: true });
-            await NodeFSP.writeFile(
-              NodePath.join(root, "projects", "session.jsonl"),
-              claudeLine(index + 2, index + 7),
-            );
-          }
-          await NodeFSP.mkdir(NodePath.join(configured, ".claude", "projects"), {
-            recursive: true,
-          });
-          await NodeFSP.writeFile(
-            NodePath.join(configured, ".claude", "projects", "wrong.jsonl"),
-            claudeLine(4, 1000),
-          );
-        });
-        yield* Effect.gen(function* () {
-          const settingsService = yield* ServerSettings.ServerSettingsService;
-          const service = yield* UsageService.make;
-          const first = yield* service.readSummary(WINDOW);
-          assert.strictEqual(totalOutputTokens(first), 7);
-          const configuredProjects = yield* Effect.promise(() =>
-            NodeFSP.realpath(NodePath.join(configured, "projects")),
-          );
-          assert.include(
-            first.sources.map((source) => source.fingerprint.resolvedHomePath),
-            configuredProjects,
-          );
-          yield* settingsService.updateSettings({
-            providerInstances: {
-              ...settings.providerInstances,
-              [ProviderInstanceId.make("claudeAgent")]: {
-                driver: ProviderDriverKind.make("claudeAgent"),
-                enabled: true,
-                usageAccess: "allowed",
-                config: { homePath: "" },
-                environment: [
-                  { name: "CLAUDE_CONFIG_DIR", value: environmentHome, sensitive: false },
-                ],
-              },
-            },
-          });
-          const second = yield* service.readSummary(WINDOW);
-          assert.strictEqual(totalOutputTokens(second), 8);
-          const environmentProjects = yield* Effect.promise(() =>
-            NodeFSP.realpath(NodePath.join(environmentHome, "projects")),
-          );
-          assert.include(
-            second.sources.map((source) => source.fingerprint.resolvedHomePath),
-            environmentProjects,
-          );
-        }).pipe(
-          Effect.scoped,
-          Effect.provide(
-            layerService({
-              prefix: "usage-service-home-refresh-test",
-              home,
-              environment: { CLAUDE_CONFIG_DIR: NodePath.join(home, "host-ignored") },
-              settings: {
-                ...settings,
-                providerInstances: {
-                  ...settings.providerInstances,
-                  [ProviderInstanceId.make("claudeAgent")]: {
-                    driver: ProviderDriverKind.make("claudeAgent"),
-                    config: { homePath: configured },
-                    environment: [
-                      { name: "CLAUDE_CONFIG_DIR", value: environmentHome, sensitive: false },
-                    ],
-                  },
-                },
-              },
-            }),
-          ),
-        );
-      }),
   );
 
   it.effect(
@@ -1501,10 +1391,6 @@ describe("UsageService", () => {
   it.effect("preserves saved tokens, costs and sessions after transcript cleanup and restart", () =>
     Effect.gen(function* () {
       const { transcript, settings, home } = yield* setup;
-      const alias = NodePath.join(home, "claude-alias");
-      yield* Effect.promise(() =>
-        NodeFSP.symlink(NodePath.join(home, "claude"), alias, "junction"),
-      );
       const content = claudeLine(1, 5);
       yield* Effect.promise(() => NodeFSP.writeFile(transcript, content));
       yield* Effect.gen(function* () {
@@ -1581,15 +1467,7 @@ describe("UsageService", () => {
           layerService({
             prefix: "usage-service-cleanup-test",
             home,
-            settings: {
-              providerInstances: {
-                ...settings.providerInstances,
-                [ProviderInstanceId.make("claudeAgent")]: {
-                  driver: ProviderDriverKind.make("claudeAgent"),
-                  config: { homePath: alias },
-                },
-              },
-            },
+            settings,
             ratesDocument: {
               "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
             },
@@ -1889,25 +1767,9 @@ describe("UsageService", () => {
       Effect.gen(function* () {
         const { transcript, settings, home } = yield* setup;
         yield* Effect.promise(() => NodeFSP.writeFile(transcript, claudeLine(1, 5)));
-        const secretToken = "sk-ant-super-secret-usage-test-token";
         const mcpSecret = "mcp-header-super-secret-value";
         const settingsWithSecrets = {
           ...settings,
-          providerInstances: {
-            ...settings.providerInstances,
-            [ProviderInstanceId.make("claudeAgent")]: {
-              ...settings.providerInstances[ProviderInstanceId.make("claudeAgent")],
-              environment: [
-                { name: "ANTHROPIC_API_KEY", value: secretToken, sensitive: true },
-                { name: "UNMARKED_SECRET_TOKEN", value: "unmarked-secret-token", sensitive: false },
-                {
-                  name: "CLAUDE_CONFIG_DIR",
-                  value: NodePath.join(home, "claude"),
-                  sensitive: false,
-                },
-              ],
-            },
-          },
           mcpServers: {
             secretServer: {
               enabled: true,
@@ -1940,8 +1802,6 @@ describe("UsageService", () => {
           const fileSystem = yield* FileSystem.FileSystem;
           assert.isTrue(yield* fileSystem.exists(summaryPath));
           const persistedText = yield* fileSystem.readFileString(summaryPath);
-          assert.notInclude(persistedText, secretToken);
-          assert.notInclude(persistedText, "unmarked-secret-token");
           assert.notInclude(persistedText, mcpSecret);
 
           // Restart serves provisional directly from usage-summary-cache-v1.json with refreshing: true.

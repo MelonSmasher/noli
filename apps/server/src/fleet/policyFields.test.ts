@@ -5,7 +5,6 @@ import {
   PORTABLE_POLICY_FIELDS,
   encodePolicyPointer,
   parsePolicyPointer,
-  policyApplication,
   policyFieldClass,
   portablePolicyValue,
   validPolicyOperation,
@@ -80,9 +79,7 @@ describe("policy field registry", () => {
   it("keeps and forwards a well-formed unknown field without applying it", () => {
     const op = policyOp("/newerSetting/part", { mode: "set", value: { enabled: true } });
     expect(validPolicyOperation(op)).toBe(true);
-    expect(policyApplication("/newerSetting/part", { mode: "set", value: true }, new Set())).toBe(
-      "keep",
-    );
+    expect(policyFieldClass("/newerSetting/part")).toBe("unknown");
     expect(
       validPolicyOperation(
         policyOp("/newerSetting", { mode: "set", value: "http://192.168.1.4:8080" }),
@@ -108,25 +105,5 @@ describe("policy field registry", () => {
     ]) {
       expect(portablePolicyValue(value)).toBe(false);
     }
-  });
-
-  it("applies a model selection only when its instance exists here", () => {
-    const selection = { mode: "set", value: { instanceId: "codex-work", model: "gpt-5" } } as const;
-    expect(policyApplication("/defaultModelSelection", selection, new Set(["codex-work"]))).toBe(
-      "apply",
-    );
-    expect(policyApplication("/defaultModelSelection", selection, new Set())).toBe("keep");
-    const favorites = { mode: "set", value: [{ provider: "claude-a", model: "opus" }] } as const;
-    expect(policyApplication("/favorites", favorites, new Set(["codex-work"]))).toBe("keep");
-    const preferences = { mode: "set", value: { "claude-a": { hiddenModels: [] } } } as const;
-    expect(policyApplication("/providerModelPreferences", preferences, new Set(["claude-a"]))).toBe(
-      "apply",
-    );
-    expect(policyApplication("/defaultModelSelection", { mode: "default" }, new Set())).toBe(
-      "apply",
-    );
-    expect(policyApplication("/branchNamePrefix", { mode: "set", value: "team" }, new Set())).toBe(
-      "apply",
-    );
   });
 });

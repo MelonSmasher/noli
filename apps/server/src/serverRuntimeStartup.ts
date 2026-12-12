@@ -455,7 +455,6 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
             path: error.settingsPath,
             operation: error.operation,
             providerInstanceId: error.providerInstanceId,
-            environmentVariable: error.environmentVariable,
             cause: error.cause,
           }),
         ),

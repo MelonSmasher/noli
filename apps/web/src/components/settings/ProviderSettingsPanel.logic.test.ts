@@ -1,10 +1,13 @@
 import {
+  AccountId,
+  accountInstanceId,
   AuthProvidersManageScope,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   type ServerSettings,
 } from "@noli/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@noli/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -12,7 +15,39 @@ import {
   buildProviderInstanceOverridePatch,
   resolveRemoteOperateAccess,
   resolveSelectedProviderEnvironmentId,
+  textGenerationSelectionAfterDisable,
 } from "./ProviderSettingsPanel.logic";
+
+describe("textGenerationSelectionAfterDisable", () => {
+  const settingsInstance = ProviderInstanceId.make("acp_work");
+  const accountInstance = accountInstanceId(AccountId.make("6f1d3c2b-8a4e-4f5d-9c7b-0e1a2b3c4d5e"));
+
+  it("resets text generation when the instance it runs on, entry or account, is turned off", () => {
+    for (const instanceId of [settingsInstance, accountInstance]) {
+      expect(
+        textGenerationSelectionAfterDisable({
+          instanceId,
+          wasEnabled: true,
+          enabled: false,
+          textGenerationInstanceId: instanceId,
+        }),
+      ).toEqual(DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection);
+    }
+  });
+
+  it("leaves it alone for another instance, an instance already off, or one turned back on", () => {
+    const keep = [
+      { wasEnabled: true, enabled: false, textGenerationInstanceId: settingsInstance },
+      { wasEnabled: false, enabled: false, textGenerationInstanceId: accountInstance },
+      { wasEnabled: false, enabled: true, textGenerationInstanceId: accountInstance },
+    ];
+    for (const input of keep) {
+      expect(
+        textGenerationSelectionAfterDisable({ instanceId: accountInstance, ...input }),
+      ).toBeUndefined();
+    }
+  });
+});
 
 describe("buildProviderInstanceOverridePatch", () => {
   const projectId = ProjectId.make("project-a");

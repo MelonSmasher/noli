@@ -1,5 +1,7 @@
 import {
-  defaultInstanceIdForDriver,
+  type AccountRecord,
+  accountDriverKind,
+  accountInstanceId,
   ProviderDriverKind,
   ProviderInstanceId,
   providerInstanceConfigEnabledFlag,
@@ -19,6 +21,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ManagedProviders from "../policy/managedProviders.ts";
 import * as Settings from "../serverSettings.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
@@ -40,6 +43,7 @@ type ProviderInstanceRegistryHydrationEnv =
       | ProviderHost.ProviderHost
     >
   | Settings.ServerSettingsService
+  | AccountStore.AccountStore
   | BackgroundPolicy.BackgroundPolicy
   | ServerConfig.ServerConfig
   | Path.Path
@@ -51,16 +55,42 @@ type ProviderInstanceRegistryHydrationEnv =
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
 
+const HARNESS_DRIVERS = new Set<string>(BUILT_IN_DRIVERS.map((driver) => driver.driverKind));
+
+/** Accounts that hold a provider instance: one waiting for its sign-in signs in through it. */
+const accountHasInstance = (account: AccountRecord) =>
+  account.state === "ready" || account.state === "needs_sign_in";
+
+/**
+ * Harness instances come only from accounts, one per account, under an id derived from the
+ * account's. A settings entry under that id still carries the instance's driver options; every
+ * other settings entry, such as a local ACP agent, stands on its own.
+ */
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
+  accounts: ReadonlyArray<AccountRecord>,
 ): ProviderInstanceConfigMap => {
-  const merged: Record<string, ProviderInstanceConfig> = { ...settings.providerInstances };
+  const merged: Record<string, ProviderInstanceConfig> = Object.fromEntries(
+    Object.entries(settings.providerInstances).filter(
+      ([, instance]) => !HARNESS_DRIVERS.has(instance.driver),
+    ),
+  );
 
-  for (const driver of BUILT_IN_DRIVERS) {
-    if (driver.metadata.hasDefaultInstance === false) continue;
-    const instanceId = defaultInstanceIdForDriver(driver.driverKind);
-    if (instanceId in merged) continue;
-    merged[instanceId] = { driver: driver.driverKind };
+  for (const account of accounts) {
+    const driver = accountDriverKind(account.kind);
+    if (driver === undefined || !accountHasInstance(account)) continue;
+    const instanceId = accountInstanceId(account.id);
+    const stored = settings.providerInstances[instanceId];
+    const options = stored?.driver === driver ? stored : undefined;
+    merged[instanceId] = {
+      ...options,
+      driver,
+      displayName: account.label,
+      enabled: account.enabled,
+      ...(account.enabled && providerInstanceConfigEnabledFlag(options?.config) === false
+        ? { config: { ...(options?.config as Record<string, unknown>), enabled: true } }
+        : {}),
+    };
   }
 
   // Probe project-enabled instances even if disabled machine-wide; project threads can still route to them.
@@ -143,15 +173,19 @@ export const layerSettingsWatcher = (
     Effect.gen(function* () {
       const mutator = yield* ProviderInstanceRegistryMutator.ProviderInstanceRegistryMutator;
       const serverSettings = yield* Settings.ServerSettingsService;
+      const accountStore = yield* AccountStore.AccountStore;
       let secretProviders = initialSettings && vaultConfigs(initialSettings);
-      yield* settingsChanges.pipe(
+      // The account stream opens with the current list, so an account saved during startup counts.
+      yield* Stream.merge(settingsChanges, accountStore.changes).pipe(
         Stream.runForEach(() =>
           // The subscription predates the seed read, so a queued change can be
           // older than the seed. A failed current read must leave the registry intact.
           serverSettings.getSettings.pipe(
             Effect.flatMap((current) =>
               Effect.gen(function* () {
-                yield* mutator.reconcile(deriveProviderInstanceConfigMap(current));
+                yield* mutator.reconcile(
+                  deriveProviderInstanceConfigMap(current, yield* accountStore.list),
+                );
                 // Reconcile leaves instances parked on an unreadable secret alone,
                 // and a corrected secret provider is what can make them readable.
                 const next = vaultConfigs(current);
@@ -179,6 +213,7 @@ export const layer: Layer.Layer<
 > = Layer.unwrap(
   Effect.gen(function* () {
     const serverSettings = yield* Settings.ServerSettingsService;
+    const accountStore = yield* AccountStore.AccountStore;
     yield* seedDevReplayInstance().pipe(
       Effect.catchCause((cause) => Effect.logWarning("Dev replay agent unavailable", cause)),
     );
@@ -190,7 +225,7 @@ export const layer: Layer.Layer<
     const initialConfigMap =
       initialSettings === undefined
         ? ({} as ProviderInstanceConfigMap)
-        : deriveProviderInstanceConfigMap(initialSettings);
+        : deriveProviderInstanceConfigMap(initialSettings, yield* accountStore.list);
 
     // Drivers launch from the host environment, minus launch overrides a policy ignores.
     const hostEnvironment = ManagedProviders.providerHostEnvironment(

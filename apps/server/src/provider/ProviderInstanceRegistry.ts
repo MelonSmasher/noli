@@ -4,9 +4,7 @@ import {
   ProviderInstanceId,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
-  type ProviderInstanceEnvironment,
   type ProviderDriverKind,
-  type ResolvedProviderInstanceEnvironment,
   type SecretReference,
   secretReferencesInSettings,
   type ServerProvider,
@@ -48,7 +46,6 @@ export class ProviderInstanceRegistry extends Context.Service<
 >()("noli/provider/ProviderInstanceRegistry") {}
 
 interface InstanceSecrets {
-  readonly environment: ResolvedProviderInstanceEnvironment;
   readonly config: ReadonlyArray<SettingsSecretSlot & { readonly value: string }>;
 }
 
@@ -127,9 +124,6 @@ const withLivePresentation = (
   return { instance: wrapped, setPresentation };
 };
 
-const secretReferencesIn = (environment: ProviderInstanceEnvironment): Array<SecretReference> =>
-  environment.flatMap((variable) => (typeof variable.value === "string" ? [] : [variable.value]));
-
 const configSecretReferences = <R>(
   driver: AnyProviderDriver<R> | undefined,
   entry: ProviderInstanceConfig,
@@ -138,17 +132,8 @@ const configSecretReferences = <R>(
 const secretReferencesOf = <R>(
   driversById: ReadonlyMap<ProviderDriverKind, AnyProviderDriver<R>>,
   entry: ProviderInstanceConfig,
-): ReadonlyArray<SecretReference> => [
-  ...secretReferencesIn(entry.environment ?? []),
-  ...configSecretReferences(driversById.get(entry.driver), entry).map(({ reference }) => reference),
-];
-
-const withoutSecretReferences = (
-  environment: ProviderInstanceEnvironment,
-): ResolvedProviderInstanceEnvironment =>
-  environment.flatMap((variable) =>
-    typeof variable.value === "string" ? [{ ...variable, value: variable.value }] : [],
-  );
+): ReadonlyArray<SecretReference> =>
+  configSecretReferences(driversById.get(entry.driver), entry).map(({ reference }) => reference);
 
 interface CheckedSecret {
   readonly reference: SecretReference;
@@ -165,12 +150,8 @@ const readInstanceSecrets = Effect.fn("ProviderInstanceRegistry.readInstanceSecr
   entry: ProviderInstanceConfig,
   checked?: CheckedSecret,
 ) {
-  const variables = entry.environment ?? [];
   const configFields = configSecretReferences(driver, entry);
-  const references = [
-    ...secretReferencesIn(variables),
-    ...configFields.map(({ reference }) => reference),
-  ];
+  const references = configFields.map(({ reference }) => reference);
   const isChecked = (reference: SecretReference) =>
     checked !== undefined && sameReference(reference, checked.reference);
   const toRead = references.filter((reference) => !isChecked(reference));
@@ -181,28 +162,14 @@ const readInstanceSecrets = Effect.fn("ProviderInstanceRegistry.readInstanceSecr
     isChecked(reference) ? checked?.value : read[readIndex++],
   );
   const unreadable: Array<string> = [];
-  let index = 0;
   // An empty secret reads as unreadable, so a driver cannot fall back to an inherited credential.
-  const next = () => {
-    const secret = values[index++];
-    return secret === undefined || secret.trim() === "" ? undefined : secret;
-  };
-  const environment: ResolvedProviderInstanceEnvironment = variables.flatMap((variable) => {
-    if (typeof variable.value === "string") return [{ ...variable, value: variable.value }];
-    const secret = next();
-    if (secret === undefined) {
-      unreadable.push(variable.name);
-      return [];
-    }
-    return [{ ...variable, value: secret, sensitive: true }];
-  });
-  const config = configFields.flatMap(({ field, key }) => {
-    const secret = next();
-    if (secret !== undefined) return [{ field, key, value: secret }];
+  const config = configFields.flatMap(({ field, key }, index) => {
+    const secret = values[index];
+    if (secret !== undefined && secret.trim() !== "") return [{ field, key, value: secret }];
     unreadable.push(field);
     return [];
   });
-  const secrets: InstanceSecrets = { environment, config };
+  const secrets: InstanceSecrets = { config };
   return { secrets, unreadable };
 });
 
@@ -215,19 +182,10 @@ const carryCheckedSecret = <R>(
   { reference: checked, value }: CheckedSecret,
 ): InstanceSecrets => {
   const matches = (reference: SecretReference) => sameReference(reference, checked);
-  // A live instance resolved every variable in order, so slots line up with the entry's variables
-  // by position; names may repeat.
-  const variables = entry.environment ?? [];
   const replacedSlots = configSecretReferences(driver, entry).filter(({ reference }) =>
     matches(reference),
   );
   return {
-    environment: current.environment.map((variable, index) => {
-      const source = variables[index]?.value;
-      return source !== undefined && typeof source !== "string" && matches(source)
-        ? { ...variable, value }
-        : variable;
-    }),
     config: current.config.map((slot) =>
       replacedSlots.some(({ field, key }) => field === slot.field && key === slot.key)
         ? { ...slot, value }
@@ -354,10 +312,7 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
     ? { secrets: carriedSecrets, unreadable: [] }
     : enabled
       ? yield* readInstanceSecrets(driver, entry)
-      : {
-          secrets: { environment: withoutSecretReferences(entry.environment ?? []), config: [] },
-          unreadable: [],
-        };
+      : { secrets: { config: [] }, unreadable: [] };
   // Starting with a blank credential would fail later with a less useful error, or fall back to
   // whatever the server inherited.
   if (unreadable.length > 0) {
@@ -382,7 +337,6 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
       instanceId,
       displayName: entry.displayName,
       accentColor: entry.accentColor,
-      environment: secrets.environment,
       enabled,
       usageAccess: Effect.sync(() => usageAccess),
       config:

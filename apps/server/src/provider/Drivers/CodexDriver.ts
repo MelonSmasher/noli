@@ -45,10 +45,10 @@ import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@noli/provider-core/server/driver";
 import { withInstanceIdentity } from "@noli/provider-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@noli/provider-core/server/maintenanceResolver";
 import {
-  CODEX_UPDATER_OFF_ARGS,
+  CODEX_MANAGED_ARGS,
   type CodexRuntimeSettings,
   currentExecutablePath,
   type ManagedToolNotInstalledError,
@@ -118,7 +118,6 @@ export const CodexDriver: ProviderDriver<
     instanceId,
     displayName,
     accentColor,
-    environment,
     enabled,
     config,
   }) {
@@ -127,7 +126,6 @@ export const CodexDriver: ProviderDriver<
         instanceId,
         displayName,
         accentColor,
-        environment,
         enabled,
         config,
       });
@@ -140,16 +138,12 @@ export const CodexDriver: ProviderDriver<
     const stateRef = yield* ManagedToolsStateRef;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
-    const processEnv = yield* mergeProviderInstanceEnvironment(
-      environment,
-      yield* HostProcess.Environment,
+    // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
+    const processEnv = stripAppImageRuntimeEnv(yield* HostProcess.Environment);
+    const homeLayout = yield* resolveCodexHomeLayout(
+      (yield* ServerConfig.ServerConfig).stateDir,
+      instanceId,
     );
-    const environmentHome = processEnv.CODEX_HOME;
-    const homeConfig =
-      !config.homePath.trim() && environmentHome?.trim()
-        ? { ...config, homePath: environmentHome }
-        : config;
-    const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({
       instanceId,
@@ -178,8 +172,8 @@ export const CodexDriver: ProviderDriver<
       ...config,
       enabled,
       binaryPath: currentExecutablePath(store, "codex"),
-      homePath: homeLayout.effectiveHomePath ?? "",
-      launchArgs: `${CODEX_UPDATER_OFF_ARGS} ${codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs)}`,
+      homePath: homeLayout.effectiveHomePath,
+      launchArgs: `${CODEX_MANAGED_ARGS} ${codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs)}`,
     };
     const resolveMaintenance = () =>
       Effect.succeed(
@@ -191,9 +185,8 @@ export const CodexDriver: ProviderDriver<
         instanceId,
         displayName,
         accentColor,
-        environment,
         enabled,
-        config: homeConfig,
+        config,
       },
       {
         onUsageLimits: (update) => snapshot.applyUsageLimits(update),
@@ -277,9 +270,8 @@ export const CodexDriver: ProviderDriver<
           }),
       ),
     );
-    // The auth.json directory. Auth overlays use effectiveHomePath; the continuation key would
-    // conflate them with shared homes.
-    const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
+    // The auth.json directory: each instance's own shadow home.
+    const accountKey = homeLayout.effectiveHomePath;
     const auth = yield* makeCodexCliAuth({
       instanceId,
       credentialKey: `codex:${accountKey}`,

@@ -1,5 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  type AccountRecord,
+  AccountId,
+  accountInstanceId,
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
@@ -15,9 +18,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render } from "../../../test/render";
+type AccountList = AsyncResult.AsyncResult<{ readonly accounts: ReadonlyArray<AccountRecord> }>;
 
 const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
+  accounts: null as unknown as Atom.Writable<AccountList>,
   providerAuthQuery: null as unknown,
   providerAuth: null as ProviderAuthState | null,
   settings: null as unknown as UnifiedSettings,
@@ -32,6 +37,8 @@ const state = vi.hoisted(() => ({
   updateModelPreferences: vi.fn(),
   toggleFavorite: vi.fn(),
   mutateProviderInstance: vi.fn(),
+  updateAccount: vi.fn(),
+  removeAccount: vi.fn(),
   confirm: vi.fn<() => Promise<boolean>>(),
 }));
 
@@ -64,11 +71,26 @@ vi.mock(import("../../state/server"), async (original) => {
     } as never,
   };
 });
+// Harness rows are accounts; the test sets the list each case shows.
+vi.mock(import("../../state/accounts"), async (original) => {
+  const actual = await original();
+  // vi.mock factories run before the module's imports.
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  const list = Atom.make<AccountList>(AsyncResult.success({ accounts: [] })).pipe(Atom.keepAlive);
+  state.accounts = list;
+  return { accounts: { ...actual.accounts, list: (() => list) as never } };
+});
+vi.mock(import("./AccountSettingsSection"), async (original) => ({
+  ...(await original()),
+  AccountSettingsSection: (() => null) as never,
+}));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((command: { label?: string }) =>
     ({
       refresh: state.refresh,
+      "environment-data:accounts:update": state.updateAccount,
+      "environment-data:accounts:remove": state.removeAccount,
     })[command.label ?? ""] ?? vi.fn()) as never,
 }));
 vi.mock(import("~/localApi"), async (original) => {
@@ -161,11 +183,29 @@ import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
 const codexId = ProviderInstanceId.make("codex");
-const customId = ProviderInstanceId.make("codex_work");
+// Harness instances come from accounts: this one is the Codex account "Work".
+const workAccountId = AccountId.make("3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a");
+const customId = accountInstanceId(workAccountId);
 
-function provider(): ServerProvider {
+function codexAccount(overrides: Partial<AccountRecord> = {}): AccountRecord {
   return {
-    instanceId: codexId,
+    id: workAccountId,
+    kind: "codex",
+    label: "Work",
+    identity: {},
+    state: "ready",
+    scope: "fleet",
+    enabled: true,
+    order: 0,
+    weight: 1,
+    credentialGeneration: 1,
+    ...overrides,
+  };
+}
+
+function provider(instanceId = codexId): ServerProvider {
+  return {
+    instanceId,
     driver: ProviderDriverKind.make("codex"),
     enabled: true,
     installed: true,
@@ -190,6 +230,8 @@ function provider(): ServerProvider {
 
 const setProviders = (providers: ReadonlyArray<ServerProvider>) =>
   act(async () => appAtomRegistry.set(state.providers, providers));
+const setAccounts = (list: ReadonlyArray<AccountRecord>) =>
+  act(async () => appAtomRegistry.set(state.accounts, AsyncResult.success({ accounts: list })));
 
 function panel(options?: {
   readonly readOnly?: boolean;
@@ -227,9 +269,12 @@ async function setup() {
   state.updateModelPreferences.mockReset();
   state.toggleFavorite.mockReset();
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success({}));
+  state.updateAccount.mockReset().mockResolvedValue(AsyncResult.success({}));
+  state.removeAccount.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.confirm.mockReset().mockResolvedValue(false);
   state.refresh.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   await setProviders([]);
+  await setAccounts([]);
 }
 
 describe("EnvironmentProviderSettings routing", () => {
@@ -243,46 +288,35 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
-  it("updates one provider instance without sending a stale whole map", async () => {
+  it("updates one account without rewriting provider settings", async () => {
     await setup();
+    await setAccounts([codexAccount()]);
+    await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
+
+    expect(state.updateAccount).toHaveBeenCalledWith({
+      environmentId,
+      input: { id: workAccountId, enabled: false },
+    });
+    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+    expect(state.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it("lets a signed-out managed Codex account switch to Codex's own sign-in", async () => {
+    await setup();
+    const codex = ProviderDriverKind.make("codex");
+    await setAccounts([codexAccount()]);
     state.settings = {
       ...DEFAULT_UNIFIED_SETTINGS,
       providerInstances: {
         [customId]: {
-          driver: ProviderDriverKind.make("codex"),
-          enabled: true,
-          displayName: "Work",
-        },
-      },
-    };
-    await using _screen = await render(panel());
-    await userEvent.click(page.getByRole("switch", { name: "Enable Work" }).first());
-
-    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
-      {
-        operation: "upsert",
-        instanceId: customId,
-        instance: { driver: ProviderDriverKind.make("codex"), enabled: false, displayName: "Work" },
-      },
-      {},
-    );
-  });
-
-  it("lets a signed-out managed Codex account switch to the existing CLI", async () => {
-    await setup();
-    const codex = ProviderDriverKind.make("codex");
-    state.settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: {
-        [codexId]: {
           driver: codex,
-          enabled: true,
           config: { enabled: true, setupMode: "managed" },
         },
       },
     };
     state.providerAuth = {
-      instanceId: codexId,
+      instanceId: customId,
       phase: "idle",
       flowId: null,
       authorizationUrl: null,
@@ -292,24 +326,20 @@ describe("EnvironmentProviderSettings routing", () => {
     };
     await setProviders([
       {
-        ...provider(),
+        ...provider(customId),
         auth: { status: "unauthenticated" },
         setup: { canAuthenticate: true, canInstall: true },
       },
     ]);
-    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await using _screen = await render(panel({ targetInstanceId: customId }));
     await expect.element(page.getByRole("button", { name: "Reconnect account" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Use existing CLI" }).element());
+    await userEvent.click(page.getByRole("button", { name: "Use Codex sign-in" }).element());
 
     expect(state.mutateProviderInstance).toHaveBeenCalledWith(
       {
         operation: "upsert",
-        instanceId: codexId,
-        instance: {
-          driver: codex,
-          enabled: true,
-          config: { enabled: true, setupMode: "existing" },
-        },
+        instanceId: customId,
+        instance: { driver: codex, config: { enabled: true } },
       },
       {},
     );
@@ -317,29 +347,25 @@ describe("EnvironmentProviderSettings routing", () => {
 });
 
 describe("EnvironmentProviderSettings instance removal", () => {
-  it("deletes a custom instance only once the user confirms", async () => {
+  it("removes an account only once the user confirms", async () => {
     await setup();
-    state.settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: {
-        [customId]: { driver: ProviderDriverKind.make("codex"), enabled: true },
-      },
-    };
+    await setAccounts([codexAccount()]);
     await using _screen = await render(panel({ targetInstanceId: customId }));
     const remove = page.getByRole("button", { name: `Delete instance ${customId}` });
     await userEvent.click(remove);
 
-    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
+    expect(state.removeAccount).not.toHaveBeenCalled();
     expect(state.confirm).toHaveBeenCalledOnce();
 
     state.confirm.mockResolvedValue(true);
     await userEvent.click(remove);
     await vi.waitFor(() =>
-      expect(state.mutateProviderInstance).toHaveBeenCalledWith({
-        operation: "remove",
-        instanceId: customId,
+      expect(state.removeAccount).toHaveBeenCalledWith({
+        environmentId,
+        input: { id: workAccountId },
       }),
     );
+    expect(state.mutateProviderInstance).not.toHaveBeenCalled();
   });
   it("records the latest server checkedAt on refresh completion after a concurrent provider push", async () => {
     await setup();

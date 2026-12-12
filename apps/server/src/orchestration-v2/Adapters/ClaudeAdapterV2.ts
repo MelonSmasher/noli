@@ -213,6 +213,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProcessRunner from "../../processRunner.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
+import { claudeManagedHome } from "../../provider/managedHomes.ts";
 import { spawnAndCollect } from "@noli/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@noli/provider-core/server/processGroup";
 import {
@@ -220,7 +221,6 @@ import {
   claudeSignedOutMessage,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
-  resolveClaudeHomePath,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -4229,14 +4229,13 @@ const CLAUDE_AUTO_DISABLED_BY_ORDER = [
 export const resolveClaudeModeAvailability = Effect.fn("ClaudeAdapterV2.resolveModeAvailability")(
   function* (input: {
     readonly settings: ClaudeSettings;
+    /** Noli's home for Claude. The SDK's user source is the host's home, so this one is read here. */
     readonly homePath: string;
-    /** The SDK's user source is the host's home, so a custom one is read here. */
-    readonly customHome: boolean;
     readonly cwd: string | null;
     readonly fileSystem: FileSystem.FileSystem;
     readonly path: Path.Path;
   }) {
-    const { fileSystem, path, homePath, customHome, cwd } = input;
+    const { fileSystem, path, homePath, cwd } = input;
     const readBypassSettings = (filePath: string) =>
       fileSystem.readFileString(filePath).pipe(
         Effect.flatMap(decodeClaudeBypassSettings),
@@ -4247,12 +4246,12 @@ export const resolveClaudeModeAvailability = Effect.fn("ClaudeAdapterV2.resolveM
     // resolveSettings does not initialize remote-cache eligibility in the SDK host.
     // Keep the payload intact so the SDK also honors managedSourcesBehavior.
     const remote = yield* readBypassSettings(path.join(homePath, "remote-settings.json"));
-    const home = customHome ? yield* readBypassSettings(path.join(homePath, "settings.json")) : {};
+    const home = yield* readBypassSettings(path.join(homePath, "settings.json"));
     const resolved = yield* Effect.tryPromise({
       try: () =>
         resolveClaudeSettings({
           ...(cwd === null ? {} : { cwd }),
-          settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+          settingSources: ["project", "local"],
           serverManagedSettings: claudeSdkBypassSettings(remote),
         }),
       catch: (cause) => queryRunnerError(cause, "resolveSettings"),
@@ -6393,14 +6392,11 @@ function claudeTaskListId(environment: NodeJS.ProcessEnv, threadId: ThreadId): s
 
 const claudeTaskListDirectory = Effect.fnUntraced(function* (
   environment: NodeJS.ProcessEnv,
-  cwd: string | null | undefined,
   listId: string,
 ) {
   const path = yield* Path.Path;
-  const configDirOverride = environment.CLAUDE_CONFIG_DIR?.trim();
-  const configDir = configDirOverride
-    ? path.resolve(cwd ?? ".", configDirOverride)
-    : yield* resolveClaudeHomePath({ homePath: "" });
+  // Claude always runs with Noli's home; without one there is no list to read.
+  const configDir = yield* Effect.fromNullishOr(environment.CLAUDE_CONFIG_DIR?.trim() || undefined);
   return path.join(configDir, "tasks", listId.replace(/[^a-zA-Z0-9_-]/g, "-"));
 });
 
@@ -6414,13 +6410,9 @@ const adoptClaudeSessionTaskList = Effect.fnUntraced(
   }) {
     if (input.environment.CLAUDE_CODE_TASK_LIST_ID?.trim()) return;
     const fileSystem = yield* FileSystem.FileSystem;
-    const target = yield* claudeTaskListDirectory(input.environment, input.cwd, input.threadId);
+    const target = yield* claudeTaskListDirectory(input.environment, input.threadId);
     if (yield* fileSystem.exists(target)) return;
-    const source = yield* claudeTaskListDirectory(
-      input.environment,
-      input.cwd,
-      input.resumedSessionId,
-    );
+    const source = yield* claudeTaskListDirectory(input.environment, input.resumedSessionId);
     if (!(yield* fileSystem.exists(source))) return;
     yield* fileSystem.copy(source, target);
   },
@@ -6437,7 +6429,6 @@ const readClaudeTaskList = Effect.fnUntraced(
     const path = yield* Path.Path;
     const directory = yield* claudeTaskListDirectory(
       input.environment,
-      input.cwd,
       claudeTaskListId(input.environment, input.threadId),
     );
     const tasks = new Map<string, Omit<OrchestrationV2PlanStep, "id">>();
@@ -6550,15 +6541,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   const continuationRequests = adapterOptions.continuationRequests ?? {
     offer: () => Effect.void,
   };
-  const homePath = yield* resolveClaudeHomePath(
-    adapterOptions.settings,
-    adapterOptions.environment,
-  ).pipe(Effect.provideService(Path.Path, path));
-  const hostEnvironment = yield* HostProcess.Environment;
+  const homePath = adapterOptions.settings.homePath;
   const hostPlatform = yield* HostProcess.Platform;
-  const customHome =
-    adapterOptions.settings.homePath.trim().length > 0 ||
-    adapterOptions.environment.CLAUDE_CONFIG_DIR !== hostEnvironment.CLAUDE_CONFIG_DIR;
   const announcedBypassDowngrades = new Set<ThreadId>();
   // Native session ids, so a resumed session does not repeat its notice.
   const announcedAutoFallbacks = new Set<string>();
@@ -6569,7 +6553,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     resolveClaudeModeAvailability({
       settings: adapterOptions.settings,
       homePath,
-      customHome,
       cwd,
       fileSystem,
       path,
@@ -6588,17 +6571,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         try: () =>
           resolveClaudeSettings({
             ...(cwd === null ? {} : { cwd }),
-            settingSources: customHome ? ["project", "local"] : ["user", "project", "local"],
+            settingSources: ["project", "local"],
           }),
         catch: (cause) => queryRunnerError(cause, "resolveSettings"),
       }).pipe(Effect.orElseSucceed(() => undefined));
-      const home = customHome
-        ? yield* fileSystem.readFileString(path.join(homePath, "settings.json")).pipe(
-            Effect.flatMap(decodeClaudeSubagentCacheSettings),
-            Effect.orElseSucceed(() => ({ subagentPromptCacheTtl: undefined })),
-          )
-        : undefined;
-      return resolved?.effective.subagentPromptCacheTtl ?? home?.subagentPromptCacheTtl;
+      const home = yield* fileSystem.readFileString(path.join(homePath, "settings.json")).pipe(
+        Effect.flatMap(decodeClaudeSubagentCacheSettings),
+        Effect.orElseSucceed(() => ({ subagentPromptCacheTtl: undefined })),
+      );
+      return resolved?.effective.subagentPromptCacheTtl ?? home.subagentPromptCacheTtl;
     },
   );
 
@@ -13694,7 +13675,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 : customClaudeApiEndpointHost(
                     (yield* readClaudeSettingsEnv(
                       adapterOptions.settings,
-                      context.input.runtimePolicy.cwd ?? undefined,
                       adapterOptions.environment,
                     ).pipe(
                       Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -17044,7 +17024,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
     > = {},
   ) {
-    const { instanceId, environment, enabled, config } = input;
+    const { instanceId, enabled, config } = input;
     const fileSystem = yield* FileSystem.FileSystem;
     const hostEnvironment = yield* HostProcess.Environment;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -17052,19 +17032,21 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     const serverConfig = yield* ServerConfig.ServerConfig;
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
-    const baseEnvironment = yield* mergeClaudeProcessEnvironment(
-      { ...config, enabled },
-      environment,
-      hostEnvironment,
-    );
-    const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
     const path = yield* Path.Path;
-    const random = yield* SecureRandom.SecureRandom;
     const store = yield* ManagedToolStore.ManagedToolStore;
+    // `current` follows the active release; each session also leases the release it starts on.
+    const settings: ClaudeRuntimeSettings = {
+      ...config,
+      enabled,
+      binaryPath: currentExecutablePath(store, "claude-code"),
+      homePath: claudeManagedHome(path, serverConfig.stateDir),
+    };
+    const baseEnvironment = yield* mergeClaudeProcessEnvironment(settings, hostEnvironment);
+    const claudeEnvironment = makeClaudeEnvironment(settings, baseEnvironment);
+    const random = yield* SecureRandom.SecureRandom;
     return yield* makeClaudeAdapterV2({
       instanceId,
-      // `current` follows the active release; each session also leases the release it starts on.
-      settings: { ...config, enabled, binaryPath: currentExecutablePath(store, "claude-code") },
+      settings,
       leaseExecutable: acquireManagedExecutable("claude-code").pipe(
         Effect.provideService(ManagedToolStore.ManagedToolStore, store),
       ),

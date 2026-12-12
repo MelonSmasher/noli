@@ -6,12 +6,7 @@ import {
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
-import {
-  AgentMcpServers,
-  AgentToolsList,
-  AgentToolsListError,
-  AgentToolsListInput,
-} from "./agentTools.ts";
+import { AgentToolsList, AgentToolsListError, AgentToolsListInput } from "./agentTools.ts";
 import {
   McpAppCallToolInput,
   McpAppCallToolResult,
@@ -461,6 +456,14 @@ import {
   FleetView,
 } from "./fleet.ts";
 import {
+  AccountAddInput,
+  AccountRecord,
+  AccountRemoveInput,
+  AccountsRpcError,
+  AccountsView,
+  AccountUpdateInput,
+} from "./accounts.ts";
+import {
   ManagedToolOperation,
   ManagedToolsCheckInput,
   ManagedToolsError,
@@ -599,7 +602,6 @@ export const WS_METHODS = {
   serverGetConfig: "server.getConfig",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
-  toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
@@ -614,6 +616,10 @@ export const WS_METHODS = {
   fleetApproveKey: "fleet.approveKey",
   fleetSetScope: "fleet.setScope",
   subscribeFleet: "subscribeFleet",
+  accountsList: "accounts.list",
+  accountsAdd: "accounts.add",
+  accountsUpdate: "accounts.update",
+  accountsRemove: "accounts.remove",
   managedToolsState: "managedTools.state",
   managedToolsCheck: "managedTools.check",
   managedToolsInstall: "managedTools.install",
@@ -913,13 +919,6 @@ const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
   error: Schema.Union([AgentToolsListError, ServerSettingsError, EnvironmentAuthorizationError]),
 });
 
-/** Servers the environment's agents load from their own configs, ready to add to Noli's list. */
-const WsToolsAgentMcpServersRpc = Rpc.make(WS_METHODS.toolsAgentMcpServers, {
-  payload: Schema.Struct({}),
-  success: AgentMcpServers,
-  error: EnvironmentAuthorizationError,
-});
-
 const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup, {
   payload: Schema.Struct({}),
   success: StorageCleanupReport,
@@ -1037,6 +1036,32 @@ const WsSubscribeFleetRpc = Rpc.make(WS_METHODS.subscribeFleet, {
   success: FleetView,
   error: EnvironmentAuthorizationError,
   stream: true,
+});
+
+/** Every account on this server, then the whole list again on each change. */
+const WsAccountsListRpc = Rpc.make(WS_METHODS.accountsList, {
+  payload: Schema.Struct({}),
+  success: AccountsView,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** Adds an account waiting for its sign-in; its provider instance then offers the sign-in. */
+const WsAccountsAddRpc = Rpc.make(WS_METHODS.accountsAdd, {
+  payload: AccountAddInput,
+  success: AccountRecord,
+  error: Schema.Union([AccountsRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsAccountsUpdateRpc = Rpc.make(WS_METHODS.accountsUpdate, {
+  payload: AccountUpdateInput,
+  success: AccountRecord,
+  error: Schema.Union([AccountsRpcError, EnvironmentAuthorizationError]),
+});
+
+const WsAccountsRemoveRpc = Rpc.make(WS_METHODS.accountsRemove, {
+  payload: AccountRemoveInput,
+  error: Schema.Union([AccountsRpcError, EnvironmentAuthorizationError]),
 });
 
 /** Managed tools on this server: a snapshot, then every change, progress included. */
@@ -2622,7 +2647,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
-  WsToolsAgentMcpServersRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,
   WsProviderAuthCompleteRpc,
@@ -2647,6 +2671,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsFleetResolveConflictRpc,
   WsFleetApproveKeyRpc,
   WsFleetSetScopeRpc,
+  WsAccountsAddRpc,
+  WsAccountsUpdateRpc,
+  WsAccountsRemoveRpc,
   WsManagedToolsStateRpc,
   WsManagedToolsCheckRpc,
   WsManagedToolsInstallRpc,
@@ -2845,6 +2872,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeAuthAccessRpc,
   WsSubscribeMeshStatusRpc,
   WsSubscribeFleetRpc,
+  WsAccountsListRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

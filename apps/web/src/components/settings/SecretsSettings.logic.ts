@@ -67,19 +67,7 @@ export function secretProviderUses(
     ...Object.entries(settings.providerInstances).flatMap(([instanceId, instance]) => {
       const client = getProviderClient(instance.driver);
       const owner = instance.displayName ?? client?.label ?? instanceId;
-      return [
-        ...(client ? uses(client, `provider:${instanceId}`, owner, instance.config) : []),
-        ...(instance.environment ?? []).flatMap((variable) =>
-          isSecretReference(variable.value) && variable.value.provider === providerId
-            ? [
-                {
-                  id: `provider:${instanceId}:env:${variable.name}`,
-                  label: `${owner} · ${variable.name}`,
-                },
-              ]
-            : [],
-        ),
-      ];
+      return client ? uses(client, `provider:${instanceId}`, owner, instance.config) : [];
     }),
     ...sourceControlClients.definitions.flatMap((definition) =>
       definition.settings
