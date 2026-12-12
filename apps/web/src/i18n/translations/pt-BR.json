@@ -14229,14 +14229,6 @@
   "a32bedfa7112003e": "Marcador opcional exibido no seletor.",
   "a48b34d1adb829b6": "Adicionando...",
   "8e7ed4a9fd24edb6": "Adicionar instância",
-  "7d7b55d8d56519b0": [
-    "Adicione uma conta ou configure um provedor em ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Conectar uma conta do ChatGPT",
   "100e99f08fd3ab4b": "Exibido na lista de provedores.",
   "e628a0c1626b11b1": "ID da instância",
@@ -15880,7 +15872,6 @@
   "445d87468187ff0e": "Este link de login não é um endereço web, então não foi aberto.",
   "fc4d22d805be5987": "Conta",
   "50528e41401a698f": "Método de login",
-  "1327f20ad8a52cb1": "Padrão do provedor",
   "21ed11c81a6d836a": "Copiar link de login",
   "d1ed830af3585884": "Não foi possível copiar o link de login.",
   "e3149348ae6d1a75": "Cancelar login",
@@ -15904,7 +15895,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Padrão do provedor",
   "366e370da9d8b04c": "Abrir navegador",
   "50c877d9fa8db3ec": "Copiar link de login",
   "663df6ba60de573b": "Abrir documentação",
@@ -18363,7 +18353,6 @@
   "d7bf7c4fdd617190": "Verificando seus servidores MCP…",
   "0b5843cf39b250c2": "Não foi possível verificar seus servidores MCP",
   "91024f68f8908901": "Nenhum servidor MCP",
-  "cdbde8a55afbeccc": "Adicione um aqui ou a partir dos servidores que seus agentes usam, abaixo.",
   "dd2e77252c30ab9d": "Nenhum servidor MCP configurado neste ambiente.",
   "d2186474e9a34805": "Servidor",
   "e0f1789c4964d62c": "Endereço ou comando",
@@ -20217,5 +20206,11 @@
   "4d3f4841355b39a1": "Compartilhar contas e configurações",
   "e28e4787b9c6c376": "Você poderá alterar isso quando ela sincronizar com a frota desta máquina.",
   "3f06553ad50ef5c2": "Este dispositivo não pode alterar o que é compartilhado.",
-  "c0eaa784499b3bef": "O compartilhamento não mudou. Tente novamente."
+  "c0eaa784499b3bef": "O compartilhamento não mudou. Tente novamente.",
+  "9a31e29d56f5ffe8": "Login",
+  "0bb10158ed288a64": ["Escolha um provedor e entre nele em ", { "i": 1, "v": "v" }, "."],
+  "30f3b6d98e687333": ["Configure um provedor em ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Login",
+  "8ff6660ab01232a4": "Método padrão",
+  "55b12ffd942f71ab": "Adicione um aqui."
 }

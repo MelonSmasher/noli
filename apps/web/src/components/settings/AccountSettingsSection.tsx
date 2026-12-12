@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AccountRecord, AccountState, EnvironmentId } from "@noli/contracts";
 import { useGT } from "gt-react";
+import type { ReactNode } from "react";
 
 import { accounts } from "../../state/accounts";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -11,15 +12,21 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const NO_GROUPING = { useGrouping: false } as const;
 
-/** What the account list holds about one account: its state, identity, and how the router weighs it. */
+/**
+ * What the account list holds about one account: its state, identity, sign-in, and how the router
+ * weighs it.
+ */
 export function AccountSettingsSection({
   environmentId,
   account,
   readOnly,
+  signIn,
 }: {
   readonly environmentId: EnvironmentId;
   readonly account: AccountRecord;
   readonly readOnly: boolean;
+  /** The account's only sign-in entry point, under its status. */
+  readonly signIn?: ReactNode;
 }) {
   const gt = useGT();
   const canManage = useAtomValue(accounts.update.permissionAtom(environmentId)) && !readOnly;
@@ -39,20 +46,23 @@ export function AccountSettingsSection({
       const next = Math.min(max, Math.max(min, Math.round(value)));
       if (next !== account[key]) save({ [key]: next });
     };
+  // Sign-in has its own permission; only the account's own settings follow the update permission.
+  const lockedRow = {
+    inert: !canManage,
+    "aria-disabled": !canManage || undefined,
+    className: !canManage ? "opacity-50 select-none" : undefined,
+  };
 
   return (
-    <SettingsSection
-      title={gt({ context: "noun, a signed-in provider account" })`Account`}
-      inert={!canManage}
-      aria-disabled={!canManage || undefined}
-      className={!canManage ? "opacity-50 select-none" : undefined}
-    >
+    <SettingsSection title={gt({ context: "noun, a signed-in provider account" })`Account`}>
       <SettingsRow
         title={gt`Status`}
         description={identity || gt`Sign in to see the account and its plan.`}
         control={<span className="text-sm text-foreground">{stateLabels[account.state]}</span>}
       />
+      {signIn}
       <SettingsRow
+        {...lockedRow}
         title={gt`This machine only`}
         description={gt`Keep this account's sign-in on this machine instead of sharing it with your other machines.`}
         control={
@@ -64,6 +74,7 @@ export function AccountSettingsSection({
         }
       />
       <SettingsRow
+        {...lockedRow}
         title={gt({ context: "position in a list" })`Order`}
         description={gt`Lower numbers are used first.`}
         control={
@@ -85,6 +96,7 @@ export function AccountSettingsSection({
         }
       />
       <SettingsRow
+        {...lockedRow}
         title={gt`Weight`}
         description={gt`Share of new turns when accounts are balanced, from 1 to 100.`}
         control={

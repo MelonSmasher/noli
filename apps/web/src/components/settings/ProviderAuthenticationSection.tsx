@@ -178,7 +178,7 @@ export function ProviderAuthenticationSection({
 
   return (
     <SettingsRow
-      title={gt`Account`}
+      title={gt({ context: "noun, settings row" })`Sign-in`}
       description={
         signedIn && !active && provider.auth.email?.trim() ? (
           <span>
@@ -216,12 +216,12 @@ export function ProviderAuthenticationSection({
               <SelectTrigger size="sm" aria-label={gt`Sign-in method`} className="w-44">
                 <SelectValue>
                   {auth?.methods?.find((method) => method.id === methodId)?.name ??
-                    gt`Provider default`}
+                    gt({ context: "sign-in method" })`Default method`}
                 </SelectValue>
               </SelectTrigger>
               <SelectPopup>
                 <SelectItem value="">
-                  <T>Provider default</T>
+                  {gt({ context: "sign-in method" })`Default method`}
                 </SelectItem>
                 {auth?.methods?.map((method) => (
                   <SelectItem key={method.id} value={method.id}>

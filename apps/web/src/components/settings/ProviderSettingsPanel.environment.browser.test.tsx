@@ -80,9 +80,11 @@ vi.mock(import("../../state/accounts"), async (original) => {
   state.accounts = list;
   return { accounts: { ...actual.accounts, list: (() => list) as never } };
 });
+// An account's sign-in renders inside its section; the section's own rows stay out of these cases.
 vi.mock(import("./AccountSettingsSection"), async (original) => ({
   ...(await original()),
-  AccountSettingsSection: (() => null) as never,
+  AccountSettingsSection: (({ signIn }: { readonly signIn?: ReactNode }) =>
+    signIn ?? null) as never,
 }));
 vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ...(await original()),

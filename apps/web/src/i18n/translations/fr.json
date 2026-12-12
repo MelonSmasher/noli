@@ -14230,14 +14230,6 @@
   "a32bedfa7112003e": "Repère facultatif affiché dans le sélecteur.",
   "a48b34d1adb829b6": "Ajout...",
   "8e7ed4a9fd24edb6": "Ajouter une instance",
-  "7d7b55d8d56519b0": [
-    "Ajoutez un compte ou configurez un fournisseur sur ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Connecter plutôt un compte ChatGPT",
   "100e99f08fd3ab4b": "Affiché dans la liste des fournisseurs.",
   "e628a0c1626b11b1": "ID d’instance",
@@ -15900,7 +15892,6 @@
   "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
   "fc4d22d805be5987": "Compte",
   "50528e41401a698f": "Méthode de connexion",
-  "1327f20ad8a52cb1": "Valeur par défaut du fournisseur",
   "21ed11c81a6d836a": "Copier le lien de connexion",
   "d1ed830af3585884": "Impossible de copier le lien de connexion.",
   "e3149348ae6d1a75": "Annuler la connexion",
@@ -15924,7 +15915,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Valeur par défaut du fournisseur",
   "366e370da9d8b04c": "Ouvrir le navigateur",
   "50c877d9fa8db3ec": "Copier le lien de connexion",
   "663df6ba60de573b": "Ouvrir la documentation",
@@ -18419,7 +18409,6 @@
   "d7bf7c4fdd617190": "Vérification de vos serveurs MCP…",
   "0b5843cf39b250c2": "Impossible de vérifier vos serveurs MCP",
   "91024f68f8908901": "Aucun serveur MCP",
-  "cdbde8a55afbeccc": "Ajoutez-en un ici, ou depuis les serveurs de vos agents ci-dessous.",
   "dd2e77252c30ab9d": "Aucun serveur MCP configuré sur cet environnement.",
   "d2186474e9a34805": "Serveur",
   "e0f1789c4964d62c": "Adresse ou commande",
@@ -20281,5 +20270,15 @@
   "4d3f4841355b39a1": "Partager comptes et réglages",
   "e28e4787b9c6c376": "Vous pourrez les modifier dès qu'elle se synchronise avec la flotte de cette machine.",
   "3f06553ad50ef5c2": "Cet appareil ne peut pas modifier ce qui est partagé.",
-  "c0eaa784499b3bef": "Le partage n'a pas changé. Réessayez."
+  "c0eaa784499b3bef": "Le partage n'a pas changé. Réessayez.",
+  "9a31e29d56f5ffe8": "Connexion",
+  "0bb10158ed288a64": [
+    "Choisissez un fournisseur et connectez-vous-y sur ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "30f3b6d98e687333": ["Configurez un fournisseur sur ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Connexion",
+  "8ff6660ab01232a4": "Méthode par défaut",
+  "55b12ffd942f71ab": "Ajoutez-en un ici."
 }

@@ -964,6 +964,7 @@ export function EnvironmentProviderSettings({
         explicitInstance={row.explicitInstance}
         isDefault={row.isDefault}
         isDirty={row.isDirty === true}
+        account={row.account}
         mode={mode}
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
         readOnly={readOnly}
@@ -1099,14 +1100,6 @@ export function EnvironmentProviderSettings({
                 {/* Flat sections run dividers edge to edge and inset text like the list beside them. */}
                 <div className="space-y-6 py-4">
                   {renderProviderInstance(selectedRow, "editor")}
-                  {selectedRow.account ? (
-                    <AccountSettingsSection
-                      key={selectedRow.account.id}
-                      environmentId={environmentId}
-                      account={selectedRow.account}
-                      readOnly={readOnly}
-                    />
-                  ) : null}
                 </div>
               </ScrollArea>
             ) : (
@@ -1269,6 +1262,7 @@ function ProviderInstanceRow({
   modelPreferences,
   favorites,
   actions,
+  account,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
@@ -1290,6 +1284,7 @@ function ProviderInstanceRow({
     | undefined;
   readonly favorites: UnifiedSettings["favorites"];
   readonly actions: ProviderInstanceRowActions;
+  readonly account: AccountRecord | undefined;
 }) {
   const gt = useGT();
   const allProjects = useProjects();
@@ -1314,6 +1309,61 @@ function ProviderInstanceRow({
       }
     : undefined;
   const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
+  // An account signs in from its own section, so it has no Setup section.
+  const setup =
+    mode === "editor" && driver === "antigravity" ? (
+      <ProviderSetupSection
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        authMethod={readAntigravityAuthMethod(instance.config)}
+        enabled={resolveProviderInstanceEnabled(instance)}
+        readOnly={readOnly}
+        onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+        displayName={driverOption?.label ?? "Antigravity"}
+      />
+    ) : mode === "editor" && codexSetupMode === "managed" ? (
+      <CodexSetupSection
+        environmentId={environmentId}
+        instanceId={instanceId}
+        provider={liveProvider}
+        mode={codexSetupMode}
+        enabled={resolveProviderInstanceEnabled(instance)}
+        readOnly={readOnly}
+        onModeChange={(setupMode) =>
+          actions.enableInstance(instanceId, {
+            ...instance,
+            enabled: true,
+            config: { ...withCodexSetupMode(instance.config, setupMode), enabled: true },
+          })
+        }
+      />
+    ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
+      <ProviderSetupSection
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        enabled={resolveProviderInstanceEnabled(instance)}
+        readOnly={readOnly}
+        onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
+        displayName={driverOption?.label ?? liveProvider.displayName ?? String(driver)}
+      />
+    ) : mode === "editor" &&
+      !readOnly &&
+      liveProvider &&
+      (liveProvider.setup?.canAuthenticate ||
+        (liveProvider.driver === "localAcp" && liveProvider.installed)) ? (
+      <ProviderAuthenticationSection
+        key={`${environmentId}:${instanceId}`}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        instanceId={instanceId}
+        provider={liveProvider}
+        readOnly={readOnly}
+      />
+    ) : null;
   return (
     <ProviderInstanceCard
       environmentId={environmentId}
@@ -1333,61 +1383,17 @@ function ProviderInstanceRow({
         ) : undefined
       }
       canWriteSettings={canWriteSettings}
-      setup={
-        mode === "editor" && driver === "antigravity" ? (
-          <ProviderSetupSection
+      account={
+        mode === "editor" && account ? (
+          <AccountSettingsSection
             environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            authMethod={readAntigravityAuthMethod(instance.config)}
-            enabled={resolveProviderInstanceEnabled(instance)}
+            account={account}
             readOnly={readOnly}
-            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
-            displayName={driverOption?.label ?? "Antigravity"}
+            signIn={setup}
           />
-        ) : mode === "editor" && codexSetupMode === "managed" ? (
-          <CodexSetupSection
-            environmentId={environmentId}
-            instanceId={instanceId}
-            provider={liveProvider}
-            mode={codexSetupMode}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onModeChange={(setupMode) =>
-              actions.enableInstance(instanceId, {
-                ...instance,
-                enabled: true,
-                config: { ...withCodexSetupMode(instance.config, setupMode), enabled: true },
-              })
-            }
-          />
-        ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
-          <ProviderSetupSection
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            enabled={resolveProviderInstanceEnabled(instance)}
-            readOnly={readOnly}
-            onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
-            displayName={driverOption?.label ?? liveProvider.displayName ?? String(driver)}
-          />
-        ) : mode === "editor" &&
-          !readOnly &&
-          liveProvider &&
-          (liveProvider.setup?.canAuthenticate ||
-            (liveProvider.driver === "localAcp" && liveProvider.installed)) ? (
-          <ProviderAuthenticationSection
-            key={`${environmentId}:${instanceId}`}
-            environmentId={environmentId}
-            environmentLabel={environmentLabel}
-            instanceId={instanceId}
-            provider={liveProvider}
-            readOnly={readOnly}
-          />
-        ) : null
+        ) : undefined
       }
+      setup={account ? undefined : setup}
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
       onDelete={
         mode === "editor" && !isDefault

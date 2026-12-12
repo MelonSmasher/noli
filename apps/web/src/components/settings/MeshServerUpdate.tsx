@@ -85,6 +85,8 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
       ? gt`Updating to Noli ${{ version: attempt.to }}…`
       : gt`The update to Noli ${{ version: attempt.to }} did not finish. Run ${{ command: "noli update" }} on that machine to see why.`;
   }
+  // Without a newer version there is nothing to update, so why it can't is beside the point.
+  if (offer === undefined) return null;
   if (!status.canUpdate) {
     switch (status.reason) {
       case "desktop":
@@ -97,7 +99,7 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
         return gt`It cannot update itself from here.`;
     }
   }
-  return offer === undefined ? null : gt`Noli ${{ version: offer.version }} is available.`;
+  return gt`Noli ${{ version: offer.version }} is available.`;
 }
 
 /** Version-skew notices: updates the Mesh server that is behind, when this session may. */

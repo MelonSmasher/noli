@@ -15488,14 +15488,6 @@
   "a32bedfa7112003e": "Opcjonalny znacznik wyświetlany w selektorze.",
   "a48b34d1adb829b6": "Dodawanie...",
   "8e7ed4a9fd24edb6": "Dodaj instancję",
-  "7d7b55d8d56519b0": [
-    "Dodaj konto albo skonfiguruj dostawcę na ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Połącz zamiast tego konto ChatGPT",
   "100e99f08fd3ab4b": "Wyświetlane na liście dostawców.",
   "e628a0c1626b11b1": "Identyfikator instancji",
@@ -17177,7 +17169,6 @@
   "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Metoda logowania",
-  "1327f20ad8a52cb1": "Domyślne dostawcy",
   "21ed11c81a6d836a": "Skopiuj link logowania",
   "d1ed830af3585884": "Nie udało się skopiować linku logowania.",
   "e3149348ae6d1a75": "Anuluj logowanie",
@@ -17201,7 +17192,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Domyślne dostawcy",
   "366e370da9d8b04c": "Otwórz przeglądarkę",
   "50c877d9fa8db3ec": "Skopiuj link logowania",
   "663df6ba60de573b": "Otwórz dokumentację",
@@ -19736,7 +19726,6 @@
   "d7bf7c4fdd617190": "Sprawdzanie serwerów MCP…",
   "0b5843cf39b250c2": "Nie udało się sprawdzić serwerów MCP",
   "91024f68f8908901": "Brak serwerów MCP",
-  "cdbde8a55afbeccc": "Dodaj tutaj albo spośród serwerów Twoich agentów poniżej.",
   "dd2e77252c30ab9d": "W tym środowisku nie skonfigurowano żadnych serwerów MCP.",
   "d2186474e9a34805": "Serwer",
   "e0f1789c4964d62c": "Adres lub polecenie",
@@ -21692,5 +21681,11 @@
   "4d3f4841355b39a1": "Udostępniaj konta i ustawienia",
   "e28e4787b9c6c376": "Możesz to zmienić, gdy zsynchronizuje się z flotą tego komputera.",
   "3f06553ad50ef5c2": "To urządzenie nie może zmienić tego, co jest udostępniane.",
-  "c0eaa784499b3bef": "Udostępnianie nie zostało zmienione. Spróbuj ponownie."
+  "c0eaa784499b3bef": "Udostępnianie nie zostało zmienione. Spróbuj ponownie.",
+  "9a31e29d56f5ffe8": "Logowanie",
+  "0bb10158ed288a64": ["Wybierz dostawcę i zaloguj się do niego na ", { "i": 1, "v": "v" }, "."],
+  "30f3b6d98e687333": ["Skonfiguruj dostawcę na ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Logowanie",
+  "8ff6660ab01232a4": "Domyślna metoda",
+  "55b12ffd942f71ab": "Dodaj serwer tutaj."
 }

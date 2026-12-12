@@ -14197,14 +14197,6 @@
   "a32bedfa7112003e": "Marcador opcional que se muestra en el selector.",
   "a48b34d1adb829b6": "Añadiendo...",
   "8e7ed4a9fd24edb6": "Añadir instancia",
-  "7d7b55d8d56519b0": [
-    "Añade una cuenta o configura un proveedor en ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Conectar una cuenta de ChatGPT",
   "100e99f08fd3ab4b": "Se muestra en la lista de proveedores.",
   "e628a0c1626b11b1": "ID de instancia",
@@ -15846,7 +15838,6 @@
   "445d87468187ff0e": "Este enlace de inicio de sesión no es una dirección web, así que no se abrió.",
   "fc4d22d805be5987": "Cuenta",
   "50528e41401a698f": "Método de inicio de sesión",
-  "1327f20ad8a52cb1": "Predeterminado del proveedor",
   "21ed11c81a6d836a": "Copiar enlace de inicio de sesión",
   "d1ed830af3585884": "No se pudo copiar el enlace de inicio de sesión.",
   "e3149348ae6d1a75": "Cancelar inicio de sesión",
@@ -15870,7 +15861,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Predeterminado del proveedor",
   "366e370da9d8b04c": "Abrir navegador",
   "50c877d9fa8db3ec": "Copiar enlace de inicio de sesión",
   "663df6ba60de573b": "Abrir documentación",
@@ -18338,7 +18328,6 @@
   "d7bf7c4fdd617190": "Comprobando tus servidores MCP…",
   "0b5843cf39b250c2": "No se pudieron comprobar tus servidores MCP",
   "91024f68f8908901": "No hay servidores MCP",
-  "cdbde8a55afbeccc": "Añade uno aquí o desde los servidores que usan tus agentes, más abajo.",
   "dd2e77252c30ab9d": "No hay servidores MCP configurados en este entorno.",
   "d2186474e9a34805": "Servidor",
   "e0f1789c4964d62c": "Dirección o comando",
@@ -20203,5 +20192,11 @@
   "4d3f4841355b39a1": "Compartir cuentas y ajustes",
   "e28e4787b9c6c376": "Podrás cambiarlo cuando se sincronice con la flota de esta máquina.",
   "3f06553ad50ef5c2": "Este dispositivo no puede cambiar lo que se comparte.",
-  "c0eaa784499b3bef": "No se cambió lo que se comparte. Vuelve a intentarlo."
+  "c0eaa784499b3bef": "No se cambió lo que se comparte. Vuelve a intentarlo.",
+  "9a31e29d56f5ffe8": "Inicio de sesión",
+  "0bb10158ed288a64": ["Elige un proveedor e inicia sesión en él en ", { "i": 1, "v": "v" }, "."],
+  "30f3b6d98e687333": ["Configura un proveedor en ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Inicio de sesión",
+  "8ff6660ab01232a4": "Método predeterminado",
+  "55b12ffd942f71ab": "Añade uno aquí."
 }

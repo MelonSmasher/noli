@@ -6,11 +6,21 @@ export type WizardNavigation =
 
 const IDENTITY_STEP = 1;
 
-export const ADD_PROVIDER_WIZARD_STEPS = [
+const HARNESS_WIZARD_STEPS = [
+  msg({ context: "wizard step" })`Provider`,
+  msg({ context: "wizard step" })`Sign in`,
+] as const;
+
+const CONFIGURED_DRIVER_WIZARD_STEPS = [
   msg({ context: "wizard step" })`Provider`,
   msg({ context: "wizard step" })`Identity`,
   msg({ context: "wizard step" })`Config`,
 ] as const;
+
+/** A harness adds an account and signs it in; any other driver gets an identity and a config. */
+export function addProviderWizardSteps(isHarness: boolean) {
+  return isHarness ? HARNESS_WIZARD_STEPS : CONFIGURED_DRIVER_WIZARD_STEPS;
+}
 
 export interface ProviderIdentityDraft {
   readonly label: string;

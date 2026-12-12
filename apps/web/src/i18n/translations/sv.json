@@ -14125,14 +14125,6 @@
   "a32bedfa7112003e": "Valfri markering som visas i väljaren.",
   "a48b34d1adb829b6": "Lägger till...",
   "8e7ed4a9fd24edb6": "Lägg till instans",
-  "7d7b55d8d56519b0": [
-    "Lägg till ett konto eller konfigurera en leverantör på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Anslut ett ChatGPT-konto i stället",
   "100e99f08fd3ab4b": "Visas i leverantörslistan.",
   "e628a0c1626b11b1": "Instans-ID",
@@ -15776,7 +15768,6 @@
   "445d87468187ff0e": "Inloggningslänken är inte en webbadress, så den öppnades inte.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Inloggningsmetod",
-  "1327f20ad8a52cb1": "Leverantörens standard",
   "21ed11c81a6d836a": "Kopiera inloggningslänk",
   "d1ed830af3585884": "Kunde inte kopiera inloggningslänken.",
   "e3149348ae6d1a75": "Avbryt inloggning",
@@ -15800,7 +15791,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Leverantörens standard",
   "366e370da9d8b04c": "Öppna webbläsare",
   "50c877d9fa8db3ec": "Kopiera inloggningslänk",
   "663df6ba60de573b": "Öppna dokumentation",
@@ -18266,7 +18256,6 @@
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
   "0b5843cf39b250c2": "Kunde inte kontrollera dina MCP-servrar",
   "91024f68f8908901": "Inga MCP-servrar",
-  "cdbde8a55afbeccc": "Lägg till en här, eller från servrarna dina agenter använder nedan.",
   "dd2e77252c30ab9d": "Inga MCP-servrar är konfigurerade i den här miljön.",
   "d2186474e9a34805": "Server",
   "e0f1789c4964d62c": "Adress eller kommando",
@@ -20088,5 +20077,11 @@
   "4d3f4841355b39a1": "Dela konton och inställningar",
   "e28e4787b9c6c376": "Du kan ändra detta när den synkar med den här datorns flotta.",
   "3f06553ad50ef5c2": "Den här enheten kan inte ändra vad som delas.",
-  "c0eaa784499b3bef": "Delningen ändrades inte. Försök igen."
+  "c0eaa784499b3bef": "Delningen ändrades inte. Försök igen.",
+  "9a31e29d56f5ffe8": "Inloggning",
+  "0bb10158ed288a64": ["Välj en leverantör och logga in på den på ", { "i": 1, "v": "v" }, "."],
+  "30f3b6d98e687333": ["Konfigurera en leverantör på ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Inloggning",
+  "8ff6660ab01232a4": "Standardmetod",
+  "55b12ffd942f71ab": "Lägg till en här."
 }

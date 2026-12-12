@@ -14076,14 +14076,6 @@
   "a32bedfa7112003e": "Optional marker shown in the picker.",
   "a48b34d1adb829b6": "Adding...",
   "8e7ed4a9fd24edb6": "Add instance",
-  "7d7b55d8d56519b0": [
-    "Add an account or configure a provider on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Connect a ChatGPT account instead",
   "100e99f08fd3ab4b": "Shown in the provider list.",
   "e628a0c1626b11b1": "Instance ID",
@@ -15718,7 +15710,6 @@
   "445d87468187ff0e": "This sign-in link is not a web address, so it was not opened.",
   "fc4d22d805be5987": "Account",
   "50528e41401a698f": "Sign-in method",
-  "1327f20ad8a52cb1": "Provider default",
   "21ed11c81a6d836a": "Copy sign-in link",
   "d1ed830af3585884": "Could not copy the sign-in link.",
   "e3149348ae6d1a75": "Cancel sign-in",
@@ -15742,7 +15733,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Provider default",
   "366e370da9d8b04c": "Open browser",
   "50c877d9fa8db3ec": "Copy sign-in link",
   "663df6ba60de573b": "Open docs",
@@ -18193,7 +18183,6 @@
   "d7bf7c4fdd617190": "Checking your MCP servers…",
   "0b5843cf39b250c2": "Couldn't check your MCP servers",
   "91024f68f8908901": "No MCP servers",
-  "cdbde8a55afbeccc": "Add one here, or from the servers your agents use below.",
   "dd2e77252c30ab9d": "No MCP servers configured on this environment.",
   "d2186474e9a34805": "Server",
   "e0f1789c4964d62c": "Address or command",
@@ -20013,5 +20002,11 @@
   "4d3f4841355b39a1": "Share accounts and settings",
   "e28e4787b9c6c376": "You can change these once it syncs with this machine's fleet.",
   "3f06553ad50ef5c2": "This device cannot change what is shared.",
-  "c0eaa784499b3bef": "Sharing did not change. Try again."
+  "c0eaa784499b3bef": "Sharing did not change. Try again.",
+  "9a31e29d56f5ffe8": "Sign in",
+  "0bb10158ed288a64": ["Choose a provider and sign in to it on ", { "i": 1, "v": "v" }, "."],
+  "30f3b6d98e687333": ["Configure a provider on ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Sign-in",
+  "8ff6660ab01232a4": "Default method",
+  "55b12ffd942f71ab": "Add one here."
 }

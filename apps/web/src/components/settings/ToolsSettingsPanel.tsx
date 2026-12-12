@@ -234,11 +234,7 @@ function McpServerRows({
         <SettingsRow
           title={<T>No MCP servers</T>}
           description={
-            canManage ? (
-              <T>Add one here, or from the servers your agents use below.</T>
-            ) : (
-              <T>No MCP servers configured on this environment.</T>
-            )
+            canManage ? <T>Add one here.</T> : <T>No MCP servers configured on this environment.</T>
           }
         />
       </>

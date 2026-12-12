@@ -52,7 +52,7 @@ import { SettingsRow } from "./settingsLayout";
 import { ProviderSettingsForm, deriveProviderSettingsFields } from "./ProviderSettingsForm";
 import { WizardPanel, WizardPopup, WizardHeader, WizardFooter } from "../ui/wizard";
 import {
-  ADD_PROVIDER_WIZARD_STEPS,
+  addProviderWizardSteps,
   resolveWizardNavigation,
   type ProviderIdentityDraft,
   type WizardNavigation,
@@ -220,9 +220,15 @@ export function AddProviderInstanceDialog({
   const showInstanceIdError = hasAttemptedSubmit && instanceIdError !== null;
   const identityStep = 1;
   const previewLabel = label.trim() || gt`${{ provider: driverOption.label }} Workspace`;
+  // A harness gets an account, which waits for its sign-in; the wizard then runs that sign-in.
+  const signInKind = signInKindForDriver(driver);
+  const isHarness = signInKind !== undefined;
+  const wizardStepCount = addProviderWizardSteps(isHarness).length;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
-  const wizardStepSummaries = [driverOption.label, previewLabel, null] as const;
+  const wizardStepSummaries = isHarness
+    ? [driverOption.label, null]
+    : [driverOption.label, previewLabel, null];
   const setConfigDraft = (config: Record<string, unknown> | undefined) => {
     setConfigByDriver((existing) => {
       const next = { ...existing };
@@ -255,7 +261,7 @@ export function AddProviderInstanceDialog({
 
   const navigateToStep = (requestedStep: number) => {
     applyWizardNavigation(
-      resolveWizardNavigation(wizardStep, requestedStep, ADD_PROVIDER_WIZARD_STEPS.length, {
+      resolveWizardNavigation(wizardStep, requestedStep, wizardStepCount, {
         instanceIdError,
       }),
     );
@@ -264,8 +270,6 @@ export function AddProviderInstanceDialog({
   // A policy that owns this driver's launch settings also rules out ChatGPT's own runtime.
   const driverLocks = managedInstanceLocks(managedPolicy, driver, m);
 
-  // A harness gets an account, which waits for its sign-in; the wizard then runs that sign-in.
-  const signInKind = signInKindForDriver(driver);
   const addAccount = useAtomCommand(accounts.add);
   const handleAddAccount = async () => {
     if (signInKind === undefined || isSaving || createdInstanceId) return;
@@ -277,7 +281,8 @@ export function AddProviderInstanceDialog({
     const accountInstance = accountInstanceId(result.value.id);
     onCreated?.(accountInstance, driver);
     setCreatedInstanceId(accountInstance);
-    setWizardStep(2);
+    // The account's sign-in is the harness wizard's second and last step.
+    setWizardStep(1);
   };
 
   const handleSave = async () => {
@@ -348,12 +353,19 @@ export function AddProviderInstanceDialog({
         <WizardHeader
           title={gt`Add provider`}
           description={
-            <T>
-              Add an account or configure a provider on <Var>{environmentLabel}</Var>.
-            </T>
+            isHarness ? (
+              <T>
+                Choose a provider and sign in to it on <Var>{environmentLabel}</Var>.
+              </T>
+            ) : (
+              <T>
+                Configure a provider on <Var>{environmentLabel}</Var>.
+              </T>
+            )
           }
         >
           <AddProviderInstanceWizardSteps
+            isHarness={isHarness}
             currentStep={wizardStep}
             summaries={wizardStepSummaries}
             instanceIdError={instanceIdError}

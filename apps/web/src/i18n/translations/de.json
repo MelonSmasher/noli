@@ -14215,14 +14215,6 @@
   "a32bedfa7112003e": "Optionale Markierung, die in der Auswahl angezeigt wird.",
   "a48b34d1adb829b6": "Wird hinzugefügt...",
   "8e7ed4a9fd24edb6": "Instanz hinzufügen",
-  "7d7b55d8d56519b0": [
-    "Füge ein Konto hinzu oder konfiguriere einen Anbieter auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
   "ad7e13b5449c0e58": "Stattdessen ein ChatGPT-Konto verbinden",
   "100e99f08fd3ab4b": "Wird in der Anbieterliste angezeigt.",
   "e628a0c1626b11b1": "Instanz-ID",
@@ -15890,7 +15882,6 @@
   "445d87468187ff0e": "Dieser Anmeldelink ist keine Webadresse und wurde daher nicht geöffnet.",
   "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Anmeldemethode",
-  "1327f20ad8a52cb1": "Anbieterstandard",
   "21ed11c81a6d836a": "Anmeldelink kopieren",
   "d1ed830af3585884": "Der Anmeldelink konnte nicht kopiert werden.",
   "e3149348ae6d1a75": "Anmeldung abbrechen",
@@ -15914,7 +15905,6 @@
       "i": 1
     }
   ],
-  "f507d41f66760d83": "Anbieterstandard",
   "366e370da9d8b04c": "Browser öffnen",
   "50c877d9fa8db3ec": "Anmeldelink kopieren",
   "663df6ba60de573b": "Dokumentation öffnen",
@@ -18376,7 +18366,6 @@
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
   "0b5843cf39b250c2": "MCP-Server konnten nicht geprüft werden",
   "91024f68f8908901": "Keine MCP-Server",
-  "cdbde8a55afbeccc": "Füge hier einen hinzu oder übernimm unten einen Server, den deine Agenten nutzen.",
   "dd2e77252c30ab9d": "In dieser Umgebung sind keine MCP-Server konfiguriert.",
   "d2186474e9a34805": "Server",
   "e0f1789c4964d62c": "Adresse oder Befehl",
@@ -20230,5 +20219,11 @@
   "4d3f4841355b39a1": "Konten und Einstellungen teilen",
   "e28e4787b9c6c376": "Du kannst das ändern, sobald er mit der Flotte dieses Rechners synchronisiert.",
   "3f06553ad50ef5c2": "Dieses Gerät kann nicht ändern, was geteilt wird.",
-  "c0eaa784499b3bef": "Die Freigabe wurde nicht geändert. Versuche es erneut."
+  "c0eaa784499b3bef": "Die Freigabe wurde nicht geändert. Versuche es erneut.",
+  "9a31e29d56f5ffe8": "Anmeldung",
+  "0bb10158ed288a64": ["Wähle einen Anbieter und melde dich auf ", { "i": 1, "v": "v" }, "an."],
+  "30f3b6d98e687333": ["Konfiguriere einen Anbieter auf ", { "i": 1, "v": "v" }, "."],
+  "99c8e1f8f958d261": "Anmeldung",
+  "8ff6660ab01232a4": "Standardmethode",
+  "55b12ffd942f71ab": "Füge hier einen hinzu."
 }
