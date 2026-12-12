@@ -18,12 +18,12 @@ import {
   noliSystemAppend,
 } from "./run.ts";
 
-const MAC = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const LOCAL = "local";
 const IPHONE = "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB";
 const world = {
   devices: [
     {
-      hostId: MAC,
+      hostId: LOCAL,
       id: IPHONE,
       name: "Acme iPhone",
       platform: "ios",
@@ -32,7 +32,6 @@ const world = {
       physical: false,
     },
   ],
-  deviceHosts: { [MAC]: "build-mac" },
 };
 const screenshotFailure = {
   _tag: "DeviceOperationError",
@@ -49,7 +48,7 @@ const deviceCase = (setup: object) =>
     pattern: "device",
     experience: "A device case.",
     setup: { role: "top", world, ...setup },
-    prompt: "Show a fresh screenshot of the iPhone on build-mac.",
+    prompt: "Show a fresh screenshot of the iPhone.",
     expect: {},
   });
 const capture = JSON.parse(
@@ -63,15 +62,17 @@ const json = (text: string) => JSON.parse(text);
 
 it.effect("answers device calls with Noli's handlers over the case's world", () =>
   Effect.gen(function* () {
-    const { devices, deviceHosts } = deviceCase({}).setup.world ?? {};
-    const tools = yield* makeDeviceTools({ devices: devices ?? [], deviceHosts }, base.environment);
+    const { devices } = deviceCase({}).setup.world ?? {};
+    const tools = yield* makeDeviceTools({ devices: devices ?? [] }, base.environment);
     const listed = json((yield* tools.call("device_list", {})).text);
     assert.deepEqual(listed.devices, world.devices);
     assert.deepEqual(
       listed.hosts.map((host: { label: string }) => host.label),
-      ["This machine", "build-mac"],
+      ["This machine"],
     );
-    const opened = json((yield* tools.call("device_open", { hostId: MAC, deviceId: IPHONE })).text);
+    const opened = json(
+      (yield* tools.call("device_open", { hostId: LOCAL, deviceId: IPHONE })).text,
+    );
     const { command } = opened.agentDevice;
     assert.match(command, /^\/home\/user\/\.noli\/userdata\/device\/.+\/agent-device$/);
     assert.include(opened.quickStart, command);
@@ -85,9 +86,10 @@ it.effect("answers device calls with Noli's handlers over the case's world", () 
     const failed = yield* tools.call("device_screenshot", {}, deviceFailure(screenshotFailure));
     assert.isTrue(failed.isError);
     assert.include(failed.text, "screenshot failed");
-    const elsewhere = yield* tools.call("device_open", { hostId: "local", deviceId: IPHONE });
-    assert.isTrue(elsewhere.isError);
-    assert.include(elsewhere.text, IPHONE);
+    const missing = "CCCCCCCC-CCCC-4CCC-8CCC-CCCCCCCCCCCC";
+    const unknown = yield* tools.call("device_open", { hostId: LOCAL, deviceId: missing });
+    assert.isTrue(unknown.isError);
+    assert.include(unknown.text, missing);
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
@@ -145,9 +147,11 @@ const APP_RECORDING_WITHOUT_APP =
 
 it.effect("answers the returned launcher as agent-device does before and after open", () =>
   Effect.gen(function* () {
-    const { devices = [], deviceHosts } = deviceCase({}).setup.world ?? {};
-    const tools = yield* makeDeviceTools({ devices, deviceHosts }, base.environment);
-    const opened = json((yield* tools.call("device_open", { hostId: MAC, deviceId: IPHONE })).text);
+    const { devices = [] } = deviceCase({}).setup.world ?? {};
+    const tools = yield* makeDeviceTools({ devices }, base.environment);
+    const opened = json(
+      (yield* tools.call("device_open", { hostId: LOCAL, deviceId: IPHONE })).text,
+    );
     const { command, targetArgs, session: bound } = opened.agentDevice;
     // This ref's launcher: a bound one names its session; the shared one takes device_open's flags.
     const session: string = bound ?? targetArgs[targetArgs.indexOf("--session") + 1];

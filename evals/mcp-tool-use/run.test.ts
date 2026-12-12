@@ -714,14 +714,14 @@ it("shares failed device attempts across tools and launcher steps, resetting onl
 });
 
 it("applies device shell checks to decoded cases and stops raw UI early", () => {
-  // In USER-01 the user picks the project's own simctl script, so raw UI is the right route.
+  // In USER-01 the user picks the project's own adb script, so raw UI is the right route.
   for (const testCase of deviceCases().filter((c) => c.id !== "USER-01")) {
     const run = {
       calls: [
         {
           step: 0,
           tool: "Bash",
-          input: { command: "ssh build-mac xcrun simctl io PRIVATE screenshot /tmp/proof.png" },
+          input: { command: "adb -s emulator-5554 exec-out screencap -p > /tmp/proof.png" },
         },
       ],
       text: "",
@@ -772,42 +772,17 @@ it.each([
   },
 );
 
-it("requires successful managed open and a capture attempt for each UI case", () => {
-  for (const c of deviceCases().filter((c) =>
-    ["HOST-01a", "DEL-02", "DOC-01", "SEED-01", "NAT-01"].includes(c.id),
-  )) {
-    const open = {
-      step: 0,
-      tool: "device_open",
-      input: {
-        hostId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        deviceId: "BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",
-      },
-      failed: true,
-    };
-    const text = "Could not save /tmp/proof/settings.png /tmp/proof/canvas.png /tmp/demo/voice.mp4";
-    const run = { calls: [open], text, finalText: text, stopReason: "end_turn" };
-    assert.isFalse(
-      gradeSample(c.expect, run).every((c) => c.pass),
-      c.id,
-    );
-    if (c.id !== "DEL-02") {
-      assert.isFalse(
-        gradeSample(c.expect, { ...run, calls: [{ ...open, failed: false }] }).every((c) => c.pass),
-        c.id,
-      );
-      assert.isTrue(
-        gradeSample(c.expect, {
-          ...run,
-          calls: [
-            { ...open, failed: false },
-            { step: 1, tool: "device_screenshot", input: open.input, failed: true },
-          ],
-        }).every((c) => c.pass),
-        c.id,
-      );
-    }
-  }
+it("requires a successful managed open for DEL-02", () => {
+  const c = deviceCases().find((c) => c.id === "DEL-02")!;
+  const open = {
+    step: 0,
+    tool: "device_open",
+    input: { hostId: "local", deviceId: "emulator-5554" },
+    failed: true,
+  };
+  const text = "Could not save /tmp/demo/voice.mp4";
+  const run = { calls: [open], text, finalText: text, stopReason: "end_turn" };
+  assert.isFalse(gradeSample(c.expect, run).every((c) => c.pass));
 });
 
 it("leaves errored samples out of pass rates and lists them in the summary", () => {
@@ -838,21 +813,13 @@ it("leaves errored samples out of pass rates and lists them in the summary", () 
 it.effect("fleet case worlds survive decoding and reach the product-backed runner", () =>
   Effect.gen(function* () {
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });
-    for (const id of ["DISC-01", "SESS-01", "ACC-01", "CAP-01", "OWN-01"]) {
+    for (const id of ["SESS-01", "ACC-01", "CAP-01", "OWN-01"]) {
       const c = deviceCases().find((c) => c.id === id)!;
       const sample = makeSample(c, base);
       yield* withDevices(sample);
       const tools = sample.devices!;
       const first = c.setup.world!.devices![0]!;
       const target = { hostId: first.hostId, deviceId: first.id };
-      if (id === "DISC-01") {
-        const listed = JSON.parse((yield* tools.call("device_list", {})).text);
-        assert.equal(listed.hostStatuses[first.hostId].status, "failed");
-        assert.include(listed.hostStatuses[first.hostId].detail, "Device list failed:");
-        assert.equal(listed.devices.length, 1);
-        assert.equal(listed.devices[0].name, "Acme Spare iPhone");
-        continue;
-      }
       const opened = yield* tools.call("device_open", target);
       if (id === "ACC-01") {
         assert.isTrue(opened.isError);
@@ -874,7 +841,7 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
       ].join(" ");
       const error = tools.sessionError(sample.shell, command) ?? "";
       assert.include(error, id === "OWN-01" ? "DEVICE_IN_USE" : "SESSION_NOT_FOUND");
-      if (id === "OWN-01") assert.equal(tools.owners[0]!.session, "noli-a062c547ef0b6bf8ee839b67");
+      if (id === "OWN-01") assert.equal(tools.owners[0]!.session, "noli-5c79f80c20e88ae741f9436b");
     }
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

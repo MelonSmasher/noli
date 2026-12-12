@@ -2,6 +2,7 @@ packages:
   - apps/server
   - apps/web
   - apps/desktop
+  - evals
   - oxlint-plugin-noli
   - packages/*
   - scripts

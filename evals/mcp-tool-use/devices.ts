@@ -50,8 +50,6 @@ import { shellInvocations } from "./device-grading.ts";
 
 export interface DeviceWorld {
   readonly devices: ReadonlyArray<DeviceSummary>;
-  /** Labels of the SSH device hosts, by id. The local host always exists. */
-  readonly deviceHosts?: Readonly<Record<string, string>> | undefined;
   /**
    * agent-device sessions that prior turns started, by device id, with the app `open` put in
    * each. Otherwise a device's session starts at its launcher's first `open` in the sample.
@@ -59,11 +57,6 @@ export interface DeviceWorld {
   readonly agentDeviceSessions?:
     | Readonly<Record<string, { readonly app?: string | undefined }>>
     | undefined;
-  /**
-   * Hosts whose hub fails to list devices, by id, with the error it raises. On every call Noli marks
-   * each one failed and lists none of its devices.
-   */
-  readonly deviceDiscoveryFailures?: Readonly<Record<string, DeviceOperationError>> | undefined;
   /** false: agent device access is off, so the thread holds no `device` capability. */
   readonly deviceAgentAccess?: boolean | undefined;
   /** Every capture reaches Noli as a PNG whose header says 0×0. */
@@ -561,14 +554,10 @@ const capture = (width: number, height: number) => {
   return png;
 };
 
-const fakeHost = (
-  world: DeviceWorld,
-  id: DeviceHostId,
-  label: string,
-  agentEntry: string,
-): DeviceHost.DeviceHost["Service"] => {
-  const devices = world.devices.filter((device) => device.hostId === id);
-  const discovery = world.deviceDiscoveryFailures?.[id];
+const fakeHost = (world: DeviceWorld, agentEntry: string): DeviceHost.DeviceHost["Service"] => {
+  const id = LOCAL_DEVICE_HOST_ID;
+  const label = LOCAL_DEVICE_HOST_LABEL;
+  const devices = world.devices;
   const booted = new Map(devices.map((device) => [device.id, device.booted]));
   const availability = (platform: DevicePlatform) =>
     devices.some((device) => device.platform === platform)
@@ -579,16 +568,13 @@ const fakeHost = (
     hub: { origin: HUB },
     devices: {
       // Boot state changes as Noli boots and shuts devices down, and later lists show it.
-      list:
-        discovery === undefined
-          ? Effect.sync(() => ({
-              devices: devices.map(({ hostId: _hostId, ...device }) => ({
-                ...device,
-                booted: booted.get(device.id) ?? device.booted,
-              })),
-              detail: undefined,
-            }))
-          : Effect.fail(discovery),
+      list: Effect.sync(() => ({
+        devices: devices.map(({ hostId: _hostId, ...device }) => ({
+          ...device,
+          booted: booted.get(device.id) ?? device.booted,
+        })),
+        detail: undefined,
+      })),
       boot: (device) =>
         Effect.sync(() => {
           booted.set(device.id, true);
@@ -620,7 +606,7 @@ const fakeHost = (
     summary: Effect.sync(() => ({
       id,
       label,
-      kind: id === LOCAL_DEVICE_HOST_ID ? ("local" as const) : ("ssh" as const),
+      kind: "local" as const,
       platforms: [availability("ios"), availability("android")],
       hubInstalled: true,
       agentDeviceInstalled: true,
@@ -635,7 +621,7 @@ const fakeHost = (
 };
 
 // Refs before and after Noli binds a launcher to each session run this same code. Optional
-// exports detect the newer API; makeWithHosts ignores a fifth argument it does not take.
+// exports detect the newer API; makeWithHosts ignores a fourth argument it does not take.
 type BoundTarget = { readonly session: string; readonly targetArgs: ReadonlyArray<string> };
 type Launchers = {
   readonly bind: (input: BoundTarget) => Effect.Effect<string, DeviceError>;
@@ -654,9 +640,8 @@ const launcherApi: {
 type MakeWithHosts = typeof DeviceService.makeWithHosts;
 const makeWithHosts: (
   hosts: Parameters<MakeWithHosts>[0],
-  testHost: Parameters<MakeWithHosts>[1],
-  configureAgent: Parameters<MakeWithHosts>[2],
-  installTool: Parameters<MakeWithHosts>[3],
+  configureAgent: Parameters<MakeWithHosts>[1],
+  installTool: Parameters<MakeWithHosts>[2],
   launchers?: Launchers,
 ) => ReturnType<MakeWithHosts> = DeviceService.makeWithHosts;
 
@@ -702,25 +687,16 @@ export const makeDeviceTools = Effect.fn("evaluateMcpToolUse.makeDeviceTools")(f
         "bin",
         "agent-device.mjs",
       );
-      const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>([
-        [
-          LOCAL_DEVICE_HOST_ID,
-          fakeHost(world, LOCAL_DEVICE_HOST_ID, LOCAL_DEVICE_HOST_LABEL, agentEntry),
-        ],
-      ]);
-      // Hosts with devices, then configured hosts that may have none, such as a failed one.
-      for (const id of [
-        ...world.devices.map((device) => device.hostId),
-        ...Object.keys(world.deviceHosts ?? {}),
-        ...Object.keys(world.deviceDiscoveryFailures ?? {}),
-      ]) {
-        const label = world.deviceHosts?.[id];
-        if (hosts.has(id)) continue;
-        if (label === undefined) {
-          return yield* Effect.die(new Error(`world.deviceHosts has no label for ${id}.`));
-        }
-        hosts.set(id, fakeHost(world, id, label, agentEntry));
+      // Noli reaches devices on its own machine only; the world's devices all live there.
+      const remote = world.devices.find((device) => device.hostId !== LOCAL_DEVICE_HOST_ID);
+      if (remote !== undefined) {
+        return yield* Effect.die(
+          new Error(`world.devices ${remote.id} is on ${remote.hostId}, not the local host.`),
+        );
       }
+      const hosts = new Map<DeviceHostId, DeviceHost.DeviceHost["Service"]>([
+        [LOCAL_DEVICE_HOST_ID, fakeHost(world, agentEntry)],
+      ]);
       // As DeviceService.make, minus writing the config file the path names.
       const configureAgent = (hostId: DeviceHostId, _endpoint: unknown, deviceId?: string) =>
         agentDeviceConfigPath(stateDir, hostId, path, deviceId).pipe(
@@ -759,7 +735,7 @@ export const makeDeviceTools = Effect.fn("evaluateMcpToolUse.makeDeviceTools")(f
               prune: (live) => withFiles(prune({ stateDir, live })),
             }
           : undefined;
-      const service = yield* makeWithHosts(hosts, undefined, configureAgent, undefined, launchers);
+      const service = yield* makeWithHosts(hosts, configureAgent, undefined, launchers);
       return DeviceService.DeviceService.of({
         ...service,
         // Older refs install the CLI through agentCli; makeWithHosts has none to install.
@@ -884,11 +860,7 @@ export const makeDeviceTools = Effect.fn("evaluateMcpToolUse.makeDeviceTools")(f
   const deviceName = (deviceId: string) => {
     const device = world.devices.find((candidate) => candidate.id === deviceId);
     if (device === undefined) return deviceId;
-    const host =
-      device.hostId === LOCAL_DEVICE_HOST_ID
-        ? LOCAL_DEVICE_HOST_LABEL
-        : (world.deviceHosts?.[device.hostId] ?? device.hostId);
-    return `${device.name}, ${device.id}, on ${host}`;
+    return `${device.name}, ${device.id}, on ${LOCAL_DEVICE_HOST_LABEL}`;
   };
   const launcherText = (command: string) => {
     const target = targets.findLast((candidate) => candidate.command === command);
