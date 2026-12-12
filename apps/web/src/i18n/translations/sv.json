@@ -2633,6 +2633,10 @@
   "eed7ea6dbd6b7ad1": "Serverversion",
   "66185fb44d236449": "Spårnings-ID",
   "a1acc0e734613721": "Den här enheten är offline.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " godkänner inte längre den här enheten. Parkoppla den igen under Inställningar › Miljöer."
+  ],
   "d794ec1b0592d85a": "Den här enheten",
   "09067d55c2298bbc": "Kontrollera den här enhetens nätverksanslutning.",
   "b69c0cf85b47ed6f": "Kontrollera att den lokala servern körs.",
@@ -6420,6 +6424,10 @@
   "de15a761c845d969": "Föregående träff",
   "0a64b8e3c2f85eed": "Nästa träff",
   "a5c773ea160bd33a": "Stäng sökningen",
+  "251eddf91f66550e": ["Som den här datorns inloggning på ", ["host"]],
+  "25d1cf9f4b84265e": ["Inget konto på ", ["host"]],
+  "d40af9f745167e42": ["Som ett Noli-konto på ", ["host"]],
+  "423debc48f0e5902": ["Som ", ["login"], " på ", ["host"]],
   "02f954df6654aca8": "Pullar de senaste ändringarna...",
   "d200c02e56cb9211": "Startar versionshanteringsåtgärd...",
   "ee305820609daa52": [
@@ -8975,6 +8983,7 @@
   "c073826b4a985c97": "Inget matchande kommando.",
   "4d6e99a8f2d89906": "Öppna leverantörsinställningar",
   "4a2910e1cc245da8": "Ingen leverantör tillgänglig",
+  "03e136908c1bee3d": ["Den senaste turen kördes på ", ["account"]],
   "33f0bfd11a9b7555": "Planera först",
   "e44115ff4b2798a9": "Nästa meddelande gör en plan i planläge, sedan genomför en annan tur den.",
   "aca49af80df5d1da": ["Behörigheter: ", ["mode"], ". ", ["description"]],
@@ -10488,6 +10497,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Nu på ", ["account"]],
   "b513df0c31a757ea": ["Auto valde ", ["model"]],
   "49beac1def01bd8d": ["Auto använde standard, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -14350,6 +14360,9 @@
   "e747678bca485d48": ["Kopiera version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Kopiera version",
+  "1fe342e49df05a88": "Förnyas av den här datorn",
+  "d2b0ce576386fa3e": "Förnyas av en annan dator",
+  "4e83c936f219a88e": ["Förnyas av ", ["machine"]],
   "f76b74a6db9e2f23": "Redo",
   "88c2170df0e6b5d1": "Inloggning krävs",
   "32d88c4c86ea1b36": "Inaktiverat",
@@ -15318,6 +15331,7 @@
   "fba4041f05a40f27": "Använd den här datorns egen gh- och glab-inloggning",
   "a5b1b1a9d63acd6b": "Visa eller dölj forge-kontot",
   "c1f526c226421885": ["Standardkonto för ", ["host"]],
+  "c3c7b13d0b72af90": ["Det här projektets konto för ", ["host"]],
   "efe494823426a7f9": "Logga in igen",
   "84f1464620c28d14": "Byt token",
   "c017da2571a68d4a": "Lägg till token",
@@ -15334,6 +15348,7 @@
   "02c54bbca8d2b8d0": "För värdar utan standardkonto: de gh- och glab-inloggningar och tokenvariabler som redan finns på den här datorn. Av: de värdarna har ingen inloggning. Delas inte med dina andra datorer.",
   "d817e1150bd781f2": "Inte inloggad",
   "affaa9baf4210546": "Standard",
+  "1a5a52eb4279aa0c": "Det här projektet",
   "43d5c0cd9c5131b8": "Använd en token",
   "a49e10867f26fca0": "Kopiera koden och öppna inloggningssidan",
   "c599810481bbd7c0": [
@@ -16755,6 +16770,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planera först planerar en tur på en modell och genomför sedan planen på en annan.",
   "0909e6d6af506933": "Automatiskt",
+  "aede94865956363e": "Låter insatsdomaren avgöra när en ny uppgift ska planeras först. Föreslå erbjuder Planera först i inmatningsfältet. På planerar först när domaren är ganska säker och startar om på planeringsmodellen om den skiljer sig. Aldrig för ditt eget val av modell eller insats, Automodell eller Antigravity.",
   "969dc5c8d7407cee": "Automatisk prewalk",
   "a8b02235c5138bf1": "Automatiskt val",
   "aea3a905af79c15c": ["Automatisk nivå för ", ["provider"]],
@@ -17952,7 +17968,6 @@
     },
     " är angiven på servern, så den åsidosätter kontot som valts här tills den tas bort."
   ],
-  "2c5ad3233c3687d6": "Inloggad",
   "70a1cf200c5e035f": "Inte autentiserad",
   "4a9aafccd5a90045": "Status okänd",
   "00d2c8feec6306fc": ["Växla detaljer för ", ["label"]],
@@ -19513,7 +19528,7 @@
   "e402b2bcf39f331c": "Genomsnittlig väntetid",
   "f22f04439026c7a9": "Token",
   "09dd6e4a341ef24f": "Ingen källa",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], " s"],
   "a9bf5639756bec04": "Domare",
   "7c9ec5cf59c9dbda": "Före takten: förbrukar snabbare än fönstret löper",
   "5c8b7faca2aff2b3": "I takt med fönstret",
@@ -19570,6 +19585,7 @@
   "2ddc8e12899a5f25": "Använd kredit",
   "41f3328940bf1211": ["Konto ", ["initials"]],
   "21fbd82ecb2862c7": "Abonnemang",
+  "2c5ad3233c3687d6": "Inloggad",
   "542b6cc324265cb6": "Via",
   "1d28859f957f9a4b": "Använt",
   "b542cf2e60ab1a0a": "Kvar",
@@ -20413,21 +20429,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " godkänner inte längre den här enheten. Parkoppla den igen under Inställningar › Miljöer."
-  ],
-  "251eddf91f66550e": ["Som den här datorns inloggning på ", ["host"]],
-  "25d1cf9f4b84265e": ["Inget konto på ", ["host"]],
-  "d40af9f745167e42": ["Som ett Noli-konto på ", ["host"]],
-  "423debc48f0e5902": ["Som ", ["login"], " på ", ["host"]],
-  "03e136908c1bee3d": ["Den senaste turen kördes på ", ["account"]],
-  "e0381a7c386170fd": ["Nu på ", ["account"]],
-  "1fe342e49df05a88": "Förnyas av den här datorn",
-  "d2b0ce576386fa3e": "Förnyas av en annan dator",
-  "4e83c936f219a88e": ["Förnyas av ", ["machine"]],
-  "c3c7b13d0b72af90": ["Det här projektets konto för ", ["host"]],
-  "1a5a52eb4279aa0c": "Det här projektet",
-  "c0bdd634edd966ca": "Domaren som bedömer insatsen avgör också om en ny uppgift ska planeras först. På planerar först när den är ganska säker, och en tur kan startas om som Planera först på planeringsmodellen när den skiljer sig från turens modell. Föreslå erbjuder Planera först i inmatningsfältet. Ditt eget val av modell eller insats, Automodell och Antigravity-turer förbereds aldrig."
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }

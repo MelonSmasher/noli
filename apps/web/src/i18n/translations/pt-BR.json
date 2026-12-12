@@ -2626,6 +2626,10 @@
   "eed7ea6dbd6b7ad1": "Versão do servidor",
   "66185fb44d236449": "ID de rastreamento",
   "a1acc0e734613721": "Este dispositivo está offline.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " não aceita mais este dispositivo. Pareie-o novamente em Configurações › Ambientes."
+  ],
   "d794ec1b0592d85a": "Este dispositivo",
   "09067d55c2298bbc": "Verifique a conexão de rede deste dispositivo.",
   "b69c0cf85b47ed6f": "Verifique se o servidor local está em execução.",
@@ -6473,6 +6477,10 @@
   "de15a761c845d969": "Resultado anterior",
   "0a64b8e3c2f85eed": "Próximo resultado",
   "a5c773ea160bd33a": "Fechar a localização",
+  "251eddf91f66550e": ["Como o login desta máquina em ", ["host"]],
+  "25d1cf9f4b84265e": ["Nenhuma conta em ", ["host"]],
+  "d40af9f745167e42": ["Como uma conta do Noli em ", ["host"]],
+  "423debc48f0e5902": ["Como ", ["login"], " em ", ["host"]],
   "02f954df6654aca8": "Fazendo pull das alterações mais recentes...",
   "d200c02e56cb9211": "Iniciando ação de controle de versão...",
   "ee305820609daa52": [
@@ -9060,6 +9068,7 @@
   "c073826b4a985c97": "Nenhum comando correspondente.",
   "4d6e99a8f2d89906": "Abrir configurações do provedor",
   "4a2910e1cc245da8": "Nenhum provedor disponível",
+  "03e136908c1bee3d": ["O último turno foi executado em ", ["account"]],
   "33f0bfd11a9b7555": "Planejar primeiro",
   "e44115ff4b2798a9": "A próxima mensagem cria um plano no modo de planejamento e depois outro turno o executa.",
   "aca49af80df5d1da": ["Permissões: ", ["mode"], ". ", ["description"]],
@@ -10564,6 +10573,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Agora em ", ["account"]],
   "b513df0c31a757ea": ["Auto escolheu ", ["model"]],
   "49beac1def01bd8d": ["Auto usou o padrão, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -14454,6 +14464,9 @@
   "e747678bca485d48": ["Copiar versão ", ["version"]],
   "18040c4f55f3b533": "Versão",
   "fd1d2853467e6195": "Copiar versão",
+  "1fe342e49df05a88": "Renovado por esta máquina",
+  "d2b0ce576386fa3e": "Renovado por outra máquina",
+  "4e83c936f219a88e": ["Renovado por ", ["machine"]],
   "f76b74a6db9e2f23": "Pronta",
   "88c2170df0e6b5d1": "Precisa entrar",
   "32d88c4c86ea1b36": "Desativada",
@@ -15420,6 +15433,7 @@
   "fba4041f05a40f27": "Usar o login próprio do gh e do glab desta máquina",
   "a5b1b1a9d63acd6b": "Mostrar ou ocultar a conta da forja",
   "c1f526c226421885": ["Conta padrão para ", ["host"]],
+  "c3c7b13d0b72af90": ["Conta deste projeto para ", ["host"]],
   "efe494823426a7f9": "Entrar novamente",
   "84f1464620c28d14": "Substituir token",
   "c017da2571a68d4a": "Adicionar token",
@@ -15436,6 +15450,7 @@
   "02c54bbca8d2b8d0": "Para hosts sem conta padrão: os logins do gh e do glab e as variáveis de token que já existem nesta máquina. Desativado, esses hosts ficam sem login. Não é compartilhado com suas outras máquinas.",
   "d817e1150bd781f2": "Não conectado",
   "affaa9baf4210546": "Padrão",
+  "1a5a52eb4279aa0c": "Este projeto",
   "43d5c0cd9c5131b8": "Usar um token",
   "a49e10867f26fca0": "Copiar código e abrir a página de login",
   "c599810481bbd7c0": [
@@ -16863,6 +16878,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planejar primeiro planeja um turno em um modelo e depois implementa o plano em outro.",
   "0909e6d6af506933": "Automático",
+  "aede94865956363e": "Deixa o juiz de esforço decidir quando uma tarefa nova deve ser planejada primeiro. Sugerir oferece Planejar primeiro no editor. Ativado planeja primeiro quando o juiz está bastante seguro, reiniciando no modelo de planejamento se ele for diferente. Nunca para sua própria escolha de modelo ou esforço, Modelo automático ou Antigravity.",
   "969dc5c8d7407cee": "Prewalk automático",
   "a8b02235c5138bf1": "Seleção automática",
   "aea3a905af79c15c": ["Esforço automático do ", ["provider"]],
@@ -18060,7 +18076,6 @@
     },
     " está definido no servidor, então substitui a conta escolhida aqui até ser removido."
   ],
-  "2c5ad3233c3687d6": "Conectado",
   "70a1cf200c5e035f": "Não autenticado",
   "4a9aafccd5a90045": "Status desconhecido",
   "00d2c8feec6306fc": ["Alternar detalhes de ", ["label"]],
@@ -19614,7 +19629,7 @@
   "e402b2bcf39f331c": "Espera média",
   "f22f04439026c7a9": "Tokens",
   "09dd6e4a341ef24f": "Sem origem",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], "s"],
   "a9bf5639756bec04": "Juiz",
   "7c9ec5cf59c9dbda": "Acima do ritmo: consumindo mais rápido do que a janela passa",
   "5c8b7faca2aff2b3": "No ritmo da janela",
@@ -19671,6 +19686,7 @@
   "2ddc8e12899a5f25": "Usar crédito",
   "41f3328940bf1211": ["Conta ", ["initials"]],
   "21fbd82ecb2862c7": "Plano",
+  "2c5ad3233c3687d6": "Conectado",
   "542b6cc324265cb6": "Via",
   "1d28859f957f9a4b": "Usado",
   "b542cf2e60ab1a0a": "Restante",
@@ -20542,21 +20558,5 @@
   "8a7fde7c3ead39fc": "Guia de revisão pronto",
   "6d7f7e9d1c304fbf": "O guia de revisão falhou",
   "3c0251c48f1b09b1": "Abrir guia",
-  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " não aceita mais este dispositivo. Pareie-o novamente em Configurações › Ambientes."
-  ],
-  "251eddf91f66550e": ["Como o login desta máquina em ", ["host"]],
-  "25d1cf9f4b84265e": ["Nenhuma conta em ", ["host"]],
-  "d40af9f745167e42": ["Como uma conta do Noli em ", ["host"]],
-  "423debc48f0e5902": ["Como ", ["login"], " em ", ["host"]],
-  "03e136908c1bee3d": ["O último turno foi executado em ", ["account"]],
-  "e0381a7c386170fd": ["Agora em ", ["account"]],
-  "1fe342e49df05a88": "Renovado por esta máquina",
-  "d2b0ce576386fa3e": "Renovado por outra máquina",
-  "4e83c936f219a88e": ["Renovado por ", ["machine"]],
-  "c3c7b13d0b72af90": ["Conta deste projeto para ", ["host"]],
-  "1a5a52eb4279aa0c": "Este projeto",
-  "c0bdd634edd966ca": "O juiz que avalia o esforço também decide se uma tarefa nova deve ser planejada primeiro. Ativado planeja primeiro quando está bastante seguro, e um turno pode reiniciar como Planejar primeiro no modelo de planejamento quando ele difere do modelo do turno. Sugerir oferece Planejar primeiro no editor. Sua própria escolha de modelo ou esforço, o Modelo automático e os turnos do Antigravity nunca são armados."
+  "f105ebba00bd4f07": "Não foi possível iniciar um guia de revisão"
 }

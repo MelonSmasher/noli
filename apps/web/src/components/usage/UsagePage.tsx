@@ -859,7 +859,7 @@ function UsageOverview({
           />
         </dl>
       </section>
-      <UsageJudge summaries={selectedEnvironments.map((environment) => environment.summary)} />
+      <UsageJudge environments={selectedEnvironments} />
 
       {merged.totalTokens > 0 ? (
         <section

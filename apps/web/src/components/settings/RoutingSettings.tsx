@@ -247,7 +247,7 @@ export function RoutingSettings({
           settingKeys={["accountRouting"]}
           mixed={false}
           title={gt({ context: "automatic prewalk" })`Automatic`}
-          description={gt`The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure, and a turn may restart as Plan first on the planning model when that differs from the turn's model. Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed.`}
+          description={gt`Lets the effort judge decide when a new task should plan first. Suggest offers Plan first in the composer. On plans first when the judge is fairly sure, restarting on the planning model if it differs. Never for your own model or effort choice, Auto model, or Antigravity.`}
           control={
             <Select
               value={policy.prewalk.auto}
@@ -344,22 +344,24 @@ export function RoutingSettings({
             </Select>
           }
         />
-        <SettingsRow
-          settingKeys={["accountRouting"]}
-          mixed={false}
-          title={gt`Auto for new threads`}
-          description={gt`New threads start on Auto, which chooses a model and effort for the first task.`}
-          control={
-            <Switch
-              checked={policy.autoModel.forNewThreads}
-              disabled={readOnly || !autoModelAvailable}
-              onCheckedChange={(forNewThreads) =>
-                updatePolicy({ autoModel: { ...policy.autoModel, forNewThreads } })
-              }
-              aria-label={gt`Auto for new threads`}
-            />
-          }
-        />
+        {autoModelAvailable ? (
+          <SettingsRow
+            settingKeys={["accountRouting"]}
+            mixed={false}
+            title={gt`Auto for new threads`}
+            description={gt`New threads start on Auto, which chooses a model and effort for the first task.`}
+            control={
+              <Switch
+                checked={policy.autoModel.forNewThreads}
+                disabled={readOnly}
+                onCheckedChange={(forNewThreads) =>
+                  updatePolicy({ autoModel: { ...policy.autoModel, forNewThreads } })
+                }
+                aria-label={gt`Auto for new threads`}
+              />
+            }
+          />
+        ) : null}
       </SettingsSection>
     </>
   );

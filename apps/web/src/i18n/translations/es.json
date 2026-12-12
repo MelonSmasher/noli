@@ -2632,6 +2632,10 @@
   "eed7ea6dbd6b7ad1": "Versión del servidor",
   "66185fb44d236449": "ID de traza",
   "a1acc0e734613721": "Este dispositivo no tiene conexión.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " ya no acepta este dispositivo. Vuelve a emparejarlo en Ajustes › Entornos."
+  ],
   "d794ec1b0592d85a": "Este dispositivo",
   "09067d55c2298bbc": "Comprueba la conexión de red de este dispositivo.",
   "b69c0cf85b47ed6f": "Comprueba que el servidor local se está ejecutando.",
@@ -6470,6 +6474,10 @@
   "de15a761c845d969": "Coincidencia anterior",
   "0a64b8e3c2f85eed": "Coincidencia siguiente",
   "a5c773ea160bd33a": "Cerrar búsqueda",
+  "251eddf91f66550e": ["Como el inicio de sesión de esta máquina en ", ["host"]],
+  "25d1cf9f4b84265e": ["Sin cuenta en ", ["host"]],
+  "d40af9f745167e42": ["Como una cuenta de Noli en ", ["host"]],
+  "423debc48f0e5902": ["Como ", ["login"], " en ", ["host"]],
   "02f954df6654aca8": "Obteniendo los últimos cambios...",
   "d200c02e56cb9211": "Iniciando la acción de control de versiones...",
   "ee305820609daa52": [
@@ -9015,6 +9023,7 @@
   "c073826b4a985c97": "Ningún comando coincide.",
   "4d6e99a8f2d89906": "Abrir ajustes del proveedor",
   "4a2910e1cc245da8": "No hay ningún proveedor disponible",
+  "03e136908c1bee3d": ["El último turno se ejecutó en ", ["account"]],
   "33f0bfd11a9b7555": "Planificar primero",
   "e44115ff4b2798a9": "El siguiente mensaje crea un plan en modo de planificación y luego otro turno lo ejecuta.",
   "aca49af80df5d1da": ["Permisos: ", ["mode"], ". ", ["description"]],
@@ -10519,6 +10528,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Ahora en ", ["account"]],
   "b513df0c31a757ea": ["Auto eligió ", ["model"]],
   "49beac1def01bd8d": ["Auto usó el predeterminado, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -14418,6 +14428,9 @@
   "e747678bca485d48": ["Copiar la versión ", ["version"]],
   "18040c4f55f3b533": "Versión",
   "fd1d2853467e6195": "Copiar versión",
+  "1fe342e49df05a88": "Renovado por esta máquina",
+  "d2b0ce576386fa3e": "Renovado por otra máquina",
+  "4e83c936f219a88e": ["Renovado por ", ["machine"]],
   "f76b74a6db9e2f23": "Lista",
   "88c2170df0e6b5d1": "Requiere iniciar sesión",
   "32d88c4c86ea1b36": "Desactivada",
@@ -15384,6 +15397,7 @@
   "fba4041f05a40f27": "Usar el inicio de sesión propio de gh y glab de esta máquina",
   "a5b1b1a9d63acd6b": "Mostrar u ocultar la cuenta de la forja",
   "c1f526c226421885": ["Cuenta predeterminada para ", ["host"]],
+  "c3c7b13d0b72af90": ["Cuenta de este proyecto para ", ["host"]],
   "efe494823426a7f9": "Volver a iniciar sesión",
   "84f1464620c28d14": "Reemplazar token",
   "c017da2571a68d4a": "Añadir token",
@@ -15400,6 +15414,7 @@
   "02c54bbca8d2b8d0": "Para hosts sin cuenta predeterminada: los inicios de sesión de gh y glab y las variables de token que ya hay en esta máquina. Desactivado, esos hosts no tienen inicio de sesión. No se comparte con tus otras máquinas.",
   "d817e1150bd781f2": "Sin sesión iniciada",
   "affaa9baf4210546": "Predeterminada",
+  "1a5a52eb4279aa0c": "Este proyecto",
   "43d5c0cd9c5131b8": "Usar un token",
   "a49e10867f26fca0": "Copiar código y abrir la página de inicio de sesión",
   "c599810481bbd7c0": [
@@ -16837,6 +16852,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planificar primero planifica un turno en un modelo y luego implementa el plan en otro.",
   "0909e6d6af506933": "Automático",
+  "aede94865956363e": "Deja que el juez de esfuerzo decida cuándo una tarea nueva debe planificarse primero. Sugerir ofrece Planificar primero en el editor. Activado planifica primero cuando el juez está bastante seguro y se reinicia en el modelo de planificación si es distinto. Nunca con tu propia elección de modelo o esfuerzo, Modelo automático ni Antigravity.",
   "969dc5c8d7407cee": "Prewalk automático",
   "a8b02235c5138bf1": "Selección automática",
   "aea3a905af79c15c": ["Esfuerzo automático de ", ["provider"]],
@@ -18032,7 +18048,6 @@
     },
     " está definido en el servidor, así que anula la cuenta elegida aquí hasta que se quite."
   ],
-  "2c5ad3233c3687d6": "Sesión iniciada",
   "70a1cf200c5e035f": "No autenticado",
   "4a9aafccd5a90045": "Estado desconocido",
   "00d2c8feec6306fc": ["Alternar detalles de ", ["label"]],
@@ -19582,7 +19597,7 @@
   "e402b2bcf39f331c": "Espera media",
   "f22f04439026c7a9": "Tokens",
   "09dd6e4a341ef24f": "Sin origen",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], " s"],
   "a9bf5639756bec04": "Juez",
   "7c9ec5cf59c9dbda": "Por encima del ritmo: gastas más rápido de lo que avanza la ventana",
   "5c8b7faca2aff2b3": "Al ritmo de la ventana",
@@ -19645,6 +19660,7 @@
   "2ddc8e12899a5f25": "Usar crédito",
   "41f3328940bf1211": ["Cuenta ", ["initials"]],
   "21fbd82ecb2862c7": "Plan",
+  "2c5ad3233c3687d6": "Sesión iniciada",
   "542b6cc324265cb6": "Vía",
   "1d28859f957f9a4b": "Usado",
   "b542cf2e60ab1a0a": "Restante",
@@ -20524,21 +20540,5 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " ya no acepta este dispositivo. Vuelve a emparejarlo en Ajustes › Entornos."
-  ],
-  "251eddf91f66550e": ["Como el inicio de sesión de esta máquina en ", ["host"]],
-  "25d1cf9f4b84265e": ["Sin cuenta en ", ["host"]],
-  "d40af9f745167e42": ["Como una cuenta de Noli en ", ["host"]],
-  "423debc48f0e5902": ["Como ", ["login"], " en ", ["host"]],
-  "03e136908c1bee3d": ["El último turno se ejecutó en ", ["account"]],
-  "e0381a7c386170fd": ["Ahora en ", ["account"]],
-  "1fe342e49df05a88": "Renovado por esta máquina",
-  "d2b0ce576386fa3e": "Renovado por otra máquina",
-  "4e83c936f219a88e": ["Renovado por ", ["machine"]],
-  "c3c7b13d0b72af90": ["Cuenta de este proyecto para ", ["host"]],
-  "1a5a52eb4279aa0c": "Este proyecto",
-  "c0bdd634edd966ca": "El juez que valora el esfuerzo también decide si una tarea nueva debe planificarse primero. Activado planifica primero cuando está bastante seguro, y un turno puede reiniciarse como Planificar primero en el modelo de planificación cuando este difiere del modelo del turno. Sugerir ofrece Planificar primero en el editor. Nunca se preparan los turnos con tu propia elección de modelo o esfuerzo, con Modelo automático ni los de Antigravity."
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
 }

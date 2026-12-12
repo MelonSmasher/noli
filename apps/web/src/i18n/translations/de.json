@@ -2647,6 +2647,10 @@
   "eed7ea6dbd6b7ad1": "Server-Version",
   "66185fb44d236449": "Trace-ID",
   "a1acc0e734613721": "Dieses Gerät ist offline.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " akzeptiert dieses Gerät nicht mehr. Kopple es erneut unter Einstellungen › Umgebungen."
+  ],
   "d794ec1b0592d85a": "Dieses Gerät",
   "09067d55c2298bbc": "Prüfe die Netzwerkverbindung dieses Geräts.",
   "b69c0cf85b47ed6f": "Prüfe, ob der lokale Server läuft.",
@@ -6515,6 +6519,10 @@
   "de15a761c845d969": "Vorheriger Treffer",
   "0a64b8e3c2f85eed": "Nächster Treffer",
   "a5c773ea160bd33a": "Suche schließen",
+  "251eddf91f66550e": ["Als Login dieses Rechners auf ", ["host"]],
+  "25d1cf9f4b84265e": ["Kein Konto auf ", ["host"]],
+  "d40af9f745167e42": ["Als Noli-Konto auf ", ["host"]],
+  "423debc48f0e5902": ["Als ", ["login"], " auf ", ["host"]],
   "02f954df6654aca8": "Neueste Änderungen werden gepullt...",
   "d200c02e56cb9211": "Versionskontrollaktion wird gestartet...",
   "ee305820609daa52": [
@@ -9062,6 +9070,7 @@
   "c073826b4a985c97": "Kein passender Befehl.",
   "4d6e99a8f2d89906": "Anbietereinstellungen öffnen",
   "4a2910e1cc245da8": "Kein Anbieter verfügbar",
+  "03e136908c1bee3d": ["Der letzte Turn lief auf ", ["account"]],
   "33f0bfd11a9b7555": "Zuerst planen",
   "e44115ff4b2798a9": "Die nächste Nachricht erstellt einen Plan im Planmodus, dann setzt ein weiterer Turn ihn um.",
   "aca49af80df5d1da": ["Berechtigungen: ", ["mode"], ". ", ["description"]],
@@ -10611,6 +10620,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Jetzt auf ", ["account"]],
   "b513df0c31a757ea": ["Auto hat ", ["model"], " gewählt"],
   "49beac1def01bd8d": ["Auto hat den Standard verwendet, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -14439,6 +14449,9 @@
   "e747678bca485d48": ["Version ", ["version"], " kopieren"],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Version kopieren",
+  "1fe342e49df05a88": "Erneuert von diesem Rechner",
+  "d2b0ce576386fa3e": "Erneuert von einem anderen Rechner",
+  "4e83c936f219a88e": ["Erneuert von ", ["machine"]],
   "f76b74a6db9e2f23": "Bereit",
   "88c2170df0e6b5d1": "Anmeldung nötig",
   "32d88c4c86ea1b36": "Deaktiviert",
@@ -15428,6 +15441,7 @@
   "fba4041f05a40f27": "Eigene gh- und glab-Anmeldung dieses Rechners verwenden",
   "a5b1b1a9d63acd6b": "Sichtbarkeit des Forge-Kontos umschalten",
   "c1f526c226421885": ["Standardkonto für ", ["host"]],
+  "c3c7b13d0b72af90": ["Konto dieses Projekts für ", ["host"]],
   "efe494823426a7f9": "Erneut anmelden",
   "84f1464620c28d14": "Token ersetzen",
   "c017da2571a68d4a": "Token hinzufügen",
@@ -15444,6 +15458,7 @@
   "02c54bbca8d2b8d0": "Für Hosts ohne Standardkonto: die gh- und glab-Anmeldungen und Token-Variablen, die auf diesem Rechner bereits vorhanden sind. Aus: Diese Hosts haben keine Anmeldung. Wird nicht mit deinen anderen Rechnern geteilt.",
   "d817e1150bd781f2": "Nicht angemeldet",
   "affaa9baf4210546": "Standard",
+  "1a5a52eb4279aa0c": "Dieses Projekt",
   "43d5c0cd9c5131b8": "Token verwenden",
   "a49e10867f26fca0": "Code kopieren und Anmeldeseite öffnen",
   "c599810481bbd7c0": [
@@ -16867,6 +16882,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Zuerst planen plant einen Turn auf einem Modell und setzt den Plan dann auf einem anderen um.",
   "0909e6d6af506933": "Automatisch",
+  "aede94865956363e": "Lässt den Aufwandsrichter entscheiden, wann eine neue Aufgabe zuerst geplant werden soll. Vorschlagen bietet „Zuerst planen“ im Eingabefeld an. An plant zuerst, wenn der Richter ziemlich sicher ist, und startet auf dem Planungsmodell neu, falls es abweicht. Nie bei deiner eigenen Modell- oder Aufwandswahl, Auto-Modell oder Antigravity.",
   "969dc5c8d7407cee": "Automatischer Prewalk",
   "a8b02235c5138bf1": "Automatische Auswahl",
   "aea3a905af79c15c": ["Auto-Aufwand für ", ["provider"]],
@@ -18067,7 +18083,6 @@
     },
     " ist auf dem Server gesetzt und überschreibt daher das hier gewählte Konto, bis es entfernt wird."
   ],
-  "2c5ad3233c3687d6": "Angemeldet",
   "70a1cf200c5e035f": "Nicht authentifiziert",
   "4a9aafccd5a90045": "Status unbekannt",
   "00d2c8feec6306fc": ["Details zu ", ["label"], " umschalten"],
@@ -19631,7 +19646,7 @@
   "e402b2bcf39f331c": "Durchschnittliche Wartezeit",
   "f22f04439026c7a9": "Tokens",
   "09dd6e4a341ef24f": "Keine Quelle",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], " s"],
   "a9bf5639756bec04": "Richter",
   "7c9ec5cf59c9dbda": "Über dem Tempo: Verbrauch schneller als das Zeitfenster vergeht",
   "5c8b7faca2aff2b3": "Im Tempo des Zeitfensters",
@@ -19688,6 +19703,7 @@
   "2ddc8e12899a5f25": "Guthaben verwenden",
   "41f3328940bf1211": ["Konto ", ["initials"]],
   "21fbd82ecb2862c7": "Tarif",
+  "2c5ad3233c3687d6": "Angemeldet",
   "542b6cc324265cb6": "Über",
   "1d28859f957f9a4b": "Verbraucht",
   "b542cf2e60ab1a0a": "Übrig",
@@ -20553,21 +20569,5 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " akzeptiert dieses Gerät nicht mehr. Kopple es erneut unter Einstellungen › Umgebungen."
-  ],
-  "251eddf91f66550e": ["Als Login dieses Rechners auf ", ["host"]],
-  "25d1cf9f4b84265e": ["Kein Konto auf ", ["host"]],
-  "d40af9f745167e42": ["Als Noli-Konto auf ", ["host"]],
-  "423debc48f0e5902": ["Als ", ["login"], " auf ", ["host"]],
-  "03e136908c1bee3d": ["Der letzte Turn lief auf ", ["account"]],
-  "e0381a7c386170fd": ["Jetzt auf ", ["account"]],
-  "1fe342e49df05a88": "Erneuert von diesem Rechner",
-  "d2b0ce576386fa3e": "Erneuert von einem anderen Rechner",
-  "4e83c936f219a88e": ["Erneuert von ", ["machine"]],
-  "c3c7b13d0b72af90": ["Konto dieses Projekts für ", ["host"]],
-  "1a5a52eb4279aa0c": "Dieses Projekt",
-  "c0bdd634edd966ca": "Der Richter, der den Aufwand einschätzt, entscheidet auch, ob eine neue Aufgabe zuerst geplant werden soll. An plant zuerst, wenn er ziemlich sicher ist, und ein Turn kann als „Zuerst planen“ auf dem Planungsmodell neu starten, wenn dieses vom Modell des Turns abweicht. Vorschlagen bietet „Zuerst planen“ im Eingabefeld an. Deine eigene Modell- oder Aufwandswahl, Auto-Modell und Antigravity-Turns werden nie vorbereitet."
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
 }

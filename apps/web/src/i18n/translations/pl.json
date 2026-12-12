@@ -3272,6 +3272,10 @@
   "eed7ea6dbd6b7ad1": "Wersja serwera",
   "66185fb44d236449": "Trace ID",
   "a1acc0e734613721": "To urządzenie jest offline.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " nie akceptuje już tego urządzenia. Sparuj je ponownie w Ustawienia › Środowiska."
+  ],
   "d794ec1b0592d85a": "To urządzenie",
   "09067d55c2298bbc": "Sprawdź połączenie sieciowe tego urządzenia.",
   "b69c0cf85b47ed6f": "Sprawdź, czy lokalny serwer działa.",
@@ -7204,6 +7208,10 @@
   "de15a761c845d969": "Poprzednie dopasowanie",
   "0a64b8e3c2f85eed": "Następne dopasowanie",
   "a5c773ea160bd33a": "Zamknij wyszukiwanie",
+  "251eddf91f66550e": ["Jako login tej maszyny na ", ["host"]],
+  "25d1cf9f4b84265e": ["Brak konta na ", ["host"]],
+  "d40af9f745167e42": ["Jako konto Noli na ", ["host"]],
+  "423debc48f0e5902": ["Jako ", ["login"], " na ", ["host"]],
   "02f954df6654aca8": "Pobieranie najnowszych zmian...",
   "d200c02e56cb9211": "Rozpoczynanie działania kontroli wersji...",
   "ee305820609daa52": [
@@ -9949,6 +9957,7 @@
   "c073826b4a985c97": "Brak pasującego polecenia.",
   "4d6e99a8f2d89906": "Otwórz ustawienia dostawcy",
   "4a2910e1cc245da8": "Brak dostępnego dostawcy",
+  "03e136908c1bee3d": ["Ostatnia tura działała na ", ["account"]],
   "33f0bfd11a9b7555": "Najpierw plan",
   "e44115ff4b2798a9": "Następna wiadomość tworzy plan w trybie planowania, a potem kolejna tura go wykonuje.",
   "aca49af80df5d1da": ["Uprawnienia: ", ["mode"], ". ", ["description"]],
@@ -11491,6 +11500,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Teraz na ", ["account"]],
   "b513df0c31a757ea": ["Auto wybrało ", ["model"]],
   "49beac1def01bd8d": ["Auto użyło domyślnego, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -15714,6 +15724,9 @@
   "e747678bca485d48": ["Kopiuj wersję ", ["version"]],
   "18040c4f55f3b533": "Wersja",
   "fd1d2853467e6195": "Kopiuj wersję",
+  "1fe342e49df05a88": "Odnawiane przez tę maszynę",
+  "d2b0ce576386fa3e": "Odnawiane przez inną maszynę",
+  "4e83c936f219a88e": ["Odnawiane przez ", ["machine"]],
   "f76b74a6db9e2f23": "Gotowe",
   "88c2170df0e6b5d1": "Wymaga zalogowania",
   "32d88c4c86ea1b36": "Wyłączone",
@@ -16723,6 +16736,7 @@
   "fba4041f05a40f27": "Używaj własnego logowania gh i glab tej maszyny",
   "a5b1b1a9d63acd6b": "Przełącz widoczność konta forge",
   "c1f526c226421885": ["Domyślne konto dla ", ["host"]],
+  "c3c7b13d0b72af90": ["Konto tego projektu dla ", ["host"]],
   "efe494823426a7f9": "Zaloguj się ponownie",
   "84f1464620c28d14": "Zastąp token",
   "c017da2571a68d4a": "Dodaj token",
@@ -16739,6 +16753,7 @@
   "02c54bbca8d2b8d0": "Dla hostów bez konta domyślnego: logowania gh i glab oraz zmienne tokenów, które już są na tej maszynie. Wyłączone: te hosty nie mają logowania. Nie jest udostępniane twoim innym maszynom.",
   "d817e1150bd781f2": "Niezalogowano",
   "affaa9baf4210546": "Domyślne",
+  "1a5a52eb4279aa0c": "Ten projekt",
   "43d5c0cd9c5131b8": "Użyj tokenu",
   "a49e10867f26fca0": "Skopiuj kod i otwórz stronę logowania",
   "c599810481bbd7c0": [
@@ -18184,6 +18199,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Najpierw plan planuje turę na jednym modelu, a potem realizuje plan na innym.",
   "0909e6d6af506933": "Automatycznie",
+  "aede94865956363e": "Pozwala sędziemu nakładu pracy decydować, kiedy nowe zadanie najpierw zaplanować. Sugeruj proponuje Najpierw plan w polu wiadomości. Włączone planuje najpierw, gdy sędzia jest dość pewny, i uruchamia się ponownie na modelu planującym, jeśli jest inny. Nigdy przy Twoim własnym wyborze modelu lub nakładu, Modelu automatycznym ani Antigravity.",
   "969dc5c8d7407cee": "Automatyczny prewalk",
   "a8b02235c5138bf1": "Wybór automatyczny",
   "aea3a905af79c15c": ["Automatyczny wysiłek: ", ["provider"]],
@@ -19396,7 +19412,6 @@
     },
     " jest ustawiona na serwerze, więc nadpisuje konto wybrane tutaj, dopóki nie zostanie usunięta."
   ],
-  "2c5ad3233c3687d6": "Zalogowano",
   "70a1cf200c5e035f": "Brak uwierzytelnienia",
   "4a9aafccd5a90045": "Status nieznany",
   "00d2c8feec6306fc": ["Przełącz szczegóły ", ["label"]],
@@ -21084,7 +21099,7 @@
   "e402b2bcf39f331c": "Średni czas oczekiwania",
   "f22f04439026c7a9": "Tokeny",
   "09dd6e4a341ef24f": "Brak źródła",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], "s"],
   "a9bf5639756bec04": "Sędzia",
   "7c9ec5cf59c9dbda": "Przed tempem: zużywanie szybciej niż mija okno",
   "5c8b7faca2aff2b3": "W tempie okna",
@@ -21141,6 +21156,7 @@
   "2ddc8e12899a5f25": "Wykorzystaj kredyt",
   "41f3328940bf1211": ["Konto ", ["initials"]],
   "21fbd82ecb2862c7": "Plan",
+  "2c5ad3233c3687d6": "Zalogowano",
   "542b6cc324265cb6": "Przez",
   "1d28859f957f9a4b": "Wykorzystano",
   "b542cf2e60ab1a0a": "Zostało",
@@ -22022,21 +22038,5 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " nie akceptuje już tego urządzenia. Sparuj je ponownie w Ustawienia › Środowiska."
-  ],
-  "251eddf91f66550e": ["Jako login tej maszyny na ", ["host"]],
-  "25d1cf9f4b84265e": ["Brak konta na ", ["host"]],
-  "d40af9f745167e42": ["Jako konto Noli na ", ["host"]],
-  "423debc48f0e5902": ["Jako ", ["login"], " na ", ["host"]],
-  "03e136908c1bee3d": ["Ostatnia tura działała na ", ["account"]],
-  "e0381a7c386170fd": ["Teraz na ", ["account"]],
-  "1fe342e49df05a88": "Odnawiane przez tę maszynę",
-  "d2b0ce576386fa3e": "Odnawiane przez inną maszynę",
-  "4e83c936f219a88e": ["Odnawiane przez ", ["machine"]],
-  "c3c7b13d0b72af90": ["Konto tego projektu dla ", ["host"]],
-  "1a5a52eb4279aa0c": "Ten projekt",
-  "c0bdd634edd966ca": "Sędzia, który ocenia nakład pracy, decyduje też, czy nowe zadanie najpierw zaplanować. Włączone planuje najpierw, gdy jest dość pewny, a tura może zostać uruchomiona ponownie jako Najpierw plan na modelu planującym, gdy różni się on od modelu tury. Sugeruj proponuje Najpierw plan w polu wiadomości. Twój własny wybór modelu lub nakładu, Model automatyczny i tury Antigravity nigdy nie są uzbrajane."
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
 }

@@ -2641,6 +2641,10 @@
   "eed7ea6dbd6b7ad1": "Version du serveur",
   "66185fb44d236449": "ID de trace",
   "a1acc0e734613721": "Cet appareil est hors ligne.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " n’accepte plus cet appareil. Appairez-le à nouveau dans Paramètres › Environnements."
+  ],
   "d794ec1b0592d85a": "Cet appareil",
   "09067d55c2298bbc": "Vérifiez la connexion réseau de cet appareil.",
   "b69c0cf85b47ed6f": "Vérifiez que le serveur local est en cours d’exécution.",
@@ -6487,6 +6491,10 @@
   "de15a761c845d969": "Résultat précédent",
   "0a64b8e3c2f85eed": "Résultat suivant",
   "a5c773ea160bd33a": "Fermer la recherche",
+  "251eddf91f66550e": ["Avec la connexion de cette machine sur ", ["host"]],
+  "25d1cf9f4b84265e": ["Aucun compte sur ", ["host"]],
+  "d40af9f745167e42": ["Avec un compte Noli sur ", ["host"]],
+  "423debc48f0e5902": ["En tant que ", ["login"], " sur ", ["host"]],
   "02f954df6654aca8": "Récupération des dernières modifications...",
   "d200c02e56cb9211": "Lancement de l’action de gestion de versions...",
   "ee305820609daa52": [
@@ -9046,6 +9054,7 @@
   "c073826b4a985c97": "Aucune commande correspondante.",
   "4d6e99a8f2d89906": "Ouvrir les paramètres des fournisseurs",
   "4a2910e1cc245da8": "Aucun fournisseur disponible",
+  "03e136908c1bee3d": ["Le dernier tour s'est exécuté sur ", ["account"]],
   "33f0bfd11a9b7555": "Planifier d'abord",
   "e44115ff4b2798a9": "Le prochain message crée un plan en mode plan, puis un autre tour l'exécute.",
   "aca49af80df5d1da": ["Autorisations : ", ["mode"], ". ", ["description"]],
@@ -10565,6 +10574,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Désormais sur ", ["account"]],
   "b513df0c31a757ea": ["Auto a choisi ", ["model"]],
   "49beac1def01bd8d": ["Auto a utilisé le modèle par défaut, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -14455,6 +14465,9 @@
   "e747678bca485d48": ["Copier la version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copier la version",
+  "1fe342e49df05a88": "Renouvelé par cette machine",
+  "d2b0ce576386fa3e": "Renouvelé par une autre machine",
+  "4e83c936f219a88e": ["Renouvelé par ", ["machine"]],
   "f76b74a6db9e2f23": "Prêt",
   "88c2170df0e6b5d1": "Connexion requise",
   "32d88c4c86ea1b36": "Désactivé",
@@ -15437,6 +15450,7 @@
   "fba4041f05a40f27": "Utiliser la connexion gh et glab propre à cette machine",
   "a5b1b1a9d63acd6b": "Afficher ou masquer le compte de la forge",
   "c1f526c226421885": ["Compte par défaut pour ", ["host"]],
+  "c3c7b13d0b72af90": ["Compte de ce projet pour ", ["host"]],
   "efe494823426a7f9": "Se reconnecter",
   "84f1464620c28d14": "Remplacer le jeton",
   "c017da2571a68d4a": "Ajouter un jeton",
@@ -15453,6 +15467,7 @@
   "02c54bbca8d2b8d0": "Pour les hôtes sans compte par défaut : les connexions gh et glab et les variables de jeton déjà présentes sur cette machine. Désactivé, ces hôtes n’ont aucune connexion. Non partagé avec vos autres machines.",
   "d817e1150bd781f2": "Non connecté",
   "affaa9baf4210546": "Par défaut",
+  "1a5a52eb4279aa0c": "Ce projet",
   "43d5c0cd9c5131b8": "Utiliser un jeton",
   "a49e10867f26fca0": "Copier le code et ouvrir la page de connexion",
   "c599810481bbd7c0": [
@@ -16905,6 +16920,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planifier d'abord planifie un tour sur un modèle, puis implémente le plan sur un autre.",
   "0909e6d6af506933": "Automatique",
+  "aede94865956363e": "Laisse le juge d'effort décider quand une nouvelle tâche doit d'abord être planifiée. Suggérer propose Planifier d'abord dans le compositeur. Activé planifie d'abord quand le juge en est assez sûr, en redémarrant sur le modèle de planification s'il diffère. Jamais pour votre propre choix de modèle ou d'effort, le modèle Auto ni Antigravity.",
   "969dc5c8d7407cee": "Prewalk automatique",
   "a8b02235c5138bf1": "Sélection automatique",
   "aea3a905af79c15c": ["Effort automatique pour ", ["provider"]],
@@ -18102,7 +18118,6 @@
     },
     " est défini sur le serveur et remplace donc le compte choisi ici jusqu’à ce qu’il soit retiré."
   ],
-  "2c5ad3233c3687d6": "Connecté",
   "70a1cf200c5e035f": "Non authentifié",
   "4a9aafccd5a90045": "Statut inconnu",
   "00d2c8feec6306fc": ["Afficher ou masquer les détails de ", ["label"]],
@@ -19674,7 +19689,7 @@
   "e402b2bcf39f331c": "Attente moyenne",
   "f22f04439026c7a9": "Jetons",
   "09dd6e4a341ef24f": "Aucune source",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], " s"],
   "a9bf5639756bec04": "Juge",
   "7c9ec5cf59c9dbda": "En avance : consommation plus rapide que l’écoulement de la fenêtre",
   "5c8b7faca2aff2b3": "Au rythme de la fenêtre",
@@ -19731,6 +19746,7 @@
   "2ddc8e12899a5f25": "Utiliser le crédit",
   "41f3328940bf1211": ["Compte ", ["initials"]],
   "21fbd82ecb2862c7": "Forfait",
+  "2c5ad3233c3687d6": "Connecté",
   "542b6cc324265cb6": "Via",
   "1d28859f957f9a4b": "Utilisé",
   "b542cf2e60ab1a0a": "Restant",
@@ -20606,21 +20622,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " n’accepte plus cet appareil. Appairez-le à nouveau dans Paramètres › Environnements."
-  ],
-  "251eddf91f66550e": ["Avec la connexion de cette machine sur ", ["host"]],
-  "25d1cf9f4b84265e": ["Aucun compte sur ", ["host"]],
-  "d40af9f745167e42": ["Avec un compte Noli sur ", ["host"]],
-  "423debc48f0e5902": ["En tant que ", ["login"], " sur ", ["host"]],
-  "03e136908c1bee3d": ["Le dernier tour s'est exécuté sur ", ["account"]],
-  "e0381a7c386170fd": ["Désormais sur ", ["account"]],
-  "1fe342e49df05a88": "Renouvelé par cette machine",
-  "d2b0ce576386fa3e": "Renouvelé par une autre machine",
-  "4e83c936f219a88e": ["Renouvelé par ", ["machine"]],
-  "c3c7b13d0b72af90": ["Compte de ce projet pour ", ["host"]],
-  "1a5a52eb4279aa0c": "Ce projet",
-  "c0bdd634edd966ca": "Le juge qui évalue l'effort décide aussi si une nouvelle tâche doit d'abord être planifiée. Activé planifie d'abord quand il en est assez sûr, et un tour peut redémarrer en Planifier d'abord sur le modèle de planification quand celui-ci diffère du modèle du tour. Suggérer propose Planifier d'abord dans le compositeur. Votre propre choix de modèle ou d'effort, le modèle Auto et les tours Antigravity ne sont jamais armés."
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

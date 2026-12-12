@@ -2589,6 +2589,10 @@
   "eed7ea6dbd6b7ad1": "Server version",
   "66185fb44d236449": "Trace ID",
   "a1acc0e734613721": "This device is offline.",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " no longer accepts this device. Pair it again in Settings › Environments."
+  ],
   "d794ec1b0592d85a": "This device",
   "09067d55c2298bbc": "Check this device's network connection.",
   "b69c0cf85b47ed6f": "Check that the local server is running.",
@@ -6349,6 +6353,10 @@
   "de15a761c845d969": "Previous match",
   "0a64b8e3c2f85eed": "Next match",
   "a5c773ea160bd33a": "Close find",
+  "251eddf91f66550e": ["As this machine's login on ", ["host"]],
+  "25d1cf9f4b84265e": ["No account on ", ["host"]],
+  "d40af9f745167e42": ["As a Noli account on ", ["host"]],
+  "423debc48f0e5902": ["As ", ["login"], " on ", ["host"]],
   "02f954df6654aca8": "Pulling latest changes...",
   "d200c02e56cb9211": "Starting source control action...",
   "ee305820609daa52": [
@@ -8892,6 +8900,7 @@
   "c073826b4a985c97": "No matching command.",
   "4d6e99a8f2d89906": "Open provider settings",
   "4a2910e1cc245da8": "No provider available",
+  "03e136908c1bee3d": ["The latest turn ran on ", ["account"]],
   "33f0bfd11a9b7555": "Plan first",
   "e44115ff4b2798a9": "The next message makes a plan in plan mode, then another turn carries it out.",
   "aca49af80df5d1da": ["Permissions: ", ["mode"], ". ", ["description"]],
@@ -10378,6 +10387,7 @@
       }
     ]
   ],
+  "e0381a7c386170fd": ["Now on ", ["account"]],
   "b513df0c31a757ea": ["Auto chose ", ["model"]],
   "49beac1def01bd8d": ["Auto used the default, ", ["model"]],
   "4f0b3b34dec7c736": [
@@ -14250,6 +14260,9 @@
   "e747678bca485d48": ["Copy version ", ["version"]],
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copy version",
+  "1fe342e49df05a88": "Renewed by this machine",
+  "d2b0ce576386fa3e": "Renewed by another machine",
+  "4e83c936f219a88e": ["Renewed by ", ["machine"]],
   "f76b74a6db9e2f23": "Ready",
   "88c2170df0e6b5d1": "Needs sign-in",
   "32d88c4c86ea1b36": "Disabled",
@@ -15215,6 +15228,7 @@
   "fba4041f05a40f27": "Use this machine's own gh and glab login",
   "a5b1b1a9d63acd6b": "Toggle forge account visibility",
   "c1f526c226421885": ["Default account for ", ["host"]],
+  "c3c7b13d0b72af90": ["This project's account for ", ["host"]],
   "efe494823426a7f9": "Sign in again",
   "84f1464620c28d14": "Replace token",
   "c017da2571a68d4a": "Add token",
@@ -15231,6 +15245,7 @@
   "02c54bbca8d2b8d0": "For hosts with no default account: the gh and glab logins and token variables already on this machine. Off, those hosts have no login. Not shared with your other machines.",
   "d817e1150bd781f2": "Not signed in",
   "affaa9baf4210546": "Default",
+  "1a5a52eb4279aa0c": "This project",
   "43d5c0cd9c5131b8": "Use a token",
   "a49e10867f26fca0": "Copy code & open the sign-in page",
   "c599810481bbd7c0": [
@@ -16656,6 +16671,7 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Plan first plans a turn on one model, then implements the plan on another.",
   "0909e6d6af506933": "Automatic",
+  "aede94865956363e": "Lets the effort judge decide when a new task should plan first. Suggest offers Plan first in the composer. On plans first when the judge is fairly sure, restarting on the planning model if it differs. Never for your own model or effort choice, Auto model, or Antigravity.",
   "969dc5c8d7407cee": "Automatic prewalk",
   "a8b02235c5138bf1": "Automatic selection",
   "aea3a905af79c15c": [["provider"], " auto effort"],
@@ -17853,7 +17869,6 @@
     },
     " is set on the server, so it overrides the account chosen here until it is unset."
   ],
-  "2c5ad3233c3687d6": "Signed in",
   "70a1cf200c5e035f": "Not authenticated",
   "4a9aafccd5a90045": "Status unknown",
   "00d2c8feec6306fc": ["Toggle ", ["label"], " details"],
@@ -19378,7 +19393,7 @@
   "e402b2bcf39f331c": "Average wait",
   "f22f04439026c7a9": "Tokens",
   "09dd6e4a341ef24f": "No source",
-  "48c78cce17d78f46": [["ms"], " ms"],
+  "b29e8a539f3e812e": [["seconds"], " s"],
   "a9bf5639756bec04": "Judge",
   "7c9ec5cf59c9dbda": "Ahead of pace: spending faster than the window elapses",
   "5c8b7faca2aff2b3": "On pace with the window",
@@ -19428,6 +19443,7 @@
   "2ddc8e12899a5f25": "Use credit",
   "41f3328940bf1211": ["Account ", ["initials"]],
   "21fbd82ecb2862c7": "Plan",
+  "2c5ad3233c3687d6": "Signed in",
   "542b6cc324265cb6": "Via",
   "1d28859f957f9a4b": "Used",
   "b542cf2e60ab1a0a": "Left",
@@ -20288,21 +20304,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "1f4883fb7abe3748": [
-    ["host"],
-    " no longer accepts this device. Pair it again in Settings › Environments."
-  ],
-  "251eddf91f66550e": ["As this machine's login on ", ["host"]],
-  "25d1cf9f4b84265e": ["No account on ", ["host"]],
-  "d40af9f745167e42": ["As a Noli account on ", ["host"]],
-  "423debc48f0e5902": ["As ", ["login"], " on ", ["host"]],
-  "03e136908c1bee3d": ["The latest turn ran on ", ["account"]],
-  "e0381a7c386170fd": ["Now on ", ["account"]],
-  "1fe342e49df05a88": "Renewed by this machine",
-  "d2b0ce576386fa3e": "Renewed by another machine",
-  "4e83c936f219a88e": ["Renewed by ", ["machine"]],
-  "c3c7b13d0b72af90": ["This project's account for ", ["host"]],
-  "1a5a52eb4279aa0c": "This project",
-  "c0bdd634edd966ca": "The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure, and a turn may restart as Plan first on the planning model when that differs from the turn's model. Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed."
+  "f105ebba00bd4f07": "Could not start a review guide"
 }
