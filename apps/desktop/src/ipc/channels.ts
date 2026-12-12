@@ -131,3 +131,12 @@ export const CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL = "desktop:cancel-provider-au
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
+
+export const UPDATES_GET_STATE_CHANNEL = "desktop:updates-get-state";
+export const UPDATES_CHECK_CHANNEL = "desktop:updates-check";
+export const UPDATES_INSTALL_CHANNEL = "desktop:updates-install";
+export const UPDATES_RESOLVE_RECOVERY_CHANNEL = "desktop:updates-resolve-recovery";
+export const UPDATES_STATE_CHANNEL = "desktop:updates-state";
+export const UPDATES_SAVE_DRAFTS_CHANNEL = "desktop:updates-save-drafts";
+export const UPDATES_DRAFTS_SAVED_CHANNEL = "desktop:updates-drafts-saved";
+export const UPDATES_DRAFTS_READY_CHANNEL = "desktop:updates-drafts-ready";

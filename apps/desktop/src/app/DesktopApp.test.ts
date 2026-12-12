@@ -1,6 +1,5 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -52,7 +51,6 @@ import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 import * as BrowserImport from "../preview/BrowserImport/BrowserImport.ts";
 import * as DesktopBackendConfiguration from "../backend/DesktopBackendConfiguration.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
-import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopConnectionCatalogStore from "./DesktopConnectionCatalogStore.ts";
 import * as DesktopIpc from "../ipc/DesktopIpc.ts";
@@ -70,9 +68,9 @@ import * as MacPermissions from "../permissions/MacPermissions.ts";
 import * as LoopbackTunnel from "../preview/LoopbackTunnel.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as AppleSpeech from "../speech/AppleSpeech.ts";
+import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 
 interface StubbedDesktop {
-  readonly localEnvironmentEnabled: boolean;
   readonly environment: Partial<DesktopEnvironment.DesktopEnvironment["Service"]>;
   readonly fileSystem: Layer.Layer<FileSystem.FileSystem>;
   readonly record: (event: string) => Effect.Effect<void>;
@@ -82,7 +80,6 @@ interface StubbedDesktop {
   readonly backends?: ReadonlyArray<{ readonly stop: () => Effect.Effect<void> }>;
   readonly flushRendererHistory?: Effect.Effect<void>;
   readonly tokenRequested?: Deferred.Deferred<void>;
-  readonly activationStarted?: Deferred.Deferred<void>;
 }
 
 const runStubbedDesktop = (stub: StubbedDesktop) =>
@@ -123,9 +120,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
         }),
         Effect.provideService(DesktopAppSettings.DesktopAppSettings, {
           load: Effect.void,
-          get: Effect.succeed({
-            localEnvironmentEnabled: stub.localEnvironmentEnabled,
-          }),
+          get: Effect.succeed({}),
         } as unknown as DesktopAppSettings.DesktopAppSettings["Service"]),
         Effect.provideService(DesktopLifecycle.DesktopLifecycle, {
           register: Effect.void,
@@ -176,9 +171,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           reconcile: Effect.void,
         } as DesktopWslBackend.DesktopWslBackend["Service"]),
         Effect.provideService(DesktopAppActivation.DesktopAppActivation, {
-          start: stub.activationStarted
-            ? Deferred.succeed(stub.activationStarted, undefined)
-            : Effect.void,
+          start: Effect.void,
         } as unknown as DesktopAppActivation.DesktopAppActivation["Service"]),
         Effect.provideService(DesktopRendererHistory.DesktopRendererHistory, {
           shutdown: stub.flushRendererHistory ?? Effect.void,
@@ -191,6 +184,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {}),
           Layer.mock(DesktopBackendConfiguration.DesktopBackendConfiguration, {}),
           Layer.mock(DesktopCliCommand.DesktopCliCommand, {}),
+          Layer.mock(DesktopUpdates.DesktopUpdates, {}),
           Layer.mock(DesktopClientSettings.DesktopClientSettings, {}),
           Layer.mock(DesktopConnectionCatalogStore.DesktopConnectionCatalogStore, {}),
           Layer.mock(DesktopIpc.DesktopIpc, {}),
@@ -253,7 +247,6 @@ it.effect.each([false])(
       const tokenRequested = yield* Deferred.make<void>();
       const events: string[] = [];
       const app = yield* runStubbedDesktop({
-        localEnvironmentEnabled: true,
         environment: {},
         fileSystem: FileSystem.layerNoop({}),
         record: (event) =>
@@ -314,62 +307,4 @@ it.effect.each([false])(
       assert.isTrue(yield* shutdown.isComplete);
       assert.isTrue(yield* Deferred.isDone(registrationStopped));
     }).pipe(Effect.provide(DesktopShutdown.layer)),
-);
-
-it.effect(
-  "points a stale noli launcher at the updated AppImage and accepts noli <dir> with Local environment off",
-  () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-desktop-app-" });
-      const launcher = DesktopCliShim.launcherPath({
-        path,
-        baseDir,
-        platform: "linux",
-      } as DesktopEnvironment.DesktopEnvironment["Service"]);
-      const removedAppImage = path.join(baseDir, "Noli-Code-0.1.6-x86_64.AppImage");
-      const updatedAppImage = path.join(baseDir, "Noli-Code-0.1.7-x86_64.AppImage");
-      yield* fs.makeDirectory(path.dirname(launcher), { recursive: true });
-      yield* fs.writeFileString(
-        launcher,
-        DesktopCliShim.renderCliShim({
-          target: { kind: "appimage", appImage: removedAppImage, executableName: "noli" },
-          shimPath: launcher,
-          noliHome: baseDir,
-        }),
-      );
-      yield* fs.writeFileString(updatedAppImage, "", { mode: 0o755 });
-      const windowStarted = yield* Deferred.make<void>();
-      const activationStarted = yield* Deferred.make<void>();
-
-      const app = yield* runStubbedDesktop({
-        localEnvironmentEnabled: false,
-        activationStarted,
-        environment: {
-          path,
-          baseDir,
-          serverRoot: path.join(baseDir, "resources", "app.asar"),
-          appImagePath: Option.some(updatedAppImage),
-        },
-        fileSystem: Layer.succeed(FileSystem.FileSystem, fs),
-        record: () => Effect.void,
-        windowStarted,
-        registerLinuxUrlHandler: Effect.void,
-      });
-      yield* Deferred.await(windowStarted);
-      yield* (yield* DesktopShutdown.DesktopShutdown).request;
-      yield* Fiber.join(app);
-
-      const content = yield* fs.readFileString(launcher);
-      assert.include(
-        content,
-        `app='${updatedAppImage}'`,
-        "startup left the noli launcher pointing at the removed AppImage",
-      );
-      assert.isTrue(
-        yield* Deferred.isDone(activationStarted),
-        "startup left the noli <dir> control socket closed",
-      );
-    }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );

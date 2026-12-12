@@ -43,6 +43,8 @@ export const desktopUpdatesAtom = Atom.writable(
         get.setSelf({ ...current(), view });
       }),
     );
+    // Registering is also the desktop's renderer-ready signal for confirming an update, so it
+    // happens at app start. A failed write throws, which rejects and stops the install.
     get.addFinalizer(
       bridge.onSaveDrafts(async () => {
         flushComposerDraftStorage();
@@ -59,6 +61,11 @@ export const desktopUpdatesAtom = Atom.writable(
   },
   (ctx, value: DesktopUpdatesState) => ctx.setSelf(value),
 ).pipe(Atom.keepAlive, Atom.withLabel("desktop:updates"));
+
+/** Subscribes at app start and for the window's life; see the draft-saving hook above. */
+export function startDesktopUpdates(): void {
+  if (getDesktopUpdatesBridge()) appAtomRegistry.mount(desktopUpdatesAtom);
+}
 
 function readState(): DesktopUpdatesState {
   return appAtomRegistry.get(desktopUpdatesAtom);
