@@ -23,6 +23,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
 import * as MeshSessions from "./MeshSessions.ts";
+import * as MeshSsh from "./MeshSsh.ts";
 
 export const MESH_SESSION_PATH = "/api/mesh/session";
 export const MESH_UPDATE_PATH = "/api/mesh/update";
@@ -81,19 +82,6 @@ const toStatus = (status: MeshControl.HelperStatus): MeshStatus => ({
     error: pairing.error,
   })),
 });
-
-const toMeshError = (error: MeshControl.MeshControlError) =>
-  new MeshError({
-    reason:
-      error._tag === "MeshHelperRejectedError"
-        ? "rejected"
-        : error._tag === "MeshHelperDeniedError"
-          ? "denied"
-          : error._tag === "MeshHelperUnavailableError"
-            ? "unavailable"
-            : "protocol",
-    detail: error.message,
-  });
 
 const decodeSessionGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionGrant));
 const decodeSessionRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionRefusal));
@@ -175,6 +163,7 @@ const make = Effect.gen(function* () {
   const control = yield* MeshControl.MeshControl;
   const forward = yield* MeshForward.MeshForward;
   const sessions = yield* MeshSessions.MeshSessions;
+  const ssh = yield* MeshSsh.MeshSsh;
 
   const status = control.status.pipe(
     Effect.map(toStatus),
@@ -202,15 +191,16 @@ const make = Effect.gen(function* () {
           .request({ op: "revoke", controller_id: command.controllerId })
           .pipe(Effect.tap(() => sessions.end(command.controllerId)));
       case "forgetServer":
-        return control
-          .request({ op: "forget", instance_id: command.instanceId })
-          .pipe(Effect.tap(() => forward.close(command.instanceId)));
+        return control.request({ op: "forget", instance_id: command.instanceId }).pipe(
+          Effect.tap(() => forward.close(command.instanceId)),
+          Effect.tap(() => ssh.prune),
+        );
     }
   };
 
   const exchange = (instanceId: string, method: "GET" | "POST", path: string, body?: string) =>
     control.dial(instanceId).pipe(
-      Effect.mapError(toMeshError),
+      Effect.mapError(MeshControl.toMeshError),
       Effect.flatMap((socket) =>
         meshRequest(socket, method, path, body).pipe(
           Effect.timeoutOrElse({
@@ -332,7 +322,7 @@ const make = Effect.gen(function* () {
   return Mesh.of({
     status,
     run: Effect.fn("Mesh.run")(function* (command) {
-      yield* apply(command).pipe(Effect.mapError(toMeshError));
+      yield* apply(command).pipe(Effect.mapError(MeshControl.toMeshError));
       return yield* status;
     }),
     openRoute,

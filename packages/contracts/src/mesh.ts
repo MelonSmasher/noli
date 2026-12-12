@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { EditorId } from "./editor.ts";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
 
 /** A Noli application the Mesh helper found on the tailnet. */
@@ -184,6 +185,29 @@ export type MeshRoute = typeof MeshRoute.Type;
 export const MeshServerInput = Schema.Struct({ instanceId: Schema.String });
 export type MeshServerInput = typeof MeshServerInput.Type;
 
+/** The OpenSSH alias this machine wrote for a paired server, e.g. `noli-build-box`. */
+export const MeshSshAlias = Schema.Struct({ instanceId: Schema.String, host: Schema.String });
+export type MeshSshAlias = typeof MeshSshAlias.Type;
+
+/** This machine's managed OpenSSH aliases for its paired servers. */
+export const MeshSshStatus = Schema.Struct({
+  /** False where this machine cannot use them (Windows). */
+  supported: Schema.Boolean,
+  /** `~/.ssh/config` includes the managed file. */
+  included: Schema.Boolean,
+  aliases: Schema.Array(MeshSshAlias),
+});
+export type MeshSshStatus = typeof MeshSshStatus.Type;
+
+/** Opens a folder on a paired server in an editor on this machine, over the server's SSH alias. */
+export const MeshOpenInEditorInput = Schema.Struct({
+  instanceId: Schema.String,
+  /** Absolute, on the paired server. */
+  path: Schema.String,
+  editor: EditorId,
+});
+export type MeshOpenInEditorInput = typeof MeshOpenInEditorInput.Type;
+
 /**
  * What a server answers a paired controller on `/api/mesh/update`. The route is unversioned so an
  * older server can still be told to update: keep this tiny, add only optional fields, and never
@@ -217,8 +241,18 @@ export const meshUpdateRunning = (status: MeshUpdateStatus) =>
   status.attempt !== undefined && !Object.hasOwn(FINAL_UPDATE_PHASES, status.attempt.phase);
 
 export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
-  /** `denied`: the paired server no longer holds a grant for this device; only pairing again helps. */
-  reason: Schema.Literals(["unavailable", "rejected", "denied", "protocol", "not_local"]),
+  /**
+   * `denied`: the paired server no longer holds a grant for this device; only pairing again helps.
+   * `chat_only`: its grant for this device is chat only, so it refuses SSH.
+   */
+  reason: Schema.Literals([
+    "unavailable",
+    "rejected",
+    "denied",
+    "chat_only",
+    "protocol",
+    "not_local",
+  ]),
   /** For `rejected`, the helper's own static application text; safe to show. */
   detail: Schema.String,
 }) {

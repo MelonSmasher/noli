@@ -20334,5 +20334,20 @@
   "4b615738deb70c94": "Tout mettre à jour",
   "0884cb572e2ae0e6": "Ce serveur n’accepte plus cet appareil. Appairez-le à nouveau.",
   "62a5f73f44c2e074": "Ils correspondent, approuver avec la synchronisation de flotte",
-  "27b930ff9efeba86": "Elle peut utiliser cette machine et se synchroniser avec elle."
+  "27b930ff9efeba86": "Elle peut utiliser cette machine et se synchroniser avec elle.",
+  "4033f03ee632a7e4": "Impossible d’ouvrir l’éditeur",
+  "dc957650006e4fb5": "Cette machine n’autorise que le chat depuis cet appareil.",
+  "20fa67b6b23c9af6": "Aucun éditeur installé ici n’ouvre un dossier d’une autre machine par SSH",
+  "cd99154efbaa372f": "Alias SSH",
+  "b507034ef7002f6d": "Écrire un alias OpenSSH pour chaque serveur appairé, afin que SSH et les éditeurs distants l’atteignent via Noli Mesh.",
+  "b2250993b2b557ae": [["hosts"], " : SSH et les éditeurs distants les atteignent via Noli Mesh."],
+  "36b15a7c5e55bd2e": [
+    "Écrits sous ",
+    ["hosts"],
+    ", mais ",
+    ["file"],
+    " ne les inclut pas encore."
+  ],
+  "1ea71709e9dfa962": "Écrire les alias",
+  "5223508a865c2493": "Actualiser les alias"
 }

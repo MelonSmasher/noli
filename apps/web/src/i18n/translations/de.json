@@ -20282,5 +20282,20 @@
   "4b615738deb70c94": "Alle aktualisieren",
   "0884cb572e2ae0e6": "Dieser Server lässt dieses Gerät nicht mehr zu. Koppeln Sie es erneut.",
   "62a5f73f44c2e074": "Stimmen überein, mit Flottensynchronisierung genehmigen",
-  "27b930ff9efeba86": "Er kann diesen Rechner nutzen und sich mit ihm synchronisieren."
+  "27b930ff9efeba86": "Er kann diesen Rechner nutzen und sich mit ihm synchronisieren.",
+  "4033f03ee632a7e4": "Editor konnte nicht geöffnet werden",
+  "dc957650006e4fb5": "Dieser Rechner erlaubt diesem Gerät nur den Chat.",
+  "20fa67b6b23c9af6": "Kein hier installierter Editor öffnet einen Ordner auf einem anderen Rechner über SSH",
+  "cd99154efbaa372f": "SSH-Aliasse",
+  "b507034ef7002f6d": "Für jeden gekoppelten Server einen OpenSSH-Alias schreiben, damit SSH und Remote-Editoren ihn über Noli Mesh erreichen.",
+  "b2250993b2b557ae": [["hosts"], ": SSH und Remote-Editoren erreichen sie über Noli Mesh."],
+  "36b15a7c5e55bd2e": [
+    "Geschrieben als ",
+    ["hosts"],
+    ", aber ",
+    ["file"],
+    " bindet sie noch nicht ein."
+  ],
+  "1ea71709e9dfa962": "Aliasse schreiben",
+  "5223508a865c2493": "Aliasse aktualisieren"
 }

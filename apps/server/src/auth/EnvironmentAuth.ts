@@ -511,6 +511,8 @@ export class EnvironmentAuth extends Context.Service<
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
       readonly client: AuthClientMetadata;
+      /** The token request. A peer link issued over the Mesh ingress is bound to that controller. */
+      readonly request?: HttpServerRequest.HttpServerRequest;
       /**
        * `otherSessionRevocationCount` read before the sign-in was approved. The session is
        * refused when "revoke all others" has run since.
@@ -1437,6 +1439,12 @@ export const make = Effect.gen(function* () {
         ttl: MCP_CLIENT_SESSION_TTL,
         ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,
+        ...(input.peerLink && input.request !== undefined
+          ? Option.match(meshIngress.peerOf(input.request), {
+              onNone: () => ({}),
+              onSome: (peer) => ({ meshControllerId: peer.controllerId }),
+            })
+          : {}),
         client: { ...input.client, label: input.label, deviceType: "bot" },
       })
       .pipe(

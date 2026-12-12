@@ -7,6 +7,7 @@ import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
 import * as MeshSessions from "./MeshSessions.ts";
+import * as MeshSsh from "./MeshSsh.ts";
 
 const SERVER = "c".repeat(64);
 const PHONE = "d".repeat(64);
@@ -68,6 +69,7 @@ const withMesh = <A, E>(
               }),
               Layer.mock(MeshForward.MeshForward)({}),
               Layer.mock(MeshSessions.MeshSessions)({}),
+              Layer.mock(MeshSsh.MeshSsh)({ prune: Effect.void }),
             ),
           ),
         ),
@@ -109,4 +111,22 @@ describe("Mesh roles", () => {
       }),
     ),
   );
+});
+
+describe("Mesh refusals", () => {
+  it("tells a chat-only grant's SSH refusal apart from a revoked pairing", () => {
+    const chatOnly = MeshControl.toMeshError(
+      MeshControl.helperRefusal("the paired server does not allow SSH for this device"),
+    );
+    expect(chatOnly.reason).toBe("chat_only");
+    expect(chatOnly.detail).toBe("This machine allows chat only from this device.");
+    expect(
+      MeshControl.toMeshError(
+        MeshControl.helperRefusal("the paired server refused this device; pair with it again"),
+      ).reason,
+    ).toBe("denied");
+    expect(
+      MeshControl.toMeshError(MeshControl.helperRefusal("active tunnel limit reached")),
+    ).toMatchObject({ reason: "rejected", detail: "active tunnel limit reached" });
+  });
 });

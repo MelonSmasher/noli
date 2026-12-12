@@ -5,7 +5,9 @@ import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
@@ -644,6 +646,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
             owner.sessionId,
           ]);
         }
+      }).pipe(Effect.provide(layerEnvironmentAuth())),
+    );
+
+    it.effect("accepts a peer link over the Mesh only from the controller it was issued to", () =>
+      Effect.gen(function* () {
+        const linking = "a".repeat(64);
+        const other = "b".repeat(64);
+        // The ingress names the controller; here a header stands in for the helper's preface.
+        const over = (controllerId: string | undefined, token?: string) =>
+          ({
+            cookies: {},
+            headers: {
+              ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+              ...(controllerId === undefined ? {} : { "x-test-controller": controllerId }),
+            },
+          }) as never;
+        const serverAuth = yield* EnvironmentAuth.make.pipe(
+          Effect.provideService(
+            MeshIngress.MeshIngress,
+            MeshIngress.MeshIngress.of({
+              peerOf: (request) =>
+                Option.map(
+                  Option.fromNullishOr(request.headers["x-test-controller"]),
+                  (controllerId) => ({ controllerId }),
+                ),
+              attach: () => {},
+              disconnects: Stream.never,
+              closeController: () => Effect.void,
+            }),
+          ),
+          Effect.provide(
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              ServerSecretStore.layer.pipe(Layer.provideMerge(layerServerConfig())),
+            ),
+          ),
+        );
+        const issue = (controllerId: string | undefined) =>
+          serverAuth.issueMcpClientSession({
+            label: "Noli · A",
+            access: "auto",
+            peerLink: true,
+            client: requestMetadata,
+            request: over(controllerId),
+          });
+        const accepted = (token: string, controllerId: string | undefined) =>
+          serverAuth.authenticateMcpClient(over(controllerId, token)).pipe(Effect.isSuccess);
+
+        const overMesh = yield* issue(linking);
+        expect(yield* accepted(overMesh.token, linking)).toBe(true);
+        expect(yield* accepted(overMesh.token, other)).toBe(false);
+
+        // A link made on this machine was bound to no controller, so none may carry it.
+        const local = yield* issue(undefined);
+        expect(yield* accepted(local.token, undefined)).toBe(true);
+        expect(yield* accepted(local.token, linking)).toBe(false);
       }).pipe(Effect.provide(layerEnvironmentAuth())),
     );
 

@@ -43,12 +43,22 @@ export const sessionAdmitted = (peer: Option.Option<MeshPeer>, subject: string) 
 /**
  * Whether an MCP client session may be used on a connection. Over the ingress the only one is a
  * linked environment's: a person here approved that link with a pairing code, and the Mesh only
- * carries it. Its environment reaches `/mcp` through its own Mesh route to this machine.
+ * carries it. Its environment reaches `/mcp` through its own Mesh route to this machine, so the
+ * session is accepted only from the controller it was issued to.
  */
 export const mcpSessionAdmitted = (
   peer: Option.Option<MeshPeer>,
-  session: { readonly subject: string; readonly peerLink?: true },
-) => (Option.isSome(peer) ? session.peerLink === true : sessionAdmitted(peer, session.subject));
+  session: {
+    readonly subject: string;
+    readonly peerLink?: true;
+    readonly meshControllerId?: string;
+  },
+) =>
+  Option.match(peer, {
+    onNone: () => sessionAdmitted(peer, session.subject),
+    onSome: (controller) =>
+      session.peerLink === true && session.meshControllerId === controller.controllerId,
+  });
 
 const Preface = Schema.fromJsonString(
   Schema.Struct({

@@ -1,4 +1,11 @@
-import { type MeshCommand, MeshError, MeshRoute, MeshStatus } from "@noli/contracts";
+import {
+  type MeshCommand,
+  MeshError,
+  type MeshOpenInEditorInput,
+  MeshRoute,
+  MeshSshStatus,
+  MeshStatus,
+} from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -59,3 +66,14 @@ export const run = (command: MeshCommand) =>
 
 export const openRoute = (instanceId: string) =>
   Effect.suspend(() => call(MeshRoute, post("/api/mesh/route", { instanceId })));
+
+export const sshStatus = Effect.suspend(() =>
+  call(MeshSshStatus, HttpClientRequest.get(resolvePrimaryEnvironmentHttpUrl("/api/mesh/ssh"))),
+);
+
+/** Writes or refreshes the OpenSSH alias of every paired machine. */
+export const refreshSsh = Effect.suspend(() => call(MeshSshStatus, post("/api/mesh/ssh", {})));
+
+/** Opens a folder on a paired machine in an editor on this one, over its SSH alias. */
+export const openInEditor = (input: MeshOpenInEditorInput) =>
+  Effect.suspend(() => call(Schema.Struct({}), post("/api/mesh/editor", input)));

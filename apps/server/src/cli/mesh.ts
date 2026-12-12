@@ -1,8 +1,9 @@
-import { meshOffersFleetSync } from "@noli/contracts";
+import { type MeshError, meshOffersFleetSync } from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
 import * as Command from "effect/cli/Command";
@@ -12,6 +13,8 @@ import * as GlobalFlag from "effect/cli/GlobalFlag";
 import * as ServerConfig from "../config.ts";
 import * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshPaths from "../mesh/MeshPaths.ts";
+import * as MeshSsh from "../mesh/MeshSsh.ts";
+import { sshProxy } from "../mesh/sshProxy.ts";
 import { authLocationFlags, type CliAuthLocationFlags, resolveCliAuthConfig } from "./config.ts";
 
 /**
@@ -22,25 +25,28 @@ const runWithHelper = Effect.fn("mesh.runWithHelper")(function* <A>(
   flags: CliAuthLocationFlags,
   run: (
     control: MeshControl.MeshControl["Service"],
-  ) => Effect.Effect<A, MeshControl.MeshControlError>,
+    ssh: MeshSsh.MeshSsh["Service"],
+  ) => Effect.Effect<A, MeshControl.MeshControlError | MeshError>,
 ) {
   const logLevel = yield* GlobalFlag.LogLevel;
   const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: true });
-  return yield* MeshControl.MeshControl.pipe(
-    Effect.flatMap(run),
+  return yield* Effect.all([MeshControl.MeshControl, MeshSsh.MeshSsh]).pipe(
+    Effect.flatMap(([control, ssh]) => run(control, ssh)),
     Effect.mapError(
       (error) =>
         new CliError.UserError({
           cause: error,
           userMessage:
-            error._tag === "MeshHelperUnavailableError"
+            error._tag === "MeshHelperUnavailableError" ||
+            (error._tag === "MeshError" && error.reason === "unavailable")
               ? "Noli Mesh is not running. Start this environment's server, then retry."
               : error.message,
         }),
     ),
     Effect.provide(
-      MeshControl.layer.pipe(
-        Layer.provide(MeshPaths.layer),
+      MeshSsh.layer.pipe(
+        Layer.provideMerge(MeshControl.layer),
+        Layer.provideMerge(MeshPaths.layer),
         Layer.provide(ServerConfig.layer(config)),
       ),
     ),
@@ -216,11 +222,71 @@ const forgetCommand = Command.make("forget", {
 }).pipe(
   Command.withDescription("Forget a machine this one was paired to use."),
   Command.withHandler((flags) =>
-    runWithHelper(flags, (control) =>
+    runWithHelper(flags, (control, ssh) =>
       control
         .request({ op: "forget", instance_id: flags.instanceId })
-        .pipe(Effect.andThen(control.status)),
+        .pipe(Effect.andThen(ssh.prune), Effect.andThen(control.status)),
     ).pipe(Effect.flatMap((status) => printStatus(status, false))),
+  ),
+);
+
+const sshConfigCommand = Command.make("ssh-config", { ...authLocationFlags }).pipe(
+  Command.withDescription(
+    "Write or refresh an OpenSSH alias, noli-<name>, for each paired machine: `ssh noli-<name>`.",
+  ),
+  Command.withHandler((flags) =>
+    runWithHelper(flags, (_control, ssh) => ssh.refresh).pipe(
+      Effect.flatMap((status) =>
+        Console.log(
+          [
+            status.aliases.length === 0
+              ? "No paired machine serves SSH to this device yet."
+              : "SSH aliases for paired machines:",
+            ...status.aliases.map((alias) => `  ${alias.host}  ${alias.instanceId}`),
+            "",
+          ].join("\n"),
+        ),
+      ),
+    ),
+  ),
+);
+
+const sshProxyCommand = Command.make("ssh-proxy", {
+  ...authLocationFlags,
+  control: Flag.String("control").pipe(
+    Flag.withDescription("The helper's control socket. Defaults to this environment's."),
+    Flag.optional,
+  ),
+  instanceId: Argument.String("instance-id").pipe(
+    Argument.withDescription("The paired machine's id, from `mesh status`."),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Carry one SSH connection to a paired machine over Noli Mesh. OpenSSH runs this as the ProxyCommand of a `mesh ssh-config` alias.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const controlPath = Option.isSome(flags.control)
+        ? flags.control.value
+        : (yield* MeshPaths.MeshPaths.pipe(
+            Effect.provide(
+              MeshPaths.layer.pipe(
+                Layer.provide(
+                  ServerConfig.layer(
+                    yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
+                      quietLogs: true,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          )).controlPath;
+      return yield* sshProxy(controlPath, flags.instanceId).pipe(
+        Effect.mapError(
+          (error) => new CliError.UserError({ cause: error, userMessage: error.message }),
+        ),
+      );
+    }),
   ),
 );
 
@@ -245,5 +311,7 @@ export const meshCommand = Command.make("mesh").pipe(
     decisionCommand("reject", "Reject or cancel a pairing request.", "pair_reject"),
     revokeCommand,
     forgetCommand,
+    sshConfigCommand,
+    sshProxyCommand,
   ]),
 );

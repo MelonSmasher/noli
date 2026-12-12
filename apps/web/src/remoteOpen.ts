@@ -1,16 +1,23 @@
-import type { ConnectionTarget } from "@noli/client-runtime/connection";
-import type { EnvironmentId } from "@noli/contracts";
+import { type ConnectionTarget, meshInstanceId } from "@noli/client-runtime/connection";
+import { type EditorId, type EnvironmentId, MESH_SSH_EDITOR_IDS } from "@noli/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
 import { isLoopbackHostname } from "~/environments/primary/target";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { environmentPresentations } from "~/state/presentation";
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { serverEnvironment } from "~/state/server";
 
+/**
+ * `mesh-ssh`: the workspace is on a paired machine. This machine's server opens it in a local
+ * editor over that machine's managed OpenSSH alias; the paired machine never launches anything.
+ */
 export type RemoteOpenState =
   | { readonly mode: "local-exec" }
+  | { readonly mode: "mesh-ssh"; readonly instanceId: string }
   | { readonly mode: "remote-unavailable" };
 
 export type RemoteOpenMode = RemoteOpenState["mode"];
@@ -56,9 +63,16 @@ export function resolveRemoteOpenState(input: {
   } else if (isDesktopLocalConnectionTarget(target)) {
     return LOCAL_EXEC;
   }
+  // A Mesh route is a loopback port of this machine's own server, so that server is here.
+  const instanceId = meshInstanceId(target);
+  if (instanceId !== null) return { mode: "mesh-ssh", instanceId };
 
   return REMOTE_UNAVAILABLE;
 }
+
+const sameState = (a: RemoteOpenState, b: RemoteOpenState) =>
+  a.mode === b.mode &&
+  (a.mode !== "mesh-ssh" || (b.mode === "mesh-ssh" && a.instanceId === b.instanceId));
 
 // Config pushes recreate presentations; preserve equal resolutions to avoid re-rendering file links.
 const remoteOpenResolutionAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -77,7 +91,7 @@ const remoteOpenResolutionAtom = Atom.family((environmentId: EnvironmentId) =>
       isResolved: true,
     };
     const previous = Option.getOrNull(get.self<RemoteOpenResolution>());
-    return previous !== null && previous.isResolved && previous.state.mode === next.state.mode
+    return previous !== null && previous.isResolved && sameState(previous.state, next.state)
       ? previous
       : next;
   }).pipe(Atom.withLabel(`remote-open-resolution:${environmentId}`)),
@@ -93,4 +107,20 @@ export function useRemoteOpenResolution(environmentId: EnvironmentId | null): Re
 
 export function useRemoteOpenState(environmentId: EnvironmentId | null): RemoteOpenState {
   return useRemoteOpenResolution(environmentId).state;
+}
+
+/**
+ * The editors to offer: the environment's own, or for a workspace on a paired machine, this
+ * machine's editors that open a folder over SSH. No other editor is offered for it.
+ */
+export function useOpenInEditors(
+  remote: RemoteOpenState,
+  availableEditors: ReadonlyArray<EditorId>,
+): ReadonlyArray<EditorId> {
+  const localEditors =
+    useAtomValue(serverEnvironment.configValueAtom(usePrimaryEnvironmentId()))?.availableEditors ??
+    [];
+  return remote.mode === "mesh-ssh"
+    ? localEditors.filter((editor) => MESH_SSH_EDITOR_IDS.includes(editor))
+    : availableEditors;
 }

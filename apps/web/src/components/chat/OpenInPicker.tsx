@@ -1,5 +1,6 @@
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   EditorId,
   type EnvironmentId,
@@ -14,7 +15,8 @@ import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
-import { useRemoteOpenState } from "../../remoteOpen";
+import { useOpenInEditors, useRemoteOpenState } from "../../remoteOpen";
+import { openInEditorOverMesh } from "../../mesh/editor";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
 import { Group, GroupSeparator } from "../ui/group";
@@ -33,6 +35,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { type EditorIconOption, editorIconOptions } from "../editorIcons";
 import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import {
@@ -93,19 +96,27 @@ export const OpenInPicker = memo(function OpenInPicker({
   const panelAnchorRef = useRef<HTMLDivElement | null>(null);
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
+  const editors = useOpenInEditors(remote, availableEditors);
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const isHostEditorDenied = remote.mode === "local-exec" && !canOperateHost;
+  // A paired machine's folder opens through this machine's server, which Mesh access governs.
+  const canUseMesh = useEnvironmentScope(usePrimaryEnvironmentId(), AuthAccessWriteScope);
+  const isHostEditorDenied =
+    (remote.mode === "local-exec" && !canOperateHost) ||
+    (remote.mode === "mesh-ssh" && !canUseMesh);
   const canOpenEditor = remote.mode !== "remote-unavailable" && !isHostEditorDenied;
   const [menuOpen, setMenuOpen] = useComposerMenuState(isHostEditorDenied);
-  const [preferredEditor, setPreferredEditor] = usePreferredEditor(availableEditors);
+  const [preferredEditor, setPreferredEditor] = usePreferredEditor(editors);
   const isEditorUnavailable = (editor: EditorId | null) =>
     editor === "file-manager" && fileManagerAction === "unavailable";
 
   const openInEditor = async (editorId: EditorId | null): Promise<boolean> => {
     if (!openInCwd) return false;
     const editor = editorId ?? preferredEditor;
-    if (!editor || isEditorUnavailable(editor)) return false;
-    if (remote.mode === "remote-unavailable") return false;
+    if (!editor || isEditorUnavailable(editor) || !canOpenEditor) return false;
+    if (remote.mode === "mesh-ssh") {
+      setPreferredEditor(editor);
+      return openInEditorOverMesh({ instanceId: remote.instanceId, path: openInCwd, editor });
+    }
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return false;
     const result = openInEditorMutation({
       environmentId,
@@ -125,7 +136,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   );
 
   const backgroundThread = use(BackgroundThreadContext);
-  const options = resolveOpenInOptions(navigator.platform, availableEditors, messages);
+  const options = resolveOpenInOptions(navigator.platform, editors, messages);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
   const primaryLabel = isPanel
     ? primaryOption
@@ -148,7 +159,11 @@ export const OpenInPicker = memo(function OpenInPicker({
         <>
           {options.length === 0 && (
             <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-              <T>No installed editors found</T>
+              {remote.mode === "mesh-ssh" ? (
+                <T>No installed editor here opens a folder on another machine over SSH</T>
+              ) : (
+                <T>No installed editors found</T>
+              )}
             </MenuItem>
           )}
           {options.map(({ label, Icon, value, kind }) => (

@@ -17,7 +17,7 @@ import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import * as MeshApi from "~/mesh/api";
-import { meshStatusAtom } from "~/mesh/state";
+import { meshSshStatusAtom, meshStatusAtom } from "~/mesh/state";
 import { meshRequestUpdate, meshServerUpdatesAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
@@ -142,6 +142,65 @@ function UpdatablePairedServers({
 
 const isOpen = (pairing: MeshPairing) =>
   pairing.state === "pending" || pairing.state === "approved";
+
+/** The OpenSSH aliases `ssh` and remote editors use to reach paired servers over the Mesh. */
+function MeshSshAliases({
+  servers,
+  canManage,
+}: {
+  readonly servers: ReadonlyArray<MeshPairedServer>;
+  readonly canManage: boolean;
+}) {
+  const gt = useGT();
+  const atom = meshSshStatusAtom(servers.map((server) => server.instanceId).join(","));
+  const status = AsyncResult.getOrElse(useAtomValue(atom), () => null);
+  const refresh = useAtomRefresh(atom);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (status === null || !status.supported) return null;
+
+  const write = async () => {
+    setPending(true);
+    setFailure(null);
+    const exit = await Effect.runPromiseExit(MeshApi.refreshSsh);
+    if (Exit.isFailure(exit)) {
+      const error = Cause.squash(exit.cause);
+      setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
+    }
+    refresh();
+    setPending(false);
+  };
+  const hosts = status.aliases.map((alias) => alias.host).join(", ");
+  return (
+    <SettingsRow
+      title={gt`SSH aliases`}
+      description={
+        status.aliases.length === 0
+          ? gt`Write an OpenSSH alias for each paired server, so SSH and remote editors reach it over Noli Mesh.`
+          : status.included
+            ? gt`${{ hosts }}: SSH and remote editors reach them over Noli Mesh.`
+            : gt`Written as ${{ hosts }}, but ${{ file: "~/.ssh/config" }} does not include them yet.`
+      }
+      status={
+        failure ? (
+          <span role="alert" className="block text-destructive">
+            {failure}
+          </span>
+        ) : null
+      }
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={pending || !canManage}
+          onClick={() => void write()}
+        >
+          {status.aliases.length === 0 ? gt`Write aliases` : gt`Refresh aliases`}
+        </Button>
+      }
+    />
+  );
+}
 
 function Comparison({ code }: { readonly code: string }) {
   const gt = useGT();
@@ -331,6 +390,9 @@ export function MeshSettings() {
           action(gt`Forget`, { _tag: "forgetServer", instanceId: server.instanceId }, true)
         }
       />
+      {status.servers.length > 0 ? (
+        <MeshSshAliases servers={status.servers} canManage={canManage} />
+      ) : null}
       {status.controllers.map((controller) => (
         <SettingsRow
           key={controller.controllerId}

@@ -15,7 +15,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { EDITORS } from "@noli/contracts";
+import { EDITORS, type EditorId, MESH_SSH_EDITOR_IDS } from "@noli/contracts";
 import { resolveEditorCommand } from "@noli/shared/editor";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
@@ -1103,3 +1103,24 @@ it.effect.each([{ platform: "win32", install: "Programs/Devin/bin/devin-desktop.
       }
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it("opens a paired machine's folder over its SSH alias in each remote-SSH editor", () => {
+  const remote = (editor: EditorId) =>
+    ExternalLauncher.remoteEditorArgs({
+      editor,
+      host: "noli-build-box",
+      path: "/home/me/my project#1",
+    });
+  for (const editor of ["vscode", "vscode-insiders", "cursor"] as const) {
+    assert.deepEqual(remote(editor), [
+      "--new-window",
+      "--remote",
+      "ssh-remote+noli-build-box",
+      "/home/me/my project#1",
+    ]);
+  }
+  assert.deepEqual(remote("zed"), ["ssh://noli-build-box/home/me/my%20project%231"]);
+  // Every editor offered for a remote workspace can open one; any other is never offered.
+  for (const editor of MESH_SSH_EDITOR_IDS) assert.isDefined(remote(editor));
+  assert.isUndefined(remote("idea"));
+});

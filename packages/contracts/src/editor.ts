@@ -152,6 +152,14 @@ export const EDITORS = [
 export const EditorId = Schema.Literals(EDITORS.map((e) => e.id));
 export type EditorId = typeof EditorId.Type;
 
+/** Editors that open a folder on a paired machine through its Mesh SSH alias. */
+export const MESH_SSH_EDITOR_IDS: ReadonlyArray<EditorId> = [
+  "vscode",
+  "vscode-insiders",
+  "cursor",
+  "zed",
+];
+
 export const FileManagerRevealKind = Schema.Literals(["finder", "file-explorer", "files"]);
 export type FileManagerRevealKind = typeof FileManagerRevealKind.Type;
 

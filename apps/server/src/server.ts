@@ -50,6 +50,7 @@ import * as MeshHttp from "./mesh/http.ts";
 import * as MeshIngress from "./mesh/MeshIngress.ts";
 import * as MeshPaths from "./mesh/MeshPaths.ts";
 import * as MeshSessions from "./mesh/MeshSessions.ts";
+import * as MeshSsh from "./mesh/MeshSsh.ts";
 import * as UserService from "./service/UserService.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
@@ -539,6 +540,7 @@ const layerAuth = EnvironmentAuth.layer.pipe(
 // Above the auth layer in every pipe: a controller's session is issued by the same session store.
 // Peer links reach paired servers through the same forward ports.
 const layerMesh = Mesh.layer.pipe(
+  Layer.provideMerge(MeshSsh.layer),
   Layer.provideMerge(MeshSessions.layer),
   Layer.provideMerge(MeshForward.layer),
   Layer.provideMerge(layerMeshTransport),

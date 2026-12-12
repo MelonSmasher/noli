@@ -16,3 +16,11 @@ export const meshStatusAtom = Atom.make(
     Stream.mapEffect(() => MeshApi.status.pipe(Effect.orElseSucceed(() => null))),
   ),
 ).pipe(Atom.withLabel("mesh:status"));
+
+/**
+ * This machine's OpenSSH aliases for its paired machines, read again whenever the paired
+ * machines change (keyed by their ids), and after writing them.
+ */
+export const meshSshStatusAtom = Atom.family((_pairedInstanceIds: string) =>
+  Atom.make(MeshApi.sshStatus).pipe(Atom.withLabel("mesh:ssh")),
+);

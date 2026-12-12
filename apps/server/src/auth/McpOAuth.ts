@@ -568,6 +568,7 @@ const make = Effect.gen(function* () {
           access: pending.access,
           peerLink: pending.peerLink,
           client: deriveAuthClientMetadata({ request }),
+          request,
           approvedAtRevocationCount: pending.approvedAtRevocationCount,
         })
         .pipe(

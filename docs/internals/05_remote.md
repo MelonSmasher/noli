@@ -47,6 +47,17 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   linking server resolves its own Mesh forward port on every use, since that port changes on
   restart. Over the Mesh ingress the receiving server admits the link's MCP session besides the
   controller's own Mesh session, and opens only `/mcp` and the OAuth steps a link's sign-in takes.
+  A link session issued over the ingress is bound to the controller that signed in (a signed
+  claim) and refused from any other.
+
+## Editors and SSH reach a paired machine through this one
+
+"Open in editor" for a workspace on a paired machine runs on this machine's own server, never on
+the paired one, which would open the editor on its own desktop. This server keeps a managed
+OpenSSH alias per paired machine ([`MeshSsh`](../../apps/server/src/mesh/MeshSsh.ts)) whose
+ProxyCommand is `noli mesh ssh-proxy`, so the editor's SSH runs over the helper's `ssh_dial` and
+never names an address. The host key comes from the helper's `ssh_info` and is never re-pinned.
+A chat-only grant refuses SSH; that is not a lost pairing, so it never asks to pair again.
 
 ## Desktop previews tunnel loopback
 

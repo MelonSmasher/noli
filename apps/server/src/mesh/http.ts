@@ -4,6 +4,8 @@ import {
   AuthEnvironmentMaintainScope,
   type AuthEnvironmentScope,
   MeshCommand,
+  MeshError,
+  MeshOpenInEditorInput,
   MeshOpenRouteInput,
   type MeshSessionGrant,
   type MeshSessionRefusal,
@@ -21,11 +23,13 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import packageJson from "../../package.json" with { type: "json" };
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshIngress from "./MeshIngress.ts";
 import * as MeshSessions from "./MeshSessions.ts";
+import * as MeshSsh from "./MeshSsh.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const notFound = HttpServerResponse.empty({ status: 404 });
@@ -235,10 +239,74 @@ const layerRouteRoute = HttpRouter.add(
   }),
 );
 
+const layerSshRoutes = Layer.mergeAll(
+  HttpRouter.add(
+    "GET",
+    "/api/mesh/ssh",
+    Effect.gen(function* () {
+      if (!(yield* localSession(AuthAccessReadScope))) return unauthorized;
+      return HttpServerResponse.jsonUnsafe(yield* (yield* MeshSsh.MeshSsh).status, {
+        headers: NO_STORE,
+      });
+    }),
+  ),
+  HttpRouter.add(
+    "POST",
+    "/api/mesh/ssh",
+    Effect.gen(function* () {
+      if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
+      return yield* (yield* MeshSsh.MeshSsh).refresh.pipe(
+        Effect.map((status) => HttpServerResponse.jsonUnsafe(status, { headers: NO_STORE })),
+        Effect.catch((error) => Effect.succeed(meshFailure(error))),
+      );
+    }),
+  ),
+);
+
+const decodeOpenInEditor = Schema.decodeUnknownEffect(MeshOpenInEditorInput);
+
+/**
+ * Opens a folder on a paired server in an editor on this machine. It runs here, never on that
+ * server: the editor reaches the folder over the server's managed OpenSSH alias.
+ */
+const layerEditorRoute = HttpRouter.add(
+  "POST",
+  "/api/mesh/editor",
+  Effect.gen(function* () {
+    if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const input = yield* request.json.pipe(Effect.flatMap(decodeOpenInEditor), Effect.option);
+    if (
+      Option.isNone(input) ||
+      !input.value.path.startsWith("/") ||
+      /[\0-\x1f\x7f]/.test(input.value.path)
+    ) {
+      return badRequest;
+    }
+    const { instanceId, path, editor } = input.value;
+    const launcher = yield* ExternalLauncher.ExternalLauncher;
+    return yield* (yield* MeshSsh.MeshSsh).aliasFor(instanceId).pipe(
+      Effect.flatMap((host) =>
+        launcher
+          .launchRemoteEditor({ editor, host, path })
+          .pipe(
+            Effect.mapError(
+              (error) => new MeshError({ reason: "rejected", detail: error.message }),
+            ),
+          ),
+      ),
+      Effect.map(() => HttpServerResponse.jsonUnsafe({}, { headers: NO_STORE })),
+      Effect.catch((error) => Effect.succeed(meshFailure(error))),
+    );
+  }),
+);
+
 export const layerRoutes = Layer.mergeAll(
   layerSessionRoute,
   layerUpdateRoutes,
   layerStatusRoute,
   layerCommandRoute,
   layerRouteRoute,
+  layerSshRoutes,
+  layerEditorRoute,
 );

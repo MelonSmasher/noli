@@ -7,7 +7,8 @@ import { editorLabelForPlatform } from "../../editorLabels";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 import { m } from "../../i18n/messages";
 import { announce } from "../../lib/announce";
-import { useRemoteOpenState } from "../../remoteOpen";
+import { openInEditorOverMesh } from "../../mesh/editor";
+import { useOpenInEditors, useRemoteOpenState } from "../../remoteOpen";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -52,7 +53,7 @@ export function useOpenFavoriteEditorShortcut({
 }) {
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
-  const [preferredEditor] = usePreferredEditor(availableEditors);
+  const [preferredEditor] = usePreferredEditor(useOpenInEditors(remote, availableEditors));
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
   useEffect(() => {
@@ -68,14 +69,22 @@ export function useOpenFavoriteEditorShortcut({
 
       event.preventDefault();
       const label = editorLabelForPlatform(preferredEditor, navigator.platform);
-      void openInEditorMutation({
-        environmentId,
-        input: {
-          cwd: openInCwd,
-          editor: preferredEditor,
-        },
-      }).then((result) => {
-        if (result._tag === "Success") announce(m(msg`Opened in ${{ editor: label }}`));
+      const opened =
+        remote.mode === "mesh-ssh"
+          ? openInEditorOverMesh({
+              instanceId: remote.instanceId,
+              path: openInCwd,
+              editor: preferredEditor,
+            })
+          : openInEditorMutation({
+              environmentId,
+              input: {
+                cwd: openInCwd,
+                editor: preferredEditor,
+              },
+            }).then((result) => result._tag === "Success");
+      void opened.then((success) => {
+        if (success) announce(m(msg`Opened in ${{ editor: label }}`));
       });
     };
     window.addEventListener("keydown", handler);

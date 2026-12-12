@@ -20276,5 +20276,14 @@
   "4b615738deb70c94": "Atualizar todos",
   "0884cb572e2ae0e6": "Esse servidor não aceita mais este dispositivo. Pareie-o novamente.",
   "62a5f73f44c2e074": "Coincidem, aprovar com sincronização da frota",
-  "27b930ff9efeba86": "Ela pode usar esta máquina e sincronizar com ela."
+  "27b930ff9efeba86": "Ela pode usar esta máquina e sincronizar com ela.",
+  "4033f03ee632a7e4": "Não foi possível abrir o editor",
+  "dc957650006e4fb5": "Esta máquina permite apenas chat a partir deste dispositivo.",
+  "20fa67b6b23c9af6": "Nenhum editor instalado aqui abre uma pasta em outra máquina por SSH",
+  "cd99154efbaa372f": "Aliases SSH",
+  "b507034ef7002f6d": "Grave um alias do OpenSSH para cada servidor pareado, para que o SSH e editores remotos o alcancem pelo Noli Mesh.",
+  "b2250993b2b557ae": [["hosts"], ": o SSH e editores remotos os alcançam pelo Noli Mesh."],
+  "36b15a7c5e55bd2e": ["Gravados como ", ["hosts"], ", mas ", ["file"], " ainda não os inclui."],
+  "1ea71709e9dfa962": "Gravar aliases",
+  "5223508a865c2493": "Atualizar aliases"
 }

@@ -20071,5 +20071,14 @@
   "4b615738deb70c94": "Update all",
   "0884cb572e2ae0e6": "That server no longer lets this device in. Pair with it again.",
   "62a5f73f44c2e074": "They match, approve with fleet sync",
-  "27b930ff9efeba86": "It can use this machine and sync with it."
+  "27b930ff9efeba86": "It can use this machine and sync with it.",
+  "4033f03ee632a7e4": "Could not open the editor",
+  "dc957650006e4fb5": "This machine allows chat only from this device.",
+  "20fa67b6b23c9af6": "No installed editor here opens a folder on another machine over SSH",
+  "cd99154efbaa372f": "SSH aliases",
+  "b507034ef7002f6d": "Write an OpenSSH alias for each paired server, so SSH and remote editors reach it over Noli Mesh.",
+  "b2250993b2b557ae": [["hosts"], ": SSH and remote editors reach them over Noli Mesh."],
+  "36b15a7c5e55bd2e": ["Written as ", ["hosts"], ", but ", ["file"], " does not include them yet."],
+  "1ea71709e9dfa962": "Write aliases",
+  "5223508a865c2493": "Refresh aliases"
 }

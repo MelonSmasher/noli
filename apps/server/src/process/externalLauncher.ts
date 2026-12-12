@@ -536,8 +536,59 @@ export class ExternalLauncher extends Context.Service<
     >;
     readonly launchBrowser: (target: string) => Effect.Effect<void, ExternalLauncherError>;
     readonly launchEditor: (input: LaunchEditorInput) => Effect.Effect<void, ExternalLauncherError>;
+    /** Opens `path` on the machine behind the OpenSSH alias `host`, in an editor on this one. */
+    readonly launchRemoteEditor: (
+      input: RemoteEditorInput,
+    ) => Effect.Effect<void, ExternalLauncherError>;
   }
 >()("noli/process/externalLauncher") {}
+
+export interface RemoteEditorInput {
+  readonly editor: EditorId;
+  readonly host: string;
+  /** Absolute, on the remote machine. */
+  readonly path: string;
+}
+
+/**
+ * The editor arguments that open a remote folder over OpenSSH, or undefined for an editor with no
+ * remote-SSH support. VS Code and Cursor take Remote-SSH's authority; Zed takes an ssh:// URL.
+ */
+export const remoteEditorArgs = (input: RemoteEditorInput): ReadonlyArray<string> | undefined => {
+  switch (input.editor) {
+    case "vscode":
+    case "vscode-insiders":
+    case "cursor":
+      return ["--new-window", "--remote", `ssh-remote+${input.host}`, input.path];
+    case "zed":
+      return [`ssh://${input.host}${input.path.split("/").map(encodeURIComponent).join("/")}`];
+    default:
+      return undefined;
+  }
+};
+
+const launchRemoteEditor = Effect.fn("externalLauncher.launchRemoteEditor")(function* (
+  input: RemoteEditorInput,
+) {
+  const editorDef = EDITORS.find((editor) => editor.id === input.editor);
+  const args = remoteEditorArgs(input);
+  if (editorDef === undefined || args === undefined) {
+    return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
+  }
+  const resolved = yield* resolveEditorCommand(editorDef, yield* readEditorEnv());
+  if (Option.isNone(resolved)) {
+    return yield* new ExternalLauncherCommandNotFoundError({
+      editor: input.editor,
+      command: editorDef.commands?.[0] ?? input.editor,
+    });
+  }
+  yield* launchEditorProcess({
+    editor: input.editor,
+    target: `${input.host}:${input.path}`,
+    command: resolved.value.command,
+    args: [...resolved.value.baseArgs, ...args],
+  });
+});
 
 const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
   input: LaunchEditorInput,
@@ -1094,6 +1145,12 @@ export const make = Effect.gen(function* () {
         return yield* provideCommandResolutionServices(
           launchEditor(input, cachedStockWindowsFolderClasses),
         );
+      },
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    ),
+    launchRemoteEditor: Effect.fnUntraced(
+      function* (input) {
+        return yield* provideCommandResolutionServices(launchRemoteEditor(input));
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     ),

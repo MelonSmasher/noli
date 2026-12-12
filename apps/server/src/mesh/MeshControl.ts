@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { type MeshControllerRole, meshOffersFleetSync } from "@noli/contracts";
+import { type MeshControllerRole, MeshError, meshOffersFleetSync } from "@noli/contracts";
 
 import * as MeshPaths from "./MeshPaths.ts";
 
@@ -55,14 +55,48 @@ export class MeshHelperDeniedError extends Schema.TaggedError<MeshHelperDeniedEr
   }
 }
 
-/** The helper's text for Mesh Core's `ErrDenied`; the control protocol has no error codes. */
+/**
+ * The paired server holds a grant for this device, but a chat-only one: it refuses SSH, so
+ * terminals and editors cannot reach it. Pairing again would not change that.
+ */
+export class MeshHelperChatOnlyError extends Schema.TaggedError<MeshHelperChatOnlyError>()(
+  "MeshHelperChatOnlyError",
+  {},
+) {
+  override get message(): string {
+    return "This machine allows chat only from this device.";
+  }
+}
+
+// Mesh Core's `ErrDenied` and `ErrSSHNotGranted`; the control protocol has no error codes.
 const HELPER_DENIED_TEXT = "the paired server refused this device; pair with it again";
+const HELPER_SSH_NOT_GRANTED_TEXT = "the paired server does not allow SSH for this device";
 
 export type MeshControlError =
   | MeshHelperUnavailableError
   | MeshHelperRejectedError
   | MeshHelperDeniedError
+  | MeshHelperChatOnlyError
   | MeshHelperProtocolError;
+
+/** The error for a refusal the helper reported as `text`. */
+export const helperRefusal = (text: string) =>
+  text === HELPER_DENIED_TEXT
+    ? new MeshHelperDeniedError({})
+    : text === HELPER_SSH_NOT_GRANTED_TEXT
+      ? new MeshHelperChatOnlyError({})
+      : new MeshHelperRejectedError({ detail: text.slice(0, 1024) });
+
+const MESH_ERROR_REASONS = {
+  MeshHelperRejectedError: "rejected",
+  MeshHelperDeniedError: "denied",
+  MeshHelperChatOnlyError: "chat_only",
+  MeshHelperUnavailableError: "unavailable",
+  MeshHelperProtocolError: "protocol",
+} as const satisfies Record<MeshControlError["_tag"], MeshError["reason"]>;
+
+export const toMeshError = (error: MeshControlError) =>
+  new MeshError({ reason: MESH_ERROR_REASONS[error._tag], detail: error.message });
 
 const HelperPairing = Schema.Struct({
   request_id: Schema.String,
@@ -131,6 +165,7 @@ const ControlResponse = Schema.fromJsonString(
 const decodeControlResponse = Schema.decodeUnknownEffect(ControlResponse);
 const decodeStatus = Schema.decodeUnknownEffect(HelperStatus);
 const decodePairing = Schema.decodeUnknownEffect(HelperPairing);
+const decodeSshInfo = Schema.decodeUnknownEffect(Schema.Struct({ host_key: Schema.String }));
 
 export class MeshControl extends Context.Service<
   MeshControl,
@@ -147,6 +182,10 @@ export class MeshControl extends Context.Service<
      * the grant; this never names a network address. The caller owns the paused socket.
      */
     readonly dial: (instanceId: string) => Effect.Effect<NodeNet.Socket, MeshControlError>;
+    /** The SSH host key a paired server's helper serves, checked by the helper against its pin. */
+    readonly sshInfo: (instanceId: string) => Effect.Effect<string, MeshControlError>;
+    /** Like `dial`, to the paired server's SSH service. A chat-only grant refuses it. */
+    readonly sshDial: (instanceId: string) => Effect.Effect<NodeNet.Socket, MeshControlError>;
   }
 >()("noli/mesh/MeshControl") {}
 
@@ -206,8 +245,7 @@ const make = Effect.gen(function* () {
     );
     if (!response.ok) {
       socket.destroy();
-      if (response.error === HELPER_DENIED_TEXT) return yield* new MeshHelperDeniedError({});
-      return yield* new MeshHelperRejectedError({ detail: response.error.slice(0, 1024) });
+      return yield* helperRefusal(response.error);
     }
     return { value: response.value, socket };
   });
@@ -237,6 +275,15 @@ const make = Effect.gen(function* () {
     }),
     dial: Effect.fn("MeshControl.dial")(function* (instanceId) {
       return (yield* call({ op: "dial", instance_id: instanceId }, true)).socket;
+    }),
+    sshInfo: Effect.fn("MeshControl.sshInfo")(function* (instanceId) {
+      const { value } = yield* call({ op: "ssh_info", instance_id: instanceId }, false);
+      return (yield* decodeSshInfo(value).pipe(
+        Effect.mapError((cause) => new MeshHelperProtocolError({ cause })),
+      )).host_key;
+    }),
+    sshDial: Effect.fn("MeshControl.sshDial")(function* (instanceId) {
+      return (yield* call({ op: "ssh_dial", instance_id: instanceId }, true)).socket;
     }),
   });
 });

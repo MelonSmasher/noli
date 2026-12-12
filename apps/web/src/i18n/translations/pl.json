@@ -21755,5 +21755,20 @@
   "4b615738deb70c94": "Zaktualizuj wszystkie",
   "0884cb572e2ae0e6": "Ten serwer nie wpuszcza już tego urządzenia. Sparuj je ponownie.",
   "62a5f73f44c2e074": "Zgadzają się, zatwierdź z synchronizacją floty",
-  "27b930ff9efeba86": "Może korzystać z tego komputera i synchronizować się z nim."
+  "27b930ff9efeba86": "Może korzystać z tego komputera i synchronizować się z nim.",
+  "4033f03ee632a7e4": "Nie udało się otworzyć edytora",
+  "dc957650006e4fb5": "Ta maszyna pozwala temu urządzeniu tylko na czat.",
+  "20fa67b6b23c9af6": "Żaden zainstalowany tu edytor nie otwiera folderu na innej maszynie przez SSH",
+  "cd99154efbaa372f": "Aliasy SSH",
+  "b507034ef7002f6d": "Zapisz alias OpenSSH dla każdego sparowanego serwera, aby SSH i zdalne edytory docierały do niego przez Noli Mesh.",
+  "b2250993b2b557ae": [["hosts"], ": SSH i zdalne edytory docierają do nich przez Noli Mesh."],
+  "36b15a7c5e55bd2e": [
+    "Zapisane jako ",
+    ["hosts"],
+    ", ale ",
+    ["file"],
+    " jeszcze ich nie dołącza."
+  ],
+  "1ea71709e9dfa962": "Zapisz aliasy",
+  "5223508a865c2493": "Odśwież aliasy"
 }
