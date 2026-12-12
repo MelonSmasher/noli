@@ -23,6 +23,8 @@ import { checkpointWorkspace } from "@noli/provider-testing/replayWorkspace";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import * as ProviderContinuationRequests from "@noli/provider-core/server/ProviderContinuationRequests";
+import { layerSoloFleet } from "../../accounts/AccountRefresher.testkit.ts";
+import * as AccountStore from "../../accounts/AccountStore.ts";
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../../config.ts";
 import * as McpSessionRegistryTestkit from "../../mcp/McpSessionRegistry.testkit.ts";
@@ -376,6 +378,9 @@ export function layerWithRegistry<Error>(
       resolve: (input) => Effect.succeed({ selection: input.selection }),
     }),
     AutoSelectionTestkit.layerPassthrough,
+    // A replay renews no sign-in, so a turn that fails one never waits for another machine's.
+    Layer.mock(AccountStore.AccountStore)({ list: Effect.succeed([]) }),
+    layerSoloFleet,
   );
   const layerReplayRuntime = Layer.mergeAll(
     RuntimeLayer.layerCore,

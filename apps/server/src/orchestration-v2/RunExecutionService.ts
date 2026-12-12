@@ -60,6 +60,7 @@ import {
 } from "@noli/provider-core/server/failure";
 import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import * as RunFinalizationService from "./RunFinalizationService.ts";
+import * as RenewalResume from "./RenewalResume.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
@@ -725,6 +726,7 @@ export const layer: Layer.Layer<
   | PreviewAgentActivity.PreviewAgentActivity
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | ThreadCommandExecutor.ThreadCommandExecutor
+  | RenewalResume.RenewalResume
 > = Layer.effect(
   RunExecutionServiceV2,
   Effect.gen(function* () {
@@ -739,6 +741,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+    const renewalResume = yield* RenewalResume.RenewalResume;
 
     const writeFinalRunEvents = Effect.fn("RunExecutionService.writeFinalRunEvents")(
       function* (input: {
@@ -1990,7 +1993,12 @@ export const layer: Layer.Layer<
               event.type === "idle_flush"
                 ? flushIdleAssistantText(event.at)
                 : Effect.gen(function* () {
-                    yield* ingestEvent(yield* routeEvent(event));
+                    yield* renewalResume.ingest({
+                      routed: yield* routeEvent(event),
+                      run: input.run,
+                      session: input.session,
+                      ingest: ingestEvent,
+                    });
                   }),
             Effect.gen(function* () {
               if (yield* agentTurnsSettled) yield* endPreviewActivity;

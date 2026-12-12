@@ -257,7 +257,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       ["messages", "runs", "providerTurns", "attempts", "runtimeRequests", "turnItems"],
       { messageIds: [messageId], turnItemTypes: ["secret_request"] },
     );
+    // A renewal is the app's own doing, not a restart the setting governs.
     if (
+      input.cause !== "credential_renewed" &&
       !resolveProjectSettings(enabled, projection.thread.projectId).settings
         .continueThreadsAfterServerUpdate
     )
@@ -345,11 +347,13 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
           source: { kind: "system" },
           outcome: "updated",
           summary:
-            input.cause === "provider_exit"
-              ? "The agent runtime exited and stopped background work"
-              : note.settled
-                ? "Noli restarted and stopped background work"
-                : "Noli restarted and resumed this turn",
+            input.cause === "credential_renewed"
+              ? "The account's sign-in was renewed, so this turn resumed"
+              : input.cause === "provider_exit"
+                ? "The agent runtime exited and stopped background work"
+                : note.settled
+                  ? "Noli restarted and stopped background work"
+                  : "Noli restarted and resumed this turn",
           detail: text,
         },
         attachments: [],

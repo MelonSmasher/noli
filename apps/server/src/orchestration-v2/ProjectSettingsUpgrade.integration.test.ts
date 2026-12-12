@@ -1,3 +1,4 @@
+import { layerSoloFleet } from "../accounts/AccountRefresher.testkit.ts";
 import * as AccountResolverTestkit from "../routing/AccountResolver.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -163,6 +164,7 @@ const layerRuntime = (dbPath: string) => {
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(ModelManifest.layerTest),
     Layer.provide(AccountResolverTestkit.layerAccounts()),
+    Layer.provide(layerSoloFleet),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: () => Effect.undefined,

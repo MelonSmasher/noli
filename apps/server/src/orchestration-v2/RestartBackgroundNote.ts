@@ -136,8 +136,17 @@ export function cancelledRosterTaskWork(task: OrchestrationV2PendingBackgroundTa
 
 const MAX_NOTE_ENTRIES = 10;
 
-/** Why background work stopped: a Noli server restart, or the provider process exiting under a live server. */
-export type BackgroundWorkLossCause = "server_restart" | "provider_exit";
+/**
+ * Why background work stopped: a Noli server restart, the provider process exiting under a live
+ * server, or the agent runtime restarting on its account's renewed sign-in.
+ */
+export type BackgroundWorkLossCause = "server_restart" | "provider_exit" | "credential_renewed";
+
+const BACKGROUND_WORK_LOSS: Record<BackgroundWorkLossCause, string> = {
+  server_restart: "the Noli server restarted",
+  provider_exit: "the agent runtime process exited",
+  credential_renewed: "the agent runtime restarted on its account's renewed sign-in",
+};
 
 /** Bounds entries and labels to protect the context budget. */
 export function restartCancelledBackgroundWorkNote(
@@ -146,7 +155,7 @@ export function restartCancelledBackgroundWorkNote(
 ): string {
   const omitted = work.length - MAX_NOTE_ENTRIES;
   return [
-    `Note: ${cause === "provider_exit" ? "the agent runtime process exited" : "the Noli server restarted"}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
+    `Note: ${BACKGROUND_WORK_LOSS[cause]}, and this background work was cancelled before it finished. It will not report back on its own, so resume or restart what you still need and wait for its result:`,
     ...work.slice(0, MAX_NOTE_ENTRIES).map((entry) => `- ${entry.kind}: ${entry.label}`),
     ...(omitted > 0 ? [`- and ${omitted} more`] : []),
   ].join("\n");

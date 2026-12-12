@@ -111,6 +111,9 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
+import { layerSoloFleet } from "../accounts/AccountRefresher.testkit.ts";
+import * as RenewalResume from "./RenewalResume.ts";
+import { continueRestartedRun } from "./RestartContinuation.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import { shellStreamItemFromThreadShell } from "./ShellStream.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -319,6 +322,7 @@ const layerProviderInstanceRegistryOf = (
 ) =>
   Layer.mergeAll(
     AccountResolverTestkit.layerAccounts(accounts, providers),
+    layerSoloFleet,
     ModelManifest.layerTest,
     Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
       getInstance: (instanceId) =>
@@ -5756,6 +5760,187 @@ it.layer(layerTest)("account fallback", (it) => {
       yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 1));
       assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 3);
       assert.isNull(FallbackPlan.fallbackSource(moved, switchWhen));
+    }),
+  );
+});
+
+// Noli: a turn its renewed sign-in revoked resumes on the same account instead of moving.
+const layerRenewalTest = RenewalResume.layer.pipe(
+  Layer.provide(Layer.merge(AccountResolverTestkit.layerAccounts(), layerSoloFleet)),
+  Layer.provideMerge(layerTest),
+);
+
+it.layer(layerRenewalTest)("renewal resume", (it) => {
+  const renewalAccount = AccountId.make("00000000-0000-4000-8000-0000000000e2");
+  const failTurnOnAuth = (threadId: ThreadId, credentialChanged: boolean) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const renewal = yield* RenewalResume.RenewalResume;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Renewal",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:message`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:message`),
+        text: "Refactor the parser.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      assert.isNotNull(run.rootNodeId);
+      const failure = {
+        class: "provider_error" as const,
+        reason: "auth" as const,
+        message: "Failed to authenticate: OAuth token revoked.",
+        code: "authentication_failed",
+        retryable: false,
+      };
+      yield* renewal.ingest({
+        routed: {
+          accepted: true,
+          event: {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: run.providerThreadId!,
+            providerTurnId: ProviderTurnId.make(`${threadId}:turn`),
+            runOrdinal: run.ordinal,
+            failureItemOrdinal: 2,
+            status: "failed",
+            failure,
+            threadDisposition: "reusable",
+          },
+        },
+        // The decision reads the run's account; the stored run keeps the registered instance.
+        run: { ...run, providerInstanceId: accountInstanceId(renewalAccount) },
+        session: {
+          providerSessionId: ProviderSessionId.make(`${threadId}:session`),
+          credentialChanged: Effect.succeed(credentialChanged),
+        },
+        // What run execution persists for a root terminal: its error item, then the settled run.
+        ingest: ({ event }) =>
+          Effect.gen(function* () {
+            if (event.type !== "turn.terminal") return;
+            const now = yield* DateTime.now;
+            yield* eventSink.write({
+              events: [
+                ...(event.status === "failed"
+                  ? [
+                      {
+                        id: EventId.make(`${threadId}:error`),
+                        type: "turn-item.updated" as const,
+                        threadId,
+                        runId: run.id,
+                        nodeId: run.rootNodeId!,
+                        providerInstanceId: run.providerInstanceId,
+                        occurredAt: now,
+                        payload: {
+                          id: TurnItemId.make(`${threadId}:error`),
+                          type: "error" as const,
+                          threadId,
+                          runId: run.id,
+                          nodeId: run.rootNodeId,
+                          providerThreadId: run.providerThreadId,
+                          providerTurnId: null,
+                          nativeItemRef: null,
+                          parentItemId: null,
+                          ordinal: 2,
+                          status: "failed" as const,
+                          title: "Provider failure",
+                          startedAt: now,
+                          completedAt: now,
+                          updatedAt: now,
+                          failure: event.failure,
+                        },
+                      },
+                    ]
+                  : []),
+                {
+                  id: EventId.make(`${threadId}:settled`),
+                  type: "run.updated",
+                  threadId,
+                  runId: run.id,
+                  nodeId: run.rootNodeId!,
+                  providerInstanceId: run.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...run, status: event.status, completedAt: now },
+                },
+              ],
+            });
+          }).pipe(Effect.orDie),
+      });
+      return run;
+    });
+  const switchWhen = { limitReached: true, unavailable: true, overloaded: false };
+
+  it.effect("settles the turn as cancelled and continues it on the same selection", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("runtime-layer-renewal");
+      const run = yield* failTurnOnAuth(threadId, true);
+
+      const settled = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(settled.runs.find((candidate) => candidate.id === run.id)?.status, "cancelled");
+      // No error item feeds the account cooldown, and nothing is left for a fallback to move.
+      assert.isFalse(settled.turnItems.some((item) => item.type === "error"));
+      assert.isNull(FallbackPlan.fallbackSource(settled, switchWhen));
+      const queued = Option.getOrUndefined(
+        yield* outbox.get(`effect:restart-continuation:${run.id}`),
+      );
+      assert.deepEqual(queued?.request, {
+        type: "provider-runtime.continue",
+        sourceRunId: run.id,
+        cause: "credential_renewed",
+      });
+
+      yield* continueRestartedRun({ threadId, sourceRunId: run.id, cause: "credential_renewed" });
+      const resumed = yield* orchestrator.getThreadProjection(threadId);
+      const continuation = resumed.runs.filter(
+        (candidate) => candidate.restartContinuationOfRunId === run.id,
+      );
+      assert.lengthOf(continuation, 1);
+      assert.deepEqual(continuation[0]?.modelSelection, run.modelSelection);
+      const message = resumed.messages.find(
+        (candidate) => candidate.id === continuation[0]?.userMessageId,
+      );
+      assert.include(message?.text ?? "", "Continue where you left off.");
+      assert.notInclude(message?.text ?? "", "Refactor the parser.");
+      assert.equal(
+        message?.notification?.summary,
+        "The account's sign-in was renewed, so this turn resumed",
+      );
+    }),
+  );
+
+  it.effect("keeps an auth failure on an unchanged sign-in a failure that falls back", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const threadId = ThreadId.make("runtime-layer-renewal-unchanged");
+      const run = yield* failTurnOnAuth(threadId, false);
+
+      const settled = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(settled.runs.find((candidate) => candidate.id === run.id)?.status, "failed");
+      assert.isTrue(settled.turnItems.some((item) => item.type === "error"));
+      assert.equal(FallbackPlan.fallbackSource(settled, switchWhen)?.reason, "auth");
+      assert.isTrue(Option.isNone(yield* outbox.get(`effect:restart-continuation:${run.id}`)));
     }),
   );
 });
