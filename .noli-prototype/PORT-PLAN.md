@@ -30,7 +30,7 @@ Each is argued in the section named. Section 16 records what the owner has decid
 
 1. **Routing moves from requests to turns** (section 2). Noli routes every model request through a gateway. T3 has no gateway: it runs each vendor's own agent. Accounts, fallback, effort, model choice and prewalk are therefore decided once per turn, in the orchestrator.
 2. **Rewrite in TypeScript inside the T3 server. Do not embed the Rust gateway** (section 2).
-3. **Three managed harnesses** (section 5.6): Claude Code, Codex and Antigravity. They are the ones the owner holds subscriptions for, so they are the ones that can be qualified. Noli installs each client, owns its home and settings, and supplies its sign-in. There is no user-set binary or home, and nothing is imported from an existing home. Every other T3 driver is removed. OMP is not added.
+3. **Qualified managed harnesses** (section 5.6): Claude Code, Codex and Antigravity, with OpenCode to follow as the harness for custom endpoints. Noli installs each client, owns its home and settings, and supplies its sign-in. There is no user-set binary or home, and nothing is imported from an existing home. Every other T3 driver stays in the code, as upstream ships it, but unreachable behind a fork-owned allowlist; more join it as they are integrated and qualified (owner, 2026-12-12). OMP is not added.
 4. **One account is one provider instance.** Credentials live in the server's secret store and are handed to the vendor CLI at launch, without its refresh token (section 6.1).
 5. **Fleet replication is a new protocol in the fork.** It keeps Noli's design and does not interoperate with Noli 0.1.x servers. Existing installs are replaced by clean installs (section 5.5).
 6. **Forge: keep T3's source-control packages, and make `gh` and `glab` managed tools** with private config directories and replicated credentials. Noli's forge crate and Tasks are not ported (section 7).
@@ -243,7 +243,7 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 
 ### 5.6 Supported harnesses (workstream HS)
 
-**Direction, set by the owner on 2026-12-11.** The fork supports a fixed list of agent harnesses, and only as managed ones: Noli installs the client, owns its home and settings, and supplies its sign-in. A harness that Noli cannot sign in cleanly is not supported. OMP is not added.
+**Direction, set by the owner on 2026-12-11, revised 2026-12-12.** The fork offers a fixed list of qualified agent harnesses, and only as managed ones: Noli installs the client, owns its home and settings, and supplies its sign-in. The list is Claude Code, Codex and Antigravity, with OpenCode next as the harness for custom endpoints. Every other driver upstream ships is restored verbatim, so upstream merges stay clean, and kept unreachable by one fork-owned allowlist applied where drivers register (server `BUILT_IN_DRIVERS`, client `providerClients`). A driver upstream adds later is hidden until it is added to the allowlist. More harnesses join the list as Noli grows and qualifies them. OMP is not added.
 
 **Only what can be qualified ships.** The owner holds subscriptions for Claude Code, Codex and Antigravity. Those three are qualified against real accounts and shipped. A harness nobody can test against a real account is removed, not shipped untested.
 
