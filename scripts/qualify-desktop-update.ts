@@ -2,7 +2,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off globalDate:off globalFetch:off extendsNativeError:off
 // Qualifies a desktop release (port plan 8.1): an older package finds a signed offer on a loopback
 // feed, a real click on "Update and relaunch" installs it, and the new build relaunches with the
-// unsent draft intact. Linux needs xvfb-run, dbus-run-session, xdotool, xclip and ss; without FUSE,
+// unsent draft intact. Linux needs xvfb-run, dbus-run-session, xdotool and ss; without FUSE,
 // set APPIMAGE_EXTRACT_AND_RUN=1. macOS runs on Apple silicon in a logged-in session and gives
 // input over DevTools, so it needs no Accessibility permission.
 import * as NodeAssert from "node:assert/strict";
@@ -260,13 +260,6 @@ interface Host {
   input(session: DevTools): Promise<Input>;
   /** Asserts the installed package is the payload. */
   installed(sha: string): Promise<void>;
-  /**
-   * Reads the relaunched app's composer without DevTools. Null when the system has no such
-   * route; the composer is then read over DevTools in the verification launch.
-   */
-  readonly relaunchedDraft:
-    | ((baselinePid: number, row: Point, composer: Point) => Promise<string>)
-    | null;
   /** System-specific facts about the installed package, for the report. */
   extra(): Promise<Record<string, unknown>>;
 }
@@ -409,17 +402,6 @@ function linuxHost({ root, home, noliHome, old }: Scratch): Host {
     },
     async installed(sha) {
       NodeAssert.equal((await digest(appimage)).toString("hex"), sha, "Installed bytes differ");
-    },
-    // The relaunch drops command-line switches, so this process has no DevTools: real input and
-    // the X clipboard observe the restored composer.
-    async relaunchedDraft(baselinePid, row, composer) {
-      const relaunched = await until("relaunched window", () => mainWindow(baselinePid), 60_000);
-      await xdo("windowfocus", "--sync", relaunched.id, "key", "Escape");
-      await click(relaunched, row);
-      await NodeTimersPromises.setTimeout(300);
-      await click(relaunched, composer);
-      await xdo("key", "--clearmodifiers", "ctrl+a", "ctrl+c");
-      return command("timeout", ["2", "xclip", "-selection", "clipboard", "-out"]);
     },
     extra: async () => ({}),
   };
@@ -574,7 +556,6 @@ function macHost({ root, home, noliHome, old, candidate }: Scratch): Host {
         throw new Error(`The installed bundle differs from the payload: ${error.message}`);
       });
     },
-    relaunchedDraft: null,
     async extra() {
       const helper = NodePath.join(bundle, "Contents/Resources/mesh/noli-mesh");
       await NodeFSP.access(helper, NodeFS.constants.X_OK);
@@ -828,7 +809,8 @@ async function qualify(target: UpdateTarget): Promise<void> {
     );
     await input.click(row);
     const composer = await find(session, "empty composer", locate(COMPOSER, ""));
-    // No spaces: the clipboard read after the relaunch must compare byte for byte.
+    // The verification launch reads the composer over DevTools, after the draft has survived
+    // the update's relaunch and that build's restart.
     const marker = `draft-survived-desktop-update-${NodeCrypto.randomUUID()}`;
     await input.click(composer);
     await input.type(marker);
@@ -912,13 +894,6 @@ async function qualify(target: UpdateTarget): Promise<void> {
     });
     NodeAssert.equal(serverVersion, version, "The relaunched bundled server runs another version");
 
-    const { relaunchedDraft } = host;
-    if (relaunchedDraft !== null) {
-      await until("unsent draft restored after the relaunch", async () =>
-        (await relaunchedDraft(baselinePid, row, composer)) === marker ? true : undefined,
-      );
-    }
-
     await stopOwned(relaunched);
     host.launch(logs[1], env);
     const verifySession = await attach(logs[1]);
@@ -929,19 +904,17 @@ async function qualify(target: UpdateTarget): Promise<void> {
     NodeAssert.equal(verified.currentVersion, version, "The installed app reports another version");
     NodeAssert.equal(verified.recovery, null, "The installed app shows a recovery notice");
     NodeAssert.equal(verified.failure, null, "The installed app shows an update failure");
-    if (relaunchedDraft === null) {
-      const verifyInput = await host.input(verifySession);
-      await until("unsent draft restored after the relaunch", async () => {
-        await verifyInput.press("Escape");
-        const at = await verifySession.evaluate<Point | null>(
-          locate(THREAD_ROW, THREAD_TITLE, false),
-        );
-        if (at === null) return undefined;
-        await verifyInput.click(at);
-        await NodeTimersPromises.setTimeout(300);
-        return (await verifySession.evaluate<string>(COMPOSER_TEXT)) === marker ? true : undefined;
-      });
-    }
+    const verifyInput = await host.input(verifySession);
+    await until("unsent draft restored after the relaunch", async () => {
+      await verifyInput.press("Escape");
+      const at = await verifySession.evaluate<Point | null>(
+        locate(THREAD_ROW, THREAD_TITLE, false),
+      );
+      if (at === null) return undefined;
+      await verifyInput.click(at);
+      await NodeTimersPromises.setTimeout(300);
+      return (await verifySession.evaluate<string>(COMPOSER_TEXT)) === marker ? true : undefined;
+    });
     const extra = await host.extra();
     NodeAssert.deepEqual(violations, [], "The updater sent an unexpected request");
     await stopOwned(await host.main());
