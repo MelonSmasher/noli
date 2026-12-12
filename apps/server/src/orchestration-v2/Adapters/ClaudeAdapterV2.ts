@@ -6780,18 +6780,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
-        if (adapterOptions.leaseExecutable !== undefined) {
-          yield* adapterOptions.leaseExecutable.pipe(
-            Effect.mapError(
-              (cause) =>
-                new ProviderAdapter.ProviderAdapterOpenSessionError({
-                  driver: CLAUDE_PROVIDER,
-                  providerSessionId: input.providerSessionId,
-                  cause,
-                }),
-            ),
-          );
-        }
+        // openSession's own mapError wraps this once, so "not installed" stays its direct cause.
+        if (adapterOptions.leaseExecutable !== undefined) yield* adapterOptions.leaseExecutable;
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,

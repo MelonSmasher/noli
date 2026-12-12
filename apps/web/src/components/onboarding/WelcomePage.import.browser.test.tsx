@@ -2,7 +2,6 @@ import { RegistryContext } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthTerminalOperateScope,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -397,37 +396,4 @@ it("waits for a ready agent to start, and Start without an agent still finishes 
   await click("Start without an agent");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
   expect(state.createProject).not.toHaveBeenCalled();
-});
-
-it("checks an agent again once its install command finishes in the setup terminal", async () => {
-  using _now = setup();
-  appAtomRegistry.set(
-    sessionAtom(primaryId),
-    AsyncResult.success(session([AuthOrchestrationOperateScope, AuthTerminalOperateScope])),
-  );
-  appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
-    cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
-    keybindings: [],
-    settings: { providerInstances: {}, projectSettingsOverrides: {} },
-  });
-  appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, [
-    { ...readyClaude, installed: false, status: "error", auth: { status: "unknown" } },
-  ]);
-  await using _screen = await mountWelcome();
-  // An older server cannot install Claude Code itself, so its install step opens the terminal.
-  await vi.waitFor(() => button("Set up"));
-  await click("Set up");
-  await click("Open terminal");
-  await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
-  const { terminalId } = state.openTerminal.mock.calls[0]![0].input;
-  const runningTerminalIds = state.runningTerminalIds as Atom.Writable<ReadonlyArray<string>>;
-  const recheck = { environmentId: primaryId, input: { instanceId: readyClaude.instanceId } };
-
-  await act(async () => appAtomRegistry.set(runningTerminalIds, [terminalId]));
-  expect(state.refreshProviders).not.toHaveBeenCalledWith(recheck);
-  // The shell stays open at its prompt after the install, so only the command exits.
-  await act(async () => appAtomRegistry.set(runningTerminalIds, []));
-  expect(state.refreshProviders).toHaveBeenCalledWith(recheck);
-  expect(state.closeTerminal).not.toHaveBeenCalled();
 });

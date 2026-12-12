@@ -15,6 +15,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as CodexTextGeneration from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { threadTitleEvaluationCases } from "./cases.ts";
+import { evalCodexBinary, pathManagedToolStore } from "../shared/pathTools.ts";
 import {
   formatThreadTitleContext,
   type ThreadTitleMessage,
@@ -67,9 +68,10 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "noli-title-evaluation-" });
-    const generation = yield* CodexTextGeneration.makeCodexTextGeneration(
-      yield* decodeSettings({}),
-    );
+    const generation = yield* CodexTextGeneration.makeCodexTextGeneration({
+      ...(yield* decodeSettings({})),
+      binaryPath: evalCodexBinary,
+    });
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];
@@ -154,6 +156,7 @@ await Effect.runPromise(
         ProcessRunner.layer,
         SourceControlProviderRegistry.layer.pipe(
           Layer.provide(SourceControlBuiltInDrivers.layer),
+          Layer.provide(pathManagedToolStore),
           Layer.provide(FeatureFlags.layer),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer))),

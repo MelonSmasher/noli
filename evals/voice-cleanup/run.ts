@@ -18,6 +18,7 @@ import * as ServerConfig from "../../apps/server/src/config.ts";
 import { makeCodexTextGeneration } from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/textGeneration/TranscriptionPostProcessing.ts";
 import { cases } from "./cases.ts";
+import { evalCodexBinary } from "../shared/pathTools.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -55,7 +56,10 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "noli-voice-eval-" });
-    const service = yield* makeCodexTextGeneration(yield* decodeSettings({}));
+    const service = yield* makeCodexTextGeneration({
+      ...(yield* decodeSettings({})),
+      binaryPath: evalCodexBinary,
+    });
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];

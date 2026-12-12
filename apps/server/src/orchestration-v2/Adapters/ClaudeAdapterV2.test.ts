@@ -1689,6 +1689,7 @@ describe("ClaudeAdapterV2 managed executable", () => {
         assert.isTrue(
           error._tag === "ProviderAdapterOpenSessionError" &&
             isManagedToolNotInstalledError(error.cause),
+          `open failed for another reason: ${String((error.cause as { _tag?: unknown } | undefined)?._tag ?? error.cause)}`,
         );
         assert.deepEqual(executablePaths, []);
       }),

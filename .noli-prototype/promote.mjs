@@ -234,6 +234,19 @@ for (const name of ["SIGINT", "SIGTERM"]) {
 function startServer(name, log) {
   const output = fs.openSync(path.join(OUT, `server-${name}.log`), "w");
   const base = path.join(TREE, ".noli-prototype/envs", name);
+  // The managed tools' scheduled checks reach their publishers (npm, GitHub, Google) behind CDNs
+  // whose addresses change, so the outbound gate could only allow them too broadly. They stay off
+  // in these environments; the managed-tools tests cover those calls against a local feed.
+  const settingsFile = path.join(base, "userdata/settings.json");
+  const settings = fs.existsSync(settingsFile)
+    ? JSON.parse(fs.readFileSync(settingsFile, "utf8"))
+    : {};
+  if (settings.managedToolChecks !== false) {
+    fs.writeFileSync(
+      settingsFile,
+      `${JSON.stringify({ ...settings, managedToolChecks: false }, null, 2)}\n`,
+    );
+  }
   const child = spawn(
     "strace",
     [
