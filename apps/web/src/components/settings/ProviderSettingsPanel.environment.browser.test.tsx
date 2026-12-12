@@ -290,6 +290,16 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
 
+  it("opens the driver's first account when the target is its Any-account pick", async () => {
+    await setup();
+    await setAccounts([codexAccount()]);
+    await setProviders([provider(customId)]);
+    await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await expect
+      .element(page.getByRole("button", { name: `Delete instance ${customId}` }))
+      .toBeVisible();
+  });
+
   it("updates one account without rewriting provider settings", async () => {
     await setup();
     await setAccounts([codexAccount()]);

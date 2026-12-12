@@ -13,6 +13,7 @@ import {
 import {
   type AccountRecord,
   AccountSignInKind,
+  anyAccountDriverOf,
   accountDriverKind,
   accountIdOfInstance,
   accountInstanceId,
@@ -727,12 +728,16 @@ export function EnvironmentProviderSettings({
     }
   }
 
+  // An Any-account pick is named by its driver and has no row; its accounts are that driver's rows.
+  const anyAccountDriver =
+    selectedInstanceId === null ? undefined : anyAccountDriverOf(selectedInstanceId);
   const targetInstanceMissing =
     targetInstanceId !== undefined &&
     selectedInstanceId === targetInstanceId &&
-    !rows.some((row) => row.instanceId === targetInstanceId);
+    !rows.some((row) => row.instanceId === targetInstanceId || row.driver === anyAccountDriver);
   const selectedRow =
     rows.find((row) => row.instanceId === selectedInstanceId) ??
+    rows.find((row) => row.driver === anyAccountDriver) ??
     (targetInstanceMissing ? null : (rows[0] ?? null));
 
   const persistInstance = async (
