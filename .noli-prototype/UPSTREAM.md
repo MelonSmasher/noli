@@ -61,14 +61,14 @@ One command, `scripts/upstream-sync.ts <tag>`, does steps 2 to 6. Spike S6 did t
 6. **Merge** `next/upstream-noli` into a branch `next/sync-<tag>` cut from `next/staging`, with `git rerere` on.
 7. **Resolve by rule:**
 
-   | Conflict                                           | Resolution                                                                                                                                                                                                                                                                                     |
-   | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | Upstream changed lines the fork cut                | Keep the cut. Put the file on the list for section 7: it should not have been cut in place                                                                                                                                                                                                     |
-   | Upstream changed a file around one of Noli's calls | Take upstream's file and put the one call back                                                                                                                                                                                                                                                 |
-   | Upstream deleted or moved a file the fork edited   | Follow upstream and move Noli's call                                                                                                                                                                                                                                                           |
-   | A test file                                        | Take upstream's whole, or delete it whole. If upstream's whole file imports removed code (v0.1.16: relay, Connect, removed drivers), take the fork's whole and apply only upstream's changes to code the fork kept; re-add fork-only cases as a separate block. List upstream's cases left out |
-   | The lockfile                                       | Never merged. Take upstream's, add Noli's dependencies again, reinstall                                                                                                                                                                                                                        |
-   | Both sides changed the same behaviour              | Section 8: prefer upstream's                                                                                                                                                                                                                                                                   |
+   | Conflict                                           | Resolution                                                                                                                                                                                                                                                                    |
+   | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Upstream changed lines the fork cut                | Keep the cut. Put the file on the list for section 7: it should not have been cut in place                                                                                                                                                                                    |
+   | Upstream changed a file around one of Noli's calls | Take upstream's file and put the one call back                                                                                                                                                                                                                                |
+   | Upstream deleted or moved a file the fork edited   | Follow upstream and move Noli's call                                                                                                                                                                                                                                          |
+   | A test file                                        | Take upstream's whole, or delete it whole. If upstream's whole file imports removed code (v0.1.16: relay, Connect), take the fork's whole and apply only upstream's changes to code the fork kept; re-add fork-only cases as a separate block. List upstream's cases left out |
+   | The lockfile                                       | Never merged. Take upstream's, add Noli's dependencies again, reinstall                                                                                                                                                                                                       |
+   | Both sides changed the same behaviour              | Section 8: prefer upstream's                                                                                                                                                                                                                                                  |
 
 8. **Check.** Typecheck the whole repository; a merge is the one change that touches every package. Run the audit: removal gates, identity check, outbound capture against the allowed list, and the registry of Noli's calls. A new upstream file that calls removed code shows up as a type error. Fix it at the boundary, not in the new file.
 9. **Decide** the new features (section 5) and write each decision down.
@@ -104,12 +104,12 @@ The rule is fixed so that no release waits for an answer.
 **Drop** a feature when it:
 
 - needs a T3 account or a service T3 runs;
-- serves something removed: T3 Connect, SSH environments, the Tailscale route, LAN pairing, telemetry, feedback, a harness other than Claude Code, Codex and Antigravity, or a system that is not shipped;
+- serves something removed: T3 Connect, SSH environments, the Tailscale route, LAN pairing, telemetry, feedback, or a system that is not shipped;
 - is for the mobile apps only.
 
 **Adapt** a feature when it:
 
-- puts a decision control in the timeline. Noli's rule is that decisions are made in the message dock;
+- gives a harness that is not qualified a way past the qualified-driver allowlist (`packages/contracts/src/qualifiedDrivers.ts`). Upstream's other drivers, and any driver upstream adds, are kept as upstream ships them and stay unreachable until the owner qualifies them (port plan, section 5.6);
 - gives a second way to do what a Noli subsystem owns: sign-in and accounts, which account or model a turn uses, updates, pairing, forge credentials;
 - adds a setting. Decide whether it is per machine or for the fleet (port plan, section 5.5).
 
