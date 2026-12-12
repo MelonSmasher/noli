@@ -1,9 +1,11 @@
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   FLEET_DEFAULT_GROUP,
   type FleetDesiredValue,
   type FleetReplicaRequest,
   type FleetReplicaResponse,
+  type FleetView,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -251,4 +253,67 @@ it.effect("a failed capability probe fails closed", () =>
       assert.strictEqual((yield* a.policy.authority).members.size, 0);
     }),
   ),
+);
+
+const firstView = (machine: Machine, check: (view: FleetView) => boolean) =>
+  machine.sync.view.pipe(Stream.filter(check), Stream.runHead);
+
+it.effect(
+  "the view shows peers, grants, conflicts with machine names, and machine-only settings",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { a, b, link } = yield* pair(false);
+        yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("alpha"), scope: "fleet" });
+        yield* b.policy.edit({ field: "/branchNamePrefix", desired: set("beta"), scope: "fleet" });
+        yield* link;
+        const transport = FleetSync.serverTransport(INSTANCE_B);
+        const view = yield* firstView(
+          a,
+          (current) =>
+            current.conflicts.length === 1 &&
+            current.status.peers.some(
+              (peer) => peer.transport === transport && peer.author !== null,
+            ),
+        );
+        assert.strictEqual(view._tag, "Some");
+        if (view._tag !== "Some") return;
+        const [conflict] = view.value.conflicts;
+        assert.strictEqual(conflict?.scope, "fleet");
+        assert.strictEqual(conflict?.setting, "branchNamePrefix");
+        assert.sameMembers(conflict?.candidates.map((candidate) => candidate.machine) ?? [], [
+          null,
+          "B",
+        ]);
+        assert.deepEqual(
+          view.value.grants.filter((grant) => grant.transport === transport),
+          [{ transport, domain: "fleet.policy", granted: true }],
+        );
+
+        // Picking a candidate ends the conflict on this machine at once.
+        const beta = conflict!.candidates.find((candidate) => candidate.machine === "B")!;
+        yield* a.sync.resolveConflict({
+          scope: "fleet",
+          setting: "branchNamePrefix",
+          author: beta.author,
+          seq: beta.seq,
+        });
+        yield* firstView(a, (current) => current.conflicts.length === 0);
+
+        yield* a.sync.setGrant({ transport, domain: "fleet.policy", granted: false });
+        yield* firstView(a, (current) =>
+          current.grants.some((grant) => grant.transport === transport && !grant.granted),
+        );
+
+        const shown = { ...DEFAULT_SERVER_SETTINGS, branchNamePrefix: "beta" };
+        yield* a.sync.setScope({ setting: "branchNamePrefix", scope: "machine" }, shown);
+        yield* firstView(a, (current) => current.machineSettings.includes("branchNamePrefix"));
+        assert.deepEqual((yield* a.policy.snapshot).machine.get("/branchNamePrefix"), set("beta"));
+        yield* a.sync.setScope({ setting: "branchNamePrefix", scope: "fleet" }, shown);
+        yield* firstView(a, (current) => !current.machineSettings.includes("branchNamePrefix"));
+
+        const refused = yield* Effect.flip(a.sync.approveKey("server.nobody"));
+        assert.strictEqual(refused.reason, "unknown_peer");
+      }),
+    ),
 );

@@ -602,7 +602,9 @@ const make = Effect.gen(function* () {
         yield* offerDefaults(authority, nowMs);
         let inserted = 0;
         for (const [index, op] of envelope.operations.entries()) {
-          if (!(yield* hasGrant(peer, op.domain))) return yield* new FleetUnauthorizedError();
+          // A domain this machine withholds from the peer is skipped, not refused: the answer
+          // drops the domain from the peer's receipts, so it stops sending.
+          if (!(yield* hasGrant(peer, op.domain))) continue;
           if (!validOperation(op)) return yield* new FleetInvalidOperationError();
           const key = yield* authorKey(authority, op.id.author, op.domain);
           if (key === undefined) {

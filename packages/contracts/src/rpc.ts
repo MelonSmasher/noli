@@ -453,6 +453,14 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { MeshError, MeshServerInput, MeshStatus, MeshUpdateStatus } from "./mesh.ts";
 import {
+  FleetApproveKeyInput,
+  FleetResolveConflictInput,
+  FleetRpcError,
+  FleetSetGrantInput,
+  FleetSetScopeInput,
+  FleetView,
+} from "./fleet.ts";
+import {
   ManagedToolOperation,
   ManagedToolsCheckInput,
   ManagedToolsError,
@@ -601,6 +609,11 @@ export const WS_METHODS = {
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   meshUpdateStatus: "mesh.updateStatus",
   meshRequestUpdate: "mesh.requestUpdate",
+  fleetSetGrant: "fleet.setGrant",
+  fleetResolveConflict: "fleet.resolveConflict",
+  fleetApproveKey: "fleet.approveKey",
+  fleetSetScope: "fleet.setScope",
+  subscribeFleet: "subscribeFleet",
   managedToolsState: "managedTools.state",
   managedToolsCheck: "managedTools.check",
   managedToolsInstall: "managedTools.install",
@@ -992,6 +1005,38 @@ const WsMeshRequestUpdateRpc = Rpc.make(WS_METHODS.meshRequestUpdate, {
   payload: MeshServerInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
+});
+
+/** Shares or withholds one replication domain with one peer. Local administrators only. */
+const WsFleetSetGrantRpc = Rpc.make(WS_METHODS.fleetSetGrant, {
+  payload: FleetSetGrantInput,
+  error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
+});
+
+/** Signs the chosen candidate again, which ends the conflict on every machine. */
+const WsFleetResolveConflictRpc = Rpc.make(WS_METHODS.fleetResolveConflict, {
+  payload: FleetResolveConflictInput,
+  error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
+});
+
+/** Accepts the new fleet key a paired machine presented. Local administrators only. */
+const WsFleetApproveKeyRpc = Rpc.make(WS_METHODS.fleetApproveKey, {
+  payload: FleetApproveKeyInput,
+  error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
+});
+
+/** Keeps a replicated setting for this machine only, or hands it back to the fleet. */
+const WsFleetSetScopeRpc = Rpc.make(WS_METHODS.fleetSetScope, {
+  payload: FleetSetScopeInput,
+  error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
+});
+
+/** Fleet sync as Settings shows it, then the whole view again on each change. */
+const WsSubscribeFleetRpc = Rpc.make(WS_METHODS.subscribeFleet, {
+  payload: Schema.Struct({}),
+  success: FleetView,
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 
 /** Managed tools on this server: a snapshot, then every change, progress included. */
@@ -2598,6 +2643,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReclaimDatabaseSpaceRpc,
   WsMeshUpdateStatusRpc,
   WsMeshRequestUpdateRpc,
+  WsFleetSetGrantRpc,
+  WsFleetResolveConflictRpc,
+  WsFleetApproveKeyRpc,
+  WsFleetSetScopeRpc,
   WsManagedToolsStateRpc,
   WsManagedToolsCheckRpc,
   WsManagedToolsInstallRpc,
@@ -2795,6 +2844,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeMeshStatusRpc,
+  WsSubscribeFleetRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

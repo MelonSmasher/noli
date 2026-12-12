@@ -1,5 +1,40 @@
 import * as Schema from "effect/Schema";
 
+import type { ServerSettings } from "./settings.ts";
+
+/**
+ * Settings that mean the same on every machine. Every other setting is local-only: paths,
+ * anything keyed by project, credentials and secret sources, proxies, headers and endpoints,
+ * grants and approvals, and machine identity and hardware never enter the journal.
+ */
+export const FLEET_PORTABLE_SETTINGS = [
+  "defaultModelSelection",
+  "fallbackModelSelection",
+  "textGenerationModelSelection",
+  "sourceControlWriterModelSelection",
+  "reviewGuideModelSelection",
+  "speechPostProcessingModelSelection",
+  "favorites",
+  "providerModelPreferences",
+  "branchNamingMode",
+  "branchNamePrefix",
+  "branchNameInstructions",
+  "threadTitleInstructions",
+  "removeAgentCreditsOnMerge",
+  "sourceControlWritingStyle",
+  "pullRequestMergeMethod",
+  "snoozeLimitedThreads",
+  "autoResumeLimitedThreads",
+  "idleCompaction",
+  "defaultRuntimeMode",
+  "defaultThreadEnvMode",
+  "newWorktreesStartFromOrigin",
+  "reviewGuidesEnabled",
+  "reviewGuideInstructions",
+  "usageModelAliases",
+] as const satisfies ReadonlyArray<keyof ServerSettings>;
+export type FleetPortableSetting = (typeof FLEET_PORTABLE_SETTINGS)[number];
+
 /** Signed into every operation; a different tag can never verify, so there is no interop with other replicas. */
 const FLEET_REPLICA_TAG = "noli.fleet.replica.v1";
 export const FLEET_PROTOCOL = 1;
@@ -346,3 +381,81 @@ export const FleetSyncStatus = Schema.Struct({
   peers: Schema.Array(FleetPeerStatus),
 });
 export type FleetSyncStatus = typeof FleetSyncStatus.Type;
+
+export const FleetDomainGrant = Schema.Struct({
+  transport: Schema.String,
+  domain: FleetDomain,
+  granted: Schema.Boolean,
+});
+export type FleetDomainGrant = typeof FleetDomainGrant.Type;
+
+export const FleetConflictCandidate = Schema.Struct({
+  author: Schema.String,
+  seq: Schema.Number,
+  /** The machine that chose it; null for this machine. */
+  machine: Schema.NullOr(Schema.String),
+  desired: FleetDesiredValue,
+});
+export type FleetConflictCandidate = typeof FleetConflictCandidate.Type;
+
+export const FleetConflictView = Schema.Struct({
+  /** `fleet`, or `machine` for this machine's own profile. */
+  scope: Schema.Literals(["fleet", "machine"]),
+  /** The setting's name, such as `branchNamePrefix`. */
+  setting: Schema.String,
+  candidates: Schema.Array(FleetConflictCandidate),
+});
+export type FleetConflictView = typeof FleetConflictView.Type;
+
+/** Everything Settings shows about fleet sync, pushed whole on each change; it stays small. */
+export const FleetView = Schema.Struct({
+  status: FleetSyncStatus,
+  /** Per peer transport and domain; a peer with no row yet is offered the default grants. */
+  grants: Schema.Array(FleetDomainGrant),
+  conflicts: Schema.Array(FleetConflictView),
+  /** Replicated settings this machine keeps for itself instead of the fleet's value. */
+  machineSettings: Schema.Array(Schema.String),
+});
+export type FleetView = typeof FleetView.Type;
+
+export const FleetSetGrantInput = Schema.Struct({
+  transport: Schema.String,
+  domain: FleetDomain,
+  granted: Schema.Boolean,
+});
+export type FleetSetGrantInput = typeof FleetSetGrantInput.Type;
+
+export const FleetResolveConflictInput = Schema.Struct({
+  scope: Schema.Literals(["fleet", "machine"]),
+  setting: Schema.String,
+  author: Schema.String,
+  seq: Schema.Number,
+});
+export type FleetResolveConflictInput = typeof FleetResolveConflictInput.Type;
+
+export const FleetApproveKeyInput = Schema.Struct({ transport: Schema.String });
+
+export const FleetSetScopeInput = Schema.Struct({
+  setting: Schema.Literals(FLEET_PORTABLE_SETTINGS),
+  scope: Schema.Literals(["fleet", "machine"]),
+});
+export type FleetSetScopeInput = typeof FleetSetScopeInput.Type;
+
+export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()("FleetRpcError", {
+  reason: Schema.Literals(["not_member", "unknown_peer", "invalid", "recovering", "storage"]),
+}) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not_member":
+        return "That machine is not syncing with this one.";
+      case "unknown_peer":
+        return "That machine has no changed key to approve.";
+      case "recovering":
+        return "This machine is recovering its fleet history from its peers; try again shortly.";
+      case "storage":
+        return "The fleet journal could not be read or written.";
+      default:
+        return "That fleet change is not valid.";
+    }
+  }
+}

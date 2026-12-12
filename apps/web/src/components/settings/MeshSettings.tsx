@@ -23,6 +23,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { Button } from "../ui/button";
 import { MeshServerUpdateText, meshUpdateOffered, useMeshServerUpdate } from "./MeshServerUpdate";
+import { FleetConflictRows, FleetPeerSync } from "./FleetSync";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -40,7 +41,12 @@ function PairedServerRow({
     <SettingsRow
       title={server.name}
       description={gt`This machine can use it.`}
-      status={update}
+      status={
+        <>
+          {update}
+          <FleetPeerSync transport={`server.${server.instanceId}`} />
+        </>
+      }
       control={control}
     />
   );
@@ -413,6 +419,11 @@ export function MeshSettings() {
                 ? gt`Full control. It can use this machine.`
                 : gt`Chat only. No terminals, files, previews or SSH on this machine.`
           }
+          status={
+            controller.role === "control_fleet_sync" ? (
+              <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+            ) : null
+          }
           control={action(
             gt`Revoke`,
             { _tag: "revokeController", controllerId: controller.controllerId },
@@ -420,6 +431,7 @@ export function MeshSettings() {
           )}
         />
       ))}
+      <FleetConflictRows />
       {unpairedPeers.map((peer) => (
         <SettingsRow
           key={peer.peerId}

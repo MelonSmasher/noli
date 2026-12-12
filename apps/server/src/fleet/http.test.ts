@@ -1,4 +1,9 @@
-import { FLEET_REPLICA_MAX_BODY_BYTES, type FleetReplicaRequest } from "@noli/contracts";
+import {
+  AuthAccessWriteScope,
+  FLEET_REPLICA_MAX_BODY_BYTES,
+  type FleetReplicaRequest,
+  WS_METHODS,
+} from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -8,6 +13,8 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as MeshHttp from "../mesh/http.ts";
 import * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
+import * as MeshSessions from "../mesh/MeshSessions.ts";
+import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import * as FleetHttp from "./http.ts";
 import * as FleetSync from "./FleetSync.ts";
 
@@ -130,4 +137,20 @@ describe("/api/mesh/replica", () => {
       expect(served).toEqual([]);
     }),
   );
+});
+
+describe("fleet RPC scopes", () => {
+  it("lets only a local administrator change grants, keys and conflicts", () => {
+    const meshScopes = MeshSessions.meshControllerScopes("control_fleet_sync");
+    for (const method of [
+      WS_METHODS.fleetSetGrant,
+      WS_METHODS.fleetApproveKey,
+      WS_METHODS.fleetResolveConflict,
+    ]) {
+      const required = requiredScopeForRpcMethod(method);
+      expect(required).toBe(AuthAccessWriteScope);
+      expect(meshScopes).not.toContain(required);
+    }
+    expect(meshScopes).toContain(requiredScopeForRpcMethod(WS_METHODS.subscribeFleet));
+  });
 });

@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
@@ -34,6 +35,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.meshUpdateStatus]: AuthAccessWriteScope,
   [WS_METHODS.meshRequestUpdate]: AuthAccessWriteScope,
   [WS_METHODS.subscribeMeshStatus]: AuthAccessWriteScope,
+  // Mesh sessions never hold access:write, so grants and keys change only at this machine.
+  [WS_METHODS.fleetSetGrant]: AuthAccessWriteScope,
+  [WS_METHODS.fleetApproveKey]: AuthAccessWriteScope,
+  [WS_METHODS.fleetResolveConflict]: AuthAccessWriteScope,
+  [WS_METHODS.fleetSetScope]: AuthSettingsWriteScope,
+  [WS_METHODS.subscribeFleet]: AuthAccessReadScope,
   // Replacing a binary the server runs is maintenance, as a server update is.
   [WS_METHODS.managedToolsInstall]: AuthEnvironmentMaintainScope,
   [WS_METHODS.managedToolsRollback]: AuthEnvironmentMaintainScope,

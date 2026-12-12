@@ -1,5 +1,6 @@
 import {
   AgentToolsListError,
+  FleetRpcError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@noli/contracts";
@@ -15,6 +16,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
+import * as FleetSync from "./fleet/FleetSync.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -1885,6 +1887,7 @@ export const layerWsRpc = (
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
       const mesh = yield* Mesh.Mesh;
+      const fleetSync = yield* FleetSync.FleetSync;
       const managedTools = yield* ManagedTools.ManagedTools;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const secretResolver = yield* SecretResolver.SecretResolver;
@@ -3186,6 +3189,14 @@ export const layerWsRpc = (
         [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
         [WS_METHODS.meshUpdateStatus]: ({ instanceId }) => mesh.updateStatus(instanceId),
         [WS_METHODS.meshRequestUpdate]: ({ instanceId }) => mesh.requestUpdate(instanceId),
+        [WS_METHODS.fleetSetGrant]: (input) => fleetSync.setGrant(input),
+        [WS_METHODS.fleetResolveConflict]: (input) => fleetSync.resolveConflict(input),
+        [WS_METHODS.fleetApproveKey]: ({ transport }) => fleetSync.approveKey(transport),
+        [WS_METHODS.fleetSetScope]: (input) =>
+          serverSettings.getSettings.pipe(
+            Effect.mapError(() => new FleetRpcError({ reason: "storage" })),
+            Effect.flatMap((shown) => fleetSync.setScope(input, shown)),
+          ),
         [WS_METHODS.managedToolsState]: () => managedTools.state,
         [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
         [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
@@ -4196,6 +4207,7 @@ export const layerWsRpc = (
             }),
           ),
         [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
+        [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
         [WS_METHODS.subscribeAuthAccess]: (_input) =>
           Stream.unwrap(
             Effect.gen(function* () {

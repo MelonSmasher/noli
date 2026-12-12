@@ -170,6 +170,12 @@ export class FleetPolicy extends Context.Service<
       readonly group: string;
       readonly members: ReadonlyMap<string, FleetJournal.FleetMember>;
     }) => Effect.Effect<void, FleetJournal.JournalError>;
+    /** Keeps a replicated setting for this machine, at the value `shown` has, or returns it to the fleet. */
+    readonly setScope: (input: {
+      readonly setting: string;
+      readonly scope: FleetPolicyScope;
+      readonly shown: ServerSettings;
+    }) => Effect.Effect<void, FleetJournal.JournalError>;
   }
 >()("noli/fleet/FleetPolicy") {}
 
@@ -372,6 +378,32 @@ const make = Effect.gen(function* () {
     return withStoredPortableFields(after, stored);
   });
 
+  const setScope: FleetPolicy["Service"]["setScope"] = Effect.fn("FleetPolicy.setScope")(
+    function* ({ setting, scope, shown }) {
+      const field = `/${setting}`;
+      const shownRecord: Record<string, unknown> = shown;
+      // Machine scope keeps the value as it shows now; fleet scope lets the fleet's apply again.
+      const desired: FleetDesiredValue =
+        scope === "fleet"
+          ? { mode: "inherit" }
+          : shownRecord[setting] === undefined
+            ? { mode: "default" }
+            : {
+                mode: "set",
+                value: encodePolicySetting(field, shownRecord[setting]) as Schema.Json,
+              };
+      if (desired.mode === "set" && desired.value === undefined) {
+        return yield* new FleetJournal.FleetInvalidOperationError();
+      }
+      yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          yield* appendLocked(machineProfile, field, desired);
+          yield* refresh(false);
+        }),
+      );
+    },
+  );
+
   const resolveConflict: FleetPolicy["Service"]["resolveConflict"] = Effect.fn(
     "FleetPolicy.resolveConflict",
   )(function* ({ profile, field, choice }) {
@@ -441,6 +473,7 @@ const make = Effect.gen(function* () {
     resolveConflict,
     applyReceived,
     join,
+    setScope,
   });
 });
 

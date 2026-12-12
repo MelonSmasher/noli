@@ -18,6 +18,7 @@ import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePag
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { FleetScopeMarker } from "./FleetScopeMarker";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import {
@@ -521,6 +522,13 @@ export function SettingsRow({
       />
     ) : null;
   const renderedStatus = status;
+  // Replicated settings say whether they follow the fleet, only where this machine's own show.
+  const showsFleetScope =
+    settingKeys.length > 0 &&
+    !isProjectScope &&
+    (context === null ||
+      (context.connectedEnvironments.length === 1 &&
+        context.connectedEnvironments[0]?.environmentId === primaryEnvironmentId));
 
   return (
     <div
@@ -556,6 +564,7 @@ export function SettingsRow({
                 {renderedInheritance}
               </span>
             ) : null}
+            {showsFleetScope ? <FleetScopeMarker settingKeys={settingKeys} /> : null}
           </div>
           {description ? (
             <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">

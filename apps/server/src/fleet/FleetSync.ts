@@ -1,11 +1,21 @@
 import {
+  FLEET_ACTIVE_DOMAINS,
   type FleetRefusal,
   type FleetPeerProblem,
   type FleetPeerStatus,
   type FleetReplicaRequest,
   type FleetReplicaResponse,
+  type FleetResolveConflictInput,
+  FleetRpcError,
+  type FleetSetGrantInput,
+  type FleetSetScopeInput,
   type FleetSyncStatus,
+  type FleetView,
+  type ServerSettings,
+  decodeFleetPolicyValue,
 } from "@noli/contracts";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -15,10 +25,10 @@ import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
-import type * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
 import * as FleetPeers from "./FleetPeers.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
@@ -67,8 +77,20 @@ export class FleetSync extends Context.Service<
       transport: string,
       frame: FleetReplicaRequest,
     ) => Effect.Effect<FleetReplicaResponse>;
+    /** Pushes the whole view on each change: status, grants, conflicts and machine-only settings. */
+    readonly view: Stream.Stream<FleetView>;
     /** Local administrators only: accepts a peer's changed key, then syncs. */
-    readonly approveKey: (transport: string) => Effect.Effect<boolean, SqlError.SqlError>;
+    readonly approveKey: (transport: string) => Effect.Effect<void, FleetRpcError>;
+    /** Local administrators only. */
+    readonly setGrant: (input: FleetSetGrantInput) => Effect.Effect<void, FleetRpcError>;
+    readonly resolveConflict: (
+      input: FleetResolveConflictInput,
+    ) => Effect.Effect<void, FleetRpcError>;
+    /** `shown` is the settings as this machine shows them, whose value a machine scope keeps. */
+    readonly setScope: (
+      input: FleetSetScopeInput,
+      shown: ServerSettings,
+    ) => Effect.Effect<void, FleetRpcError>;
     /** Exchanges with every server now. */
     readonly syncNow: Effect.Effect<void>;
   }
@@ -89,6 +111,7 @@ const make = Effect.gen(function* () {
   const policy = yield* FleetPolicy.FleetPolicy;
   const journal = yield* FleetJournal.FleetJournal;
   const peers = yield* FleetPeers.FleetPeers;
+  const identity = yield* FleetIdentity.FleetIdentity;
   const transport = yield* FleetTransport.FleetTransport;
   const scope = yield* Effect.scope;
 
@@ -374,17 +397,115 @@ const make = Effect.gen(function* () {
     Effect.forkIn(scope),
   );
 
+  const viewChanged = yield* SubscriptionRef.make(0);
+  const bumpView = SubscriptionRef.update(viewChanged, (value) => value + 1);
+
+  const buildView = Effect.gen(function* () {
+    const status = yield* SubscriptionRef.get(statusRef);
+    const names = new Map(
+      status.peers.flatMap((peer) => (peer.author === null ? [] : [[peer.author, peer.name]])),
+    );
+    const stored = new Map(
+      (yield* journal.grants).map((grant) => [`${grant.peer}\u0000${grant.domain}`, grant.granted]),
+    );
+    const grants = status.peers.flatMap((peer) =>
+      FLEET_ACTIVE_DOMAINS.map((domain) => ({
+        transport: peer.transport,
+        domain,
+        // A peer with no row yet is offered the defaults on its next exchange.
+        granted: stored.get(`${peer.transport}\u0000${domain}`) ?? true,
+      })),
+    );
+    const conflicts = (yield* policy.conflicts).map((conflict) => ({
+      scope: conflict.profile === "fleet" ? ("fleet" as const) : ("machine" as const),
+      setting: conflict.field.slice(1),
+      candidates: conflict.candidates.flatMap((candidate) => {
+        const value = decodeFleetPolicyValue(candidate.payload);
+        return Exit.isFailure(value)
+          ? []
+          : [
+              {
+                author: candidate.id.author,
+                seq: candidate.id.seq,
+                machine:
+                  candidate.id.author === identity.author
+                    ? null
+                    : (names.get(candidate.id.author) ?? candidate.id.author.slice(0, 12)),
+                desired: value.value.desired,
+              },
+            ];
+      }),
+    }));
+    const snapshot = yield* policy.snapshot;
+    const machineSettings = [...snapshot.machine]
+      .filter(([, desired]) => desired.mode !== "inherit")
+      .map(([field]) => field.slice(1));
+    const view: FleetView = { status, grants, conflicts, machineSettings };
+    return view;
+  });
+
+  const view: FleetSync["Service"]["view"] = Stream.mergeAll(
+    [
+      Stream.as(SubscriptionRef.changes(statusRef), undefined),
+      Stream.as(policy.changes, undefined),
+      Stream.as(SubscriptionRef.changes(viewChanged).pipe(Stream.drop(1)), undefined),
+    ],
+    { concurrency: "unbounded" },
+  ).pipe(
+    // A view that cannot be read now is skipped; the next change sends a whole one.
+    Stream.mapEffect(() => buildView.pipe(Effect.asSome, Effect.orElseSucceed(Option.none))),
+    Stream.filter(Option.isSome),
+    Stream.map((built) => built.value),
+  );
+
+  const toRpcError = (error: { readonly _tag: string }) =>
+    new FleetRpcError({
+      reason:
+        error._tag === "SqlError"
+          ? "storage"
+          : error._tag === "FleetRecoveringError"
+            ? "recovering"
+            : error._tag === "FleetUnauthorizedError"
+              ? "not_member"
+              : "invalid",
+    });
+
   return FleetSync.of({
     status: SubscriptionRef.get(statusRef),
     statusChanges: SubscriptionRef.changes(statusRef),
+    view,
     serve,
-    approveKey: Effect.fn("FleetSync.approveKey")(function* (peer) {
-      const approved = yield* peers.approveKey(peer);
-      const state = states.get(peer);
-      if (approved && state !== undefined) state.problem = null;
-      if (approved) yield* wake;
-      return approved;
-    }),
+    approveKey: Effect.fn("FleetSync.approveKey")(
+      function* (peer) {
+        if (!(yield* peers.approveKey(peer)))
+          return yield* new FleetRpcError({ reason: "unknown_peer" });
+        const state = states.get(peer);
+        if (state !== undefined) state.problem = null;
+        yield* publishStatus;
+        yield* wake;
+      },
+      Effect.mapError((error) => (error._tag === "FleetRpcError" ? error : toRpcError(error))),
+    ),
+    setGrant: Effect.fn("FleetSync.setGrant")(function* ({ transport: peer, domain, granted }) {
+      yield* journal.setGrant({ authority: yield* policy.authority, peer, domain, granted });
+      yield* bumpView;
+      yield* wake;
+    }, Effect.mapError(toRpcError)),
+    resolveConflict: Effect.fn("FleetSync.resolveConflict")(function* ({
+      scope,
+      setting,
+      author,
+      seq,
+    }) {
+      yield* policy.resolveConflict({
+        profile: scope === "fleet" ? "fleet" : `machine:${identity.author}`,
+        field: `/${setting}`,
+        choice: { author, seq },
+      });
+    }, Effect.mapError(toRpcError)),
+    setScope: Effect.fn("FleetSync.setScope")(function* (input, shown) {
+      yield* policy.setScope({ ...input, shown });
+    }, Effect.mapError(toRpcError)),
     syncNow: wake,
   });
 });

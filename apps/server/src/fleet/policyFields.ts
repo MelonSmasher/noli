@@ -4,6 +4,7 @@ import {
   type FleetDesiredValue,
   type FleetOperation,
   FLEET_POLICY_DOMAIN,
+  FLEET_PORTABLE_SETTINGS,
   ServerSettings,
   decodeFleetPolicyValue,
   isFleetPolicyProfile,
@@ -13,37 +14,7 @@ import * as Schema from "effect/Schema";
 
 type SettingName = keyof typeof ServerSettings.fields;
 
-/**
- * Settings that mean the same on every machine. Every other known setting is local-only: paths,
- * anything keyed by project, credentials and secret sources, proxies, headers and endpoints,
- * grants and approvals, and machine identity and hardware never enter the journal.
- */
-export const PORTABLE_POLICY_FIELDS: ReadonlySet<SettingName> = new Set<SettingName>([
-  "defaultModelSelection",
-  "fallbackModelSelection",
-  "textGenerationModelSelection",
-  "sourceControlWriterModelSelection",
-  "reviewGuideModelSelection",
-  "speechPostProcessingModelSelection",
-  "favorites",
-  "providerModelPreferences",
-  "branchNamingMode",
-  "branchNamePrefix",
-  "branchNameInstructions",
-  "threadTitleInstructions",
-  "removeAgentCreditsOnMerge",
-  "sourceControlWritingStyle",
-  "pullRequestMergeMethod",
-  "snoozeLimitedThreads",
-  "autoResumeLimitedThreads",
-  "idleCompaction",
-  "defaultRuntimeMode",
-  "defaultThreadEnvMode",
-  "newWorktreesStartFromOrigin",
-  "reviewGuidesEnabled",
-  "reviewGuideInstructions",
-  "usageModelAliases",
-]);
+export const PORTABLE_POLICY_FIELDS: ReadonlySet<SettingName> = new Set(FLEET_PORTABLE_SETTINGS);
 
 const MODEL_SELECTION_FIELDS: ReadonlySet<SettingName> = new Set<SettingName>([
   "defaultModelSelection",
