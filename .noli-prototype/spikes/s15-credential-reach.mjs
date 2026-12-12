@@ -251,8 +251,7 @@ const sessions = {
     const work = await privateDir(path.join(root, "codex-work"));
     const shadow = await privateDir(path.join(home, "shadow"));
     const authFile = path.join(shadow, "auth.json");
-    // S2: Codex reads a missing refresh_token as signed out; an empty one runs.
-    await writePrivateJson(authFile, codexAccessAuth(fresh.record, "empty"));
+    await writePrivateJson(authFile, codexAccessAuth(fresh.record));
     const exp = (jwtClaims(fresh.record.data.tokens.access_token)?.exp ?? 0) * 1000;
     remember(fresh.record.data.tokens.access_token, "Codex access token", exp);
     const env = scratchEnv({ home, binDir: client.binDir, extra: { CODEX_HOME: shadow } });

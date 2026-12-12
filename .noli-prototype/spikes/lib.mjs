@@ -626,8 +626,11 @@ export function claudeAccessEnv(record) {
   };
 }
 
-/** Codex auth.json for a session: refresh token removed (`mode: 'delete'`) or emptied (`'empty'`). */
-export function codexAccessAuth(record, mode = "delete") {
+/**
+ * Codex auth.json for a session: refresh token emptied (`'empty'`) or removed (`'delete'`).
+ * S2: Codex reads a removed refresh_token as signed out, so sessions use the empty form.
+ */
+export function codexAccessAuth(record, mode = "empty") {
   const data = structuredClone(record.data);
   if (mode === "delete") delete data.tokens.refresh_token;
   else data.tokens.refresh_token = "";
