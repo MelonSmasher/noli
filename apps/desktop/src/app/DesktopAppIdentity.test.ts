@@ -148,9 +148,17 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect.each([{ stage: "Beta", environment: {} }])(
-    "uses a valid native User-Agent product name for $stage",
-    ({ stage, environment }) => {
+  it.effect.each([
+    { stage: "stable", runtimeName: "Noli", aboutName: "Noli", environment: {} },
+    {
+      stage: "nightly",
+      runtimeName: "Noli Nightly",
+      aboutName: "Noli (Nightly)",
+      environment: { appVersion: "0.2.1-nightly.20261211.7" },
+    },
+  ])(
+    "uses a valid native User-Agent product name for a $stage build",
+    ({ runtimeName: expectedRuntimeName, aboutName, environment }) => {
       const calls: ElectronAppCalls = {
         setAboutPanelOptions: [],
         setDockIcon: [],
@@ -164,9 +172,9 @@ describe("DesktopAppIdentity", () => {
 
           const runtimeName = calls.setName[0];
           assert.isDefined(runtimeName);
-          assert.equal(runtimeName, `Noli ${stage}`);
+          assert.equal(runtimeName, expectedRuntimeName);
           assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `Noli (${stage})`);
+          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, aboutName);
         }),
         { calls, environment },
       );

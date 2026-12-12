@@ -127,7 +127,7 @@ describe("DesktopPreReadyPlatform", () => {
         assert.equal(identity.desktopName, "com.noli.Noli.desktop");
         assert.include(identity.desktopEntry ?? "", "Exec=/xdg/com.noli.Noli/open-url %U");
         assert.include(identity.handler ?? "", "app='/Applications/current.AppImage'");
-        assert.include(identity.desktopEntry ?? "", "Name=Noli (Beta)");
+        assert.include(identity.desktopEntry ?? "", "\nName=Noli\n");
         assert.include(identity.desktopEntry ?? "", "MimeType=x-scheme-handler/noli;");
         assert.include(identity.desktopEntry ?? "", "Icon=/xdg/icons/com.noli.Noli.desktop.png");
         assert.equal(

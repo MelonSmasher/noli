@@ -459,6 +459,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           makeDesktopBootstrap({
             otlpMetricsUrl: "http://bootstrap:4318/v1/metrics",
             otlpLogsUrl: "",
+            meshHelperPath: "/opt/noli/resources/mesh/noli-mesh",
           }),
         );
 
@@ -504,6 +505,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
           otlpMetricsVariable: "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
         });
         expect(resolved.otlpLogsVariable).toBeUndefined();
+        expect(resolved.meshHelperPath).toBe("/opt/noli/resources/mesh/noli-mesh");
       }),
   );
 });

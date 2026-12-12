@@ -235,7 +235,8 @@ describe("DesktopBackendConfiguration", () => {
 
         assert.equal(first.bootstrap.mode, "desktop");
         assert.equal(first.bootstrap.noBrowser, true);
-        assert.equal(first.bootstrap.port, 4888);
+        // The configured NOLI_PORT, until startup picks a port with setPrimaryPort.
+        assert.equal(first.bootstrap.port, 9999);
         assert.equal(first.bootstrap.noliHome, environment.baseDir);
         assert.match(first.bootstrap.desktopBootstrapSecret ?? "", /^[0-9a-f]{64}$/i);
         assert.equal(
@@ -255,6 +256,37 @@ describe("DesktopBackendConfiguration", () => {
         );
       }),
     ),
+  );
+
+  it.effect("resolvePrimary hands the server the Mesh helper the package ships", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "noli-desktop-backend-config-test-",
+      });
+      const resourcesPath = path.join(baseDir, "resources");
+      const helperPath = path.join(resourcesPath, "mesh", "noli-mesh");
+      const resolveBootstrap = Effect.gen(function* () {
+        const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+        return (yield* configuration.resolvePrimary).bootstrap;
+      }).pipe(
+        Effect.provide(
+          layerBackendConfiguration().pipe(
+            Layer.provideMerge(DesktopAppSettings.layerTest()),
+            Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+            Layer.provideMerge(DesktopWslServerTree.layerTest()),
+            Layer.provideMerge(layerEnvironment(baseDir, { resourcesPath })),
+          ),
+        ),
+      );
+
+      assert.notProperty(yield* resolveBootstrap, "meshHelperPath");
+
+      yield* fileSystem.makeDirectory(path.dirname(helperPath), { recursive: true });
+      yield* fileSystem.writeFileString(helperPath, "");
+      assert.equal((yield* resolveBootstrap).meshHelperPath, helperPath);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("resolveWsl pins a default-tracking run to the concrete default distro", () =>
@@ -575,6 +607,7 @@ describe("DesktopBackendConfiguration", () => {
         assert.equal(config.bootstrap.port, 5050);
         assert.notProperty(config.bootstrap, "desktopTelemetryFd");
         assert.notProperty(config.bootstrap, "resourceMonitorPath");
+        assert.notProperty(config.bootstrap, "meshHelperPath");
         assert.equal(config.env.OPENAI_API_KEY, "openai-key");
         assert.equal(config.env.ANTHROPIC_API_KEY, "anthropic-key");
         assert.equal(config.env.NOLI_OTLP_PROTOCOL, "http/protobuf");

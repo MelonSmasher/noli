@@ -10,6 +10,7 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as ServerConfig from "../config.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -32,15 +33,15 @@ const TAILSCALE_ENVIRONMENT = [
 ];
 
 /**
- * The pinned helper: an explicit path, the copy packaged beside the server bundle, or the copy
+ * The pinned helper: the copy the desktop app ships, an explicit path, or the copy
  * `node mesh/stage-helper.ts` verified in a checkout. Never a system `tailscale`.
  */
 const resolveHelperBinary = Effect.fn("MeshHelper.resolveHelperBinary")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const name = (yield* HostProcess.Platform) === "win32" ? "noli-mesh.exe" : "noli-mesh";
   const candidates = [
+    (yield* ServerConfig.ServerConfig).meshHelperPath,
     (yield* HostProcess.Environment).NOLI_MESH_BINARY,
-    NodePath.join(import.meta.dirname, name),
     NodePath.resolve(import.meta.dirname, "../../../mesh/staged", name),
     NodePath.resolve(import.meta.dirname, "../../../../mesh/staged", name),
   ];

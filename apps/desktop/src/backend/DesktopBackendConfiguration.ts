@@ -200,6 +200,21 @@ const resolveResourceMonitorPath = Effect.fn(
   return Option.none<string>();
 });
 
+// Packaged builds ship the helper as a resource; a checkout uses the copy `node mesh/stage-helper.ts` verified.
+const resolveMeshHelperPath = Effect.fn("desktop.backendConfiguration.resolveMeshHelperPath")(
+  function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const binaryName = environment.platform === "win32" ? "noli-mesh.exe" : "noli-mesh";
+    const candidate = environment.isPackaged
+      ? environment.path.join(environment.resourcesPath, "mesh", binaryName)
+      : environment.path.join(environment.rootDir, "mesh/staged", binaryName);
+    return (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
+      ? Option.some(candidate)
+      : Option.none<string>();
+  },
+);
+
 const readPersistedBackendObservabilitySettings = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -507,6 +522,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
     input: SharedBootstrapInput & {
       readonly port: number;
       readonly resourceMonitorPath: Option.Option<string>;
+      readonly meshHelperPath: Option.Option<string>;
       readonly cliPath: Option.Option<string>;
       readonly shellEnvironmentPrepared: boolean;
     },
@@ -531,6 +547,10 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       ...Option.match(input.resourceMonitorPath, {
         onNone: () => ({}),
         onSome: (resourceMonitorPath) => ({ resourceMonitorPath }),
+      }),
+      ...Option.match(input.meshHelperPath, {
+        onNone: () => ({}),
+        onSome: (meshHelperPath) => ({ meshHelperPath }),
       }),
       ...buildObservabilityFragment(input.observabilitySettings),
     };
@@ -822,6 +842,10 @@ export const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
     );
+    const meshHelperPath = yield* resolveMeshHelperPath().pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    );
     const cliPath = yield* DesktopCliShim.install.pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
@@ -830,6 +854,7 @@ export const make = Effect.gen(function* () {
     return yield* resolvePrimaryStartConfig({
       ...shared,
       resourceMonitorPath,
+      meshHelperPath,
       cliPath,
       shellEnvironmentPrepared,
       port: yield* Ref.get(primaryPort),

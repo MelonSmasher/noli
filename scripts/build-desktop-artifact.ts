@@ -3,6 +3,7 @@
 
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
+import * as NodeURL from "node:url";
 import * as NodeModule from "node:module";
 // plist is CommonJS; Node cannot load its named exports from an ES module.
 import Plist from "plist";
@@ -147,6 +148,51 @@ export function resolveResourceMonitorRustTargets(
 
 export function resourceMonitorExecutableName(platform: typeof BuildPlatform.Type): string {
   return platform === "win" ? "noli-resource-monitor.exe" : "noli-resource-monitor";
+}
+
+/** Mesh Core lock targets whose helper a desktop build ships; universal macOS joins both. */
+export function resolveMeshHelperTargets(
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+): ReadonlyArray<string> {
+  if (platform === "mac") {
+    if (arch === "universal") return ["darwin-arm64", "darwin-amd64"];
+    return [arch === "arm64" ? "darwin-arm64" : "darwin-amd64"];
+  }
+  if (platform === "linux") return [arch === "arm64" ? "linux-arm64" : "linux-amd64"];
+  // The lock pins no Windows arm64 helper; Windows on Arm runs the x64 one emulated.
+  return ["windows-amd64"];
+}
+
+export function meshHelperExecutableName(platform: typeof BuildPlatform.Type): string {
+  return platform === "win" ? "noli-mesh.exe" : "noli-mesh";
+}
+
+// Noli's updater names its assets `Noli_<version>_<arch>…`, with Tauri's arch words.
+const MAC_ARTIFACT_ARCH = { arm64: "aarch64", x64: "x86_64", universal: "universal" } as const;
+const DESKTOP_ARTIFACT_ARCH: Record<
+  typeof BuildPlatform.Type,
+  Partial<Record<typeof BuildArch.Type, string>>
+> = {
+  mac: MAC_ARTIFACT_ARCH,
+  linux: { x64: "amd64", arm64: "aarch64" },
+  win: { x64: "x64", arm64: "arm64" },
+};
+
+/** electron-builder `artifactName`: `Noli_${version}_amd64.AppImage`, `Noli_${version}_aarch64.dmg`. */
+export function resolveDesktopArtifactName(
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type | undefined,
+): string {
+  const archName = (arch && DESKTOP_ARTIFACT_ARCH[platform][arch]) ?? "${arch}";
+  return platform === "win"
+    ? `Noli_\${version}_${archName}-setup.\${ext}`
+    : `Noli_\${version}_${archName}.\${ext}`;
+}
+
+/** The archive Noli's updater installs on macOS: `Noli_<version>_aarch64.app.tar.gz`. */
+export function macUpdaterArchiveName(version: string, arch: typeof BuildArch.Type): string {
+  return `Noli_${version}_${MAC_ARTIFACT_ARCH[arch]}.app.tar.gz`;
 }
 
 const PLATFORM_CONFIG: Record<typeof BuildPlatform.Type, PlatformConfig> = {
@@ -410,6 +456,15 @@ export class ResourceMonitorBuildOutputMissingError extends Schema.TaggedError<R
 ) {
   override get message(): string {
     return `Resource monitor build for ${this.rustTarget} did not produce ${this.binaryPath}.`;
+  }
+}
+
+export class MeshHelperStageError extends Schema.TaggedError<MeshHelperStageError>()(
+  "MeshHelperStageError",
+  { target: Schema.String, exitCode: Schema.Number, output: Schema.String },
+) {
+  override get message(): string {
+    return `Staging the pinned Noli Mesh helper for ${this.target} failed (exit ${String(this.exitCode)}):\n${this.output}`;
   }
 }
 
@@ -1037,6 +1092,10 @@ export const DESKTOP_EXTRA_RESOURCES = [
     from: "apps/desktop/prod-resources/resource-monitor",
     to: "resource-monitor",
   },
+  {
+    from: "apps/desktop/prod-resources/mesh",
+    to: "mesh",
+  },
 ] as const;
 export const LINUX_CAPTURE_EXTRA_RESOURCES = [
   {
@@ -1058,6 +1117,7 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 ] as const;
 export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
   `resource-monitor/${resourceMonitorExecutableName("linux")}`,
+  `mesh/${meshHelperExecutableName("linux")}`,
   "kde-capture/noli-kde-snap-shot",
   "hyprland-capture/noli-hyprland-snap-shot",
   "browser-secret/noli-browser-secret",
@@ -2109,6 +2169,70 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   }
 });
 
+/**
+ * Copies the lock-verified Mesh helper, its licence and its notices into `mesh/`. The notices
+ * keep one folder per lock target because a universal build joins two helpers.
+ */
+export const stageMeshHelperResource = Effect.fn("stageMeshHelperResource")(function* (input: {
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const destinationDirectory = path.join(input.stageResourcesDir, "mesh");
+  const destinationPath = path.join(destinationDirectory, meshHelperExecutableName(input.platform));
+  yield* fs.remove(destinationDirectory, { recursive: true, force: true }).pipe(Effect.ignore);
+  yield* fs.makeDirectory(path.join(destinationDirectory, "notices"), { recursive: true });
+
+  const executables: string[] = [];
+  for (const target of resolveMeshHelperTargets(input.platform, input.arch)) {
+    // mesh/stage-helper.ts sits outside this TypeScript project, so a static import would pull it
+    // into the type graph; a child process runs the standalone stager as is.
+    const result = yield* spawnAndCollectOutput(
+      ChildProcess.make(process.execPath, [
+        "--input-type=module",
+        "--eval",
+        "const { stageMeshHelper } = await import(process.argv[1]); console.log(await stageMeshHelper(process.argv[2]));",
+        NodeURL.pathToFileURL(path.join(yield* RepoRoot, "mesh/stage-helper.ts")).href,
+        target,
+      ]),
+    );
+    const executable = result.stdout.trim().split("\n").at(-1) ?? "";
+    if (result.exitCode !== 0 || !path.isAbsolute(executable)) {
+      return yield* new MeshHelperStageError({
+        target,
+        exitCode: result.exitCode,
+        output: `${result.stderr}${result.stdout}`.trim(),
+      });
+    }
+    const verifiedDirectory = path.dirname(executable);
+    yield* fs.copyFile(
+      path.join(verifiedDirectory, "LICENSE"),
+      path.join(destinationDirectory, "LICENSE"),
+    );
+    yield* fs.copy(
+      path.join(verifiedDirectory, "notices"),
+      path.join(destinationDirectory, "notices", target),
+    );
+    executables.push(executable);
+  }
+
+  if (executables.length === 1) {
+    yield* fs.copyFile(executables[0]!, destinationPath);
+  } else {
+    yield* runCommand(
+      ChildProcess.make("lipo", ["-create", ...executables, "-output", destinationPath]),
+      { label: "lipo Mesh helper universal binary", verbose: input.verbose },
+    );
+  }
+  if (input.platform !== "win") {
+    yield* fs.chmod(destinationPath, 0o755);
+  }
+  yield* Effect.log(`[desktop-artifact] Staged the Noli Mesh helper (${destinationPath}).`);
+});
+
 export const stageBrowserSecret = Effect.fn("stageBrowserSecret")(function* (input: {
   readonly repoRoot: string;
   readonly stageResourcesDir: string;
@@ -2452,7 +2576,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     appId: DESKTOP_APP_ID,
     publish: null,
     productName: resolveDesktopProductName(version),
-    artifactName: "Noli-Code-${version}-${arch}.${ext}",
+    artifactName: resolveDesktopArtifactName(platform, arch),
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `noli` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -2580,12 +2704,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
-      target: target === "AppImage" ? [target, "deb"] : [target],
+      target: [target],
       executableName: "noli",
       icon: "icons",
       category: "Development",
-      synopsis: "Desktop GUI for coding agents",
-      maintainer: "MelonSmasher <hello@noli.codes>",
       protocols: [
         {
           name: "Noli",
@@ -2598,27 +2720,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           StartupWMClass: "com.noli.Noli",
         },
       },
-    };
-    buildConfig.deb = {
-      // FPM runs outside the staged app directory, so source paths must be absolute.
-      fpm: [
-        `${path.join(repoRoot, "apps/desktop/resources/linux/codes.noli.metainfo.xml")}=/usr/share/metainfo/codes.noli.metainfo.xml`,
-        `${path.join(repoRoot, "LICENSE")}=/usr/share/doc/noli/copyright`,
-      ],
-      // Debian 13 and Ubuntu 24.04 use 64-bit-time names; retain old-name fallbacks.
-      depends: [
-        "libasound2t64 | libasound2",
-        "libatspi2.0-0t64 | libatspi2.0-0",
-        "libgbm1",
-        "libgtk-3-0t64 | libgtk-3-0",
-        "libnotify4",
-        "libnss3",
-        "libsecret-1-0",
-        "libuuid1",
-        "libxss1",
-        "libxtst6",
-        "xdg-utils",
-      ],
     };
   }
 
@@ -3221,30 +3322,111 @@ export class MacPackagedAppMissingError extends Schema.TaggedError<MacPackagedAp
   }
 }
 
+export class MacPackagedPayloadValidationError extends Schema.TaggedError<MacPackagedPayloadValidationError>()(
+  "MacPackagedPayloadValidationError",
+  { appPath: Schema.String, problems: Schema.Array(Schema.String) },
+) {
+  override get message(): string {
+    return `macOS app ${this.appPath} is invalid:\n  ${this.problems.join("\n  ")}`;
+  }
+}
+
+// 64-bit Mach-O (little-endian on disk) and a universal (fat) binary.
+const MACH_O_MAGICS = new Set([0xcffaedfe, 0xcafebabe]);
+
+const findMacPackagedApps = Effect.fn("desktopArtifact.findMacPackagedApps")(function* (
+  stageDistDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const appPaths: string[] = [];
+  for (const entry of yield* fs.readDirectory(stageDistDir)) {
+    if (!entry.startsWith("mac")) continue;
+    const outputDir = path.join(stageDistDir, entry);
+    const apps = yield* fs.readDirectory(outputDir).pipe(Effect.orElseSucceed(() => []));
+    for (const app of apps) {
+      if (app.endsWith(".app")) appPaths.push(path.join(outputDir, app));
+    }
+  }
+  if (appPaths.length === 0) {
+    return yield* new MacPackagedAppMissingError({ stageDistDir });
+  }
+  return appPaths;
+});
+
 export const validateMacPackagedPayload = Effect.fn("desktopArtifact.validateMacPackagedPayload")(
   function* (input: { readonly stageDistDir: string; readonly verbose?: boolean }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const asarPaths: string[] = [];
-    for (const entry of yield* fs.readDirectory(input.stageDistDir)) {
-      if (!entry.startsWith("mac")) continue;
-      const outputDir = path.join(input.stageDistDir, entry);
-      const apps = yield* fs.readDirectory(outputDir).pipe(Effect.orElseSucceed(() => []));
-      for (const app of apps) {
-        if (app.endsWith(".app")) {
-          asarPaths.push(path.join(outputDir, app, "Contents/Resources/app.asar"));
-        }
+    const appPaths = yield* findMacPackagedApps(input.stageDistDir);
+    for (const appPath of appPaths) {
+      const helperPath = path.join(
+        appPath,
+        "Contents/Resources/mesh",
+        meshHelperExecutableName("mac"),
+      );
+      const stat = yield* fs.stat(helperPath).pipe(Effect.orElseSucceed(() => null));
+      const magic =
+        stat?.type === "File"
+          ? yield* Effect.scoped(
+              fs.open(helperPath).pipe(Effect.flatMap((file) => file.readAlloc(4))),
+            ).pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()))
+          : Option.none<Uint8Array>();
+      const problems = [
+        ...(stat?.type === "File" ? [] : ["missing Contents/Resources/mesh/noli-mesh"]),
+        ...(stat?.type === "File" && (stat.mode & 0o111) !== 0o111
+          ? ["Contents/Resources/mesh/noli-mesh is not executable"]
+          : []),
+        ...(stat?.type === "File" &&
+        !(
+          Option.isSome(magic) &&
+          magic.value.length === 4 &&
+          MACH_O_MAGICS.has(new DataView(magic.value.buffer, magic.value.byteOffset).getUint32(0))
+        )
+          ? ["Contents/Resources/mesh/noli-mesh is not a Mach-O executable"]
+          : []),
+      ];
+      if (problems.length > 0) {
+        return yield* new MacPackagedPayloadValidationError({ appPath, problems });
       }
-    }
-    if (asarPaths.length === 0) {
-      return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
-    }
-    for (const asarPath of asarPaths) {
-      yield* verifyPackagedBundleIsSelfContained({ asarPath, verbose: input.verbose ?? false });
+      yield* verifyPackagedBundleIsSelfContained({
+        asarPath: path.join(appPath, "Contents/Resources/app.asar"),
+        verbose: input.verbose ?? false,
+      });
     }
     yield* Effect.log(
-      `[desktop-artifact] Validated macOS payload (${String(asarPaths.length)} app bundle(s)).`,
+      `[desktop-artifact] Validated macOS payload (${String(appPaths.length)} app bundle(s)).`,
     );
+  },
+);
+
+/** Packs the signed `.app` the way Noli's updater installs it: `tar -C <dir> -czf … Noli.app`. */
+export const createMacUpdaterArchive = Effect.fn("desktopArtifact.createMacUpdaterArchive")(
+  function* (input: {
+    readonly stageDistDir: string;
+    readonly version: string;
+    readonly arch: typeof BuildArch.Type;
+    readonly verbose: boolean;
+  }) {
+    const path = yield* Path.Path;
+    const [appPath, ...others] = yield* findMacPackagedApps(input.stageDistDir);
+    if (appPath === undefined || others.length > 0) {
+      return yield* new MacPackagedAppMissingError({ stageDistDir: input.stageDistDir });
+    }
+    const archivePath = path.join(
+      input.stageDistDir,
+      macUpdaterArchiveName(input.version, input.arch),
+    );
+    yield* runCommand(
+      ChildProcess.make(
+        "tar",
+        ["-C", path.dirname(appPath), "-czf", archivePath, path.basename(appPath)],
+        // macOS tar would otherwise add AppleDouble files that break the bundle's seal.
+        { env: { COPYFILE_DISABLE: "1" }, extendEnv: true },
+      ),
+      { label: `tar ${path.basename(archivePath)}`, verbose: input.verbose },
+    );
+    yield* Effect.log(`[desktop-artifact] Packed the macOS updater archive (${archivePath}).`);
   },
 );
 
@@ -3594,6 +3776,12 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     arch: options.arch,
     verbose: options.verbose,
   });
+  yield* stageMeshHelperResource({
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
   if (options.platform === "linux") {
     for (const backend of ["kde", "hyprland"] as const)
       yield* stageLinuxCaptureHelper({
@@ -3800,10 +3988,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       delete buildEnv[key];
     }
   }
-  if (options.platform === "linux") {
-    // fpm uses system xz through tar; threading cuts compression time on many-core runners.
-    buildEnv.XZ_DEFAULTS = "-T0";
-  }
   if (options.platform === "win") {
     // Windows signs only through Azure Trusted Signing. Off Windows,
     // electron-builder's signtool manager would read CSC_LINK (the macOS
@@ -3896,6 +4080,14 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform === "mac" && options.arch === "arm64" && hostPlatform === "darwin") {
     yield* validateMacPackagedPayload({ stageDistDir, verbose: options.verbose });
   }
+  if (options.platform === "mac") {
+    yield* createMacUpdaterArchive({
+      stageDistDir,
+      version: appVersion,
+      arch: options.arch,
+      verbose: options.verbose,
+    });
+  }
 
   const copiedArtifacts = yield* copyDesktopBuildArtifacts(
     stageDistDir,
@@ -3962,7 +4154,9 @@ export const copyDesktopBuildArtifacts = Effect.fn("copyDesktopBuildArtifacts")(
 
 const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   platform: Flag.Literals("platform", BuildPlatform.literals).pipe(
-    Flag.withDescription("Build platform (env: NOLI_DESKTOP_PLATFORM)."),
+    Flag.withDescription(
+      "Build platform; Noli ships linux (x64) and mac (arm64), win is unsupported (env: NOLI_DESKTOP_PLATFORM).",
+    ),
     Flag.optional,
   ),
   target: Flag.String("target").pipe(
@@ -3972,7 +4166,9 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
     Flag.optional,
   ),
   arch: Flag.Literals("arch", BuildArch.literals).pipe(
-    Flag.withDescription("Build arch, for example arm64/x64/universal (env: NOLI_DESKTOP_ARCH)."),
+    Flag.withDescription(
+      "Build arch; Noli ships x64 on linux and arm64 on mac, other arches are unsupported (env: NOLI_DESKTOP_ARCH).",
+    ),
     Flag.optional,
   ),
   buildVersion: Flag.String("build-version").pipe(

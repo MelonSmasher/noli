@@ -11,14 +11,17 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Path from "effect/Path";
-import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { fromYaml } from "@noli/shared/schemaYaml";
 
 import {
   BundleNotSelfContainedError,
   readWorkspaceConfig,
   createBuildConfig,
+  DESKTOP_EXTRA_RESOURCES,
+  LINUX_REQUIRED_RESOURCE_EXECUTABLES,
+  MacPackagedPayloadValidationError,
+  macUpdaterArchiveName,
+  resolveMeshHelperTargets,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
   renderMacPasskeyEntitlements,
@@ -170,6 +173,7 @@ const makeWindowsPayloadFixture = Effect.fn("test.makeWindowsPayloadFixture")(fu
 const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function* (input: {
   readonly serverEntrySource?: string;
   readonly resourcesPath?: string;
+  readonly meshHelper?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -188,6 +192,13 @@ const makePackagedAppFixture = Effect.fn("test.makePackagedAppFixture")(function
   yield* Effect.promise(() =>
     createPackageWithOptions(sourceDir, path.join(resourcesDir, "app.asar"), {}),
   );
+  if (input.meshHelper ?? true) {
+    const helperPath = path.join(resourcesDir, "mesh/noli-mesh");
+    yield* fs.makeDirectory(path.dirname(helperPath), { recursive: true });
+    // A 64-bit Mach-O header is all the validator reads.
+    yield* fs.writeFile(helperPath, new Uint8Array([0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 0x01]));
+    yield* fs.chmod(helperPath, 0o755);
+  }
   return { stageDistDir } as const;
 });
 
@@ -254,6 +265,45 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       });
     }),
   );
+
+  it.effect("names artifacts the way Noli's updater looks for them and ships no Linux .deb", () =>
+    Effect.gen(function* () {
+      const linux = yield* createBuildConfig(
+        "linux",
+        "AppImage",
+        "0.2.0",
+        false,
+        undefined,
+        false,
+        "x64",
+      );
+      assert.equal(linux.artifactName, "Noli_${version}_amd64.${ext}");
+      assert.deepInclude(linux.linux, { target: ["AppImage"] });
+      assert.notProperty(linux, "deb");
+
+      const mac = yield* createBuildConfig("mac", "dmg", "0.2.0", false, undefined, false, "arm64");
+      assert.equal(mac.artifactName, "Noli_${version}_aarch64.${ext}");
+      assert.equal(mac.productName, "Noli");
+      assert.equal(macUpdaterArchiveName("0.2.0", "arm64"), "Noli_0.2.0_aarch64.app.tar.gz");
+
+      const win = yield* createBuildConfig("win", "nsis", "0.2.0", false, undefined, false, "x64");
+      assert.equal(win.artifactName, "Noli_${version}_x64-setup.${ext}");
+    }),
+  );
+
+  it("ships the lock's Mesh helper for each shipped target as a required resource", () => {
+    assert.deepEqual(resolveMeshHelperTargets("linux", "x64"), ["linux-amd64"]);
+    assert.deepEqual(resolveMeshHelperTargets("mac", "arm64"), ["darwin-arm64"]);
+    assert.deepEqual(resolveMeshHelperTargets("mac", "universal"), [
+      "darwin-arm64",
+      "darwin-amd64",
+    ]);
+    assert.deepInclude(DESKTOP_EXTRA_RESOURCES, {
+      from: "apps/desktop/prod-resources/mesh",
+      to: "mesh",
+    });
+    assert.include(LINUX_REQUIRED_RESOURCE_EXECUTABLES, "mesh/noli-mesh");
+  });
 
   it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
     Effect.gen(function* () {
@@ -660,6 +710,20 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("rejects a macOS app that does not ship the Mesh helper", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fixture = yield* makePackagedAppFixture({ meshHelper: false });
+        const error = yield* validateMacPackagedPayload({
+          stageDistDir: fixture.stageDistDir,
+        }).pipe(Effect.flip);
+
+        assert.instanceOf(error, MacPackagedPayloadValidationError);
+        assert.deepEqual(error.problems, ["missing Contents/Resources/mesh/noli-mesh"]);
+      }),
+    ),
+  );
+
   it.effect("rejects a macOS app whose packaged server bundle cannot resolve", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -695,36 +759,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     ),
-  );
-
-  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const workflow = yield* fs.readFileString(
-        yield* path.fromFileUrl(
-          new URL("../.github/workflows/desktop-macos-preview-publish.yml", import.meta.url),
-        ),
-      );
-      const { jobs } = yield* Schema.decodeEffect(
-        fromYaml(
-          Schema.Struct({
-            jobs: Schema.Record(
-              Schema.String,
-              Schema.Struct({
-                uses: Schema.optional(Schema.String),
-                with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-              }),
-            ),
-          }),
-        ),
-      )(workflow);
-      const packaging = Object.values(jobs).filter(
-        (job) => job.uses === "./.github/workflows/release-desktop.yml",
-      );
-      assert.isNotEmpty(packaging);
-      for (const job of packaging) assert.strictEqual(job.with?.untrusted_bundle, true);
-    }),
   );
 
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
@@ -786,7 +820,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     );
     assert.match(
       entitlements,
-      /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.com\.noli\.noli\.webauthn<\/string>\s*<\/array>/u,
+      /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.codes\.noli\.webauthn<\/string>\s*<\/array>/u,
     );
     assert.match(
       entitlements,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises Git tag discovery against temporary repositories.
+// @effect-diagnostics nodeBuiltinImport:off - Exercises the version against a temporary repository carrying upstream tags.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -26,29 +26,26 @@ function makeRoot() {
   };
 }
 
-it("reports the single stable tag on HEAD unless a release manifest was edited", () => {
+it("reports the manifest version even when HEAD carries an upstream release tag", () => {
   using repo = makeRoot();
-  for (const relativePath of releasePackageFiles) repo.writeManifest(relativePath, "0.1.5");
+  for (const relativePath of releasePackageFiles) repo.writeManifest(relativePath, "0.2.0");
   repo.git("init", "--quiet");
   repo.git("add", ".");
   repo.git("commit", "--quiet", "--no-gpg-sign", "-m", "source");
-  const resolve = () => resolveTaggedSourceVersion(repo.root, "0.1.5");
+  repo.git("tag", "--no-sign", "-a", "v0.1.16", "-m", "upstream release");
+  repo.git("tag", "v0.1.17-nightly.20261031.3977");
 
-  repo.git("tag", "v0.1.6-nightly.20261031.3977");
-  expect(resolve()).toBe("0.1.5");
+  expect(resolveTaggedSourceVersion(repo.root, "0.2.0", {})).toBe("0.2.0");
+});
 
-  repo.git("tag", "--no-sign", "-a", "v0.1.6", "-m", "release");
-  expect(resolve()).toBe("0.1.6");
-
-  // A nightly or preview job on the tagged commit aligns the manifests to its own version.
-  repo.writeManifest("apps/web/package.json", "0.1.7-preview.1");
-  expect(resolveTaggedSourceVersion(repo.root, "0.1.7-preview.1")).toBe("0.1.7-preview.1");
-  repo.writeManifest("apps/web/package.json", "0.1.5");
-  expect(resolve()).toBe("0.1.6");
-
-  repo.git("tag", "v0.1.7");
-  expect(resolve()).toBe("0.1.5");
-
-  repo.git("commit", "--quiet", "--no-gpg-sign", "--allow-empty", "-m", "after release");
-  expect(resolve()).toBe("0.1.5");
+it("takes the release job's NOLI_RELEASE_VERSION over the manifest", () => {
+  expect(resolveTaggedSourceVersion("/unused", "0.2.0", { NOLI_RELEASE_VERSION: "0.2.1" })).toBe(
+    "0.2.1",
+  );
+  expect(
+    resolveTaggedSourceVersion("/unused", "0.2.0", { NOLI_RELEASE_VERSION: " 0.3.0-rc.1\n" }),
+  ).toBe("0.3.0-rc.1");
+  expect(resolveTaggedSourceVersion("/unused", "0.2.0", { NOLI_RELEASE_VERSION: "  " })).toBe(
+    "0.2.0",
+  );
 });

@@ -1,26 +1,27 @@
+import type { DesktopAppStageLabel } from "@noli/contracts";
+
 const NIGHTLY_SERVER_VERSION_PATTERN = /^[^-+]+-(?:nightly|preview)\.\d{8}\.\d+$/;
 
+/** A stable build has no stage label and is plain "Noli". */
 export function formatAppDisplayName(input: {
   readonly baseName: string;
-  readonly stageLabel: string;
+  readonly stageLabel: DesktopAppStageLabel | null;
 }): string {
-  if (input.stageLabel.trim().toLowerCase() === "latest") {
-    return input.baseName;
-  }
-
-  return `${input.baseName} (${input.stageLabel})`;
+  return input.stageLabel === null ? input.baseName : `${input.baseName} (${input.stageLabel})`;
 }
 
 /** Stage label of a web build. vite.config.ts stamps it into index.html's title too. */
-export function resolveWebAppStageLabel(input: { readonly development: boolean }): string {
+export function resolveWebAppStageLabel(input: {
+  readonly development: boolean;
+}): DesktopAppStageLabel | null {
   // oxlint-disable-next-line noli/no-untranslated-copy -- release channel name, part of the product name
-  return input.development ? "Dev" : "Beta";
+  return input.development ? "Dev" : null;
 }
 
 export function resolveServerBackedAppStageLabel(input: {
   readonly primaryServerVersion: string | null | undefined;
-  readonly fallbackStageLabel: string;
-}): string {
+  readonly fallbackStageLabel: DesktopAppStageLabel | null;
+}): DesktopAppStageLabel | null {
   return input.primaryServerVersion &&
     NIGHTLY_SERVER_VERSION_PATTERN.test(input.primaryServerVersion)
     ? // oxlint-disable-next-line noli/no-untranslated-copy -- release channel name, part of the product name
@@ -31,7 +32,7 @@ export function resolveServerBackedAppStageLabel(input: {
 export function resolveServerBackedAppDisplayName(input: {
   readonly baseName: string;
   readonly fallbackDisplayName: string;
-  readonly fallbackStageLabel: string;
+  readonly fallbackStageLabel: DesktopAppStageLabel | null;
   readonly primaryServerVersion: string | null | undefined;
 }): string {
   const stageLabel = resolveServerBackedAppStageLabel({

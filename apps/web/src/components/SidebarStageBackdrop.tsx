@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentIdentificationMode } from "@noli/contracts";
+import type { DesktopAppStageLabel, EnvironmentIdentificationMode } from "@noli/contracts";
 import { useId } from "react";
 
 import { APP_STAGE_LABEL } from "../branding";
@@ -7,35 +7,30 @@ import { resolveServerBackedAppStageLabel } from "../branding.logic";
 import { primaryServerConfigAtom } from "../state/server";
 
 export type SidebarStageBackdropVariant = "nightly" | "dev";
-export type EnvironmentIdentificationPillLabel = "Dev" | "Nightly";
+export type EnvironmentIdentificationPillLabel = DesktopAppStageLabel;
 
 const STAGE_BACKDROP_VIEW_BOX = "0 0 8192 96";
 
 export function resolveSidebarStageBackdropVariant(
-  stageLabel: string,
+  stageLabel: DesktopAppStageLabel | null,
   mode: EnvironmentIdentificationMode = "artwork",
 ): SidebarStageBackdropVariant | null {
   if (mode === "nightly-artwork") return "nightly";
   if (mode === "dev-artwork") return "dev";
   if (mode !== "artwork") return null;
-  const normalized = stageLabel.trim().toLowerCase();
-  if (normalized === "nightly") return "nightly";
-  if (normalized === "dev") return "dev";
+  if (stageLabel === "Nightly") return "nightly";
+  if (stageLabel === "Dev") return "dev";
   return null;
 }
 
+/** A stable build has no stage label, so it shows no pill. */
 export function resolveEnvironmentIdentificationPillLabel(
-  stageLabel: string,
+  stageLabel: DesktopAppStageLabel | null,
 ): EnvironmentIdentificationPillLabel | null {
-  const normalized = stageLabel.trim().toLowerCase();
-  // oxlint-disable-next-line noli/no-untranslated-copy -- release channel names
-  if (normalized === "dev") return "Dev";
-  // oxlint-disable-next-line noli/no-untranslated-copy -- release channel names
-  if (normalized === "nightly") return "Nightly";
-  return null;
+  return stageLabel;
 }
 
-export function useEnvironmentStageLabel(): string {
+export function useEnvironmentStageLabel(): DesktopAppStageLabel | null {
   const primaryServerVersion =
     useAtomValue(primaryServerConfigAtom)?.environment.serverVersion ?? null;
 
