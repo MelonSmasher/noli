@@ -21,6 +21,8 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   10. The owner cut the systems the same way: macOS on Apple silicon and Linux on x86-64. Sections 5.2, 5.3, 8, 9 and 15 follow.
   11. The owner said Mesh Core changes are made as needed, without asking: section 5.2.
   12. The owner set how the work is run: fast, with tests written per change and run in bulk at promotion. Section 18 is new.
+  13. The owner said build caches are kept between trains. Sections 18.1 and 18.2 are new.
+  14. Section 18.3 is new: branch names and guards until the cut-over, and the subagent profiles.
 
 ## 1. The decisions this plan makes
 
@@ -905,7 +907,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
   1. The removal and rename gates (`.noli-prototype/checks/gate.mjs`).
   2. The identity check of section 5.7.
   3. An outbound capture of a scripted session (`.noli-prototype/checks/outbound.mjs`), compared with a checked-in list of allowed destinations. A new destination fails the merge until it is removed, or added to the list on purpose.
-- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. The fork uses the same two branches, under the rules of section 18.
+- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. The fork uses the same flow, under the rules of section 18. Until the cut-over its branches carry the prefix `next/` (section 18.3).
 
 ## 15. Spikes to run in M0
 
@@ -947,6 +949,7 @@ Each is small, and each can change a design above.
 | Voice | Local speech-to-text as in Noli, on T3's engine. T3's cloud engines stay as an option |
 | Systems | macOS on Apple silicon and Linux on x86-64. Nothing is released for Windows, Intel Macs or Linux on ARM |
 | How the work is run | Fast and forward. Tests are written with each change and run in bulk at promotion, not per change |
+| Build caches | Kept from one train to the next (section 18.1) |
 
 **Assumed, not asked:**
 
@@ -954,6 +957,8 @@ Each is small, and each can change a design above.
 - Workspace packages take the scope `@noli/`, the home directory is `~/.noli` and the command is `noli` (section 5.7).
 - Antigravity's two Google Cloud sign-in methods are left out of the first version (section 5.6).
 - Voice defaults to Noli's model, Parakeet TDT v3. Read-aloud stays off until its engine library is hosted or built in Noli's own releases (section 11.2).
+- Until the cut-over the fork's branches are `next/staging`, `next/main`, `next/upstream-stable` and `next/upstream-noli`, and nothing is tagged or released from the fork (section 18.3).
+- `apps/marketing`, `apps/docs` and `docs/user` are deleted. `docs/internals` and `docs/operations` stay (section 18.2).
 
 ## 17. Gaps found on review
 
@@ -1060,7 +1065,7 @@ A review of this plan against both codebases, made after the decisions above.
 
 **Less to build and test:**
 
-1. **Delete first.** In M0, remove the seven driver packages (about 53,000 lines), the two mobile apps (3,029 files), the marketing site and the upstream docs before anything else. Every later typecheck, lint, test run and merge gets smaller. Then rename. Then build.
+1. **Delete first.** In M0, remove the seven driver packages (about 53,000 lines), the two mobile apps (3,029 files), the marketing site (`apps/marketing`), and the docs site with the user docs it renders (`apps/docs`, `docs/user`) before anything else. Keep `docs/internals` and `docs/operations`: `AGENTS.md` depends on them, and the rename covers them. Every later typecheck, lint, test run and merge gets smaller. Then rename. Then build.
 2. **Delete the tests of removed features; do not repair them.** They account for the roughly 765 type errors in section 5.1.
 3. **Two systems in CI, not five** (section 9).
 4. **Keep upstream's sharding and path gating** at promotion: eight server shards, two web shards, and a job that skips suites a train cannot have touched (`base:.github/workflows/ci.yml:23,409-485`).
@@ -1080,3 +1085,15 @@ A review of this plan against both codebases, made after the decisions above.
 12. **One harness end to end before three.** Take Claude Code through accounts, replication and fallback first. Codex and Antigravity then follow a path that is already known to work.
 13. **Move into the fork as soon as it can hold you.** Once M3 works on Linux for Claude Code and Codex, do the rest of the port from inside it. Daily use finds what no suite does.
 14. **Rehearse upstream merges on a schedule.** A scheduled job merges the newest nightly into a throwaway branch and reports the conflicts. The real merge of a stable release is then already understood.
+
+### 18.3 Until the cut-over
+
+`MelonSmasher/noli` still holds today's Noli: its `main`, its `staging` and its releases. The cut-over (section 17) is not decided. Until it is:
+
+- **Branch names.** The fork's branches carry the prefix `next/`: `next/staging` and `next/main` for the trains of this section, and `next/upstream-stable` and `next/upstream-noli` for section 14. The branch `noli-t3-prototype` takes commits until the rename lands (spike S6) and is frozen after it.
+- **Never push to `main` or `staging`.** They are the released product.
+- **No tag and no release.** Installed Noli apps ask GitHub for this repository's latest release (section 8.1). Nothing is tagged or released from the fork until the owner says so. The updater is qualified against a loopback feed (spike S8).
+- **Never run against the live Noli's data.** After the rename the fork's default home is `~/.noli`, where the installed Noli keeps its data. Every development run names its own `--base-dir` and sources `.noli-prototype/env.sh`. The refusal to open a Noli 0.1.x data directory lands with the rename, not after it.
+- **Hosted caches.** GitHub's default branch stays Noli's `main`, so the "save from `main`" rule of section 18.1 does not apply to `next/main`. A promotion reads `next/main`'s caches only when it runs as a pull request into `next/main`. That is from GitHub's documentation and not re-checked. It is one more reason to run promotions on the owner's machines.
+
+**Subagent profiles.** `.omp/agents/` holds three, each pinned to an Anthropic model: `noli-mapper` (read-only mapping), `noli-collector` (read-only fact collection) and `noli-builder` (one assigned change, no commits). Use them where the built-in subagents are not available.
