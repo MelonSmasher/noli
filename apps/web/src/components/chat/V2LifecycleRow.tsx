@@ -744,6 +744,21 @@ export function FallbackRow(props: {
   );
 }
 
+/** The thread's turn ran on another account of the same harness than its previous turn. Read-only. */
+export function AccountSwitchRow(props: {
+  readonly environmentId: EnvironmentId;
+  readonly instanceId: ProviderInstanceId;
+}) {
+  const gt = useGT();
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
+    EMPTY_SERVER_PROVIDERS;
+  const account =
+    providers.find((candidate) => candidate.instanceId === props.instanceId)?.displayName ??
+    props.instanceId;
+  return <TimelineSystemDivider label={gt`Now on ${{ account }}`} icon={ArrowRightLeftIcon} />;
+}
+
 function selectionModelName(selection: ModelSelection, providers: ReadonlyArray<ServerProvider>) {
   const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
   const model = provider?.models.find((candidate) => candidate.slug === selection.model);

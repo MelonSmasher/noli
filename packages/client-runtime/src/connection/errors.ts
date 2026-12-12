@@ -48,7 +48,7 @@ export function environmentMismatchError(input: {
 
 export function mapRemoteEnvironmentError(
   error: RemoteEnvironmentAuthError,
-  _connectionMethod: ClientConnectionMethod = "direct",
+  connectionMethod: ClientConnectionMethod = "direct",
 ): ConnectionAttemptError {
   switch (error._tag) {
     case "EnvironmentAuthInvalidError":
@@ -57,6 +57,10 @@ export function mapRemoteEnvironmentError(
         ...translatableDetail(msg("The environment credential is invalid.")),
         traceId: error.traceId,
         hop: "server",
+        ...(connectionMethod === "direct" ? { via: "direct" as const } : {}),
+        ...(error.credentialFailureReason === undefined
+          ? {}
+          : { failureCause: error.credentialFailureReason }),
       });
     case "EnvironmentScopeRequiredError":
     case "EnvironmentOperationForbiddenError":

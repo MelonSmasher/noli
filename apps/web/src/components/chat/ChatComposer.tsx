@@ -111,6 +111,7 @@ import {
 import { DEFAULT_COMPOSER_PLACEHOLDER } from "../../composerPlaceholder";
 import { deriveComposerSendState, getAntigravitySendBlockReason } from "../ChatView.logic";
 import { threadHasStarted } from "../../lib/chatThreadActions";
+import { composerRunAccountLabel } from "@noli/client-runtime/handoff";
 import {
   dataTransferHasComposerMention,
   makeComposerMentionDragHandlers,
@@ -3198,6 +3199,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onModelPickerOpenChange={setIsComposerModelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
+        runAccountLabel={
+          activeThread === undefined ||
+          activeThread.latestRun === null ||
+          multipleModelSelections !== null
+            ? null
+            : composerRunAccountLabel({
+                selectedInstanceId,
+                runInstanceId: activeThread.providerInstanceId,
+                providers: providerStatuses,
+              })
+        }
       />
     </RuntimeModeLimitsTargetContext>
   );

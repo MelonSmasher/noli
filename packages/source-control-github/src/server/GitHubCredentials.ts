@@ -35,8 +35,8 @@ export const GH_PROCESS_CONCURRENCY = { key: "gh", limit: 4 } as const;
 const TOKEN_TTL = Duration.minutes(5);
 const MISSING_TTL = Duration.seconds(10);
 
-/** Highest first: `managed` (the bound forge account), `settings`, `app`, then `env` and `gh`. */
-export const GitHubCredentialSource = Schema.Literals(["managed", "settings", "app", "env", "gh"]);
+/** Highest first: `managed` (the bound forge account), `settings`, then `env` and `gh`. */
+export const GitHubCredentialSource = Schema.Literals(["managed", "settings", "env", "gh"]);
 export type GitHubCredentialSource = typeof GitHubCredentialSource.Type;
 
 export interface GitHubCredential {
@@ -80,8 +80,6 @@ export function credentialAccessHint(input: {
       return `Noli used the token saved in Settings for ${host}${as}. If another account can see it, replace the token in ${SETTINGS}.`;
     case "env":
       return `Noli used the server's environment token for ${host}${as}, which outranks the account picked in ${SETTINGS}. If another account can see it, change or unset that token.`;
-    case "app":
-      return `Noli used its ${GitHubClient.APP_SIGN_IN.appName} sign-in for ${host}${as}, which reaches only repositories where the app is installed. Change how Noli signs in under ${SETTINGS}.`;
     case undefined:
       return `If another GitHub account can see it, pick that account in ${SETTINGS}.`;
   }
@@ -162,14 +160,6 @@ export class GitHubCredentials extends Context.Service<
       host: string,
       checkout?: string | null,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
-    /** The sources that outrank the app sign-in: the bound account, then the Settings token. */
-    readonly preferred: (
-      host: string,
-      checkout?: string | null,
-    ) => Effect.Effect<
-      Option.Option<GitHubCredential>,
-      GitHubHostDisabledError | GitHubNotSignedInError | SettingsSecretUnresolvedError
-    >;
     readonly fingerprint: (host: string, token: string) => Effect.Effect<string>;
     readonly invalidate: (host: string) => Effect.Effect<void>;
   }
@@ -413,9 +403,6 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(credential)) return credential.value;
       if (!ownLogin) return yield* new GitHubNotSignedInError({ host, noAccount: true });
       return yield* Cache.get(cache, cacheKey(host, (yield* hostChoice(host))?.account));
-    }),
-    preferred: Effect.fn("GitHubCredentials.preferred")(function* (rawHost, checkout) {
-      return (yield* ranked(rawHost, checkout)).credential;
     }),
     fingerprint: fingerprintOf,
     invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {

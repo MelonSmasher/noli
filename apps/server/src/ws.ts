@@ -18,6 +18,8 @@ import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
+import { accountsViewChanges } from "./accounts/accountsView.ts";
+import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1912,6 +1914,7 @@ export const layerWsRpc = (
       const mesh = yield* Mesh.Mesh;
       const fleetSync = yield* FleetSync.FleetSync;
       const accountStore = yield* AccountStore.AccountStore;
+      const fleetSecretSync = yield* FleetSecretSync;
       const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
       const managedTools = yield* ManagedTools.ManagedTools;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -3270,6 +3273,7 @@ export const layerWsRpc = (
         [WS_METHODS.accountsSignInCancel]: ({ id }) => forgeAccounts.cancelSignIn(id),
         [WS_METHODS.accountsSignInWithToken]: ({ id, token }) =>
           forgeAccounts.signInWithToken(id, token),
+        [WS_METHODS.accountsForgeActing]: (input) => forgeAccounts.acting(input),
         [WS_METHODS.managedToolsState]: () => managedTools.state,
         [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
         [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
@@ -3515,10 +3519,6 @@ export const layerWsRpc = (
           sourceControlRepositories.lookupRepository(input),
         [WS_METHODS.sourceControlCloneRepository]: (input) =>
           sourceControlRepositories.cloneRepository(input),
-        [WS_METHODS.sourceControlSignInStart]: (input) => sourceControlSignIn.start(input),
-        [WS_METHODS.sourceControlSignInWait]: (input) => sourceControlSignIn.wait(input),
-        [WS_METHODS.sourceControlSignInCancel]: (input) => sourceControlSignIn.cancel(input),
-        [WS_METHODS.sourceControlAppAccess]: (input) => sourceControlSignIn.access(input),
         [WS_METHODS.sourceControlStarred]: (input) => sourceControlSignIn.starred(input),
         [WS_METHODS.sourceControlStar]: (input) => sourceControlSignIn.star(input),
         [WS_METHODS.projectCloneStart]: (input) =>
@@ -4274,7 +4274,12 @@ export const layerWsRpc = (
         [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
         [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
         [WS_METHODS.accountsList]: (_input) =>
-          accountStore.changes.pipe(Stream.map((accounts) => ({ accounts }))),
+          accountsViewChanges({
+            accounts: accountStore.changes,
+            fleetStatus: fleetSync.statusChanges,
+            secretChanges: fleetSecretSync.changes,
+            refreshRight: fleetSecretSync.refreshRight,
+          }),
         [WS_METHODS.subscribeAuthAccess]: (_input) =>
           Stream.unwrap(
             Effect.gen(function* () {

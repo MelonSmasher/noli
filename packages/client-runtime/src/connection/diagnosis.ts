@@ -40,12 +40,18 @@ export function presentConnectionDiagnosis(
   if (failure?.httpStatus !== undefined) facts.push(["HTTP", String(failure.httpStatus)] as const);
   if (failure?.traceId) facts.push([resolve(msg("Trace ID")), failure.traceId] as const);
   const text = failure && errorI18nMessage(failure);
+  const sessionRejected =
+    failure?.failureCause === "session_expired" || failure?.failureCause === "session_revoked";
   return {
     headline: offline
       ? resolve(msg("This device is offline."))
-      : text === undefined || text === null
-        ? failure!.detail
-        : resolveMarkedText(text, resolve),
+      : sessionRejected
+        ? resolve(
+            msg`${{ host: input.hostLabel }} no longer accepts this device. Pair it again in Settings › Environments.`,
+          )
+        : text === undefined || text === null
+          ? failure!.detail
+          : resolveMarkedText(text, resolve),
     hops: [
       {
         hop: "device",

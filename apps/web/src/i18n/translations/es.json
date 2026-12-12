@@ -7263,30 +7263,6 @@
       "v": "v"
     }
   ],
-  "5a1318ba39deca58": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " no está instalado en",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", así que las solicitudes de aquí usan tu propio inicio de sesión de GitHub y su límite de frecuencia más bajo."
-  ],
-  "09ac9dd6becaf880": [
-    "Instalar en ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "4f55be1fe16f685e": "Está en otra máquina, así que el agente de esta máquina no puede leerlo. Quítalo o vuelve a cambiar para enviar.",
   "5bbac0e5afeec779": "Hilo actual",
   "1f5e04895bb5ed00": ["Hilo, ", ["title"]],
@@ -7873,13 +7849,6 @@
   "7c785ec68fc205f5": "Guardando…",
   "374caa799474ba78": "Guardar cambios",
   "e075244ca816ebf6": "Guardar acción",
-  "8775bd380b7c0af6": ["Dar a ", ["appName"], " acceso a ", ["owner"]],
-  "2705d52ee06ccf36": [
-    "No está instalada allí, así que las solicitudes a GitHub para ",
-    ["repository"],
-    " usan tu propio inicio de sesión y su límite de frecuencia más bajo."
-  ],
-  "00170ec99e166656": "Instalar",
   "6a8b89b94e69fc3b": "Copiar",
   "c5fc2d75a8e09dbd": "Ruta",
   "e33e526a47f7ef55": "Rama",
@@ -16868,7 +16837,6 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planificar primero planifica un turno en un modelo y luego implementa el plan en otro.",
   "0909e6d6af506933": "Automático",
-  "bd4c85d7d7438c27": "El juez que valora el esfuerzo también decide si una tarea nueva debe planificarse primero. Activado planifica primero cuando está bastante seguro; Sugerir ofrece Planificar primero en el editor. Nunca se preparan los turnos con tu propia elección de modelo o esfuerzo, con Modelo automático ni los de Antigravity.",
   "969dc5c8d7407cee": "Prewalk automático",
   "a8b02235c5138bf1": "Selección automática",
   "aea3a905af79c15c": ["Esfuerzo automático de ", ["provider"]],
@@ -18064,32 +18032,7 @@
     },
     " está definido en el servidor, así que anula la cuenta elegida aquí hasta que se quite."
   ],
-  "b6c819c0deae0663": "Cuenta de GitHub con sesión iniciada",
-  "67896b614e2bb340": "Mostrar cuenta",
-  "594fa01cbad3b4d8": "Ocultar cuenta",
-  "322059d6f238fa35": "Sesión iniciada, pero se usa el token guardado abajo mientras se pueda leer.",
   "2c5ad3233c3687d6": "Sesión iniciada",
-  "2cc1ee6977e4b43a": "Aprueba la app en GitHub para terminar de iniciar sesión.",
-  "7979a498bb621ce5": "Un límite de solicitudes de la API de GitHub mucho mayor que con un token personal o gh login.",
-  "f3884f4e29e50718": "Iniciar sesión con GitHub",
-  "c97e21dd6897fa79": [
-    "Sesión iniciada como",
-    {
-      "t": "RedactedSensitiveText",
-      "i": 1
-    }
-  ],
-  "a9d6996c73500a5c": "Copiar código y abrir GitHub",
-  "31afa371004d5c12": [
-    "Esperando aprobación · el código caduca a las ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "795283fe03fcfac4": "Llega a los repositorios de las cuentas y organizaciones que instalaron la app.",
-  "834dced9a4651f60": "Instalar en una organización",
-  "d15cc7522e8d9637": "Gestionar en GitHub",
   "70a1cf200c5e035f": "No autenticado",
   "4a9aafccd5a90045": "Estado desconocido",
   "00d2c8feec6306fc": ["Alternar detalles de ", ["label"]],
@@ -18167,7 +18110,6 @@
   "101d9bd26fcd6885": "Instalar",
   "2f547b15ac52a85e": "Ofrecer al añadir o publicar un proyecto",
   "03de6915d6392cf4": "Escanear",
-  "76a2280b1b70b042": "O usa tus propias credenciales",
   "027d70661a6fc7ac": "Volver a escanear Git y las integraciones de hosting",
   "847dfcd39ed0f9a5": "Conecta un entorno para inspeccionar sus herramientas de control de versiones e integraciones de hosting.",
   "f3cd1ab45268f350": "acceso de lectura y escritura a pull requests y contenido",
@@ -20582,5 +20524,21 @@
   "8a7fde7c3ead39fc": "Guía de revisión lista",
   "6d7f7e9d1c304fbf": "Falló la guía de revisión",
   "3c0251c48f1b09b1": "Abrir guía",
-  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión"
+  "f105ebba00bd4f07": "No se pudo iniciar una guía de revisión",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " ya no acepta este dispositivo. Vuelve a emparejarlo en Ajustes › Entornos."
+  ],
+  "251eddf91f66550e": ["Como el inicio de sesión de esta máquina en ", ["host"]],
+  "25d1cf9f4b84265e": ["Sin cuenta en ", ["host"]],
+  "d40af9f745167e42": ["Como una cuenta de Noli en ", ["host"]],
+  "423debc48f0e5902": ["Como ", ["login"], " en ", ["host"]],
+  "03e136908c1bee3d": ["El último turno se ejecutó en ", ["account"]],
+  "e0381a7c386170fd": ["Ahora en ", ["account"]],
+  "1fe342e49df05a88": "Renovado por esta máquina",
+  "d2b0ce576386fa3e": "Renovado por otra máquina",
+  "4e83c936f219a88e": ["Renovado por ", ["machine"]],
+  "c3c7b13d0b72af90": ["Cuenta de este proyecto para ", ["host"]],
+  "1a5a52eb4279aa0c": "Este proyecto",
+  "c0bdd634edd966ca": "El juez que valora el esfuerzo también decide si una tarea nueva debe planificarse primero. Activado planifica primero cuando está bastante seguro, y un turno puede reiniciarse como Planificar primero en el modelo de planificación cuando este difiere del modelo del turno. Sugerir ofrece Planificar primero en el editor. Nunca se preparan los turnos con tu propia elección de modelo o esfuerzo, con Modelo automático ni los de Antigravity."
 }

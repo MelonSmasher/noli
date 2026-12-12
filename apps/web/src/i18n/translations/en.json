@@ -7141,30 +7141,6 @@
       "v": "v"
     }
   ],
-  "5a1318ba39deca58": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " isn't installed on",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", so requests here use your own GitHub login and its lower rate limit."
-  ],
-  "09ac9dd6becaf880": [
-    "Install on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "4f55be1fe16f685e": "On another machine, so this machine's agent can't read it. Remove it or switch back to send.",
   "5bbac0e5afeec779": "Current thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -7748,13 +7724,6 @@
   "7c785ec68fc205f5": "Saving…",
   "374caa799474ba78": "Save changes",
   "e075244ca816ebf6": "Save action",
-  "8775bd380b7c0af6": ["Give ", ["appName"], " access to ", ["owner"]],
-  "2705d52ee06ccf36": [
-    "It isn't installed there, so GitHub requests for ",
-    ["repository"],
-    " use your own login and its lower rate limit."
-  ],
-  "00170ec99e166656": "Install",
   "6a8b89b94e69fc3b": "Copy",
   "c5fc2d75a8e09dbd": "Path",
   "e33e526a47f7ef55": "Branch",
@@ -16687,7 +16656,6 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Plan first plans a turn on one model, then implements the plan on another.",
   "0909e6d6af506933": "Automatic",
-  "bd4c85d7d7438c27": "The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure; Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed.",
   "969dc5c8d7407cee": "Automatic prewalk",
   "a8b02235c5138bf1": "Automatic selection",
   "aea3a905af79c15c": [["provider"], " auto effort"],
@@ -17885,32 +17853,7 @@
     },
     " is set on the server, so it overrides the account chosen here until it is unset."
   ],
-  "b6c819c0deae0663": "Signed-in GitHub account",
-  "67896b614e2bb340": "Show account",
-  "594fa01cbad3b4d8": "Hide account",
-  "322059d6f238fa35": "Signed in, but the token saved below is used while it can be read.",
   "2c5ad3233c3687d6": "Signed in",
-  "2cc1ee6977e4b43a": "Approve the app on GitHub to finish signing in.",
-  "7979a498bb621ce5": "A far higher GitHub API rate limit than a personal token or gh login.",
-  "f3884f4e29e50718": "Sign in with GitHub",
-  "c97e21dd6897fa79": [
-    "Signed in as",
-    {
-      "t": "RedactedSensitiveText",
-      "i": 1
-    }
-  ],
-  "a9d6996c73500a5c": "Copy code & open GitHub",
-  "31afa371004d5c12": [
-    "Waiting for approval · code expires at ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "795283fe03fcfac4": "Reaches repositories in accounts and organizations that installed the app.",
-  "834dced9a4651f60": "Install on an organization",
-  "d15cc7522e8d9637": "Manage on GitHub",
   "70a1cf200c5e035f": "Not authenticated",
   "4a9aafccd5a90045": "Status unknown",
   "00d2c8feec6306fc": ["Toggle ", ["label"], " details"],
@@ -17988,7 +17931,6 @@
   "101d9bd26fcd6885": "Install",
   "2f547b15ac52a85e": "Offer when adding or publishing a project",
   "03de6915d6392cf4": "Scan",
-  "76a2280b1b70b042": "Or use your own credentials",
   "027d70661a6fc7ac": "Rescan Git and hosting integrations",
   "847dfcd39ed0f9a5": "Connect an environment to inspect its version control tools and hosting integrations.",
   "f3cd1ab45268f350": "read and write access to pull requests and contents",
@@ -20346,5 +20288,21 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " no longer accepts this device. Pair it again in Settings › Environments."
+  ],
+  "251eddf91f66550e": ["As this machine's login on ", ["host"]],
+  "25d1cf9f4b84265e": ["No account on ", ["host"]],
+  "d40af9f745167e42": ["As a Noli account on ", ["host"]],
+  "423debc48f0e5902": ["As ", ["login"], " on ", ["host"]],
+  "03e136908c1bee3d": ["The latest turn ran on ", ["account"]],
+  "e0381a7c386170fd": ["Now on ", ["account"]],
+  "1fe342e49df05a88": "Renewed by this machine",
+  "d2b0ce576386fa3e": "Renewed by another machine",
+  "4e83c936f219a88e": ["Renewed by ", ["machine"]],
+  "c3c7b13d0b72af90": ["This project's account for ", ["host"]],
+  "1a5a52eb4279aa0c": "This project",
+  "c0bdd634edd966ca": "The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure, and a turn may restart as Plan first on the planning model when that differs from the turn's model. Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed."
 }

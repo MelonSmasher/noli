@@ -14,7 +14,6 @@ import * as SourceControlHost from "@noli/source-control-core/server/SourceContr
 import { SpawnExecutableResolution } from "@noli/shared/shell";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
 
@@ -30,7 +29,6 @@ const makeDiscovery = (credential: GitHubRest.GitHubRest["Service"]["credential"
     Effect.provide(
       Layer.mergeAll(
         Layer.mock(GitHubRest.GitHubRest)({ credential }),
-        Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
         TestSourceControlHost.layer(),
         FileSystem.layerNoop({}),
       ),
@@ -134,7 +132,6 @@ it.effect.each([
               });
             },
           }),
-          Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
           FileSystem.layerNoop({}),
           Layer.succeed(ManagedCli.ManagedCli, {
             resolve: (tool) => Effect.succeed(tool),
@@ -205,7 +202,6 @@ it.effect("probes gh from its managed release and reports none as not installed"
         Effect.provide(
           Layer.mergeAll(
             Layer.mock(GitHubRest.GitHubRest)({}),
-            Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
             TestSourceControlHost.layer({
               managedCli: () => release,
               process: {

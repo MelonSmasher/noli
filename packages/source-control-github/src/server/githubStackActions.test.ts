@@ -13,14 +13,6 @@ import * as GitHubQuota from "./GitHubQuota.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
 import { runGitHubStackAction as runStackAction } from "./githubStackActions.ts";
-import * as GitHubAppAccess from "./GitHubAppAccess.ts";
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
-
-const appSignedOut = Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({
-  enabled: false,
-  token: () => Effect.succeedNone,
-  invalidate: () => Effect.void,
-});
 
 type Call = ReadonlyArray<string>;
 type Send = (call: Call, kind: "graphql" | "rest") => Effect.Effect<unknown>;
@@ -94,19 +86,14 @@ const runGitHubStackAction = (send: Send, input: Parameters<typeof runStackActio
                     source: "gh" as const,
                     fingerprint: "fp",
                   }),
-                preferred: () => Effect.succeedNone,
                 fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
                 invalidate: () => Effect.void,
               }),
               GitHubQuota.layer,
               SourceControlRateLimit.layer,
-              appSignedOut,
             ),
           ),
         ),
-        Layer.mock(GitHubAppAccess.GitHubAppAccess)({
-          credentialFor: () => Effect.succeed({ token: Redacted.make("token"), fingerprint: "fp" }),
-        }),
         Layer.succeed(HttpClient.HttpClient, graphQlHttp(send)),
       ),
     ),

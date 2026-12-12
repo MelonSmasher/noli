@@ -522,6 +522,7 @@ const make = Effect.gen(function* () {
 
   // A credential received, removed or refused elsewhere in the fleet.
   yield* secretSync.changes.pipe(
+    Stream.filter((change) => change._tag !== "LeaseChanged"),
     Stream.runForEach((change) =>
       followCredential(
         change.accountId,

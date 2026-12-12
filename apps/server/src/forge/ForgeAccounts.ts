@@ -11,6 +11,8 @@ import {
   AccountSignInError,
   type AccountSignInPrompt,
   FORGE_DEFAULT_HOSTS,
+  type ForgeActingAccount,
+  type ForgeActingAccountInput,
   forgeDeviceSignInAvailable,
   isAccountForgeKind,
 } from "@noli/contracts";
@@ -49,6 +51,7 @@ import {
 } from "./ForgeCredential.ts";
 import {
   type ForgeProfile,
+  ForgeProfiles,
   forgeProfile,
   forgeSignInProfile,
   prepareForgeProfile,
@@ -154,6 +157,8 @@ export class ForgeAccounts extends Context.Service<
      * the account follows what the forge says of its credential.
      */
     readonly check: (id: AccountId) => Effect.Effect<void>;
+    /** The account a forge write in a checkout acts as: its binding, shown before the write. */
+    readonly acting: (input: ForgeActingAccountInput) => Effect.Effect<ForgeActingAccount>;
   }
 >()("noli/forge/ForgeAccounts") {}
 
@@ -164,6 +169,7 @@ interface PendingSignIn {
 
 const make = Effect.gen(function* () {
   const store = yield* AccountStore.AccountStore;
+  const profiles = yield* ForgeProfiles;
   const config = yield* ServerConfig.ServerConfig;
   const secretSync = yield* FleetSecretSync;
   const cli = yield* ManagedCli.ManagedCli;
@@ -655,12 +661,31 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  const acting: ForgeAccounts["Service"]["acting"] = Effect.fn("ForgeAccounts.acting")(
+    function* (input) {
+      const binding = yield* profiles.bind(
+        FORGE_TOOLS[input.kind],
+        "cwd" in input ? { cwd: input.cwd } : { projectId: input.projectId, host: input.host },
+      );
+      if (binding.kind !== "account") return { host: binding.host, source: binding.kind };
+      const login = (yield* store.list).find((account) => account.id === binding.accountId)
+        ?.identity.login;
+      return {
+        host: binding.host,
+        source: "account",
+        accountId: binding.accountId,
+        ...(login === undefined ? {} : { login }),
+      } satisfies ForgeActingAccount;
+    },
+  );
+
   return ForgeAccounts.of({
     startSignIn,
     waitForSignIn,
     cancelSignIn,
     signInWithToken,
     check,
+    acting,
   });
 });
 

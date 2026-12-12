@@ -1,8 +1,6 @@
-import { SourceControlSignInError, type SourceControlProviderKind } from "@noli/contracts";
 import {
   defineSourceControlDriver,
   withOwnServices,
-  type SourceControlSignIn,
 } from "@noli/source-control-core/server/driver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,8 +8,6 @@ import { HttpClient } from "effect/http";
 
 import { definition } from "../shared/definition.ts";
 
-import * as GitHubAppAccess from "./GitHubAppAccess.ts";
-import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
 import * as GitHubMediaFetch from "./gitHubMediaFetch.ts";
 import * as GitHubPullRequestApi from "./GitHubPullRequestApi.ts";
 import * as GitHubPullRequestProvider from "./GitHubPullRequestProvider.ts";
@@ -23,39 +19,9 @@ import * as GitHubSourceControlProvider from "./GitHubSourceControlProvider.ts";
 // `GitHubRest.layerWithDependencies` carries the quota reserve every GitHub reader shares, so it
 // must be built once; the driver is.
 const services = GitHubPullRequestApi.layer.pipe(
-  Layer.provideMerge(GitHubAppAccess.layer),
   Layer.provideMerge(GitHubRest.layerWithDependencies),
   Layer.provideMerge(GitHubHttpClient.layer),
 );
-
-const makeSignIn = Effect.gen(function* () {
-  const appSignIn = yield* GitHubAppSignIn.GitHubAppSignIn;
-  const appAccess = yield* GitHubAppAccess.GitHubAppAccess;
-  const kind: SourceControlProviderKind = definition.kind;
-  return {
-    start: appSignIn.start,
-    wait: (host) =>
-      appSignIn.wait(host).pipe(
-        Effect.andThen(
-          appAccess.viewer(host).pipe(
-            Effect.mapError(
-              (cause) =>
-                new SourceControlSignInError({
-                  provider: kind,
-                  host,
-                  reason: "failed",
-                  detail: "Signed in, but GitHub would not say which account it belongs to.",
-                  cause,
-                }),
-            ),
-          ),
-        ),
-        Effect.map((account) => ({ account })),
-      ),
-    cancel: appSignIn.cancel,
-    access: appAccess.reach,
-  } satisfies SourceControlSignIn;
-});
 
 const starredPath = (repository: string) => {
   const segments = repository.split("/");
@@ -84,7 +50,7 @@ export const makeIsRepositoryStarred = Effect.gen(function* () {
   );
 });
 
-// False on any failure, such as a token or app sign-in without permission to star.
+// False on any failure, such as a token without permission to star.
 export const makeStarRepository = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   return Effect.fn("GitHubDriver.starRepository")(
@@ -109,7 +75,6 @@ const makeInstance = Effect.gen(function* () {
       fetchMedia: GitHubMediaFetch.make.pipe(
         Effect.provideService(HttpClient.HttpClient, mediaHttpClient),
       ),
-      signIn: makeSignIn,
       isRepositoryStarred: makeIsRepositoryStarred,
       starRepository: makeStarRepository,
     }),

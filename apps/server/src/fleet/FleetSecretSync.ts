@@ -104,7 +104,9 @@ export const accessOnlyFleetCredential = (
 export type FleetSecretChange =
   | { readonly _tag: "Installed"; readonly accountId: AccountId; readonly kind: AccountKind }
   | { readonly _tag: "Removed"; readonly accountId: AccountId }
-  | { readonly _tag: "NeedsSignIn"; readonly accountId: AccountId };
+  | { readonly _tag: "NeedsSignIn"; readonly accountId: AccountId }
+  /** Another machine, or this one, now holds the account's refresh lease. */
+  | { readonly _tag: "LeaseChanged"; readonly accountId: AccountId };
 
 /** Whether this machine renews an account's sign-in, from its refresh lease. */
 export type FleetRefreshRight =
@@ -388,6 +390,9 @@ const make = Effect.gen(function* () {
           VALUES (${group}, ${lease.accountId}, ${canonicalJson(lease)})
           ON CONFLICT (group_id, account_id) DO UPDATE SET lease_json = excluded.lease_json
         `;
+        if (isAccountId(lease.accountId)) {
+          yield* PubSub.publish(changes, { _tag: "LeaseChanged", accountId: lease.accountId });
+        }
         return;
       }
       case "envelope": {

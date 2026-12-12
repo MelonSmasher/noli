@@ -8,7 +8,8 @@ import { addProjectToMachine, withDecodedBom } from "./addProjectToMachine";
 const { clonesAtom, startReply, startHandled } = vi.hoisted(() => ({
   clonesAtom: { current: null as Atom.Writable<ReadonlyArray<ProjectCloneSnapshot>> | null },
   startReply: { projectId: "" },
-  startHandled: { resolve: () => {} },
+  // Resolves when the clone list is read a second time: after the start, to wait for its clone.
+  startHandled: { resolve: () => {}, reads: 0 },
 }));
 
 vi.mock("@noli/client-runtime/state/runtime", async () => {
@@ -24,13 +25,16 @@ vi.mock("@noli/client-runtime/state/runtime", async () => {
 vi.mock("../state/projectClones", async () => {
   const { Atom } = await import("effect/reactivity");
   clonesAtom.current = Atom.make<ReadonlyArray<ProjectCloneSnapshot>>([]);
-  return { environmentProjectClonesAtom: () => clonesAtom.current };
+  return {
+    environmentProjectClonesAtom: () => {
+      startHandled.reads += 1;
+      if (startHandled.reads === 2) startHandled.resolve();
+      return clonesAtom.current;
+    },
+  };
 });
 vi.mock("../state/sourceControl", () => ({ sourceControlEnvironment: {} }));
 vi.mock("../state/projects", () => ({ projectEnvironment: {} }));
-vi.mock("../components/sourceControlAppAccessToast", () => ({
-  suggestAppAccessForRemote: vi.fn(() => startHandled.resolve()),
-}));
 
 describe("withDecodedBom", () => {
   it.each([

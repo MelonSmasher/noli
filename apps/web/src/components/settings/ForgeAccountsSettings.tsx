@@ -6,12 +6,14 @@ import {
   type AccountForgeKind,
   type AccountId,
   type AccountRecord,
+  type AccountRenewer,
   type AccountSignInPrompt,
   type AccountState,
   type EnvironmentId,
   FORGE_DEFAULT_HOSTS,
   forgeDeviceSignInAvailable,
   isAccountForgeKind,
+  type ProjectId,
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
 import * as Redacted from "effect/Redacted";
@@ -33,9 +35,32 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
+import { useRenewedByLabel } from "./AccountSettingsSection";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SettingsSection } from "./settingsLayout";
-import { DeviceCode } from "./SourceControlAppSignInSettings";
+
+function DeviceCode(props: { readonly code: string }) {
+  return (
+    <div className="flex items-center gap-1 font-mono text-lg font-medium">
+      <span className="sr-only">{props.code}</span>
+      {Array.from(props.code, (char, index) =>
+        char === "-" ? (
+          <span key={index} aria-hidden className="px-0.5 text-muted-foreground">
+            –
+          </span>
+        ) : (
+          <span
+            key={index}
+            aria-hidden
+            className="grid h-10 w-8 place-items-center rounded-md border border-border bg-background shadow-xs"
+          >
+            {char}
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
 
 type SignInFlow =
   | { readonly status: "starting" }
@@ -65,19 +90,29 @@ const forgeHost = (account: AccountRecord, kind: AccountForgeKind) =>
 
 /**
  * Forge accounts whose `gh` or `glab` login the server keeps: each row's host, login and state,
- * its sign-in, whether it serves its host by default, and its removal.
+ * which machine renews it, its sign-in, whether it serves its host by default or for the chosen
+ * project, and its removal.
  */
 export function ForgeAccountsSettings({
   environmentId,
+  projectId,
 }: {
   readonly environmentId: EnvironmentId;
+  /** The project whose own account per host the rows also choose, when Settings shows one. */
+  readonly projectId?: ProjectId | undefined;
 }) {
   const gt = useGT();
-  const accountList =
-    AsyncResult.getOrElse(useAtomValue(accounts.list({ environmentId, input: {} })), () => null)
-      ?.accounts ?? NO_ACCOUNTS;
+  const view = AsyncResult.getOrElse(
+    useAtomValue(accounts.list({ environmentId, input: {} })),
+    () => null,
+  );
+  const accountList = view?.accounts ?? NO_ACCOUNTS;
   const forgeAccounts = accountList.filter((account) => isAccountForgeKind(account.kind));
   const bindings = useEnvironmentSettings(environmentId, (settings) => settings.forgeHostAccounts);
+  const projectOverrides = useEnvironmentSettings(environmentId, (settings) =>
+    projectId === undefined ? undefined : settings.projectSettingsOverrides[projectId],
+  );
+  const projectBindings = projectOverrides?.forgeHostAccounts;
   const ownLogin = useEnvironmentSettings(environmentId, (settings) => settings.useOwnForgeLogin);
   const canManage = useAtomValue(accounts.add.permissionAtom(environmentId));
   const canBind = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
@@ -175,6 +210,25 @@ export function ForgeAccountsSettings({
       input: { patch: { forgeHostAccounts: { [host]: checked ? account.id : null } } },
     });
 
+  const setProjectAccount = (account: AccountRecord, host: string, checked: boolean) => {
+    if (projectId === undefined) return;
+    const { forgeHostAccounts: _previous, ...rest } = projectOverrides ?? {};
+    const next = { ...projectBindings };
+    if (checked) next[host] = account.id;
+    else delete next[host];
+    const entry = Object.keys(next).length === 0 ? rest : { ...rest, forgeHostAccounts: next };
+    void updateSettings({
+      environmentId,
+      input: {
+        patch: {
+          projectSettingsOverrides: {
+            [projectId]: Object.keys(entry).length === 0 ? null : entry,
+          },
+        },
+      },
+    });
+  };
+
   const trimmedGitlabHost = gitlabHost?.trim().toLowerCase() ?? "";
 
   return (
@@ -258,6 +312,10 @@ export function ForgeAccountsSettings({
             canManage={canManage}
             canBind={canBind}
             isDefault={bindings[host] === account.id}
+            projectChoice={
+              projectId === undefined ? undefined : projectBindings?.[host] === account.id
+            }
+            renewer={view?.renewers?.[account.id]}
             onSignIn={() => beginSignIn(account, kind)}
             onUseToken={() => setFlow(account.id, { status: "token", saving: false })}
             onSubmitToken={(token) => void submitToken(account.id, token)}
@@ -266,6 +324,7 @@ export function ForgeAccountsSettings({
               void cancel({ environmentId, input: { id: account.id } });
             }}
             onSetDefault={(checked) => setDefault(account, host, checked)}
+            onSetProject={(checked) => setProjectAccount(account, host, checked)}
             onRemove={() => void remove(account, host)}
           />
         );
@@ -306,11 +365,14 @@ function ForgeAccountRow({
   canManage,
   canBind,
   isDefault,
+  projectChoice,
+  renewer,
   onSignIn,
   onUseToken,
   onSubmitToken,
   onCancel,
   onSetDefault,
+  onSetProject,
   onRemove,
 }: {
   readonly account: AccountRecord;
@@ -320,11 +382,15 @@ function ForgeAccountRow({
   readonly canManage: boolean;
   readonly canBind: boolean;
   readonly isDefault: boolean;
+  /** Whether the chosen project uses this account for its host; absent without a project. */
+  readonly projectChoice: boolean | undefined;
+  readonly renewer: AccountRenewer | undefined;
   readonly onSignIn: () => void;
   readonly onUseToken: () => void;
   readonly onSubmitToken: (token: string) => void;
   readonly onCancel: () => void;
   readonly onSetDefault: (checked: boolean) => void;
+  readonly onSetProject: (checked: boolean) => void;
   readonly onRemove: () => void;
 }) {
   const gt = useGT();
@@ -348,6 +414,7 @@ function ForgeAccountRow({
   const deviceAvailable = forgeDeviceSignInAvailable(kind, host);
   const busy = flow?.status === "starting" || flow?.status === "waiting";
   const signedIn = account.state === "ready";
+  const renewedBy = useRenewedByLabel(renewer);
 
   return (
     <div className="grid gap-2 border-t border-border px-4 py-3 first:border-t-0">
@@ -367,7 +434,14 @@ function ForgeAccountRow({
             )}
           </div>
           <p className="truncate text-xs text-muted-foreground">
-            {host} · {stateLabels[account.state]}
+            {[
+              host,
+              stateLabels[account.state],
+              account.scope === "this_machine" ? gt`This machine only` : null,
+              renewedBy,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -379,6 +453,17 @@ function ForgeAccountRow({
           />
           <T>Default</T>
         </label>
+        {projectChoice === undefined ? null : (
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Switch
+              checked={projectChoice}
+              disabled={!canBind}
+              onCheckedChange={onSetProject}
+              aria-label={gt`This project's account for ${{ host }}`}
+            />
+            <T>This project</T>
+          </label>
+        )}
         {busy ? null : (
           <div className="flex items-center gap-1">
             <Button size="xs" variant="outline" disabled={!canManage} onClick={onSignIn}>

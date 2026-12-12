@@ -7296,31 +7296,6 @@
       "v": "v"
     }
   ],
-  "5a1318ba39deca58": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ist auf",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " nicht installiert, daher verwenden Anfragen hier dein eigenes GitHub-Login und dessen niedrigeres Rate-Limit."
-  ],
-  "09ac9dd6becaf880": [
-    "Auf ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " installieren"
-  ],
   "4f55be1fe16f685e": "Auf einem anderen Rechner, daher kann der Agent dieses Rechners es nicht lesen. Entferne es oder wechsle zum Senden zurück.",
   "5bbac0e5afeec779": "Aktueller Thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
@@ -7891,13 +7866,6 @@
   "7c785ec68fc205f5": "Wird gespeichert…",
   "374caa799474ba78": "Änderungen speichern",
   "e075244ca816ebf6": "Aktion speichern",
-  "8775bd380b7c0af6": [["appName"], " Zugriff auf ", ["owner"], " geben"],
-  "2705d52ee06ccf36": [
-    "Dort ist es nicht installiert, daher verwenden GitHub-Anfragen für ",
-    ["repository"],
-    " dein eigenes Login und dessen niedrigeres Rate-Limit."
-  ],
-  "00170ec99e166656": "Installieren",
   "6a8b89b94e69fc3b": "Kopieren",
   "c5fc2d75a8e09dbd": "Pfad",
   "e33e526a47f7ef55": "Branch",
@@ -16899,7 +16867,6 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Zuerst planen plant einen Turn auf einem Modell und setzt den Plan dann auf einem anderen um.",
   "0909e6d6af506933": "Automatisch",
-  "bd4c85d7d7438c27": "Der Richter, der den Aufwand einschätzt, entscheidet auch, ob eine neue Aufgabe zuerst geplant werden soll. An plant zuerst, wenn er ziemlich sicher ist; Vorschlagen bietet „Zuerst planen“ im Eingabefeld an. Deine eigene Modell- oder Aufwandswahl, Auto-Modell und Antigravity-Turns werden nie vorbereitet.",
   "969dc5c8d7407cee": "Automatischer Prewalk",
   "a8b02235c5138bf1": "Automatische Auswahl",
   "aea3a905af79c15c": ["Auto-Aufwand für ", ["provider"]],
@@ -18100,33 +18067,7 @@
     },
     " ist auf dem Server gesetzt und überschreibt daher das hier gewählte Konto, bis es entfernt wird."
   ],
-  "b6c819c0deae0663": "Angemeldetes GitHub-Konto",
-  "67896b614e2bb340": "Konto anzeigen",
-  "594fa01cbad3b4d8": "Konto ausblenden",
-  "322059d6f238fa35": "Angemeldet, aber das unten gespeicherte Token wird verwendet, solange es lesbar ist.",
   "2c5ad3233c3687d6": "Angemeldet",
-  "2cc1ee6977e4b43a": "Genehmige die App auf GitHub, um die Anmeldung abzuschließen.",
-  "7979a498bb621ce5": "Ein deutlich höheres GitHub-API-Ratenlimit als ein persönliches Token oder gh login.",
-  "f3884f4e29e50718": "Mit GitHub anmelden",
-  "c97e21dd6897fa79": [
-    "Angemeldet als",
-    {
-      "t": "RedactedSensitiveText",
-      "i": 1
-    }
-  ],
-  "a9d6996c73500a5c": "Code kopieren & GitHub öffnen",
-  "31afa371004d5c12": [
-    "Warte auf Genehmigung · Code läuft um ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ab"
-  ],
-  "795283fe03fcfac4": "Erreicht Repositorys in Konten und Organisationen, die die App installiert haben.",
-  "834dced9a4651f60": "In einer Organisation installieren",
-  "d15cc7522e8d9637": "Auf GitHub verwalten",
   "70a1cf200c5e035f": "Nicht authentifiziert",
   "4a9aafccd5a90045": "Status unbekannt",
   "00d2c8feec6306fc": ["Details zu ", ["label"], " umschalten"],
@@ -18203,7 +18144,6 @@
   "101d9bd26fcd6885": "Installieren",
   "2f547b15ac52a85e": "Beim Hinzufügen oder Veröffentlichen eines Projekts anbieten",
   "03de6915d6392cf4": "Scannen",
-  "76a2280b1b70b042": "Oder eigene Anmeldedaten verwenden",
   "027d70661a6fc7ac": "Git- und Hosting-Integrationen erneut scannen",
   "847dfcd39ed0f9a5": "Verbinde eine Umgebung, um ihre Versionskontroll-Tools und Hosting-Integrationen zu untersuchen.",
   "f3cd1ab45268f350": "Lese- und Schreibzugriff auf Pull Requests und Inhalte",
@@ -20613,5 +20553,21 @@
   "8a7fde7c3ead39fc": "Review-Leitfaden bereit",
   "6d7f7e9d1c304fbf": "Review-Leitfaden fehlgeschlagen",
   "3c0251c48f1b09b1": "Leitfaden öffnen",
-  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden"
+  "f105ebba00bd4f07": "Review-Leitfaden konnte nicht gestartet werden",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " akzeptiert dieses Gerät nicht mehr. Kopple es erneut unter Einstellungen › Umgebungen."
+  ],
+  "251eddf91f66550e": ["Als Login dieses Rechners auf ", ["host"]],
+  "25d1cf9f4b84265e": ["Kein Konto auf ", ["host"]],
+  "d40af9f745167e42": ["Als Noli-Konto auf ", ["host"]],
+  "423debc48f0e5902": ["Als ", ["login"], " auf ", ["host"]],
+  "03e136908c1bee3d": ["Der letzte Turn lief auf ", ["account"]],
+  "e0381a7c386170fd": ["Jetzt auf ", ["account"]],
+  "1fe342e49df05a88": "Erneuert von diesem Rechner",
+  "d2b0ce576386fa3e": "Erneuert von einem anderen Rechner",
+  "4e83c936f219a88e": ["Erneuert von ", ["machine"]],
+  "c3c7b13d0b72af90": ["Konto dieses Projekts für ", ["host"]],
+  "1a5a52eb4279aa0c": "Dieses Projekt",
+  "c0bdd634edd966ca": "Der Richter, der den Aufwand einschätzt, entscheidet auch, ob eine neue Aufgabe zuerst geplant werden soll. An plant zuerst, wenn er ziemlich sicher ist, und ein Turn kann als „Zuerst planen“ auf dem Planungsmodell neu starten, wenn dieses vom Modell des Turns abweicht. Vorschlagen bietet „Zuerst planen“ im Eingabefeld an. Deine eigene Modell- oder Aufwandswahl, Auto-Modell und Antigravity-Turns werden nie vorbereitet."
 }

@@ -1,11 +1,14 @@
-import type {
-  ModelSelection,
-  OrchestrationV2ModelSwitch,
-  OrchestrationV2Run,
-  OrchestrationV2TurnItem,
-  ProviderInstanceId,
-  ServerProvider,
-  ServerProviderModel,
+import {
+  accountIdOfInstance,
+  anyAccountDriverOf,
+  type ModelSelection,
+  type OrchestrationV2ModelSwitch,
+  type OrchestrationV2Run,
+  type OrchestrationV2TurnItem,
+  type ProviderInstanceId,
+  type RunId,
+  type ServerProvider,
+  type ServerProviderModel,
 } from "@noli/contracts";
 import {
   DEFAULT_VARIANT_CHOICE_ID,
@@ -17,11 +20,81 @@ import { isReasoningSelect } from "./modelTraits.ts";
 import type { ThreadStructure } from "./state/models.ts";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 
-/** The runs timeline rows read: handoff endpoints, and why a prewalk's handoff never ran. */
+/** A thread's run as the timeline's owner passes it, before rows keep only what they read. */
+export type TimelineSourceRun = Pick<
+  OrchestrationV2Run,
+  | "id"
+  | "ordinal"
+  | "status"
+  | "userMessageId"
+  | "providerInstanceId"
+  | "modelSelection"
+  | "contextHandoffId"
+  | "fallback"
+  | "prewalkEnded"
+>;
+
+/**
+ * The runs timeline rows read: handoff endpoints, why a prewalk's handoff never ran, and whether
+ * a run moved to another account (see `accountSwitchedRunIds`).
+ */
 export type HandoffTimelineRun = Pick<
   OrchestrationV2Run,
-  "id" | "ordinal" | "providerInstanceId" | "modelSelection" | "prewalkEnded"
->;
+  "id" | "ordinal" | "userMessageId" | "providerInstanceId" | "modelSelection" | "prewalkEnded"
+> & { readonly accountSwitched?: true };
+
+/**
+ * Runs on another account than the thread's previous run, measured over runs that were not undone
+ * and have left the queue. A move to another harness shows as a context handoff, and a failed turn
+ * re-sent elsewhere as its fallback row, so neither counts.
+ */
+export function accountSwitchedRunIds(runs: ReadonlyArray<TimelineSourceRun>): ReadonlySet<RunId> {
+  const switched = new Set<RunId>();
+  const live = runs
+    .filter((run) => run.status !== "rolled_back" && run.status !== "queued")
+    .sort((left, right) => left.ordinal - right.ordinal);
+  for (let index = 1; index < live.length; index += 1) {
+    const run = live[index]!;
+    const previous = live[index - 1]!;
+    if (
+      run.contextHandoffId === null &&
+      run.fallback === undefined &&
+      run.providerInstanceId !== previous.providerInstanceId &&
+      accountIdOfInstance(run.providerInstanceId) !== undefined &&
+      accountIdOfInstance(previous.providerInstanceId) !== undefined
+    ) {
+      switched.add(run.id);
+    }
+  }
+  return switched;
+}
+
+/**
+ * The account the composer names beside the model picker: the one the thread last ran on, when the
+ * pick is "any account" or its harness has more than one account. Null hides it.
+ */
+export function composerRunAccountLabel(input: {
+  readonly selectedInstanceId: ProviderInstanceId;
+  readonly runInstanceId: ProviderInstanceId | null;
+  readonly providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "driver" | "displayName">>;
+}): string | null {
+  const { runInstanceId, providers } = input;
+  if (runInstanceId === null || accountIdOfInstance(runInstanceId) === undefined) return null;
+  const runProvider = providers.find((provider) => provider.instanceId === runInstanceId);
+  if (runProvider === undefined) return null;
+  const anyAccountDriver = anyAccountDriverOf(input.selectedInstanceId);
+  const driver =
+    anyAccountDriver ??
+    providers.find((provider) => provider.instanceId === input.selectedInstanceId)?.driver;
+  if (driver !== runProvider.driver) return null;
+  const shown =
+    anyAccountDriver !== undefined ||
+    providers.filter(
+      (provider) =>
+        provider.driver === driver && accountIdOfInstance(provider.instanceId) !== undefined,
+    ).length > 1;
+  return shown ? (runProvider.displayName ?? runInstanceId) : null;
+}
 
 export type HandoffEndpoints = ReturnType<typeof resolveHandoffEndpoints>;
 

@@ -8011,30 +8011,6 @@
       "v": "v"
     }
   ],
-  "5a1318ba39deca58": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " nie jest zainstalowany na",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", więc żądania tutaj używają Twojego własnego loginu GitHub i jego niższego limitu żądań."
-  ],
-  "09ac9dd6becaf880": [
-    "Zainstaluj na ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "4f55be1fe16f685e": "Na innym komputerze, więc agent tego komputera nie może tego odczytać. Usuń to albo przełącz z powrotem na wysyłanie.",
   "5bbac0e5afeec779": "Bieżący wątek",
   "1f5e04895bb5ed00": ["Wątek, ", ["title"]],
@@ -8753,13 +8729,6 @@
   "7c785ec68fc205f5": "Zapisywanie…",
   "374caa799474ba78": "Zapisz zmiany",
   "e075244ca816ebf6": "Zapisz działanie",
-  "8775bd380b7c0af6": ["Przyznaj aplikacji ", ["appName"], " dostęp do ", ["owner"]],
-  "2705d52ee06ccf36": [
-    "Nie jest tam zainstalowana, więc żądania GitHub dla ",
-    ["repository"],
-    " korzystają z Twojego własnego loginu i jego niższego limitu żądań."
-  ],
-  "00170ec99e166656": "Zainstaluj",
   "6a8b89b94e69fc3b": "Kopiuj",
   "c5fc2d75a8e09dbd": "Ścieżka",
   "e33e526a47f7ef55": "Gałąź",
@@ -18215,7 +18184,6 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Najpierw plan planuje turę na jednym modelu, a potem realizuje plan na innym.",
   "0909e6d6af506933": "Automatycznie",
-  "bd4c85d7d7438c27": "Sędzia, który ocenia nakład pracy, decyduje też, czy nowe zadanie najpierw zaplanować. Włączone planuje najpierw, gdy jest dość pewny; Sugeruj proponuje Najpierw plan w polu wiadomości. Twój własny wybór modelu lub nakładu, Model automatyczny i tury Antigravity nigdy nie są uzbrajane.",
   "969dc5c8d7407cee": "Automatyczny prewalk",
   "a8b02235c5138bf1": "Wybór automatyczny",
   "aea3a905af79c15c": ["Automatyczny wysiłek: ", ["provider"]],
@@ -19428,32 +19396,7 @@
     },
     " jest ustawiona na serwerze, więc nadpisuje konto wybrane tutaj, dopóki nie zostanie usunięta."
   ],
-  "b6c819c0deae0663": "Zalogowane konto GitHub",
-  "67896b614e2bb340": "Pokaż konto",
-  "594fa01cbad3b4d8": "Ukryj konto",
-  "322059d6f238fa35": "Zalogowano, ale poniżej zapisany token jest używany, dopóki można go odczytać.",
   "2c5ad3233c3687d6": "Zalogowano",
-  "2cc1ee6977e4b43a": "Zatwierdź aplikację na GitHubie, aby dokończyć logowanie.",
-  "7979a498bb621ce5": "Znacznie wyższy limit zapytań API GitHuba niż token osobisty lub login gh.",
-  "f3884f4e29e50718": "Zaloguj się przez GitHub",
-  "c97e21dd6897fa79": [
-    "Zalogowano jako",
-    {
-      "t": "RedactedSensitiveText",
-      "i": 1
-    }
-  ],
-  "a9d6996c73500a5c": "Skopiuj kod i otwórz GitHub",
-  "31afa371004d5c12": [
-    "Oczekiwanie na zatwierdzenie · kod wygasa ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "795283fe03fcfac4": "Dociera do repozytoriów w kontach i organizacjach, które zainstalowały aplikację.",
-  "834dced9a4651f60": "Zainstaluj w organizacji",
-  "d15cc7522e8d9637": "Zarządzaj na GitHubie",
   "70a1cf200c5e035f": "Brak uwierzytelnienia",
   "4a9aafccd5a90045": "Status nieznany",
   "00d2c8feec6306fc": ["Przełącz szczegóły ", ["label"]],
@@ -19531,7 +19474,6 @@
   "101d9bd26fcd6885": "Zainstaluj",
   "2f547b15ac52a85e": "Proponuj przy dodawaniu lub publikowaniu projektu",
   "03de6915d6392cf4": "Skanuj",
-  "76a2280b1b70b042": "Albo użyj własnych poświadczeń",
   "027d70661a6fc7ac": "Przeskanuj ponownie Gita i integracje hostingowe",
   "847dfcd39ed0f9a5": "Połącz środowisko, aby przejrzeć jego narzędzia kontroli wersji i integracje hostingowe.",
   "f3cd1ab45268f350": "odczyt i zapis pull requestów i zawartości",
@@ -22080,5 +22022,21 @@
   "8a7fde7c3ead39fc": "Przewodnik przeglądu gotowy",
   "6d7f7e9d1c304fbf": "Przewodnik przeglądu nie powiódł się",
   "3c0251c48f1b09b1": "Otwórz przewodnik",
-  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu"
+  "f105ebba00bd4f07": "Nie udało się rozpocząć przewodnika przeglądu",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " nie akceptuje już tego urządzenia. Sparuj je ponownie w Ustawienia › Środowiska."
+  ],
+  "251eddf91f66550e": ["Jako login tej maszyny na ", ["host"]],
+  "25d1cf9f4b84265e": ["Brak konta na ", ["host"]],
+  "d40af9f745167e42": ["Jako konto Noli na ", ["host"]],
+  "423debc48f0e5902": ["Jako ", ["login"], " na ", ["host"]],
+  "03e136908c1bee3d": ["Ostatnia tura działała na ", ["account"]],
+  "e0381a7c386170fd": ["Teraz na ", ["account"]],
+  "1fe342e49df05a88": "Odnawiane przez tę maszynę",
+  "d2b0ce576386fa3e": "Odnawiane przez inną maszynę",
+  "4e83c936f219a88e": ["Odnawiane przez ", ["machine"]],
+  "c3c7b13d0b72af90": ["Konto tego projektu dla ", ["host"]],
+  "1a5a52eb4279aa0c": "Ten projekt",
+  "c0bdd634edd966ca": "Sędzia, który ocenia nakład pracy, decyduje też, czy nowe zadanie najpierw zaplanować. Włączone planuje najpierw, gdy jest dość pewny, a tura może zostać uruchomiona ponownie jako Najpierw plan na modelu planującym, gdy różni się on od modelu tury. Sugeruj proponuje Najpierw plan w polu wiadomości. Twój własny wybór modelu lub nakładu, Model automatyczny i tury Antigravity nigdy nie są uzbrajane."
 }

@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as HostProcess from "./HostProcess.ts";
 
 /**
- * One comma-separated list, such as `tanstack_source,github_app_client_id=Iv23…`. A bare name
+ * One comma-separated list, such as `tanstack_source,secret_providers=1`. A bare name
  * turns a flag on. Read once when the server starts; changing it takes a restart.
  */
 const VARIABLE = "NOLI_FEATURE_FLAGS";
@@ -15,8 +15,6 @@ const VARIABLE = "NOLI_FEATURE_FLAGS";
 const config = Config.all({
   secretProviders: Config.Boolean("secret_providers").pipe(Config.withDefault(false)),
   tanstackSource: Config.Boolean("tanstack_source").pipe(Config.withDefault(false)),
-  /** The public client ID of the Noli for GitHub app; unset turns its sign-in off. */
-  githubAppClientId: Config.option(Config.String("github_app_client_id")),
 });
 
 export type FeatureFlagValues = Config.Success<typeof config>;

@@ -3,6 +3,7 @@ import { sourceControlInstallHintText } from "@noli/client-runtime/contract-labe
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
+import { ForgeActingAccount } from "./ForgeActingAccount";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -1532,6 +1533,11 @@ function CheckoutGitActionsControl({
   };
   const gitItems = (
     <>
+      <ForgeActingAccount
+        environmentId={activeEnvironmentId}
+        cwd={gitCwd}
+        provider={gitStatus?.sourceControlProvider?.kind}
+      />
       {gitActionMenuItems.map((item) => {
         const disabledReason = getMenuActionDisabledReason(
           {

@@ -7213,30 +7213,6 @@
       "v": "v"
     }
   ],
-  "5a1318ba39deca58": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är inte installerad på",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", så begäranden här använder din egen GitHub-inloggning och dess lägre hastighetsgräns."
-  ],
-  "09ac9dd6becaf880": [
-    "Installera på ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "4f55be1fe16f685e": "Finns på en annan dator, så den här datorns agent kan inte läsa den. Ta bort den eller byt tillbaka för att skicka.",
   "5bbac0e5afeec779": "Aktuell tråd",
   "1f5e04895bb5ed00": ["Tråd, ", ["title"]],
@@ -7823,13 +7799,6 @@
   "7c785ec68fc205f5": "Sparar…",
   "374caa799474ba78": "Spara ändringar",
   "e075244ca816ebf6": "Spara åtgärd",
-  "8775bd380b7c0af6": ["Ge ", ["appName"], " åtkomst till ", ["owner"]],
-  "2705d52ee06ccf36": [
-    "Den är inte installerad där, så GitHub-begäranden för ",
-    ["repository"],
-    " använder din egen inloggning och dess lägre hastighetsgräns."
-  ],
-  "00170ec99e166656": "Installera",
   "6a8b89b94e69fc3b": "Kopiera",
   "c5fc2d75a8e09dbd": "Sökväg",
   "e33e526a47f7ef55": "Gren",
@@ -16786,7 +16755,6 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planera först planerar en tur på en modell och genomför sedan planen på en annan.",
   "0909e6d6af506933": "Automatiskt",
-  "bd4c85d7d7438c27": "Domaren som bedömer insatsen avgör också om en ny uppgift ska planeras först. På planerar först när den är ganska säker; Föreslå erbjuder Planera först i inmatningsfältet. Ditt eget val av modell eller insats, Automodell och Antigravity-turer förbereds aldrig.",
   "969dc5c8d7407cee": "Automatisk prewalk",
   "a8b02235c5138bf1": "Automatiskt val",
   "aea3a905af79c15c": ["Automatisk nivå för ", ["provider"]],
@@ -17984,32 +17952,7 @@
     },
     " är angiven på servern, så den åsidosätter kontot som valts här tills den tas bort."
   ],
-  "b6c819c0deae0663": "Inloggat GitHub-konto",
-  "67896b614e2bb340": "Visa konto",
-  "594fa01cbad3b4d8": "Dölj konto",
-  "322059d6f238fa35": "Inloggad, men token som sparats nedan används så länge den kan läsas.",
   "2c5ad3233c3687d6": "Inloggad",
-  "2cc1ee6977e4b43a": "Godkänn appen på GitHub för att slutföra inloggningen.",
-  "7979a498bb621ce5": "En mycket högre gräns för GitHub API än en personlig token eller gh login.",
-  "f3884f4e29e50718": "Logga in med GitHub",
-  "c97e21dd6897fa79": [
-    "Inloggad som",
-    {
-      "t": "RedactedSensitiveText",
-      "i": 1
-    }
-  ],
-  "a9d6996c73500a5c": "Kopiera koden och öppna GitHub",
-  "31afa371004d5c12": [
-    "Väntar på godkännande · koden går ut ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "795283fe03fcfac4": "Når repon i konton och organisationer som har installerat appen.",
-  "834dced9a4651f60": "Installera i en organisation",
-  "d15cc7522e8d9637": "Hantera på GitHub",
   "70a1cf200c5e035f": "Inte autentiserad",
   "4a9aafccd5a90045": "Status okänd",
   "00d2c8feec6306fc": ["Växla detaljer för ", ["label"]],
@@ -18087,7 +18030,6 @@
   "101d9bd26fcd6885": "Installera",
   "2f547b15ac52a85e": "Erbjud när ett projekt läggs till eller publiceras",
   "03de6915d6392cf4": "Genomsök",
-  "76a2280b1b70b042": "Eller använd dina egna autentiseringsuppgifter",
   "027d70661a6fc7ac": "Genomsök Git- och värdintegrationer igen",
   "847dfcd39ed0f9a5": "Anslut en miljö för att granska dess versionshanteringsverktyg och värdintegrationer.",
   "f3cd1ab45268f350": "läs- och skrivåtkomst till pull requests och innehåll",
@@ -20471,5 +20413,21 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " godkänner inte längre den här enheten. Parkoppla den igen under Inställningar › Miljöer."
+  ],
+  "251eddf91f66550e": ["Som den här datorns inloggning på ", ["host"]],
+  "25d1cf9f4b84265e": ["Inget konto på ", ["host"]],
+  "d40af9f745167e42": ["Som ett Noli-konto på ", ["host"]],
+  "423debc48f0e5902": ["Som ", ["login"], " på ", ["host"]],
+  "03e136908c1bee3d": ["Den senaste turen kördes på ", ["account"]],
+  "e0381a7c386170fd": ["Nu på ", ["account"]],
+  "1fe342e49df05a88": "Förnyas av den här datorn",
+  "d2b0ce576386fa3e": "Förnyas av en annan dator",
+  "4e83c936f219a88e": ["Förnyas av ", ["machine"]],
+  "c3c7b13d0b72af90": ["Det här projektets konto för ", ["host"]],
+  "1a5a52eb4279aa0c": "Det här projektet",
+  "c0bdd634edd966ca": "Domaren som bedömer insatsen avgör också om en ny uppgift ska planeras först. På planerar först när den är ganska säker, och en tur kan startas om som Planera först på planeringsmodellen när den skiljer sig från turens modell. Föreslå erbjuder Planera först i inmatningsfältet. Ditt eget val av modell eller insats, Automodell och Antigravity-turer förbereds aldrig."
 }

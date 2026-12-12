@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AccountRecord, AccountState, EnvironmentId } from "@noli/contracts";
+import type { AccountRecord, AccountRenewer, AccountState, EnvironmentId } from "@noli/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -11,6 +12,16 @@ import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const NO_GROUPING = { useGrouping: false } as const;
+
+/** "Renewed by …": the machine holding the account's refresh lease; null before the server says. */
+export function useRenewedByLabel(renewer: AccountRenewer | undefined): string | null {
+  const gt = useGT();
+  if (renewer === undefined) return null;
+  if (renewer.kind === "this_machine") return gt`Renewed by this machine`;
+  return renewer.name === null
+    ? gt`Renewed by another machine`
+    : gt`Renewed by ${{ machine: renewer.name }}`;
+}
 
 /**
  * What the account list holds about one account: its state, identity, sign-in, and how the router
@@ -31,6 +42,10 @@ export function AccountSettingsSection({
   const gt = useGT();
   const canManage = useAtomValue(accounts.update.permissionAtom(environmentId)) && !readOnly;
   const update = useAtomCommand(accounts.update);
+  const renewedBy = useRenewedByLabel(
+    AsyncResult.getOrElse(useAtomValue(accounts.list({ environmentId, input: {} })), () => null)
+      ?.renewers?.[account.id],
+  );
   const stateLabels: Record<AccountState, string> = {
     ready: gt({ context: "account state" })`Ready`,
     needs_sign_in: gt({ context: "account state" })`Needs sign-in`,
@@ -57,7 +72,9 @@ export function AccountSettingsSection({
     <SettingsSection title={gt({ context: "noun, a signed-in provider account" })`Account`}>
       <SettingsRow
         title={gt`Status`}
-        description={identity || gt`Sign in to see the account and its plan.`}
+        description={[identity || gt`Sign in to see the account and its plan.`, renewedBy]
+          .filter(Boolean)
+          .join(" · ")}
         control={<span className="text-sm text-foreground">{stateLabels[account.state]}</span>}
       />
       {signIn}

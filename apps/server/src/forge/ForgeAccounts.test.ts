@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { type AccountId, AccountSignInError } from "@noli/contracts";
+import { type AccountId, AccountSignInError, ProjectId } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as Context from "effect/Context";
@@ -26,7 +26,13 @@ import * as FleetSecrets from "../fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
 import * as ForgeAccounts from "./ForgeAccounts.ts";
 import { ForgeCredentialRecord } from "./ForgeCredential.ts";
-import { forgeProfile, forgeSignInProfile } from "./ForgeProfiles.ts";
+import {
+  type ForgeBinding,
+  type ForgeBindInput,
+  ForgeProfiles,
+  forgeProfile,
+  forgeSignInProfile,
+} from "./ForgeProfiles.ts";
 
 const vault = new Map<string, Uint8Array>();
 const layerVault = Layer.succeed(
@@ -143,8 +149,21 @@ const layerFleetAccounts = FleetSecretSync.layer.pipe(
   Layer.provide(FleetSecrets.layer),
 );
 
+// What the binder answers, and what it was asked.
+let binding: ForgeBinding = { kind: "own", host: "github.com" };
+const bound: Array<{ readonly tool: string; readonly input: ForgeBindInput }> = [];
+// oxlint-disable-next-line noli/no-mock-soup-in-tests -- the real binder reads settings, projects and git remotes; this case is about naming the account it bound.
+const layerProfiles = Layer.mock(ForgeProfiles)({
+  bind: (tool, input) =>
+    Effect.sync(() => {
+      bound.push({ tool, input });
+      return binding;
+    }),
+});
+
 const layerUnderTest = ForgeAccounts.layer.pipe(
   Layer.provideMerge(AccountStore.layer),
+  Layer.provideMerge(layerProfiles),
   Layer.provideMerge(layerFleetAccounts),
   Layer.provideMerge(layerManagedCli),
   Layer.provideMerge(layerFakeClients),
@@ -431,5 +450,54 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
         // A check reads the forge; it never replaces the credential.
         assert.strictEqual(accepted?.credentialGeneration, 1);
       }),
+  );
+
+  it.effect("names the account a write in a checkout acts as, from its binding", () =>
+    Effect.gen(function* () {
+      const store = yield* AccountStore.AccountStore;
+      const forge = yield* ForgeAccounts.ForgeAccounts;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const added = yield* store.add({ kind: "github" });
+      yield* forge.signInWithToken(added.id, Redacted.make("ghp_pasted"));
+
+      binding = {
+        kind: "account",
+        host: "github.com",
+        accountId: added.id,
+        profile: forgeProfile(path, stateDir, added.id),
+        ownLogin: false,
+      };
+      assert.deepStrictEqual(yield* forge.acting({ kind: "github", cwd: "/work/repo" }), {
+        host: "github.com",
+        source: "account",
+        accountId: added.id,
+        login: "octo",
+      });
+      assert.deepStrictEqual(bound.at(-1), { tool: "gh", input: { cwd: "/work/repo" } });
+
+      binding = { kind: "own", host: "gitlab.example.com" };
+      assert.deepStrictEqual(yield* forge.acting({ kind: "gitlab", cwd: "/work/other" }), {
+        host: "gitlab.example.com",
+        source: "own",
+      });
+      assert.deepStrictEqual(bound.at(-1), { tool: "glab", input: { cwd: "/work/other" } });
+
+      // A pull request panel knows the project and the host, not a checkout.
+      const projectId = ProjectId.make("project-1");
+      binding = {
+        kind: "none",
+        host: "ghe.example.com",
+        profile: forgeProfile(path, stateDir, added.id),
+      };
+      assert.deepStrictEqual(
+        yield* forge.acting({ kind: "github", projectId, host: "ghe.example.com" }),
+        { host: "ghe.example.com", source: "none" },
+      );
+      assert.deepStrictEqual(bound.at(-1), {
+        tool: "gh",
+        input: { projectId, host: "ghe.example.com" },
+      });
+    }),
   );
 });

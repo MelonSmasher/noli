@@ -247,7 +247,7 @@ export function RoutingSettings({
           settingKeys={["accountRouting"]}
           mixed={false}
           title={gt({ context: "automatic prewalk" })`Automatic`}
-          description={gt`The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure; Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed.`}
+          description={gt`The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure, and a turn may restart as Plan first on the planning model when that differs from the turn's model. Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed.`}
           control={
             <Select
               value={policy.prewalk.auto}

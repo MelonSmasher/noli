@@ -40,7 +40,6 @@ import { IssueTrackerSettings } from "./IssueTrackerSettings";
 import { ForgeAccountsSettings } from "./ForgeAccountsSettings";
 import { SourceControlHostSettings } from "./SourceControlHostSettings";
 import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
-import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
 import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
@@ -468,7 +467,7 @@ function EmptySourceControlDiscovery({
 export function SourceControlSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
-  const { scope, environment, connectedEnvironments } = useSettingsScope();
+  const { scope, environment, connectedEnvironments, target } = useSettingsScope();
 
   const environmentId =
     environment?.connection.phase === "connected" ? environment.environmentId : null;
@@ -517,23 +516,6 @@ export function SourceControlSettingsPanel() {
       return (
         <SettingsSearchTarget id={sourceControlHostSettingsSearchId(item.kind)}>
           <div className="grid gap-6">
-            {credentials.appSignIn && item.appSignIn === true ? (
-              <SourceControlAppSignInSettings
-                key={`sign-in-${environmentId}`}
-                environmentId={environmentId}
-                definition={definition}
-                appSignIn={credentials.appSignIn}
-                account={Option.getOrNull(item.auth.account)}
-                onChanged={handleScan}
-              />
-            ) : null}
-            {credentials.appSignIn && item.appSignIn === true ? (
-              <div className="flex items-center gap-3 text-2xs text-muted-foreground">
-                <span aria-hidden className="h-px flex-1 bg-border" />
-                <T>Or use your own credentials</T>
-                <span aria-hidden className="h-px flex-1 bg-border" />
-              </div>
-            ) : null}
             <SourceControlTokenSettings
               key={`token-${environmentId}`}
               environmentId={environmentId}
@@ -660,7 +642,13 @@ export function SourceControlSettingsPanel() {
         />
       )}
       {environmentId === null ? null : (
-        <ForgeAccountsSettings key={environmentId} environmentId={environmentId} />
+        <ForgeAccountsSettings
+          key={environmentId}
+          environmentId={environmentId}
+          projectId={
+            target?.environmentId === environmentId ? (target.projectId ?? undefined) : undefined
+          }
+        />
       )}
       {environmentId === null ? null : (
         <IssueTrackerSettings key={environmentId} environmentId={environmentId} />

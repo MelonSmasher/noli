@@ -10,25 +10,29 @@ import {
   type StableMessagesTimelineRowsState,
   type MessagesTimelineRow,
 } from "./MessagesTimeline.logic";
+import { accountSwitchedRunIds, type TimelineSourceRun } from "@noli/client-runtime/handoff";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 
 const EMPTY_TIMELINE_RUNS: ReadonlyArray<HandoffTimelineRun> = [];
 
 function createHandoffRunsProjector() {
-  let source: ReadonlyArray<HandoffTimelineRun> | null = null;
+  let source: ReadonlyArray<TimelineSourceRun> | null = null;
   let signature = "";
   let value: ReadonlyArray<HandoffTimelineRun> = EMPTY_TIMELINE_RUNS;
-  return (runs: ReadonlyArray<HandoffTimelineRun>): ReadonlyArray<HandoffTimelineRun> => {
+  return (runs: ReadonlyArray<TimelineSourceRun>): ReadonlyArray<HandoffTimelineRun> => {
     if (source === runs) return value;
-    const nextSignature = handoffRunsSignature(runs);
+    const accountSwitched = accountSwitchedRunIds(runs);
+    const nextSignature = handoffRunsSignature(runs, accountSwitched);
     if (nextSignature !== signature) {
       signature = nextSignature;
       value = runs.map((run) => ({
         id: run.id,
         ordinal: run.ordinal,
+        userMessageId: run.userMessageId,
         providerInstanceId: run.providerInstanceId,
         modelSelection: run.modelSelection,
         ...(run.prewalkEnded === undefined ? {} : { prewalkEnded: run.prewalkEnded }),
+        ...(accountSwitched.has(run.id) ? { accountSwitched: true as const } : {}),
       }));
     }
     source = runs;
@@ -37,7 +41,7 @@ function createHandoffRunsProjector() {
 }
 
 export function useStableHandoffRuns(
-  runs: ReadonlyArray<HandoffTimelineRun>,
+  runs: ReadonlyArray<TimelineSourceRun>,
 ): ReadonlyArray<HandoffTimelineRun> {
   const [project] = useState(createHandoffRunsProjector);
   return project(runs);

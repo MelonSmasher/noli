@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const ACCOUNT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -172,8 +172,20 @@ export const accountIdOfInstance = (instanceId: string): AccountId | undefined =
   return isAccountId(id) ? id : undefined;
 };
 
-/** Every account, then the whole list again on each change. */
-export const AccountsView = Schema.Struct({ accounts: AccountRecords });
+/** Which machine renews an account's sign-in: this one, or the peer holding its refresh lease. */
+export const AccountRenewer = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("this_machine") }),
+  /** `name` is null when this machine does not know the holder as a peer. */
+  Schema.Struct({ kind: Schema.Literal("peer"), name: Schema.NullOr(TrimmedNonEmptyString) }),
+]);
+export type AccountRenewer = typeof AccountRenewer.Type;
+
+/** Every account, then the whole list again on each change, with who renews each sign-in. */
+export const AccountsView = Schema.Struct({
+  accounts: AccountRecords,
+  /** Keyed by account id; absent from servers that predate it. */
+  renewers: Schema.optionalKey(Schema.Record(Schema.String, AccountRenewer)),
+});
 export type AccountsView = typeof AccountsView.Type;
 
 /** Kinds whose credential is an API key the user enters. */
@@ -260,6 +272,28 @@ export type AccountUpdateInput = typeof AccountUpdateInput.Type;
 
 export const AccountRemoveInput = Schema.Struct({ id: AccountId });
 export type AccountRemoveInput = typeof AccountRemoveInput.Type;
+
+/**
+ * The forge account a write acts as, for `kind`'s managed client: in the checkout at `cwd`, whose
+ * project and remote the server finds, or on `host` for a project the caller already knows.
+ */
+export const ForgeActingAccountInput = Schema.Union([
+  Schema.Struct({ kind: AccountForgeKind, cwd: TrimmedNonEmptyString }),
+  Schema.Struct({ kind: AccountForgeKind, projectId: ProjectId, host: TrimmedNonEmptyString }),
+]);
+export type ForgeActingAccountInput = typeof ForgeActingAccountInput.Type;
+
+/**
+ * The server's binding for that write: a forge account it keeps (`login` once signed in), this
+ * machine's own `gh` or `glab` login, or no login at all.
+ */
+export const ForgeActingAccount = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  source: Schema.Literals(["account", "own", "none"]),
+  accountId: Schema.optionalKey(AccountId),
+  login: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ForgeActingAccount = typeof ForgeActingAccount.Type;
 
 export class AccountsRpcError extends Schema.TaggedError<AccountsRpcError>()("AccountsRpcError", {
   reason: Schema.Literals(["not_found", "storage"]),

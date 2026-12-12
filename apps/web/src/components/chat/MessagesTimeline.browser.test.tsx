@@ -43,6 +43,7 @@ import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import {
   type PendingApproval,
+  type TimelineEntriesInput,
   deriveTimelineEntriesFromVisibleTurnItems,
 } from "../../session-logic";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
@@ -332,6 +333,83 @@ it("opens Edit on the first destination prompt and only offers a conversation re
   await expect.element(page.getByRole("button", { name: "Revert files too" })).toBeDisabled();
   await page.getByRole("button", { name: "Revert and keep changes" }).click();
   expect(onConfirm).toHaveBeenCalledWith(1, MessageId.make("destination"), false);
+});
+
+describe("MessagesTimeline account switches", () => {
+  const accountA = ProviderInstanceId.make("account-00000000-0000-4000-8000-00000000000a");
+  const accountB = ProviderInstanceId.make("account-00000000-0000-4000-8000-00000000000b");
+  const run = (id: string, ordinal: number, instanceId: ProviderInstanceId, model: string) => ({
+    id: RunId.make(id),
+    ordinal,
+    status: "completed" as const,
+    userMessageId: MessageId.make(`prompt-${id}`),
+    providerInstanceId: instanceId,
+    modelSelection: { instanceId, model },
+    contextHandoffId: null,
+  });
+  const prompt = (
+    runId: string,
+    ordinal: number,
+    fields: Record<string, unknown> = {},
+    id = `prompt-${runId}`,
+  ) =>
+    v2Item("user_message", {
+      id,
+      runId,
+      messageId: MessageId.make(id),
+      ordinal,
+      text: `Turn ${id}`,
+      startedAt: DateTime.makeUnsafe(CREATED_AT),
+      updatedAt: DateTime.makeUnsafe(CREATED_AT),
+      createdBy: "user",
+      inputIntent: "turn_start",
+      ...fields,
+    });
+  const renderTurns = (
+    runs: TimelineProps["runs"],
+    visibleTurnItems: TimelineEntriesInput["visibleTurnItems"],
+  ) =>
+    renderElement(
+      <MessagesTimeline
+        {...baseProps()}
+        runs={runs}
+        timelineEntries={deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems,
+          optimisticMessages: [],
+        })}
+      />,
+    );
+
+  it("marks the turn that moved to another account once, not the steer that joined it", async () => {
+    await using screen = await renderTurns(
+      [run("first", 1, accountA, "gpt-a"), run("second", 2, accountB, "gpt-a")],
+      [
+        prompt("first", 1),
+        prompt("second", 2),
+        prompt("second", 3, { inputIntent: "steer" }, "steer-second"),
+      ],
+    );
+    await expect.element(screen.getByText("Turn steer-second", { exact: true })).toBeVisible();
+    expect(screen.text().split(`Now on ${accountB}`)).toHaveLength(2);
+    expect(screen.text()).not.toContain(`Now on ${accountA}`);
+  });
+
+  it("leaves a model change on the same account to the model switch row", async () => {
+    await using screen = await renderTurns(
+      [run("first", 1, accountA, "gpt-a"), run("second", 2, accountA, "gpt-b")],
+      [
+        prompt("first", 1),
+        prompt("second", 2, {
+          modelSwitch: {
+            from: { instanceId: accountA, model: "gpt-a" },
+            to: { instanceId: accountA, model: "gpt-b" },
+          },
+        }),
+      ],
+    );
+    await expect.element(screen.getByText("gpt-a → gpt-b", { exact: true })).toBeVisible();
+    expect(screen.text()).not.toContain("Now on");
+  });
 });
 
 describe("MessagesTimeline work rows", () => {

@@ -1,10 +1,4 @@
-import type {
-  SourceControlAppAccess,
-  SourceControlProviderKind,
-  SourceControlSignInError,
-  SourceControlSignInPrompt,
-  SourceControlSignInResult,
-} from "@noli/contracts";
+import type { SourceControlProviderKind } from "@noli/contracts";
 import type * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
@@ -32,25 +26,6 @@ export interface SourceControlMediaRequest {
   readonly repository?: string;
 }
 
-/** The server side of a definition's `credentials.appSignIn`. */
-export interface SourceControlSignIn {
-  /** Replaces any sign-in already pending for `host`; the driver finishes it on its own. */
-  readonly start: (
-    host: string,
-  ) => Effect.Effect<SourceControlSignInPrompt, SourceControlSignInError>;
-  /** The outcome of the latest sign-in `start` began for `host`, waiting for it if pending. */
-  readonly wait: (
-    host: string,
-  ) => Effect.Effect<SourceControlSignInResult, SourceControlSignInError>;
-  /** Ends the sign-in pending for `host`; its `wait` fails as cancelled. */
-  readonly cancel: (host: string) => Effect.Effect<void>;
-  /** Whether the sign-in reaches `owner/name`, so clients can suggest installing the app there. */
-  readonly access: (
-    host: string,
-    repository: string,
-  ) => Effect.Effect<SourceControlAppAccess["status"]>;
-}
-
 export interface SourceControlDriverInstance {
   readonly sourceControl: SourceControlProvider.SourceControlProvider["Service"];
   readonly discovery: SourceControlProviderDiscoverySpec;
@@ -69,7 +44,6 @@ export interface SourceControlDriverInstance {
     HttpClientError.HttpClientError,
     Scope.Scope
   >;
-  readonly signIn?: SourceControlSignIn;
   /** Whether the server's account on `host` starred `repository` (`owner/name`). */
   readonly isRepositoryStarred?: (host: string, repository: string) => Effect.Effect<boolean>;
   /** Stars `repository` as the server's account on `host`; false when the forge refused. */

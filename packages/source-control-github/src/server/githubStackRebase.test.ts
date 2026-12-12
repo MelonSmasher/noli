@@ -8,12 +8,12 @@ import * as Redacted from "effect/Redacted";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
 
-import * as GitHubAppAccess from "./GitHubAppAccess.ts";
+import * as GitHubRest from "./GitHubRest.ts";
 import { cascadeRebaseStack } from "./githubStackRebase.ts";
 
 const layer = Layer.mergeAll(
-  Layer.mock(GitHubAppAccess.GitHubAppAccess)({
-    credentialFor: () => Effect.succeed({ token: Redacted.make("token"), fingerprint: "fp" }),
+  Layer.mock(GitHubRest.GitHubRest)({
+    credential: () => Effect.succeed({ token: Redacted.make("token"), fingerprint: "fp" }),
   }),
   TestSourceControlHost.layerWithRealGit(),
 ).pipe(Layer.provideMerge(NodeServices.layer));

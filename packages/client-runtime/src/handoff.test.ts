@@ -1,4 +1,7 @@
 import {
+  ContextHandoffId,
+  MessageId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   type OrchestrationV2ThreadProjection,
@@ -6,9 +9,12 @@ import {
 } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  accountSwitchedRunIds,
+  composerRunAccountLabel,
   resolveModelSwitchChange,
   resolvePendingHandoff,
   type HandoffTimelineRun,
+  type TimelineSourceRun,
 } from "./handoff.ts";
 
 const from = ProviderInstanceId.make("codex_personal");
@@ -21,6 +27,7 @@ const run = (
 ): HandoffTimelineRun => ({
   id: RunId.make(id),
   ordinal,
+  userMessageId: MessageId.make(`${id}-prompt`),
   providerInstanceId: instanceId,
   modelSelection: { instanceId, model },
 });
@@ -149,5 +156,123 @@ describe("model switch change", () => {
         providers,
       ),
     ).toEqual({ modelChanged: false, effort: { from: "Default", to: "high" } });
+  });
+});
+
+const accountA = ProviderInstanceId.make("account-00000000-0000-4000-8000-00000000000a");
+const accountB = ProviderInstanceId.make("account-00000000-0000-4000-8000-00000000000b");
+const claudeAccount = ProviderInstanceId.make("account-00000000-0000-4000-8000-00000000000c");
+
+describe("account switches", () => {
+  const sourceRun = (
+    id: string,
+    ordinal: number,
+    instanceId: ProviderInstanceId,
+    fields: Partial<TimelineSourceRun> = {},
+  ): TimelineSourceRun => ({
+    ...run(id, ordinal, instanceId, "gpt"),
+    status: "completed",
+    contextHandoffId: null,
+    ...fields,
+  });
+
+  it("marks a run on another account than the previous run, not a model change", () => {
+    expect(
+      accountSwitchedRunIds([
+        sourceRun("first", 1, accountA),
+        sourceRun("model", 2, accountA, {
+          modelSelection: { instanceId: accountA, model: "mini" },
+        }),
+        sourceRun("moved", 3, accountB),
+        sourceRun("stayed", 4, accountB),
+      ]),
+    ).toEqual(new Set([RunId.make("moved")]));
+  });
+
+  it("measures from the last run that was not undone or still queued", () => {
+    expect(
+      accountSwitchedRunIds([
+        sourceRun("first", 1, accountA),
+        sourceRun("undone", 2, accountB, { status: "rolled_back" }),
+        sourceRun("waiting", 4, accountB, { status: "queued" }),
+        sourceRun("after", 3, accountA),
+      ]),
+    ).toEqual(new Set());
+  });
+
+  it("leaves a fallback and a context handoff to their own rows", () => {
+    expect(
+      accountSwitchedRunIds([
+        sourceRun("failed", 1, accountA, { status: "failed" }),
+        sourceRun("fallback", 2, accountB, {
+          fallback: {
+            ofRunId: RunId.make("failed"),
+            reason: "usage_limit",
+            step: "account",
+            count: 1,
+            to: { instanceId: accountB, model: "gpt" },
+          },
+        }),
+        sourceRun("handoff", 3, claudeAccount, {
+          contextHandoffId: ContextHandoffId.make("handoff"),
+        }),
+      ]),
+    ).toEqual(new Set());
+  });
+});
+
+describe("composer run account", () => {
+  const anyCodexAccount = ProviderInstanceId.make("codex");
+  const provider = (instanceId: ProviderInstanceId, driver: string, displayName: string) => ({
+    instanceId,
+    driver: ProviderDriverKind.make(driver),
+    displayName,
+  });
+  const oneAccount = [
+    provider(anyCodexAccount, "codex", "Any Codex account"),
+    provider(accountA, "codex", "Work"),
+    provider(claudeAccount, "claudeAgent", "Claude"),
+  ];
+  const twoAccounts = [...oneAccount, provider(accountB, "codex", "Personal")];
+
+  it("names the account on Any account, or when the harness has several", () => {
+    expect(
+      composerRunAccountLabel({
+        selectedInstanceId: anyCodexAccount,
+        runInstanceId: accountA,
+        providers: oneAccount,
+      }),
+    ).toBe("Work");
+    expect(
+      composerRunAccountLabel({
+        selectedInstanceId: accountB,
+        runInstanceId: accountA,
+        providers: twoAccounts,
+      }),
+    ).toBe("Work");
+  });
+
+  it("hides with one account, before a run, or for another harness's run", () => {
+    expect(
+      composerRunAccountLabel({
+        selectedInstanceId: accountA,
+        runInstanceId: accountA,
+        providers: oneAccount,
+      }),
+    ).toBeNull();
+    expect(
+      composerRunAccountLabel({
+        selectedInstanceId: anyCodexAccount,
+        runInstanceId: null,
+        providers: twoAccounts,
+      }),
+    ).toBeNull();
+    expect(
+      composerRunAccountLabel({
+        selectedInstanceId: anyCodexAccount,
+        runInstanceId: claudeAccount,
+        providers: twoAccounts,
+      }),
+    ).toBeNull();
   });
 });

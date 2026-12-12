@@ -99,6 +99,8 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  /** The account the latest turn ran on, when the composer names it; see `composerRunAccountLabel`. */
+  runAccountLabel: string | null;
 }) {
   const {
     environmentId,
@@ -144,6 +146,7 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
+    runAccountLabel,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -317,6 +320,23 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {runAccountLabel === null ? null : (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                data-composer-run-account
+                className="min-w-0 max-w-32 shrink truncate text-muted-foreground text-xs"
+              />
+            }
+          >
+            {runAccountLabel}
+          </TooltipTrigger>
+          <TooltipPopup side="top">
+            {gt`The latest turn ran on ${{ account: runAccountLabel }}`}
+          </TooltipPopup>
+        </Tooltip>
+      )}
       {planFirstOffered ? (
         <Tooltip>
           <TooltipTrigger

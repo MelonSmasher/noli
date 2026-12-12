@@ -121,8 +121,8 @@ import { PullRequestBaseBranch } from "./PullRequestBaseBranch";
 import { PullRequestDetailCrumbs } from "./PullRequestDetailCrumbs";
 import { PullRequestTitleEditor } from "./PullRequestTitleEditor";
 import { PullRequestActivityUnavailableState } from "./PullRequestActivityUnavailableState";
-import { SourceControlAppAccessNotice } from "../SourceControlAppAccessNotice";
 import { DiffPanelLoadingState } from "../DiffPanelShell";
+import { ForgeActingAccount } from "../ForgeActingAccount";
 import { PullRequestsUnavailableState } from "./PullRequestsUnavailableState";
 import type { PullRequestAgentSelectionInput } from "./PullRequestCodeTab";
 import { openOnHostLabel } from "./pullRequestLinkContextMenu";
@@ -523,6 +523,22 @@ export function PullRequestDetailPanel({
     observedAt,
   } = usePullRequestDetail(environmentId, reference, matchingListEntry, { loadActivity });
   const codeTabAvailable = detail === null || detail.capabilities.diff;
+  const forgeHost =
+    reference.host ??
+    (detail === null
+      ? undefined
+      : sourceControlClients.parseChangeRequestUrl(detail.url)?.link.host);
+  // Shown before a merge and a comment: the account those writes act as for this project.
+  const actingAccount =
+    detail === null || forgeHost === undefined ? null : (
+      <ForgeActingAccount
+        environmentId={environmentId}
+        cwd={null}
+        project={{ projectId: reference.projectId, host: forgeHost }}
+        provider={detail.provider}
+        className="px-0 py-0"
+      />
+    );
   const isTabAvailable = (value: PullRequestDetailTab) =>
     (value !== "code" || codeTabAvailable) && (value !== "guide" || reviewGuidesEnabled);
   // An unavailable tab falls back without overwriting the saved selection.
@@ -1799,6 +1815,7 @@ export function PullRequestDetailPanel({
           {detail ? (
             <>
               {detail.visibility === "private" ? <PullRequestPrivateBadge /> : null}
+              {actingAccount}
               {context === "page" ? (
                 <PullRequestThreadLinks
                   display="count"
@@ -2325,13 +2342,6 @@ export function PullRequestDetailPanel({
         ) : null}
       </div>
 
-      <SourceControlAppAccessNotice
-        environmentId={environmentId}
-        provider={detail?.provider ?? referenceHost.provider}
-        host={reference.host}
-        repository={reference.repository}
-        className="border-b border-border/60"
-      />
       <div
         className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
         onScrollCapture={(event) => {
@@ -2526,7 +2536,8 @@ export function PullRequestDetailPanel({
       </div>
 
       {detail ? (
-        <div className="absolute right-4 bottom-3 z-20">
+        <div className="absolute right-4 bottom-3 z-20 grid justify-items-end gap-1">
+          {actingAccount}
           <PullRequestComposer
             key={JSON.stringify([
               environmentId,

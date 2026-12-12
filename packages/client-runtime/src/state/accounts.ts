@@ -4,6 +4,7 @@ import type { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -46,6 +47,12 @@ export function createAccountsEnvironmentAtoms<R, E>(
     signInWithToken: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:accounts:sign-in-token",
       tag: WS_METHODS.accountsSignInWithToken,
+    }),
+    /** The forge account a write in a checkout acts as, from the server's binding for it. */
+    forgeActing: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:accounts:forge-acting",
+      tag: WS_METHODS.accountsForgeActing,
+      staleTimeMs: 30_000,
     }),
   };
 }

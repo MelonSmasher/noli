@@ -459,6 +459,8 @@ import {
   AccountsView,
   AccountTokenSignInInput,
   AccountUpdateInput,
+  ForgeActingAccount,
+  ForgeActingAccountInput,
 } from "./accounts.ts";
 import {
   ManagedToolOperation,
@@ -485,13 +487,7 @@ import {
   SourceControlRepositoryError,
   SourceControlRepositoryInfo,
   SourceControlRepositoryLookupInput,
-  SourceControlAppAccess,
-  SourceControlAppAccessInput,
   SourceControlStarredInput,
-  SourceControlSignInError,
-  SourceControlSignInInput,
-  SourceControlSignInPrompt,
-  SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
@@ -618,6 +614,7 @@ export const WS_METHODS = {
   accountsSignInWait: "accounts.signInWait",
   accountsSignInCancel: "accounts.signInCancel",
   accountsSignInWithToken: "accounts.signInWithToken",
+  accountsForgeActing: "accounts.forgeActing",
   managedToolsState: "managedTools.state",
   managedToolsCheck: "managedTools.check",
   managedToolsInstall: "managedTools.install",
@@ -736,10 +733,6 @@ export const WS_METHODS = {
   sourceControlLookupRepository: "sourceControl.lookupRepository",
   sourceControlCloneRepository: "sourceControl.cloneRepository",
   sourceControlPublishRepository: "sourceControl.publishRepository",
-  sourceControlSignInStart: "sourceControl.signInStart",
-  sourceControlSignInWait: "sourceControl.signInWait",
-  sourceControlSignInCancel: "sourceControl.signInCancel",
-  sourceControlAppAccess: "sourceControl.appAccess",
   sourceControlStarred: "sourceControl.starred",
   sourceControlStar: "sourceControl.star",
   projectCloneStart: "projectClone.start",
@@ -1077,6 +1070,13 @@ const WsAccountsSignInWithTokenRpc = Rpc.make(WS_METHODS.accountsSignInWithToken
   payload: AccountTokenSignInInput,
   success: AccountRecord,
   error: Schema.Union([AccountSignInError, EnvironmentAuthorizationError]),
+});
+
+/** The forge account a write in a checkout acts as, from the server's binding for it. */
+const WsAccountsForgeActingRpc = Rpc.make(WS_METHODS.accountsForgeActing, {
+  payload: ForgeActingAccountInput,
+  success: ForgeActingAccount,
+  error: EnvironmentAuthorizationError,
 });
 
 /** Managed tools on this server: a snapshot, then every change, progress included. */
@@ -1649,33 +1649,6 @@ const WsSourceControlCloneRepositoryRpc = Rpc.make(WS_METHODS.sourceControlClone
   payload: SourceControlCloneRepositoryInput,
   success: SourceControlCloneRepositoryResult,
   error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
-});
-
-// Starts a device-flow sign-in the server finishes on its own, so a client can leave meanwhile.
-const WsSourceControlSignInStartRpc = Rpc.make(WS_METHODS.sourceControlSignInStart, {
-  payload: SourceControlSignInInput,
-  success: SourceControlSignInPrompt,
-  error: Schema.Union([SourceControlSignInError, EnvironmentAuthorizationError]),
-});
-
-// Resolves when the sign-in `signInStart` began ends, however long the user takes.
-const WsSourceControlSignInWaitRpc = Rpc.make(WS_METHODS.sourceControlSignInWait, {
-  payload: SourceControlSignInInput,
-  success: SourceControlSignInResult,
-  error: Schema.Union([SourceControlSignInError, EnvironmentAuthorizationError]),
-});
-
-// Ends the sign-in `signInStart` began, so approving the code afterwards signs nothing in.
-const WsSourceControlSignInCancelRpc = Rpc.make(WS_METHODS.sourceControlSignInCancel, {
-  payload: SourceControlSignInInput,
-  success: Schema.Void,
-  error: Schema.Union([SourceControlSignInError, EnvironmentAuthorizationError]),
-});
-
-const WsSourceControlAppAccessRpc = Rpc.make(WS_METHODS.sourceControlAppAccess, {
-  payload: SourceControlAppAccessInput,
-  success: SourceControlAppAccess,
-  error: EnvironmentAuthorizationError,
 });
 
 // False when the server's forge account has not starred the repository or the forge cannot say.
@@ -2690,6 +2663,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsAccountsSignInWaitRpc,
   WsAccountsSignInCancelRpc,
   WsAccountsSignInWithTokenRpc,
+  WsAccountsForgeActingRpc,
   WsManagedToolsStateRpc,
   WsManagedToolsCheckRpc,
   WsManagedToolsInstallRpc,
@@ -2787,10 +2761,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
-  WsSourceControlSignInStartRpc,
-  WsSourceControlSignInWaitRpc,
-  WsSourceControlSignInCancelRpc,
-  WsSourceControlAppAccessRpc,
   WsSourceControlStarredRpc,
   WsSourceControlStarRpc,
   WsProjectCloneStartRpc,

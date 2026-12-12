@@ -7279,30 +7279,6 @@
       "v": "v"
     }
   ],
-  "5a1318ba39deca58": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " n’est pas installé sur",
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", les requêtes utilisent donc ici votre propre connexion GitHub et sa limite de débit plus basse."
-  ],
-  "09ac9dd6becaf880": [
-    "Installer sur ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "4f55be1fe16f685e": "Sur une autre machine, l’agent de cette machine ne peut donc pas le lire. Retirez-le ou revenez en arrière pour envoyer.",
   "5bbac0e5afeec779": "Fil actuel",
   "1f5e04895bb5ed00": ["Fil, ", ["title"]],
@@ -7889,13 +7865,6 @@
   "7c785ec68fc205f5": "Enregistrement…",
   "374caa799474ba78": "Enregistrer les modifications",
   "e075244ca816ebf6": "Enregistrer l’action",
-  "8775bd380b7c0af6": ["Donner à ", ["appName"], " l’accès à ", ["owner"]],
-  "2705d52ee06ccf36": [
-    "L’app n’y est pas installée, les requêtes GitHub pour ",
-    ["repository"],
-    " utilisent donc votre propre connexion et sa limite de débit plus basse."
-  ],
-  "00170ec99e166656": "Installer",
   "6a8b89b94e69fc3b": "Copier",
   "c5fc2d75a8e09dbd": "Chemin",
   "e33e526a47f7ef55": "Branche",
@@ -16936,7 +16905,6 @@
   "17b46f35ba2af2d2": "Prewalk",
   "56bc687408a3a9ba": "Planifier d'abord planifie un tour sur un modèle, puis implémente le plan sur un autre.",
   "0909e6d6af506933": "Automatique",
-  "bd4c85d7d7438c27": "Le juge qui évalue l'effort décide aussi si une nouvelle tâche doit d'abord être planifiée. Activé planifie d'abord quand il en est assez sûr ; Suggérer propose Planifier d'abord dans le compositeur. Votre propre choix de modèle ou d'effort, le modèle Auto et les tours Antigravity ne sont jamais armés.",
   "969dc5c8d7407cee": "Prewalk automatique",
   "a8b02235c5138bf1": "Sélection automatique",
   "aea3a905af79c15c": ["Effort automatique pour ", ["provider"]],
@@ -18134,32 +18102,7 @@
     },
     " est défini sur le serveur et remplace donc le compte choisi ici jusqu’à ce qu’il soit retiré."
   ],
-  "b6c819c0deae0663": "Compte GitHub connecté",
-  "67896b614e2bb340": "Afficher le compte",
-  "594fa01cbad3b4d8": "Masquer le compte",
-  "322059d6f238fa35": "Connecté, mais le jeton enregistré ci-dessous est utilisé tant qu’il peut être lu.",
   "2c5ad3233c3687d6": "Connecté",
-  "2cc1ee6977e4b43a": "Approuvez l’app sur GitHub pour terminer la connexion.",
-  "7979a498bb621ce5": "Une limite de débit de l’API GitHub bien plus élevée qu’avec un jeton personnel ou gh login.",
-  "f3884f4e29e50718": "Se connecter avec GitHub",
-  "c97e21dd6897fa79": [
-    "Connecté en tant que ",
-    {
-      "t": "RedactedSensitiveText",
-      "i": 1
-    }
-  ],
-  "a9d6996c73500a5c": "Copier le code et ouvrir GitHub",
-  "31afa371004d5c12": [
-    "En attente d’approbation · le code expire à ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "795283fe03fcfac4": "Accède aux dépôts des comptes et organisations qui ont installé l’app.",
-  "834dced9a4651f60": "Installer sur une organisation",
-  "d15cc7522e8d9637": "Gérer sur GitHub",
   "70a1cf200c5e035f": "Non authentifié",
   "4a9aafccd5a90045": "Statut inconnu",
   "00d2c8feec6306fc": ["Afficher ou masquer les détails de ", ["label"]],
@@ -18237,7 +18180,6 @@
   "101d9bd26fcd6885": "Installer",
   "2f547b15ac52a85e": "Proposer lors de l’ajout ou de la publication d’un projet",
   "03de6915d6392cf4": "Analyser",
-  "76a2280b1b70b042": "Ou utilisez vos propres identifiants",
   "027d70661a6fc7ac": "Analyser à nouveau Git et les intégrations d’hébergement",
   "847dfcd39ed0f9a5": "Connectez un environnement pour inspecter ses outils de gestion de versions et ses intégrations d’hébergement.",
   "f3cd1ab45268f350": "accès en lecture et en écriture aux pull requests et au contenu",
@@ -20664,5 +20606,21 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
+  "1f4883fb7abe3748": [
+    ["host"],
+    " n’accepte plus cet appareil. Appairez-le à nouveau dans Paramètres › Environnements."
+  ],
+  "251eddf91f66550e": ["Avec la connexion de cette machine sur ", ["host"]],
+  "25d1cf9f4b84265e": ["Aucun compte sur ", ["host"]],
+  "d40af9f745167e42": ["Avec un compte Noli sur ", ["host"]],
+  "423debc48f0e5902": ["En tant que ", ["login"], " sur ", ["host"]],
+  "03e136908c1bee3d": ["Le dernier tour s'est exécuté sur ", ["account"]],
+  "e0381a7c386170fd": ["Désormais sur ", ["account"]],
+  "1fe342e49df05a88": "Renouvelé par cette machine",
+  "d2b0ce576386fa3e": "Renouvelé par une autre machine",
+  "4e83c936f219a88e": ["Renouvelé par ", ["machine"]],
+  "c3c7b13d0b72af90": ["Compte de ce projet pour ", ["host"]],
+  "1a5a52eb4279aa0c": "Ce projet",
+  "c0bdd634edd966ca": "Le juge qui évalue l'effort décide aussi si une nouvelle tâche doit d'abord être planifiée. Activé planifie d'abord quand il en est assez sûr, et un tour peut redémarrer en Planifier d'abord sur le modèle de planification quand celui-ci diffère du modèle du tour. Suggérer propose Planifier d'abord dans le compositeur. Votre propre choix de modèle ou d'effort, le modèle Auto et les tours Antigravity ne sont jamais armés."
 }

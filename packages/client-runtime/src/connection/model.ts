@@ -53,8 +53,16 @@ export type ConnectionBlockedReason = typeof ConnectionBlockedReason.Type;
 export const ConnectionHop = Schema.Literals(["device", "server"]);
 export type ConnectionHop = typeof ConnectionHop.Type;
 
-/** `keyring_unavailable`: the platform refused to store a credential because no OS keyring can encrypt it. */
-export const ConnectionFailureCause = Schema.Literals(["clock_skew", "keyring_unavailable"]);
+/**
+ * `keyring_unavailable`: the platform refused to store a credential because no OS keyring can encrypt it.
+ * `session_expired` / `session_revoked`: the host no longer accepts this device's paired session.
+ */
+export const ConnectionFailureCause = Schema.Literals([
+  "clock_skew",
+  "keyring_unavailable",
+  "session_expired",
+  "session_revoked",
+]);
 export type ConnectionFailureCause = typeof ConnectionFailureCause.Type;
 
 /** Which side of a protocol mismatch runs the older Noli, so the copy can name the machine to update. */
