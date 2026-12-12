@@ -27,6 +27,8 @@ const SealedBytes = Schema.Uint8ArrayFromBase64.pipe(Schema.brand("FleetSealedBy
 type SealedBytes = typeof SealedBytes.Type;
 const sealedBytes = (bytes: Uint8Array) => Uint8Array.from(bytes) as SealedBytes;
 const exactBytes = (length: number) => SealedBytes.check(Schema.isBetweenLength(length, length));
+/** A machine's X25519 sealing public key, as `fleet.secrets` publishes it. */
+export const FleetSealingPublicKey = exactBytes(KEY_BYTES);
 
 /** Credential plaintext. Deliberately has no schema: only `FleetSecretEnvelope` is serialisable. */
 export type FleetSecretPlaintext = Uint8Array & Brand.Brand<"FleetSecretPlaintext">;

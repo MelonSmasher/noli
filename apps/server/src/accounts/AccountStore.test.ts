@@ -17,6 +17,8 @@ import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
 import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
+import * as FleetSecrets from "../fleet/FleetSecrets.ts";
+import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 import * as AccountStore from "./AccountStore.ts";
 
@@ -28,7 +30,12 @@ const layerVault = Layer.succeed(
     set: (name, value) => Effect.sync(() => void vault.set(name, value)),
     remove: (name) => Effect.sync(() => void vault.delete(name)),
     create: () => Effect.die("unused"),
-    getOrCreateRandom: () => Effect.die("unused"),
+    getOrCreateRandom: (name, bytes) =>
+      Effect.sync(() => {
+        const value = vault.get(name) ?? new Uint8Array(bytes).fill(9);
+        vault.set(name, value);
+        return value;
+      }),
   }),
 );
 
@@ -43,7 +50,11 @@ const layerDeps = Layer.mergeAll(
 
 // Fresh on every build, over the same journal and state directory, as after a restart.
 const layerFleetAccounts = Layer.fresh(
-  FleetAccounts.layer.pipe(Layer.provideMerge(Layer.fresh(FleetPolicy.layer))),
+  FleetSecretSync.layer.pipe(
+    Layer.provideMerge(FleetAccounts.layer),
+    Layer.provideMerge(Layer.fresh(FleetPolicy.layer)),
+    Layer.provide(FleetSecrets.layer),
+  ),
 );
 
 /** A fresh store over the same state directory and journal, as after a restart. */

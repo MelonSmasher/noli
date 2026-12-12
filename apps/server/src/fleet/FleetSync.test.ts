@@ -9,15 +9,19 @@ import {
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
 import * as FleetPeers from "./FleetPeers.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
+import * as FleetSecrets from "./FleetSecrets.ts";
+import * as FleetSecretSync from "./FleetSecretSync.ts";
 import * as FleetSync from "./FleetSync.ts";
 import * as FleetTransport from "./FleetTransport.ts";
 import { fleetPrivateKeyFromSeed, fleetPublicKeyBytes } from "./fleetSignature.ts";
@@ -27,13 +31,36 @@ const keyOf = (byte: number) =>
   Buffer.from(fleetPublicKeyBytes(fleetPrivateKeyFromSeed(seedOf(byte)))).toString("base64");
 const set = (value: unknown) => ({ mode: "set", value }) as FleetDesiredValue;
 
+// Each machine keeps its own vault.
+const layerVault = Layer.effect(
+  ServerSecretStore.ServerSecretStore,
+  Effect.sync(() => {
+    const vault = new Map<string, Uint8Array>();
+    return ServerSecretStore.ServerSecretStore.of({
+      get: (name) => Effect.sync(() => Option.fromUndefinedOr(vault.get(name))),
+      set: (name, value) => Effect.sync(() => void vault.set(name, value)),
+      remove: (name) => Effect.sync(() => void vault.delete(name)),
+      create: () => Effect.die("unused"),
+      getOrCreateRandom: (name, bytes) =>
+        Effect.sync(() => {
+          const value = vault.get(name) ?? new Uint8Array(bytes).fill(9);
+          vault.set(name, value);
+          return value;
+        }),
+    });
+  }),
+);
+
 const layerFleet = (seed: Uint8Array) =>
   FleetPeers.layer.pipe(
+    Layer.provideMerge(FleetSecretSync.layer),
     Layer.provideMerge(FleetAccounts.layer),
     Layer.provideMerge(FleetPolicy.layer),
     Layer.provideMerge(FleetJournal.layer),
     Layer.provideMerge(FleetDatabase.layerMemory),
+    Layer.provideMerge(FleetSecrets.layer),
     Layer.provideMerge(FleetIdentity.layerFromSeed(seed)),
+    Layer.provideMerge(Layer.fresh(layerVault)),
   );
 
 it.effect("pins a peer's first key and refuses a changed one until it is approved", () =>
@@ -291,8 +318,9 @@ it.effect(
           view.value.grants.filter((grant) => grant.transport === transport),
           [
             { transport, domain: "fleet.policy", granted: true },
-            // Accounts are shared only by an explicit grant.
+            // Accounts and their sign-ins are shared only by an explicit grant.
             { transport, domain: "fleet.accounts", granted: false },
+            { transport, domain: "fleet.secrets", granted: false },
           ],
         );
 

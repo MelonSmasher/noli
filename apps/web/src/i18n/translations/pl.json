@@ -21677,7 +21677,6 @@
   "90cf510e0f6a16f2": "Ustawienia",
   "5d460607485d6770": "Ustawienia, które udostępniasz między komputerami.",
   "23c65abeefc99805": "Konta",
-  "14fd79392974d97c": "Dodane przez Ciebie konta dostawców. Logowania nie są jeszcze udostępniane.",
   "4d3f4841355b39a1": "Udostępniaj konta i ustawienia",
   "e28e4787b9c6c376": "Możesz to zmienić, gdy zsynchronizuje się z flotą tego komputera.",
   "3f06553ad50ef5c2": "To urządzenie nie może zmienić tego, co jest udostępniane.",
@@ -21739,5 +21738,8 @@
         "usage_limit": "Osiągnięto limit użycia"
       }
     ]
-  ]
+  ],
+  "6e77e3dccb81f136": "Dodane przez Ciebie konta dostawców, bez ich logowań.",
+  "ea7e5f102c65dd5c": "Logowania",
+  "3145dd441b52c483": "Logowania do GitHub i GitLab, zapieczętowane tak, by mogły je odczytać tylko komputery, którym je udostępniasz. Pozostałe logowania nie są jeszcze udostępniane."
 }

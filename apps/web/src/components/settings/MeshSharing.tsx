@@ -61,7 +61,12 @@ export function MeshSharing({
       case "fleet.accounts":
         return {
           label: gt({ context: "fleet sharing switch" })`Accounts`,
-          description: gt`The provider accounts you added. Sign-ins are not shared yet.`,
+          description: gt`The provider accounts you added, without their sign-ins.`,
+        };
+      case "fleet.secrets":
+        return {
+          label: gt({ context: "fleet sharing switch" })`Sign-ins`,
+          description: gt`GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. Other sign-ins are not shared yet.`,
         };
       default:
         return null;

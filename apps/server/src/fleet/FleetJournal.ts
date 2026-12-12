@@ -5,6 +5,7 @@ import {
   FLEET_MAX_PAGE_OPS,
   FLEET_POLICY_DOMAIN,
   FLEET_ACCOUNTS_DOMAIN,
+  FLEET_SECRETS_DOMAIN,
   accountIdOfFleetKey,
   decodeFleetAccountValue,
   FLEET_PROTOCOL,
@@ -41,6 +42,7 @@ import {
   fleetPublicKey,
   verifyFleetOperation,
 } from "./fleetSignature.ts";
+import { fleetSecretValueOf } from "./fleetSecretOps.ts";
 import { policyFieldClass, validPolicyOperation } from "./policyFields.ts";
 
 export class FleetUnauthorizedError extends Schema.TaggedError<FleetUnauthorizedError>()(
@@ -259,12 +261,24 @@ const decodeUnsigned = Schema.decodeUnknownExit(FleetUnsignedOperation, {
 });
 
 // Reserved domains have no consumer yet; their operations are refused until one exists.
-const validOperation = (op: Pick<FleetOperation, "domain" | "key" | "payload">): boolean =>
-  op.domain === FLEET_POLICY_DOMAIN
-    ? validPolicyOperation(op)
-    : op.domain === FLEET_ACCOUNTS_DOMAIN &&
-      accountIdOfFleetKey(op.key) !== undefined &&
-      Exit.isSuccess(decodeFleetAccountValue(op.payload));
+const validOperation = (
+  op: Pick<FleetOperation, "domain" | "key" | "payload">,
+  author: string,
+): boolean => {
+  switch (op.domain) {
+    case FLEET_POLICY_DOMAIN:
+      return validPolicyOperation(op);
+    case FLEET_ACCOUNTS_DOMAIN:
+      return (
+        accountIdOfFleetKey(op.key) !== undefined &&
+        Exit.isSuccess(decodeFleetAccountValue(op.payload))
+      );
+    case FLEET_SECRETS_DOMAIN:
+      return fleetSecretValueOf(op, author) !== undefined;
+    default:
+      return false;
+  }
+};
 
 const mergeInto = (target: Record<string, number>, author: string, seq: number) => {
   target[author] = Math.max(target[author] ?? 0, seq);
@@ -426,8 +440,8 @@ const make = Effect.gen(function* () {
 
   // Concurrent heads stay; a late predecessor never resurrects after its successor applied.
   const projectBuiltin = Effect.fnUntraced(function* (op: FleetOperation) {
-    // Account heads are their consumer's projection.
-    if (op.domain === FLEET_ACCOUNTS_DOMAIN) return;
+    // Account and secret heads are their consumers' projections.
+    if (op.domain === FLEET_ACCOUNTS_DOMAIN || op.domain === FLEET_SECRETS_DOMAIN) return;
     if (op.domain !== FLEET_POLICY_DOMAIN) return yield* new FleetInvalidOperationError();
     const value = decodeFleetPolicyValue(op.payload);
     if (Exit.isFailure(value)) return yield* new FleetInvalidOperationError();
@@ -464,7 +478,7 @@ const make = Effect.gen(function* () {
     if (
       !FLEET_ACTIVE_DOMAINS.includes(domain) ||
       (domain === FLEET_POLICY_DOMAIN && policyFieldClass(key) !== "portable") ||
-      !validOperation({ domain, key, payload })
+      !validOperation({ domain, key, payload }, identity.author)
     ) {
       return yield* new FleetInvalidOperationError();
     }
@@ -614,7 +628,7 @@ const make = Effect.gen(function* () {
           // A domain this machine withholds from the peer is skipped, not refused: the answer
           // drops the domain from the peer's receipts, so it stops sending.
           if (!(yield* hasGrant(peer, op.domain))) continue;
-          if (!validOperation(op)) return yield* new FleetInvalidOperationError();
+          if (!validOperation(op, op.id.author)) return yield* new FleetInvalidOperationError();
           const key = yield* authorKey(authority, op.id.author, op.domain);
           if (key === undefined) {
             // Kept apart: never applied or forwarded, and it does not advance receipts.

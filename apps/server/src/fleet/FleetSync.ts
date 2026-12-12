@@ -1,5 +1,6 @@
 import {
   FLEET_ACTIVE_DOMAINS,
+  FLEET_SECRETS_DOMAIN,
   type FleetRefusal,
   type FleetPeerProblem,
   type FleetPeerStatus,
@@ -34,6 +35,7 @@ import * as FleetJournal from "./FleetJournal.ts";
 import * as FleetPeers from "./FleetPeers.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
+import * as FleetSecretSync from "./FleetSecretSync.ts";
 import * as FleetTransport from "./FleetTransport.ts";
 
 /** Without any wake, every server is exchanged with this often. */
@@ -105,6 +107,7 @@ const refusalOf = (error: { readonly _tag: string }): FleetRefusal =>
 const make = Effect.gen(function* () {
   const policy = yield* FleetPolicy.FleetPolicy;
   const accounts = yield* FleetAccounts.FleetAccounts;
+  const secrets = yield* FleetSecretSync.FleetSecretSync;
   const journal = yield* FleetJournal.FleetJournal;
   const peers = yield* FleetPeers.FleetPeers;
   const identity = yield* FleetIdentity.FleetIdentity;
@@ -264,6 +267,7 @@ const make = Effect.gen(function* () {
         yield* journal.receive({ authority, peer: state.transport, envelope: answer.envelope });
         yield* policy.applyReceived;
         yield* accounts.applyReceived;
+        yield* secrets.applyReceived;
         // The first round learns what the server holds; later rounds stop once nothing moves.
         if (
           round > 0 &&
@@ -350,6 +354,7 @@ const make = Effect.gen(function* () {
         yield* journal.receive({ authority, peer, envelope: frame.envelope });
         yield* policy.applyReceived;
         yield* accounts.applyReceived;
+        yield* secrets.applyReceived;
         return yield* journal.page({
           authority,
           peer,
@@ -488,6 +493,7 @@ const make = Effect.gen(function* () {
     ),
     setGrant: Effect.fn("FleetSync.setGrant")(function* ({ transport: peer, domain, granted }) {
       yield* journal.setGrant({ authority: yield* policy.authority, peer, domain, granted });
+      if (domain === FLEET_SECRETS_DOMAIN) yield* secrets.setGrant(peer, granted);
       yield* bumpView;
       yield* wake;
     }, Effect.mapError(toRpcError)),

@@ -20202,7 +20202,6 @@
   "90cf510e0f6a16f2": "Configurações",
   "5d460607485d6770": "Configurações que você compartilha entre as máquinas.",
   "23c65abeefc99805": "Contas",
-  "14fd79392974d97c": "As contas de provedor que você adicionou. Os logins ainda não são compartilhados.",
   "4d3f4841355b39a1": "Compartilhar contas e configurações",
   "e28e4787b9c6c376": "Você poderá alterar isso quando ela sincronizar com a frota desta máquina.",
   "3f06553ad50ef5c2": "Este dispositivo não pode alterar o que é compartilhado.",
@@ -20264,5 +20263,8 @@
         "usage_limit": "Limite de uso atingido"
       }
     ]
-  ]
+  ],
+  "6e77e3dccb81f136": "As contas de provedor que você adicionou, sem os logins delas.",
+  "ea7e5f102c65dd5c": "Logins",
+  "3145dd441b52c483": "Logins do GitHub e do GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Os outros logins ainda não são compartilhados."
 }

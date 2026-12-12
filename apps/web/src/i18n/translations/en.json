@@ -19998,7 +19998,6 @@
   "90cf510e0f6a16f2": "Settings",
   "5d460607485d6770": "Settings you share across machines.",
   "23c65abeefc99805": "Accounts",
-  "14fd79392974d97c": "The provider accounts you added. Sign-ins are not shared yet.",
   "4d3f4841355b39a1": "Share accounts and settings",
   "e28e4787b9c6c376": "You can change these once it syncs with this machine's fleet.",
   "3f06553ad50ef5c2": "This device cannot change what is shared.",
@@ -20060,5 +20059,8 @@
         "usage_limit": "Usage limit reached"
       }
     ]
-  ]
+  ],
+  "6e77e3dccb81f136": "The provider accounts you added, without their sign-ins.",
+  "ea7e5f102c65dd5c": "Sign-ins",
+  "3145dd441b52c483": "GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. Other sign-ins are not shared yet."
 }

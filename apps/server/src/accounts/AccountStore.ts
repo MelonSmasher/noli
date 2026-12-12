@@ -37,6 +37,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as FleetAccounts from "../fleet/FleetAccounts.ts";
+import { FLEET_SECRET_ACCOUNT_KINDS, FleetSecretSync } from "../fleet/FleetSecretSync.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 
@@ -116,7 +117,10 @@ export class AccountStore extends Context.Service<
       id: AccountId,
       report: AccountSignInReport,
     ) => Effect.Effect<void, AccountStorePersistError>;
-    /** Raises the credential generation after the vault's credential for the account changed. */
+    /**
+     * Raises the credential generation after the vault's credential for the account changed, and
+     * seals the new credential for the fleet where its kind replicates.
+     */
     readonly noteCredentialReplaced: (
       id: AccountId,
     ) => Effect.Effect<void, AccountStorePersistError>;
@@ -250,6 +254,7 @@ const make = Effect.gen(function* () {
     ),
   );
   const fleet = yield* FleetAccounts.FleetAccounts;
+  const secretSync = yield* FleetSecretSync;
   const local = yield* Ref.make<ReadonlyArray<AccountRecord>>(loaded);
   const view = yield* SubscriptionRef.make(
     overlayFleetAccounts(loaded, yield* fleet.snapshot, fleet.author),
@@ -363,6 +368,23 @@ const make = Effect.gen(function* () {
         yield* persisted(
           Effect.gen(function* () {
             yield* share(previous, next);
+            if (previous.scope !== next.scope && next.scope === "this_machine") {
+              yield* secretSync.withdraw(id, true);
+            } else if (
+              previous.scope !== next.scope &&
+              FLEET_SECRET_ACCOUNT_KINDS[next.kind] !== undefined
+            ) {
+              yield* secretSync
+                .publish(id)
+                .pipe(
+                  Effect.catch((cause) =>
+                    Effect.logError(
+                      "Could not share an account's credential with the fleet",
+                      cause,
+                    ),
+                  ),
+                );
+            }
             yield* saveRecord(next);
             yield* recompute;
           }),
@@ -380,6 +402,7 @@ const make = Effect.gen(function* () {
           yield* persisted(
             Effect.gen(function* () {
               // A tombstone on every machine; a never-shared account has nothing to withdraw.
+              yield* secretSync.withdraw(id, false);
               yield* fleet.withdraw(id, false);
               yield* saveLocal((yield* Ref.get(local)).filter((account) => account.id !== id));
               yield* recompute;
@@ -432,23 +455,65 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const noteCredentialReplaced: AccountStore["Service"]["noteCredentialReplaced"] = Effect.fn(
-    "AccountStore.noteCredentialReplaced",
-  )(function* (id) {
+  /** Follows a change to the vault's credential: the generation rises, and the state may follow. */
+  const followCredential = Effect.fnUntraced(function* (
+    id: AccountId,
+    change: { readonly replaced: boolean; readonly state?: "ready" | "needs_sign_in" },
+  ) {
     yield* writer.withPermits(1)(
       persisted(
         Effect.gen(function* () {
           const previous = (yield* SubscriptionRef.get(view)).find((account) => account.id === id);
           if (previous === undefined) return;
-          // The generation stays on this machine, so the fleet journal is not written.
-          yield* saveRecord({
+          const followsState =
+            change.state !== undefined &&
+            (previous.state === "ready" || previous.state === "needs_sign_in");
+          const next: AccountRecord = {
             ...previous,
-            credentialGeneration: previous.credentialGeneration + 1,
-          });
+            ...(followsState ? { state: change.state } : {}),
+            credentialGeneration: previous.credentialGeneration + (change.replaced ? 1 : 0),
+          };
+          if (canonicalJson(next) === canonicalJson(previous)) return;
+          // State and generation stay on this machine, so the fleet journal is not written.
+          yield* saveRecord(next);
           yield* recompute;
         }),
       ),
     );
+  });
+
+  // A credential received, removed or refused elsewhere in the fleet.
+  yield* secretSync.changes.pipe(
+    Stream.runForEach((change) =>
+      followCredential(
+        change.accountId,
+        change._tag === "Installed"
+          ? { replaced: true, state: "ready" }
+          : { replaced: change._tag === "Removed", state: "needs_sign_in" },
+      ).pipe(
+        Effect.catch((cause) =>
+          Effect.logError("Could not follow a fleet credential change", cause),
+        ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  const noteCredentialReplaced: AccountStore["Service"]["noteCredentialReplaced"] = Effect.fn(
+    "AccountStore.noteCredentialReplaced",
+  )(function* (id) {
+    yield* followCredential(id, { replaced: true });
+    const account = (yield* SubscriptionRef.get(view)).find((candidate) => candidate.id === id);
+    // Sealed for the fleet only where the kind replicates; a this-machine account never leaves.
+    if (account?.scope === "fleet" && FLEET_SECRET_ACCOUNT_KINDS[account.kind] !== undefined) {
+      yield* secretSync
+        .publish(id)
+        .pipe(
+          Effect.catch((cause) =>
+            Effect.logError("Could not share an account's credential with the fleet", cause),
+          ),
+        );
+    }
   });
 
   const apiKey: AccountStore["Service"]["apiKey"] = Effect.fn("AccountStore.apiKey")(

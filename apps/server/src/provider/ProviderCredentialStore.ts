@@ -17,6 +17,10 @@ export const ANTIGRAVITY_API_KEY_NAMESPACE = "antigravity-api-key";
 export const CLAUDE_API_KEY_NAMESPACE = "claude-api-key";
 /** The OpenAI API key of a Codex API-key account. */
 export const CODEX_API_KEY_NAMESPACE = "codex-api-key";
+/** A GitHub account's token pair, the full pair on every machine that holds it. */
+export const GITHUB_CREDENTIAL_NAMESPACE = "github";
+/** A GitLab account's token pair, the full pair on every machine that holds it. */
+export const GITLAB_CREDENTIAL_NAMESPACE = "gitlab";
 
 // Every namespace a driver stores under an account, so removing the account removes them all.
 const ACCOUNT_CREDENTIAL_NAMESPACES = [
@@ -26,6 +30,8 @@ const ACCOUNT_CREDENTIAL_NAMESPACES = [
   ANTIGRAVITY_API_KEY_NAMESPACE,
   CLAUDE_API_KEY_NAMESPACE,
   CODEX_API_KEY_NAMESPACE,
+  GITHUB_CREDENTIAL_NAMESPACE,
+  GITLAB_CREDENTIAL_NAMESPACE,
 ];
 
 /** Reads one credential under the account's vault ref. */
@@ -41,6 +47,14 @@ export const saveAccountCredential = Effect.fn("ProviderCredentialStore.saveAcco
   function* (accountId: AccountId, namespace: string, credential: Uint8Array) {
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     yield* secrets.set(accountSecretRef(accountId, namespace), credential);
+  },
+);
+
+/** Removes one credential under the account's vault ref. */
+export const removeAccountCredential = Effect.fn("ProviderCredentialStore.removeAccountCredential")(
+  function* (accountId: AccountId, namespace: string) {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    yield* secrets.remove(accountSecretRef(accountId, namespace));
   },
 );
 

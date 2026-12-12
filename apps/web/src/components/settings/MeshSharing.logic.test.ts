@@ -22,11 +22,12 @@ const view = (overrides: Partial<FleetView> = {}, peerOverrides: Partial<FleetPe
   }) satisfies FleetView;
 
 describe("fleetPeerSharing", () => {
-  it("offers settings by default and accounts only by explicit grant", () => {
+  it("offers settings by default, and accounts and sign-ins only by explicit grant", () => {
     expect(fleetPeerSharing(view(), transport, true)).toEqual({
       domains: [
         { domain: "fleet.policy", granted: true },
         { domain: "fleet.accounts", granted: false },
+        { domain: "fleet.secrets", granted: false },
       ],
       blocked: null,
     });
@@ -34,12 +35,14 @@ describe("fleetPeerSharing", () => {
       grants: [
         { transport, domain: "fleet.policy", granted: false },
         { transport, domain: "fleet.accounts", granted: true },
+        { transport, domain: "fleet.secrets", granted: true },
         { transport: "server.other", domain: "fleet.policy", granted: true },
       ],
     });
     expect(fleetPeerSharing(flipped, transport, true)?.domains).toEqual([
       { domain: "fleet.policy", granted: false },
       { domain: "fleet.accounts", granted: true },
+      { domain: "fleet.secrets", granted: true },
     ]);
   });
 

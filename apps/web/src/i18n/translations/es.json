@@ -20188,7 +20188,6 @@
   "90cf510e0f6a16f2": "Ajustes",
   "5d460607485d6770": "Ajustes que compartes entre máquinas.",
   "23c65abeefc99805": "Cuentas",
-  "14fd79392974d97c": "Las cuentas de proveedor que añadiste. Los inicios de sesión aún no se comparten.",
   "4d3f4841355b39a1": "Compartir cuentas y ajustes",
   "e28e4787b9c6c376": "Podrás cambiarlo cuando se sincronice con la flota de esta máquina.",
   "3f06553ad50ef5c2": "Este dispositivo no puede cambiar lo que se comparte.",
@@ -20250,5 +20249,8 @@
         "usage_limit": "Límite de uso alcanzado"
       }
     ]
-  ]
+  ],
+  "6e77e3dccb81f136": "Las cuentas de proveedor que añadiste, sin sus inicios de sesión.",
+  "ea7e5f102c65dd5c": "Inicios de sesión",
+  "3145dd441b52c483": "Inicios de sesión de GitHub y GitLab, sellados para que solo las máquinas con las que los compartes puedan leerlos. Los demás inicios de sesión aún no se comparten."
 }

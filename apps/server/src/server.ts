@@ -185,6 +185,7 @@ import * as FleetIdentity from "./fleet/FleetIdentity.ts";
 import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import * as FleetSecrets from "./fleet/FleetSecrets.ts";
+import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as FleetAccounts from "./fleet/FleetAccounts.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
@@ -278,7 +279,12 @@ const layerFleetPolicy = FleetPolicy.layer.pipe(
 );
 
 // Account records share the journal and its membership; the account store lays them over its file.
-const layerFleetAccounts = FleetAccounts.layer.pipe(Layer.provideMerge(layerFleetPolicy));
+// Their credentials travel sealed beside them, for the replica worker and the account store alike.
+const layerFleetAccounts = FleetSecretSync.layer.pipe(
+  Layer.provideMerge(FleetAccounts.layer),
+  Layer.provideMerge(layerFleetPolicy),
+  Layer.provide(ServerSecretStore.layer),
+);
 
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),

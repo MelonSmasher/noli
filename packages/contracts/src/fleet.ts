@@ -187,7 +187,7 @@ const MAX_SEQ = Number.MAX_SAFE_INTEGER;
 /** Deep nesting would overflow the recursive canonical encoder; settings never come close. */
 const MAX_JSON_DEPTH = 64;
 
-/** Only `fleet.policy` replicates in this version; the others are reserved wire names. */
+/** Policy, accounts and secrets replicate in this version; the others are reserved wire names. */
 const FLEET_DOMAINS = [
   "fleet.policy",
   "fleet.accounts",
@@ -200,9 +200,12 @@ export type FleetDomain = typeof FleetDomain.Type;
 export const FLEET_POLICY_DOMAIN: FleetDomain = "fleet.policy";
 /** Account records; their credentials travel in `fleet.secrets`. Shared only by explicit grant. */
 export const FLEET_ACCOUNTS_DOMAIN: FleetDomain = "fleet.accounts";
+/** Sealing keys, sealed credentials, refresh leases and recipient vetoes. Never granted by default. */
+export const FLEET_SECRETS_DOMAIN: FleetDomain = "fleet.secrets";
 export const FLEET_ACTIVE_DOMAINS: ReadonlyArray<FleetDomain> = [
   FLEET_POLICY_DOMAIN,
   FLEET_ACCOUNTS_DOMAIN,
+  FLEET_SECRETS_DOMAIN,
 ];
 
 const isFleetDomainName = (value: string): value is FleetDomain =>
