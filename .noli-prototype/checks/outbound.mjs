@@ -41,17 +41,27 @@ for (const line of dnsLines) {
 const rows = new Map();
 const dnsNames = new Map();
 const commands = new Map();
+// strace prints `-tt` (22:17:19.724088) or `-ttt` (1765491439.724088) timestamps.
+const execLine = /^\d+<[^>]*> [\d:.]+ execve\("([^"]+)", \[(.*?)\], 0x/;
+const callLine = /^(\d+)<([^>]*)> [\d:.]+ (connect|sendto|sendmsg|sendmmsg)\(/;
+const networkCall = /\b(connect|sendto|sendmsg|sendmmsg)\(/;
+let unparsed = 0;
 for (const file of fs.readdirSync(dir).filter((name) => name.startsWith("strace-"))) {
   const env = file.replace(/^strace-|\.log$/g, "");
   for (const line of fs.readFileSync(path.join(dir, file), "utf8").split("\n")) {
-    const started = line.match(/^\d+<[^>]*> [\d.]+ execve\("([^"]+)", \[(.*?)\], 0x/);
+    const started = line.match(execLine);
     if (started) {
       const program = path.basename(started[1]);
       if (!commands.has(program)) commands.set(program, new Set());
       commands.get(program).add(started[2].replaceAll('"', "").replaceAll(", ", " ").slice(0, 200));
     }
-    const head = line.match(/^(\d+)<([^>]*)> [\d.]+ (connect|sendto|sendmsg|sendmmsg)\(/);
-    if (!head) continue;
+    const head = line.match(callLine);
+    if (!head) {
+      // A network call this parser cannot read would otherwise pass the gate unseen.
+      if (networkCall.test(line) && !line.includes("<unfinished") && !line.includes("resumed>"))
+        unparsed += 1;
+      continue;
+    }
     const [, , comm, call] = head;
     // Names this process asked the system resolver for (nss-resolve speaks JSON to systemd-resolved).
     for (const asked of line.matchAll(
@@ -144,9 +154,11 @@ if (allowFile) {
       (entry) => `${entry.process}|${entry.ip.toLowerCase()}|${Number(entry.port)}`,
     ),
   );
-  if (processes.size === 0) {
+  if (processes.size === 0 || unparsed > 0) {
     console.log(
-      `\nFAILED: ${dir} holds no strace log, so nothing was checked against ${allowFile}`,
+      processes.size === 0
+        ? `\nFAILED: ${dir} holds no strace log, so nothing was checked against ${allowFile}`
+        : `\nFAILED: ${unparsed} network call line(s) in ${dir} could not be parsed`,
     );
     process.exit(1);
   }
