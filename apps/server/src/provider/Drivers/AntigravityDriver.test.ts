@@ -315,6 +315,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   const instance = yield* AntigravityDriver.create({
     instanceId,
     displayName: "Google test account",
+    environment: [],
     enabled: options.enabled ?? true,
     ...(options.usageAccess !== undefined ? { usageAccess: options.usageAccess } : {}),
     config: { ...AntigravityDriver.defaultConfig(), ...options.config },
@@ -887,6 +888,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         yield* AntigravityDriver.create({
           instanceId,
           displayName: "Sweep",
+          environment: [],
           enabled: false,
           config: AntigravityDriver.defaultConfig(),
         }).pipe(

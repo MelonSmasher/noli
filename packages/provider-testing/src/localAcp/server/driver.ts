@@ -337,6 +337,7 @@ export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv>
     instanceId,
     displayName,
     accentColor,
+    environment,
     enabled,
     config,
   }) {
@@ -389,7 +390,7 @@ export const LocalAcpDriver: ProviderDriver<LocalAcpSettings, LocalAcpDriverEnv>
     const invalidateProbe = Ref.set(probed, null);
 
     const orchestrationAdapter = yield* createLocalAcpAdapterV2(
-      { instanceId, displayName, accentColor, enabled, config },
+      { instanceId, displayName, accentColor, environment, enabled, config },
       {
         onAvailableCommands: (commands) =>
           Ref.set(liveCommands, Option.some(commands)).pipe(

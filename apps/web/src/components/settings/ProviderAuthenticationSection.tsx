@@ -69,17 +69,14 @@ export function ProviderAuthenticationSection({
   const signedIn =
     provider.auth.status === "authenticated" ||
     (provider.auth.status === "unknown" && auth?.phase === "succeeded");
+  const usesAcpAuthMethods = provider.driver === "acpRegistry" || provider.driver === "localAcp";
   const isDiscovering =
-    provider.driver === "localAcp" &&
-    !active &&
-    !signedIn &&
-    !query.error &&
-    auth?.methods === undefined;
+    usesAcpAuthMethods && !active && !signedIn && !query.error && auth?.methods === undefined;
   const needsExternalSetup =
     !active &&
     !signedIn &&
     (provider.setup?.canAuthenticate === false ||
-      (provider.driver === "localAcp" && auth?.methods?.length === 0));
+      (usesAcpAuthMethods && auth?.methods?.length === 0));
   const usesCredentials =
     provider.driver === "antigravity" &&
     (provider.auth.type === "gemini-api-key" || provider.auth.type === "agent-platform");

@@ -79,15 +79,17 @@ function fnv1a(buffer: Buffer): number {
   return hash >>> 0;
 }
 
-/** Lists transcripts; preserves readdir order for first-seen deduplication. */
+/** Skips Grok logs without usage; preserves readdir order for first-seen deduplication. */
 export async function listTranscriptFiles(
   root: string,
   sinceMs: number,
+  options?: { readonly fileName?: string },
 ): Promise<{
   readonly files: readonly TranscriptFile[];
   readonly walked: readonly string[];
   readonly failedPaths: number;
 }> {
+  const fileName = options?.fileName;
   let failedPaths = 0;
   let reading = 0;
   const waiting: Array<() => void> = [];
@@ -111,7 +113,13 @@ export async function listTranscriptFiles(
       entries.map((entry) => {
         const child = NodePath.join(dir, entry.name);
         if (entry.isDirectory()) return walk(child);
-        return entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst") ? [child] : [];
+        return (
+          fileName !== undefined
+            ? entry.name === fileName
+            : entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst")
+        )
+          ? [child]
+          : [];
       }),
     );
     return found.flat();

@@ -67,7 +67,7 @@ function traitsInput(
   onModelOptionsChange: (next: ReadonlyArray<ProviderOptionSelection> | undefined) => void,
 ): TraitsSelectionInput {
   return {
-    provider: ProviderDriverKind.make("localAcp"),
+    provider: ProviderDriverKind.make("acpRegistry"),
     instanceId: ProviderInstanceId.make("devin"),
     models,
     model: "fusion",

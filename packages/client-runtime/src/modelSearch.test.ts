@@ -6,8 +6,8 @@ describe("scoreModelPickerSearch", () => {
   it("ranks exact token matches ahead of fuzzier matches", () => {
     const exactScore = scoreModelPickerSearch(
       {
-        driverKind: "gateway",
-        providerDisplayName: "Gateway",
+        driverKind: "opencode",
+        providerDisplayName: "opencode",
         name: "Claude Opus 4.7",
         subProvider: "GitHub Copilot",
       },
@@ -15,8 +15,8 @@ describe("scoreModelPickerSearch", () => {
     );
     const fuzzyScore = scoreModelPickerSearch(
       {
-        driverKind: "gateway",
-        providerDisplayName: "Gateway",
+        driverKind: "opencode",
+        providerDisplayName: "opencode",
         name: "Claude Opus 4.7",
         subProvider: "GitHub Copilot",
       },
@@ -29,7 +29,7 @@ describe("scoreModelPickerSearch", () => {
   });
 
   it("matches accents whether they are precomposed or decomposed", () => {
-    const model = { driverKind: "gateway", providerDisplayName: "Gateway", name: "Caf\u00e9 Pro" };
+    const model = { driverKind: "pi", providerDisplayName: "Pi", name: "Caf\u00e9 Pro" };
     expect(scoreModelPickerSearch(model, "Cafe\u0301 Pro")).not.toBeNull();
     expect(
       scoreModelPickerSearch({ ...model, name: "Cafe\u0301 Pro" }, "Caf\u00e9 Pro"),
@@ -80,6 +80,7 @@ const catalog: CatalogModel[] = [
     "GPT-5.6 Luna",
     "GPT-5.5",
   ]),
+  ...instanceModels("grok", "Grok", ["Grok 4.7", "Grok 4.6", "Grok 4.5"]),
   ...instanceModels("antigravity", "Antigravity", [
     "Gemini 3.8 Flash (High)",
     "Gemini 3.8 Flash (Medium)",
@@ -94,29 +95,29 @@ const catalog: CatalogModel[] = [
     "Gemini 3.1 Pro (Low)",
   ]),
   {
-    driverKind: "gateway",
-    providerDisplayName: "Gateway",
+    driverKind: "opencode",
+    providerDisplayName: "OpenCode",
     name: "Kimi K3",
     subProvider: "Moonshot",
   },
   {
-    driverKind: "gateway",
-    providerDisplayName: "Gateway",
+    driverKind: "opencode",
+    providerDisplayName: "OpenCode",
     name: "Kimi K2.5",
     subProvider: "Moonshot",
   },
   {
-    driverKind: "gateway",
-    providerDisplayName: "Gateway",
+    driverKind: "opencode",
+    providerDisplayName: "OpenCode",
     name: "Kimi K2",
     subProvider: "Moonshot",
   },
   {
-    driverKind: "gateway",
-    providerDisplayName: "Gateway",
+    driverKind: "opencode",
+    providerDisplayName: "OpenCode",
     name: "DeepSeek V4.1 Flash 1017",
-    slug: "deepseek/deepseek-v4.1-flash",
-    subProvider: "DeepSeek",
+    slug: "opencode-go/deepseek-v4.1-flash",
+    subProvider: "OpenCode Go",
   },
 ];
 
@@ -139,6 +140,7 @@ describe("rankModelPickerSearch", () => {
   it("still ranks an exact name above newer models that extend it", () => {
     expect(search("gpt-6 sol").slice(0, 2)).toEqual(["GPT-6 Sol", "GPT-6.1 Sol"]);
     expect(search("claude opus 5").slice(0, 2)).toEqual(["Claude Opus 5", "Claude Opus 5.5"]);
+    expect(search("Grok 4.6")[0]).toBe("Grok 4.6");
   });
 
   it("weighs provider matches the same whether or not a model has a sub-provider", () => {

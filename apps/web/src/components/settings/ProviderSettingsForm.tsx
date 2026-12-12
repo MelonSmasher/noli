@@ -103,6 +103,7 @@ function fieldAcceptsString(
 // Field text authored in contracts and the provider and source-control packages, which the server
 // also imports. Keyed by that English; text not listed here shows as authored.
 const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
+  ["Binary path", msg("Binary path")],
   ["CODEX_HOME path", msg("CODEX_HOME path")],
   ["Shadow home path", msg("Shadow home path")],
   ["Launch arguments", msg("Launch arguments")],
@@ -113,7 +114,12 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["API key", msg("API key")],
   ["GCP project", msg("GCP project")],
   ["GCP location", msg("GCP location")],
+  ["ACP source", msg("ACP source")],
+  ["Registry agent ID", msg("Registry agent ID")],
+  ["Executable override", msg("Executable override")],
   ["Authentication method", msg("Authentication method")],
+  ["Server URL", msg("Server URL")],
+  ["Server password", msg("Server password")],
   ["Access token", msg("Access token")],
   ["Atlassian account email", msg("Atlassian account email")],
   ["API token", msg("API token")],
@@ -167,6 +173,42 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Custom ACP executable. Leave empty to select automatically."),
   ],
   [
+    "Agent identifier from the official ACP Registry, for example 'devin'.",
+    msg("Agent identifier from the official ACP Registry, for example 'devin'."),
+  ],
+  [
+    "Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.",
+    msg(
+      "Executable on this environment. For registry agents, this overrides the distribution executable while keeping its arguments and environment.",
+    ),
+  ],
+  [
+    "Optional ACP authentication method ID. By default, the first agent-managed method is selected.",
+    msg(
+      "Optional ACP authentication method ID. By default, the first agent-managed method is selected.",
+    ),
+  ],
+  [
+    "Path to the fx binary. All fx instances on this machine share its fx login.",
+    msg("Path to the fx binary. All fx instances on this machine share its fx login."),
+  ],
+  ["Path to the Kiro CLI binary.", msg("Path to the Kiro CLI binary.")],
+  [
+    "Path to the Muse Code binary on this environment. Sign in with muse login on that host.",
+    msg("Path to the Muse Code binary on this environment. Sign in with muse login on that host."),
+  ],
+  ["Path to the OpenCode binary.", msg("Path to the OpenCode binary.")],
+  [
+    "Leave blank to let Noli spawn the server when needed.",
+    msg("Leave blank to let Noli spawn the server when needed."),
+  ],
+  ["Stored separately on the host.", msg("Stored separately on the host.")],
+  ["Path to the Pi coding agent binary.", msg("Path to the Pi coding agent binary.")],
+  [
+    "Additional CLI arguments passed to pi --mode rpc on session start.",
+    msg("Additional CLI arguments passed to pi --mode rpc on session start."),
+  ],
+  [
     "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.",
     msg(
       "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.",
@@ -192,12 +234,14 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["e.g. 300000", msg("e.g. 300000")],
   ["Optional", msg({ context: "placeholder of an optional settings field" })`Optional`],
   ["Automatic", msg({ context: "placeholder, chosen automatically when empty" })`Automatic`],
+  ["Registry default", msg("Registry default")],
   ["When you return", msg("When you return")],
   ["Before the cache expires (beta)", msg("Before the cache expires (beta)")],
   ["Never", msg({ context: "option, never compact idle threads" })`Never`],
   ["Use default", msg("Use default")],
   ["Google account", msg("Google account")],
   ["Gemini API key", msg("Gemini API key")],
+  ["Local command", msg("Local command")],
 ]);
 
 function packageFieldText(text: string, resolve: MessageResolver): string {
@@ -229,6 +273,9 @@ export function deriveProviderSettingsFields(
   value?: unknown,
   resolve: MessageResolver = m,
 ): ReadonlyArray<ProviderSettingsFieldModel> {
+  const isLocalAcp =
+    definition.driverKind === "acpRegistry" &&
+    readProviderConfigString(value, "source") === "local";
   const schemaAnnotation = readProviderSettingsFormSchemaAnnotation(definition);
   const orderedKeys = new Map(
     (schemaAnnotation.order ?? []).map((key, index) => [key, index] as const),
@@ -264,6 +311,7 @@ export function deriveProviderSettingsFields(
       ) {
         return [];
       }
+      if (isLocalAcp && key !== "source" && key !== "commandPath") return [];
 
       const annotatedTitle = readFieldAnnotationString(fieldSchema, "title");
       const annotatedDescription = readFieldAnnotationString(fieldSchema, "description");
@@ -272,15 +320,21 @@ export function deriveProviderSettingsFields(
           key,
           control: formAnnotation.control ?? "text",
           label:
-            annotatedTitle !== undefined
-              ? packageFieldText(annotatedTitle, resolve)
-              : titleizeFieldKey(key),
-          ...(annotatedDescription !== undefined
-            ? { description: packageFieldText(annotatedDescription, resolve) }
-            : {}),
-          ...(formAnnotation.placeholder !== undefined
-            ? { placeholder: packageFieldText(formAnnotation.placeholder, resolve) }
-            : {}),
+            isLocalAcp && key === "commandPath"
+              ? resolve(msg("Executable"))
+              : annotatedTitle !== undefined
+                ? packageFieldText(annotatedTitle, resolve)
+                : titleizeFieldKey(key),
+          ...(isLocalAcp && key === "commandPath"
+            ? { description: resolve(msg("Executable name or path on this environment.")) }
+            : annotatedDescription !== undefined
+              ? { description: packageFieldText(annotatedDescription, resolve) }
+              : {}),
+          ...(isLocalAcp && key === "commandPath"
+            ? { placeholder: resolve(msg("e.g. dsh")) }
+            : formAnnotation.placeholder !== undefined
+              ? { placeholder: packageFieldText(formAnnotation.placeholder, resolve) }
+              : {}),
           clearWhenEmpty: formAnnotation.clearWhenEmpty ?? "omit",
           ...(isSecretSetting(fieldSchema) ? { secret: true } : {}),
           ...(acceptsSecretReference(fieldSchema) ? { acceptsSecretReference: true } : {}),
@@ -902,8 +956,12 @@ export function ProviderSettingsForm({
 }: ProviderSettingsFormProps) {
   const resolve = useMessages();
   const fields = deriveProviderSettingsFields(definition, value ?? {}, resolve);
-  // The test-only Local ACP driver hides `commandArgs` from the schema form; edit it as rows.
-  const editsCommandArgs = definition.driverKind === "localAcp";
+  // Local ACP (the registry driver's local source, or the test-only Local ACP driver) hides
+  // `commandArgs` from the schema form; edit it as rows.
+  const editsCommandArgs =
+    definition.driverKind === "localAcp" ||
+    (definition.driverKind === "acpRegistry" &&
+      readProviderConfigString(value, "source") === "local");
 
   if (fields.length === 0) {
     return null;

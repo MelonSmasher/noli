@@ -128,5 +128,25 @@
     "file": "vite.config.ts",
     "symbol": "NOLI_ROOT_TEST_EXCLUDE, NOLI_FMT_IGNORE_PATTERNS, NOLI_LINT_IGNORE_PATTERNS",
     "purpose": "Spread Noli's own test exclude and fmt/lint ignores in from vite.noli.ts. Trade: upstream's globs for removed paths (apps/mobile, apps/marketing, apps/docs, infra/task-cache, scripts/npm-launcher) are kept although they match nothing, to shrink the diff; blocks naming lint rules Noli deleted stay removed"
+  },
+  {
+    "file": "apps/server/src/provider/builtInDrivers.ts",
+    "symbol": "qualifiedOnly",
+    "purpose": "Register only qualified drivers: upstream's BUILT_IN_DRIVERS and BUILT_IN_USAGE_DRIVERS lists stay as upstream has them, wrapped in qualifiedOnly from packages/contracts/src/qualifiedDrivers.ts"
+  },
+  {
+    "file": "apps/server/src/project/AgentSessionScanner.ts",
+    "symbol": "isQualifiedDriver",
+    "purpose": "Filter the scanner's history sources (claudeAgent, codex, pi) to qualified drivers, so Pi history is not read until Pi is qualified"
+  },
+  {
+    "file": "apps/server/src/provider/ProviderInstanceRegistryHydration.ts",
+    "symbol": "acpRegistryCatalogLayer, ANY_ACCOUNT_DRIVERS",
+    "purpose": "Provide the guarded ACP registry catalog from provider/qualifiedDrivers.ts instead of AcpRegistrySupport.layerFromHost; take settings entries of the account-backed harness drivers (ANY_ACCOUNT_DRIVERS) from accounts, so other drivers' settings instances stand on their own"
+  },
+  {
+    "file": "apps/server/src/server.ts",
+    "symbol": "acpRegistryCatalogLayer",
+    "purpose": "Provide the guarded ACP registry catalog from provider/qualifiedDrivers.ts instead of AcpRegistrySupport.layerFromHost: registry search, install and uninstall are refused while acpRegistry is not qualified"
   }
 ]

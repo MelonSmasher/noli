@@ -2,6 +2,8 @@ import type { ClaudeSettings } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
+import * as ServerConfig from "../../config.ts";
+
 import {
   parseTimestampMs,
   tokenCount,
@@ -131,14 +133,17 @@ export const claudeUsageFormat: TranscriptUsageFormat<void> = {
   parseProjected: (projected) => parseClaudeRecord(projected),
 };
 
-export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, Path.Path> = {
+export type ClaudeUsageEnv = Path.Path | ServerConfig.ServerConfig;
+
+export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, ClaudeUsageEnv> = {
   kind: "transcripts",
   provider: "claude",
   format: claudeUsageFormat,
   // Every Claude instance shares Noli's one home; its transcripts are the only ones read.
-  directories: Effect.fn("claudeUsageReader.directories")(function* ({ config, stateDir }) {
+  directories: Effect.fn("claudeUsageReader.directories")(function* ({ config }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
     return [{ dir: path.join(claudeManagedHome(path, stateDir), "projects") }];
   }),
 };

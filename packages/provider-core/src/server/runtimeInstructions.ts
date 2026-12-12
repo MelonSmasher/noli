@@ -1,3 +1,5 @@
+import type { AgentFeedbackMode } from "@noli/contracts";
+
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
@@ -9,6 +11,8 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
+  /** Passed by the restored unqualified drivers and ignored: Noli has no feedback tool. */
+  readonly agentFeedback?: AgentFeedbackMode;
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;

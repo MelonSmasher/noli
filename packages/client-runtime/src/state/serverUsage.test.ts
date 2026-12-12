@@ -59,11 +59,11 @@ const CONFIG = {
 
 const PRICING = { status: "unavailable" as const, source: "test", fetchedAt: null, knownModels: 0 };
 
-const accountSource = (refreshing: boolean): UsageSource => ({
+const cursorSource = (refreshing: boolean): UsageSource => ({
   fingerprint: {
-    hostId: "chatgpt.com",
-    provider: "codex",
-    resolvedHomePath: "codex-account:abc",
+    hostId: "cursor.com",
+    provider: "cursor",
+    resolvedHomePath: "cursor-account:abc",
     volumeId: "abc",
   },
   status: "ok",
@@ -239,7 +239,7 @@ const makeRefreshingHarness = Effect.fn("ServerUsageTest.makeRefreshingHarness")
     // The saved answer differs from the plain one, so a test can tell which was kept.
     (input) => [
       {
-        ...accountSource(input.awaitRefresh !== true),
+        ...cursorSource(input.awaitRefresh !== true),
         ...(input.provisional === true ? { scannedFiles: 0 } : {}),
       },
     ],
@@ -294,15 +294,15 @@ it.effect("restarts a pending usage read after a price change", () =>
 it.effect("keeps the cached usage summary when the awaited refresh fails", () =>
   Effect.gen(function* () {
     const harness = yield* makeRefreshingHarness(
-      Effect.fail(new UsageReadError({ reason: "scanFailed", detail: "The account is down" })),
+      Effect.fail(new UsageReadError({ reason: "scanFailed", detail: "Cursor is down" })),
     );
     const summary = harness.summary();
     const unmount = harness.registry.mount(summary);
     expect((yield* settledSummary(harness.registry, summary)).sources).toEqual([
-      accountSource(true),
+      cursorSource(true),
     ]);
     expect(AsyncResult.isSuccess(harness.registry.get(summary))).toBe(true);
-    // The saved answer is followed by a plain read before the one that waits for the account.
+    // The saved answer is followed by a plain read before the one that waits for Cursor.
     expect(
       harness.inputs().map(({ provisional, awaitRefresh }) => ({ provisional, awaitRefresh })),
     ).toEqual([

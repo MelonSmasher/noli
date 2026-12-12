@@ -83,8 +83,7 @@ export interface ProviderUsageInstance<Config> {
   readonly instanceId: ProviderInstanceId;
   /** Undefined for invalid stored config; config-independent readers should still read history. */
   readonly config: Config | undefined;
-  /** The server's state directory, which holds the homes Noli owns for each harness. */
-  readonly stateDir: string;
+  readonly environment: NodeJS.ProcessEnv;
   readonly configured: boolean;
 }
 
@@ -137,6 +136,7 @@ export type ProviderUsageReader<Config, R> =
       ) => Effect.Effect<
         ReadonlyArray<{
           readonly dir: string;
+          readonly fileName?: string;
           readonly refreshing?: true;
         }>,
         never,

@@ -525,6 +525,7 @@ it.layer(driverLayer, { excludeTestServices: true })("LocalAcpDriver", (it) => {
       const instance = yield* LocalAcpDriver.create({
         instanceId: identity.instanceId,
         displayName: identity.displayName,
+        environment: [],
         enabled: true,
         config: decodeSettings({}),
       });
@@ -549,6 +550,7 @@ it.layer(driverLayer, { excludeTestServices: true })("LocalAcpDriver", (it) => {
       const instance = yield* LocalAcpDriver.create({
         instanceId: identity.instanceId,
         displayName: identity.displayName,
+        environment: [],
         enabled: true,
         config: decodeSettings({
           commandPath: process.execPath,

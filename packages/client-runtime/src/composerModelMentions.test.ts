@@ -9,18 +9,18 @@ import {
 const models = [
   { id: "traex:gpt", name: "GPT-6.1", driverKind: "codex", providerDisplayName: "Traex" },
   {
-    id: "relay:traex-gpt",
+    id: "opencode:traex-gpt",
     name: "GPT-6.1",
     subProvider: "Traex",
-    driverKind: "relay",
-    providerDisplayName: "Relay",
+    driverKind: "opencode",
+    providerDisplayName: "OpenCode",
   },
   {
-    id: "relay:opus",
+    id: "opencode:opus",
     name: "Claude Opus 5.5",
     subProvider: "Anthropic",
-    driverKind: "relay",
-    providerDisplayName: "Relay",
+    driverKind: "opencode",
+    providerDisplayName: "OpenCode",
   },
   {
     id: "claude:opus",
@@ -40,14 +40,14 @@ describe("rankComposerModelMentions", () => {
   });
 
   it("finds a model under every provider that serves it", () => {
-    expect(rank("gpt").toSorted()).toEqual(["relay:traex-gpt", "traex:gpt"]);
+    expect(rank("gpt").toSorted()).toEqual(["opencode:traex-gpt", "traex:gpt"]);
   });
 
   it("matches accents by meaning, not encoding, and keeps marks inside words", () => {
     const accented = [
-      { id: "cafe", name: "Caf\u00e9 Pro", driverKind: "relay", providerDisplayName: "Relay" },
+      { id: "cafe", name: "Caf\u00e9 Pro", driverKind: "pi", providerDisplayName: "Pi" },
       // x + combining diaeresis has no precomposed form, so the mark stays inside the word.
-      { id: "xyz", name: "X\u0308yz", driverKind: "relay", providerDisplayName: "Relay" },
+      { id: "xyz", name: "X\u0308yz", driverKind: "pi", providerDisplayName: "Pi" },
     ];
     const rankAccented = (query: string) =>
       rankComposerModelMentions(accented, query, (model) => model).map((model) => model.id);
@@ -56,9 +56,9 @@ describe("rankComposerModelMentions", () => {
   });
 
   it("splits words a mention joins with :, / or -", () => {
-    expect(rank("relay:traex")).toEqual(["relay:traex-gpt"]);
-    expect(rank("relay/gpt")).toEqual(["relay:traex-gpt"]);
-    expect(rank("relay-gpt")).toEqual(["relay:traex-gpt"]);
+    expect(rank("opencode:traex")).toEqual(["opencode:traex-gpt"]);
+    expect(rank("opencode/gpt")).toEqual(["opencode:traex-gpt"]);
+    expect(rank("opencode-gpt")).toEqual(["opencode:traex-gpt"]);
   });
 
   it.each(["g", "pus"])("does not offer models whose words only contain @%s", (query) => {
@@ -68,16 +68,16 @@ describe("rankComposerModelMentions", () => {
 
 describe("collectComposerModelMentions", () => {
   it("reads back what formatComposerModelMention writes, inside prose", () => {
-    const text = `use ${formatComposerModelMention("relay", "anthropic/opus")}, then model:codex/gpt-5.4.`;
+    const text = `use ${formatComposerModelMention("opencode", "anthropic/opus")}, then model:codex/gpt-5.4.`;
     expect(collectComposerModelMentions(text)).toEqual([
       {
-        instanceId: "relay",
+        instanceId: "opencode",
         model: "anthropic/opus",
-        source: "model:relay/anthropic/opus",
+        source: "model:opencode/anthropic/opus",
         start: 4,
-        end: 30,
+        end: 33,
       },
-      { instanceId: "codex", model: "gpt-5.4", source: "model:codex/gpt-5.4", start: 37, end: 56 },
+      { instanceId: "codex", model: "gpt-5.4", source: "model:codex/gpt-5.4", start: 40, end: 59 },
     ]);
   });
 

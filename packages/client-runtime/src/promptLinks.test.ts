@@ -350,7 +350,7 @@ describe("resolvePromptLinkModelSelection", () => {
       exact: false,
     });
     expect(
-      resolvePromptLinkModelSelection(providers, { provider: "antigravity", model: null }),
+      resolvePromptLinkModelSelection(providers, { provider: "cursor", model: null }),
     ).toBeNull();
   });
 });

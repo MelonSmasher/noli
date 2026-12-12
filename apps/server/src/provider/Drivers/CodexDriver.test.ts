@@ -142,6 +142,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const instance = yield* CodexDriver.create({
         instanceId,
         displayName: "Codex test",
+        environment: [],
         enabled: false,
         config: {
           ...CodexDriver.defaultConfig(),
@@ -230,6 +231,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const instance = yield* CodexDriver.create({
         instanceId,
         displayName: "OpenAI key",
+        environment: [],
         enabled: false,
         config: CodexDriver.defaultConfig(),
       }).pipe(Effect.provide(layerVaultHost));
@@ -281,6 +283,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* CodexDriver.create({
         instanceId,
         displayName: "ChatGPT",
+        environment: [],
         enabled: false,
         config: CodexDriver.defaultConfig(),
       }).pipe(Effect.provide(layerVaultHost));
@@ -312,6 +315,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* CodexDriver.create({
         instanceId,
         displayName: "ChatGPT",
+        environment: [],
         enabled: false,
         config: CodexDriver.defaultConfig(),
       }).pipe(Effect.provide(layerVaultHost));
@@ -331,6 +335,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         const instance = yield* CodexDriver.create({
           instanceId: ProviderInstanceId.make(`account-${account}`),
           displayName: account,
+          environment: [],
           enabled: false,
           config: CodexDriver.defaultConfig(),
         });
@@ -483,10 +488,13 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const instance = yield* CodexDriver.create({
         instanceId: ProviderInstanceId.make("codex-judge"),
         displayName: "Judge",
+        environment: [],
         enabled: false,
         config: CodexDriver.defaultConfig(),
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
-      const ask = instance.textGeneration.judge({
+      const { judge } = instance.textGeneration;
+      if (judge === undefined) return expect.unreachable("Codex text generation must judge");
+      const ask = judge({
         system: 'Return JSON: {"turn": <number>}.',
         prompt: "Which turn?",
         outputSchema: Schema.Struct({ turn: Schema.Number }),
@@ -529,6 +537,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* CodexDriver.create({
         instanceId,
         displayName: "Codex auth watch",
+        environment: [],
         enabled: true,
         config: CodexDriver.defaultConfig(),
       }).pipe(
@@ -585,6 +594,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* CodexDriver.create({
         instanceId,
         displayName: "Codex home change",
+        environment: [],
         enabled: true,
         config: CodexDriver.defaultConfig(),
       }).pipe(
@@ -655,6 +665,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       yield* CodexDriver.create({
         instanceId,
         displayName: "Codex missing home",
+        environment: [],
         enabled: true,
         config: CodexDriver.defaultConfig(),
       }).pipe(

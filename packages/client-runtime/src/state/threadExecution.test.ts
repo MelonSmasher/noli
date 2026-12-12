@@ -111,7 +111,7 @@ describe("thread execution presentation", () => {
     );
     const session = (lastError: string) => ({
       id: ProviderSessionId.make("failed-session"),
-      driver: ProviderDriverKind.make("antigravity"),
+      driver: ProviderDriverKind.make("pi"),
       providerInstanceId: v2Projection.thread.providerInstanceId,
       status: "error" as const,
       cwd: "/repo",
@@ -376,7 +376,7 @@ describe("thread execution presentation", () => {
     const startingRun = run("run-starting", 1, "starting");
     const projection = { ...v2Projection, runs: [startingRun], updatedAt: now };
     const instanceId = startingRun.providerInstanceId;
-    const driver = ProviderDriverKind.make("antigravity");
+    const driver = ProviderDriverKind.make("acpRegistry");
 
     expect(
       deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: "OMP" }])
@@ -385,7 +385,7 @@ describe("thread execution presentation", () => {
     expect(
       deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: undefined }])
         ?.providerStartingLabel,
-    ).toBe("Starting Antigravity");
+    ).toBe("Starting ACP Registry");
   });
 });
 

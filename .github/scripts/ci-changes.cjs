@@ -33,7 +33,8 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
   "@noli/evals": ["noli"],
-  "@noli/scripts": ["@noli/desktop", "@noli/web", "noli"],
+  "@noli/provider-pi": ["@noli/client-runtime"],
+  "@noli/scripts": ["@noli/desktop", "@noli/web", "noli", "@noli/provider-cursor"],
 };
 // The server bundles the web build without importing it.
 const BUILD_ONLY_DEPS = { noli: ["@noli/web"] };

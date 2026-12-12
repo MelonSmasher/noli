@@ -296,8 +296,6 @@ export const REMOVED_PATHS: ReadonlyArray<string> = [
   "packages/contracts/src/remoteAccess.ts",
   "packages/shared/src/advertisedEndpoint.test.ts",
   "packages/shared/src/advertisedEndpoint.ts",
-  "packages/shared/src/cliRelease.test.ts",
-  "packages/shared/src/cliRelease.ts",
   "packages/shared/src/connectAuth.test.ts",
   "packages/shared/src/connectAuth.ts",
   "packages/shared/src/favicon.test.ts",
@@ -527,7 +525,9 @@ export const CONTENT_RULES: ReadonlyArray<ContentRule> = [
   rule(/t3Code/g, "noli"),
   rule(/t3code/g, "noli"),
   // T3 as an identifier part or a word. A lowercase t3 after an escaping backslash (`\t3`, a tab
-  // then 3) stays; after an escaped one (`\\t3`, a literal backslash) it is a name.
+  // then 3) stays; after an escaped one (`\\t3`, a literal backslash) it is a name, and so it is
+  // after a whole escape sequence (`\nt3McpExtension`).
+  rule(/(?<=(?<!\\)(?:\\\\)*\\[nrtbfv])t3(?![0-9])/g, "noli"),
   rule(/(?<![A-Za-z0-9])T3(?=_)/g, "NOLI"),
   rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)t3(?=[_-])/g, "noli"),
   rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)t3(?=[A-Z])/g, "noli"),

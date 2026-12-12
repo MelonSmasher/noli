@@ -57,6 +57,7 @@ export function usageSourceMessages(
     if (
       source.status !== "partial" &&
       source.status !== "failed" &&
+      source.fingerprint.provider !== "cursor" &&
       !(source.status === "missing" && source.malformedRecords > 0)
     ) {
       continue;

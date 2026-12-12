@@ -2,6 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import {
   defaultInstanceIdForDriver,
+  providerInstanceConfigEnabledFlag,
+  type ProviderInstanceConfig,
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
   type UsageAccessRequest,
@@ -37,11 +39,13 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@noli/provider-core/server/driver";
+import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import type {
   ProviderUsageInstance,
   TranscriptUsageFormat,
   UsageRecord,
 } from "@noli/provider-core/server/usage";
+import { grokUsageFormat } from "./grokTranscriptUsage.ts";
 import {
   canonicalModelFilter,
   makeUsageDayFormatter,
@@ -53,6 +57,7 @@ import {
 } from "./usageAggregation.ts";
 import * as JudgeUsage from "./JudgeUsage.ts";
 import { createOverrideRateTable, parseRateTable, type RateTable } from "./usagePricing.ts";
+import { piLaunchSessionDir } from "@noli/provider-pi/server/usage";
 import {
   DESKTOP_HOST_SCOPE_ENV,
   listTranscriptFiles,
@@ -101,6 +106,7 @@ const providerRateModels = new Map(
 const transcriptFormats = new Map(
   transcriptReaders.map(({ reader }) => [reader.provider, reader.format] as const),
 );
+transcriptFormats.set("grok", grokUsageFormat);
 
 interface TranscriptSource {
   readonly provider: UsageProviderKind;
@@ -108,6 +114,19 @@ interface TranscriptSource {
   readonly dir: string;
   readonly volumeId: string;
   readonly physicalSourceId?: string;
+  readonly fileName?: string;
+}
+
+// The retired Grok driver always resolves as disabled, so its usage follows the saved flags instead.
+function grokInstanceEnabled(
+  instance: Pick<ProviderInstanceConfig, "enabled" | "config">,
+): boolean {
+  const configEnabled = providerInstanceConfigEnabledFlag(instance.config);
+  return (
+    instance.enabled !== false &&
+    configEnabled !== false &&
+    (instance.enabled === true || configEnabled === true)
+  );
 }
 
 const RatesCacheFile = Schema.Struct({
@@ -536,7 +555,7 @@ export const make = Effect.gen(function* () {
         Effect.succeed<ProviderUsageInstance<Config>>({
           instanceId: ProviderInstanceId.make(id),
           config: Option.getOrUndefined(decodeConfig(instance.config ?? {})),
-          stateDir: config.stateDir,
+          environment: {},
           configured: Object.hasOwn(settings.providerInstances, id),
         }),
     );
@@ -589,8 +608,29 @@ export const make = Effect.gen(function* () {
         };
       }),
     );
+    // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
+    const grokDirectories = yield* Effect.forEach(
+      Object.values(settings.providerInstances).filter(
+        (instance) =>
+          instance.driver === "grok" &&
+          instance.usageAccess === "allowed" &&
+          grokInstanceEnabled(instance),
+      ),
+      () =>
+        Effect.gen(function* () {
+          const home = yield* HostProcess.HomeDirectory;
+          return {
+            dir: path.resolve(
+              expandHomePath(hostEnvironment.GROK_HOME?.trim() || path.join(home, ".grok"), home),
+              "sessions",
+            ),
+            fileName: "updates.jsonl",
+          };
+        }),
+    );
+    sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, refreshing } of directories) {
+      for (const { dir: directory, fileName, refreshing } of directories) {
         if (refreshing) {
           const key = `${provider}\0${directory}`;
           if (seen.has(key)) continue;
@@ -639,6 +679,7 @@ export const make = Effect.gen(function* () {
           dir,
           volumeId,
           ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
+          ...(fileName === undefined ? {} : { fileName }),
         });
       }
     }
@@ -707,15 +748,25 @@ export const make = Effect.gen(function* () {
     usagePriceOverrides: settings.usagePriceOverrides,
     usageModelAliases: settings.usageModelAliases,
     providerInstances: Object.entries(settings.providerInstances)
-      .map(
-        ([id, instance]) =>
-          [
-            id,
-            instance.driver,
-            resolveProviderInstanceEnabled(instance),
-            instance.usageAccess ?? null,
-          ] as const,
-      )
+      .map(([id, instance]) => {
+        const piLaunchArgs =
+          instance.driver === "pi" &&
+          typeof instance.config === "object" &&
+          instance.config !== null &&
+          "launchArgs" in instance.config &&
+          typeof instance.config.launchArgs === "string"
+            ? instance.config.launchArgs
+            : undefined;
+        return [
+          id,
+          instance.driver,
+          instance.driver === "grok"
+            ? grokInstanceEnabled(instance)
+            : resolveProviderInstanceEnabled(instance),
+          instance.usageAccess ?? null,
+          piLaunchArgs === undefined ? null : (piLaunchSessionDir(piLaunchArgs) ?? null),
+        ] as const;
+      })
       .sort(([a], [b]) => a.localeCompare(b)),
   });
 
@@ -1104,7 +1155,7 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, physicalSourceId } = source;
+    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
     const identity = {
       provider,
       dir,
@@ -1122,7 +1173,7 @@ export const make = Effect.gen(function* () {
     // scanSummary aggregates the saved files, as it does for a deleted directory.
     if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;
     const { files, walked, failedPaths } = yield* Effect.promise(() =>
-      listTranscriptFiles(dir, windowStartMs),
+      listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
     );
     const read = yield* Effect.forEach(
       files,

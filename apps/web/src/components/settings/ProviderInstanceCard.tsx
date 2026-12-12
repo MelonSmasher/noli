@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ArrowUpCircleIcon,
   CopyIcon,
+  ExternalLinkIcon,
   LayersIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import {
   resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
+  type AcpRegistryUrlAuthAction,
   type EnvironmentId,
   type ProjectId,
   type ProviderDriverKind,
@@ -76,6 +78,12 @@ function ProviderStatusDiagnostic({
 }) {
   if (!detail) return children;
   return <SharedTooltipTrigger render={children} label={detail} />;
+}
+
+function readConfigString(config: unknown, key: string): string | null {
+  if (config === null || typeof config !== "object") return null;
+  const value = (config as Record<string, unknown>)[key];
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
 /** Preserve explicit empty arrays/objects; clearing a custom list differs from selecting driver defaults. */
@@ -251,6 +259,7 @@ interface ProviderInstanceCardProps {
   readonly onFavoriteModelsChange: (next: ReadonlyArray<string>) => void;
   readonly onToggleFavorite: (model: string) => void;
   readonly onModelOrderChange: (next: ReadonlyArray<string>) => void;
+  readonly onAcceptUrlAuth?: ((action: AcpRegistryUrlAuthAction) => void) | undefined;
   readonly environmentId?: EnvironmentId | undefined;
   readonly projectOverride?: ProjectOverrideControl | undefined;
   readonly acpProjects?:
@@ -316,6 +325,7 @@ export function ProviderInstanceCard({
   onFavoriteModelsChange,
   onToggleFavorite,
   onModelOrderChange,
+  onAcceptUrlAuth,
   environmentId,
   acpProjects = EMPTY_ACP_PROJECTS,
   projectOverride,
@@ -358,6 +368,7 @@ export function ProviderInstanceCard({
         }
       : null);
   const updateCommand = versionAdvisory?.updateCommand ?? null;
+  const urlAuthAction = liveProvider?.auth.action;
   const hasCompatibilityWarning =
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
@@ -467,6 +478,16 @@ export function ProviderInstanceCard({
       driverKind={driverKind ?? instance.driver}
       displayName={displayName}
       accentColor={accentColor}
+      acpRegistryAgentId={
+        readConfigString(instance.config, "source") === "local"
+          ? undefined
+          : (readConfigString(instance.config, "agentId") ?? undefined)
+      }
+      acpRegistryIconUrl={
+        readConfigString(instance.config, "source") === "local"
+          ? undefined
+          : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
+      }
       showBadge={Boolean(accentColor)}
       className="size-5"
       iconClassName="size-4 text-foreground/80"
@@ -663,7 +684,11 @@ export function ProviderInstanceCard({
           <ManagedControl reason={enabled ? undefined : managedDriverReason}>
             <Switch
               checked={enabled}
-              disabled={readOnly || (projectOverride !== undefined && !canWriteSettings)}
+              disabled={
+                instance.driver === "grok" ||
+                readOnly ||
+                (projectOverride !== undefined && !canWriteSettings)
+              }
               onCheckedChange={(checked) => updateEnabled(Boolean(checked))}
               aria-label={gt`Enable ${{ provider: displayName }}`}
             />
@@ -716,6 +741,29 @@ export function ProviderInstanceCard({
           {editorStatusNode}
         </div>
       </ProviderStatusDiagnostic>
+      {urlAuthAction && onAcceptUrlAuth ? (
+        <div className="grid max-w-xl gap-1.5 pt-1 text-xs">
+          <p>{urlAuthAction.message}</p>
+          <code className="break-all text-2xs">{urlAuthAction.url}</code>
+          <Button
+            render={
+              <a
+                href={urlAuthAction.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onAcceptUrlAuth(urlAuthAction)}
+              />
+            }
+            size="xs"
+            variant="outline"
+            className="w-fit"
+            disabled={readOnly}
+          >
+            <ExternalLinkIcon />
+            <T>Continue authentication</T>
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 
@@ -733,15 +781,17 @@ export function ProviderInstanceCard({
     <SettingsRow
       title={gt`Driver`}
       description={
-        <span>
-          <T>
-            This instance uses{" "}
-            <code className="text-foreground">
-              <Var>{String(instance.driver)}</Var>
-            </code>
-            , which is not available in this build. Its configuration is preserved.
-          </T>
-        </span>
+        (instance.driver === "grok" ? liveProvider?.unavailableReason : undefined) ?? (
+          <span>
+            <T>
+              This instance uses{" "}
+              <code className="text-foreground">
+                <Var>{String(instance.driver)}</Var>
+              </code>
+              , which is not available in this build. Its configuration is preserved.
+            </T>
+          </span>
+        )
       }
     />
   );

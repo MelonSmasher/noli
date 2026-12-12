@@ -28,6 +28,7 @@ const EXPORT_WORKSPACES = [
   "packages/shared",
   "packages/provider-core",
   "packages/provider-acp",
+  "packages/provider-acp-registry",
   "packages/provider-testing",
   "packages/provider-pi",
   "packages/provider-muse",

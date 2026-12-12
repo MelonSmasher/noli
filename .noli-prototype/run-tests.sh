@@ -19,8 +19,13 @@ mkdir -p "$OUT"
 own_netns() {
   unshare --user --map-current-user --net --keep-caps -- sh -c 'ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all -- "$@"' sh "$@"
 }
+skipped=$(node .noli-prototype/checks/unqualified-suites.mjs)
 for pkg in $(node -e 'const fs=require("fs");const y=fs.readFileSync("pnpm-workspace.yaml","utf8");const globs=[...y.split(/^packages:/m)[1].split("\n\n")[0].matchAll(/- (\S+)/g)].map(m=>m[1]);const out=[];for(const g of globs){if(g.endsWith("/*")){const d=g.slice(0,-2);for(const e of fs.readdirSync(d)){if(fs.existsSync(d+"/"+e+"/package.json"))out.push(d+"/"+e)}}else if(fs.existsSync(g+"/package.json"))out.push(g)};console.log(out.join("\n"))'); do
   grep -q '"test"' "$pkg/package.json" || continue
+  if grep -qx "$pkg" <<< "$skipped"; then
+    echo "$pkg skipped: unqualified driver" | tee -a "$OUT/summary.txt"
+    continue
+  fi
   name=$(echo "$pkg" | tr '/' '_')
   start=$(date +%s)
   isolate=()

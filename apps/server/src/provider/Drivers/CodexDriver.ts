@@ -110,7 +110,7 @@ export type CodexDriverEnv =
 export const CodexDriver: ProviderDriver<
   CodexSettings,
   CodexDriverEnv,
-  Path.Path | CodexUsageHistory.CodexUsageHistory
+  Path.Path | ServerConfig.ServerConfig | CodexUsageHistory.CodexUsageHistory
 > = {
   driverKind: DRIVER_KIND,
   metadata: {
@@ -232,6 +232,7 @@ export const CodexDriver: ProviderDriver<
         instanceId,
         displayName,
         accentColor,
+        environment: [],
         enabled,
         config,
       },

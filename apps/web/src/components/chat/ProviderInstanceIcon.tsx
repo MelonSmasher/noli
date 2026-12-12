@@ -21,6 +21,11 @@ import {
 import { cn } from "~/lib/utils";
 import { providerClients } from "../settings/providerDriverMeta";
 import { ProviderPackageIcon } from "./ProviderPackageIcon";
+import {
+  AcpRegistryAgentIcon,
+  officialAcpRegistryIconUrlForAgentId,
+  resolveOfficialAcpRegistryIconUrl,
+} from "../settings/AcpRegistryIcon";
 
 const PROVIDER_ICON_BY_PROVIDER: Partial<Record<ProviderDriverKind, Icon>> = {
   [ProviderDriverKind.make("codex")]: OpenAI,
@@ -70,10 +75,24 @@ export function providerTextColor(driverKind: ProviderDriverKind): {
   return className ? { className } : {};
 }
 
+function resolveProviderInstanceAcpRegistryIconUrl(input: {
+  readonly driverKind: ProviderDriverKind;
+  readonly agentId?: string | undefined;
+  readonly iconUrl?: string | undefined;
+}): string | null {
+  if (input.driverKind !== "acpRegistry") return null;
+  return (
+    resolveOfficialAcpRegistryIconUrl(input.iconUrl ?? null) ??
+    officialAcpRegistryIconUrlForAgentId(input.agentId?.trim() || null)
+  );
+}
+
 export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
   accentColor?: string | undefined;
+  acpRegistryAgentId?: string | undefined;
+  acpRegistryIconUrl?: string | undefined;
   showBadge?: boolean;
   badgeContent?: "initials" | "none";
   size?: "default" | "compact";
@@ -94,11 +113,17 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     : undefined;
   const badgeContent = props.badgeContent ?? "initials";
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
+  const isAcpRegistry = props.driverKind === "acpRegistry";
   // A custom OpenAI-compatible endpoint has no brand: show its name, marked with the protocol.
   const isCustomEndpoint = props.driverKind === "openaiCompatible";
   const [firstGlyph, ...restGlyphs] = isCustomEndpoint
     ? providerInstanceGlyphs(providerInstanceInitials(props.displayName))
     : [];
+  const acpRegistryIconUrl = resolveProviderInstanceAcpRegistryIconUrl({
+    driverKind: props.driverKind,
+    agentId: props.acpRegistryAgentId,
+    iconUrl: props.acpRegistryIconUrl,
+  });
 
   return (
     <span
@@ -109,7 +134,13 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isCustomEndpoint ? (
+      {isAcpRegistry ? (
+        <AcpRegistryAgentIcon
+          className={cn("size-5 rounded-none bg-transparent", iconClassName)}
+          fallbackClassName="size-full"
+          icon={acpRegistryIconUrl}
+        />
+      ) : isCustomEndpoint ? (
         // The tile is a size container: below ~18px it keeps one letter and drops the mark.
         <span
           className={cn(

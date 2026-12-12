@@ -16,7 +16,11 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
 const RUNTIME_MODEL_CATALOG_DRIVERS: ReadonlySet<string> = new Set([
   "codex",
+  "opencode",
   "antigravity",
+  "cursor",
+  "pi",
+  "acpRegistry",
   "localAcp",
 ]);
 
@@ -31,7 +35,7 @@ export function isRuntimeModelDefaultAlias(
   model: string | null | undefined,
 ): boolean {
   return (
-    (provider === "antigravity" || provider === "localAcp") &&
+    (provider === "antigravity" || provider === "acpRegistry" || provider === "localAcp") &&
     model === DEFAULT_MODEL_BY_PROVIDER[provider]
   );
 }

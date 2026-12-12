@@ -12,7 +12,11 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@noli/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@noli/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
-import type { JudgeInput, ProviderTextGeneration } from "@noli/provider-core/server/textGeneration";
+import type {
+  JudgeInput,
+  JudgingTextGeneration,
+  ProviderTextGeneration,
+} from "@noli/provider-core/server/textGeneration";
 import { TextGenerationError } from "@noli/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -41,7 +45,7 @@ export type {
   TranscriptionPostProcessingResult,
 } from "@noli/provider-core/server/textGeneration";
 
-export class TextGeneration extends Context.Service<TextGeneration, ProviderTextGeneration>()(
+export class TextGeneration extends Context.Service<TextGeneration, JudgingTextGeneration>()(
   "noli/textGeneration/TextGeneration",
 ) {}
 
@@ -248,8 +252,16 @@ export const make = Effect.gen(function* () {
       );
     }),
     judge: Effect.fn("TextGeneration.judge")(function <A, I>(input: JudgeInput<A, I>) {
+      // A source that cannot judge fails the call, which the judge counts as no opinion.
       return generate("judge", input.modelSelection, input.projectId, (service, modelSelection) =>
-        service.judge({ ...input, modelSelection }),
+        service.judge === undefined
+          ? Effect.fail(
+              new TextGenerationError({
+                operation: "judge",
+                detail: "This provider cannot judge.",
+              }),
+            )
+          : service.judge({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

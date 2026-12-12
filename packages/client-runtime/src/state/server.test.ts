@@ -150,7 +150,7 @@ describe("server state projection", () => {
       const catalogs = yield* Queue.unbounded<ReadonlyArray<FetchedMachineCatalog>>();
       const instanceId = ProviderInstanceId.make("claudeAgent");
       const otherInstanceId = ProviderInstanceId.make("codex");
-      const thirdInstanceId = ProviderInstanceId.make("antigravity");
+      const thirdInstanceId = ProviderInstanceId.make("cursor");
       const slashCommands = [{ name: "compact" }];
       // What the server sends: a digest in place of the two lists.
       const snapshot = (catalogDigest = "d1") =>

@@ -20,7 +20,7 @@ import { ProviderInstanceId } from "./providerInstance.ts";
 /**
  * Lowercase letters, digits, `-` and `_`, starting with a letter: the subset
  * every provider accepts as a server key and tool prefix (Claude names tools
- * `mcp__<server>__<tool>`).
+ * `mcp__<server>__<tool>`, OpenCode `<server>_<tool>`).
  */
 const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const MCP_SERVER_NAME_MAX_CHARS = 48;

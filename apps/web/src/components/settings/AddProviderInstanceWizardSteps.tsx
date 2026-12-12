@@ -1,4 +1,4 @@
-import { useMessages } from "gt-react";
+import { useMessages, type Msg } from "gt-react";
 
 import { WizardSteps } from "../ui/wizard";
 import {
@@ -13,6 +13,12 @@ interface AddProviderInstanceWizardStepsProps {
   readonly currentStep: number;
   readonly summaries: readonly (string | null)[];
   readonly instanceIdError: string | null;
+  readonly steps?: readonly (string | Msg)[];
+  readonly identityStep?: number;
+  readonly prerequisite?: {
+    readonly step: number;
+    readonly error: string | null;
+  };
   readonly onNavigation: (navigation: WizardNavigation) => void;
   readonly disabled?: boolean;
 }
@@ -22,11 +28,13 @@ export function AddProviderInstanceWizardSteps({
   currentStep,
   summaries,
   instanceIdError,
+  steps = addProviderWizardSteps(isHarness),
+  identityStep,
+  prerequisite,
   onNavigation,
   disabled = false,
 }: AddProviderInstanceWizardStepsProps) {
   const m = useMessages();
-  const steps = addProviderWizardSteps(isHarness);
   return (
     <WizardSteps
       steps={steps.map((step) => m(step))}
@@ -37,6 +45,8 @@ export function AddProviderInstanceWizardSteps({
         onNavigation(
           resolveWizardNavigation(currentStep, requestedStep, steps.length, {
             instanceIdError,
+            ...(identityStep === undefined ? {} : { identityStep }),
+            ...(prerequisite === undefined ? {} : { prerequisite }),
           }),
         )
       }

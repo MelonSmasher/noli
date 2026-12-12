@@ -19,22 +19,31 @@ import { makeCodexTextGeneration } from "../../apps/server/src/textGeneration/Co
 import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/textGeneration/TranscriptionPostProcessing.ts";
 import { cases } from "./cases.ts";
 import { evalCodexBinary, evalCodexHome } from "../shared/pathTools.ts";
+import { makeOpenCodeTextGeneration } from "./opencode.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
     out: { type: "string" },
     model: { type: "string" },
+    provider: { type: "string", default: "codex" },
     baseline: { type: "string" },
     case: { type: "string" },
     samples: { type: "string", default: "3" },
   },
 });
-const { out, model } = values;
+const { out, model, provider } = values;
 const samples = Number(values.samples);
 const fixtures = cases.filter((fixture) => !values.case || fixture.id === values.case);
-if (!out || !model || !fixtures.length || !Number.isSafeInteger(samples) || samples < 1) {
+if (
+  !out ||
+  !model ||
+  !fixtures.length ||
+  !Number.isSafeInteger(samples) ||
+  samples < 1 ||
+  (provider !== "codex" && provider !== "opencode")
+) {
   throw new Error(
-    "Use --out <directory> --model <configured model> [--case <id>] [--samples <count>].",
+    "Use --out <directory> --model <configured model> [--provider codex|opencode] [--case <id>] [--samples <count>].",
   );
 }
 const Results = Schema.fromJsonString(
@@ -56,11 +65,14 @@ await Effect.runPromise(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "noli-voice-eval-" });
-    const service = yield* makeCodexTextGeneration({
-      ...(yield* decodeSettings({})),
-      binaryPath: evalCodexBinary,
-      homePath: evalCodexHome,
-    });
+    const service =
+      provider === "opencode"
+        ? yield* makeOpenCodeTextGeneration(cwd)
+        : yield* makeCodexTextGeneration({
+            ...(yield* decodeSettings({})),
+            binaryPath: evalCodexBinary,
+            homePath: evalCodexHome,
+          });
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))
       : [];
@@ -91,7 +103,7 @@ await Effect.runPromise(
           .generateTranscriptionPostProcessing({
             cwd,
             prompt,
-            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model },
+            modelSelection: { instanceId: ProviderInstanceId.make(provider), model },
           })
           .pipe(Effect.result);
         const output = Result.isSuccess(generated)

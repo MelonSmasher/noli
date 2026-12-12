@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   updateEnvironmentIds: [] as string[],
   mutationEnvironmentIds: [] as string[],
   refresh: vi.fn(),
+  acceptUrlAuth: vi.fn(),
   updateSettings: vi.fn(),
   updateModelPreferences: vi.fn(),
   toggleFavorite: vi.fn(),
@@ -52,6 +53,7 @@ vi.mock(import("../../state/server"), async (original) => {
   state.providerAuthQuery = providerAuth;
   const commandLabels = {
     refreshProviders: "refresh",
+    acceptAcpRegistryUrlAuth: "accept-url-auth",
   } as const;
   const labelled = Object.fromEntries(
     Object.entries(commandLabels).map(([key, label]) => [
@@ -91,6 +93,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   useAtomCommand: ((command: { label?: string }) =>
     ({
       refresh: state.refresh,
+      "accept-url-auth": state.acceptUrlAuth,
       "environment-data:accounts:update": state.updateAccount,
       "environment-data:accounts:remove": state.removeAccount,
     })[command.label ?? ""] ?? vi.fn()) as never,
@@ -275,6 +278,7 @@ async function setup() {
   state.removeAccount.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.confirm.mockReset().mockResolvedValue(false);
   state.refresh.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  state.acceptUrlAuth.mockReset().mockResolvedValue(AsyncResult.success({ accepted: true }));
   await setProviders([]);
   await setAccounts([]);
 }
@@ -313,9 +317,97 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
+
+  it("routes explicit ACP browser authentication consent to the selected environment", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("acpRegistry_antigravity");
+    const action = {
+      elicitationId: "google-login-1",
+      url: "https://accounts.google.com/login",
+      message: "Continue with Google",
+    };
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          enabled: true,
+          config: { agentId: "antigravity" },
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver: ProviderDriverKind.make("acpRegistry"),
+        auth: { status: "unauthenticated", action },
+      },
+    ]);
+    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+    const link = page.getByRole("link", { name: "Continue authentication" });
+    link.element().addEventListener("click", (event) => event.preventDefault());
+    await userEvent.click(link);
+
+    expect(state.acceptUrlAuth).toHaveBeenCalledWith({
+      environmentId,
+      input: { instanceId, elicitationId: action.elicitationId },
+    });
+  });
+
+  it("lists an ACP instance once when its id is a built-in driver's default id", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("antigravity");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          enabled: true,
+          displayName: "Antigravity",
+          config: { source: "local", commandPath: "/path/to/acp-agent", commandArgs: ["acp"] },
+        },
+      },
+    };
+    await setProviders([
+      {
+        ...provider(),
+        instanceId,
+        driver: ProviderDriverKind.make("acpRegistry"),
+        displayName: "Antigravity",
+      },
+    ]);
+    await using _screen = await render(panel());
+    await expect
+      .element(page.getByRole("switch", { name: "Enable Antigravity" }).first())
+      .toBeVisible();
+
+    expect(page.getByRole("switch", { name: "Enable Antigravity" }).elements()).toHaveLength(1);
+  });
 });
 
 describe("EnvironmentProviderSettings instance removal", () => {
+  it("offers delete for an ACP instance whose id is a built-in driver's default id", async () => {
+    await setup();
+    const instanceId = ProviderInstanceId.make("antigravity");
+    state.settings = {
+      ...DEFAULT_UNIFIED_SETTINGS,
+      providerInstances: {
+        [instanceId]: {
+          driver: ProviderDriverKind.make("acpRegistry"),
+          enabled: true,
+          displayName: "Antigravity",
+          config: { source: "local", commandPath: "/path/to/acp-agent", commandArgs: ["acp"] },
+        },
+      },
+    };
+    await using _screen = await render(panel({ targetInstanceId: instanceId }));
+
+    await expect
+      .element(page.getByRole("button", { name: `Delete instance ${instanceId}` }))
+      .toBeVisible();
+  });
+
   it("removes an account only once the user confirms", async () => {
     await setup();
     await setAccounts([codexAccount()]);

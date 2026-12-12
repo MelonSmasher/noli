@@ -72,7 +72,7 @@ describe("thread workflows", () => {
       thread: {
         id: "thread",
         activeProviderThreadId: "provider-thread",
-        modelSelection: { instanceId: "antigravity", model: "gemini-3.1-pro" },
+        modelSelection: { instanceId: "cursor", model: "grok-4.7" },
       },
       runs: [{ id: "run", status: "completed" }],
       providerSessions: [],
@@ -80,9 +80,9 @@ describe("thread workflows", () => {
         {
           id: "provider-thread",
           appThreadId: "thread",
-          providerInstanceId: "antigravity",
+          providerInstanceId: "cursor",
           providerSessionId: "detached-session",
-          nativeThreadRef: { driver: "antigravity", nativeId: "agent-123", strength: "strong" },
+          nativeThreadRef: { driver: "cursor", nativeId: "agent-123", strength: "strong" },
         },
       ],
     } as unknown as OrchestrationV2ThreadProjection;

@@ -3,6 +3,8 @@ import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import * as ServerConfig from "../../config.ts";
+
 import {
   parseTimestampMs,
   type ProviderUsageReader,
@@ -525,7 +527,7 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
 
 export const codexUsageReader: ProviderUsageReader<
   CodexSettings,
-  Path.Path | CodexUsageHistory.CodexUsageHistory
+  Path.Path | ServerConfig.ServerConfig | CodexUsageHistory.CodexUsageHistory
 > = {
   kind: "transcripts",
   provider: "codex",
@@ -558,13 +560,10 @@ export const codexUsageReader: ProviderUsageReader<
     return speeds;
   }),
   // Every Codex instance shares Noli's one home; its sessions are the only ones read.
-  directories: Effect.fn("codexUsageReader.directories")(function* ({
-    config,
-    instanceId,
-    stateDir,
-  }) {
+  directories: Effect.fn("codexUsageReader.directories")(function* ({ config, instanceId }) {
     if (config === undefined) return [];
     const path = yield* Path.Path;
+    const { stateDir } = yield* ServerConfig.ServerConfig;
     const layout = yield* resolveCodexHomeLayout(stateDir, instanceId);
     return [{ dir: path.join(layout.sharedHomePath, "sessions") }];
   }),

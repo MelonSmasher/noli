@@ -267,7 +267,10 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
         instanceId,
         displayName: entry.displayName ?? PROVIDER_DISPLAY_NAMES[entry.driver],
         accentColor: entry.accentColor,
-        reason: `Driver '${entry.driver}' is not registered in this build.`,
+        reason:
+          entry.driver === "grok"
+            ? "The legacy Grok Build ACP integration was retired. You can read existing threads and start new work with Grok Build."
+            : `Driver '${entry.driver}' is not registered in this build.`,
       }),
     };
   }
@@ -337,6 +340,7 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
       instanceId,
       displayName: entry.displayName,
       accentColor: entry.accentColor,
+      environment: [],
       enabled,
       usageAccess: Effect.sync(() => usageAccess),
       config:

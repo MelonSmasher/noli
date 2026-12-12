@@ -35,6 +35,8 @@ export interface ProviderClientDefinition {
   readonly badgeLabel?: string;
   /** `false` lists the provider under Add provider's "Show more" instead of up front. */
   readonly featured?: boolean;
+  /** ACP Registry entries for this same agent, left out of Add provider's Registry list. */
+  readonly acpRegistryAgentIds?: ReadonlyArray<string>;
   /** `true` when a command sharing a skill's name runs natively, so composers offer it over the skill. */
   readonly nativeCommandsShadowSkills?: boolean;
 }

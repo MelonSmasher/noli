@@ -228,6 +228,20 @@ describe("fileReadExcerpt", () => {
     });
   });
 
+  it("removes line prefixes from OpenCode reads without an EOF footer", () => {
+    const item = {
+      ...toolItem("1: hello\n2: </content> literal\n3: world"),
+      toolName: "read",
+      input: { filePath: path },
+    };
+    expect(fileReadExcerpt({ ...item, nativeItemRef: openCodeRef })).toEqual({
+      path,
+      startLine: null,
+      lines: ["hello", "</content> literal", "world"],
+    });
+    expect(fileReadExcerpt(item)?.lines).toEqual(["1: hello", "2: </content> literal", "3: world"]);
+  });
+
   it("omits startLine for an empty file read", () => {
     const output = {
       type: "text",

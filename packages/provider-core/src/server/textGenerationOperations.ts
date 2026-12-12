@@ -19,7 +19,12 @@ import {
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@noli/shared/git";
 import { extractJsonObject } from "@noli/shared/schemaJson";
 
-import type { JudgeInput, ProviderTextGeneration } from "./textGeneration.ts";
+import type {
+  JudgeInput,
+  JudgingTextGeneration,
+  ProviderJudge,
+  ProviderTextGeneration,
+} from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -41,9 +46,11 @@ const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
 
 export type Operation = keyof ProviderTextGeneration;
+/** Every operation but Noli's judge: what upstream's runners, written before it, accept. */
+export type GenerationOperation = Exclude<Operation, "judge">;
 
-export interface Request<S extends Schema.Top> {
-  readonly operation: Operation;
+export interface Request<S extends Schema.Top, O extends Operation = GenerationOperation> {
+  readonly operation: O;
   readonly cwd: string;
   readonly prompt: string;
   readonly outputSchema: S;
@@ -69,19 +76,19 @@ export const investigationUnsupported = (operation: Operation, provider: string)
     detail: `${provider} cannot investigate a checkout read-only. Choose another review guide model, or source control writer model when none is set.`,
   });
 
-export type Runner = <S extends Schema.Top>(
-  request: Request<S>,
+export type Runner<O extends Operation = GenerationOperation> = <S extends Schema.Top>(
+  request: Request<S, O>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
 
 export const withoutInvestigation =
-  (provider: string, run: Runner): Runner =>
+  <O extends Operation>(provider: string, run: Runner<O>): Runner<O> =>
   (request) =>
     request.investigate
       ? Effect.fail(investigationUnsupported(request.operation, provider))
       : run(request);
 
 export const timeoutResponse =
-  (request: Pick<Request<Schema.Top>, "operation" | "responseTimeout">) =>
+  (request: Pick<Request<Schema.Top, Operation>, "operation" | "responseTimeout">) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | TextGenerationError, R> => {
     const duration = request.responseTimeout;
     return duration === undefined
@@ -101,7 +108,7 @@ export const timeoutResponse =
   };
 
 export const decodeJsonReply = <S extends Schema.Top>(
-  request: Pick<Request<S>, "operation" | "outputSchema">,
+  request: Pick<Request<S, Operation>, "operation" | "outputSchema">,
   provider: string,
   text: string,
 ) => {
@@ -139,10 +146,13 @@ export function fromRunner(
     /** The runner makes the model reply in `outputSchema`, so prompts need not ask for JSON. */
     readonly enforcesOutputSchema?: boolean;
   },
-): ProviderTextGeneration {
+): JudgingTextGeneration {
   const run: Runner = options?.timesResponse
     ? runner
     : (request) => runner(request).pipe(timeoutResponse(request));
+  // Typed for upstream's runners, which predate the judge. Noli's harnesses replace this judge with
+  // a warm one, and the restored unqualified drivers' instances are never registered to be asked.
+  const runJudge = run as Runner<Operation>;
 
   const generateCommitMessage: ProviderTextGeneration["generateCommitMessage"] = Effect.fn(
     `${name}.generateCommitMessage`,
@@ -257,10 +267,10 @@ export function fromRunner(
     });
   });
 
-  const judge: ProviderTextGeneration["judge"] = Effect.fn(`${name}.judge`)(function* <A, I>(
+  const judge: ProviderJudge = Effect.fn(`${name}.judge`)(function* <A, I>(
     input: JudgeInput<A, I>,
   ) {
-    const opinion = yield* run({
+    const opinion = yield* runJudge({
       operation: "judge",
       // A judge reads nothing; only a runner without a warm session, such as a model API, gets here.
       cwd: NodeOS.tmpdir(),
@@ -280,7 +290,7 @@ export function fromRunner(
     generateReviewGuide,
     generateTranscriptionPostProcessing,
     judge,
-  } satisfies ProviderTextGeneration;
+  } satisfies JudgingTextGeneration;
 }
 
 /** A warm judge session closes after this long without a call. */
@@ -312,7 +322,7 @@ interface WarmJudgeEntry {
 }
 
 export interface WarmJudge {
-  readonly judge: ProviderTextGeneration["judge"];
+  readonly judge: ProviderJudge;
   /**
    * Closes every session now, including one mid-call, whose caller then has no opinion. Before a
    * harness update, so no judge holds the binary being replaced or runs under the old one.

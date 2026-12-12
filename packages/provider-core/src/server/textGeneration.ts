@@ -141,6 +141,10 @@ export interface JudgeAnswer<A> {
   readonly tokens?: UsageTokenTotals | undefined;
 }
 
+export type ProviderJudge = <A, I>(
+  input: JudgeInput<A, I>,
+) => Effect.Effect<JudgeAnswer<A>, TextGenerationError>;
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -166,7 +170,11 @@ export interface ProviderTextGeneration {
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
 
-  readonly judge: <A, I>(
-    input: JudgeInput<A, I>,
-  ) => Effect.Effect<JudgeAnswer<A>, TextGenerationError>;
+  /** Absent for the restored unqualified drivers; callers treat that as no opinion. */
+  readonly judge?: ProviderJudge;
+}
+
+/** Noli's own text generation, which always judges. */
+export interface JudgingTextGeneration extends ProviderTextGeneration {
+  readonly judge: ProviderJudge;
 }

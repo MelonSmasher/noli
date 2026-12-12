@@ -447,6 +447,59 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("does not read Pi history while Pi is not a qualified driver", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const claudeHomePath = yield* makeTempDir("noli-claude-home-");
+        const codexHomePath = yield* makeTempDir("noli-codex-home-");
+        const piSessionsDir = yield* makeTempDir("noli-pi-sessions-");
+        const workspace = yield* makeTempDir("noli-workspace-");
+        const contents = [
+          encodeTranscriptRecord({ type: "session", id: "pi-session", cwd: workspace }),
+          encodeTranscriptRecord({
+            type: "message",
+            id: "m1",
+            parentId: null,
+            timestamp: "2026-01-01T00:00:00.000Z",
+            message: { role: "user", content: "Hello from Pi" },
+          }),
+        ].join("\n");
+        yield* writeTranscript({
+          filePath: path.join(piSessionsDir, "pi-session.jsonl"),
+          contents,
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
+        // The transcript is one the Pi parser accepts, so only the allowlist keeps it out.
+        expect(
+          AgentSessionScanner.parseAgentSessionTranscript({
+            contents,
+            source: "pi",
+            providerInstanceId: ProviderInstanceId.make("pi"),
+            fallbackSessionId: "fallback",
+            lastActiveAtMs: Date.parse("2026-01-01T00:00:00.000Z"),
+          })?.messages,
+        ).toHaveLength(1);
+
+        const result = yield* runScan({
+          claudeHomePath,
+          codexHomePath,
+          providerInstances: {
+            [ProviderInstanceId.make("pi")]: {
+              driver: ProviderDriverKind.make("pi"),
+              enabled: true,
+            },
+          },
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, {
+            ...process.env,
+            PI_CODING_AGENT_SESSION_DIR: piSessionsDir,
+          }),
+        );
+
+        expect(result.candidates).toEqual([]);
+      }),
+    );
+
     it.effect("drops candidates whose directory no longer exists", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

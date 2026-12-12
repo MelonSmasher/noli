@@ -1594,6 +1594,7 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
     {
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
       displayName: undefined,
+      environment: [],
       enabled: true,
       config: DEFAULT_CLAUDE_SETTINGS,
     },

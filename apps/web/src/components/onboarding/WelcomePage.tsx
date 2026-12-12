@@ -84,6 +84,8 @@ import { terminalEnvironment } from "../../state/terminal";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
+import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
+import { providerClients } from "../settings/providerDriverMeta";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -94,6 +96,7 @@ import {
   SetupAgentRow,
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
+import { ACPRegistryIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -441,6 +444,8 @@ function useWelcomeAgents(environmentId: EnvironmentId) {
 
 const isImportSource = Schema.is(AgentSessionSource);
 
+const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+
 /** The headline, with Set up all, and the agents: one first-class agent open at a time. */
 function AgentsSection({
   environmentId,
@@ -467,6 +472,7 @@ function AgentsSection({
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
+  const [addingProvider, setAddingProvider] = useState(false);
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -479,6 +485,10 @@ function AgentsSection({
     setMoreOpen(true);
   }
   const showMore = moreOpen ?? false;
+  // Offered only while the client registry carries the ACP Registry driver.
+  const acpAllowed =
+    providerClients.get(ACP_REGISTRY_DRIVER_KIND) !== undefined &&
+    isManagedDriverAllowed(serverConfig?.managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const settings = serverConfig?.settings;
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
   const stepOf = (provider: ServerProvider) => {
@@ -639,7 +649,9 @@ function AgentsSection({
       ? gt`This connection cannot control terminals.`
       : null,
     !canManageProviders &&
-    (toSetUp.length > 0 || everyAgent.some((provider) => stateOf(provider) === "disabled"))
+    (acpAllowed ||
+      toSetUp.length > 0 ||
+      everyAgent.some((provider) => stateOf(provider) === "disabled"))
       ? gt`This connection cannot manage agents.`
       : null,
   ].filter((note) => note !== null);
@@ -722,7 +734,7 @@ function AgentsSection({
               >
                 {listsAgents ? gt`Add more agents` : gt`Set up an agent`}
               </span>
-              {showMore ? null : <AgentLogoStack providers={available} />}
+              {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
               <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
             </CollapsibleTrigger>
             <CollapsiblePanel>
@@ -737,6 +749,24 @@ function AgentsSection({
                   />
                 ))}
               </div>
+              {acpAllowed ? (
+                <div className="flex min-h-9 items-center gap-3">
+                  <RowIcon>
+                    <ACPRegistryIcon className="size-4" />
+                  </RowIcon>
+                  <span className="min-w-0 flex-1 text-sm text-muted-foreground">
+                    <T>More agents in the ACP Registry</T>
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={!canManageProviders}
+                    onClick={() => setAddingProvider(true)}
+                  >
+                    <T>Browse</T>
+                  </Button>
+                </div>
+              ) : null}
             </CollapsiblePanel>
           </Collapsible>
           {isPrimary ? <CliPathSetup /> : null}
@@ -753,6 +783,20 @@ function AgentsSection({
               onClose={() => closeTerminalFor(terminalSession.providerInstanceId)}
             />
           ) : null}
+          {addingProvider ? (
+            <AddProviderInstanceDialog
+              open
+              environmentId={environmentId}
+              environmentLabel={label}
+              showMoreProviders
+              onOpenChange={setAddingProvider}
+              onCreated={(_instanceId, driver) => {
+                void refreshProviders({ environmentId, input: {} });
+                // A new Claude Code, Codex, or Pi instance can bring more history to import.
+                if (isImportSource(driver)) onImportSourceEnabled();
+              }}
+            />
+          ) : null}
         </WelcomeSection>
       </div>
     </>
@@ -760,8 +804,14 @@ function AgentsSection({
 }
 
 // A quiet preview of what the fold holds; the names are inside it.
-function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<ServerProvider> }) {
-  if (providers.length === 0) return null;
+function AgentLogoStack({
+  providers,
+  acp,
+}: {
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly acp: boolean;
+}) {
+  if (providers.length === 0 && !acp) return null;
   return (
     <span className="flex items-center gap-2 opacity-60 grayscale" aria-hidden>
       {providers.slice(0, 6).map((provider) => (
@@ -772,6 +822,7 @@ function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<Serve
           iconClassName="size-3.5"
         />
       ))}
+      {acp ? <ACPRegistryIcon className="size-3.5" /> : null}
     </span>
   );
 }
@@ -1797,6 +1848,7 @@ function ImportCandidateRow({
 const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
+  pi: "Pi",
 };
 // The scan reads only agents that are turned on, so name only those.
 function useImportSourcesLabel(environmentId: EnvironmentId) {

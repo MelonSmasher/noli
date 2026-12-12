@@ -3,6 +3,7 @@ import {
   type AccountRecord,
   accountDriverKind,
   accountInstanceId,
+  ANY_ACCOUNT_DRIVERS,
   isAccountApiKeyKind,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -32,6 +33,8 @@ import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
 import { TEST_DRIVERS, testDriversEnabled, type TestDriversEnv } from "./testDrivers.ts";
+import type * as AcpRegistrySupport from "@noli/provider-acp-registry/server/AcpRegistrySupport";
+import { acpRegistryCatalogLayer } from "./qualifiedDrivers.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
 import type * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -42,6 +45,7 @@ type ProviderInstanceRegistryHydrationEnv =
   | Exclude<
       BuiltInDriversEnv | TestDriversEnv,
       | ProviderOrchestrationAdapterInfrastructure.ProviderOrchestrationAdapterInfrastructure
+      | AcpRegistrySupport.AcpRegistryCatalog
       | ProviderHost.ProviderHost
     >
   | Settings.ServerSettingsService
@@ -57,7 +61,7 @@ type ProviderInstanceRegistryHydrationEnv =
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
 
-const HARNESS_DRIVERS = new Set<string>(BUILT_IN_DRIVERS.map((driver) => driver.driverKind));
+const HARNESS_DRIVERS = new Set<string>(ANY_ACCOUNT_DRIVERS);
 
 /**
  * Accounts that hold a provider instance: one waiting for its sign-in signs in through it. An
@@ -185,7 +189,7 @@ const seedDevReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedD
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
 
-// A host built earlier lacks PortDiscovery; build this one fresh.
+// A host built earlier (for the ACP registry) lacks PortDiscovery; build this one fresh.
 const providerHostLayer = Layer.fresh(ProviderHostLive.layer);
 
 export const layerSettingsWatcher = (
@@ -267,6 +271,7 @@ export const layer: Layer.Layer<
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
+      Layer.provide(acpRegistryCatalogLayer),
       Layer.provide(providerHostLayer),
       Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
       Layer.provide(SecretResolver.layer),

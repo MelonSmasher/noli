@@ -29,10 +29,10 @@ const makeVault = () => {
 it.effect("isolates provider bindings and preserves opaque credentials", () =>
   Effect.gen(function* () {
     const { secretStore } = makeVault();
-    const a = yield* ProviderCredentialStore.make("codex", "../../personal").pipe(
+    const a = yield* ProviderCredentialStore.make("cursor", "../../personal").pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
     );
-    const b = yield* ProviderCredentialStore.make("codex", "work").pipe(
+    const b = yield* ProviderCredentialStore.make("cursor", "work").pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
     );
     const c = yield* ProviderCredentialStore.make("other", "../../personal").pipe(
@@ -47,13 +47,13 @@ it.effect("isolates provider bindings and preserves opaque credentials", () =>
     // Stored credentials are found by this name, so it must not change between releases.
     assert.strictEqual(
       a.binding.key,
-      "provider-auth-412a8c3fd9c7bf332646d92e95473053728479d67ffec40fb45a6f8949360149",
+      "provider-auth-db3cc9436c8272847fe0c152ba8b0d4695af90acd916f555649e17ba6efe6094",
     );
     const long = yield* ProviderCredentialStore.make("a".repeat(64), "b".repeat(64)).pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
     );
     assert.isBelow(long.binding.key.length, 255);
-    const delimiter = yield* ProviderCredentialStore.make("cod", "ex../../personal").pipe(
+    const delimiter = yield* ProviderCredentialStore.make("cur", "sor../../personal").pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
     );
     assert.notStrictEqual(delimiter.binding.key, a.binding.key);

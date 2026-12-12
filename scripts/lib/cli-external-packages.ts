@@ -30,14 +30,24 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "utf-8-validate",
 ] as const;
 
-// outboundHttp.ts loads it from disk at runtime; matched exactly so undici-types stays bundled.
-const UNDICI = "undici";
+// Match Cursor dependency boundaries so zod does not externalize zod-to-json-schema.
+// outboundHttp.ts also loads undici from disk at runtime.
+const CURSOR_RUNTIME_DEPENDENCIES = [
+  "@bufbuild/protobuf",
+  "@connectrpc/connect",
+  "@connectrpc/connect-node",
+  "@connectrpc/connect-web",
+  "@statsig/js-client",
+  "@statsig/client-core",
+  "zod",
+  "undici",
+  "@fastify/busboy",
+] as const;
 
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
-    id === UNDICI ||
-    id.startsWith(`${UNDICI}/`)
+    CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
   );
 }
 

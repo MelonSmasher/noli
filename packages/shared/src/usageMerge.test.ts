@@ -134,12 +134,12 @@ describe("mergeUsage", () => {
 
   it("counts overlapping provider roots once while keeping each environment's unique root", () => {
     const source = (homePath: string) => ({
-      provider: "antigravity" as const,
+      provider: "opencode" as const,
       hostId: "host",
       homePath,
     });
     const usage = (sourcePath: string, costUsd: number) =>
-      bucket({ provider: "antigravity", sourcePath, costUsd });
+      bucket({ provider: "opencode", sourcePath, costUsd });
     const merged = mergeUsage(
       [
         environment(

@@ -1651,6 +1651,8 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
   maintenanceCapabilities?: ProviderMaintenanceCapabilities,
   options?: {
     readonly lookupLatest?: boolean | undefined;
+    /** Passed by the restored unqualified drivers and ignored: only `lookupLatest` checks. */
+    readonly enableProviderUpdateChecks?: boolean | undefined;
     readonly fallbackToStale?: boolean | undefined;
   },
 ) {

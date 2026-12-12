@@ -109,10 +109,10 @@ describe("getComposerProviderState", () => {
 
   it.each([
     {
-      driver: "codex",
-      model: "gpt-6-preview",
-      catalogModel: "gpt-5.5",
-      options: selections(["reasoningEffort", "xhigh"], ["fastMode", true]),
+      driver: "opencode",
+      model: "opencode/kimi-k3",
+      catalogModel: "opencode/big-pickle",
+      options: selections(["variant", "max"], ["agent", "build"]),
     },
   ])(
     "preserves explicit $driver options when the selected model is absent from the catalog",
@@ -130,7 +130,7 @@ describe("getComposerProviderState", () => {
 
   it("defaults fastMode to false when the provider reports true but the user has not selected it", () => {
     const state = getComposerProviderState({
-      provider: ProviderDriverKind.make("claudeAgent"),
+      provider: ProviderDriverKind.make("cursor"),
       model: MODEL,
       models: modelWith([booleanDescriptor("fastMode", true)]),
       modelOptions: undefined,

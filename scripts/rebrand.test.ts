@@ -46,6 +46,16 @@ describe("rebrandText", () => {
     );
   });
 
+  it("renames a name that follows an escape sequence", () => {
+    assert.strictEqual(
+      rebrandText(
+        String.raw`eval(source + "\nt3McpExtension(pi)"); log("\nt3 install\\nt3")`,
+        "x.ts",
+      ),
+      String.raw`eval(source + "\nnoliMcpExtension(pi)"); log("\nnoli install\\nt3")`,
+    );
+  });
+
   it("keeps the thread id in a thread link", () => {
     const link = "[Written](https://app.t3.codes/threads/env-2/t3)";
     assert.strictEqual(

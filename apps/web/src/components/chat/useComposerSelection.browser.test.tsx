@@ -51,27 +51,27 @@ function setup() {
 }
 
 const environmentId = EnvironmentId.make("environment-local");
-const codex = ProviderInstanceId.make("codex");
-const stored = createModelSelection(codex, "gpt-5.4", [{ id: "reasoningEffort", value: "medium" }]);
+const cursor = ProviderInstanceId.make("cursor");
+const stored = createModelSelection(cursor, "claude-opus-5-5", [{ id: "effort", value: "medium" }]);
 
 const providers: ReadonlyArray<ServerProvider> = [
   {
-    instanceId: codex,
-    driver: ProviderDriverKind.make("codex"),
+    instanceId: cursor,
+    driver: ProviderDriverKind.make("cursor"),
     enabled: true,
     installed: true,
     version: null,
     status: "ready",
     auth: { status: "authenticated" },
     checkedAt: "2026-01-01T00:00:00.000Z",
-    models: [{ slug: "gpt-5.5", name: "GPT-5.5", isCustom: false, capabilities: {} }],
+    models: [{ slug: "auto-smart", name: "Auto", isCustom: false, capabilities: {} }],
     slashCommands: [],
     skills: [],
   },
 ];
 
 // The hook reads only the thread's identity and stored selection.
-function storedThread(id: string) {
+function cursorThread(id: string) {
   return { environmentId, id: ThreadId.make(id), modelSelection: stored } as EnvironmentThreadShell;
 }
 
@@ -124,11 +124,11 @@ it("saves a re-picked model again when its first save failed", async () => {
   setModelSelection
     .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("offline"))))
     .mockResolvedValue(AsyncResult.success(undefined));
-  const thread = storedThread("thread-retry");
+  const thread = cursorThread("thread-cursor-retry");
   appAtomRegistry.set(shellAtom(thread.id), thread);
   await using _screen = await render(
     <AppAtomRegistryProvider>
-      <Picker thread={thread} runtime={null} model="gpt-5.5" />
+      <Picker thread={thread} runtime={null} model="auto-smart" />
     </AppAtomRegistryProvider>,
   );
   const pick = page.getByRole("button", { name: "Pick the model" });
@@ -139,7 +139,7 @@ it("saves a re-picked model again when its first save failed", async () => {
   const autoSave = expect.objectContaining({
     input: {
       threadId: thread.id,
-      modelSelection: expect.objectContaining({ instanceId: codex, model: "gpt-5.5" }),
+      modelSelection: expect.objectContaining({ instanceId: cursor, model: "auto-smart" }),
     },
   });
   await vi.waitFor(() => expect(setModelSelection.mock.calls).toEqual([[autoSave], [autoSave]]));
@@ -147,16 +147,16 @@ it("saves a re-picked model again when its first save failed", async () => {
 
 it("keeps a queued edit's model pick in its own draft", async () => {
   const { setModelSelection } = setup();
-  const thread = storedThread("thread-queued-edit");
+  const thread = cursorThread("thread-queued-edit");
   const threadRef = scopeThreadRef(environmentId, thread.id);
   const draftTarget = queuedRunEditDraftId(threadRef, RunId.make("queued-run"));
   await using _screen = await render(
-    <Picker thread={thread} runtime={null} model="gpt-5.5" draftTarget={draftTarget} />,
+    <Picker thread={thread} runtime={null} model="auto-smart" draftTarget={draftTarget} />,
   );
   await page.getByRole("button", { name: "Pick the model" }).click();
   const store = useComposerDraftStore.getState();
-  expect(store.getComposerDraft(draftTarget)?.modelSelectionByProvider[codex]?.model).toBe(
-    "gpt-5.5",
+  expect(store.getComposerDraft(draftTarget)?.modelSelectionByProvider[cursor]?.model).toBe(
+    "auto-smart",
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();

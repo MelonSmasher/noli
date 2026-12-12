@@ -4,8 +4,10 @@ import type {
   AcpListSessionsResult,
   AcpListProvidersResult,
   AcpOperationError,
+  AcpRegistryOperationError,
   AcpSetProviderInput,
   ProviderDriverKind,
+  ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
   ProviderRuntimeModeLimit,
   ServerProvider,
@@ -22,6 +24,8 @@ import type { ProviderDriverError } from "./errors.ts";
 import type { ManagedServerProvider } from "./snapshot.ts";
 import type { ProviderTextGeneration } from "./textGeneration.ts";
 import type { ProviderUsageReader } from "./usage.ts";
+
+type AcpSessionManagementError = AcpOperationError | AcpRegistryOperationError;
 
 export interface ProviderDriverMetadata {
   readonly displayName: string;
@@ -77,28 +81,29 @@ export interface ProviderInstance {
   /** Its text generation can investigate a checkout read-only, which review guides need. */
   readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;
+  /** Local ACP fails with `AcpOperationError`, the ACP Registry driver with `AcpRegistryOperationError`. */
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;
       readonly cursor?: string;
-    }) => Effect.Effect<AcpListSessionsResult, AcpOperationError>;
-    readonly logout: (cwd: string) => Effect.Effect<void, AcpOperationError>;
+    }) => Effect.Effect<AcpListSessionsResult, AcpSessionManagementError>;
+    readonly logout: (cwd: string) => Effect.Effect<void, AcpSessionManagementError>;
     readonly deleteSession: (input: {
       readonly cwd: string;
       readonly sessionId: string;
-    }) => Effect.Effect<void, AcpOperationError>;
+    }) => Effect.Effect<void, AcpSessionManagementError>;
     readonly listProviders: (
       cwd: string,
-    ) => Effect.Effect<AcpListProvidersResult, AcpOperationError>;
+    ) => Effect.Effect<AcpListProvidersResult, AcpSessionManagementError>;
     readonly setProvider: (
       input: Omit<AcpSetProviderInput, "instanceId" | "projectId"> & {
         readonly cwd: string;
       },
-    ) => Effect.Effect<void, AcpOperationError>;
+    ) => Effect.Effect<void, AcpSessionManagementError>;
     readonly disableProvider: (input: {
       readonly cwd: string;
       readonly providerId: string;
-    }) => Effect.Effect<void, AcpOperationError>;
+    }) => Effect.Effect<void, AcpSessionManagementError>;
   };
 }
 
@@ -121,6 +126,8 @@ export interface ProviderDriverCreateInput<Config> {
   readonly instanceId: ProviderInstanceId;
   readonly displayName: string | undefined;
   readonly accentColor?: string | undefined;
+  /** Always empty in Noli: harnesses run in Noli's own homes, not a per-instance environment. */
+  readonly environment: ResolvedProviderInstanceEnvironment;
   readonly enabled: boolean;
   /**
    * Whether the user lets Noli read this provider's usage files and sign-in. Absent means not
