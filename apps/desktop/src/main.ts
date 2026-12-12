@@ -12,9 +12,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Version output must flush before Electron exits, without acquiring the runtime.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import * as Electron from "electron";
@@ -56,7 +54,7 @@ import * as DesktopAppSettings from "./settings/DesktopAppSettings.ts";
 import * as DesktopPreReadyPlatform from "./app/DesktopPreReadyPlatform.ts";
 import * as DesktopShellEnvironment from "./shell/DesktopShellEnvironment.ts";
 import * as DesktopState from "./app/DesktopState.ts";
-import * as DesktopLegacyLocalStorage from "./app/DesktopLegacyLocalStorage.ts";
+import * as DesktopLegacyNoliHome from "./app/DesktopLegacyNoliHome.ts";
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
 import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublisher.ts";
 import * as BrowserImport from "./preview/BrowserImport/BrowserImport.ts";
@@ -116,7 +114,6 @@ const layerDesktopFoundation = Layer.mergeAll(
   DesktopManagedPolicy.layer,
   DesktopState.layer,
   DesktopShutdown.layer,
-  DesktopLegacyLocalStorage.layer,
   DesktopAppSettings.layer,
   DesktopClientSettings.layer,
   DesktopConnectionCatalogStore.layer,
@@ -190,4 +187,13 @@ const layerDesktopRuntime = layerDesktopApplicationRuntime.pipe(
   Layer.provide(NodeServices.layer),
 );
 
-DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+// Before any layer: pre-ready setup and logging already write into the home.
+const legacyNoliHomeMarker = DesktopLegacyNoliHome.findDesktopLegacyNoliHomeMarker({
+  env: process.env,
+  homeDirectory: NodeOS.homedir(),
+});
+if (legacyNoliHomeMarker === undefined) {
+  DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+} else {
+  DesktopLegacyNoliHome.refuseLegacyNoliHome(legacyNoliHomeMarker);
+}

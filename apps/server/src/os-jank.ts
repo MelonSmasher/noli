@@ -24,6 +24,8 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 
+import { ensureNotLegacyNoliHome } from "./environment/LegacyNoliHome.ts";
+
 function logPathHydrationWarning(message: string, error?: unknown): void {
   process.stderr.write(
     `[server] ${message} ${error instanceof Error ? error.message : (error ?? "")}\n`,
@@ -299,10 +301,12 @@ export const expandHomePath = Effect.fn(function* (input: string) {
   return input;
 });
 
+// Every command that uses a home resolves it here, so the Noli 0.1.x refusal runs before any file opens.
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
-  if (!raw || raw.trim().length === 0) {
-    return join(yield* HostProcess.HomeDirectory, ".noli");
-  }
-  return resolve(yield* expandHomePath(raw.trim()));
+  const baseDir =
+    !raw || raw.trim().length === 0
+      ? join(yield* HostProcess.HomeDirectory, ".noli")
+      : resolve(yield* expandHomePath(raw.trim()));
+  return yield* ensureNotLegacyNoliHome(baseDir);
 });

@@ -440,6 +440,10 @@
       "types": "./src/devHome.ts",
       "import": "./src/devHome.ts"
     },
+    "./legacyNoliHome": {
+      "types": "./src/legacyNoliHome.ts",
+      "import": "./src/legacyNoliHome.ts"
+    },
     "./devProxy": {
       "types": "./src/devProxy.ts",
       "import": "./src/devProxy.ts"

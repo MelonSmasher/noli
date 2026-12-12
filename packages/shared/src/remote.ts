@@ -30,4 +30,3 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
   next.hash = new URLSearchParams([[PAIRING_TOKEN_PARAM, credential]]).toString();
   return next;
 };
-
