@@ -9,6 +9,7 @@ import * as AutoEffort from "../routing/AutoEffort.ts";
 import * as AutoModel from "../routing/AutoModel.ts";
 import * as Benchmarks from "../routing/benchmarks.ts";
 import * as Judge from "../routing/Judge.ts";
+import * as JudgeUsage from "../usage/JudgeUsage.ts";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
@@ -121,7 +122,9 @@ const layerTextGenerationProvided = TextGeneration.layer.pipe(
 );
 // The judge asks through text generation; both route "any account" with the shared resolver.
 const layerJudgeProvided = Judge.layer.pipe(
-  Layer.provide(Layer.merge(layerTextGenerationProvided, AccountResolver.layer)),
+  Layer.provide(
+    Layer.mergeAll(layerTextGenerationProvided, AccountResolver.layer, JudgeUsage.layer),
+  ),
 );
 const layerAutoEffortProvided = AutoEffort.layer.pipe(
   Layer.provide(

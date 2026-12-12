@@ -3,7 +3,6 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
-  type ServerSettings,
 } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,7 +11,6 @@ import {
   enqueueSetup,
   NO_SETUP_MARKS,
   openSetupAgent,
-  setUpInstance,
   welcomeSetupStep,
   type AgentSetupMarks,
   type WelcomeSetupStep,
@@ -52,24 +50,9 @@ function auth(overrides: Partial<ProviderAuthState>): ProviderAuthState {
   };
 }
 
-function settingsWith(
-  config: unknown,
-): Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides"> {
-  return {
-    providerInstances: {
-      [ProviderInstanceId.make("codex")]: { driver: ProviderDriverKind.make("codex"), config },
-    },
-    projectSettingsOverrides: {},
-  };
-}
-
 describe("welcomeSetupStep", () => {
-  const step = (overrides: Partial<ServerProvider>, settings?: unknown, locked = false) =>
-    welcomeSetupStep(
-      codex(overrides),
-      settings === undefined ? undefined : settingsWith(settings),
-      locked,
-    );
+  const step = (overrides: Partial<ServerProvider>) =>
+    welcomeSetupStep(codex(overrides), undefined);
 
   it("installs and signs in in the app when the agent can, and in a terminal when it cannot", () => {
     expect(step({ ...notInstalled, setup: CAN_SET_UP })).toBe("install");
@@ -114,40 +97,6 @@ describe("welcomeSetupStep", () => {
         },
       }),
     ).toBe("done");
-  });
-
-  it("moves a signed-out ChatGPT account instance to the CLI unless policy holds its mode", () => {
-    const managed = { setupMode: "managed" };
-    expect(step({ ...signedOut, setup: CAN_SET_UP }, managed)).toBe("turnOn");
-    // Policy holds the mode: Settings signs in the ChatGPT account, never Welcome.
-    expect(step({ ...signedOut, setup: CAN_SET_UP }, managed, true)).toBe("done");
-    // A ChatGPT account that is signed in stays as it is, even when its check failed.
-    expect(step({}, managed)).toBe("done");
-    expect(step({ status: "warning", setup: CAN_SET_UP }, managed)).toBe("done");
-    // One that could not load says nothing about its account.
-    expect(
-      step({ status: "error", auth: { status: "unknown" }, availability: "unavailable" }, managed),
-    ).toBe("done");
-    // Still being checked: it can turn out signed in, so nothing moves it yet.
-    expect(
-      step({ installed: false, status: "warning", auth: { status: "unknown" } }, managed),
-    ).toBe("wait");
-    expect(step({ enabled: false, status: "disabled" }, { ...managed, enabled: false })).toBe(
-      "turnOn",
-    );
-  });
-});
-
-describe("setUpInstance", () => {
-  it("turns the agent on and onto Codex's own sign-in unless policy holds the mode", () => {
-    const driver = ProviderDriverKind.make("codex");
-    const managed = { driver, enabled: false, config: { setupMode: "managed", launchArgs: "-x" } };
-    expect(setUpInstance(managed, false)).toEqual({
-      driver,
-      enabled: true,
-      config: { launchArgs: "-x" },
-    });
-    expect(setUpInstance(managed, true).config).toEqual(managed.config);
   });
 });
 

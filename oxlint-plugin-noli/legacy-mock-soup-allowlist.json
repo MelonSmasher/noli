@@ -296,7 +296,6 @@
   "apps/server/src/provider/AgentContextBudget.test.ts",
   "apps/server/src/provider/AntigravityProvider.test.ts",
   "apps/server/src/provider/ClaudeCapabilitiesProbe.test.ts",
-  "apps/server/src/provider/CodexManagedRuntime.test.ts",
   "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
   "apps/server/src/provider/Drivers/AntigravityRuntimeHealth.test.ts",
   "apps/server/src/provider/Drivers/CodexDriver.test.ts",

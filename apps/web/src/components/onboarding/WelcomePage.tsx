@@ -60,11 +60,7 @@ import {
   turnedOnInstance,
   welcomeAgentState,
 } from "../../onboarding/welcomePage.logic";
-import {
-  openSetupAgent,
-  setUpInstance,
-  welcomeSetupStep,
-} from "../../onboarding/welcomeSetup.logic";
+import { openSetupAgent, welcomeSetupStep } from "../../onboarding/welcomeSetup.logic";
 import {
   StoredWelcomeImportSelection,
   type WelcomeImportSelection,
@@ -74,7 +70,6 @@ import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjectScans } from "../../onboarding/useProjectScans";
 import { projectEnvironment } from "../../state/projects";
@@ -457,8 +452,6 @@ function AgentsSection({
   const { serverConfig, checking, readyCount, firstClass, found, available } =
     useWelcomeAgents(environmentId);
   const gt = useGT();
-  const m = useMessages();
-  const managedPolicy = useManagedPolicy(environmentId);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -481,10 +474,8 @@ function AgentsSection({
   const showMore = moreOpen ?? false;
   const settings = serverConfig?.settings;
   const stateOf = (provider: ServerProvider) => welcomeAgentState(provider, settings);
-  const setupModeLocked = (provider: ServerProvider) =>
-    managedInstanceLocks(managedPolicy, provider.driver, m)?.configKeys.has("setupMode") ?? false;
   const stepOf = (provider: ServerProvider) => {
-    const step = welcomeSetupStep(provider, settings, setupModeLocked(provider));
+    const step = welcomeSetupStep(provider, settings);
     // With no sign-in command to type, such as Antigravity on an older server, Settings signs in.
     return step === "terminalSignIn" &&
       serverConfig !== null &&
@@ -492,9 +483,8 @@ function AgentsSection({
       ? "done"
       : step;
   };
-  // Other rows keep their instance's mode; only a first-class row's Set up changes it.
   const signsInInTerminal = (provider: ServerProvider) =>
-    welcomeSetupStep(provider, settings, true) === "terminalSignIn" &&
+    welcomeSetupStep(provider, settings) === "terminalSignIn" &&
     terminalCommandFor(provider, serverConfig) !== null;
   // Set up reads the computer's latest config, since it can run long after a render.
   const readConfig = () => appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
@@ -519,8 +509,7 @@ function AgentsSection({
     });
   };
 
-  // Turn on only enables the agent; Set up also moves a ChatGPT account instance to the CLI.
-  const turnOn = async (provider: ServerProvider, setUp: boolean) => {
+  const turnOn = async (provider: ServerProvider) => {
     const config = readConfig();
     if (config === null) return false;
     const instance = config.settings.providerInstances[provider.instanceId] ?? {
@@ -529,9 +518,7 @@ function AgentsSection({
     const result = await persistProviderInstance({
       operation: "upsert",
       instanceId: provider.instanceId,
-      instance: setUp
-        ? setUpInstance(instance, setupModeLocked(provider))
-        : turnedOnInstance(instance),
+      instance: turnedOnInstance(instance),
     });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
@@ -558,8 +545,7 @@ function AgentsSection({
 
   const setup = useWelcomeSetup({
     environmentId,
-    setupModeLocked,
-    turnOn: (provider) => turnOn(provider, true),
+    turnOn,
     finished: (instanceId) =>
       firstClass.some(
         (provider) => provider.instanceId === instanceId && stepOf(provider) === "done",
@@ -610,7 +596,7 @@ function AgentsSection({
           variant="outline"
           aria-label={gt`Turn on: ${{ agent: name }}`}
           disabled={!canManageProviders || serverConfig === null}
-          onClick={() => void turnOn(provider, false)}
+          onClick={() => void turnOn(provider)}
         >
           <T>Turn on</T>
         </Button>

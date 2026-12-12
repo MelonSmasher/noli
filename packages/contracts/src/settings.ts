@@ -749,14 +749,10 @@ export function makeProviderSettingsSchema<const Fields extends Schema.Struct.Fi
   );
 }
 
-// Homes are Noli's own (port plan §5.6): old `homePath`, `shadowHomePath` and `setupMode:
-// "existing"` values still decode and are dropped.
+// Homes are Noli's own (port plan §5.6): old `homePath`, `shadowHomePath` and `setupMode` values
+// still decode and are dropped; the server retires a `"managed"` one once (§6.1).
 export const CodexSettings = makeProviderSettingsSchema(
   {
-    /** Noli's own ChatGPT sign-in; absent means Codex's own sign-in inside Noli's home. */
-    setupMode: ForwardCompatibleOptional(Schema.Literal("managed")).pipe(
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),

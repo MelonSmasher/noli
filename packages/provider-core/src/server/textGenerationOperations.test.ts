@@ -61,6 +61,13 @@ describe("makeWarmJudge", () => {
     modelSelection: { instanceId: ProviderInstanceId.make("test"), model: "test" },
     deadline: Duration.seconds(1),
   };
+  const tokens = {
+    uncachedInputTokens: 40,
+    cachedInputTokens: 200,
+    cacheCreationTokens: 0,
+    outputTokens: 12,
+    reasoningTokens: 0,
+  };
   /** Each session answers with its own number; `warmUp` is how long one takes to open. */
   const makeJudge = (warmUp: Duration.Input = Duration.zero) => {
     let opened = 0;
@@ -70,7 +77,7 @@ describe("makeWarmJudge", () => {
         const session = ++opened;
         yield* Effect.addFinalizer(() => Effect.sync(() => closed.push(session)));
         yield* Effect.sleep(warmUp);
-        return { ask: () => Effect.succeed(JSON.stringify({ session })) };
+        return { ask: () => Effect.succeed({ text: JSON.stringify({ session }), tokens }) };
       }),
     ).pipe(
       Effect.map((warm) => ({
@@ -87,7 +94,7 @@ describe("makeWarmJudge", () => {
       const { judge, opened } = yield* makeJudge();
       const answers: Array<number> = [];
       for (let call = 0; call <= WARM_JUDGE_MAX_CALLS; call++) {
-        answers.push((yield* judge(question)).session);
+        answers.push((yield* judge(question)).opinion.session);
       }
       expect(WARM_JUDGE_MAX_CALLS).toBe(20);
       expect(answers.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => 1));
@@ -110,7 +117,7 @@ describe("makeWarmJudge", () => {
       const next = yield* judge(question).pipe(Effect.forkChild);
       yield* TestClock.adjust("1 millis");
       expect(next.pollUnsafe()).toBeDefined();
-      expect(yield* Fiber.join(next)).toEqual({ session: 1 });
+      expect(yield* Fiber.join(next)).toEqual({ opinion: { session: 1 }, tokens });
       expect(opened()).toBe(1);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
@@ -118,11 +125,11 @@ describe("makeWarmJudge", () => {
   effectIt.effect("closes an idle session before an update; the next call opens a new one", () =>
     Effect.gen(function* () {
       const { judge, close, closed } = yield* makeJudge();
-      expect(yield* judge(question)).toEqual({ session: 1 });
+      expect(yield* judge(question)).toEqual({ opinion: { session: 1 }, tokens });
       expect(closed).toEqual([]);
       yield* close;
       expect(closed).toEqual([1]);
-      expect(yield* judge(question)).toEqual({ session: 2 });
+      expect(yield* judge(question)).toEqual({ opinion: { session: 2 }, tokens });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

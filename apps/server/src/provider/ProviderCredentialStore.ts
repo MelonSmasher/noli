@@ -28,8 +28,6 @@ export const GITLAB_CREDENTIAL_NAMESPACE = "gitlab";
 
 // Every namespace a driver stores under an account, so removing the account removes them all.
 const ACCOUNT_CREDENTIAL_NAMESPACES = [
-  "codex-chatgpt",
-  "codex-chatgpt-registration",
   ANTIGRAVITY_CREDENTIAL_NAMESPACE,
   CLAUDE_CREDENTIAL_NAMESPACE,
   CODEX_CREDENTIAL_NAMESPACE,

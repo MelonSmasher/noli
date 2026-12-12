@@ -5,6 +5,7 @@ import type {
   ProjectId,
   PullRequestReviewGuide,
   TextGenerationError,
+  UsageTokenTotals,
 } from "@noli/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
@@ -134,6 +135,12 @@ export interface JudgeInput<A, I> {
   deadline: Duration.Duration;
 }
 
+/** A judge's decoded answer, with what the call spent when its session reports it. */
+export interface JudgeAnswer<A> {
+  readonly opinion: A;
+  readonly tokens?: UsageTokenTotals | undefined;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -159,5 +166,7 @@ export interface ProviderTextGeneration {
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
 
-  readonly judge: <A, I>(input: JudgeInput<A, I>) => Effect.Effect<A, TextGenerationError>;
+  readonly judge: <A, I>(
+    input: JudgeInput<A, I>,
+  ) => Effect.Effect<JudgeAnswer<A>, TextGenerationError>;
 }

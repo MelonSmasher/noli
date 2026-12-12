@@ -37,7 +37,6 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as FleetAccounts from "../fleet/FleetAccounts.ts";
 import { FleetSecretSync } from "../fleet/FleetSecretSync.ts";
 import {
   type ClientSignIn,
@@ -166,7 +165,6 @@ interface PendingSignIn {
 const make = Effect.gen(function* () {
   const store = yield* AccountStore.AccountStore;
   const config = yield* ServerConfig.ServerConfig;
-  const fleet = yield* FleetAccounts.FleetAccounts;
   const secretSync = yield* FleetSecretSync;
   const cli = yield* ManagedCli.ManagedCli;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -199,16 +197,6 @@ const make = Effect.gen(function* () {
     const kind: AccountForgeKind = account.kind;
     return { account, kind, host: account.identity.host ?? FORGE_DEFAULT_HOSTS[kind] };
   });
-
-  // The machine that added the account keeps the refresh token in its profile; the others get the
-  // access token alone (port plan §7.3, map C4). The refresh lease takes this over (slice 5).
-  const holdsPair = (id: AccountId) =>
-    fleet.snapshot.pipe(
-      Effect.map((shared) => {
-        const entry = shared.get(id);
-        return entry === undefined || entry.origin === fleet.author;
-      }),
-    );
 
   const runClient = Effect.fnUntraced(function* (input: {
     readonly executable: string;
@@ -287,7 +275,7 @@ const make = Effect.gen(function* () {
         });
       }
       const profile = forgeProfile(path, config.stateDir, id);
-      yield* local(writeForgeProfile(profile, record.value, yield* holdsPair(id)));
+      yield* local(writeForgeProfile(profile, record.value));
       const executable = yield* cli.resolve(FORGE_TOOLS[kind]);
       if (executable === null) return;
       const output = yield* runClient({
@@ -364,9 +352,9 @@ const make = Effect.gen(function* () {
     const storageFailed = () =>
       signInError("storage", "The sign-in could not be saved on this machine.");
     yield* local(saveForgeCredential(id, record)).pipe(Effect.mapError(storageFailed));
-    yield* local(
-      writeForgeProfile(forgeProfile(path, config.stateDir, id), record, yield* holdsPair(id)),
-    ).pipe(Effect.mapError(storageFailed));
+    yield* local(writeForgeProfile(forgeProfile(path, config.stateDir, id), record)).pipe(
+      Effect.mapError(storageFailed),
+    );
     yield* store
       .reportSignIn(id, { status: "authenticated", login, host })
       .pipe(Effect.mapError(storageFailed));
@@ -607,7 +595,7 @@ const make = Effect.gen(function* () {
     (effect, id) => Effect.tapError(effect, (error) => recordFailure(id, error)),
   );
 
-  // At startup, and after a credential arrives from the fleet; a refresh on a timer is slice 5.
+  // At startup, and after a credential arrives from the fleet.
   yield* store.list.pipe(
     Effect.flatMap((accounts) =>
       Effect.forEach(
@@ -626,6 +614,44 @@ const make = Effect.gen(function* () {
           ? removeProfile(forgeProfile(path, config.stateDir, change.accountId))
           : Effect.void,
     ),
+    Effect.forkScoped,
+  );
+
+  // A renewed credential (the refresher's rotation) raises the account's generation; the account's
+  // own profile, which the server's `gh` and `glab` read on every run, follows it.
+  const rewriteProfile = (id: AccountId, kind: AccountForgeKind) =>
+    local(
+      readForgeCredential(id, kind).pipe(
+        Effect.flatMap((record) =>
+          Option.isSome(record)
+            ? writeForgeProfile(forgeProfile(path, config.stateDir, id), record.value)
+            : Effect.void,
+        ),
+      ),
+    ).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not rewrite a forge account's profile", cause),
+      ),
+    );
+  const generations = new Map<AccountId, number>();
+  yield* store.changes.pipe(
+    Stream.runForEach((accounts) => {
+      const changed: Array<{ readonly id: AccountId; readonly kind: AccountForgeKind }> = [];
+      const seen = new Map<AccountId, number>();
+      for (const account of accounts) {
+        if (!isAccountForgeKind(account.kind)) continue;
+        seen.set(account.id, account.credentialGeneration);
+        const previous = generations.get(account.id);
+        if (previous !== undefined && previous !== account.credentialGeneration) {
+          changed.push({ id: account.id, kind: account.kind });
+        }
+      }
+      generations.clear();
+      for (const [id, generation] of seen) generations.set(id, generation);
+      return Effect.forEach(changed, ({ id, kind }) => rewriteProfile(id, kind), {
+        discard: true,
+      });
+    }),
     Effect.forkScoped,
   );
 

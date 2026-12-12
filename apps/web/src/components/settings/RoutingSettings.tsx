@@ -4,6 +4,7 @@ import {
   type AccountRecord,
   AccountSchedule,
   AutoEffortCap,
+  AutoPrewalkMode,
   accountDriverKind,
   accountScheduleFor,
   type EnvironmentId,
@@ -47,6 +48,15 @@ const AUTO_EFFORT_CAPS = {
 
 const isAutoEffortCap = (value: unknown): value is AutoEffortCap =>
   AutoEffortCap.literals.some((cap) => cap === value);
+
+const AUTO_PREWALK_MODES = {
+  off: msg({ context: "automatic prewalk mode" })`Off`,
+  suggest: msg({ context: "automatic prewalk mode" })`Suggest`,
+  on: msg({ context: "automatic prewalk mode" })`On`,
+} as const satisfies Record<AutoPrewalkMode, unknown>;
+
+const isAutoPrewalkMode = (value: unknown): value is AutoPrewalkMode =>
+  AutoPrewalkMode.literals.some((mode) => mode === value);
 
 const SCHEDULES = {
   your_order: {
@@ -210,6 +220,7 @@ export function RoutingSettings({
           onChange={(from) =>
             updatePolicy({
               prewalk: {
+                auto: policy.prewalk.auto,
                 ...(policy.prewalk.into === undefined ? {} : { into: policy.prewalk.into }),
                 ...(from === null ? {} : { from }),
               },
@@ -225,10 +236,47 @@ export function RoutingSettings({
           onChange={(into) =>
             updatePolicy({
               prewalk: {
+                auto: policy.prewalk.auto,
                 ...(policy.prewalk.from === undefined ? {} : { from: policy.prewalk.from }),
                 ...(into === null ? {} : { into }),
               },
             })
+          }
+        />
+        <SettingsRow
+          settingKeys={["accountRouting"]}
+          mixed={false}
+          title={gt({ context: "automatic prewalk" })`Automatic`}
+          description={gt`The judge that rates effort also decides whether a new task should plan first. On plans first when it is fairly sure; Suggest offers Plan first in the composer. Your own model or effort choice, Auto model and Antigravity turns are never armed.`}
+          control={
+            <Select
+              value={policy.prewalk.auto}
+              disabled={readOnly}
+              onValueChange={(value) => {
+                if (isAutoPrewalkMode(value)) {
+                  updatePolicy({ prewalk: { ...policy.prewalk, auto: value } });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-48"
+                aria-label={gt`Automatic prewalk`}
+              >
+                <SelectValue>
+                  {(value: string | null) =>
+                    isAutoPrewalkMode(value) ? m(AUTO_PREWALK_MODES[value]) : null
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {AutoPrewalkMode.literals.map((mode) => (
+                  <SelectItem key={mode} hideIndicator value={mode}>
+                    {m(AUTO_PREWALK_MODES[mode])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
           }
         />
       </SettingsSection>

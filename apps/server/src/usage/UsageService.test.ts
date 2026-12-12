@@ -37,6 +37,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as CodexUsageHistory from "./CodexUsageHistory.ts";
+import * as JudgeUsage from "./JudgeUsage.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as AntigravityUsage from "../provider/Drivers/AntigravityUsage.ts";
@@ -199,7 +200,11 @@ const layerService = (input: {
 }) =>
   AntigravityUsage.layer.pipe(
     Layer.provideMerge(ProviderHostLive.layer),
-    Layer.provideMerge(CodexUsageHistory.layer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    Layer.provideMerge(
+      Layer.merge(CodexUsageHistory.layer, JudgeUsage.layer).pipe(
+        Layer.provideMerge(Sqlite.layerMemory),
+      ),
+    ),
     Layer.provideMerge(Layer.mock(BackgroundPolicy.BackgroundPolicy)({})),
     Layer.provideMerge(
       Layer.mock(ServerSecretStore.ServerSecretStore)({
@@ -762,9 +767,8 @@ describe("UsageService", () => {
                 [ProviderInstanceId.make("codex-work")]: {
                   driver: ProviderDriverKind.make("codex"),
                 },
-                [ProviderInstanceId.make("codex-chatgpt")]: {
+                [ProviderInstanceId.make("codex-personal")]: {
                   driver: ProviderDriverKind.make("codex"),
-                  config: { setupMode: "managed" },
                 },
               },
             },

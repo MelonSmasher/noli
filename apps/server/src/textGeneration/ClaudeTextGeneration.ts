@@ -10,7 +10,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type ModelSelection, TextGenerationError } from "@noli/contracts";
+import { type ModelSelection, TextGenerationError, type UsageTokenTotals } from "@noli/contracts";
 import type { ClaudeRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import { imageMimeTypeFromBytes } from "@noli/shared/image";
 import { resolveSpawnCommand } from "@noli/shared/shell";
@@ -120,6 +120,28 @@ const isClaudeStreamResult = Schema.is(
     result: Schema.optionalKey(Schema.String),
   }),
 );
+const decodeClaudeStreamUsage = Schema.decodeUnknownOption(
+  Schema.Struct({
+    usage: Schema.Struct({
+      input_tokens: Schema.optionalKey(Schema.Number),
+      cache_read_input_tokens: Schema.optionalKey(Schema.Number),
+      cache_creation_input_tokens: Schema.optionalKey(Schema.Number),
+      output_tokens: Schema.optionalKey(Schema.Number),
+    }),
+  }),
+);
+/** A result message's `usage`, when it reports one. */
+const claudeStreamTokens = (result: unknown): UsageTokenTotals | undefined =>
+  Option.match(decodeClaudeStreamUsage(result), {
+    onNone: () => undefined,
+    onSome: ({ usage }) => ({
+      uncachedInputTokens: usage.input_tokens ?? 0,
+      cachedInputTokens: usage.cache_read_input_tokens ?? 0,
+      cacheCreationTokens: usage.cache_creation_input_tokens ?? 0,
+      outputTokens: usage.output_tokens ?? 0,
+      reasoningTokens: 0,
+    }),
+  });
 
 // Claude reports JSON errors on stdout; stderr may contain only wrapper notices.
 function claudeErrorResult(stdout: string): string | undefined {
@@ -621,7 +643,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             );
             const result = Option.getOrUndefined(decodeJsonOption(line));
             if (!isClaudeStreamResult(result)) continue;
-            if (!result.is_error && result.result !== undefined) return result.result;
+            if (!result.is_error && result.result !== undefined) {
+              return { text: result.result, tokens: claudeStreamTokens(result) };
+            }
             return yield* failed(
               `Claude CLI command failed: ${claudeErrorResult(line) ?? "it gave no answer."}`,
             );

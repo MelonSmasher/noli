@@ -579,8 +579,6 @@ const DEFAULT_CODEX_SETTINGS = {
   ...Schema.decodeSync(CodexSettings)({}),
   homePath: "/noli-state/providers/codex/instances/codex",
 };
-const CHATGPT_SHARING_LIMIT_MESSAGE =
-  "stream disconnected before completion: The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.";
 const CODEX_TEST_MODEL_SELECTION = {
   instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
   model: "gpt-5.4",
@@ -8820,40 +8818,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       expectedClass: "provider_error",
     },
     {
-      name: "chatgpt-workspace-limit",
-      code: "other",
-      details: "subscription_sharing_workplace_individual_usage_limit_exceeded",
-      notification: true,
-      usedBefore: 100,
-      expectedClass: "usage_limit",
-      expectedCode: "subscription_sharing_workplace_individual_usage_limit_exceeded",
-      expectedMessage: "workspace admin",
-    },
-    // regression: #25333 ChatGPT sharing limit prose classifies as a usage limit
-    {
-      name: "chatgpt-sharing-prose-retry",
-      code: "responseStreamDisconnected",
-      errorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
-      message: CHATGPT_SHARING_LIMIT_MESSAGE,
-      notification: true,
-      willRetry: true,
-      usedBefore: 100,
-      expectedClass: "usage_limit",
-      expectedCode: "subscription_sharing_usage_limit_exceeded",
-      expectedMessage: "Usage settings",
-    },
-    {
-      name: "chatgpt-sharing-prose",
-      code: "responseStreamDisconnected",
-      errorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
-      message: CHATGPT_SHARING_LIMIT_MESSAGE,
-      notification: false,
-      resetAfter: true,
-      expectedClass: "usage_limit",
-      expectedCode: "subscription_sharing_usage_limit_exceeded",
-      expectedMessage: "Usage settings",
-    },
-    {
       name: "invalid-encrypted-history",
       code: "other",
       message: JSON.stringify({
@@ -8876,15 +8840,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       notification: false,
       terminalMessage: "Connection lost.",
       terminalErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
-      expectedClass: "transport_error",
-    },
-    {
-      name: "sharing-code-mention-retry",
-      code: "responseStreamDisconnected",
-      errorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
-      message: "Transport unavailable; this is not subscription_sharing_usage_limit_exceeded.",
-      notification: true,
-      willRetry: true,
       expectedClass: "transport_error",
     },
     ...(
@@ -9007,26 +8962,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         scenario: `codex-limit-${scenario.name}`,
         entries: [
           ...codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "Continue." }),
-          ...("usedBefore" in scenario
-            ? [
-                {
-                  ...snapshot,
-                  frame: {
-                    method: "account/rateLimits/updated",
-                    params: {
-                      rateLimits: {
-                        limitId: "codex",
-                        primary: {
-                          usedPercent: scenario.usedBefore,
-                          resetsAt: 2000100000,
-                          windowDurationMins: 300,
-                        },
-                      },
-                    },
-                  },
-                },
-              ]
-            : []),
           ...(readsReset ? [premium] : []),
           ...(scenario.name === "deferred-reset" ? [snapshot] : []),
           ...(scenario.name === "deferred-reset"
@@ -9177,7 +9112,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           ...(scenario.name === "late-reset"
             ? [{ ...snapshot, label: "account/rateLimits/updated/late" }]
             : []),
-          ...("resetAfter" in scenario ? [snapshot] : []),
           ...(scenario.name === "deferred-reset"
             ? [
                 {
@@ -9215,7 +9149,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ],
       });
       const resetReceipt = yield* Deferred.make<void>();
-      const snapshotReceipt = yield* Deferred.make<void>();
       const terminalReceipt = yield* Deferred.make<void>();
       const harness = yield* makeCodexReplayHarness(
         transcript,
@@ -9234,7 +9167,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           entry.label === "account/rateLimits/updated/late"
             ? Deferred.await(terminalReceipt)
             : Effect.void,
-        () => Deferred.succeed(snapshotReceipt, undefined),
       );
       yield* harness.runtime.startTurn(
         makeCodexTestTurnInput({
@@ -9268,17 +9200,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.equal(terminal.failure.resetAt, "2033-05-20T11:06:40.000Z");
       if (scenario.name === "matching-details")
         assert.equal(terminal.failure.message, "Detailed provider allowance explanation.");
-      if ("resetAfter" in scenario) {
-        yield* Deferred.await(snapshotReceipt);
-        assert.isFalse(
-          harness.events.some(
-            (event) =>
-              event.type === "turn_item.updated" &&
-              event.turnItem.type === "error" &&
-              event.turnItem.failure.resetAt != null,
-          ),
-        );
-      }
       if (scenario.name === "late-reset") {
         yield* Deferred.await(resetReceipt);
         const item = harness.events.find(

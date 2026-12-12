@@ -1,10 +1,14 @@
 /**
- * Renews harness sign-ins before their access tokens expire. Sessions hold only access tokens
- * (each harness launches from the vault), so this is the one place a refresh token is used: each
- * harness runs its own client against a private refresh profile, and the rotated record goes back
- * through the generation-bumping vault path, so live sessions follow it at their next turn.
+ * Renews sign-ins before their access tokens expire, the one place a refresh token is used. A
+ * replicated account is renewed only by its refresh lease holder (plan §6.2); the others keep an
+ * access-only copy and take the lease over only under the §6.2 rule.
  */
-import { type AccountId, type AccountRecord, accountInstanceId } from "@noli/contracts";
+import {
+  type AccountId,
+  type AccountRecord,
+  type FleetSyncStatus,
+  accountInstanceId,
+} from "@noli/contracts";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -16,6 +20,10 @@ import * as Option from "effect/Option";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import * as FleetLease from "../fleet/FleetLease.ts";
+import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
+import * as FleetSync from "../fleet/FleetSync.ts";
+import { makeGitlabRefresh } from "../forge/gitlabRefresh.ts";
 import { makeAntigravityRefresh } from "../provider/antigravityRefresh.ts";
 import { makeClaudeRefresh } from "../provider/claudeRefresh.ts";
 import { makeCodexRefresh } from "../provider/codexRefresh.ts";
@@ -51,10 +59,46 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
 ) {
   const accounts = yield* AccountStore.AccountStore;
   const host = yield* ProviderHost.ProviderHost;
+  const secretSync = yield* FleetSecretSync.FleetSecretSync;
+  const fleetSync = yield* FleetSync.FleetSync;
   const byKind = new Map(harnesses.map((harness) => [harness.kind as string, harness]));
   const locks = new Map<AccountId, Semaphore.Semaphore>();
   // The record whose refresh token was refused; it is not tried again until the vault changes.
   const refused = new Map<AccountId, Uint8Array>();
+
+  // Only its unreachable times are used here; the leases themselves live in `fleet.secrets`.
+  let reachability: FleetLease.FleetLeaseBook = FleetLease.emptyFleetLeaseBook;
+  // Peers whose last word was an exchange, and when it was: a newer one proves them reachable.
+  const lastExchange = new Map<string, number>();
+  const monotonicMs = Clock.monotonicTimeNanos.pipe(
+    Effect.map((nanos) => Number(nanos / 1_000_000n)),
+  );
+
+  const observePeers = Effect.fnUntraced(function* (status: FleetSyncStatus) {
+    const now = yield* monotonicMs;
+    const listed = new Set<string>();
+    for (const peer of status.peers) {
+      if (peer.author === null) continue;
+      listed.add(peer.author);
+      if (peer.problem !== null) {
+        lastExchange.delete(peer.author);
+        reachability = FleetLease.markFleetHolderUnreachable(reachability, peer.author, now);
+      } else if (
+        peer.lastExchangeMs !== null &&
+        peer.lastExchangeMs !== lastExchange.get(peer.author)
+      ) {
+        lastExchange.set(peer.author, peer.lastExchangeMs);
+        reachability = FleetLease.markFleetHolderReachable(reachability, peer.author);
+      }
+    }
+    // A peer Mesh no longer lists cannot be reached either.
+    for (const author of lastExchange.keys()) {
+      if (listed.has(author)) continue;
+      lastExchange.delete(author);
+      reachability = FleetLease.markFleetHolderUnreachable(reachability, author, now);
+    }
+  });
+  yield* fleetSync.statusChanges.pipe(Stream.runForEach(observePeers), Effect.forkScoped);
 
   const lockFor = (accountId: AccountId) => {
     const existing = locks.get(accountId);
@@ -67,10 +111,58 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
   const transient = (detail: string) => (cause: unknown) =>
     new AccountRefreshError({ reason: "transient", detail, cause });
 
+  /**
+   * For an account another machine holds the lease of: when to look again, or undefined once this
+   * machine took the lease over and the vault holds the full record to renew.
+   */
+  const awaitTakeover = Effect.fnUntraced(function* (
+    accountId: AccountId,
+    harness: HarnessRefresh,
+    holder: string,
+  ) {
+    const sealed = yield* secretSync
+      .sealedCredential(accountId)
+      .pipe(Effect.mapError(transient("Could not read the account's fleet sign-in.")));
+    if (Option.isNone(sealed)) return { _tag: "idle" } satisfies Attempt;
+    const expiresAt = harness.expiresAt(sealed.value);
+    sealed.value.fill(0);
+    if (expiresAt === null) return { _tag: "idle" } satisfies Attempt;
+    const untilPull = expiresAt - FleetLease.FLEET_LEASE_PULL_MS - (yield* Clock.currentTimeMillis);
+    if (untilPull > 0) return { _tag: "wait", millis: untilPull } satisfies Attempt;
+    const now = yield* monotonicMs;
+    // A holder never reached since this process started counts as unreachable from now.
+    if (!lastExchange.has(holder)) {
+      reachability = FleetLease.markFleetHolderUnreachable(reachability, holder, now);
+    }
+    const since = reachability.unreachableSince.get(holder);
+    if (since === undefined) {
+      return { _tag: "wait", millis: Duration.toMillis(MAX_BACKOFF) } satisfies Attempt;
+    }
+    const untilTakeover = since + FleetLease.FLEET_LEASE_TTL_MS + 1 - now;
+    if (untilTakeover > 0) return { _tag: "wait", millis: untilTakeover } satisfies Attempt;
+    const claimed = yield* secretSync
+      .takeOver(accountId, {
+        expiresMs: expiresAt,
+        unreachableSince: reachability.unreachableSince,
+        monotonicMs: now,
+      })
+      .pipe(Effect.mapError(transient("Could not take over the account's refresh lease.")));
+    return claimed
+      ? undefined
+      : ({ _tag: "wait", millis: Duration.toMillis(MAX_BACKOFF) } satisfies Attempt);
+  });
+
   /** One look at the account's record: refresh it if due, else say when it will be. */
   const attempt = (accountId: AccountId, harness: HarnessRefresh) =>
     lockFor(accountId).withPermits(1)(
       Effect.gen(function* () {
+        const right = yield* secretSync
+          .refreshRight(accountId)
+          .pipe(Effect.mapError(transient("Could not read the account's refresh lease.")));
+        if (right._tag === "Peer") {
+          const pending = yield* awaitTakeover(accountId, harness, right.holder);
+          if (pending !== undefined) return pending;
+        }
         const store = yield* host.credentials(harness.namespace, accountInstanceId(accountId));
         const stored = yield* store.get.pipe(
           Effect.mapError(transient("Could not read the account's sign-in from the vault.")),
@@ -109,14 +201,14 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
       }),
     );
 
+  // The holder's refusal is every machine's: the fleet's copies ask for a sign-in too.
   const markSignedOut = (accountId: AccountId, detail: string) =>
-    accounts
-      .reportSignIn(accountId, { status: "unauthenticated", detail })
-      .pipe(
-        Effect.catch((cause) =>
-          Effect.logError("Could not mark an account as needing a sign-in", cause),
-        ),
-      );
+    accounts.reportSignIn(accountId, { status: "unauthenticated", detail }).pipe(
+      Effect.andThen(secretSync.reportNeedsSignIn(accountId)),
+      Effect.catch((cause) =>
+        Effect.logError("Could not mark an account as needing a sign-in", cause),
+      ),
+    );
 
   /** Sleeps until the account is due, renews it, and repeats; idle once nothing is due. */
   const follow = Effect.fn("AccountRefresher.follow")(function* (
@@ -203,7 +295,12 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
 });
 
 /** Each harness builds its refresh from its own services. */
-const HARNESS_REFRESHES = [makeClaudeRefresh, makeCodexRefresh, makeAntigravityRefresh] as const;
+const HARNESS_REFRESHES = [
+  makeClaudeRefresh,
+  makeCodexRefresh,
+  makeAntigravityRefresh,
+  makeGitlabRefresh,
+] as const;
 
 export const layer = Layer.effect(
   AccountRefresher,

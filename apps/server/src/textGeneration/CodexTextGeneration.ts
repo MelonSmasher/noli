@@ -4,7 +4,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -13,6 +12,7 @@ import {
   type ModelSelection,
   type ServerProvider,
   TextGenerationError,
+  type UsageTokenTotals,
 } from "@noli/contracts";
 import type { CodexRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import { resolveSpawnCommand } from "@noli/shared/shell";
@@ -112,11 +112,6 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     models: [],
     version: null,
   }),
-  resolveRuntime?: Effect.Effect<
-    import("../provider/CodexManagedRuntime.ts").CodexEffectiveRuntime,
-    import("@noli/contracts").ProviderSetupError,
-    Scope.Scope
-  >,
   prepareLaunch?: Effect.Effect<void, TextGenerationError>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -282,13 +277,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     cwd: string,
   ) {
     if (prepareLaunch !== undefined) yield* prepareLaunch;
-    const resolved = resolveRuntime
-      ? yield* resolveRuntime.pipe(
-          Effect.mapError((cause) => new TextGenerationError({ operation, detail: cause.detail })),
-        )
-      : undefined;
-    const effectiveConfig = resolved?.config ?? codexConfig;
-    const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
+    const effectiveConfig = codexConfig;
+    const effectiveEnvironment = resolvedEnvironment;
     const snapshot = yield* getSnapshot;
     const models = snapshot.models;
     const requestedModel = modelSelection.model;
@@ -316,8 +306,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ? undefined
         : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
       DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
-    const serviceTier =
-      resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
+    const serviceTier = fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
     // The managed release through `current`: a managed runtime's config names no binary.
     const binary = codexConfig.binaryPath;
     const env = {
@@ -578,7 +567,14 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         })
         .pipe(Effect.mapError((cause) => failed("Codex could not open its judge thread.", cause)));
       let current:
-        | { text: string; readonly done: Deferred.Deferred<string, TextGenerationError> }
+        | {
+            text: string;
+            tokens: UsageTokenTotals | undefined;
+            readonly done: Deferred.Deferred<
+              TextGenerationOperations.WarmJudgeReply,
+              TextGenerationError
+            >;
+          }
         | undefined;
       yield* client.handleServerNotification("item/completed", (payload) =>
         Effect.sync(() => {
@@ -586,12 +582,26 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           if (payload.item.type === "agentMessage") current.text = payload.item.text;
         }),
       );
+      // Codex reports a turn's usage before it completes the turn.
+      yield* client.handleServerNotification("thread/tokenUsage/updated", (payload) =>
+        Effect.sync(() => {
+          if (current === undefined || payload.threadId !== thread.id) return;
+          const last = payload.tokenUsage.last;
+          current.tokens = {
+            uncachedInputTokens: Math.max(0, last.inputTokens - last.cachedInputTokens),
+            cachedInputTokens: last.cachedInputTokens,
+            cacheCreationTokens: last.cacheWriteInputTokens ?? 0,
+            outputTokens: last.outputTokens,
+            reasoningTokens: last.reasoningOutputTokens,
+          };
+        }),
+      );
       yield* client.handleServerNotification("turn/completed", (payload) => {
         if (current === undefined || payload.threadId !== thread.id) return Effect.void;
-        const { text, done } = current;
+        const { text, tokens, done } = current;
         return (
           payload.turn.status === "completed"
-            ? Deferred.succeed(done, text)
+            ? Deferred.succeed(done, { text, tokens })
             : Deferred.fail(
                 done,
                 failed(payload.turn.error?.message ?? `Codex's judge turn ${payload.turn.status}.`),
@@ -601,8 +611,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const session: TextGenerationOperations.WarmJudgeSession = {
         ask: Effect.fn("CodexTextGeneration.judgeSession.ask")(
           function* (prompt) {
-            const done = yield* Deferred.make<string, TextGenerationError>();
-            current = { text: "", done };
+            const done = yield* Deferred.make<
+              TextGenerationOperations.WarmJudgeReply,
+              TextGenerationError
+            >();
+            current = { text: "", tokens: undefined, done };
             yield* client
               .request("turn/start", {
                 threadId: thread.id,

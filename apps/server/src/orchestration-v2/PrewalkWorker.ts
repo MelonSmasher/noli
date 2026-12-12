@@ -18,7 +18,11 @@ import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { fallbackSource } from "./FallbackPlan.ts";
 import * as Orchestrator from "./Orchestrator.ts";
-import { decidePrewalk, prewalkImplementationCommand } from "./PrewalkPlan.ts";
+import {
+  autoPrewalkRestartCommands,
+  decidePrewalk,
+  prewalkImplementationCommand,
+} from "./PrewalkPlan.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -125,13 +129,66 @@ export const layer = Layer.effectDiscard(
       waiting.delete(threadId);
     });
 
+    // Automatic prewalk that plans on another model: restart the routed turn as Plan first, once.
+    const restarted = new Set<RunId>();
+    const restarts = yield* Queue.unbounded<{
+      readonly threadId: ThreadId;
+      readonly runId: RunId;
+    }>();
+    const restart = Effect.fn("PrewalkWorker.restart")(function* (
+      threadId: ThreadId,
+      runId: RunId,
+    ) {
+      const head = yield* projections.getThreadRecords(threadId, ["runs"]);
+      const run = head.runs.find((candidate) => candidate.id === runId);
+      if (run === undefined) return;
+      const detail = yield* projections.getThreadRecords(
+        threadId,
+        ["turnItems", "messages", "checkpoints"],
+        {
+          turnItemRunIds: [run.id],
+          messageIds: [run.userMessageId],
+          checkpointIds: run.checkpointId === null ? [] : [run.checkpointId],
+        },
+      );
+      const commands = autoPrewalkRestartCommands({
+        run,
+        projection: { runs: head.runs, ...detail },
+        message: detail.messages.find((message) => message.id === run.userMessageId),
+      });
+      if (commands === undefined) return;
+      // The plan turn queues first, so a refused one leaves the turn running untouched.
+      for (const command of commands) yield* threads.dispatch(command);
+    });
+
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, (event) => {
+        if (event.type === "run.updated" && event.payload.prewalkSuggested?.restart === true) {
+          const runId = event.payload.id;
+          if (SETTLED[event.payload.status] === true) restarted.delete(runId);
+          else if (!restarted.has(runId)) {
+            restarted.add(runId);
+            return Queue.offer(restarts, { threadId: event.threadId, runId });
+          }
+        }
         const runId = wakeRun(event);
         if (runId === undefined || queued.has(event.threadId)) return Effect.void;
         queued.set(event.threadId, runId);
         return Queue.offer(wakeups, event.threadId);
       }),
+    );
+    yield* forkParked(
+      Effect.forever(
+        Queue.take(restarts).pipe(
+          Effect.flatMap(({ threadId, runId }) =>
+            restart(threadId, runId).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("orchestration-v2.prewalk.restart-failed", { threadId, cause }),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
     // Dispatch publishes events, so the stream only enqueues and this fiber does the work.
     yield* forkParked(

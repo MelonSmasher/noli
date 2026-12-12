@@ -323,7 +323,7 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
   );
 
   it.effect(
-    "signs gitlab.com in with glab --device, keeping the refresh token where it was added",
+    "signs gitlab.com in with glab --device, keeping the refresh token in the vault alone",
     () =>
       Effect.gen(function* () {
         const store = yield* AccountStore.AccountStore;
@@ -353,7 +353,8 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
           .hosts["gitlab.com"];
         assert.strictEqual(host.token, "glo_device_token");
         assert.strictEqual(host.is_oauth2, "true");
-        assert.strictEqual(host.oauth2_refresh_token, "glrt_refresh");
+        // Only the refresher's private profile ever holds the refresh token.
+        assert.isUndefined(host.oauth2_refresh_token);
         assert.isFalse(yield* fs.exists(forgeSignInProfile(path, stateDir, added.id).root));
       }),
   );

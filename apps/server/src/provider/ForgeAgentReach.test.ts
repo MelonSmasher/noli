@@ -1,13 +1,18 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { AccountId } from "@noli/contracts";
+import { AccountId, type AccountRecord } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
+import type { ManagedCliTool } from "@noli/source-control-core/server/ManagedCli";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import { parse as parseYaml } from "yaml";
 
+import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import { type ForgeCredentialRecord, saveForgeCredential } from "../forge/ForgeCredential.ts";
@@ -108,6 +113,20 @@ const RECORD: ForgeCredentialRecord = {
   obtainedAt: "2026-12-12T00:00:00Z",
 };
 
+const GITLAB_ACCOUNT = AccountId.make("4c5d6e7f-8091-4a2b-8c3d-4e5f60718293");
+
+const GITLAB_RECORD: ForgeCredentialRecord = {
+  kind: "gitlab",
+  format: "gitlab-device",
+  account: { host: "gitlab.com", login: "tanuki", method: "device" },
+  data: {
+    accessToken: "glo-access-1",
+    expiresAt: "2026-12-12T12:00:00Z",
+    refreshToken: "glrt-refresh-1",
+  },
+  obtainedAt: "2026-12-12T10:00:00Z",
+};
+
 const vault = new Map<string, Uint8Array>();
 const layerVault = Layer.succeed(
   ServerSecretStore.ServerSecretStore,
@@ -120,9 +139,33 @@ const layerVault = Layer.succeed(
   }),
 );
 
-/** `bound` is the account github.com is bound to for every checkout, if any. */
-const layerReach = (bound: AccountId | null) =>
-  ForgeAgentReach.layer.pipe(
+/** The account changes the reach follows; none by default. */
+const layerAccounts = (changes: Stream.Stream<ReadonlyArray<AccountRecord>>) =>
+  Layer.succeed(
+    AccountStore.AccountStore,
+    AccountStore.AccountStore.of({
+      list: Effect.succeed([]),
+      changes,
+      add: () => Effect.die("unused"),
+      update: () => Effect.die("unused"),
+      remove: () => Effect.die("unused"),
+      reportSignIn: () => Effect.die("unused"),
+      noteCredentialReplaced: () => Effect.die("unused"),
+      apiKey: () => Effect.die("unused"),
+    }),
+  );
+
+/** `bound` is the account `tool`'s default host is bound to for every checkout, if any. */
+const layerReach = (
+  bound: AccountId | null,
+  options: {
+    readonly tool?: ManagedCliTool;
+    readonly changes?: Stream.Stream<ReadonlyArray<AccountRecord>>;
+  } = {},
+) => {
+  const boundTool = options.tool ?? "gh";
+  const boundHost = ForgeProfiles.DEFAULT_FORGE_HOSTS[boundTool];
+  return ForgeAgentReach.layer.pipe(
     Layer.provide(
       Layer.effect(
         ForgeProfiles.ForgeProfiles,
@@ -132,10 +175,10 @@ const layerReach = (bound: AccountId | null) =>
           return ForgeProfiles.ForgeProfiles.of({
             bind: (tool) =>
               Effect.succeed(
-                bound !== null && tool === "gh"
+                bound !== null && tool === boundTool
                   ? {
                       kind: "account",
-                      host: "github.com",
+                      host: boundHost,
                       accountId: bound,
                       profile: ForgeProfiles.forgeProfile(path, stateDir, bound),
                       ownLogin: true,
@@ -148,8 +191,8 @@ const layerReach = (bound: AccountId | null) =>
                   ? []
                   : [
                       {
-                        host: "github.com",
-                        tool: "gh",
+                        host: boundHost,
+                        tool: boundTool,
                         accountId: bound,
                         profile: ForgeProfiles.forgeProfile(path, stateDir, bound),
                       },
@@ -159,7 +202,9 @@ const layerReach = (bound: AccountId | null) =>
         }),
       ),
     ),
-    Layer.provide(layerManagedToolsTest()),
+    Layer.provide(
+      Layer.merge(layerManagedToolsTest(), layerAccounts(options.changes ?? Stream.empty)),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         ServerConfig.layerTest(process.cwd(), { prefix: "forge-agent-reach-test" }),
@@ -169,6 +214,7 @@ const layerReach = (bound: AccountId | null) =>
     ),
     Layer.provideMerge(NodeServices.layer),
   );
+};
 
 describe("ForgeAgentReach.layer", () => {
   it.effect("gives a bound session the shims, the access-only profile and the helper", () =>
@@ -231,4 +277,62 @@ describe("ForgeAgentReach.layer", () => {
       assert.isFalse(yield* fs.exists(path.join(stateDir, "forge-bin")));
     }).pipe(Effect.provide(layerReach(null))),
   );
+
+  it.effect("rewrites a running session's profile when the account's credential is renewed", () => {
+    const listed = (credentialGeneration: number): ReadonlyArray<AccountRecord> => [
+      {
+        id: GITLAB_ACCOUNT,
+        kind: "gitlab",
+        label: "GitLab",
+        identity: { host: "gitlab.com", login: "tanuki" },
+        state: "ready",
+        scope: "this_machine",
+        enabled: true,
+        order: 0,
+        weight: 1,
+        credentialGeneration,
+      },
+    ];
+    const renewed = Deferred.makeUnsafe<void>();
+    const followed = Deferred.makeUnsafe<void>();
+    // The refresher's rotation raises the generation; the reach handles one list at a time, so
+    // the stream reaching its end means the renewed list was followed.
+    const changes = Stream.make(listed(1)).pipe(
+      Stream.concat(Stream.fromEffect(Deferred.await(renewed).pipe(Effect.as(listed(2))))),
+      Stream.concat(Stream.fromEffectDrain(Deferred.succeed(followed, undefined))),
+    );
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      yield* saveForgeCredential(GITLAB_ACCOUNT, GITLAB_RECORD);
+      const reach = yield* ForgeAgentReach.ForgeAgentReach;
+      const agent = ForgeProfiles.forgeAgentProfile(path, stateDir, GITLAB_ACCOUNT);
+      const env = yield* reach.environment("/work/repo", HOST_ENVIRONMENT);
+      assert.strictEqual(env.GLAB_CONFIG_DIR, agent.glab);
+      const sessionHost = Effect.map(
+        fs.readFileString(path.join(agent.glab, "config.yml")),
+        (contents) => parseYaml(contents).hosts["gitlab.com"],
+      );
+      assert.strictEqual((yield* sessionHost).token, "glo-access-1");
+
+      yield* saveForgeCredential(GITLAB_ACCOUNT, {
+        ...GITLAB_RECORD,
+        data: {
+          accessToken: "glo-access-2",
+          expiresAt: "2026-12-12T14:00:00Z",
+          refreshToken: "glrt-refresh-2",
+        },
+      });
+      yield* Deferred.succeed(renewed, undefined);
+      yield* Deferred.await(followed);
+
+      // The session keeps its profile directory; the file in it now holds the new access token.
+      const host = yield* sessionHost;
+      assert.strictEqual(host.token, "glo-access-2");
+      assert.isUndefined(host.oauth2_refresh_token);
+      const contents = yield* fs.readFileString(path.join(agent.glab, "config.yml"));
+      assert.notInclude(contents, "glrt-refresh");
+    }).pipe(Effect.provide(layerReach(GITLAB_ACCOUNT, { tool: "glab", changes })));
+  });
 });

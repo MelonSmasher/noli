@@ -16,6 +16,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as AccountRefresher from "./AccountRefresher.ts";
+import { layerSoloFleet } from "./AccountRefresher.testkit.ts";
 import * as AccountStore from "./AccountStore.ts";
 import { AccountRefreshError, type HarnessRefresh } from "./harnessRefresh.ts";
 
@@ -119,7 +120,7 @@ const makeWorld = Effect.fn("AccountRefresher.test.makeWorld")(function* (option
     refresh: options.refresh,
   };
   const layer = AccountRefresher.layerWith([harness]).pipe(
-    Layer.provide(Layer.merge(layerHost, layerAccounts)),
+    Layer.provide(Layer.mergeAll(layerHost, layerAccounts, layerSoloFleet)),
   );
   return { layer, writes, written, reports, vault: () => vault };
 });

@@ -9,6 +9,7 @@ import {
   type ProviderInstanceId,
   type ServerSettings as ServerSettingsValue,
   textGeneratorForSelection,
+  type UsageTokenTotals,
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -24,6 +25,7 @@ import * as Schema from "effect/Schema";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as JudgeUsage from "../usage/JudgeUsage.ts";
 import * as AccountResolver from "./AccountResolver.ts";
 
 /**
@@ -96,16 +98,22 @@ const make = Effect.gen(function* () {
   const textGeneration = yield* TextGeneration.TextGeneration;
   const accountResolver = yield* AccountResolver.AccountResolver;
   const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const usage = yield* JudgeUsage.JudgeUsage;
 
   const ask = Effect.fn("Judge.ask")(function* <A, I>(input: JudgeAskInput<A, I>) {
     const startedAt = yield* Clock.currentTimeMillis;
     const projectId = input.projectId ?? null;
     // The source is known only after resolving it, so its deadline is set from here on.
     let deadline = input.budget;
+    let source: { readonly selection: ModelSelection; readonly accountId?: string } | undefined;
     const answer = yield* Effect.gen(function* () {
       const current = yield* settings.getSettings;
       const requested = current.accountRouting.roles.judge ?? current.textGenerationModelSelection;
-      const { selection } = yield* accountResolver.resolve({ selection: requested, projectId });
+      const { selection, route } = yield* accountResolver.resolve({
+        selection: requested,
+        projectId,
+      });
+      source = { selection, ...(route === undefined ? {} : { accountId: route.accountId }) };
       const driver = (yield* instances.getInstance(selection.instanceId))?.driverKind;
       deadline = Duration.min(input.budget, sourceDeadline(current, selection.instanceId, driver));
       const remaining = Duration.millis(
@@ -121,7 +129,7 @@ const make = Effect.gen(function* () {
           deadline: remaining,
         })
         .pipe(
-          Effect.map((opinion) => ({ opinion, selection })),
+          Effect.map((answer) => ({ ...answer, selection })),
           Effect.timeoutOption(remaining),
         );
     }).pipe(Effect.exit, Effect.timeoutOption(input.budget));
@@ -131,18 +139,22 @@ const make = Effect.gen(function* () {
       reason,
       latencyMs,
     });
+    let tokens: UsageTokenTotals | undefined;
     const verdict = Option.match(answer, {
       onNone: () => noOpinion("late"),
       onSome: (exit): JudgeVerdict<A> => {
         if (Exit.isSuccess(exit)) {
           return Option.match(exit.value, {
             onNone: () => noOpinion("late"),
-            onSome: (value): JudgeVerdict<A> => ({
-              _tag: "Opinion",
-              opinion: value.opinion,
-              source: value.selection,
-              latencyMs,
-            }),
+            onSome: (value): JudgeVerdict<A> => {
+              tokens = value.tokens;
+              return {
+                _tag: "Opinion",
+                opinion: value.opinion,
+                source: value.selection,
+                latencyMs,
+              };
+            },
           });
         }
         // A source's own timer can fire with the deadline; that answer was late too.
@@ -155,8 +167,18 @@ const make = Effect.gen(function* () {
         );
       },
     });
+    const outcome = verdict._tag === "Opinion" ? "opinion" : verdict.reason;
+    // Judge calls leave no transcript, so usage counts them here (plan §6.7 item 6).
+    yield* usage.record({
+      instanceId: source?.selection.instanceId,
+      accountId: source?.accountId,
+      model: source?.selection.model,
+      outcome,
+      latencyMs,
+      tokens,
+    });
     yield* Effect.annotateCurrentSpan({
-      "judge.outcome": verdict._tag === "Opinion" ? "opinion" : verdict.reason,
+      "judge.outcome": outcome,
       "judge.latency_ms": latencyMs,
       "judge.deadline_ms": Duration.toMillis(deadline),
       ...(verdict._tag === "Opinion" ? { "judge.instance_id": verdict.source.instanceId } : {}),

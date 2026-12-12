@@ -7,6 +7,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   TextGenerationError,
+  type UsageTokenTotals,
 } from "@noli/contracts";
 import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
@@ -21,6 +22,7 @@ import { describe, expect } from "vite-plus/test";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as JudgeUsage from "../usage/JudgeUsage.ts";
 import * as AccountResolver from "./AccountResolver.ts";
 import * as Judge from "./Judge.ts";
 
@@ -48,9 +50,26 @@ const instanceOf = (instanceId: ProviderInstanceId, driver: string): ProviderIns
   },
 });
 
+/** A source whose warm session reports `tokens` with each answer. */
+const withTokens = (
+  textGeneration: TextGeneration.TextGeneration["Service"],
+  tokens: UsageTokenTotals | undefined,
+): TextGeneration.TextGeneration["Service"] =>
+  tokens === undefined
+    ? textGeneration
+    : {
+        ...textGeneration,
+        judge: (input) =>
+          Effect.map(textGeneration.judge(input), (answer) => ({ ...answer, tokens })),
+      };
+
 const layerJudge = (
   runner: TextGenerationOperations.Runner,
   settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
+  usage: {
+    readonly calls?: Array<JudgeUsage.JudgeCallRecord>;
+    readonly tokens?: UsageTokenTotals;
+  } = {},
 ) =>
   Judge.layer.pipe(
     Layer.provide(
@@ -58,7 +77,7 @@ const layerJudge = (
         ServerSettings.layerTest(settings),
         Layer.succeed(
           TextGeneration.TextGeneration,
-          TextGenerationOperations.fromRunner("FakeJudge", runner),
+          withTokens(TextGenerationOperations.fromRunner("FakeJudge", runner), usage.tokens),
         ),
         // "Any Codex account" is this one account; every other selection passes through.
         Layer.succeed(
@@ -84,6 +103,7 @@ const layerJudge = (
             ),
         }),
         NodeServices.layer,
+        JudgeUsage.layerTest(usage.calls),
       ),
     ),
   );
@@ -92,6 +112,7 @@ const ask = (
   runner: TextGenerationOperations.Runner,
   settings?: Parameters<typeof ServerSettings.layerTest>[0],
   budget: Duration.Duration = Duration.seconds(20),
+  usage?: Parameters<typeof layerJudge>[2],
 ) =>
   Effect.gen(function* () {
     const judge = yield* Judge.Judge;
@@ -101,7 +122,7 @@ const ask = (
       outputSchema: Effort,
       budget,
     });
-  }).pipe(Effect.provide(layerJudge(runner, settings)));
+  }).pipe(Effect.provide(layerJudge(runner, settings, usage)));
 
 /** A source that answers `text` at once, recording each request. */
 const replying =
@@ -194,6 +215,46 @@ describe("the answering source's deadline", () => {
     }),
   );
 });
+
+it.effect("records each call in usage with its source, outcome, latency and tokens", () =>
+  Effect.gen(function* () {
+    const calls: Array<JudgeUsage.JudgeCallRecord> = [];
+    const tokens = {
+      uncachedInputTokens: 30,
+      cachedInputTokens: 900,
+      cacheCreationTokens: 0,
+      outputTokens: 8,
+      reasoningTokens: 0,
+    };
+    yield* ask(replying('{"effort": "low"}'), judgeOn("claudeAgent-work"), undefined, {
+      calls,
+      tokens,
+    });
+    const late = yield* ask(() => Effect.never, judgeOn("claudeAgent-work"), undefined, {
+      calls,
+    }).pipe(Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    yield* Fiber.join(late);
+    expect(calls).toEqual([
+      {
+        instanceId: ProviderInstanceId.make("claudeAgent-work"),
+        accountId: undefined,
+        model: "model",
+        outcome: "opinion",
+        latencyMs: 0,
+        tokens,
+      },
+      {
+        instanceId: ProviderInstanceId.make("claudeAgent-work"),
+        accountId: undefined,
+        model: "model",
+        outcome: "late",
+        latencyMs: 1000,
+        tokens: undefined,
+      },
+    ]);
+  }),
+);
 
 it.effect("has no opinion when the source fails", () =>
   Effect.gen(function* () {

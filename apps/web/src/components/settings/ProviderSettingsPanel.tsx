@@ -100,8 +100,6 @@ import { TextGeneratorsSettings } from "./TextGeneratorsSettings";
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
-import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
-import { readCodexSetupMode, withCodexSetupMode } from "./CodexSetupSection.logic";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
@@ -1318,7 +1316,6 @@ function ProviderInstanceRow({
         onReset: () => actions.writeProjectOverride(instanceId, undefined),
       }
     : undefined;
-  const codexSetupMode = driver === "codex" ? readCodexSetupMode(instance.config) : null;
   // An account signs in from its own section, so it has no Setup section.
   const setup =
     mode === "editor" && driver === "antigravity" ? (
@@ -1332,22 +1329,6 @@ function ProviderInstanceRow({
         readOnly={readOnly}
         onEnable={() => actions.enableInstance(instanceId, { ...instance, enabled: true })}
         displayName={driverOption?.label ?? "Antigravity"}
-      />
-    ) : mode === "editor" && codexSetupMode === "managed" ? (
-      <CodexSetupSection
-        environmentId={environmentId}
-        instanceId={instanceId}
-        provider={liveProvider}
-        mode={codexSetupMode}
-        enabled={resolveProviderInstanceEnabled(instance)}
-        readOnly={readOnly}
-        onModeChange={(setupMode) =>
-          actions.enableInstance(instanceId, {
-            ...instance,
-            enabled: true,
-            config: { ...withCodexSetupMode(instance.config, setupMode), enabled: true },
-          })
-        }
       />
     ) : mode === "editor" && !readOnly && liveProvider?.setup?.canInstall ? (
       <ProviderSetupSection
@@ -1387,11 +1368,6 @@ function ProviderInstanceRow({
       selected={selected}
       onSelect={mode === "list" ? () => actions.selectInstance(instanceId) : undefined}
       readOnly={readOnly}
-      runtime={
-        mode === "editor" && codexSetupMode === "managed" ? (
-          <CodexManagedRuntimeFields provider={liveProvider} />
-        ) : undefined
-      }
       canWriteSettings={canWriteSettings}
       account={
         mode === "editor" && account ? (

@@ -303,49 +303,6 @@ describe("EnvironmentProviderSettings routing", () => {
     expect(state.mutateProviderInstance).not.toHaveBeenCalled();
     expect(state.updateSettings).not.toHaveBeenCalled();
   });
-
-  it("lets a signed-out managed Codex account switch to Codex's own sign-in", async () => {
-    await setup();
-    const codex = ProviderDriverKind.make("codex");
-    await setAccounts([codexAccount()]);
-    state.settings = {
-      ...DEFAULT_UNIFIED_SETTINGS,
-      providerInstances: {
-        [customId]: {
-          driver: codex,
-          config: { enabled: true, setupMode: "managed" },
-        },
-      },
-    };
-    state.providerAuth = {
-      instanceId: customId,
-      phase: "idle",
-      flowId: null,
-      authorizationUrl: null,
-      expiresAt: null,
-      message: null,
-      methods: [{ id: "chatgpt-profile:work", name: "Work", description: null, type: "agent" }],
-    };
-    await setProviders([
-      {
-        ...provider(customId),
-        auth: { status: "unauthenticated" },
-        setup: { canAuthenticate: true, canInstall: true },
-      },
-    ]);
-    await using _screen = await render(panel({ targetInstanceId: customId }));
-    await expect.element(page.getByRole("button", { name: "Reconnect account" })).toBeVisible();
-    await userEvent.click(page.getByRole("button", { name: "Use Codex sign-in" }).element());
-
-    expect(state.mutateProviderInstance).toHaveBeenCalledWith(
-      {
-        operation: "upsert",
-        instanceId: customId,
-        instance: { driver: codex, config: { enabled: true } },
-      },
-      {},
-    );
-  });
 });
 
 describe("EnvironmentProviderSettings instance removal", () => {

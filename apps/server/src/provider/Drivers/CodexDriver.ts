@@ -74,11 +74,9 @@ import {
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
-import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
 import { makeCodexCliAuth } from "../CodexCliAuth.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
-import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import { readAccountApiKey, syncCodexAccountAuth, writeCodexApiKeyAuth } from "../accountApiKey.ts";
 import { codexSignInHomes } from "../managedHomes.ts";
@@ -106,7 +104,6 @@ export type CodexDriverEnv =
   | ServerSecretStore.ServerSecretStore
   | ServerEnvironment.ServerEnvironmentIdentity
   | CodexInstallation.CodexInstallation
-  | CodexManagedTokenBroker.CodexManagedTokenBroker
   | ManagedToolStore.ManagedToolStore
   | ManagedToolsStateRef;
 
@@ -130,14 +127,6 @@ export const CodexDriver: ProviderDriver<
     enabled,
     config,
   }) {
-    if (config.setupMode === "managed")
-      return yield* makeManagedCodexProvider({
-        instanceId,
-        displayName,
-        accentColor,
-        enabled,
-        config,
-      });
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -372,7 +361,6 @@ export const CodexDriver: ProviderDriver<
       effectiveConfig,
       processEnv,
       snapshot.getSnapshot,
-      undefined,
       syncAccess.pipe(
         Effect.asVoid,
         Effect.mapError(

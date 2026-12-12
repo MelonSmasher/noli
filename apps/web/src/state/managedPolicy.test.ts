@@ -11,7 +11,7 @@ const policy: ManagedPolicySummary = {
   limits: {
     providers: {
       lockedInstanceFields: {
-        [codex]: ["config.launchArgs", "config.setupMode"],
+        [codex]: ["config.launchArgs"],
       },
     },
   },
@@ -20,7 +20,7 @@ const policy: ManagedPolicySummary = {
 describe("managedInstanceLocks", () => {
   it("lists the locked instance config keys", () => {
     const locks = managedInstanceLocks(policy, codex);
-    expect(locks && [...locks.configKeys]).toEqual(["launchArgs", "setupMode"]);
+    expect(locks && [...locks.configKeys]).toEqual(["launchArgs"]);
     expect(locks?.reason).toBe("Managed by Example Corp.");
   });
 });

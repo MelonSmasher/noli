@@ -51,6 +51,7 @@ import {
   UsageAggregator,
   type PreAggregatedFileRollup,
 } from "./usageAggregation.ts";
+import * as JudgeUsage from "./JudgeUsage.ts";
 import { createOverrideRateTable, parseRateTable, type RateTable } from "./usagePricing.ts";
 import {
   DESKTOP_HOST_SCOPE_ENV,
@@ -274,6 +275,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;
+  const judgeUsage = yield* JudgeUsage.JudgeUsage;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
   const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
@@ -705,19 +707,15 @@ export const make = Effect.gen(function* () {
     usagePriceOverrides: settings.usagePriceOverrides,
     usageModelAliases: settings.usageModelAliases,
     providerInstances: Object.entries(settings.providerInstances)
-      .map(([id, instance]) => {
-        const instanceConfig =
-          typeof instance.config === "object" && instance.config !== null
-            ? (instance.config as Record<string, unknown>)
-            : undefined;
-        return [
-          id,
-          instance.driver,
-          resolveProviderInstanceEnabled(instance),
-          instance.usageAccess ?? null,
-          typeof instanceConfig?.["setupMode"] === "string" ? instanceConfig["setupMode"] : null,
-        ] as const;
-      })
+      .map(
+        ([id, instance]) =>
+          [
+            id,
+            instance.driver,
+            resolveProviderInstanceEnabled(instance),
+            instance.usageAccess ?? null,
+          ] as const,
+      )
       .sort(([a], [b]) => a.localeCompare(b)),
   });
 
@@ -2063,7 +2061,10 @@ export const make = Effect.gen(function* () {
         return created;
       }),
     );
-    const summary = yield* Deferred.await(deferred);
+    const scanned = yield* Deferred.await(deferred);
+    // Read fresh on every summary: judge calls are not part of the scan or its caches.
+    const judge = yield* judgeUsage.summarize(input);
+    const summary: UsageSummary = judge.length === 0 ? scanned : { ...scanned, judge };
     if (
       ifRevision !== undefined &&
       summary.revision !== undefined &&
@@ -2097,4 +2098,4 @@ function computeUsageSummaryRevision(input: UsageSummaryInput, buckets: unknown)
     .digest("base64url");
 }
 
-export const layer = Layer.effect(UsageService, make);
+export const layer = Layer.effect(UsageService, make).pipe(Layer.provide(JudgeUsage.layer));

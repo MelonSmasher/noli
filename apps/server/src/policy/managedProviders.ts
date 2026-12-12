@@ -32,14 +32,6 @@ const known = (
     { label, configFields: new Set(Object.keys(settingsSchema.fields)), hasDefaultInstance },
   ] as const;
 
-/**
- * Fields that make an instance launch without the settings a pin sets: managed Codex runs Noli's own
- * runtime against OpenAI. A policy that owns a pin owns these too and holds them unset.
- */
-const PIN_BYPASS_FIELDS: ReadonlyMap<ProviderDriverKind, ReadonlyArray<string>> = new Map([
-  [ProviderDriverKind.make("codex"), ["setupMode"]],
-]);
-
 /** Drivers this build knows, by the names users see; a policy naming any other is refused. */
 const KNOWN_DRIVERS: ReadonlyMap<ProviderDriverKind, KnownDriver> = new Map([
   known("codex", "Codex", CodexSettings),
@@ -230,20 +222,16 @@ export function makeManagedProviders(
   const rules = new Map<ProviderDriverKind, DriverRule>();
   for (const [driver, known] of KNOWN_DRIVERS) {
     const pin = pins.get(driver);
-    const bypasses = pin === undefined ? [] : (PIN_BYPASS_FIELDS.get(driver) ?? []);
     if (maxRuntimeMode !== undefined) {
       rules.set(driver, {
         pin,
-        config: [
-          ...LAUNCH_CONFIG_FIELDS.filter((field) => known.configFields.has(field)),
-          ...bypasses,
-        ],
+        config: LAUNCH_CONFIG_FIELDS.filter((field) => known.configFields.has(field)),
         fill: [],
       });
     } else if (pin !== undefined) {
       rules.set(driver, {
         pin,
-        config: pin.locked ? [...pinnedFields(pin), ...bypasses] : [],
+        config: pin.locked ? pinnedFields(pin) : [],
         fill: pin.locked ? [] : pinnedFields(pin),
       });
     }

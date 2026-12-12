@@ -71,8 +71,8 @@ export type ClaudeRuntimeSettings = ClaudeSettings & {
 /**
  * Codex's quiet defaults (`config.toml` keys): its own updater off (`ManagedTools` installs every
  * release), analytics and feedback uploads off, and its sign-in kept in a file, never a keyring.
- * Retries belong to a model provider entry; Codex refuses to redefine its built-in `openai`, so
- * only Noli's own provider turns them off (`CodexManagedRuntime.ts`).
+ * Retries belong to a model provider entry, and Codex refuses to redefine its built-in `openai`,
+ * so they stay on.
  */
 export const CODEX_MANAGED_ARGS = [
   "check_for_update_on_startup=false",

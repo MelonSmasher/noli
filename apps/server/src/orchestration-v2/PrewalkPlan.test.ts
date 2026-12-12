@@ -4,6 +4,7 @@ import {
   type ModelSelection,
   NodeId,
   type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2Run,
   type OrchestrationV2RunPrewalk,
@@ -18,6 +19,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   armedPrewalk,
+  autoPrewalkRestartCommands,
   decidePrewalk,
   prewalkChecklist,
   prewalkDispatchAllowed,
@@ -325,5 +327,74 @@ describe("prewalkDispatchAllowed", () => {
         projection([source]),
       ),
     ).toBe(true);
+  });
+});
+
+describe("autoPrewalkRestartCommands", () => {
+  const message = {
+    id: MessageId.make("message:2"),
+    text: "Add an export command",
+    attachments: [],
+  } as unknown as OrchestrationV2ConversationMessage;
+  const routed = run(2, {
+    status: "running",
+    modelSelection: builder,
+    prewalkSuggested: { probability: 0.8, restart: true },
+  });
+  const restartProjection = (
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    turnItems: ReadonlyArray<unknown> = [],
+  ) =>
+    ({ runs, turnItems, checkpoints: [] }) as unknown as Pick<
+      OrchestrationV2ThreadProjection,
+      "runs" | "turnItems" | "checkpoints"
+    >;
+
+  it("queues the same prompt as Plan first, then stops the running turn", () => {
+    const commands = autoPrewalkRestartCommands({
+      run: routed,
+      projection: restartProjection([run(1), routed]),
+      message,
+    });
+    expect(commands).toMatchObject([
+      {
+        type: "message.dispatch",
+        text: "Add an export command",
+        modelSelection: builder,
+        planFirst: true,
+        dispatchMode: { type: "queue_after_active" },
+      },
+      { type: "run.interrupt", runId: routed.id },
+    ]);
+  });
+
+  it("restarts nothing once the turn changed a file, settled or was followed", () => {
+    const edited = restartProjection([run(1), routed], [{ runId: routed.id, type: "file_change" }]);
+    expect(
+      autoPrewalkRestartCommands({ run: routed, projection: edited, message }),
+    ).toBeUndefined();
+    const settled = { ...routed, status: "completed" } as const;
+    expect(
+      autoPrewalkRestartCommands({
+        run: settled,
+        projection: restartProjection([settled]),
+        message,
+      }),
+    ).toBeUndefined();
+    expect(
+      autoPrewalkRestartCommands({
+        run: routed,
+        projection: restartProjection([routed, run(3, { status: "queued" })]),
+        message,
+      }),
+    ).toBeUndefined();
+    const suggestOnly = { ...routed, prewalkSuggested: { probability: 0.8 } };
+    expect(
+      autoPrewalkRestartCommands({
+        run: suggestOnly,
+        projection: restartProjection([suggestOnly]),
+        message,
+      }),
+    ).toBeUndefined();
   });
 });

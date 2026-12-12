@@ -1,6 +1,5 @@
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";
-import * as CodexManagedTokenBroker from "./CodexManagedTokenBroker.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import { describe, expect, it } from "@effect/vitest";
@@ -8,6 +7,8 @@ import { vi } from "vite-plus/test";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AccountId,
+  accountInstanceId,
   EnvironmentId,
   type ClaudeSettings,
   type CodexSettings,
@@ -35,6 +36,7 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import * as Option from "effect/Option";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -44,6 +46,7 @@ import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { claudeManagedHome } from "./managedHomes.ts";
+import { encodeClaudeCredential } from "./Drivers/ClaudeHome.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import { makeProviderInstanceRegistry } from "./ProviderInstanceRegistry.ts";
@@ -168,15 +171,42 @@ const makeManagedProviderFixtures = Effect.fn(
   };
 });
 
+// The vault is the only home of a Claude sign-in, so Claude instances here are accounts' instances.
+const vault = new Map<string, Uint8Array>();
+const layerVault = Layer.succeed(
+  ServerSecretStore.ServerSecretStore,
+  ServerSecretStore.ServerSecretStore.of({
+    get: (name) => Effect.sync(() => Option.fromUndefinedOr(vault.get(name))),
+    set: (name, value) => Effect.sync(() => void vault.set(name, value)),
+    remove: (name) => Effect.sync(() => void vault.delete(name)),
+    create: () => Effect.die("unused"),
+    getOrCreateRandom: () => Effect.die("unused"),
+  }),
+);
+
+/** A Claude account's instance, with its sign-in in the vault as a Claude sign-in leaves it. */
+const claudeAccount = (uuid: string) => {
+  const accountId = AccountId.make(uuid);
+  return {
+    instanceId: accountInstanceId(accountId),
+    signIn: (organizationUuid: string) =>
+      Effect.sync(() =>
+        vault.set(
+          `account:${accountId}:claude`,
+          encodeClaudeCredential({
+            oauth: { accessToken: "fake-token", refreshToken: "fake-refresh" },
+            claudeAiOauth: { accessToken: "fake-token", refreshToken: "fake-refresh" },
+            account: { organizationUuid },
+          }),
+        ),
+      ),
+  };
+};
+
 describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
   const layerBaseDeps = ServerConfig.layerTest(process.cwd(), {
     prefix: "provider-instance-registry-test",
   }).pipe(
-    Layer.provideMerge(
-      Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
-        endpoint: Effect.succeed("unused-private-pipe"),
-      }),
-    ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(
       Layer.mock(CodexInstallation.CodexInstallation)({
@@ -184,7 +214,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }),
     ),
     Layer.provideMerge(layerManagedToolsTest()),
-    Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
+    Layer.provideMerge(layerVault),
     Layer.provideMerge(Layer.mock(SecretResolver.SecretResolver)({})),
     Layer.provideMerge(
       Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
@@ -383,7 +413,9 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const fixtures = yield* makeManagedProviderFixtures();
 
       const codexId = ProviderInstanceId.make("codex_managed");
-      const claudeId = ProviderInstanceId.make("claude_managed");
+      const account = claudeAccount("00000000-0000-4000-8000-00000000c001");
+      yield* account.signIn("org-managed");
+      const claudeId = account.instanceId;
       const configMap: ProviderInstanceConfigMap = {
         [codexId]: {
           driver: ProviderDriverKind.make("codex"),
@@ -432,7 +464,9 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       if (yield* HostProcess.isWindows) return;
 
       const fixtures = yield* makeManagedProviderFixtures();
-      const claudeId = ProviderInstanceId.make("claude_settings_unsupported");
+      const account = claudeAccount("00000000-0000-4000-8000-00000000c002");
+      yield* account.signIn("org-settings");
+      const claudeId = account.instanceId;
       const { registry } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
         drivers: [ClaudeDriver],
         configMap: {
@@ -473,14 +507,9 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       if (yield* HostProcess.isWindows) return;
 
       const fixtures = yield* makeManagedProviderFixtures();
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const accountConfigPath = path.join(fixtures.claudeHomePath, ".claude.json");
-      yield* fs.writeFileString(
-        accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-a" } }),
-      );
-      const claudeId = ProviderInstanceId.make("claude_probe_recovery");
+      const account = claudeAccount("00000000-0000-4000-8000-00000000c003");
+      yield* account.signIn("org-a");
+      const claudeId = account.instanceId;
       let probeCount = 0;
       let successfulProbeCount = 0;
       let failProbe = false;
@@ -543,10 +572,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(probeCount).toBe(1);
 
       yield* TestClock.adjust("1 second");
-      yield* fs.writeFileString(
-        accountConfigPath,
-        JSON.stringify({ oauthAccount: { organizationUuid: "org-b" } }),
-      );
+      yield* account.signIn("org-b");
       yield* claude!.invalidateCaches ?? Effect.void;
       failProbe = true;
       const accountChangedFailure = yield* claude!.snapshot.refresh;
@@ -612,14 +638,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const fixtures = yield* makeManagedProviderFixtures();
       const marker = path.join(fixtures.claudeHomePath, "redeemed");
       let usageReads = 0;
-      yield* fs.writeFileString(
-        path.join(fixtures.claudeHomePath, ".credentials.json"),
-        '{"claudeAiOauth":{"accessToken":"fake-token"}}',
-      );
-      yield* fs.writeFileString(
-        path.join(fixtures.claudeHomePath, ".claude.json"),
-        '{"oauthAccount":{"organizationUuid":"fake-org"}}',
-      );
+      const account = claudeAccount("00000000-0000-4000-8000-00000000c004");
+      yield* account.signIn("fake-org");
       const client = HttpClient.make((request) =>
         Effect.gen(function* () {
           if (request.url.endsWith("/api/oauth/usage")) {
@@ -642,7 +662,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           return HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }));
         }),
       );
-      const instanceId = ProviderInstanceId.make("claude_reset");
+      const instanceId = account.instanceId;
       const entry: ProviderInstanceConfig = {
         driver: ProviderDriverKind.make("claudeAgent"),
         enabled: true,
@@ -732,7 +752,9 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     const fixtures = yield* makeManagedProviderFixtures();
     const recovered = path.join(fixtures.claudeHomePath, "recovered");
     const probeLog = path.join(fixtures.claudeHomePath, "probes.log");
-    const instanceId = ProviderInstanceId.make("claude_cache");
+    const account = claudeAccount("00000000-0000-4000-8000-00000000c005");
+    yield* account.signIn("org-cache");
+    const instanceId = account.instanceId;
     const { registry } = yield* makeProviderInstanceRegistry({
       drivers: [ClaudeDriver],
       configMap: {

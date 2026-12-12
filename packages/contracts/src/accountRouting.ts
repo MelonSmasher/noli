@@ -74,12 +74,20 @@ export const RoutingRoles = Schema.Struct({
 export type RoutingRoles = typeof RoutingRoles.Type;
 
 /**
- * Manual prewalk: an armed turn plans on `from`, then the implementation turn is sent on `into`.
+ * Automatic prewalk (plan §6.6): the judge that rates effort also routes the task. `on` arms a
+ * turn it routes to `prewalk` as Plan first would; `suggest` offers Plan first instead.
+ */
+export const AutoPrewalkMode = Schema.Literals(["off", "suggest", "on"]);
+export type AutoPrewalkMode = typeof AutoPrewalkMode.Type;
+
+/**
+ * Prewalk: an armed turn plans on `from`, then the implementation turn is sent on `into`.
  * An empty side means the thread's own selection, so by default both stay on the thread's model.
  */
 export const PrewalkPolicy = Schema.Struct({
   from: Schema.optionalKey(ModelSelection),
   into: Schema.optionalKey(ModelSelection),
+  auto: AutoPrewalkMode.pipe(Schema.withDecodingDefault(Effect.succeed("off" as const))),
 });
 export type PrewalkPolicy = typeof PrewalkPolicy.Type;
 

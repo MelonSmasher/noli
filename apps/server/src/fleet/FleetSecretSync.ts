@@ -27,12 +27,25 @@ import * as Stream from "effect/Stream";
 import type * as SqlError from "effect/sql/SqlError";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { accessOnlyForgeCredential } from "../forge/ForgeCredential.ts";
+import { decodeCodexCredential, encodeCodexCredential } from "../provider/accountApiKey.ts";
+import {
+  decodeAntigravityCredential,
+  encodeAntigravityCredential,
+} from "../provider/antigravitySignIn.ts";
+import { decodeClaudeCredential, encodeClaudeCredential } from "../provider/Drivers/ClaudeHome.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
-import { type FleetLease, fleetLeaseOutranks, initialFleetLease } from "./FleetLease.ts";
+import {
+  type FleetLease,
+  fleetLeaseMayRefresh,
+  fleetLeaseOutranks,
+  fleetLeaseTakeover,
+  initialFleetLease,
+} from "./FleetLease.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
 import * as FleetSecrets from "./FleetSecrets.ts";
 import {
@@ -42,20 +55,61 @@ import {
   fleetSecretValueOf,
 } from "./fleetSecretOps.ts";
 
-/**
- * Account kinds whose credentials replicate, and the vault namespace each keeps them in. Harness
- * kinds stay off until spikes S1, S2 and S9 show their credentials survive another machine.
- */
+/** Account kinds whose credentials replicate, and the vault namespace each keeps them in. */
 export const FLEET_SECRET_ACCOUNT_KINDS: Partial<Record<AccountKind, string>> = {
+  claude: ProviderCredentialStore.CLAUDE_CREDENTIAL_NAMESPACE,
+  codex: ProviderCredentialStore.CODEX_CREDENTIAL_NAMESPACE,
+  antigravity: ProviderCredentialStore.ANTIGRAVITY_CREDENTIAL_NAMESPACE,
   github: ProviderCredentialStore.GITHUB_CREDENTIAL_NAMESPACE,
   gitlab: ProviderCredentialStore.GITLAB_CREDENTIAL_NAMESPACE,
 };
 
-/** What a pass did to this machine's vault, for the account list to follow. */
+/**
+ * The record a machine that does not hold the refresh lease keeps: the same sign-in without its
+ * refresh token (plan §6.2). Undefined when the bytes are not a sign-in of that kind.
+ */
+export const accessOnlyFleetCredential = (
+  kind: AccountKind,
+  credential: Uint8Array,
+): Uint8Array | undefined => {
+  switch (kind) {
+    case "claude": {
+      const decoded = decodeClaudeCredential(credential);
+      if (decoded === undefined) return undefined;
+      const { refreshToken: _refreshToken, ...claudeAiOauth } = decoded.claudeAiOauth;
+      return encodeClaudeCredential({ ...decoded, claudeAiOauth });
+    }
+    case "codex": {
+      const auth = decodeCodexCredential(credential);
+      // Present and empty: Codex reads a removed refresh token as signed out (S2).
+      return auth === undefined
+        ? undefined
+        : encodeCodexCredential({ ...auth, tokens: { ...auth.tokens, refresh_token: "" } });
+    }
+    case "antigravity": {
+      const data = decodeAntigravityCredential(credential);
+      if (data === undefined) return undefined;
+      const { refresh_token: _refreshToken, ...token } = data.token;
+      return encodeAntigravityCredential({ ...data, token });
+    }
+    case "github":
+    case "gitlab":
+      return accessOnlyForgeCredential(credential);
+    default:
+      return undefined;
+  }
+};
+
+/** What a pass did to this machine's vault, for the account list and launch material to follow. */
 export type FleetSecretChange =
-  | { readonly _tag: "Installed"; readonly accountId: AccountId }
+  | { readonly _tag: "Installed"; readonly accountId: AccountId; readonly kind: AccountKind }
   | { readonly _tag: "Removed"; readonly accountId: AccountId }
   | { readonly _tag: "NeedsSignIn"; readonly accountId: AccountId };
+
+/** Whether this machine renews an account's sign-in, from its refresh lease. */
+export type FleetRefreshRight =
+  | { readonly _tag: "Local" }
+  | { readonly _tag: "Peer"; readonly holder: string };
 
 export type FleetSecretSyncError =
   | FleetJournal.JournalError
@@ -91,6 +145,33 @@ export class FleetSecretSync extends Context.Service<
     ) => Effect.Effect<void, FleetJournal.JournalError>;
     /** Applies received operations, opens new envelopes into the vault and re-seals on change. */
     readonly applyReceived: Effect.Effect<number, FleetJournal.JournalError>;
+    /**
+     * Whether this machine renews the account: it holds the lease, or the account does not
+     * replicate (this machine only, withdrawn, no fleet), so it is its own machine's lease.
+     */
+    readonly refreshRight: (
+      accountId: AccountId,
+    ) => Effect.Effect<FleetRefreshRight, SqlError.SqlError>;
+    /**
+     * The full record sealed in the account's current envelope, refresh token included; a machine
+     * that does not hold the lease keeps it only in this sealed form. None when this machine is
+     * not a recipient or the envelope does not open.
+     */
+    readonly sealedCredential: (
+      accountId: AccountId,
+    ) => Effect.Effect<Option.Option<Uint8Array>, SqlError.SqlError>;
+    /**
+     * Claims the lease from a holder unreachable for longer than the lease (§6.2), with the
+     * credential this close to expiry, and keeps the full record in the vault to renew it.
+     */
+    readonly takeOver: (
+      accountId: AccountId,
+      input: {
+        readonly expiresMs: number;
+        readonly unreachableSince: ReadonlyMap<string, number>;
+        readonly monotonicMs: number;
+      },
+    ) => Effect.Effect<boolean, FleetSecretSyncError>;
   }
 >()("noli/fleet/FleetSecretSync") {}
 
@@ -617,7 +698,8 @@ const make = Effect.gen(function* () {
     return true;
   });
 
-  const openInto = Effect.fnUntraced(function* (
+  /** The record sealed in `head`, when this machine opens it and it belongs to the account. */
+  const openHead = Effect.fnUntraced(function* (
     group: string,
     accountId: AccountId,
     entry: FleetAccounts.FleetSharedAccount | undefined,
@@ -626,10 +708,10 @@ const make = Effect.gen(function* () {
     const opened = yield* Effect.exit(secrets.open(group, head.envelope));
     if (Exit.isFailure(opened)) {
       yield* Effect.logWarning("A received fleet credential did not open");
-      return false;
+      return undefined;
     }
     const sealed = decodeSealed(new TextDecoder().decode(opened.value));
-    if (Exit.isFailure(sealed)) return false;
+    if (Exit.isFailure(sealed)) return undefined;
     const { kind, credential } = sealed.value;
     const namespace = FLEET_SECRET_ACCOUNT_KINDS[kind];
     if (
@@ -637,11 +719,28 @@ const make = Effect.gen(function* () {
       namespace === undefined ||
       (entry?.fields !== undefined && entry.fields.kind !== kind)
     ) {
+      return undefined;
+    }
+    return { kind, namespace, credential };
+  });
+
+  const openInto = Effect.fnUntraced(function* (
+    group: string,
+    accountId: AccountId,
+    entry: FleetAccounts.FleetSharedAccount | undefined,
+    head: Head,
+  ) {
+    const opened = yield* openHead(group, accountId, entry, head);
+    if (opened === undefined) return false;
+    const { kind, namespace, credential } = opened;
+    // Only the lease holder keeps the refresh token; the others launch with access only.
+    const holder = (yield* leaseOf(group, accountId))?.holder === me;
+    const kept = holder ? credential : accessOnlyFleetCredential(kind, credential);
+    if (kept === undefined) {
+      credential.fill(0);
       return false;
     }
-    yield* ProviderCredentialStore.saveAccountCredential(accountId, namespace, credential).pipe(
-      inVault,
-    );
+    yield* ProviderCredentialStore.saveAccountCredential(accountId, namespace, kept).pipe(inVault);
     credential.fill(0);
     yield* sql`
       INSERT INTO secret_received (account_id, namespace, author, seq)
@@ -649,7 +748,7 @@ const make = Effect.gen(function* () {
       ON CONFLICT (account_id) DO UPDATE SET namespace = excluded.namespace,
         author = excluded.author, seq = excluded.seq
     `;
-    yield* PubSub.publish(changes, { _tag: "Installed" as const, accountId });
+    yield* PubSub.publish(changes, { _tag: "Installed" as const, accountId, kind });
     return true;
   });
 
@@ -870,6 +969,101 @@ const make = Effect.gen(function* () {
     return result as ReadonlyMap<AccountId, FleetLease>;
   }).pipe(Effect.withSpan("FleetSecretSync.leases"));
 
+  /** The account's fleet entry while its credential replicates; undefined once it does not. */
+  const replicatedEntry = Effect.fnUntraced(function* (accountId: AccountId) {
+    const entry = (yield* accounts.snapshot).get(accountId);
+    return entry === undefined ||
+      entry.tombstone ||
+      entry.withdrawnBy !== undefined ||
+      entry.fields === undefined ||
+      FLEET_SECRET_ACCOUNT_KINDS[entry.fields.kind] === undefined
+      ? undefined
+      : entry;
+  });
+
+  const refreshRight: FleetSecretSync["Service"]["refreshRight"] = Effect.fn(
+    "FleetSecretSync.refreshRight",
+  )(function* (accountId) {
+    const authority = yield* policy.authority;
+    const local = { _tag: "Local" } as const;
+    if (authority.group.startsWith("solo.") || authority.members.size === 0) return local;
+    // A withdrawn account is kept on this machine alone, which releases its lease here.
+    const entry = yield* replicatedEntry(accountId);
+    if (entry === undefined) return local;
+    const lease = yield* NodeSqliteClient.readOnly(leaseOf(authority.group, accountId));
+    const book = {
+      leases: new Map(lease === undefined ? [] : [[accountId as string, lease]]),
+      unreachableSince: new Map<string, number>(),
+    };
+    return fleetLeaseMayRefresh(book, { accountId, local: me, origin: entry.origin })
+      ? local
+      : ({ _tag: "Peer", holder: lease?.holder ?? entry.origin } as const);
+  });
+
+  const sealedCredential: FleetSecretSync["Service"]["sealedCredential"] = Effect.fn(
+    "FleetSecretSync.sealedCredential",
+  )(function* (accountId) {
+    const authority = yield* policy.authority;
+    const head = yield* NodeSqliteClient.readOnly(headOf(authority.group, accountId));
+    if (head === undefined) return Option.none();
+    const entry = (yield* accounts.snapshot).get(accountId);
+    const opened = yield* openHead(authority.group, accountId, entry, head);
+    return Option.fromUndefinedOr(opened?.credential);
+  });
+
+  const takeOver: FleetSecretSync["Service"]["takeOver"] = Effect.fn("FleetSecretSync.takeOver")(
+    function* (accountId, input) {
+      return yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const authority = yield* policy.authority;
+          if (!(yield* shareable(authority))) return false;
+          const group = authority.group;
+          const entry = yield* replicatedEntry(accountId);
+          const lease = yield* leaseOf(group, accountId);
+          const head = yield* headOf(group, accountId);
+          if (entry === undefined || lease === undefined || head === undefined) return false;
+          const claim = fleetLeaseTakeover(
+            {
+              leases: new Map([[accountId as string, lease]]),
+              unreachableSince: input.unreachableSince,
+            },
+            {
+              accountId,
+              local: me,
+              expiresMs: input.expiresMs,
+              now: yield* Clock.currentTimeMillis,
+              monotonicMs: input.monotonicMs,
+            },
+          );
+          if (claim === undefined) return false;
+          const opened = yield* openHead(group, accountId, entry, head);
+          if (opened === undefined) return false;
+          const { kind, namespace, credential } = opened;
+          // The full record lands first: a lease without it could not renew anything.
+          yield* ProviderCredentialStore.saveAccountCredential(
+            accountId,
+            namespace,
+            credential,
+          ).pipe(inVault);
+          yield* append(authority, { kind: "lease", ...claim }).pipe(
+            Effect.onError(() => {
+              const stripped = accessOnlyFleetCredential(kind, credential);
+              return stripped === undefined
+                ? Effect.void
+                : ProviderCredentialStore.saveAccountCredential(
+                    accountId,
+                    namespace,
+                    stripped,
+                  ).pipe(inVault, Effect.ignore);
+            }),
+            Effect.ensuring(Effect.sync(() => credential.fill(0))),
+          );
+          return true;
+        }),
+      );
+    },
+  );
+
   return FleetSecretSync.of({
     changes: Stream.fromPubSub(changes),
     leases,
@@ -878,6 +1072,9 @@ const make = Effect.gen(function* () {
     reportNeedsSignIn,
     setGrant,
     applyReceived,
+    refreshRight,
+    sealedCredential,
+    takeOver,
   });
 });
 

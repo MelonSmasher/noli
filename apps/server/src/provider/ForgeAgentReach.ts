@@ -1,8 +1,7 @@
 /**
- * What an agent session or a Noli terminal gets for the forge (port plan §7.7, §7.8): the managed
- * `gh` and `glab` first on `PATH`, each client pointed at the access-only profile of the account
- * bound to the session's project or host, git's HTTPS credential helper for every bound host, and
- * none of the host's own forge tokens. A session with no bound account keeps its environment.
+ * A session's or terminal's forge reach (port plan §7.7, §7.8): managed `gh`/`glab` first on `PATH`,
+ * the bound account's access-only profile, git's HTTPS helper per bound host, no host forge tokens.
+ * Profiles are rewritten on a credential change; clients read them per call, so sessions follow.
  */
 import type { AccountForgeKind, AccountId } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
@@ -13,7 +12,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
+import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { readForgeCredential, writeForgeProfile } from "../forge/ForgeCredential.ts";
@@ -108,6 +109,7 @@ export const layer = Layer.effect(
     const store = yield* ManagedToolStore.ManagedToolStore;
     const secrets = yield* ServerSecretStore.ServerSecretStore;
     const fs = yield* FileSystem.FileSystem;
+    const accounts = yield* AccountStore.AccountStore;
     const path = yield* Path.Path;
     const platform = yield* HostProcess.Platform;
     const binDirectory = forgeShimDirectory(path, config.stateDir);
@@ -131,9 +133,8 @@ export const layer = Layer.effect(
     // only a profile whose credential changed.
     const written = new Map<string, string>();
 
-    // The account's access-only profile, written from the vault: on the machine holding the
-    // refresh lease the account's own profile carries the refresh token, which a session never
-    // holds (port plan §6.1). False when there is no credential to write.
+    // The account's access-only profile, written from the vault; a session never holds the
+    // refresh token (port plan §6.1). False when there is no credential to write.
     const writeAgentProfile = Effect.fnUntraced(function* (
       tool: ManagedCliTool,
       accountId: AccountId,
@@ -155,7 +156,7 @@ export const layer = Layer.effect(
           .exists(forgeProfileConfigFile(path, profile, tool))
           .pipe(Effect.orElseSucceed(() => false)));
       if (!current) {
-        yield* writeForgeProfile(profile, record.value, false).pipe(
+        yield* writeForgeProfile(profile, record.value).pipe(
           Effect.provideService(FileSystem.FileSystem, fs),
           Effect.provideService(Path.Path, path),
         );
@@ -184,6 +185,34 @@ export const layer = Layer.effect(
       }
       return profile;
     });
+
+    // A credential change raises the account's generation: the refresher's rotation, a sign-in,
+    // or a credential from the fleet. Every profile already written for the account is rewritten.
+    const generations = new Map<AccountId, number>();
+    yield* accounts.changes.pipe(
+      Stream.runForEach((list) => {
+        const changed: Array<AccountId> = [];
+        const seen = new Map<AccountId, number>();
+        for (const account of list) {
+          seen.set(account.id, account.credentialGeneration);
+          const previous = generations.get(account.id);
+          if (previous !== undefined && previous !== account.credentialGeneration) {
+            changed.push(account.id);
+          }
+        }
+        generations.clear();
+        for (const [id, generation] of seen) generations.set(id, generation);
+        return Effect.all(
+          changed.flatMap((accountId) =>
+            (["gh", "glab"] as const)
+              .filter((tool) => written.has(`${accountId}:${tool}`))
+              .map((tool) => agentProfile(tool, accountId)),
+          ),
+          { discard: true },
+        );
+      }),
+      Effect.forkScoped,
+    );
 
     const resolve = Effect.fn("ForgeAgentReach.resolve")(function* (
       cwd: string,

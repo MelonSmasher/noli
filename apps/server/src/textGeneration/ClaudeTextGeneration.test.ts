@@ -453,7 +453,8 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
           "  calls += 1;",
           "  const result = JSON.stringify({ pid: process.pid, call: calls });",
           "  process.stdout.write(JSON.stringify({ type: 'assistant' }) + '\\n');",
-          "  process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result }) + '\\n');",
+          "  const usage = { input_tokens: 30, cache_read_input_tokens: 900, output_tokens: 8 };",
+          "  process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result, usage }) + '\\n');",
           "});",
         ].join("\n"),
       });
@@ -476,10 +477,19 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         ),
         deadline: Duration.seconds(1),
       });
-      const first = yield* ask;
-      expect(yield* ask).toEqual({ pid: first.pid, call: 2 });
+      const first = (yield* ask).opinion;
+      expect(yield* ask).toEqual({
+        opinion: { pid: first.pid, call: 2 },
+        tokens: {
+          uncachedInputTokens: 30,
+          cachedInputTokens: 900,
+          cacheCreationTokens: 0,
+          outputTokens: 8,
+          reasoningTokens: 0,
+        },
+      });
       yield* textGeneration.closeJudgeSessions;
-      const afterClose = yield* ask;
+      const afterClose = (yield* ask).opinion;
       expect(afterClose.call).toBe(1);
       expect(afterClose.pid).not.toBe(first.pid);
     }).pipe(Effect.scoped),

@@ -1028,6 +1028,14 @@ export const OrchestrationV2Run = Schema.Struct({
   prewalk: Schema.optional(OrchestrationV2RunPrewalk),
   /** Its own field, written by its own event, like `output`: a plan run whose handoff never ran. */
   prewalkEnded: Schema.optional(OrchestrationV2PrewalkEndReason),
+  /**
+   * The judge routed this new task to plan first at `probability` (automatic prewalk). In
+   * `suggest` the composer offers to restart it as Plan first while it has changed no file; with
+   * `restart`, automatic prewalk in `on` plans on another model, so the server restarts it itself.
+   */
+  prewalkSuggested: Schema.optional(
+    Schema.Struct({ probability: Schema.Number, restart: Schema.optional(Schema.Literal(true)) }),
+  ),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 

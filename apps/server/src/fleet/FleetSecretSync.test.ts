@@ -380,16 +380,33 @@ it.effect("deletes a received credential once its account is removed", () =>
   ),
 );
 
-it.effect("never publishes a harness account's credential", () =>
+it.effect("a harness sign-in reaches a non-holder without its refresh token", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const [a, b] = yield* fleetOf(2);
       yield* grantBoth(a!, b!);
       yield* exchange(a!, b!);
-      assert.isFalse(yield* signIn(a!, "sk-harness", HARNESS, "codex"));
+      const record = JSON.stringify({
+        format: "codex",
+        data: { auth_mode: "chatgpt", tokens: { access_token: "access-1", refresh_token: "rt-1" } },
+      });
+      assert.isTrue(yield* signIn(a!, record, HARNESS, "codex"));
       yield* exchange(a!, b!);
-      assert.isFalse((yield* a!.sync.leases).has(HARNESS));
-      assert.isFalse((yield* b!.sync.leases).has(HARNESS));
+      assert.strictEqual(yield* vaultOf(a!, HARNESS, "codex"), record);
+      const received = JSON.parse((yield* vaultOf(b!, HARNESS, "codex"))!);
+      assert.deepStrictEqual(received.data.tokens, { access_token: "access-1", refresh_token: "" });
+      assert.deepStrictEqual(yield* a!.sync.refreshRight(HARNESS), { _tag: "Local" });
+      assert.deepStrictEqual(yield* b!.sync.refreshRight(HARNESS), {
+        _tag: "Peer",
+        holder: a!.identity.author,
+      });
+      // The non-holder keeps the full record only sealed, for a takeover.
+      const sealed = yield* b!.sync.sealedCredential(HARNESS);
+      assert.strictEqual(new TextDecoder().decode(Option.getOrThrow(sealed)), record);
+
+      // Bytes that are not a sign-in of their kind are never kept.
+      assert.isTrue(yield* signIn(a!, "sk-harness", HARNESS, "codex"));
+      yield* exchange(a!, b!);
       assert.isUndefined(yield* vaultOf(b!, HARNESS, "codex"));
     }),
   ),

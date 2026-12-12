@@ -58,7 +58,7 @@ export const fallbackTriggered = (
  * File edits are recorded as `file_change` items or in the run's checkpoint. A command can still
  * have written files unseen; re-sending such a turn is the accepted risk of keeping work moving.
  */
-const madeFileChanges = (
+export const madeFileChanges = (
   run: OrchestrationV2Run,
   projection: Pick<OrchestrationV2ThreadProjection, "turnItems" | "checkpoints">,
 ) =>

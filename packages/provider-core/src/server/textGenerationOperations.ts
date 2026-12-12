@@ -10,7 +10,12 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
-import { type ChatAttachment, ModelSelection, TextGenerationError } from "@noli/contracts";
+import {
+  type ChatAttachment,
+  ModelSelection,
+  TextGenerationError,
+  type UsageTokenTotals,
+} from "@noli/contracts";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@noli/shared/git";
 import { extractJsonObject } from "@noli/shared/schemaJson";
 
@@ -255,7 +260,7 @@ export function fromRunner(
   const judge: ProviderTextGeneration["judge"] = Effect.fn(`${name}.judge`)(function* <A, I>(
     input: JudgeInput<A, I>,
   ) {
-    return yield* run({
+    const opinion = yield* run({
       operation: "judge",
       // A judge reads nothing; only a runner without a warm session, such as a model API, gets here.
       cwd: NodeOS.tmpdir(),
@@ -264,6 +269,7 @@ export function fromRunner(
       modelSelection: input.modelSelection,
       responseTimeout: `${Duration.toMillis(input.deadline)} millis`,
     });
+    return { opinion };
   });
 
   return {
@@ -287,10 +293,15 @@ const WARM_JUDGE_CALL_LIMIT = Duration.minutes(1);
 /** One client session kept open for judge calls (plan §6.7 item 3). */
 export interface WarmJudgeSession {
   /**
-   * Asks one question and returns the reply text, which the judge's instructions ask to be JSON.
-   * The pool never overlaps a session's calls.
+   * Asks one question and returns the reply text, which the judge's instructions ask to be JSON,
+   * with the call's tokens when the session reports them. The pool never overlaps a session's calls.
    */
-  readonly ask: (prompt: string) => Effect.Effect<string, TextGenerationError>;
+  readonly ask: (prompt: string) => Effect.Effect<WarmJudgeReply, TextGenerationError>;
+}
+
+export interface WarmJudgeReply {
+  readonly text: string;
+  readonly tokens?: UsageTokenTotals | undefined;
 }
 
 interface WarmJudgeEntry {
@@ -401,12 +412,13 @@ export const makeWarmJudge = Effect.fn("makeWarmJudge")(function* (
     const key = yield* encodeSelectionKey(input.modelSelection).pipe(
       Effect.mapError(invalidSelection),
     );
-    const text = yield* ask(key, `${input.system}\n\n${input.prompt}`);
-    return yield* decodeJsonReply(
+    const reply = yield* ask(key, `${input.system}\n\n${input.prompt}`);
+    const opinion = yield* decodeJsonReply(
       { operation: "judge", outputSchema: input.outputSchema },
       name,
-      text,
+      reply.text,
     );
+    return { opinion, tokens: reply.tokens };
   });
   const close = Effect.gen(function* () {
     const keys = Array.from(yield* RcMap.keys(sessions));

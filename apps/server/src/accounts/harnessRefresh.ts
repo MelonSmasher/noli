@@ -19,7 +19,7 @@ export class AccountRefreshError extends Schema.TaggedError<AccountRefreshError>
 }
 
 export interface HarnessRefresh {
-  readonly kind: "claude" | "codex" | "antigravity";
+  readonly kind: "claude" | "codex" | "antigravity" | "gitlab";
   /** The vault namespace that holds the account's full record. */
   readonly namespace: string;
   /** Refresh once expiry is closer than this. */

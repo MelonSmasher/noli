@@ -2,16 +2,11 @@ import {
   isProviderAvailable,
   type ProviderAuthInteraction,
   type ProviderAuthState,
-  type ProviderInstanceConfig,
   type ServerProvider,
   type ServerSettings,
 } from "@noli/contracts";
 
-import {
-  readCodexSetupMode,
-  withCodexSetupMode,
-} from "../components/settings/CodexSetupSection.logic";
-import { isBrokenVersion, turnedOnInstance, welcomeAgentState } from "./welcomePage.logic";
+import { isBrokenVersion, welcomeAgentState } from "./welcomePage.logic";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
@@ -32,20 +27,10 @@ export type WelcomeSetupStep = "wait" | "turnOn" | "install" | "signIn" | "termi
 export function welcomeSetupStep(
   provider: ServerProvider,
   settings: ComputerSettings | null | undefined,
-  setupModeLocked: boolean,
 ): WelcomeSetupStep {
   const state = welcomeAgentState(provider, settings);
   if (state === "disabled") return "turnOn";
   if (state === "checking") return "wait";
-  // A ChatGPT account instance that is not ready and not signed in moves to the CLI unless policy
-  // holds its mode. A signed-in one whose check failed, or one that could not load, keeps its
-  // mode for Settings to fix.
-  const managed =
-    state !== "ready" &&
-    isProviderAvailable(provider) &&
-    provider.auth.status !== "authenticated" &&
-    readCodexSetupMode(settings?.providerInstances[provider.instanceId]?.config) === "managed";
-  if (managed && !setupModeLocked) return "turnOn";
   if (isBrokenVersion(provider)) return "done";
   if (state === "install") {
     // A server that cannot install this agent, such as an older one that sends no `setup`, leaves
@@ -61,20 +46,8 @@ export function welcomeSetupStep(
       isProviderAvailable(provider) &&
       provider.auth.status !== "authenticated" &&
       !REPORTS_SIGNED_OUT.has(provider.driver));
-  // Welcome never offers the ChatGPT account sign-in; Settings has it.
-  if (needsSignIn && managed) return "done";
   if (needsSignIn) return provider.setup?.canAuthenticate ? "signIn" : "terminalSignIn";
   return "done";
-}
-
-/** The instance Set up saves: turned on, and on Codex's own sign-in unless policy holds the mode. */
-export function setUpInstance(
-  instance: ProviderInstanceConfig,
-  setupModeLocked: boolean,
-): ProviderInstanceConfig {
-  const on = turnedOnInstance(instance);
-  if (setupModeLocked || readCodexSetupMode(on.config) !== "managed") return on;
-  return { ...on, config: withCodexSetupMode(on.config, "cli") };
 }
 
 /** The host a sign-in page lives on, such as `claude.ai`, which the row names. */

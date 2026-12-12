@@ -71,8 +71,13 @@ import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@noli/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@noli/client-runtime/state/thread-repositories";
 import { visibleThreadPullRequests } from "@noli/shared/threadPullRequests";
-import type { UsageLimitSourceSnapshots } from "@noli/contracts";
+import type { RunId, UsageLimitSourceSnapshots } from "@noli/contracts";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import {
+  prewalkRestartInputs,
+  prewalkSuggestionBannerItem,
+  prewalkSuggestionFor,
+} from "./chat/ComposerPrewalkSuggestion";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import {
@@ -3001,7 +3006,6 @@ export default function ChatView(props: ChatViewProps) {
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
           runId: limitRecoveryRun.runId,
-          errorCode: serverRuntime?.lastErrorCode ?? null,
           resetAt: serverRuntime?.usageLimitResetAt ?? null,
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
@@ -3021,6 +3025,40 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const [dismissedPrewalkRunId, setDismissedPrewalkRunId] = useState<RunId | null>(null);
+  const prewalkSuggestion =
+    serverProjection === null ? null : prewalkSuggestionFor(serverProjection);
+  const restartAsPlanFirst = async () => {
+    if (prewalkSuggestion === null) return;
+    setDismissedPrewalkRunId(prewalkSuggestion.runId);
+    const { start, interrupt } = prewalkRestartInputs(prewalkSuggestion, newMessageId());
+    // The plan turn queues first, so a refused send leaves the running turn untouched.
+    const started = await startThreadTurn({
+      environmentId,
+      input: { ...start, runtimeMode, interactionMode: DEFAULT_INTERACTION_MODE },
+    });
+    if (started._tag === "Failure") {
+      setThreadError(
+        start.threadId,
+        thrownErrorMessage(squashAtomCommandFailure(started), m) ?? gt`Could not plan first.`,
+      );
+      return;
+    }
+    await interruptThreadTurn({ environmentId, input: interrupt });
+  };
+  const restartAsPlanFirstStable = useStableCallback(restartAsPlanFirst);
+  const prewalkItems =
+    prewalkSuggestion === null || prewalkSuggestion.runId === dismissedPrewalkRunId
+      ? []
+      : [
+          prewalkSuggestionBannerItem(
+            {
+              onPlanFirst: () => void restartAsPlanFirstStable(),
+              onDismiss: () => setDismissedPrewalkRunId(prewalkSuggestion.runId),
+            },
+            messages,
+          ),
+        ];
   const composerBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
@@ -3094,6 +3132,7 @@ export default function ChatView(props: ChatViewProps) {
         ...usageLimitsItems,
         ...projectCloneItems,
         ...freshSessionItems,
+        ...prewalkItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
         ...handoffItems,
@@ -3105,6 +3144,7 @@ export default function ChatView(props: ChatViewProps) {
       ...usageLimitsItems,
       ...projectCloneItems,
       ...freshSessionItems,
+      ...prewalkItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
       ...handoffItems,
@@ -3990,9 +4030,6 @@ export default function ChatView(props: ChatViewProps) {
               }
               threadErrorClass={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null
-              }
-              threadErrorCode={
-                threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}

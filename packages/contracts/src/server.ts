@@ -72,8 +72,6 @@ export const ServerProviderAuth = Schema.Struct({
   label: Schema.optional(TrimmedNonEmptyString),
   email: Schema.optional(TrimmedNonEmptyString),
   canLogout: Schema.optional(Schema.Boolean),
-  subscriptionSharing: Schema.optional(Schema.Boolean),
-  profileId: Schema.optional(TrimmedNonEmptyString),
   workspaceId: Schema.optional(TrimmedNonEmptyString),
   /** Origin of the custom endpoint the instance sends its requests to. */
   endpoint: Schema.optional(TrimmedNonEmptyString),

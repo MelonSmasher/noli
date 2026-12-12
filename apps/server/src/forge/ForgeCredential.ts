@@ -47,6 +47,30 @@ const RecordJson = Schema.fromJsonString(ForgeCredentialRecord);
 const encodeRecord = Schema.encodeSync(RecordJson);
 const decodeRecord = Schema.decodeUnknownOption(RecordJson);
 
+/** The record the vault's bytes hold, or none when they do not decode. */
+export const decodeForgeCredential = (bytes: Uint8Array) =>
+  decodeRecord(new TextDecoder().decode(bytes));
+
+export const encodeForgeCredential = (record: ForgeCredentialRecord): Uint8Array =>
+  new TextEncoder().encode(encodeRecord(record));
+
+/**
+ * The record without its refresh token, for a machine that does not hold the account's refresh
+ * lease (port plan §6.2). Bytes that do not decode are returned as they are.
+ */
+export const accessOnlyForgeCredential = (bytes: Uint8Array): Uint8Array =>
+  Option.match(decodeForgeCredential(bytes), {
+    onNone: () => bytes,
+    onSome: (record) => {
+      const {
+        refreshToken: _refreshToken,
+        refreshExpiresAt: _refreshExpiresAt,
+        ...data
+      } = record.data;
+      return encodeForgeCredential({ ...record, data });
+    },
+  });
+
 export const FORGE_TOOLS: Record<AccountForgeKind, ManagedCliTool> = {
   github: "gh",
   gitlab: "glab",
@@ -66,7 +90,7 @@ export const readForgeCredential = Effect.fn("ForgeCredential.read")(function* (
     accountId,
     FORGE_NAMESPACES[kind],
   );
-  return Option.flatMap(stored, (bytes) => decodeRecord(new TextDecoder().decode(bytes))).pipe(
+  return Option.flatMap(stored, decodeForgeCredential).pipe(
     Option.filter((record) => record.kind === kind),
   );
 });
@@ -78,20 +102,18 @@ export const saveForgeCredential = Effect.fn("ForgeCredential.save")(function* (
   yield* ProviderCredentialStore.saveAccountCredential(
     accountId,
     FORGE_NAMESPACES[record.kind],
-    new TextEncoder().encode(encodeRecord(record)),
+    encodeForgeCredential(record),
   );
 });
 
-/**
- * What the profile gets: the pair only where `holdsPair` (the machine that refreshes it), the
- * access token everywhere else.
- */
-export const forgeProfileCredential = (
+// The pair only for the refresher's private profile; every profile a client or session uses gets
+// the access token alone (port plan §6.1).
+const profileCredential = (
   record: ForgeCredentialRecord,
-  holdsPair: boolean,
+  withRefreshToken: boolean,
 ): ForgeProfileCredential => {
   const { accessToken, expiresAt, refreshToken, refreshExpiresAt } = record.data;
-  if (holdsPair && refreshToken !== undefined && expiresAt !== undefined) {
+  if (withRefreshToken && refreshToken !== undefined && expiresAt !== undefined) {
     return {
       kind: "pair",
       accessToken,
@@ -103,13 +125,12 @@ export const forgeProfileCredential = (
   return { kind: "access", accessToken, ...(expiresAt === undefined ? {} : { expiresAt }) };
 };
 
-/** Writes the account's profile for its client from the vault record. */
-export const writeForgeProfile = Effect.fn("ForgeCredential.writeProfile")(function* (
+const writeProfile = Effect.fnUntraced(function* (
   profile: ForgeProfile,
   record: ForgeCredentialRecord,
-  holdsPair: boolean,
+  withRefreshToken: boolean,
 ) {
-  const credential = forgeProfileCredential(record, holdsPair);
+  const credential = profileCredential(record, withRefreshToken);
   const { host, login } = record.account;
   if (record.kind === "github") {
     yield* writeGhProfile(profile, { host, login }, credential);
@@ -139,6 +160,22 @@ export const writeForgeProfile = Effect.fn("ForgeCredential.writeProfile")(funct
     },
     credential,
   );
+});
+
+/** Writes the account's access-only profile for its client from the vault record. */
+export const writeForgeProfile = Effect.fn("ForgeCredential.writeProfile")(function* (
+  profile: ForgeProfile,
+  record: ForgeCredentialRecord,
+) {
+  yield* writeProfile(profile, record, false);
+});
+
+/** Writes the refresher's private profile, the only one that holds the refresh token. */
+export const writeForgeRefreshProfile = Effect.fn("ForgeCredential.writeRefreshProfile")(function* (
+  profile: ForgeProfile,
+  record: ForgeCredentialRecord,
+) {
+  yield* writeProfile(profile, record, true);
 });
 
 const text = (value: unknown): string | undefined =>

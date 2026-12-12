@@ -1394,19 +1394,23 @@ export const layer: Layer.Layer<
       });
       const { isCurrentAttemptInStatus } = runControls;
 
-      const resolvedPolicy = yield* runtimePolicy
-        .resolve({
-          thread: {
-            ...projection.thread,
-            interactionMode: orchestrationV2RunInteractionMode(
-              run,
-              projection.thread.interactionMode,
-            ),
-          },
-          modelSelection: run.modelSelection,
-        })
-        .pipe(Effect.result);
-      if (resolvedPolicy._tag === "Failure") {
+      // Undefined when the run's mode is above the policy limit; the start has then failed.
+      const resolveRunPolicy = Effect.fn("ProviderTurnStartService.resolveRunPolicy")(function* (
+        current: OrchestrationV2Run,
+      ) {
+        const resolvedPolicy = yield* runtimePolicy
+          .resolve({
+            thread: {
+              ...projection.thread,
+              interactionMode: orchestrationV2RunInteractionMode(
+                current,
+                projection.thread.interactionMode,
+              ),
+            },
+            modelSelection: current.modelSelection,
+          })
+          .pipe(Effect.result);
+        if (resolvedPolicy._tag === "Success") return resolvedPolicy.success;
         const error = resolvedPolicy.failure;
         if (error._tag !== "RuntimePolicyAboveCeilingError") return yield* error;
         yield* settleStartFailure({
@@ -1415,9 +1419,11 @@ export const layer: Layer.Layer<
           error,
           message: error.message,
         });
-        return;
-      }
-      const resolvedRuntimePolicy = resolvedPolicy.success;
+        return undefined;
+      });
+      const initialRuntimePolicy = yield* resolveRunPolicy(run);
+      if (initialRuntimePolicy === undefined) return;
+      let resolvedRuntimePolicy = initialRuntimePolicy;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -1550,6 +1556,12 @@ export const layer: Layer.Layer<
       if (startingAutoEffort !== undefined) {
         const settled = yield* startingAutoEffort.settle(run);
         if (settled === undefined) return;
+        // Automatic prewalk armed the turn: it plans, so its turn goes out in plan mode.
+        if (settled.prewalk !== undefined && run.prewalk === undefined) {
+          const planPolicy = yield* resolveRunPolicy(settled);
+          if (planPolicy === undefined) return;
+          resolvedRuntimePolicy = planPolicy;
+        }
         run = settled;
       }
       // A compaction carries no inline history, so with a full summary still pending the native

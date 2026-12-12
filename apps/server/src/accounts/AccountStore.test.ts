@@ -147,12 +147,12 @@ it.layer(layerDeps)("AccountStore", (it) => {
     Effect.gen(function* () {
       const store = yield* openStore;
       const added = yield* store.add({ kind: "codex" });
-      vault.set(`account:${added.id}:codex-chatgpt`, Uint8Array.from([1]));
+      vault.set(`account:${added.id}:codex`, Uint8Array.from([1]));
       vault.set(`account:${added.id}:antigravity`, Uint8Array.from([2]));
 
       yield* store.remove(added.id);
       assert.isUndefined((yield* store.list).find((account) => account.id === added.id));
-      assert.isFalse(vault.has(`account:${added.id}:codex-chatgpt`));
+      assert.isFalse(vault.has(`account:${added.id}:codex`));
       assert.isFalse(vault.has(`account:${added.id}:antigravity`));
       const missing = yield* store.remove(added.id).pipe(Effect.flip);
       assert.strictEqual(missing._tag, "AccountNotFoundError");

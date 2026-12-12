@@ -105,6 +105,10 @@ export const writeAntigravityAccessToken = Effect.fn("writeAntigravityAccessToke
 export const antigravityHomeTokenPath = (path: Path.Path, home: string) =>
   path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
 
+/** The token file a session launches with, inside an instance's profile directory. */
+export const antigravityLaunchTokenPath = (path: Path.Path, profileDirectory: string) =>
+  path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+
 export interface AntigravityToken {
   /** The whole token file, refresh token included when the file holds one. */
   readonly data: AntigravityTokenFile;

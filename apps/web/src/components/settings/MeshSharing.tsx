@@ -66,7 +66,7 @@ export function MeshSharing({
       case "fleet.secrets":
         return {
           label: gt({ context: "fleet sharing switch" })`Sign-ins`,
-          description: gt`GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. Other sign-ins are not shared yet.`,
+          description: gt`Claude, Codex, Antigravity, GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. One machine renews each sign-in and the others follow it.`,
         };
       default:
         return null;

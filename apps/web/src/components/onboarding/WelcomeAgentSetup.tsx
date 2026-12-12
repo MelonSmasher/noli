@@ -146,13 +146,11 @@ function commandFailureMessage(result: AtomCommandResult<unknown, unknown>) {
  */
 export function useWelcomeSetup({
   environmentId,
-  setupModeLocked,
   turnOn,
   finished,
   onCancel,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly setupModeLocked: (provider: ServerProvider) => boolean;
   readonly turnOn: (provider: ServerProvider) => Promise<boolean>;
   // Whether the agent's setup is done, which drops it from the queue.
   readonly finished: (instanceId: ProviderInstanceId) => boolean;
@@ -241,7 +239,7 @@ export function useWelcomeSetup({
     const settings = appAtomRegistry.get(
       serverEnvironment.configValueAtom(environmentId),
     )?.settings;
-    return { provider, step: welcomeSetupStep(provider, settings, setupModeLocked(provider)) };
+    return { provider, step: welcomeSetupStep(provider, settings) };
   };
 
   // Resolves with the agent's status once `done` holds, or null when the wait is stopped.

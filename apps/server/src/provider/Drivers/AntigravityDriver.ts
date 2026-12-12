@@ -63,6 +63,7 @@ import {
 } from "../antigravityAuthSupport.ts";
 import {
   antigravityHomeTokenPath,
+  antigravityLaunchTokenPath,
   decodeAntigravityCredential,
   readAntigravityToken,
   startAntigravityCodeLogin,
@@ -235,11 +236,7 @@ export const AntigravityDriver: ProviderDriver<
     const profileDirectory = directories.profile;
     // The client's own CLI home for this account: `login` and the account check run in it.
     const signInHome = path.join(profileDirectory, "home");
-    const launchTokenPath = path.join(
-      profileDirectory,
-      "antigravity-acp",
-      "antigravity-oauth-token",
-    );
+    const launchTokenPath = antigravityLaunchTokenPath(path, profileDirectory);
     const signInVault = accountBound
       ? yield* host.credentials(ANTIGRAVITY_CREDENTIAL_NAMESPACE, instanceId)
       : undefined;

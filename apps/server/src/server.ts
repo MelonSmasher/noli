@@ -189,6 +189,7 @@ import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import * as FleetSecrets from "./fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
+import * as HarnessCredentialMaterializer from "./fleet/harnessCredentialMaterializer.ts";
 import * as FleetAccounts from "./fleet/FleetAccounts.ts";
 import * as AccountRefresher from "./accounts/AccountRefresher.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
@@ -200,7 +201,7 @@ import * as AgentInstructions from "./provider/AgentInstructions.ts";
 import * as BundledSkills from "./provider/BundledSkills.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import * as AccountResolver from "./routing/AccountResolver.ts";
-import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
+import * as CodexTokenSharingRetirement from "./provider/CodexTokenSharingRetirement.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
@@ -707,9 +708,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderUsageLimitsIngestion.layer,
   ManagedTools.layer,
   AccountSignIn.layer,
+  CodexTokenSharingRetirement.layer,
   // Writes renewed sign-ins through the provider host, so the account's generation follows.
   AccountRefresher.layer.pipe(Layer.provide(ProviderHostLive.layer)),
   ForgeAccounts.layer,
+  HarnessCredentialMaterializer.layer.pipe(Layer.provide(ProviderHostLive.layer)),
   AgentInstructions.layer,
   BundledSkills.layer,
   ReplayMarkers.layer,
@@ -772,7 +775,6 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(ProjectEnrichmentService.layer),
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   Layer.provideMerge(layerRepositoryIdentityResolver),
-  Layer.provideMerge(CodexManagedTokenBroker.layer),
   Layer.provideMerge(layerServerEnvironment),
   // The replica route asks for the worker per request, and builds it over these accounts, so
   // both live in the server's context.

@@ -159,6 +159,34 @@ export const UsageAccessRequest = Schema.Struct({
 });
 export type UsageAccessRequest = typeof UsageAccessRequest.Type;
 
+export const UsageJudgeOutcome = Schema.Literals(["opinion", "late", "failed", "unreadable"]);
+export type UsageJudgeOutcome = typeof UsageJudgeOutcome.Type;
+
+/**
+ * Judge calls (plan §6.7 item 6) in the window, by the source that answered: they spend the
+ * source's allowance but leave no transcript, so they are counted when they are made.
+ */
+export const UsageJudgeSource = Schema.Struct({
+  /** Absent when no source could be resolved for the call. */
+  instanceId: Schema.optional(ProviderInstanceId),
+  /** Set when the judge's selection named "any account" and the router chose this one. */
+  accountId: Schema.optional(TrimmedNonEmptyString),
+  model: Schema.optional(TrimmedNonEmptyString),
+  calls: NonNegativeInt,
+  outcomes: Schema.Struct({
+    opinion: NonNegativeInt,
+    late: NonNegativeInt,
+    failed: NonNegativeInt,
+    unreadable: NonNegativeInt,
+  }),
+  averageLatencyMs: NonNegativeInt,
+  maxLatencyMs: NonNegativeInt,
+  /** Calls whose session reported tokens; `tokens` sums only these. */
+  callsWithTokens: NonNegativeInt,
+  tokens: UsageTokenTotals,
+});
+export type UsageJudgeSource = typeof UsageJudgeSource.Type;
+
 export const UsageSummary = Schema.Struct({
   contractVersion: Schema.Number,
   readAt: Schema.String,
@@ -177,6 +205,8 @@ export const UsageSummary = Schema.Struct({
   revision: Schema.optional(TrimmedNonEmptyString),
   /** True when `ifRevision` matched `revision`; `buckets` is empty and the caller reuses cached buckets. */
   notModified: Schema.optional(Schema.Literal(true)),
+  /** Absent from servers that predate judge usage. */
+  judge: Schema.optional(ForwardCompatibleArray(UsageJudgeSource)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
 

@@ -71,12 +71,12 @@ it.effect("keys an account's credentials by account id and moves a legacy key on
       ProviderCredentialStore.make(namespace, instanceId).pipe(
         Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
       );
-    const store = yield* make("codex-chatgpt");
-    assert.strictEqual(store.binding.key, `account:${accountId}:codex-chatgpt`);
+    const store = yield* make("codex");
+    assert.strictEqual(store.binding.key, `account:${accountId}:codex`);
     assert.match(store.binding.key, /^[^/\\\0]+$/);
 
     // What the hashed scheme stored for this binding before accounts keyed the vault.
-    const namespace = "codex-chatgpt";
+    const namespace = "codex";
     const legacyHash = yield* (yield* Digest.Digest)
       .digest(
         Digest.sha256,
@@ -92,8 +92,8 @@ it.effect("keys an account's credentials by account id and moves a legacy key on
     // The second read finds it under the account's ref.
     assert.deepStrictEqual(Option.getOrThrow(yield* store.get), legacy);
 
-    const registration = yield* make("codex-chatgpt-registration");
-    yield* registration.set(Uint8Array.from([1]));
+    const apiKey = yield* make("codex-api-key");
+    yield* apiKey.set(Uint8Array.from([1]));
     yield* ProviderCredentialStore.removeAccount(accountId).pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secretStore),
     );

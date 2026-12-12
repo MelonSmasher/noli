@@ -585,8 +585,8 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
         modelSelection,
         deadline: Duration.seconds(4),
       });
-      expect(yield* ask).toEqual({ effort: "low" });
-      expect(yield* ask).toEqual({ effort: "high" });
+      expect(yield* ask).toEqual({ opinion: { effort: "low" } });
+      expect(yield* ask).toEqual({ opinion: { effort: "high" } });
       // One runtime and one session/new; each call is a session/prompt on it.
       expect(fixture.state.workspaces).toHaveLength(1);
       expect(fixture.state.prompts).toHaveLength(2);

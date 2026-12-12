@@ -105,7 +105,12 @@ describe("settings from before Noli owned the homes", () => {
       launchArgs: "--verbose",
       customModels: [],
     });
-    expect(decodeCodexSettings({ setupMode: "managed" }).setupMode).toBe("managed");
+    // A retired managed ChatGPT instance still decodes, as a plain Codex instance.
+    expect(decodeCodexSettings({ setupMode: "managed" })).toEqual({
+      enabled: true,
+      launchArgs: "",
+      customModels: [],
+    });
     expect(
       decodeClaudeSettings(
         settings.providerInstances[ProviderInstanceId.make("claudeAgent")]?.config,
@@ -345,7 +350,7 @@ describe("ServerSettings.accountRouting, the routing policy", () => {
       switchWhen: { limitReached: true, unavailable: true, overloaded: false },
       switchBack: "when_available",
       roles: {},
-      prewalk: {},
+      prewalk: { auto: "off" },
       autoEffort: { enabled: {}, maxEffort: "xhigh" },
       autoModel: { forNewThreads: false },
     });

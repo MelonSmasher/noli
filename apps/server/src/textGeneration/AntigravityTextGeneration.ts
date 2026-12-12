@@ -455,7 +455,8 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
           if (wroteFiles) return yield* failed("Antigravity wrote files during text generation.");
           const text = call.output.trim();
           if (!text) return yield* failed("Antigravity returned empty text generation output.");
-          return text;
+          // The ACP runtime surfaces no usage for a prompt, so these calls carry no tokens.
+          return { text };
         }),
       };
       return session;

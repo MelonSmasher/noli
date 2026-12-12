@@ -8,6 +8,7 @@ import {
   MessageId,
   type ModelSelection,
   type OrchestrationV2Command,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2PlanArtifact,
   type OrchestrationV2PrewalkEndReason,
   type OrchestrationV2Run,
@@ -17,14 +18,63 @@ import {
 } from "@noli/contracts";
 import { latestExecutedRun, movedByFallback } from "@noli/shared/orchestrationV2ThreadError";
 
+import { requestedSelection } from "../routing/AutoPrewalk.ts";
 import { isActiveRun } from "./CommandPolicy.ts";
+import { madeFileChanges } from "./FallbackPlan.ts";
 
 type DispatchCommand = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
+type InterruptCommand = Extract<OrchestrationV2Command, { readonly type: "run.interrupt" }>;
 type ProposedPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "proposed_plan" }>;
+
+/**
+ * Automatic prewalk in `on` that plans on another model restarts the turn as Plan first: the plan
+ * turn queues behind it, then the turn stops. Only while the turn is the thread's latest, is still
+ * active and has changed no file; a restart would otherwise leave partial edits behind.
+ */
+export const autoPrewalkRestartCommands = (input: {
+  readonly run: OrchestrationV2Run;
+  readonly projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems" | "checkpoints">;
+  readonly message: OrchestrationV2ConversationMessage | undefined;
+}): readonly [DispatchCommand, InterruptCommand] | undefined => {
+  const { run, message } = input;
+  if (
+    run.prewalkSuggested?.restart !== true ||
+    message === undefined ||
+    !isActiveRun(run) ||
+    input.projection.runs.some(
+      (candidate) => candidate.ordinal > run.ordinal && candidate.status !== "rolled_back",
+    ) ||
+    madeFileChanges(run, input.projection)
+  ) {
+    return undefined;
+  }
+  return [
+    {
+      type: "message.dispatch",
+      commandId: CommandId.make(`prewalk-restart:${run.id}`),
+      messageId: MessageId.make(`prewalk-restart:${run.id}`),
+      threadId: run.threadId,
+      text: message.text,
+      ...(message.context === undefined ? {} : { context: message.context }),
+      attachments: message.attachments,
+      modelSelection: requestedSelection(run),
+      planFirst: true,
+      dispatchMode: { type: "queue_after_active" },
+      createdBy: "agent",
+      creationSource: "server",
+    },
+    {
+      type: "run.interrupt",
+      commandId: CommandId.make(`prewalk-restart-stop:${run.id}`),
+      threadId: run.threadId,
+      runId: run.id,
+    },
+  ];
+};
 
 /** An empty side of the policy is the selection the turn was sent on. */
 export const armedPrewalk = (
-  policy: PrewalkPolicy,
+  policy: Pick<PrewalkPolicy, "from" | "into">,
   own: ModelSelection,
 ): OrchestrationV2RunPrewalk => ({
   phase: "plan",

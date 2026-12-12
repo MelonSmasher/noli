@@ -23,7 +23,12 @@ import { clampPercent, makeUnavailableUsageLimits } from "@noli/provider-core/se
 
 import { antigravityCliEnvironment, resolveAntigravityCaBundle } from "./antigravityAuthSupport.ts";
 import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
-import { readAntigravityToken, writeAntigravityAccessToken } from "./antigravitySignIn.ts";
+import {
+  antigravityHomeTokenPath,
+  antigravityLaunchTokenPath,
+  readAntigravityToken,
+  writeAntigravityAccessToken,
+} from "./antigravitySignIn.ts";
 
 /** The first release with `agy usage`. */
 const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
@@ -142,14 +147,9 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     yield* HostProcess.Platform,
     input.environment,
   );
-  const tokenPath = path.join(input.profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+  const tokenPath = antigravityLaunchTokenPath(path, input.profileDirectory);
   const usageHome = path.join(input.profileDirectory, "usage-home");
-  const usageTokenPath = path.join(
-    usageHome,
-    ".gemini",
-    "antigravity-cli",
-    "antigravity-oauth-token",
-  );
+  const usageTokenPath = antigravityHomeTokenPath(path, usageHome);
 
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
