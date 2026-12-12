@@ -5,7 +5,6 @@ import {
   type ServerProviderCompatibilityAdvisory,
 } from "@noli/contracts";
 import { cliArchiveTarCommand, parseChecksums } from "@noli/shared/releaseArchive";
-import { compareSemverVersions } from "@noli/shared/semver";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { resolveCommandPath, resolveSpawnCommand } from "@noli/shared/shell";
 import * as Clock from "effect/Clock";

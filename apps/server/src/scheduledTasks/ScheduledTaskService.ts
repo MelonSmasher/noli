@@ -38,7 +38,6 @@ import * as Effect from "effect/Effect";
 import { splitsSurrogatePair } from "@noli/shared/assistantCitations";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import * as Exit from "effect/Exit";
-import * as Duration from "effect/Duration";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";

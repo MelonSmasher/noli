@@ -161,7 +161,6 @@ export function normalizeMainWindowBounds(value: unknown): DesktopWindowBounds |
 }
 
 function normalizeDesktopSettingsDocument(parsed: DesktopSettingsDocument): DesktopSettings {
-  const defaultSettings = resolveDefaultDesktopSettings();
   const mainWindowBounds = normalizeMainWindowBounds(parsed.mainWindowBounds);
 
   const wslBackendEnabled =

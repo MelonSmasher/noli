@@ -1,16 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthAccessWriteScope, type EnvironmentId, type PeerLinkSummary } from "@noli/contracts";
+import type { EnvironmentId, PeerLinkSummary } from "@noli/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
 import { peerLinkHealth, type PeerLinkHealth } from "@noli/client-runtime/state/peerLinks";
 import * as DateTime from "effect/DateTime";
-import { T, useGT, useMessages, Var, plural, part } from "gt-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useGT, useMessages, plural, part } from "gt-react";
+import { useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
-import { useEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { peerLinkEnvironment } from "~/state/peerLinks";
 import { useAtomCommand } from "~/state/use-atom-command";

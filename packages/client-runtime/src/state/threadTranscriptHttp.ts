@@ -1,6 +1,5 @@
 import type { ThreadId } from "@noli/contracts";
 import * as Effect from "effect/Effect";
-import type * as Option from "effect/Option";
 
 import type { PreparedConnection } from "../connection/model.ts";
 import {

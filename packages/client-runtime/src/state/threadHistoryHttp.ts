@@ -1,7 +1,6 @@
 import type { ThreadId } from "@noli/contracts";
 import { restoreHistoryPageBodies } from "@noli/shared/orchestrationV2DedupedBodies";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 
 import type { PreparedConnection } from "../connection/model.ts";
 import {

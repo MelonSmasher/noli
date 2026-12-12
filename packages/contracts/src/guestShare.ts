@@ -1,14 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "./chatAttachment.ts";
-import {
-  GuestMessageId,
-  GuestShareId,
-  IsoDateTime,
-  ThreadId,
-  TrimmedNonEmptyString,
-  TrimmedString,
-} from "./baseSchemas.ts";
+import { GuestMessageId, GuestShareId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const GUEST_MESSAGE_MAX_LENGTH = 4_000;
 export const GUEST_NAME_MAX_LENGTH = 40;

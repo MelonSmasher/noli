@@ -180,13 +180,6 @@ export interface ThreadLink {
   readonly hosted?: boolean;
 }
 
-// Escapes even URL-safe punctuation, so a sentence's closing period never reads as part of an id.
-const hostedSegment = (id: string) =>
-  encodeURIComponent(id).replace(
-    /[.!~*'()]/g,
-    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-
 const HOSTED_PATH = new RegExp(`^(${HOSTED_SEGMENT})/(${HOSTED_SEGMENT})$`);
 
 function parseHostedThreadLink(href: string): ThreadLink | null {

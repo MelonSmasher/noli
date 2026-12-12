@@ -97,7 +97,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       const descriptor = yield* verifyDirectEndpoint(input);
       const socket =
         options.directWebSocketHeaders === true
-          ? yield* resolveDirectBearerWebSocketConnection({
+          ? resolveDirectBearerWebSocketConnection({
               wsBaseUrl: input.wsBaseUrl,
               bearerToken: input.bearerToken,
               clientMetadata: presentation.metadata,

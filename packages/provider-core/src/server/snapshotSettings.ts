@@ -1,4 +1,4 @@
-import type { ServerSettings, ServerSettingsError } from "@noli/contracts";
+import type { ServerSettingsError } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Stream from "effect/Stream";
@@ -11,7 +11,6 @@ export interface ProviderSnapshotSettings<Settings> {
 
 function makeProviderSnapshotSettings<Settings>(
   provider: Settings,
-  settings: ServerSettings,
 ): ProviderSnapshotSettings<Settings> {
   return {
     provider,
@@ -36,7 +35,7 @@ export const makeProviderSnapshotSettingsSource = Effect.fn(
   ProviderHost.ProviderHost
 > {
   const { settings } = yield* ProviderHost.ProviderHost;
-  const mapSettings = (current: ServerSettings) => makeProviderSnapshotSettings(provider, current);
+  const mapSettings = () => makeProviderSnapshotSettings(provider);
   return {
     getSettings: settings.get.pipe(Effect.map(mapSettings)),
     streamSettings: settings.changes.pipe(Stream.map(mapSettings)),

@@ -96,18 +96,6 @@ export function renderUrlHandlerDesktopEntry(input: {
   ].join("\n");
 }
 
-function parseUrlHandlerExecTarget(entry: string): string | null {
-  const exec = /^Exec=(.*) %U$/mu.exec(entry)?.[1];
-  if (exec === undefined) return null;
-  const unescaped = exec.replace(/\\([\\nrt])/gu, (_, char: string) =>
-    char === "n" ? "\n" : char === "r" ? "\r" : char === "t" ? "\t" : char,
-  );
-  const quoted = /^"(.*)"$/su.exec(unescaped)?.[1];
-  return (
-    quoted === undefined ? unescaped : quoted.replace(/\\([\\`$"])/gu, (_, char: string) => char)
-  ).replaceAll("%%", "%");
-}
-
 export const appImageUrlHandlerPath = (
   applicationsDir: string,
   desktopEntryName: string,

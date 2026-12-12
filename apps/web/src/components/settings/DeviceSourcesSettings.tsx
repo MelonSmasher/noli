@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { Fragment, useState, type ReactNode } from "react";
-import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -264,9 +264,6 @@ export function DeviceSourcesSettings(props: {
         })),
       gt`Simlock host not removed everywhere`,
     );
-
-  const retry = (environmentId: EnvironmentId, hostId: string) =>
-    void list({ environmentId, input: { retryHostId: hostId } });
 
   const rowActions = (onEdit: () => void, onRemove: () => void, extra?: ReactNode) => (
     <>

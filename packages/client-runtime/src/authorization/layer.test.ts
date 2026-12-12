@@ -55,7 +55,7 @@ const websocketTicket = (ticket: string) =>
     expiresAt: "2026-06-06T01:00:00.000Z",
   });
 
-const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (input: {
+function makeHarness(input: {
   readonly responses: ReadonlyArray<RecordedResponse>;
   /** Answers every descriptor read, so one that runs beside a ticket does not shift `responses`. */
   readonly descriptor?: object;
@@ -87,10 +87,10 @@ const makeHarness = Effect.fn("TestRemoteAuthorization.makeHarness")(function* (
     layer,
     fetch,
   };
-});
+}
 
 const prepareDirectBearer = Effect.fn("TestRemoteAuthorization.prepareDirectBearer")(function* (
-  harness: Effect.Success<ReturnType<typeof makeHarness>>,
+  harness: ReturnType<typeof makeHarness>,
   times: number,
 ) {
   const target = new BearerConnectionTarget({
@@ -147,7 +147,7 @@ describe("RemoteEnvironmentAuthorization", () => {
     },
   ])("prepares a cold direct bearer connection ($label)", ({ directWebSocketHeaders }) =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({
+      const harness = makeHarness({
         responses: [
           Response.json({
             ...DESCRIPTOR,
@@ -182,7 +182,7 @@ describe("RemoteEnvironmentAuthorization", () => {
 
   it.effect("blocks a warm direct bearer prepare when the environment changes identity", () =>
     Effect.gen(function* () {
-      const harness = yield* makeHarness({
+      const harness = makeHarness({
         responses: [
           Response.json({
             ...DESCRIPTOR,

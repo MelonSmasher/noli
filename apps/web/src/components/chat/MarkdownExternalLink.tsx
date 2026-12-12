@@ -3,7 +3,6 @@ import { Children, memo, type ReactNode } from "react";
 
 import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
 
-import { cn } from "../../lib/utils";
 import { sourceControlIcon } from "../../sourceControlPresentation";
 
 // Inline-level and selectable: triple-click selection stops at block-level and select-none boxes.

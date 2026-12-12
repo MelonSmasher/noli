@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { AuthEnvironmentScope, AuthMcpClientAccess } from "./auth.ts";
+import { AuthMcpClientAccess } from "./auth.ts";
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 
 /**
@@ -179,13 +179,6 @@ export const PeerLinkLinkPairingInput = Schema.Struct({
   access: AuthMcpClientAccess,
 });
 export type PeerLinkLinkPairingInput = typeof PeerLinkLinkPairingInput.Type;
-
-const peerLinkClientPairingTarget = {
-  environmentId: EnvironmentId,
-  label: Schema.String,
-  /** The addresses this environment reaches the linked one at; the client tries them itself. */
-  urls: Schema.Array(TrimmedNonEmptyString),
-};
 
 /**
  * The user's answer to an agent asking to link an environment. The pairing

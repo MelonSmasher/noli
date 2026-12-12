@@ -1,17 +1,13 @@
 import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@noli/contracts";
 import * as Cause from "effect/Cause";
-import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { errorDisplayMessage } from "../errors/translatable.ts";
-import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type { createEnvironmentPresentationAtoms } from "./presentation.ts";
-import { executeAtomQuery, runAtomCommand, squashAtomCommandFailure } from "./runtime.ts";
+import { executeAtomQuery, squashAtomCommandFailure } from "./runtime.ts";
 import type { createServerEnvironmentAtoms } from "./server.ts";
-
-const isEnvironmentRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);
 
 /** The Usage tab asks each environment with that environment's configured model filter. */
 export function usageSummaryInput(
