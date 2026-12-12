@@ -143,7 +143,7 @@ Carried from Noli's `PERFORMANCE.md` and `AGENTS.md`. Break one only with a meas
 10. **Logs are bounded.** Every log file is size-bounded and rotated. No line per successful high-frequency request. Repeated warnings are rate-limited. Never log secrets or raw provider output.
 11. **Prove it.** A change in these areas carries the test that would have caught its regression: acceptance before execution, no write and no scan on idle paths, incremental equals full recomputation, a concurrent read completes while slow work runs.
 
-**The timeline is for reading; the message dock is for input.** The timeline records what happened and never contains decision controls: no approve/deny buttons, forms, pickers or confirmations. Anything that needs the user's decision (agent questions, approvals, confirmations) is prompted in the message dock, queued there when there are several, and kept server-side so it survives thread switches and restarts. The timeline shows the resulting action as a compact, read-only row naming the actual change and its outcome; a pending item may link to its dock prompt but never accepts input.
+**Decisions follow T3's flow.** The owner adopted T3's approval flow (2026-12-12): approvals render where T3 puts them, including the pending-approval row in the timeline (`apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`). Keep new decision prompts consistent with it rather than inventing a second place for them.
 
 **Review checklist.**
 
@@ -155,5 +155,4 @@ Carried from Noli's `PERFORMANCE.md` and `AGENTS.md`. Break one only with a meas
 - [ ] Are new Mesh and fleet fields capability-gated, with connections reused?
 - [ ] Does the change keep the cached prompt prefix intact?
 - [ ] Is every log bounded?
-- [ ] Does the timeline stay free of decision controls?
 - [ ] Is there a regression test or budget proving the above?
