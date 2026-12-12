@@ -28,6 +28,7 @@ import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 
 import { extractAppArchive } from "./UpdateArchive.ts";
+import { withoutAsar } from "./UpdateAsar.ts";
 import {
   type FileIdentity,
   fileIdentity,
@@ -179,7 +180,8 @@ export async function sweepReplacements(install: UpdateInstall): Promise<void> {
   const entries = await NodeFSP.readdir(dir).catch(() => []);
   for (const entry of entries) {
     if (entry.startsWith(prefix)) {
-      await NodeFSP.rm(NodePath.join(dir, entry), { recursive: true, force: true });
+      const remove = () => NodeFSP.rm(NodePath.join(dir, entry), { recursive: true, force: true });
+      await (install.package === "mac-app" ? withoutAsar(remove) : remove());
     }
   }
 }
@@ -235,9 +237,9 @@ export async function placeMacApp(
     `${replacementPrefix(install)}${NodeCrypto.randomBytes(6).toString("hex")}`,
   );
   await NodeFSP.mkdir(container, { mode: 0o700 });
-  const discard = () => NodeFSP.rm(container, { recursive: true, force: true });
+  const discard = () => withoutAsar(() => NodeFSP.rm(container, { recursive: true, force: true }));
   try {
-    const bundle = await extractAppArchive(staged, container);
+    const bundle = await withoutAsar(() => extractAppArchive(staged, container));
     try {
       await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
     } catch (error) {
@@ -289,7 +291,9 @@ export async function swapMacApp(
     throw error;
   }
   await syncDir(parent);
-  await NodeFSP.rm(aside, { recursive: true, force: true }).catch(() => undefined);
+  await withoutAsar(() => NodeFSP.rm(aside, { recursive: true, force: true })).catch(
+    () => undefined,
+  );
   await replacement.discard().catch(() => undefined);
 }
 

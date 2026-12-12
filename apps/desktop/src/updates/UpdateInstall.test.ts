@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { relaunchArguments } from "../app/DesktopLifecycle.ts";
 import { getDesktopScheme } from "../electron/ElectronProtocol.ts";
+import { withoutAsar } from "./UpdateAsar.ts";
 import { fileIdentity, type UpdateInstall } from "./UpdateChannel.ts";
 import {
   failHandoff,
@@ -235,5 +236,28 @@ describe("sameTeam", () => {
     [null, null, true, true],
   ] as const)("running %s, update %s, qualification %s: %s", (running, next, qualify, allowed) => {
     expect(sameTeam(running, next, qualify)).toBe(allowed);
+  });
+});
+
+describe("withoutAsar", () => {
+  const host = process as { noAsar?: boolean };
+
+  it("keeps asar handling off until the last overlapping bundle operation ends", async () => {
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const a = withoutAsar(() => first.promise);
+    const b = withoutAsar(() => second.promise);
+    expect(host.noAsar).toBe(true);
+    first.resolve();
+    await a;
+    expect(host.noAsar).toBe(true);
+    second.resolve();
+    await b;
+    expect(host.noAsar).toBeUndefined();
+  });
+
+  it("restores asar handling when the operation fails", async () => {
+    await expect(withoutAsar(() => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    expect(host.noAsar).toBeUndefined();
   });
 });

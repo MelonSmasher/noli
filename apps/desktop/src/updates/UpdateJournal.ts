@@ -18,6 +18,7 @@ import { msg } from "gt-i18n";
 
 import { m } from "../i18n/messages.ts";
 
+import { withoutAsar } from "./UpdateAsar.ts";
 import { backupName, type UpdateInstall, type UpdatePackage } from "./UpdateChannel.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -185,6 +186,11 @@ export class Journal {
 
   backupPath(id: string): string {
     return NodePath.join(this.path, id, backupName(this.package));
+  }
+
+  /** Runs work that walks or removes a backup of the install; see `withoutAsar`. */
+  bundleWork<T>(work: () => Promise<T>): Promise<T> {
+    return this.package === "mac-app" ? withoutAsar(work) : work();
   }
 
   private async checkDir(): Promise<void> {
@@ -362,7 +368,9 @@ export class Journal {
     try {
       for (const entry of await NodeFSP.readdir(this.path, { withFileTypes: true })) {
         if (entry.isDirectory() && entry.name.startsWith("staging-")) {
-          await NodeFSP.rm(NodePath.join(this.path, entry.name), { recursive: true, force: true });
+          await this.bundleWork(() =>
+            NodeFSP.rm(NodePath.join(this.path, entry.name), { recursive: true, force: true }),
+          );
         }
       }
       if (sweep !== undefined && (await this.read()) === null) await sweep();
@@ -477,8 +485,10 @@ export class LockedJournal {
       // A full bundle copy is large. Drop it unless the record naming it was persisted.
       const recorded = await this.read().catch(() => null);
       if (recorded?.id !== id) {
-        await removeIfPresent(preparing);
-        await removeIfPresent(dir);
+        await this.journal.bundleWork(async () => {
+          await removeIfPresent(preparing);
+          await removeIfPresent(dir);
+        });
       }
       throw error;
     }
@@ -521,7 +531,7 @@ export class LockedJournal {
             message: m(msg`The update backup at ${{ path: dir }} is not a folder.`),
           });
         }
-        await NodeFSP.rm(dir, { recursive: true });
+        await this.journal.bundleWork(() => NodeFSP.rm(dir, { recursive: true }));
       }
     }
     await NodeFSP.unlink(NodePath.join(this.journal.path, "attempt.json"));
