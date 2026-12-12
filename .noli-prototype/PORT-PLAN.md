@@ -13,6 +13,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   2. The owner set the harness direction: a short list of managed harnesses, and no OMP. Section 5.6 is new.
   3. Mesh SSH moved from "not ported" to the port list (sections 5.2 and 12).
   4. The owner answered six of the open decisions. Section 16 records them, and sections 5.2, 5.5, 5.6 and 8 follow them.
+  5. Noli's Antigravity sign-in work, on an unpushed branch, was read and folded into sections 5.4, 5.6, 6.1 and 15.
 
 ## 1. The decisions this plan makes
 
@@ -162,7 +163,7 @@ One service that installs and updates the binaries the server depends on. It is 
 |---|---|---|---|
 | Codex | npm platform package named by the wrapper's `optionalDependencies` | npm SHA-512 | `apps/server/src/provider/CodexInstallation.ts:167` |
 | Claude Code | npm platform package | npm SHA-512 | `apps/server/src/provider/Drivers/ClaudeMaintenance.ts:103` |
-| Antigravity | The vendor's installer, which `apps/server/src/provider/AntigravityInstallation.ts:143` drives today | Read that installer first | T3's own install step |
+| Antigravity | Google's updater manifest, `<updater>/manifests/<platform>.json`, which names `{version, url, sha512}`; the payload is a `.tar.gz` holding one `antigravity` executable, or an `.exe` on Windows | SHA-512 from the manifest | T3's own install step, which also checks a SHA-512 (`apps/server/src/provider/AntigravityInstallation.ts:1163-1219`). Noli's rules for the manifest and archive are in `agy:crates/noli-server/src/provider_cli_updates/antigravity.rs` |
 | Grok Build | The client T3 loads in `packages/provider-cursor/src/server/sdk.ts` | Read that loader first | T3's own install step |
 | Muse Code | Meta's channel feed, `api.meta.ai/muse-code/channels/<channel>` (`packages/provider-muse/src/server/maintenance.ts:102-104`) | Read that updater first | T3's update step. T3 already runs Muse with `MUSE_NO_AUTO_UPDATE=1` (`packages/provider-muse/src/server/sdk.ts:75`) |
 | Kiro | Kiro's own installer | Read it first | Nothing. Kiro updates itself in the background and T3 offers no update (`packages/provider-kiro/src/server/driver.ts:36-37`). A managed install has to switch that off, or accept it and show the version |
@@ -227,7 +228,7 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 |---|---|---|---|
 | `claudeAgent` | Claude Code | Claude sign-in; `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` | Keep. Noli has export, import and refresh for it |
 | `codex` | Codex | ChatGPT sign-in; `auth.json` in a shadow home | Keep. Noli has export, import and refresh for it |
-| `antigravity` | Antigravity | Google account or Gemini Enterprise through the client's `--login`; a profile per instance under `providers/antigravity/<key>` with `GEMINI_HOME` | Keep. T3 already forces the sign-in into the profile and away from the OS keyring (`apps/server/src/provider/antigravityAuthSupport.ts:192,226-232`). Export and refresh are new work. Spike S9 |
+| `antigravity` | Antigravity | Google account through the client's own sign-in; a private profile per account | Keep. Noli has sign-in, export, import and refresh for it on an unpushed branch, run against a real account (below). Spike S9 is reduced to what that run did not cover |
 | `cursor` | Grok Build | The client's sign-in creates an API key; `CURSOR_API_KEY`; `CURSOR_CONFIG_DIR` | Keep. T3 labels this driver Grok Build. A key in the environment, and nothing to refresh `[INFERENCE]`. Spike S10 |
 | `muse` | Muse Code | `muse login` on the host. An inherited `META_API_KEY` is dropped so the login wins (`packages/provider-muse/src/server/driver.ts:91`). Session and weekly limits | Keep. Where it stores the sign-in, and whether Noli can set its home, are not read yet. Spike S11 |
 | `kiro` | Kiro | `kiro-cli login`, including Identity Center. `kiro-cli whoami --format json` reports the account (`packages/provider-kiro/src/server/status.ts:138-153`). `KIRO_API_KEY` | Keep. The same two unknowns. Spike S12 |
@@ -237,7 +238,45 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 | `acpRegistry` | Any ACP agent the user adds | The agent's own | Remove |
 | (none) | OMP | | Not added |
 
-Noli itself reaches subscriptions only through Claude Code and Codex (`noli:docs/gateway/inventory.md:8-11`); its Gemini and xAI support is metered API keys. So Noli has no sign-in code to port for the other five. That work starts from T3's drivers.
+Noli's `staging` reaches subscriptions only through Claude Code and Codex (`noli:docs/gateway/inventory.md:8-11`); its Gemini and xAI support is metered API keys. Antigravity is the exception described next. For Grok Build, Muse Code, Kiro and fx, Noli has no sign-in code to port, and that work starts from T3's drivers.
+
+**Antigravity sign-in already exists in Noli.** It is on branch `noli/a188f49abd4f`, commit `c04397e`: 12 commits on top of `staging`, never pushed. `agy:` below means a path at that commit. The work added Antigravity to Noli's gateway as a third official client; the thread that did it stopped when this fork was chosen.
+
+| Piece | How it works | Source |
+|---|---|---|
+| Profile | A private `HOME`. Every ambient `GEMINI_*`, `GOOGLE_*`, `GCLOUD_*`, `CLOUDSDK_*`, `VERTEX*`, `AGY_*`, `ANTIGRAVITY_*` and `DBUS_*` variable is removed. `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` keeps the sign-in in a file and out of the OS keyring. `AGY_CLI_DISABLE_AUTO_UPDATE=true` (the literal word) stops the client updating itself | `agy:crates/noli-gateway/src/provider/native_cli/antigravity.mjs:185-198` |
+| Token file | `<home>/.gemini/antigravity-cli/antigravity-oauth-token`: JSON with `token{access_token, refresh_token, expiry}` and `id_token_email` | `antigravity.mjs:499-501,624-631` |
+| Sign-in | `antigravity login --no-browser` prints a Google link; the user opens it and pastes the code back. The client owns the exchange. The code prompt closes after 5 minutes. It works for a machine with no browser | `antigravity.mjs:1163-1226` |
+| Account check | After sign-in, `antigravity usage --json` must succeed. A new Google account can fail an eligibility check; the client prints a Google verification link, which the same sign-in shows, and the check repeats until 9 minutes after the sign-in began | `antigravity.mjs:676-700,1193-1207` |
+| Identity and plan | Email from the token file. Plan from the client's ACP `session/new` reply | `antigravity.mjs:700-745` |
+| Export and import | The token file's JSON is the credential, format `antigravity`. Import writes the file and drops `refresh_token` unless this machine owns refresh | `antigravity.mjs:1255-1275`; `agy:crates/noli-gateway/src/auth/native.rs` |
+| Access only | A profile with no refresh token refuses to start a request within 30 s of expiry and asks the refresh owner | `antigravity.mjs:632-637` |
+| Refresh | The client renews only a token it believes has expired, and only when a request needs one. So the owner rewrites the file's `expiry` into the past, runs `usage --json`, and checks that the access token changed. If it did not, the old file is put back | `antigravity.mjs:1227-1254` |
+| Quota | `antigravity usage --json` reports groups: `gemini-5h` and `gemini-weekly` gate Gemini models, `3p-5h` and `3p-weekly` gate every other model | `antigravity.mjs:485-493,686-699`; `agy:docs/gateway/inventory.md:281` onward |
+
+What was run against a real account (client 1.5.28 and 1.5.29, a Google AI Pro plan), according to that thread's own reports:
+
+| Checked | Result |
+|---|---|
+| Sign-in through the worker, and again through a release build of the server with its vault | Completed; the account was stored with its plan and five models |
+| A profile holding the access token only | Inference worked |
+| Renewal, twice | A new access token each time, valid for 60 minutes. The refresh token did not change |
+| Credentials carried to a second machine | Not run. There was no Mesh test for them |
+| Sign-in from the app's own screen | Not run |
+
+What does not carry over: the model-call gate, the loopback tool server, the history replay and Noli's own system prompt for these models. They exist because Noli ran OMP as the agent and used the client only for inference. In the fork the client is the agent.
+
+What the fork should take from it:
+
+- **Use Noli's profile method in T3's driver.** T3 signs in with `agy acp --login` and pretends to be an SSH session so the client avoids the keyring, because the switch it sets, `AGY_ACP_FORCE_FILE_STORAGE`, is ignored by the 1.5 client (`apps/server/src/provider/antigravityAuthSupport.ts:226-232`). Noli's private `HOME` with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` did the same job on a real account without the pretence.
+- **Google does not rotate the refresh token.** Two machines holding it do not invalidate each other, so the refresh lease is here for containment, not correctness. The cost is on the other side: a machine removed from the fleet keeps a working refresh token, so removing one means signing the account in again. Noli marks the account `credential_replacement_required` (`agy:crates/noli-gateway/src/auth/refresh.rs`).
+- **Tokens last one hour.** In Noli each renewal retired the worker and forced a slow history replay. In the fork the conversation lives in the client's own profile, so a relaunch between turns resumes natively. Renew before a turn starts when little time is left.
+- **A 429 from Google is not always a spent quota.** On 2026-12-11 Google answered `RESOURCE_EXHAUSTED` to requests whose system prompt contained certain passages of OMP's prompt, on an account with almost unused quota (`agy:docs/gateway/antigravity-prompt.md`). T3 appends its own instructions to this client's system prompt, and prewalk will add more. Before the fallback router cools an Antigravity account on a 429, read `usage --json`; if no group is spent, report a refused prompt, not a limit.
+- **The client drops tool definitions past about 22,000 tokens without saying so** (`agy:docs/gateway/inventory.md`, "Known gaps"). T3 gives the client its MCP tools, so a large tool set can lose tools silently.
+- **These are client internals, not documented interfaces:** the token file's path and format and the `AGY_CLI_*` switches. Pin the client version and fail closed when a release changes them.
+- **Terms.** Noli's notes record that Google's terms restrict this use, and that the owner accepted that for their own accounts, which is not Google's permission (`agy:docs/gateway/inventory.md:283-287`). That carries over unchanged.
+
+The branch exists only in the owner's local Noli repository. Push it before the port starts, or this section's sources cannot be read.
 
 **What "managed" changes in the fork.**
 
@@ -280,7 +319,7 @@ Noli itself reaches subscriptions only through Claude Code and Codex (`noli:docs
 - **Homes.** One managed home per driver, shared by all its accounts, so any account can resume any session:
   - Codex: shared `homePath`, and a `shadowHomePath` per account holding only `auth.json`. This is T3's existing layout (`settings.ts:767-785`).
   - Claude: one managed `CLAUDE_CONFIG_DIR`, and the account's access token in `CLAUDE_CODE_OAUTH_TOKEN`. Noli launches Claude Code this way (`noli:crates/noli-gateway/src/provider/native_cli/claude.mjs:493,505`). It also avoids the macOS Keychain entry that Claude Code names after the directory path (`ClaudeHome.ts:162`). Spike S1.
-  - Antigravity: T3's profile per instance (`antigravityAuthSupport.ts:192`), one per account. Its Google sign-in carries a refresh token, so it needs the lease of section 6.2. Whether two accounts can share one session store is unknown. Spike S9.
+  - Antigravity: one private `HOME` per account, as Noli's branch does (section 5.6). Sessions get the token file without its refresh token. Whether two accounts can share one conversation store is unknown.
   - Grok Build: one managed `CURSOR_CONFIG_DIR`, with the account's key in `CURSOR_API_KEY`. A key needs no refresher `[INFERENCE]`. Spike S10.
   - Muse Code, Kiro and fx: one managed home each if the client lets Noli set it, otherwise one per account. fx takes `FX_HOME`. Spikes S11 to S13.
 - **Sign-in.** Keep T3's sign-in screens (`ProviderAuthenticationSection`, `ProviderAuthTerminal`, `ChatGptConnectionButton`). After a sign-in, export the vendor credential into the vault and remove it from the home. The native formats and the export, import and refresh calls are in `noli:crates/noli-gateway/src/auth/native.rs` (177 lines) and the `credentials`, `importCredentials` and `refresh` methods of `native_cli/{worker,claude,codex}.mjs`. Those scripts are plain JavaScript; drop their `infer` path.
@@ -694,7 +733,7 @@ Each is small, and each can change a design above.
 | S6 | Replay the prototype on upstream `main` | The gates in `checks/gate.mjs` and the Mesh checks pass | Stay on v0.1.15 and accept a hard fork |
 | S7 | Phone: the loopback forwarder across suspend and resume | Connections recover without a new pairing | A custom socket transport in `packages/client-runtime` |
 | S8 | Updater against a loopback feed, as Noli qualifies it: an older packaged build updates to a newer one on each of the three systems, helper inside | Each installs, relaunches and passes the health check; the helper still runs; an interrupted install shows the recovery notice | Per-system fixes before M1 closes; `electron-updater` for macOS only |
-| S9 | Antigravity: take the Google sign-in out of one profile, write it into a fresh profile on a second machine, and refresh on one machine only | Sessions run on both; no OS keyring entry; the second machine never refreshes | Antigravity accounts are "This machine only" |
+| S9 | Antigravity, the two things Noli's real-account run did not cover: write an exported token file into a fresh profile on a second machine; and rewrite the access token in a profile while its client is running a turn | Sessions run on the second machine with nothing in the OS keyring; the running client picks up the new token, or fails in a way the server can resume from | Renew only between turns and resume natively; if the second machine fails, Antigravity accounts are "This machine only" |
 | S10 | Grok Build: a managed `CURSOR_CONFIG_DIR` with the account key in `CURSOR_API_KEY` | Sessions run with nothing read from the user's own config; the key works on a second machine | Grok Build accounts are "This machine only" |
 | S11 | Muse Code: sign in inside a home Noli sets, take the credential out, and use it on a second machine | Sessions run on both; nothing in the OS keyring; nothing read from the user's home | Muse Code accounts are "This machine only" |
 | S12 | Kiro: the same, and switch off its background self-update | As S11, and the managed version stays the installed one | Kiro accounts are "This machine only"; version skew is shown, not prevented |
