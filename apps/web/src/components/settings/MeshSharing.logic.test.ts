@@ -1,0 +1,65 @@
+import type { FleetPeerStatus, FleetView } from "@noli/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { fleetPeerSharing } from "./MeshSharing.logic";
+
+const transport = "server.peer";
+const peer: FleetPeerStatus = {
+  transport,
+  direction: "server",
+  name: "Peer",
+  author: "author-1",
+  problem: null,
+  lastExchangeMs: null,
+};
+const view = (overrides: Partial<FleetView> = {}, peerOverrides: Partial<FleetPeerStatus> = {}) =>
+  ({
+    status: { group: "group-1", recovering: false, peers: [{ ...peer, ...peerOverrides }] },
+    grants: [],
+    conflicts: [],
+    machineSettings: [],
+    ...overrides,
+  }) satisfies FleetView;
+
+describe("fleetPeerSharing", () => {
+  it("offers settings by default and accounts only by explicit grant", () => {
+    expect(fleetPeerSharing(view(), transport, true)).toEqual({
+      domains: [
+        { domain: "fleet.policy", granted: true },
+        { domain: "fleet.accounts", granted: false },
+      ],
+      blocked: null,
+    });
+    const flipped = view({
+      grants: [
+        { transport, domain: "fleet.policy", granted: false },
+        { transport, domain: "fleet.accounts", granted: true },
+        { transport: "server.other", domain: "fleet.policy", granted: true },
+      ],
+    });
+    expect(fleetPeerSharing(flipped, transport, true)?.domains).toEqual([
+      { domain: "fleet.policy", granted: false },
+      { domain: "fleet.accounts", granted: true },
+    ]);
+  });
+
+  it("blocks changes outside the fleet or without access, and hides peers without fleet sync", () => {
+    expect(fleetPeerSharing(view(), "server.unknown", true)).toBeNull();
+    expect(fleetPeerSharing(view({}, { problem: "key_changed" }), transport, true)?.blocked).toBe(
+      "not_in_fleet",
+    );
+    expect(fleetPeerSharing(view({}, { author: null }), transport, true)?.blocked).toBe(
+      "not_in_fleet",
+    );
+    expect(
+      fleetPeerSharing(
+        view({ status: { group: null, recovering: false, peers: [peer] } }),
+        transport,
+        true,
+      )?.blocked,
+    ).toBe("not_in_fleet");
+    expect(fleetPeerSharing(view({}, { problem: "unreachable" }), transport, false)?.blocked).toBe(
+      "no_access",
+    );
+  });
+});

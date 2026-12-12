@@ -20183,7 +20183,6 @@
   "ef9a0b664f081c98": "Warte auf die erste Synchronisierung der Einstellungen.",
   "54a828a16d37dd06": "Einstellungen synchronisiert",
   "f5c87b5c5fb18b76": "Neuen Schlüssel bestätigen",
-  "7726afb86619404d": "Einstellungen teilen",
   "759d53c4b1485702": ["Rechner sind uneins über ", ["setting"]],
   "0a4e181022bfbe3d": "Jeder behält seinen eigenen Wert, bis du einen für alle Rechner auswählst.",
   "8b9b74583436506f": "Der eigene Wert dieses Rechners hat zwei Versionen; wähle eine.",
@@ -20223,5 +20222,13 @@
     " auf diesem Rechner eingibst."
   ],
   "76ce876def907557": "Er nennt eine Adresse in einem privaten Netzwerk, deshalb erhalten deine anderen Rechner ihn nicht.",
-  "bde7e651d85fe89b": "claude.md agents.md gemini.md regeln gedächtnis prompt jeder agent global anweisungen"
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md regeln gedächtnis prompt jeder agent global anweisungen",
+  "90cf510e0f6a16f2": "Einstellungen",
+  "5d460607485d6770": "Einstellungen, die du zwischen Rechnern teilst.",
+  "23c65abeefc99805": "Konten",
+  "14fd79392974d97c": "Die Anbieterkonten, die du hinzugefügt hast. Anmeldungen werden noch nicht geteilt.",
+  "4d3f4841355b39a1": "Konten und Einstellungen teilen",
+  "e28e4787b9c6c376": "Du kannst das ändern, sobald er mit der Flotte dieses Rechners synchronisiert.",
+  "3f06553ad50ef5c2": "Dieses Gerät kann nicht ändern, was geteilt wird.",
+  "c0eaa784499b3bef": "Die Freigabe wurde nicht geändert. Versuche es erneut."
 }

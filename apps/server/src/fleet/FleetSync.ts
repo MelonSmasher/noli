@@ -13,6 +13,7 @@ import {
   type FleetView,
   type ServerSettings,
   decodeFleetPolicyValue,
+  fleetPeerProblemExcludes,
 } from "@noli/contracts";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -44,13 +45,6 @@ const FRAME_TIMEOUT = Duration.seconds(60);
 const RETRY_DELAY = Duration.seconds(30);
 /** Each round pages at most one bounded envelope each way. */
 const MAX_ROUNDS = 16;
-/** Peers that refused this machine, or failed the capability probe, are not members. */
-const EXCLUDING: ReadonlySet<FleetPeerProblem> = new Set([
-  "not_allowed",
-  "probe_failed",
-  "group_mismatch",
-  "key_changed",
-]);
 
 export const serverTransport = (instanceId: string) => `server.${instanceId}`;
 export const controllerTransport = (controllerId: string) => `controller.${controllerId}`;
@@ -156,7 +150,7 @@ const make = Effect.gen(function* () {
     const joined = group ?? (authority.group.startsWith("solo.") ? undefined : authority.group);
     if (joined === undefined) return;
     const eligible = [...states.values()]
-      .filter((state) => state.problem === null || !EXCLUDING.has(state.problem))
+      .filter((state) => state.problem === null || !fleetPeerProblemExcludes(state.problem))
       .map((state) => state.transport);
     yield* policy.join({ group: joined, members: yield* peers.members(eligible) });
   });
@@ -208,7 +202,7 @@ const make = Effect.gen(function* () {
   const setProblem = Effect.fnUntraced(function* (state: PeerState, problem: FleetPeerProblem) {
     state.problem = problem;
     state.ready = false;
-    if (EXCLUDING.has(problem)) yield* refreshMembership();
+    if (fleetPeerProblemExcludes(problem)) yield* refreshMembership();
   });
 
   // One request; a refusal or failure becomes the peer's problem and ends the exchange.

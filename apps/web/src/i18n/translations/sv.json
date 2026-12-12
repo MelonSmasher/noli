@@ -20041,7 +20041,6 @@
   "ef9a0b664f081c98": "Väntar på den första synkningen av inställningar.",
   "54a828a16d37dd06": "Inställningar synkade",
   "f5c87b5c5fb18b76": "Godkänn ny nyckel",
-  "7726afb86619404d": "Dela inställningar",
   "759d53c4b1485702": ["Datorerna är oense om ", ["setting"]],
   "0a4e181022bfbe3d": "Var och en behåller sitt eget värde tills du väljer ett för alla datorer.",
   "8b9b74583436506f": "Den här datorns eget värde har två versioner; välj en.",
@@ -20081,5 +20080,13 @@
     " på den här datorn."
   ],
   "76ce876def907557": "Den pekar på en adress i ett privat nätverk, så dina andra datorer får den inte.",
-  "bde7e651d85fe89b": "claude.md agents.md gemini.md regler minne prompt alla agenter global instruktioner"
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md regler minne prompt alla agenter global instruktioner",
+  "90cf510e0f6a16f2": "Inställningar",
+  "5d460607485d6770": "Inställningar som du delar mellan datorer.",
+  "23c65abeefc99805": "Konton",
+  "14fd79392974d97c": "Leverantörskontona du har lagt till. Inloggningar delas inte än.",
+  "4d3f4841355b39a1": "Dela konton och inställningar",
+  "e28e4787b9c6c376": "Du kan ändra detta när den synkar med den här datorns flotta.",
+  "3f06553ad50ef5c2": "Den här enheten kan inte ändra vad som delas.",
+  "c0eaa784499b3bef": "Delningen ändrades inte. Försök igen."
 }

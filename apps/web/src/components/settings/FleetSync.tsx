@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   type EnvironmentId,
-  FLEET_POLICY_DOMAIN,
   type FleetDesiredValue,
   type FleetPeerStatus,
   type FleetView,
@@ -13,9 +12,9 @@ import { fleet } from "~/mesh/fleet";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
-import { Switch } from "../ui/switch";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useFleetView } from "./FleetScopeMarker";
+import { MeshSharing } from "./MeshSharing";
 import { SettingsRow } from "./settingsLayout";
 
 function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
@@ -49,7 +48,7 @@ function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
   }
 }
 
-/** The sync line and the shared-settings switch for one paired machine, once it is a fleet peer. */
+/** The sync line and the sharing switches for one paired machine, once it is a fleet peer. */
 export function FleetPeerSync({ transport }: { readonly transport: string }) {
   const environmentId = usePrimaryEnvironmentId();
   const view = useFleetView(environmentId);
@@ -75,53 +74,35 @@ function PeerSync({
   readonly transport: string;
 }) {
   const gt = useGT();
-  const canManage = useAtomValue(fleet.setGrant.permissionAtom(environmentId));
-  const setGrant = useAtomCommand(fleet.setGrant);
+  const canApprove = useAtomValue(fleet.approveKey.permissionAtom(environmentId));
   const approveKey = useAtomCommand(fleet.approveKey);
   const [pending, setPending] = useState(false);
   const peer = view.status.peers.find((candidate) => candidate.transport === transport);
   if (peer === undefined) return null;
-  const granted =
-    view.grants.find(
-      (grant) => grant.transport === transport && grant.domain === FLEET_POLICY_DOMAIN,
-    )?.granted ?? true;
   const run = async (action: () => Promise<unknown>) => {
     setPending(true);
     await action();
     setPending(false);
   };
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <span>
-        <PeerSyncText peer={peer} />
-      </span>
-      {peer.problem === "key_changed" && canManage ? (
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={pending}
-          onClick={() => void run(() => approveKey({ environmentId, input: { transport } }))}
-        >
-          {gt`Approve new key`}
-        </Button>
-      ) : null}
-      <label className="inline-flex items-center gap-1.5">
-        <Switch
-          size="sm"
-          checked={granted}
-          disabled={pending || !canManage}
-          onCheckedChange={(checked) =>
-            void run(() =>
-              setGrant({
-                environmentId,
-                input: { transport, domain: FLEET_POLICY_DOMAIN, granted: Boolean(checked) },
-              }),
-            )
-          }
-        />
-        {gt`Share settings`}
-      </label>
-    </div>
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>
+          <PeerSyncText peer={peer} />
+        </span>
+        {peer.problem === "key_changed" && canApprove ? (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={pending}
+            onClick={() => void run(() => approveKey({ environmentId, input: { transport } }))}
+          >
+            {gt`Approve new key`}
+          </Button>
+        ) : null}
+      </div>
+      <MeshSharing environmentId={environmentId} view={view} transport={transport} />
+    </>
   );
 }
 

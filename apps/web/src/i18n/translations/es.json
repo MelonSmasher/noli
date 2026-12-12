@@ -20156,7 +20156,6 @@
   "ef9a0b664f081c98": "Esperando la primera sincronización de la configuración.",
   "54a828a16d37dd06": "Configuración sincronizada",
   "f5c87b5c5fb18b76": "Aprobar clave nueva",
-  "7726afb86619404d": "Compartir configuración",
   "759d53c4b1485702": ["Las máquinas no coinciden en ", ["setting"]],
   "0a4e181022bfbe3d": "Cada una conserva su propio valor hasta que elijas uno para todas las máquinas.",
   "8b9b74583436506f": "El valor propio de esta máquina tiene dos versiones; elige una.",
@@ -20196,5 +20195,13 @@
     " en esta máquina."
   ],
   "76ce876def907557": "Indica una dirección de una red privada, así que tus otras máquinas no lo reciben.",
-  "bde7e651d85fe89b": "claude.md agents.md gemini.md reglas memoria prompt todos los agentes global instrucciones"
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md reglas memoria prompt todos los agentes global instrucciones",
+  "90cf510e0f6a16f2": "Ajustes",
+  "5d460607485d6770": "Ajustes que compartes entre máquinas.",
+  "23c65abeefc99805": "Cuentas",
+  "14fd79392974d97c": "Las cuentas de proveedor que añadiste. Los inicios de sesión aún no se comparten.",
+  "4d3f4841355b39a1": "Compartir cuentas y ajustes",
+  "e28e4787b9c6c376": "Podrás cambiarlo cuando se sincronice con la flota de esta máquina.",
+  "3f06553ad50ef5c2": "Este dispositivo no puede cambiar lo que se comparte.",
+  "c0eaa784499b3bef": "No se cambió lo que se comparte. Vuelve a intentarlo."
 }

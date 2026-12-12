@@ -20234,7 +20234,6 @@
   "ef9a0b664f081c98": "En attente de la première synchronisation des réglages.",
   "54a828a16d37dd06": "Réglages synchronisés",
   "f5c87b5c5fb18b76": "Approuver la nouvelle clé",
-  "7726afb86619404d": "Partager les réglages",
   "759d53c4b1485702": ["Les machines ne sont pas d'accord sur ", ["setting"]],
   "0a4e181022bfbe3d": "Chacune garde sa propre valeur jusqu'à ce que vous en choisissiez une pour toutes les machines.",
   "8b9b74583436506f": "La valeur propre à cette machine a deux versions ; choisissez-en une.",
@@ -20274,5 +20273,13 @@
     " sur cette machine."
   ],
   "76ce876def907557": "Il désigne une adresse sur un réseau privé ; vos autres machines ne le reçoivent donc pas.",
-  "bde7e651d85fe89b": "claude.md agents.md gemini.md règles mémoire prompt chaque agent global instructions"
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md règles mémoire prompt chaque agent global instructions",
+  "90cf510e0f6a16f2": "Réglages",
+  "5d460607485d6770": "Les réglages que vous partagez entre les machines.",
+  "23c65abeefc99805": "Comptes",
+  "14fd79392974d97c": "Les comptes de fournisseur que vous avez ajoutés. Les connexions ne sont pas encore partagées.",
+  "4d3f4841355b39a1": "Partager comptes et réglages",
+  "e28e4787b9c6c376": "Vous pourrez les modifier dès qu'elle se synchronise avec la flotte de cette machine.",
+  "3f06553ad50ef5c2": "Cet appareil ne peut pas modifier ce qui est partagé.",
+  "c0eaa784499b3bef": "Le partage n'a pas changé. Réessayez."
 }

@@ -19966,7 +19966,6 @@
   "ef9a0b664f081c98": "Waiting for the first settings sync.",
   "54a828a16d37dd06": "Settings synced",
   "f5c87b5c5fb18b76": "Approve new key",
-  "7726afb86619404d": "Share settings",
   "759d53c4b1485702": ["Machines disagree on ", ["setting"]],
   "0a4e181022bfbe3d": "Each keeps its own value until you pick one for every machine.",
   "8b9b74583436506f": "This machine's own value has two versions; pick one.",
@@ -20006,5 +20005,13 @@
     " on this machine."
   ],
   "76ce876def907557": "It names an address on a private network, so your other machines don't get it.",
-  "bde7e651d85fe89b": "claude.md agents.md gemini.md rules memory prompt every agent global"
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md rules memory prompt every agent global",
+  "90cf510e0f6a16f2": "Settings",
+  "5d460607485d6770": "Settings you share across machines.",
+  "23c65abeefc99805": "Accounts",
+  "14fd79392974d97c": "The provider accounts you added. Sign-ins are not shared yet.",
+  "4d3f4841355b39a1": "Share accounts and settings",
+  "e28e4787b9c6c376": "You can change these once it syncs with this machine's fleet.",
+  "3f06553ad50ef5c2": "This device cannot change what is shared.",
+  "c0eaa784499b3bef": "Sharing did not change. Try again."
 }

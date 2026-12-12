@@ -505,6 +505,16 @@ export const FleetPeerProblem = Schema.Literals([
 ]);
 export type FleetPeerProblem = typeof FleetPeerProblem.Type;
 
+const EXCLUDING_PROBLEMS: Partial<Record<FleetPeerProblem, true>> = {
+  not_allowed: true,
+  probe_failed: true,
+  group_mismatch: true,
+  key_changed: true,
+};
+/** Peers that refused this machine, or failed the capability probe, are not fleet members. */
+export const fleetPeerProblemExcludes = (problem: FleetPeerProblem): boolean =>
+  EXCLUDING_PROBLEMS[problem] === true;
+
 export const FleetPeerStatus = Schema.Struct({
   /** `server.<instanceId>` for a server this machine dials, `controller.<id>` for one that dials it. */
   transport: Schema.String,

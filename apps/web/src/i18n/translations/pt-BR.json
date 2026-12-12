@@ -20170,7 +20170,6 @@
   "ef9a0b664f081c98": "Aguardando a primeira sincronização das configurações.",
   "54a828a16d37dd06": "Configurações sincronizadas",
   "f5c87b5c5fb18b76": "Aprovar chave nova",
-  "7726afb86619404d": "Compartilhar configurações",
   "759d53c4b1485702": ["As máquinas discordam sobre ", ["setting"]],
   "0a4e181022bfbe3d": "Cada uma mantém o próprio valor até você escolher um para todas as máquinas.",
   "8b9b74583436506f": "O valor próprio desta máquina tem duas versões; escolha uma.",
@@ -20210,5 +20209,13 @@
     " nesta máquina."
   ],
   "76ce876def907557": "Ele aponta para um endereço de rede privada, então suas outras máquinas não o recebem.",
-  "bde7e651d85fe89b": "claude.md agents.md gemini.md regras memória prompt todo agente global instruções"
+  "bde7e651d85fe89b": "claude.md agents.md gemini.md regras memória prompt todo agente global instruções",
+  "90cf510e0f6a16f2": "Configurações",
+  "5d460607485d6770": "Configurações que você compartilha entre as máquinas.",
+  "23c65abeefc99805": "Contas",
+  "14fd79392974d97c": "As contas de provedor que você adicionou. Os logins ainda não são compartilhados.",
+  "4d3f4841355b39a1": "Compartilhar contas e configurações",
+  "e28e4787b9c6c376": "Você poderá alterar isso quando ela sincronizar com a frota desta máquina.",
+  "3f06553ad50ef5c2": "Este dispositivo não pode alterar o que é compartilhado.",
+  "c0eaa784499b3bef": "O compartilhamento não mudou. Tente novamente."
 }
