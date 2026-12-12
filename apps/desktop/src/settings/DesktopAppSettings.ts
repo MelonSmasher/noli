@@ -132,7 +132,7 @@ export class DesktopAppSettings extends Context.Service<
   {
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
-    /** The settings once `load` has read them; waits until then. */
+    /** The current settings, once `load` has read the file; waits until then. */
     readonly loaded: Effect.Effect<DesktopSettings>;
     readonly setMainWindowBounds: (
       bounds: DesktopWindowBounds,
@@ -457,7 +457,7 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslDistro(settings, distro));
     }),
-    loaded: Deferred.await(loaded),
+    loaded: Deferred.await(loaded).pipe(Effect.andThen(SynchronizedRef.get(settingsRef))),
     setUpdateChecksEnabled: Effect.fn("desktop.settings.setUpdateChecksEnabled")(
       function* (enabled) {
         yield* Effect.annotateCurrentSpan({ enabled });
