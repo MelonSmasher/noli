@@ -6,8 +6,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
-import { BINARY_EXTENSIONS, isOpaqueToken, KEPT_PATHS } from "./lib/rebrand-table.ts";
-import { rebrandPath, rebrandText } from "./rebrand.ts";
+import { isOpaqueToken, KEPT_PATHS } from "./lib/rebrand-table.ts";
+import { readTrackedText, rebrandPath, rebrandText } from "./rebrand.ts";
 
 const ROOT = NodePath.resolve(import.meta.dirname, "..");
 
@@ -32,11 +32,9 @@ for (const file of files) {
   if (KEPT_PATHS.some((pattern) => pattern.test(file))) continue;
   if (rebrandPath(file) !== file) findings.push(`${file}: the path names T3`);
   const absolute = NodePath.join(ROOT, file);
-  if (BINARY_EXTENSIONS[NodePath.extname(file).toLowerCase()] === true) continue;
   if (NodeFS.lstatSync(absolute, { throwIfNoEntry: false })?.isFile() !== true) continue;
-  const bytes = NodeFS.readFileSync(absolute, { flag: "r" });
-  if (bytes.subarray(0, 8000).includes(0)) continue;
-  const text = bytes.toString("utf8");
+  const text = readTrackedText(absolute, file);
+  if (text === undefined) continue;
   // The rules never add or remove a line break, so the renamed lines pair up with the originals.
   const lines = text.split("\n");
   const renamed = rebrandText(text, file).split("\n");

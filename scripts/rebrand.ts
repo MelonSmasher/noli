@@ -7,6 +7,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as NodeZlib from "node:zlib";
 
 import {
   BINARY_EXTENSIONS,
@@ -59,6 +60,24 @@ export const rebrandPath = (path: string): string =>
     .split("/")
     .map((segment) => applyRules(segment, CONTENT_RULES, path))
     .join("/");
+
+/**
+ * A tracked file's text, gunzipped when it is a `.gz` (captured eval templates); undefined for
+ * binary content.
+ */
+export const readTrackedText = (absolute: string, file: string): string | undefined => {
+  const gzipped = file.endsWith(".gz");
+  if (!gzipped && BINARY_EXTENSIONS[NodePath.extname(file).toLowerCase()] === true) return;
+  const raw = NodeFS.readFileSync(absolute);
+  const bytes = gzipped ? NodeZlib.gunzipSync(raw) : raw;
+  return bytes.subarray(0, 8000).includes(0) ? undefined : bytes.toString("utf8");
+};
+
+const writeTrackedText = (absolute: string, file: string, text: string) =>
+  NodeFS.writeFileSync(
+    absolute,
+    file.endsWith(".gz") ? NodeZlib.gzipSync(text, { level: 9 }) : text,
+  );
 
 const isRemoved = (path: string) =>
   REMOVED_PATHS.some((removed) =>
@@ -215,16 +234,12 @@ export const rebrandTree = (tree: string) => {
     const absolute = NodePath.join(tree, file);
     const stat = NodeFS.lstatSync(absolute, { throwIfNoEntry: false });
     if (stat === undefined || !stat.isFile()) continue;
-    const bytes = NodeFS.readFileSync(absolute);
-    const binary =
-      BINARY_EXTENSIONS[NodePath.extname(file).toLowerCase()] === true ||
-      bytes.subarray(0, 8000).includes(0);
-    if (binary) continue;
-    const text = bytes.toString("utf8");
+    const text = readTrackedText(absolute, file);
+    if (text === undefined) continue;
     const renamed = rebrandText(text, file);
     if (renamed === text) continue;
-    NodeFS.writeFileSync(absolute, renamed);
-    rewritten.add(file);
+    writeTrackedText(absolute, file, renamed);
+    if (!file.endsWith(".gz")) rewritten.add(file);
   }
 
   const moves = remaining
