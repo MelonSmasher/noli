@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily rehearsal of the newest upstream nightly merge (Noli)
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -599,7 +599,9 @@ export const KEPT_PATHS: ReadonlyArray<RegExp> = [
   /^apps\/[^/]+\/deps\/[^/]+\.tgz$/,
   /^\.repos\//,
   /^\.noli-prototype\//,
-  /^scripts\/(?:rebrand(?:\.test)?|check-identity)\.ts$/,
+  // The fork's own tools for upstream: they name upstream on purpose.
+  /^scripts\/(?:rebrand(?:\.test)?|check-identity|upstream-sync|upstream-report)\.ts$/,
+  /^scripts\/lib\/upstream(?:\.test)?\.ts$/,
   /^scripts\/lib\/rebrand-table\.ts$/,
 ];
 

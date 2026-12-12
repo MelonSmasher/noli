@@ -1,0 +1,92 @@
+[
+  {
+    "file": "apps/desktop/src/main.ts",
+    "symbol": "DesktopLegacyNoliHome.findDesktopLegacyNoliHomeMarker, DesktopLegacyNoliHome.refuseLegacyNoliHome",
+    "purpose": "Refuse to start the desktop app on a Noli 0.1.x data directory"
+  },
+  {
+    "file": "apps/server/src/os-jank.ts",
+    "symbol": "ensureNotLegacyNoliHome",
+    "purpose": "Refuse to open a Noli 0.1.x base directory when the server resolves its home"
+  },
+  {
+    "file": "apps/server/src/cli/browser.ts",
+    "symbol": "ensureNotLegacyNoliHome",
+    "purpose": "Refuse a Noli 0.1.x home before the browser command reads it"
+  },
+  {
+    "file": "apps/server/src/binCli.ts",
+    "symbol": "meshCommand",
+    "purpose": "Register the `noli mesh` CLI subcommand"
+  },
+  {
+    "file": "apps/server/src/server.ts",
+    "symbol": "Mesh.layer, MeshControl.layer, MeshForward.layer, MeshHelper.layer, MeshHttp.layerRoutes, MeshHttp.layerIngressGate, MeshIngress.layer, MeshIngress.MeshIngress, MeshPaths.layer, MeshSessions.layer",
+    "purpose": "Wire Noli Mesh into the server: helper, control socket, ingress attached to the HTTP server, routes and the ingress gate"
+  },
+  {
+    "file": "apps/server/src/auth/EnvironmentAuth.ts",
+    "symbol": "MeshIngress.MeshIngress, MeshIngress.sessionAdmitted, MeshIngress.layerNone",
+    "purpose": "Admit on a Mesh-handed connection only its own controller's session; CLI runtime has no ingress"
+  },
+  {
+    "file": "apps/server/src/ws.ts",
+    "symbol": "testDriversEnabled",
+    "purpose": "Advertise the test drivers in the server config when enabled"
+  },
+  {
+    "file": "apps/server/src/provider/ProviderInstanceRegistryHydration.ts",
+    "symbol": "TEST_DRIVERS, testDriversEnabled, TestDriversEnv",
+    "purpose": "Register the local ACP test drivers beside the built-in drivers when enabled"
+  },
+  {
+    "file": "packages/client-runtime/src/providerClients.ts",
+    "symbol": "localAcpClient",
+    "purpose": "Register the local ACP test provider's client"
+  },
+  {
+    "file": "packages/contracts/src/index.ts",
+    "symbol": "export * from \"./mesh.ts\"",
+    "purpose": "Export the Mesh wire contracts from the contracts package"
+  },
+  {
+    "file": "apps/web/src/components/settings/ConnectionsSettings.tsx",
+    "symbol": "MeshSettings",
+    "purpose": "Mount the Mesh settings panel in Connections"
+  },
+  {
+    "file": "apps/web/src/components/settings/EnvironmentRow.tsx",
+    "symbol": "isMeshConnectionTarget",
+    "purpose": "Label an environment reached through Noli Mesh"
+  },
+  {
+    "file": "apps/web/src/connection/platform.ts",
+    "symbol": "MeshApi.openRoute, MeshApi.status, meshConnectionId, MeshPairedServer",
+    "purpose": "Register paired machines as connections over Mesh routes"
+  },
+  {
+    "file": "apps/server/src/auth/EnvironmentAuth.test.ts",
+    "symbol": "MeshIngress.layerNone",
+    "purpose": "Test layer: provide the ingress without Mesh"
+  },
+  {
+    "file": "apps/server/src/auth/McpOAuth.test.ts",
+    "symbol": "MeshIngress.layerNone",
+    "purpose": "Test layer: provide the ingress without Mesh"
+  },
+  {
+    "file": "apps/server/src/auth/http.test.ts",
+    "symbol": "MeshIngress.layerNone",
+    "purpose": "Test layer: provide the ingress without Mesh"
+  },
+  {
+    "file": "apps/server/src/mcp/McpHttpServer.test.ts",
+    "symbol": "MeshIngress.layerNone",
+    "purpose": "Test layer: provide the ingress without Mesh"
+  },
+  {
+    "file": "apps/server/src/peer/PeerLinks.testkit.ts",
+    "symbol": "MeshIngress.layerNone",
+    "purpose": "Test layer: provide the ingress without Mesh"
+  }
+]
