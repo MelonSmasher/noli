@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -134,12 +135,52 @@ it.layer(layerDeps)("AccountStore", (it) => {
       const store = yield* openStore;
       const added = yield* store.add({ kind: "codex" });
       vault.set(`account:${added.id}:codex-chatgpt`, Uint8Array.from([1]));
+      vault.set(`account:${added.id}:antigravity`, Uint8Array.from([2]));
 
       yield* store.remove(added.id);
       assert.isUndefined((yield* store.list).find((account) => account.id === added.id));
       assert.isFalse(vault.has(`account:${added.id}:codex-chatgpt`));
+      assert.isFalse(vault.has(`account:${added.id}:antigravity`));
       const missing = yield* store.remove(added.id).pipe(Effect.flip);
       assert.strictEqual(missing._tag, "AccountNotFoundError");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps an API key only in the vault, ready at once, and removes it with the account",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* openStore;
+        const added = yield* store.add({
+          kind: "antigravity-api-key",
+          apiKey: Redacted.make("AIza-secret-key"),
+        });
+        const ref = `account:${added.id}:antigravity-api-key`;
+        assert.strictEqual(added.state, "ready");
+        assert.strictEqual(added.credentialGeneration, 1);
+        assert.strictEqual(new TextDecoder().decode(vault.get(ref)), "AIza-secret-key");
+
+        const config = yield* ServerConfig.ServerConfig;
+        const file = (yield* Path.Path).join(config.stateDir, "accounts.json");
+        assert.notInclude(yield* (yield* FileSystem.FileSystem).readFileString(file), "AIza");
+        const shared = (yield* (yield* openFleet).snapshot).get(added.id);
+        assert.notInclude(JSON.stringify(shared), "AIza");
+
+        yield* store.remove(added.id);
+        assert.isFalse(vault.has(ref));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("raises the credential generation on this machine only", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const added = yield* store.add({ kind: "antigravity" });
+      const sharedBefore = (yield* (yield* openFleet).snapshot).get(added.id);
+
+      yield* store.noteCredentialReplaced(added.id);
+      const after = (yield* store.list).find((account) => account.id === added.id);
+      assert.strictEqual(after?.credentialGeneration, added.credentialGeneration + 1);
+      assert.deepStrictEqual((yield* (yield* openFleet).snapshot).get(added.id), sharedBefore);
     }).pipe(Effect.scoped),
   );
 

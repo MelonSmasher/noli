@@ -20083,5 +20083,14 @@
   "30f3b6d98e687333": ["Konfigurera en leverantör på ", { "i": 1, "v": "v" }, "."],
   "99c8e1f8f958d261": "Inloggning",
   "8ff6660ab01232a4": "Standardmetod",
-  "55b12ffd942f71ab": "Lägg till en här."
+  "55b12ffd942f71ab": "Lägg till en här.",
+  "23887eaa1c88d5f6": [["provider"], "-konto tillagt"],
+  "783bc75769839629": "Lägg till konto",
+  "1f3687ba3a74d0dd": "Gemini API-nyckel",
+  "dacfb7a96912650e": [
+    "Sparas i valvet på ",
+    { "i": 1, "v": "v" },
+    ", aldrig i inställningarna. Användningen debiteras nyckeln."
+  ],
+  "79c9acda7b68c762": "Använd en API-nyckel"
 }

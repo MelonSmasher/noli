@@ -1,5 +1,6 @@
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import {
+  accountIdOfInstance,
   ANTIGRAVITY_DEFAULT_MODEL,
   AntigravitySettings,
   ProviderDriverKind,
@@ -15,20 +16,17 @@ import {
   resolveNodeExecutable,
   resolveSelfInvocation,
 } from "@noli/shared/nodeRuntime";
-import { resolveSpawnCommand } from "@noli/shared/shell";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
 
@@ -55,12 +53,23 @@ import {
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
+  antigravityCliEnvironment,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
+  resolveAntigravityCaBundle,
   resolveAntigravityInstanceDirectories,
   type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
+import {
+  antigravityHomeTokenPath,
+  readAntigravityToken,
+  startAntigravityCodeLogin,
+} from "../antigravitySignIn.ts";
+import {
+  ANTIGRAVITY_API_KEY_NAMESPACE,
+  ANTIGRAVITY_CREDENTIAL_NAMESPACE,
+} from "../ProviderCredentialStore.ts";
 import {
   antigravityModelOptions,
   antigravityServesNoli,
@@ -173,10 +182,24 @@ export const AntigravityDriver: ProviderDriver<
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
     const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
     const settings = { ...config, enabled } satisfies AntigravitySettings;
+    const accountBound = accountIdOfInstance(instanceId) !== undefined;
+    // An API-key account's key lives only in the vault, under the account.
+    const accountApiKey =
+      settings.authMethod === "gemini-api-key" && accountBound
+        ? yield* host.credentials(ANTIGRAVITY_API_KEY_NAMESPACE, instanceId).pipe(
+            Effect.flatMap((credentials) => credentials.get),
+            Effect.map((key) => (Option.isSome(key) ? new TextDecoder().decode(key.value) : "")),
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not read the Antigravity API key.", cause).pipe(
+                Effect.as(""),
+              ),
+            ),
+          )
+        : "";
     const auth: AntigravityAuthConfig = {
       authMethod: settings.authMethod,
       // The instance registry has already read a referenced key from its secret provider.
-      apiKey: settingsSecretLiteral(settings.apiKey),
+      apiKey: accountApiKey || settingsSecretLiteral(settings.apiKey),
       gcpProject: settings.gcpProject,
       gcpLocation: settings.gcpLocation,
     };
@@ -204,6 +227,16 @@ export const AntigravityDriver: ProviderDriver<
       ),
     );
     const profileDirectory = directories.profile;
+    // The client's own CLI home for this account: `login` and the account check run in it.
+    const signInHome = path.join(profileDirectory, "home");
+    const launchTokenPath = path.join(
+      profileDirectory,
+      "antigravity-acp",
+      "antigravity-oauth-token",
+    );
+    const signInVault = accountBound
+      ? yield* host.credentials(ANTIGRAVITY_CREDENTIAL_NAMESPACE, instanceId)
+      : undefined;
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
     const runtimeModesPath = path.join(profileDirectory, "noli-runtime-modes.json");
     const rememberedRuntimeModes = yield* fileSystem.readFileString(runtimeModesPath).pipe(
@@ -472,81 +505,37 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    // The agy CLI ignores Noli's browser helper during ACP `authenticate`, so Google sign-in runs its
-    // remote-friendly `--login`, which stores the sign-in where the ACP process reads it.
+    // Google sign-in runs the client's own `login --no-browser` in the account's private home, then
+    // checks the account with `usage --json` before Noli keeps the sign-in.
     const codeLogin = Effect.fn("AntigravityDriver.codeLogin")(function* (input: {
       readonly onAuthorizationUrl: (url: string) => Effect.Effect<void, AcpErrors.AcpError>;
+      readonly onVerificationUrl: (url: string, expiresAtMillis: number) => Effect.Effect<void>;
     }) {
       if (auth.authMethod !== "oauth-personal") return undefined;
-      const cwd = yield* fileSystem
-        .makeTempDirectoryScoped({ prefix: "noli-antigravity-login-" })
-        .pipe(
-          Effect.mapError(
-            () =>
-              new ProviderSetupError({
-                instanceId,
-                operation: "start",
-                detail: "Could not create an Antigravity setup workspace.",
-              }),
-          ),
-        );
-      const { spawn } = yield* prepareSpawn(cwd, processEnvironment);
-      const failed = (detail: string, cause?: unknown) =>
-        new ProviderSetupError({ instanceId, operation: "start", detail, cause });
-      // Without a display it prints the link only, instead of opening a browser on this machine.
-      const { DISPLAY: _display, WAYLAND_DISPLAY: _wayland, ...env } = spawn.env ?? {};
-      const resolvedLogin = yield* resolveSpawnCommand(spawn.command, [...spawn.args, "--login"], {
-        env,
-      }).pipe(Effect.provideService(HostProcess.Platform, hostPlatform));
-      const child = yield* spawner
-        .spawn(
-          ChildProcess.make(resolvedLogin.command, resolvedLogin.args, {
-            cwd,
-            env,
-            extendEnv: false,
-            shell: resolvedLogin.shell,
-          }),
-        )
-        .pipe(Effect.mapError((cause) => failed("Could not start Antigravity sign-in.", cause)));
-      const code = yield* Deferred.make<string>();
-      yield* Stream.fromEffect(Deferred.await(code)).pipe(
-        Stream.map((response) => `${response}\n`),
-        Stream.encodeText,
-        Stream.run(child.stdin),
-        Effect.ignore,
-        Effect.forkScoped,
+      const executable = yield* installation
+        .acquire()
+        .pipe(Effect.catch((cause) => Effect.flatMap(installationSetupError(cause), Effect.fail)));
+      const refused = yield* runtimeIncompatibility(executable.version);
+      if (refused) return yield* refused;
+      const caBundlePath = yield* resolveAntigravityCaBundle(hostPlatform, processEnvironment).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
       );
-      const output = yield* child.stdout.pipe(
-        Stream.decodeText(),
-        Stream.splitLines,
-        Stream.map((line) => line.trim()),
-        Stream.runForEach((line) =>
-          line.startsWith("https://accounts.google.com/")
-            ? input.onAuthorizationUrl(line)
-            : Effect.void,
-        ),
-        Effect.forkScoped,
+      return yield* startAntigravityCodeLogin({
+        instanceId,
+        executablePath: executable.executablePath,
+        home: signInHome,
+        environment: antigravityCliEnvironment(path, processEnvironment, signInHome, caBundlePath),
+        launchTokenPath,
+        vault: signInVault,
+        onAuthorizationUrl: input.onAuthorizationUrl,
+        onVerificationUrl: input.onVerificationUrl,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.provideService(HostProcess.Platform, hostPlatform),
       );
-      yield* Stream.runDrain(child.stderr).pipe(Effect.ignore, Effect.forkScoped);
-      return {
-        submit: (response: string) => Deferred.succeed(code, response).pipe(Effect.asVoid),
-        completed: Effect.gen(function* () {
-          // Stdout closes when the process exits, or this fails first on an unusable link.
-          yield* Fiber.join(output).pipe(
-            Effect.mapError((cause) =>
-              failed("Antigravity returned an invalid Google sign-in link.", cause),
-            ),
-          );
-          const exitCode = yield* child.exitCode.pipe(
-            Effect.mapError((cause) => failed("Antigravity sign-in stopped unexpectedly.", cause)),
-          );
-          if (Number(exitCode) !== 0) {
-            return yield* failed(
-              "Antigravity could not finish Google sign-in. Start sign-in again.",
-            );
-          }
-        }),
-      };
     });
 
     const publishCatalog = Effect.fn("AntigravityDriver.publishCatalog")(function* (
@@ -592,7 +581,15 @@ export const AntigravityDriver: ProviderDriver<
         Effect.suspend(() => provider.onSignedIn).pipe(
           Effect.andThen(publishCatalog(started, runtime)),
         ),
-      onSignedOut: Effect.suspend(() => provider.onSignedOut),
+      // A sign-out leaves neither the client's CLI home nor the vault holding the old sign-in.
+      onSignedOut: Effect.suspend(() => provider.onSignedOut).pipe(
+        Effect.andThen(
+          fileSystem
+            .remove(antigravityHomeTokenPath(path, signInHome), { force: true })
+            .pipe(Effect.ignore),
+        ),
+        Effect.andThen(signInVault ? signInVault.remove.pipe(Effect.ignore) : Effect.void),
+      ),
       usesBrowser: antigravityAuthUsesBrowser(auth.authMethod),
       codeLogin,
     });
@@ -649,6 +646,11 @@ export const AntigravityDriver: ProviderDriver<
       authMethod: auth.authMethod,
       environment: processEnvironment,
       executable: installation.acquire(),
+      models: Effect.suspend((): Effect.Effect<ReadonlyArray<string>> =>
+        provider.snapshot.getSnapshot.pipe(
+          Effect.map((snapshot) => snapshot.models.map((model) => model.slug)),
+        ),
+      ),
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -663,6 +665,14 @@ export const AntigravityDriver: ProviderDriver<
       usageAccess,
       clearUsage: usage.clear,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
+      ...(auth.authMethod === "oauth-personal"
+        ? {
+            accountEmail: readAntigravityToken(launchTokenPath).pipe(
+              Effect.map((token) => token?.email),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+            ),
+          }
+        : {}),
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>
         writeFileStringAtomically({

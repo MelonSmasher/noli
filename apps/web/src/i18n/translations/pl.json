@@ -21687,5 +21687,14 @@
   "30f3b6d98e687333": ["Skonfiguruj dostawcę na ", { "i": 1, "v": "v" }, "."],
   "99c8e1f8f958d261": "Logowanie",
   "8ff6660ab01232a4": "Domyślna metoda",
-  "55b12ffd942f71ab": "Dodaj serwer tutaj."
+  "55b12ffd942f71ab": "Dodaj serwer tutaj.",
+  "23887eaa1c88d5f6": ["Dodano konto ", ["provider"]],
+  "783bc75769839629": "Dodaj konto",
+  "1f3687ba3a74d0dd": "Klucz API Gemini",
+  "dacfb7a96912650e": [
+    "Przechowywany w sejfie na ",
+    { "i": 1, "v": "v" },
+    ", nigdy w ustawieniach. Użycie jest rozliczane na ten klucz."
+  ],
+  "79c9acda7b68c762": "Użyj klucza API"
 }

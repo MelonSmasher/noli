@@ -19,6 +19,7 @@ import {
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
+  antigravityCliEnvironment,
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
@@ -95,7 +96,6 @@ describe("Antigravity process environment", () => {
         PATH: "/usr/bin",
         TMPDIR: "/var/folders/xy/T/",
         CUSTOM_SETTING: "keep-this",
-        SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0",
         GEMINI_HOME: profile.geminiHome,
         AGY_ACP_FORCE_FILE_STORAGE: "1",
         AGY_CLI_DISABLE_AUTO_UPDATE: "true",
@@ -147,13 +147,56 @@ describe("Antigravity process environment", () => {
     expect(business.GEMINI_API_KEY).toBeUndefined();
     expect(business.GOOGLE_API_KEY).toBeUndefined();
 
-    // Only the Google account method has the `--login` sign-in that works without the keyring.
-    for (const env of [geminiKey, vertexKey, business]) expect(env.SSH_CONNECTION).toBeUndefined();
-    expect(
-      spawnFor({ authMethod: "oauth-personal", apiKey: "", gcpProject: "", gcpLocation: "" })
-        .SSH_CONNECTION,
-    ).toBe("127.0.0.1 0 127.0.0.1 0");
+    // File token storage keeps every sign-in out of the keyring; no method pretends to run over SSH.
+    const personal = spawnFor({
+      authMethod: "oauth-personal",
+      apiKey: "",
+      gcpProject: "",
+      gcpLocation: "",
+    });
+    for (const env of [geminiKey, vertexKey, business, personal]) {
+      expect(env.SSH_CONNECTION).toBeUndefined();
+      expect(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
+    }
   });
+
+  it.effect(
+    "runs `agy login` and `agy usage` in a private home without ambient Google variables",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const env = antigravityCliEnvironment(
+          path,
+          {
+            PATH: "/usr/bin",
+            HOME: "/home/developer",
+            XDG_CONFIG_HOME: "/home/developer/.config",
+            DISPLAY: ":0",
+            GOOGLE_CLOUD_PROJECT: "ambient",
+            gemini_api_key: "ambient",
+            CLOUDSDK_CONFIG: "/home/developer/.config/gcloud",
+            DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+            SSH_CONNECTION: "10.0.0.1 1 10.0.0.2 22",
+          },
+          "/profile/home",
+          undefined,
+        );
+        expect(env).toEqual({
+          PATH: "/usr/bin",
+          SSH_CONNECTION: "10.0.0.1 1 10.0.0.2 22",
+          HOME: "/profile/home",
+          USERPROFILE: "/profile/home",
+          XDG_CONFIG_HOME: path.join("/profile/home", ".config"),
+          XDG_CACHE_HOME: path.join("/profile/home", ".cache"),
+          XDG_DATA_HOME: path.join("/profile/home", ".local", "share"),
+          TERM: "dumb",
+          NO_COLOR: "1",
+          AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+          AGY_CLI_MODEL_API_MAX_RETRIES: "0",
+          AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+        });
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });
 
 describe("Antigravity authorization URL", () => {

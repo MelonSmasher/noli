@@ -6,6 +6,7 @@
 import {
   AccountId,
   type AccountAddInput,
+  type AccountApiKeyKind,
   type AccountIdentity,
   type AccountKind,
   type AccountRecord,
@@ -23,6 +24,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -80,6 +82,10 @@ export class AccountStore extends Context.Service<
       id: AccountId,
       report: AccountSignInReport,
     ) => Effect.Effect<void, AccountStorePersistError>;
+    /** Raises the credential generation after the vault's credential for the account changed. */
+    readonly noteCredentialReplaced: (
+      id: AccountId,
+    ) => Effect.Effect<void, AccountStorePersistError>;
   }
 >()("noli/accounts/AccountStore") {}
 
@@ -91,6 +97,10 @@ const encodeStored = Schema.encodeEffect(Schema.fromJsonString(StoredAccounts));
 const defaultLabel = (kind: AccountKind): string => {
   const driver = accountDriverKind(kind);
   return (driver && PROVIDER_DISPLAY_NAMES[driver]) ?? kind;
+};
+
+const API_KEY_NAMESPACES: Record<AccountApiKeyKind, string> = {
+  "antigravity-api-key": ProviderCredentialStore.ANTIGRAVITY_API_KEY_NAMESPACE,
 };
 
 const sameIdentity = (a: AccountIdentity, b: AccountIdentity) =>
@@ -259,27 +269,44 @@ const make = Effect.gen(function* () {
 
   const add: AccountStore["Service"]["add"] = Effect.fn("AccountStore.add")(function* (input) {
     const id = AccountId.make(yield* random.uuidV4().pipe(Effect.orDie));
+    const keyed = "apiKey" in input ? input : undefined;
     return yield* writer.withPermits(1)(
       persisted(
         Effect.gen(function* () {
+          // The key goes to the vault before the record, so the account's instance starts with it.
+          if (keyed !== undefined) {
+            yield* ProviderCredentialStore.saveAccountCredential(
+              id,
+              API_KEY_NAMESPACES[keyed.kind],
+              new TextEncoder().encode(Redacted.value(keyed.apiKey)),
+            );
+          }
           const current = yield* SubscriptionRef.get(view);
           const account: AccountRecord = {
             id,
             kind: input.kind,
             label: defaultLabel(input.kind),
             identity: {},
-            state: "needs_sign_in",
+            state: keyed === undefined ? "needs_sign_in" : "ready",
             scope: "fleet",
             enabled: true,
             order: current.reduce((max, candidate) => Math.max(max, candidate.order + 1), 0),
             weight: 1,
-            credentialGeneration: 0,
+            credentialGeneration: keyed === undefined ? 0 : 1,
           };
-          yield* share(undefined, account);
-          yield* saveRecord(account);
-          yield* recompute;
+          yield* Effect.gen(function* () {
+            yield* share(undefined, account);
+            yield* saveRecord(account);
+            yield* recompute;
+          }).pipe(
+            Effect.onError(() =>
+              keyed === undefined
+                ? Effect.void
+                : ProviderCredentialStore.removeAccount(id).pipe(Effect.ignore),
+            ),
+          );
           return account;
-        }),
+        }).pipe(Effect.provideService(ServerSecretStore.ServerSecretStore, secrets)),
       ),
     );
   });
@@ -348,6 +375,25 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const noteCredentialReplaced: AccountStore["Service"]["noteCredentialReplaced"] = Effect.fn(
+    "AccountStore.noteCredentialReplaced",
+  )(function* (id) {
+    yield* writer.withPermits(1)(
+      persisted(
+        Effect.gen(function* () {
+          const previous = (yield* SubscriptionRef.get(view)).find((account) => account.id === id);
+          if (previous === undefined) return;
+          // The generation stays on this machine, so the fleet journal is not written.
+          yield* saveRecord({
+            ...previous,
+            credentialGeneration: previous.credentialGeneration + 1,
+          });
+          yield* recompute;
+        }),
+      ),
+    );
+  });
+
   return AccountStore.of({
     list: SubscriptionRef.get(view),
     changes: SubscriptionRef.changes(view),
@@ -355,6 +401,7 @@ const make = Effect.gen(function* () {
     update,
     remove,
     reportSignIn,
+    noteCredentialReplaced,
   });
 });
 

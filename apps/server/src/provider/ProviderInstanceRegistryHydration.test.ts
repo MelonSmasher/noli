@@ -139,6 +139,19 @@ describe("deriveProviderInstanceConfigMap", () => {
     ).toBe(false);
   });
 
+  it("runs an Antigravity API-key account on the driver's API-key method, without its key", () => {
+    const merged = deriveProviderInstanceConfigMap(settingsWith({}), [
+      account({ id: workId, kind: "antigravity-api-key", label: "Gemini key" }),
+    ]);
+
+    expect(merged[accountInstanceId(workId)]).toEqual({
+      driver: "antigravity",
+      displayName: "Gemini key",
+      enabled: true,
+      config: { authMethod: "gemini-api-key" },
+    });
+  });
+
   it("keeps a thread's selection on the same instance when the account is renamed", () => {
     const selection = { instanceId: accountInstanceId(workId), model: "gpt-5" };
     const renamed = deriveProviderInstanceConfigMap(settingsWith({}), [

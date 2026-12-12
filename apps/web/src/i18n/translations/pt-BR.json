@@ -20212,5 +20212,14 @@
   "30f3b6d98e687333": ["Configure um provedor em ", { "i": 1, "v": "v" }, "."],
   "99c8e1f8f958d261": "Login",
   "8ff6660ab01232a4": "Método padrão",
-  "55b12ffd942f71ab": "Adicione um aqui."
+  "55b12ffd942f71ab": "Adicione um aqui.",
+  "23887eaa1c88d5f6": ["Conta do ", ["provider"], " adicionada"],
+  "783bc75769839629": "Adicionar conta",
+  "1f3687ba3a74d0dd": "Chave de API do Gemini",
+  "dacfb7a96912650e": [
+    "Guardada no cofre de ",
+    { "i": 1, "v": "v" },
+    ", nunca nas configurações. O uso é cobrado na chave."
+  ],
+  "79c9acda7b68c762": "Usar uma chave de API"
 }

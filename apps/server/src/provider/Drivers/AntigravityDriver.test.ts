@@ -2,6 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  AccountId,
+  accountInstanceId,
   ANTIGRAVITY_DEFAULT_MODEL,
   EnvironmentId,
   MessageId,
@@ -96,6 +98,8 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     readonly usageVersion?: string;
     /** stdout for `agy usage --json`; omitted, the stub rejects the subcommand. */
     readonly usageStdout?: string;
+    /** An account's instance id, so the driver reads that account's vault entries. */
+    readonly instanceId?: ProviderInstanceId;
   } = {},
 ) {
   const { usageStdout } = options;
@@ -107,7 +111,7 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
   const baseEnv = yield* HostProcess.Environment;
   const bundledCatalog = yield* ModelCatalog.ModelCatalog;
   const root = yield* fs.makeTempDirectoryScoped({ prefix: "noli-antigravity-driver-" });
-  const instanceId = ProviderInstanceId.make(path.basename(root));
+  const instanceId = options.instanceId ?? ProviderInstanceId.make(path.basename(root));
   const mockAgentPath = yield* path.fromFileUrl(
     new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
   );
@@ -1235,5 +1239,32 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       expect(usageArgs()).toEqual([["usage", "--json"]]);
       yield* h.assertClosed;
     }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "launches an API-key account with the key from its vault entry, never from settings",
+    () =>
+      Effect.gen(function* () {
+        const accountId = AccountId.make("6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f");
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        yield* secrets.set(
+          `account:${accountId}:antigravity-api-key`,
+          new TextEncoder().encode("vault-key"),
+        );
+        // What the account projection sets: the API-key method and no key.
+        const h = yield* makeHarness({
+          instanceId: accountInstanceId(accountId),
+          config: { authMethod: "gemini-api-key" },
+        });
+        // The mock agent's answer does not matter: the launch is what carries the key.
+        yield* h.refresh().pipe(Effect.ignore);
+        const agentLaunches = h.launches.filter((launch) => launch.agent);
+        expect(agentLaunches.length).toBeGreaterThan(0);
+        for (const launch of agentLaunches) {
+          expect(launch.geminiApiKey).toBe("vault-key");
+          expect(launch.credentialKeys).toEqual(["GEMINI_API_KEY"]);
+        }
+        yield* h.assertClosed;
+      }),
   );
 });

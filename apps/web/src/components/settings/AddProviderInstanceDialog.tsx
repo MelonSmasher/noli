@@ -6,6 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
+import * as Redacted from "effect/Redacted";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import {
@@ -223,6 +224,9 @@ export function AddProviderInstanceDialog({
   // A harness gets an account, which waits for its sign-in; the wizard then runs that sign-in.
   const signInKind = signInKindForDriver(driver);
   const isHarness = signInKind !== undefined;
+  // Antigravity also runs on a Gemini API key, as an account of its own.
+  const apiKeyKind = driver === "antigravity" ? ("antigravity-api-key" as const) : undefined;
+  const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null);
   const wizardStepCount = addProviderWizardSteps(isHarness).length;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
@@ -243,6 +247,7 @@ export function AddProviderInstanceDialog({
   const selectDriver = (value: string) => {
     setDriver(ProviderDriverKind.make(value));
     setHasAttemptedSubmit(false);
+    setApiKeyDraft(null);
   };
   const setIdentityDraft = (update: Partial<ProviderIdentityDraft>) => {
     setIdentityByDriver((existing) => ({
@@ -283,6 +288,26 @@ export function AddProviderInstanceDialog({
     setCreatedInstanceId(accountInstance);
     // The account's sign-in is the harness wizard's second and last step.
     setWizardStep(1);
+  };
+
+  // The key goes to this server's vault only; the account is ready without a sign-in step.
+  const handleAddApiKeyAccount = async () => {
+    const apiKey = apiKeyDraft?.trim() ?? "";
+    if (apiKeyKind === undefined || apiKey.length === 0 || isSaving || createdInstanceId) return;
+    if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
+    setIsSaving(true);
+    const result = await addAccount({
+      environmentId,
+      input: { kind: apiKeyKind, apiKey: Redacted.make(apiKey) },
+    });
+    setIsSaving(false);
+    if (result._tag === "Failure") return;
+    onCreated?.(accountInstanceId(result.value.id), driver);
+    toastManager.add({
+      type: "success",
+      title: gt`${{ provider: driverOption.label }} account added`,
+    });
+    onOpenChange(false);
   };
 
   const handleSave = async () => {
@@ -384,7 +409,47 @@ export function AddProviderInstanceDialog({
         ) : (
           <>
             <WizardPanel>
-              <div className={cn("grid gap-2", wizardStep !== 0 && "hidden")}>
+              {apiKeyDraft !== null && apiKeyKind !== undefined ? (
+                <SettingsGroup variant="plain">
+                  <SettingsRow
+                    title={
+                      <label htmlFor="add-provider-api-key">
+                        <T>Gemini API key</T>
+                      </label>
+                    }
+                    description={
+                      <span id="add-provider-api-key-description">
+                        <T>
+                          Kept in the vault on <Var>{environmentLabel}</Var>, never in settings.
+                          Usage is billed to the key.
+                        </T>
+                      </span>
+                    }
+                    control={
+                      <Input
+                        id="add-provider-api-key"
+                        aria-describedby="add-provider-api-key-description"
+                        size="sm"
+                        type="password"
+                        autoComplete="off"
+                        className="w-full @min-[32rem]/settings-row:w-56"
+                        maxLength={4_096}
+                        value={apiKeyDraft}
+                        disabled={isSaving}
+                        onChange={(event) => setApiKeyDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                          event.preventDefault();
+                          void handleAddApiKeyAccount();
+                        }}
+                      />
+                    }
+                  />
+                </SettingsGroup>
+              ) : null}
+              <div
+                className={cn("grid gap-2", (wizardStep !== 0 || apiKeyDraft !== null) && "hidden")}
+              >
                 <div id="add-instance-driver-label" className="text-sm font-medium text-foreground">
                   {gt({ context: "wizard step" })`Provider`}
                 </div>
@@ -409,7 +474,7 @@ export function AddProviderInstanceDialog({
                 ) : null}
               </div>
 
-              {wizardStep === 0 && moreDriverOptions.length > 0 ? (
+              {wizardStep === 0 && apiKeyDraft === null && moreDriverOptions.length > 0 ? (
                 <Collapsible open={showMoreProviders} onOpenChange={setShowMoreProviders}>
                   <div className="flex pt-2">
                     <CollapsibleTrigger render={<Button variant="ghost-muted" size="xs" />}>
@@ -543,10 +608,14 @@ export function AddProviderInstanceDialog({
 
             <WizardFooter>
               <Button
-                variant={wizardStep === 0 ? "ghost-muted" : "outline"}
+                variant={wizardStep === 0 && apiKeyDraft === null ? "ghost-muted" : "outline"}
                 size="sm"
                 disabled={isSaving}
                 onClick={() => {
+                  if (apiKeyDraft !== null) {
+                    setApiKeyDraft(null);
+                    return;
+                  }
                   if (wizardStep === 0) {
                     onOpenChange(false);
                     return;
@@ -554,16 +623,36 @@ export function AddProviderInstanceDialog({
                   setWizardStep((step) => Math.max(0, step - 1));
                 }}
               >
-                {wizardStep === 0 ? gt`Cancel` : gt`Back`}
+                {wizardStep === 0 && apiKeyDraft === null ? gt`Cancel` : gt`Back`}
               </Button>
-              {wizardStep === 0 && signInKind !== undefined ? (
+              {wizardStep === 0 && apiKeyKind !== undefined && apiKeyDraft !== null ? (
                 <Button
                   size="sm"
-                  disabled={isSaving || !canAddAccount}
-                  onClick={() => void handleAddAccount()}
+                  disabled={isSaving || !canAddAccount || apiKeyDraft.trim().length === 0}
+                  onClick={() => void handleAddApiKeyAccount()}
                 >
-                  {isSaving ? gt`Adding...` : gt`Sign in to ${{ provider: driverOption.label }}`}
+                  {isSaving ? gt`Adding...` : gt`Add account`}
                 </Button>
+              ) : wizardStep === 0 && signInKind !== undefined ? (
+                <>
+                  {apiKeyKind !== undefined ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isSaving || !canAddAccount}
+                      onClick={() => setApiKeyDraft("")}
+                    >
+                      <T>Use an API key</T>
+                    </Button>
+                  ) : null}
+                  <Button
+                    size="sm"
+                    disabled={isSaving || !canAddAccount}
+                    onClick={() => void handleAddAccount()}
+                  >
+                    {isSaving ? gt`Adding...` : gt`Sign in to ${{ provider: driverOption.label }}`}
+                  </Button>
+                </>
               ) : wizardStep < 2 ? (
                 <Button size="sm" onClick={() => navigateToStep(wizardStep + 1)}>
                   <T>Next</T>

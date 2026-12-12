@@ -23,7 +23,7 @@ export const AccountKind = Schema.Literals([
 ]);
 export type AccountKind = typeof AccountKind.Type;
 
-/** Kinds a sign-in on a harness adds; API keys and forge accounts come later. */
+/** Kinds a sign-in on a harness adds; forge accounts come later. */
 export const AccountSignInKind = Schema.Literals(["claude", "codex", "antigravity"]);
 export type AccountSignInKind = typeof AccountSignInKind.Type;
 
@@ -148,8 +148,23 @@ export const accountIdOfInstance = (instanceId: string): AccountId | undefined =
 export const AccountsView = Schema.Struct({ accounts: AccountRecords });
 export type AccountsView = typeof AccountsView.Type;
 
-/** Adds an account that waits for its sign-in. */
-export const AccountAddInput = Schema.Struct({ kind: AccountSignInKind });
+/** Kinds whose credential is an API key the user enters; Claude and Codex keys come later. */
+export const AccountApiKeyKind = Schema.Literals(["antigravity-api-key"]);
+export type AccountApiKeyKind = typeof AccountApiKeyKind.Type;
+
+const AccountApiKey = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(4096),
+  Schema.isPattern(/^[!-~]+$/),
+);
+
+/**
+ * Adds an account. A sign-in kind waits for its sign-in; an API-key kind carries its key, which the
+ * server keeps only in its vault.
+ */
+export const AccountAddInput = Schema.Union([
+  Schema.Struct({ kind: AccountSignInKind }),
+  Schema.Struct({ kind: AccountApiKeyKind, apiKey: Schema.RedactedFromValue(AccountApiKey) }),
+]);
 export type AccountAddInput = typeof AccountAddInput.Type;
 
 export const AccountUpdateInput = Schema.Struct({

@@ -1,4 +1,5 @@
 import {
+  type AccountKind,
   type AccountRecord,
   accountDriverKind,
   accountInstanceId,
@@ -62,6 +63,14 @@ const accountHasInstance = (account: AccountRecord) =>
   account.state === "ready" || account.state === "needs_sign_in";
 
 /**
+ * Driver options an account's kind fixes. An API-key account runs the driver's API-key method; the
+ * driver reads the key from the account's vault entry, so it is never in settings.
+ */
+const ACCOUNT_KIND_CONFIG: Partial<Record<AccountKind, Record<string, unknown>>> = {
+  "antigravity-api-key": { authMethod: "gemini-api-key" },
+};
+
+/**
  * Harness instances come only from accounts, one per account, under an id derived from the
  * account's. A settings entry under that id still carries the instance's driver options; every
  * other settings entry, such as a local ACP agent, stands on its own.
@@ -82,13 +91,22 @@ export const deriveProviderInstanceConfigMap = (
     const instanceId = accountInstanceId(account.id);
     const stored = settings.providerInstances[instanceId];
     const options = stored?.driver === driver ? stored : undefined;
+    const kindConfig = ACCOUNT_KIND_CONFIG[account.kind];
+    const reenabled =
+      account.enabled && providerInstanceConfigEnabledFlag(options?.config) === false;
     merged[instanceId] = {
       ...options,
       driver,
       displayName: account.label,
       enabled: account.enabled,
-      ...(account.enabled && providerInstanceConfigEnabledFlag(options?.config) === false
-        ? { config: { ...(options?.config as Record<string, unknown>), enabled: true } }
+      ...(kindConfig !== undefined || reenabled
+        ? {
+            config: {
+              ...(options?.config as Record<string, unknown> | undefined),
+              ...kindConfig,
+              ...(reenabled ? { enabled: true } : {}),
+            },
+          }
         : {}),
     };
   }

@@ -56,17 +56,20 @@ interface AuthSnapshot {
   readonly ownerSessionId: string | null;
   readonly state: ProviderAuthState;
   readonly codeLogin?: boolean;
+  readonly verification?: boolean;
 }
 
 interface AuthFlow {
   readonly id: string;
   readonly ownerSessionId: string;
-  readonly expiresAtMillis: number;
+  /** The code prompt's end; Google's account verification moves it to the check's end. */
+  expiresAtMillis: number;
   state: ProviderAuthState;
   pending: AntigravityAuthorizationUrl | undefined;
   initialized: boolean;
   callbackSent: boolean;
   codeLogin: boolean;
+  verification: boolean;
   submitCode: ((response: string) => Effect.Effect<void>) | undefined;
   fiber: Fiber.Fiber<void> | undefined;
   forwarding: Fiber.Fiber<void, ProviderSetupError> | undefined;
@@ -87,10 +90,10 @@ export interface AntigravityAuth {
   readonly onSignedInElsewhere: Effect.Effect<void>;
 }
 
-/** `agy acp --login`: it prints a Google link and reads the code the Antigravity page shows. */
+/** `agy login --no-browser`: it prints a Google link and reads the code the Antigravity page shows. */
 export interface AntigravityCodeLogin {
   readonly submit: (response: string) => Effect.Effect<void>;
-  /** Succeeds once the runtime has stored the sign-in. */
+  /** Succeeds once the client has stored the sign-in and the account check passed. */
   readonly completed: Effect.Effect<void, ProviderSetupError>;
 }
 
@@ -116,6 +119,7 @@ export interface AntigravityAuthOptions<
   /** Undefined when the runtime signs in through ACP `authenticate` and Noli's browser helper. */
   readonly codeLogin?: (input: {
     readonly onAuthorizationUrl: (url: string) => Effect.Effect<void, AcpErrors.AcpError>;
+    readonly onVerificationUrl: (url: string, expiresAtMillis: number) => Effect.Effect<void>;
   }) => Effect.Effect<
     AntigravityCodeLogin | undefined,
     AcpErrors.AcpError | ProviderSetupError,
@@ -216,6 +220,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
       ownerSessionId: flow.ownerSessionId,
       state,
       codeLogin: flow.codeLogin,
+      verification: flow.verification,
     });
   };
   const stopOwnedProcesses = Effect.suspend(() =>
@@ -335,22 +340,28 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
       Effect.forkScoped,
     );
 
-  const runSignIn = Effect.fn("AntigravityAuth.runSignIn")(
-    function* (flow: AuthFlow, stopSessions: Effect.Effect<void, ProviderSetupError>) {
-      yield* stopSessions.pipe(Effect.ensuring(stopOwnedProcesses));
-      const signedIn = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const login = yield* (
-            options.codeLogin?.({
-              onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "code"),
-            }) ?? Effect.undefined
-          );
-          if (login === undefined) return false;
-          flow.submitCode = login.submit;
-          yield* login.completed;
-          return true;
-        }),
-      );
+  // Google wants the new account verified: its link replaces the sign-in link on the same screen.
+  const receiveVerificationUrl = (flow: AuthFlow, url: string, expiresAtMillis: number) =>
+    lock.withPermits(1)(
+      Effect.gen(function* () {
+        if (activeFlow !== flow || operation !== "auth") return;
+        flow.pending = undefined;
+        flow.verification = true;
+        flow.expiresAtMillis = expiresAtMillis;
+        yield* publishFlow(flow, {
+          ...flow.state,
+          phase: "waiting",
+          authorizationUrl: url,
+          expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAtMillis)),
+          message:
+            "Verify this Google account for Antigravity in your browser. Sign-in continues once Google confirms it.",
+        });
+      }),
+    );
+
+  // The ACP start after a code sign-in, or the whole loopback sign-in, has the flow's timeout.
+  const startRuntime = Effect.fn("AntigravityAuth.startRuntime")(
+    function* (flow: AuthFlow, signedIn: boolean) {
       const runtime = yield* options.makeRuntime(
         signedIn
           ? {}
@@ -367,6 +378,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
         Effect.gen(function* () {
           if (activeFlow !== flow) return;
           flow.pending = undefined;
+          flow.verification = false;
           yield* publishFlow(flow, {
             ...flow.state,
             phase: "verifying",
@@ -377,7 +389,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
       );
       yield* options.onAuthenticated(started, runtime);
     },
-    (effect, flow, _stopSessions) =>
+    (effect, flow, _signedIn) =>
       effect.pipe(
         Effect.scoped,
         Effect.timeoutOrElse({
@@ -394,6 +406,33 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               ),
             ),
         }),
+      ),
+  );
+
+  const runSignIn = Effect.fn("AntigravityAuth.runSignIn")(
+    function* (flow: AuthFlow, stopSessions: Effect.Effect<void, ProviderSetupError>) {
+      yield* stopSessions.pipe(Effect.ensuring(stopOwnedProcesses));
+      // The code sign-in bounds itself: its prompt closes after five minutes, and Google's account
+      // verification may extend the account check to nine.
+      const signedIn = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const login = yield* (
+            options.codeLogin?.({
+              onAuthorizationUrl: (url) => receiveAuthorizationUrl(flow, url, "code"),
+              onVerificationUrl: (url, expiresAtMillis) =>
+                receiveVerificationUrl(flow, url, expiresAtMillis),
+            }) ?? Effect.undefined
+          );
+          if (login === undefined) return false;
+          flow.submitCode = login.submit;
+          yield* login.completed;
+          return true;
+        }),
+      );
+      yield* startRuntime(flow, signedIn);
+    },
+    (effect, flow, _stopSessions) =>
+      effect.pipe(
         Effect.exit,
         Effect.flatMap((result) => finishFlow(flow, result)),
       ),
@@ -480,6 +519,7 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
               initialized: false,
               callbackSent: false,
               codeLogin: false,
+              verification: false,
               submitCode: undefined,
               fiber: undefined,
               forwarding: undefined,
@@ -670,25 +710,33 @@ export const makeAntigravityAuth = Effect.fn("makeAntigravityAuth")(function* <
             credentialOwner: "provider" as const,
             interaction:
               state.phase === "waiting" && state.authorizationUrl && state.flowId
-                ? value.codeLogin
+                ? value.verification
                   ? {
-                      type: "credentials" as const,
-                      id: state.flowId,
-                      fields: [
-                        {
-                          name: LOGIN_CODE_FIELD,
-                          label: "Code from the Antigravity page",
-                          secret: false,
-                        },
-                      ],
-                    }
-                  : {
                       type: "browser" as const,
                       id: state.flowId,
                       url: state.authorizationUrl,
                       requiresConsent: false,
-                      acceptsCallback: true,
+                      acceptsCallback: false,
                     }
+                  : value.codeLogin
+                    ? {
+                        type: "credentials" as const,
+                        id: state.flowId,
+                        fields: [
+                          {
+                            name: LOGIN_CODE_FIELD,
+                            label: "Code from the Antigravity page",
+                            secret: false,
+                          },
+                        ],
+                      }
+                    : {
+                        type: "browser" as const,
+                        id: state.flowId,
+                        url: state.authorizationUrl,
+                        requiresConsent: false,
+                        acceptsCallback: true,
+                      }
                 : null,
           };
         }),

@@ -20280,5 +20280,14 @@
   "30f3b6d98e687333": ["Configurez un fournisseur sur ", { "i": 1, "v": "v" }, "."],
   "99c8e1f8f958d261": "Connexion",
   "8ff6660ab01232a4": "Méthode par défaut",
-  "55b12ffd942f71ab": "Ajoutez-en un ici."
+  "55b12ffd942f71ab": "Ajoutez-en un ici.",
+  "23887eaa1c88d5f6": ["Compte ", ["provider"], " ajouté"],
+  "783bc75769839629": "Ajouter un compte",
+  "1f3687ba3a74d0dd": "Clé d’API Gemini",
+  "dacfb7a96912650e": [
+    "Conservée dans le coffre de ",
+    { "i": 1, "v": "v" },
+    ", jamais dans les paramètres. L’utilisation est facturée sur la clé."
+  ],
+  "79c9acda7b68c762": "Utiliser une clé d’API"
 }

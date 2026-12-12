@@ -5,7 +5,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { accountIdOfInstance } from "@noli/contracts";
 
+import * as AccountStore from "../accounts/AccountStore.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -34,6 +36,8 @@ export const layer = Layer.effect(
     const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
     // Optional like the services above; without it the bundled policy still applies.
     const manifest = yield* Effect.serviceOption(ModelManifest.ModelManifest);
+    // Optional so provider layers built without accounts still construct.
+    const accounts = yield* Effect.serviceOption(AccountStore.AccountStore);
     const currentManifest = Option.match(manifest, {
       onNone: () => Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
       onSome: (service) => service.current,
@@ -80,14 +84,31 @@ export const layer = Layer.effect(
             get: store.get.pipe(
               Effect.mapError((cause) => new ProviderCredentialError({ operation: "get", cause })),
             ),
-            set: (credentials: Uint8Array) =>
-              store
-                .set(credentials)
-                .pipe(
-                  Effect.mapError(
-                    (cause) => new ProviderCredentialError({ operation: "set", cause }),
-                  ),
-                ),
+            // A changed credential for an account raises the account's credential generation.
+            set: Effect.fn("ProviderHost.credentials.set")(
+              function* (credentials: Uint8Array) {
+                const previous = yield* store.get;
+                yield* store.set(credentials);
+                const accountId = accountIdOfInstance(bindingId);
+                if (
+                  accountId === undefined ||
+                  Option.isNone(accounts) ||
+                  (Option.isSome(previous) &&
+                    previous.value.length === credentials.length &&
+                    previous.value.every((byte, index) => byte === credentials[index]))
+                ) {
+                  return;
+                }
+                yield* accounts.value
+                  .noteCredentialReplaced(accountId)
+                  .pipe(
+                    Effect.catch((cause) =>
+                      Effect.logError("Could not record an account's new credential", cause),
+                    ),
+                  );
+              },
+              Effect.mapError((cause) => new ProviderCredentialError({ operation: "set", cause })),
+            ),
             remove: store.remove.pipe(
               Effect.mapError(
                 (cause) => new ProviderCredentialError({ operation: "remove", cause }),

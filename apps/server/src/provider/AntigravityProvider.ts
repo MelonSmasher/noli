@@ -9,6 +9,7 @@ import {
   type ServerProviderModel,
   type ServerProviderSlashCommand,
   type ServerProviderUsageLimits,
+  TrimmedNonEmptyString,
 } from "@noli/contracts";
 import { createModelCapabilities } from "@noli/shared/model";
 import * as Clock from "effect/Clock";
@@ -63,6 +64,14 @@ const USAGE_REFRESH_INTERVAL_MS = 5 * 60_000;
 const PublishingUsage = Context.Reference<boolean>("noli/provider/AntigravityPublishingUsage", {
   defaultValue: () => false,
 });
+// The client's `session/new` reply names the account's plan, as Noli's worker read it.
+const decodeSessionMeta = Schema.decodeUnknownOption(
+  Schema.Struct({
+    antigravity: Schema.Struct({
+      tier: Schema.Struct({ name: TrimmedNonEmptyString.check(Schema.isMaxLength(128)) }),
+    }),
+  }),
+);
 
 type SessionSetupResult = Pick<
   AcpSessionRuntime.AcpSessionRuntimeStartResult["sessionSetupResult"],
@@ -229,6 +238,8 @@ interface AntigravityProviderOptions {
   readonly snapshotInputChanges?: Stream.Stream<unknown>;
   readonly canInstall?: boolean;
   readonly auth?: { readonly type: string; readonly label: string };
+  /** The signed-in Google account's email, from the client's token file. */
+  readonly accountEmail?: Effect.Effect<string | undefined>;
   /** Modes the last session advertised, saved because initialize alone does not report them. */
   readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
@@ -532,6 +543,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     const supportsTextGeneration = yield* options.supportsTextGeneration;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const supportedRuntimeModes = antigravityRuntimeModes(started.sessionSetupResult);
+    const email = options.accountEmail ? yield* options.accountEmail : undefined;
+    // `session/new` names the account's plan; a resumed session may not, so the last one stays.
+    const plan = decodeSessionMeta(started.sessionSetupResult._meta).pipe(
+      Option.map((meta) => meta.antigravity.tier.name),
+      Option.getOrUndefined,
+    );
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => {
       if (
         state.authRevision !== before.authRevision &&
@@ -553,7 +570,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           auth: {
             status: "authenticated",
             type: options.auth?.type ?? "oauth-personal",
-            label: options.auth?.label ?? "Google account",
+            label:
+              plan ??
+              (draft.auth.status === "authenticated" ? draft.auth.label : undefined) ??
+              options.auth?.label ??
+              "Google account",
+            ...(email ? { email } : {}),
           },
           checkedAt: updatedAt,
           models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {

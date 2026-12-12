@@ -9,8 +9,26 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 const accountSecretRef = (accountId: AccountId, namespace: string) =>
   `account:${accountId}:${namespace}`;
 
+/** Antigravity's exported token file, `{ format: "antigravity", data }`, kept after each sign-in. */
+export const ANTIGRAVITY_CREDENTIAL_NAMESPACE = "antigravity";
+/** The Gemini API key of an Antigravity API-key account; it lives nowhere else. */
+export const ANTIGRAVITY_API_KEY_NAMESPACE = "antigravity-api-key";
+
 // Every namespace a driver stores under an account, so removing the account removes them all.
-const ACCOUNT_CREDENTIAL_NAMESPACES = ["codex-chatgpt", "codex-chatgpt-registration"];
+const ACCOUNT_CREDENTIAL_NAMESPACES = [
+  "codex-chatgpt",
+  "codex-chatgpt-registration",
+  ANTIGRAVITY_CREDENTIAL_NAMESPACE,
+  ANTIGRAVITY_API_KEY_NAMESPACE,
+];
+
+/** Stores one credential under the account's vault ref. */
+export const saveAccountCredential = Effect.fn("ProviderCredentialStore.saveAccountCredential")(
+  function* (accountId: AccountId, namespace: string, credential: Uint8Array) {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    yield* secrets.set(accountSecretRef(accountId, namespace), credential);
+  },
+);
 
 /** Removes everything the vault holds for an account. */
 export const removeAccount = Effect.fn("ProviderCredentialStore.removeAccount")(function* (

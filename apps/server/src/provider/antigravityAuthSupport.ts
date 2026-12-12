@@ -193,11 +193,6 @@ function antigravityEnvironment(
     baseEnv.SSL_CERT_DIR === undefined
       ? { SSL_CERT_FILE: profile.caBundlePath }
       : {}),
-    // The 1.5 CLI ignores AGY_ACP_FORCE_FILE_STORAGE and keeps Google sign-ins in one OS keyring
-    // entry for every profile, unless it believes it runs over SSH. Sign-in then uses `--login`.
-    ...(auth.authMethod === "oauth-personal"
-      ? { SSH_CONNECTION: baseEnv.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0" }
-      : {}),
     GEMINI_HOME: profile.geminiHome,
     AGY_ACP_FORCE_FILE_STORAGE: "1",
     ...ANTIGRAVITY_MANAGED_ENVIRONMENT,
@@ -234,13 +229,28 @@ export const resolveAntigravityCaBundle = Effect.fn("resolveAntigravityCaBundle"
   return undefined;
 });
 
-/** `agy usage` ignores GEMINI_HOME and reads its sign-in under `$HOME/.gemini`, so it runs with a private home. */
-export function antigravityUsageEnvironment(
+// Ambient Google credentials, endpoints and client switches, as Noli's worker removed them.
+const AMBIENT_GOOGLE_VARIABLE =
+  /^(GEMINI_|GOOGLE_|GCLOUD_|CLOUDSDK_|VERTEX|AGY_|ANTIGRAVITY_|JETSKI_|DBUS_)/i;
+
+/**
+ * `agy login` and `agy usage` ignore GEMINI_HOME and keep the sign-in under `$HOME/.gemini`, so
+ * they run in a private home. File token storage keeps the sign-in out of the OS keyring.
+ */
+export function antigravityCliEnvironment(
+  path: Path.Path,
   baseEnv: NodeJS.ProcessEnv,
   home: string,
   caBundlePath: string | undefined,
 ) {
-  const environment = scrubHarnessEnvironment("antigravity", baseEnv);
+  const environment: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(scrubHarnessEnvironment("antigravity", baseEnv))) {
+    // Without a display the client prints its sign-in link instead of opening a browser here.
+    if (AMBIENT_GOOGLE_VARIABLE.test(key) || key === "DISPLAY" || key === "WAYLAND_DISPLAY") {
+      continue;
+    }
+    environment[key] = value;
+  }
   return {
     ...environment,
     ...(caBundlePath !== undefined &&
@@ -250,10 +260,12 @@ export function antigravityUsageEnvironment(
       : {}),
     HOME: home,
     USERPROFILE: home,
-    // Keeps the CLI on the copied token file instead of the keyring entry every profile shares.
-    SSH_CONNECTION: baseEnv.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
-    AGY_ACP_FORCE_FILE_STORAGE: "1",
-    AGY_CLI_DISABLE_AUTO_UPDATE: "true",
+    XDG_CONFIG_HOME: path.join(home, ".config"),
+    XDG_CACHE_HOME: path.join(home, ".cache"),
+    XDG_DATA_HOME: path.join(home, ".local", "share"),
+    TERM: "dumb",
+    NO_COLOR: "1",
+    ...ANTIGRAVITY_MANAGED_ENVIRONMENT,
   };
 }
 
@@ -415,7 +427,7 @@ export function buildAntigravityAcpSpawnInput(input: {
   };
 }
 
-/** Where `agy acp --login` sends Google; the page shows a code the user pastes back. */
+/** Where `agy login --no-browser` sends Google; the page shows a code the user pastes back. */
 const ANTIGRAVITY_CODE_REDIRECT_URI = "https://antigravity.google/oauth-callback";
 
 export const parseAntigravityAuthorizationUrl = Effect.fn("parseAntigravityAuthorizationUrl")(
@@ -460,8 +472,8 @@ export const parseAntigravityAuthorizationUrl = Effect.fn("parseAntigravityAutho
 );
 
 /**
- * What `agy acp --login` reads after its link: the code the Antigravity page shows, or that page's
- * URL, which must answer this sign-in. Undefined for anything else, including any line break.
+ * What `agy login --no-browser` reads after its link: the code the Antigravity page shows, or that
+ * page's URL, which must answer this sign-in. Undefined for anything else, including any line break.
  */
 export function antigravityLoginResponse(
   pending: AntigravityAuthorizationUrl,

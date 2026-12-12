@@ -21,10 +21,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
 import { clampPercent, makeUnavailableUsageLimits } from "@noli/provider-core/server/usageLimits";
 
-import {
-  antigravityUsageEnvironment,
-  resolveAntigravityCaBundle,
-} from "./antigravityAuthSupport.ts";
+import { antigravityCliEnvironment, resolveAntigravityCaBundle } from "./antigravityAuthSupport.ts";
 import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
 
 /** The first release with `agy usage`. */
@@ -66,10 +63,19 @@ const WINDOWS: Record<
   weekly: { kind: "weekly", label: "Weekly", mins: 7 * 24 * 60 },
 };
 
+/** `gemini-*` buckets gate Gemini models; `3p-*` buckets gate every other model the client serves. */
+function gatedModelIds(bucketId: string, models: ReadonlyArray<string>) {
+  if (models.length === 0) return undefined;
+  if (bucketId.startsWith("gemini-")) return models.filter((model) => /^gemini/i.test(model));
+  if (bucketId.startsWith("3p-")) return models.filter((model) => !/^gemini/i.test(model));
+  return undefined;
+}
+
 /** Maps `agy usage --json` output; groups such as Gemini and Claude/GPT are metered apart. */
-function antigravityUsageOutputToLimits(
+export function antigravityUsageOutputToLimits(
   stdout: string,
   checkedAt: string,
+  models: ReadonlyArray<string> = [],
 ): ServerProviderUsageLimits {
   const decoded = decodeUsageOutput(stdout.trim());
   if (Option.isNone(decoded) || decoded.value.status !== "SUCCESS") {
@@ -91,10 +97,12 @@ function antigravityUsageOutputToLimits(
         Option.isSome(reset) && DateTime.toEpochMillis(reset.value) > 0
           ? DateTime.formatIso(reset.value)
           : undefined;
+      const modelIds = gatedModelIds(bucket.id, models);
       windows.push({
         id: bucket.id,
         kind: window?.kind ?? "other",
         label: `${group.name?.trim() || "Antigravity"} · ${window?.label ?? (bucket.name?.trim() || "Quota")}`,
+        ...(modelIds ? { modelIds } : {}),
         usedPercent: clampPercent((1 - fraction) * 100),
         ...(resetsAt ? { resetsAt } : {}),
         ...(window ? { windowDurationMins: window.mins } : {}),
@@ -120,6 +128,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     AntigravityInstallationError,
     Scope.Scope
   >;
+  /** The account's model ids, so each quota window names the models it gates. */
+  readonly models?: Effect.Effect<ReadonlyArray<string>>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -166,7 +176,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
     yield* fs.copyFile(tokenPath, usageTokenPath);
     yield* fs.chmod(usageTokenPath, 0o600);
-    const env = antigravityUsageEnvironment(input.environment, usageHome, caBundlePath);
+    const env = antigravityCliEnvironment(path, input.environment, usageHome, caBundlePath);
     const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
       env,
     });
@@ -187,7 +197,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       ],
       { concurrency: "unbounded" },
     );
-    if (Number(exitCode) === 0) return antigravityUsageOutputToLimits(stdout.text, checkedAt);
+    if (Number(exitCode) === 0) {
+      const models = input.models ? yield* input.models : [];
+      return antigravityUsageOutputToLimits(stdout.text, checkedAt, models);
+    }
     if (/please sign in/i.test(stderr.text)) {
       return makeUnavailableUsageLimits({
         checkedAt,

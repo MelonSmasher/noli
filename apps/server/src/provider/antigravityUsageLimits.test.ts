@@ -5,7 +5,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as HostProcess from "@noli/shared/HostProcess";
 
-import { makeAntigravityUsageProbe } from "./antigravityUsageLimits.ts";
+import {
+  antigravityUsageOutputToLimits,
+  makeAntigravityUsageProbe,
+} from "./antigravityUsageLimits.ts";
 
 // Recorded from `agy usage --json` 1.5.22 (descriptions trimmed).
 const USAGE_OUTPUT = {
@@ -83,6 +86,56 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
     }),
   });
   return yield* usage.probe;
+});
+
+describe("Antigravity quota groups", () => {
+  it("gates Gemini models with the gemini windows and every other model with the 3p windows", () => {
+    const bucket = (id: string, window: string, remaining_fraction: number) => ({
+      id,
+      name: id,
+      window,
+      remaining_fraction,
+      reset_time: "2026-12-18T02:02:27Z",
+    });
+    const stdout = JSON.stringify({
+      ...USAGE_OUTPUT,
+      command: {
+        name: "usage",
+        data: {
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [bucket("gemini-5h", "5h", 0.5), bucket("gemini-weekly", "weekly", 0.75)],
+            },
+            {
+              name: "Claude and GPT models",
+              buckets: [bucket("3p-5h", "5h", 1), bucket("3p-weekly", "weekly", 0.25)],
+            },
+          ],
+        },
+      },
+    });
+    const limits = antigravityUsageOutputToLimits(stdout, "2026-12-12T00:00:00.000Z", [
+      "gemini-3-pro",
+      "claude-sonnet-4-5",
+      "gemini-3-flash",
+      "gpt-oss-120b",
+    ]);
+    expect(
+      limits.windows.map((window) => [window.id, window.kind, window.usedPercent, window.modelIds]),
+    ).toEqual([
+      ["gemini-5h", "session", 50, ["gemini-3-pro", "gemini-3-flash"]],
+      ["gemini-weekly", "weekly", 25, ["gemini-3-pro", "gemini-3-flash"]],
+      ["3p-5h", "session", 0, ["claude-sonnet-4-5", "gpt-oss-120b"]],
+      ["3p-weekly", "weekly", 75, ["claude-sonnet-4-5", "gpt-oss-120b"]],
+    ]);
+    // Before the account's models are known, a window gates nothing in particular.
+    expect(
+      antigravityUsageOutputToLimits(stdout, "2026-12-12T00:00:00.000Z").windows.every(
+        (window) => window.modelIds === undefined,
+      ),
+    ).toBe(true);
+  });
 });
 
 // The fake agy is a POSIX shell script.
