@@ -23,7 +23,6 @@ import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
 import * as ServerConfig from "../config.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as AuthSessions from "../persistence/AuthSessions.ts";
 import type {
   ServerAuthInternalError,
@@ -36,12 +35,7 @@ import {
   REUSABLE_DEV_SESSION_PREFIX,
   resolveReusableDevAuth,
 } from "./ReusableDevAuth.ts";
-import {
-  base64UrlDecodeUtf8,
-  base64UrlEncode,
-  resolveLegacySessionCookieName,
-  resolveSessionCookieName,
-} from "./utils.ts";
+import { base64UrlDecodeUtf8, base64UrlEncode, resolveSessionCookieName } from "./utils.ts";
 
 export interface IssuedSession {
   readonly sessionId: AuthSessionId;
@@ -402,7 +396,6 @@ export class SessionStore extends Context.Service<
   SessionStore,
   {
     readonly cookieName: string;
-    readonly legacyCookieName: string | undefined;
     readonly issue: (input?: {
       readonly ttl?: Duration.Duration;
       readonly subject?: string;
@@ -558,7 +551,6 @@ function toAuthClientSession(input: Omit<AuthClientSession, "current">): AuthCli
 const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const serverEnvironment = yield* ServerEnvironment.ServerEnvironmentIdentity;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
   const authSessions = yield* AuthSessions.AuthSessionRepository;
   const signer = yield* PayloadSigner.fromSecret(
@@ -569,16 +561,11 @@ const make = Effect.gen(function* () {
   // Newest session per DPoP key. A live socket moves to it at expiry, so a
   // client that renews its short-lived token keeps its socket.
   const latestSessionByProofKey = new Map<string, AuthSessionId>();
-  const cookieInput = {
+  const cookieName = resolveSessionCookieName({
     mode: serverConfig.mode,
     port: serverConfig.port,
-    host: serverConfig.host,
     instanceKey: serverConfig.stateDir,
-    environmentId: yield* serverEnvironment.getEnvironmentId,
-    development: serverConfig.devUrl !== undefined,
-  } as const;
-  const cookieName = resolveSessionCookieName(cookieInput);
-  const legacyCookieName = resolveLegacySessionCookieName(cookieInput);
+  });
   const devAuth = resolveReusableDevAuth(serverConfig);
   if (devAuth) {
     yield* authSessions
@@ -900,7 +887,7 @@ const make = Effect.gen(function* () {
             (cause) => new SessionCredentialVerificationError({ sessionId: claims.sid, cause }),
           ),
         );
-      if (Option.isNone(row)) {
+      if (Option.isNone(row) || row.value.subject === "cloud-connect") {
         return yield* new UnknownSessionTokenError({ sessionId: claims.sid });
       }
       if (row.value.revokedAt !== null) {
@@ -1125,7 +1112,7 @@ const make = Effect.gen(function* () {
           (cause) => new WebSocketTokenVerificationError({ sessionId: claims.sid, cause }),
         ),
       );
-    if (Option.isNone(row)) {
+    if (Option.isNone(row) || row.value.subject === "cloud-connect") {
       return yield* new UnknownWebSocketSessionError({ sessionId: claims.sid });
     }
     if (row.value.expiresAt.epochMilliseconds <= observedAt.epochMilliseconds) {
@@ -1340,7 +1327,6 @@ const make = Effect.gen(function* () {
 
   return SessionStore.of({
     cookieName,
-    legacyCookieName,
     issue,
     renew,
     extend,

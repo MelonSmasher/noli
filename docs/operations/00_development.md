@@ -38,11 +38,10 @@ With `origin` on the mirror, use `src` instead of `gh`. PRs into `main` still me
 
 ## Running dev servers
 
-- `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`. See [apps/mobile/README.md](../../apps/mobile/README.md) for mobile.
+- `vp run dev` (server + web), `vp run dev:desktop` (Electron), `vp run dev:server`, `vp run dev:web`.
 - Pass flags directly after the task name (e.g. `vp run dev --home-dir /tmp/noli-dev`, `--browser`).
 - **State and ports:** Linked worktrees default to `<worktree>/.noli/userdata` (outranking `NOLI_HOME`) and seed on first start from a read-only snapshot of `~/.noli/userdata/statev2.sqlite` when it is at most 500 MiB (`--no-seed` or `NOLI_DEV_SEED=0` skips; `vp run migrate-dev-db` refreshes manually). Plain clones and the main checkout default to `~/.noli/dev`. Never point a dev server at `~/.noli/userdata`. Read actual ports from `[dev-runner]` output (`NOLI_PORT_OFFSET` / `NOLI_DEV_INSTANCE` override).
 - **Resource monitor:** First start builds `native/resource-monitor` via Cargo when missing; without Rust, dev starts without process telemetry.
-- **Sharing:** `vp run dev --share` exposes the web port over Tailscale and prints a pairing URL. Add `--built` to serve `apps/web/dist` via `vp build --watch` (no HMR, faster over slow links). Never set `VITE_HTTP_URL` or `VITE_WS_URL` in dev—Vite proxies `/api` and `/ws` single-origin.
 - **Startup profiling:** `vp run profile:startup` captures the first 20 s of Node processes under `.noli/startup-profiles/<timestamp>`.
 
 ### Replay provider
@@ -58,14 +57,14 @@ openssl rand -hex 32
 # Add to .env: NOLI_DEV_AUTH_TOKEN=<value>
 ```
 
-Restart `vp run dev --share` and open its printed pairing URL once per browser profile. Never commit or publish the token or startup URLs. Desktop and non-dev servers ignore it; see [environment auth](../internals/04_environment-auth.md#reusable-dev-credential).
+Restart `vp run dev` and open its printed pairing URL once per browser profile. Never commit or publish the token or startup URLs. Desktop and non-dev servers ignore it; see [environment auth](../internals/04_environment-auth.md#reusable-dev-credential).
 
 ## Checks
 
 - `vp run check:changed` — CI's fast checks for your branch (format, lint, knip, i18n catalogs, affected typechecks, nearby tests, and React Compiler coverage).
-- Focused iteration: `vp test run <files>`, `vp lint <files>`, `vp run --filter <pkg> typecheck`, `vp run knip:check`, `vp run lint:mobile`.
+- Focused iteration: `vp test run <files>`, `vp lint <files>`, `vp run --filter <pkg> typecheck`, `vp run knip:check`.
 - `apps/web` uses real Chromium (`*.browser.test.{ts,tsx}`) for DOM/React tests (no jsdom) and Node for `*.test.ts`.
-- Typechecking uses `effect-tsgo tsrs --noEmit` (`@effect/tsgo`), not `typescript` (except `apps/marketing` for Astro). On Windows, open the workspace through WSL for VS Code's `.vscode/tsdk/tsgo`.
+- Typechecking uses `effect-tsgo tsrs --noEmit` (`@effect/tsgo`), not `typescript`. On Windows, open the workspace through WSL for VS Code's `.vscode/tsdk/tsgo`.
 
 ## Desktop artifacts
 
@@ -111,4 +110,4 @@ Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development wit
 rustup target add x86_64-pc-windows-msvc   # or aarch64-pc-windows-msvc
 ```
 
-WSL support also requires passing the Linux CLI archive via `--wsl-runtime`; see [release runbook](./03_release.md#windows-payload-topology-and-update-validation). For signing and macOS passkeys, see [release](./03_release.md) and [Connect setup](./02_connect-setup.md#desktop-passkeys).
+WSL support also requires passing the Linux CLI archive via `--wsl-runtime`.

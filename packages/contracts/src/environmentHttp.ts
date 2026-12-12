@@ -43,11 +43,6 @@ import {
   AuthMcpTokenResult,
   AuthPairingCredentialResult,
   AuthRevokeClientSessionInput,
-  AuthRevokePairingLinkInput,
-  AuthApproveConnectDeviceInput,
-  AuthApproveConnectDeviceResult,
-  AuthRevokeConnectDeviceInput,
-  AuthRevokeConnectDeviceResult,
   AuthEnvironmentScope,
   AuthTokenExchangeRequest,
   AuthSessionState,
@@ -90,7 +85,7 @@ import {
   EnvironmentSpeechStatus,
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
-import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
+
 import { SecretReference } from "./secretReference.ts";
 import {
   OrchestrationV2ShellHttpSnapshot,
@@ -107,15 +102,6 @@ import {
   PullRequestOperationError,
   PullRequestUnavailableError,
 } from "./pullRequest.ts";
-import {
-  RelayCloudEnvironmentHealthRequest,
-  RelayCloudMintCredentialRequest,
-  RelayEnvironmentConfigRequest,
-  RelayEnvironmentHealthResponse,
-  RelayEnvironmentLinkProof,
-  RelayEnvironmentMintResponse,
-  RelayLinkProofRequest,
-} from "./relay.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -162,12 +148,8 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "access_token_issuance_failed",
   "websocket_ticket_issuance_failed",
   "pairing_credential_issuance_failed",
-  "pairing_links_load_failed",
-  "pairing_link_revoke_failed",
   "client_sessions_load_failed",
   "client_session_revoke_failed",
-  "connect_device_approve_failed",
-  "connect_device_revoke_failed",
   "project_snapshot_failed",
   "project_mutation_failed",
   "orchestration_snapshot_failed",
@@ -231,26 +213,6 @@ export class EnvironmentScopeRequiredError extends Schema.TaggedError<Environmen
 
   override get message(): string {
     return `This request needs the ${this.requiredPermission ?? this.requiredScope} scope, which this client does not have.`;
-  }
-}
-
-/** The host requires approval for this Noli Connect device and nobody has given it yet. */
-export class EnvironmentConnectApprovalPendingError extends Schema.TaggedError<EnvironmentConnectApprovalPendingError>()(
-  "EnvironmentConnectApprovalPendingError",
-  {
-    code: Schema.Literal("connect_approval_pending"),
-    traceId: TrimmedNonEmptyString,
-  },
-  { httpApiStatus: 403 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentConnectApprovalPendingError)(this, {
-      status: 403,
-    });
-  }
-
-  override get message(): string {
-    return "This device is waiting for approval on the host.";
   }
 }
 
@@ -320,7 +282,6 @@ export const EnvironmentHttpCommonError = Schema.Union([
   EnvironmentOperationForbiddenError,
   EnvironmentResourceNotFoundError,
   EnvironmentInternalError,
-  EnvironmentConnectApprovalPendingError,
 ]);
 export type EnvironmentHttpCommonError = typeof EnvironmentHttpCommonError.Type;
 
@@ -388,21 +349,6 @@ export class EnvironmentHttpConflictError extends Schema.TaggedError<Environment
     return HttpServerResponse.schemaJson(EnvironmentHttpConflictError)(this, { status: 409 });
   }
 }
-
-export class EnvironmentCloudEndpointUnavailableError extends Schema.TaggedError<EnvironmentCloudEndpointUnavailableError>()(
-  "EnvironmentCloudEndpointUnavailableError",
-  {
-    message: Schema.String,
-    endpointRuntimeStatus: Schema.Unknown,
-  },
-  { httpApiStatus: 503 },
-) {
-  [HttpServerRespondable.symbol]() {
-    return HttpServerResponse.schemaJson(EnvironmentCloudEndpointUnavailableError)(this, {
-      status: 503,
-    });
-  }
-}
 const EnvironmentSessionCreationErrors = [
   EnvironmentAuthInvalidError,
   EnvironmentInternalError,
@@ -410,7 +356,6 @@ const EnvironmentSessionCreationErrors = [
 const EnvironmentTokenExchangeErrors = [
   EnvironmentRequestInvalidError,
   EnvironmentAuthInvalidError,
-  EnvironmentConnectApprovalPendingError,
   EnvironmentInternalError,
 ] as const;
 const EnvironmentScopedOperationErrors = [
@@ -467,131 +412,6 @@ export class EnvironmentAuthenticatedAuth extends HttpApiMiddleware.Service<
 >()("EnvironmentAuthenticatedAuth", {
   error: EnvironmentAuthenticationErrors,
 }) {}
-
-const EnvironmentHttpCloudErrors = [
-  EnvironmentHttpBadRequestError,
-  EnvironmentHttpUnauthorizedError,
-  EnvironmentHttpForbiddenError,
-  EnvironmentHttpConflictError,
-  EnvironmentHttpInternalServerError,
-  EnvironmentScopeRequiredError,
-] as const;
-
-export const EnvironmentCloudRelayConfigResult = Schema.Struct({
-  ok: Schema.Boolean,
-  endpointRuntimeStatus: Schema.Unknown,
-});
-export type EnvironmentCloudRelayConfigResult = typeof EnvironmentCloudRelayConfigResult.Type;
-
-export const EnvironmentConnectReachabilityCause = Schema.Literals([
-  "not_linked",
-  "connector_not_running",
-  "connector_not_ready",
-  "edge_unreachable",
-  "no_connector",
-  "origin_unreachable",
-  "dns_failed",
-  "timeout",
-  "unexpected_response",
-]);
-export type EnvironmentConnectReachabilityCause = typeof EnvironmentConnectReachabilityCause.Type;
-
-/** Whether other devices can reach this environment through its Noli Connect tunnel. */
-export const EnvironmentConnectReachability = Schema.Union([
-  Schema.Struct({
-    status: Schema.Literal("reachable"),
-    checkedAt: Schema.String,
-    /** Null when cloudflared did not report a count. */
-    readyConnections: Schema.NullOr(Schema.Int),
-    protocol: Schema.NullOr(Schema.String),
-  }),
-  Schema.Struct({
-    status: Schema.Literal("unreachable"),
-    checkedAt: Schema.String,
-    cause: EnvironmentConnectReachabilityCause,
-    reason: Schema.String,
-    hint: Schema.NullOr(Schema.String),
-    fix: Schema.String,
-  }),
-]);
-export type EnvironmentConnectReachability = typeof EnvironmentConnectReachability.Type;
-
-/** "Tunnel connected · 4 connections · QUIC" for a healthy check. */
-export function formatConnectReachable(
-  result: Extract<EnvironmentConnectReachability, { status: "reachable" }>,
-): string {
-  const count = result.readyConnections;
-  return [
-    "Tunnel connected",
-    ...(count === null ? [] : [`${count} connection${count === 1 ? "" : "s"}`]),
-    ...(result.protocol ? [result.protocol.toUpperCase()] : []),
-  ].join(" · ");
-}
-
-/** Sections of docs/user/noli-connect-troubleshooting.md (GitHub heading anchors). */
-const NOLI_CONNECT_TROUBLESHOOTING_SECTIONS = [
-  "the-hosts-tunnel-is-offline",
-  "port-7844-is-blocked-on-the-host",
-  "the-tunnel-works-but-noli-code-does-not-answer",
-  "the-noli-connect-address-does-not-resolve-or-answer",
-  "this-device-cant-reach-noli-connect",
-  "sign-in-account-or-link-problems",
-  "the-clock-is-off",
-  "the-host-runs-an-older-noli-code",
-  "noli-connect-returned-an-error",
-] as const;
-export type NoliConnectTroubleshootingSection =
-  (typeof NOLI_CONNECT_TROUBLESHOOTING_SECTIONS)[number];
-
-/** Clients, the CLI, and server logs link here as "More info". */
-export function noliConnectTroubleshootingUrl(section: NoliConnectTroubleshootingSection): string {
-  return `https://github.com/melonsmasher/noli/blob/main/docs/user/noli-connect-troubleshooting.md#${section}`;
-}
-
-const REACHABILITY_SECTION = {
-  not_linked: "sign-in-account-or-link-problems",
-  connector_not_running: "the-hosts-tunnel-is-offline",
-  connector_not_ready: "the-hosts-tunnel-is-offline",
-  no_connector: "the-hosts-tunnel-is-offline",
-  edge_unreachable: "port-7844-is-blocked-on-the-host",
-  origin_unreachable: "the-tunnel-works-but-noli-code-does-not-answer",
-  unexpected_response: "the-tunnel-works-but-noli-code-does-not-answer",
-  dns_failed: "the-noli-connect-address-does-not-resolve-or-answer",
-  timeout: "the-noli-connect-address-does-not-resolve-or-answer",
-} satisfies Record<EnvironmentConnectReachabilityCause, NoliConnectTroubleshootingSection>;
-
-export function connectReachabilityHelpUrl(cause: EnvironmentConnectReachabilityCause): string {
-  return noliConnectTroubleshootingUrl(REACHABILITY_SECTION[cause]);
-}
-
-export const EnvironmentCloudLinkStateResult = Schema.Struct({
-  linked: Schema.Boolean,
-  cloudUserId: Schema.NullOr(Schema.String),
-  relayUrl: Schema.NullOr(Schema.String),
-  relayIssuer: Schema.NullOr(Schema.String),
-  managedTunnelActive: Schema.optional(Schema.Boolean),
-  publishAgentActivity: Schema.Boolean,
-  holdWebhooksWhileOffline: Schema.optional(Schema.Boolean),
-  linkRevoked: Schema.optional(Schema.Boolean),
-  /** The latest check the server ran on its own, absent until one finishes. */
-  reachability: Schema.optional(EnvironmentConnectReachability),
-  /** The tunnel's public hostname, once cloudflared has connected. Older servers omit it. */
-  tunnelHostname: Schema.optional(Schema.String),
-  /** Whether this is the desktop app's own session, which may link from where it is. */
-  linkableHere: Schema.optional(Schema.Boolean),
-});
-export type EnvironmentCloudLinkStateResult = typeof EnvironmentCloudLinkStateResult.Type;
-
-export const EnvironmentCloudPreferencesRequest = Schema.Struct({
-  publishAgentActivity: Schema.Boolean,
-  holdWebhooksWhileOffline: Schema.optional(Schema.Boolean),
-});
-export type EnvironmentCloudPreferencesRequest = typeof EnvironmentCloudPreferencesRequest.Type;
-
-export const AuthPairingLinkRevokeResult = Schema.Struct({
-  revoked: Schema.Boolean,
-});
-export type AuthPairingLinkRevokeResult = typeof AuthPairingLinkRevokeResult.Type;
 
 export const AuthClientSessionRevokeResult = Schema.Struct({
   revoked: Schema.Boolean,
@@ -656,35 +476,11 @@ class EnvironmentAuthHttpApi extends HttpApiGroup.make("auth")
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
-    HttpApiEndpoint.post("revokePairingLink", "/api/auth/pairing-links/revoke", {
-      headers: OptionalBearerHeaders,
-      payload: AuthRevokePairingLinkInput,
-      success: AuthPairingLinkRevokeResult,
-      error: EnvironmentScopedOperationErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
     HttpApiEndpoint.post("revokeClient", "/api/auth/clients/revoke", {
       headers: OptionalBearerHeaders,
       payload: AuthRevokeClientSessionInput,
       success: AuthClientSessionRevokeResult,
       error: EnvironmentSessionRevokeErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("approveConnectDevice", "/api/auth/connect-devices/approve", {
-      headers: OptionalBearerHeaders,
-      payload: AuthApproveConnectDeviceInput,
-      success: AuthApproveConnectDeviceResult,
-      error: EnvironmentScopedOperationErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("revokeConnectDevice", "/api/auth/connect-devices/revoke", {
-      headers: OptionalBearerHeaders,
-      payload: AuthRevokeConnectDeviceInput,
-      success: AuthRevokeConnectDeviceResult,
-      error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
@@ -721,7 +517,6 @@ class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
   .add(HttpApiEndpoint.get("authorize", "/oauth/mcp/authorize"))
   .add(
     HttpApiEndpoint.post("approval", "/oauth/mcp/approval", {
-      // The hosted app sends the owner's Noli Connect credential; the environment's own page uses its cookie.
       headers: OptionalBearerHeaders,
       payload: AuthMcpAuthorizationRequest,
       success: [AuthMcpApprovalDetails, AuthMcpApprovalRedirect],
@@ -730,7 +525,6 @@ class EnvironmentMcpOAuthHttpApi extends HttpApiGroup.make("mcpOAuth")
   )
   .add(
     HttpApiEndpoint.post("decision", "/oauth/mcp/decision", {
-      // The hosted app sends the owner's Noli Connect credential; the environment's own page uses its cookie.
       headers: OptionalBearerHeaders,
       payload: AuthMcpApprovalDecisionRequest,
       success: AuthMcpApprovalRedirect,
@@ -1139,92 +933,6 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
-class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
-  .add(
-    HttpApiEndpoint.post("linkProof", "/api/connect/link-proof", {
-      headers: OptionalBearerHeaders,
-      payload: RelayLinkProofRequest,
-      success: RelayEnvironmentLinkProof,
-      error: EnvironmentHttpCloudErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("relayConfig", "/api/connect/relay-config", {
-      headers: OptionalBearerHeaders,
-      payload: RelayEnvironmentConfigRequest,
-      success: EnvironmentCloudRelayConfigResult,
-      error: [...EnvironmentHttpCloudErrors, EnvironmentCloudEndpointUnavailableError],
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.get("linkState", "/api/connect/link-state", {
-      headers: OptionalBearerHeaders,
-      success: EnvironmentCloudLinkStateResult,
-      error: EnvironmentHttpCloudErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("checkReachability", "/api/connect/reachability", {
-      headers: OptionalBearerHeaders,
-      success: EnvironmentConnectReachability,
-      error: EnvironmentHttpCloudErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("unlink", "/api/connect/unlink", {
-      headers: OptionalBearerHeaders,
-      success: EnvironmentCloudRelayConfigResult,
-      error: EnvironmentHttpCloudErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("preferences", "/api/connect/preferences", {
-      headers: OptionalBearerHeaders,
-      payload: EnvironmentCloudPreferencesRequest,
-      success: EnvironmentCloudLinkStateResult,
-      error: EnvironmentHttpCloudErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("liveActivityPreference", "/api/connect/live-activity-preference", {
-      headers: OptionalBearerHeaders,
-      payload: Schema.Struct({ liveActivitiesEnabled: Schema.Boolean }),
-      success: Schema.Struct({ ok: Schema.Boolean }),
-      error: EnvironmentHttpCloudErrors,
-    }).middleware(EnvironmentAuthenticatedAuth),
-  )
-  .add(
-    HttpApiEndpoint.post("health", "/api/noli-connect/health", {
-      payload: RelayCloudEnvironmentHealthRequest,
-      success: RelayEnvironmentHealthResponse,
-      error: EnvironmentHttpCloudErrors,
-    }),
-  )
-  .add(
-    HttpApiEndpoint.post("noliMintCredential", "/api/noli-connect/mint-credential", {
-      payload: RelayCloudMintCredentialRequest,
-      success: RelayEnvironmentMintResponse,
-      error: EnvironmentHttpCloudErrors,
-    }),
-  ) {}
-
-/**
- * What a linking environment asks of this one over its link, outside `/mcp`. The handler accepts
- * only a peer link's own session, so no agent's tool list ever carries it.
- */
-class EnvironmentPeerLinkHttpApi extends HttpApiGroup.make("peerLink").add(
-  HttpApiEndpoint.post("clientPairing", "/api/peer-link/client-pairing", {
-    headers: OptionalBearerHeaders,
-    payload: PeerLinkClientPairingRequest,
-    success: PeerLinkClientPairingCredential,
-    error: [
-      EnvironmentHttpUnauthorizedError,
-      EnvironmentHttpForbiddenError,
-      EnvironmentHttpInternalServerError,
-    ],
-  }),
-) {}
-
 // Path tokens and optional body signatures authenticate webhooks; read raw bytes to verify signatures.
 const WebhookParams = Schema.Struct({
   hookId: TrimmedNonEmptyString,
@@ -1254,6 +962,4 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
-  .add(EnvironmentConnectHttpApi)
-  .add(EnvironmentWebhooksHttpApi)
-  .add(EnvironmentPeerLinkHttpApi) {}
+  .add(EnvironmentWebhooksHttpApi) {}

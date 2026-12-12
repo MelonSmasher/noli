@@ -39,11 +39,11 @@ import * as Socket from "effect/socket/Socket";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
+  BearerConnectionTarget,
   AVAILABLE_CONNECTION_STATE,
   ConnectionBlockedError,
   ConnectionTransientError,
   PrimaryConnectionTarget,
-  RelayConnectionTarget,
   type PreparedConnection,
 } from "../connection/model.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -1661,7 +1661,6 @@ describe("RpcSessionFactory", () => {
       socket.open();
       yield* completeInitialConfig(socket, ENCODED_SERVER_CONFIG, {
         workspaceSnapshotsOnDemand: true,
-        discoveryDeltas: true,
         checkStampDeltas: true,
       });
       yield* Fiber.join(readyFiber);
@@ -1682,8 +1681,6 @@ describe("RpcSessionFactory", () => {
           availableEditors: ["file-manager", "zed"],
           shellRevealInFileManager: true,
           shellRevealInFileManagerKind: "finder",
-          remoteOpenTargets: [{ kind: "mdns", host: "box.local" }],
-          directEndpoints: [{ kind: "tailnet", httpBaseUrl: "https://box.ts.net/" }],
         },
       };
       yield* publishConfigEvents(socket, [delta]);
@@ -1700,8 +1697,6 @@ describe("RpcSessionFactory", () => {
             availableEditors: ["file-manager", "zed"],
             shellRevealInFileManager: true,
             shellRevealInFileManagerKind: "finder",
-            remoteOpenTargets: [{ kind: "mdns", host: "box.local" }],
-            directEndpoints: [{ kind: "tailnet", httpBaseUrl: "https://box.ts.net/" }],
           },
         },
       });
@@ -1721,14 +1716,14 @@ describe("RpcSessionFactory", () => {
       yield* completeInitialConfig(primarySocket, ENCODED_SERVER_CONFIG, {
         environmentThemes: true,
         workspaceSnapshotsOnDemand: true,
-        discoveryDeltas: true,
         checkStampDeltas: true,
       });
       yield* Fiber.join(primaryReady);
 
-      const remoteTarget = new RelayConnectionTarget({
+      const remoteTarget = new BearerConnectionTarget({
         environmentId: EnvironmentId.make("environment-remote"),
         label: "Remote host",
+        connectionId: "connection-remote",
       });
       const remotePrepared: PreparedConnection = {
         ...PREPARED,
@@ -1746,7 +1741,6 @@ describe("RpcSessionFactory", () => {
         tag: WS_METHODS.subscribeServerConfig,
         payload: {
           workspaceSnapshotsOnDemand: true,
-          discoveryDeltas: true,
           checkStampDeltas: true,
         },
       });
@@ -1841,7 +1835,6 @@ describe("RpcSessionFactory", () => {
           usageLimitSources: true,
           providerStatusDeltas: true,
           workspaceSnapshotsOnDemand: true,
-          discoveryDeltas: true,
           checkStampDeltas: true,
         });
         yield* Fiber.join(readyFiber);
@@ -1964,7 +1957,6 @@ describe("RpcSessionFactory", () => {
           {
             usageLimitSources: true,
             workspaceSnapshotsOnDemand: true,
-            discoveryDeltas: true,
             checkStampDeltas: true,
           },
         );
@@ -1972,26 +1964,9 @@ describe("RpcSessionFactory", () => {
 
         const optOuts = [
           {
-            input: { discoveryDeltas: false },
-            expected: {
-              workspaceSnapshotsOnDemand: true,
-              discoveryDeltas: false,
-              checkStampDeltas: true,
-            },
-          },
-          {
             input: { checkStampDeltas: false },
             expected: {
               workspaceSnapshotsOnDemand: true,
-              discoveryDeltas: true,
-              checkStampDeltas: false,
-            },
-          },
-          {
-            input: { discoveryDeltas: false, checkStampDeltas: false },
-            expected: {
-              workspaceSnapshotsOnDemand: true,
-              discoveryDeltas: false,
               checkStampDeltas: false,
             },
           },

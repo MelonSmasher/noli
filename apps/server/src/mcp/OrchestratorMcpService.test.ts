@@ -1725,13 +1725,8 @@ describe("OrchestratorMcpService provider resolution", () => {
             model: "claude-sonnet-4-6",
           }),
           providerSnapshot({
-            instanceId: ProviderInstanceId.make("pi"),
-            driver: ProviderDriverKind.make("pi"),
-            model: "pi-model",
-          }),
-          providerSnapshot({
-            instanceId: ProviderInstanceId.make("acpRegistry"),
-            driver: ProviderDriverKind.make("acpRegistry"),
+            instanceId: ProviderInstanceId.make("localAcp"),
+            driver: ProviderDriverKind.make("localAcp"),
             model: "acp-model",
           }),
           providerSnapshot({
@@ -1766,12 +1761,8 @@ describe("OrchestratorMcpService provider resolution", () => {
           }),
           ServerSettings.layerTest({
             providerInstances: {
-              [ProviderInstanceId.make("pi")]: {
-                driver: ProviderDriverKind.make("pi"),
-                enabled: true,
-              },
-              [ProviderInstanceId.make("acpRegistry")]: {
-                driver: ProviderDriverKind.make("acpRegistry"),
+              [ProviderInstanceId.make("localAcp")]: {
+                driver: ProviderDriverKind.make("localAcp"),
                 enabled: true,
               },
               [antigravityInstanceId]: {
@@ -1793,8 +1784,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             codexInstanceId,
             projectDisabledInstanceId,
             ProviderInstanceId.make("claudeAgent"),
-            ProviderInstanceId.make("pi"),
-            ProviderInstanceId.make("acpRegistry"),
+            ProviderInstanceId.make("localAcp"),
             antigravityInstanceId,
             disabledAntigravityInstanceId,
           ]),
@@ -1842,8 +1832,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           for (const instanceId of [
             codexInstanceId,
             ProviderInstanceId.make("claudeAgent"),
-            ProviderInstanceId.make("pi"),
-            ProviderInstanceId.make("acpRegistry"),
+            ProviderInstanceId.make("localAcp"),
             antigravityInstanceId,
           ]) {
             const entry = byId.get(instanceId);
@@ -1890,7 +1879,7 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   describe("listed models", () => {
-    const opencodeInstanceId = ProviderInstanceId.make("opencode");
+    const acpInstanceId = ProviderInstanceId.make("localAcp");
     const model = (slug: string, extra: Partial<ServerProvider["models"][number]> = {}) => ({
       slug,
       name: slug,
@@ -1898,7 +1887,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       capabilities: null,
       ...extra,
     });
-    const opencodeSlugs = Array.from(
+    const acpSlugs = Array.from(
       { length: 12 },
       (_, index) => `oc/m${String(index + 1).padStart(2, "0")}`,
     );
@@ -1944,11 +1933,11 @@ describe("OrchestratorMcpService provider resolution", () => {
       },
       {
         ...providerSnapshot({
-          instanceId: opencodeInstanceId,
-          driver: ProviderDriverKind.make("opencode"),
+          instanceId: acpInstanceId,
+          driver: ProviderDriverKind.make("localAcp"),
         }),
         models: [
-          ...opencodeSlugs.map((slug) => model(slug, { isLegacy: slug === "oc/m03" })),
+          ...acpSlugs.map((slug) => model(slug, { isLegacy: slug === "oc/m03" })),
           model("oc-custom", { isCustom: true }),
         ],
       },
@@ -1974,14 +1963,14 @@ describe("OrchestratorMcpService provider resolution", () => {
                 ServerSettings.layerTest({
                   favorites: [
                     { provider: codexInstanceId, model: "gpt-4" },
-                    { provider: opencodeInstanceId, model: "oc/m10" },
+                    { provider: acpInstanceId, model: "oc/m10" },
                   ],
                   providerModelPreferences: {
-                    [opencodeInstanceId]: { hiddenModels: ["oc/m02"], modelOrder: ["oc/m12"] },
+                    [acpInstanceId]: { hiddenModels: ["oc/m02"], modelOrder: ["oc/m12"] },
                   },
                 }),
                 providerRegistryLayer(providers),
-                adapterRegistryLayer([codexInstanceId, opencodeInstanceId]),
+                adapterRegistryLayer([codexInstanceId, acpInstanceId]),
                 Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -2007,7 +1996,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             // gpt-4 is a favorite and gpt-3 is the caller's model; legacy gpt-5 is left out.
             { id: codexInstanceId, models: ["gpt-6", "gpt-4", "gpt-3", "my-alpha"], omitted: 1 },
             {
-              id: opencodeInstanceId,
+              id: acpInstanceId,
               models: [
                 "oc/m12",
                 "oc/m01",
@@ -2030,18 +2019,18 @@ describe("OrchestratorMcpService provider resolution", () => {
       Effect.gen(function* () {
         assert.deepEqual(listing(yield* capabilitiesWith("GPT 5")), [
           { id: codexInstanceId, models: ["gpt-5"], omitted: 0 },
-          { id: opencodeInstanceId, models: [], omitted: 0 },
+          { id: acpInstanceId, models: [], omitted: 0 },
         ]);
-        const opencode = listing(yield* capabilitiesWith("oc/m"))[1];
-        assert.deepEqual(opencode, {
-          id: opencodeInstanceId,
+        const acp = listing(yield* capabilitiesWith("oc/m"))[1];
+        assert.deepEqual(acp, {
+          id: acpInstanceId,
           models: ["oc/m12", "oc/m01", "oc/m03", "oc/m04", "oc/m05", "oc/m06", "oc/m07", "oc/m08"],
           omitted: 3,
         });
         // A word naming the provider matches all its models, so legacy ones stay out.
         assert.deepEqual(listing(yield* capabilitiesWith("Codex")), [
           { id: codexInstanceId, models: ["gpt-6", "gpt-4", "gpt-3", "my-alpha"], omitted: 1 },
-          { id: opencodeInstanceId, models: [], omitted: 0 },
+          { id: acpInstanceId, models: [], omitted: 0 },
         ]);
         assert.deepEqual(listing(yield* capabilitiesWith(" ")), listing(yield* capabilitiesWith()));
         for (const search of ["code", "codex code", "  CODE  "]) {
@@ -2052,7 +2041,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           });
         }
         assert.deepEqual(
-          listing(yield* capabilitiesWith("open"))[1],
+          listing(yield* capabilitiesWith("local"))[1],
           listing(yield* capabilitiesWith())[1],
         );
         assert.deepEqual(listing(yield* capabilitiesWith("codex gpt 5"))[0], {
@@ -2066,10 +2055,10 @@ describe("OrchestratorMcpService provider resolution", () => {
     it.effect("search matches accents written precomposed or with combining marks", () =>
       Effect.gen(function* () {
         // The name is decomposed (NFD); searches arrive in either form, or as an unaccented prefix.
-        const [codex, opencode] = catalog;
+        const [codex, acp] = catalog;
         const providers = [
           { ...codex!, models: [...codex!.models, model("gpt-7", { name: "Cafe\u0301" })] },
-          opencode!,
+          acp!,
         ];
         for (const search of ["cafe", "caf\u00e9", "CAFE\u0301"]) {
           assert.deepEqual(listing(yield* capabilitiesWith(search, providers))[0], {
@@ -2106,12 +2095,12 @@ describe("OrchestratorMcpService provider resolution", () => {
     "rechecks a delegated model that is %s",
     (availability) =>
       Effect.gen(function* () {
-        const museInstanceId = ProviderInstanceId.make("muse");
-        const model = "muse-wonder-1.0";
+        const acpInstanceId = ProviderInstanceId.make("localAcp");
+        const model = "acp-wonder-1.0";
         const provider = (advertisedModel: string) =>
           providerSnapshot({
-            instanceId: museInstanceId,
-            driver: ProviderDriverKind.make("muse"),
+            instanceId: acpInstanceId,
+            driver: ProviderDriverKind.make("localAcp"),
             model: advertisedModel,
           });
         const commands: Array<unknown> = [];
@@ -2121,7 +2110,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           threadId: parentThreadId,
           origin: "app_owned",
           childThreadId,
-          providerInstanceId: museInstanceId,
+          providerInstanceId: acpInstanceId,
           model,
           status: "running",
           result: null,
@@ -2149,15 +2138,15 @@ describe("OrchestratorMcpService provider resolution", () => {
           ServerSettings.layerTest(),
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed([
-              provider(availability === "already advertised" ? model : "muse-spark-1.3"),
+              provider(availability === "already advertised" ? model : "acp-spark-1.3"),
             ]),
             refreshInstance: (instanceId) =>
               Effect.sync(() => {
                 refreshedInstances.push(instanceId);
-                return [provider(availability === "still unavailable" ? "muse-spark-1.3" : model)];
+                return [provider(availability === "still unavailable" ? "acp-spark-1.3" : model)];
               }),
           }),
-          adapterRegistryLayer([museInstanceId]),
+          adapterRegistryLayer([acpInstanceId]),
           Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -2167,7 +2156,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           const delegation = service.delegateTask(scope, {
             task: "Review the change.",
-            target: { providerInstanceId: museInstanceId, model },
+            target: { providerInstanceId: acpInstanceId, model },
             mode: "async",
             clientRequestId: availability,
           });
@@ -2180,13 +2169,13 @@ describe("OrchestratorMcpService provider resolution", () => {
             assert.equal(result.model, model);
             assert.equal(commands.length, 1);
             assert.deepEqual((commands[0] as { modelSelection: unknown }).modelSelection, {
-              instanceId: museInstanceId,
+              instanceId: acpInstanceId,
               model,
             });
           }
           assert.deepEqual(
             refreshedInstances,
-            availability === "already advertised" ? [] : [museInstanceId],
+            availability === "already advertised" ? [] : [acpInstanceId],
           );
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
       }),
@@ -3961,7 +3950,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             {
               ...providerSnapshot({
                 instanceId: agentId,
-                driver: ProviderDriverKind.make("acpRegistry"),
+                driver: ProviderDriverKind.make("localAcp"),
                 model: "default",
               }),
               models: [
@@ -4027,15 +4016,15 @@ describe("OrchestratorMcpService provider resolution", () => {
   );
 
   describe("resolveRuntimeMode", () => {
-    const muse = {
-      modelSelection: { instanceId: ProviderInstanceId.make("muse"), model: "muse-model" },
+    const acp = {
+      modelSelection: { instanceId: ProviderInstanceId.make("localAcp"), model: "acp-model" },
       supportedRuntimeModes: ["approval-required", "full-access"] as const,
     };
 
     it.effect("steps an inherited mode down to the broadest one the provider offers", () =>
       Effect.gen(function* () {
-        assert.equal(yield* resolveRuntimeMode("full-access", "inherit", muse), "full-access");
-        assert.equal(yield* resolveRuntimeMode("auto", undefined, muse), "approval-required");
+        assert.equal(yield* resolveRuntimeMode("full-access", "inherit", acp), "full-access");
+        assert.equal(yield* resolveRuntimeMode("auto", undefined, acp), "approval-required");
       }),
     );
   });

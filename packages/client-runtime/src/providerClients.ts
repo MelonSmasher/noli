@@ -5,15 +5,9 @@ import {
   isProviderDriverKind,
   ProviderDriverKind,
 } from "@noli/contracts";
-import { acpRegistryClient } from "@noli/provider-acp-registry/client";
+import { localAcpClient } from "@noli/provider-testing/localAcp/client";
 import { makeProviderClientRegistry, type ProviderIcon } from "@noli/provider-core/client";
 import { modelShortName } from "@noli/provider-core/modelShortName";
-import { cursorClient } from "@noli/provider-cursor/client";
-import { fxClient } from "@noli/provider-fx/client";
-import { kiroClient } from "@noli/provider-kiro/client";
-import { museClient } from "@noli/provider-muse/client";
-import { openCodeClient } from "@noli/provider-opencode/client";
-import { piClient } from "@noli/provider-pi/client";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
@@ -52,30 +46,21 @@ export const providerClients = makeProviderClientRegistry([
     driverKind: ProviderDriverKind.make("codex"),
     label: "Codex",
     modelFamilies: ["GPT-", "GPT "],
-    acpRegistryAgentIds: ["codex-acp"],
     settingsSchema: CodexSettings,
   },
   {
     driverKind: ProviderDriverKind.make("claudeAgent"),
     label: "Claude",
     modelFamilies: ["Claude "],
-    acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
   },
-  cursorClient,
-  fxClient,
-  openCodeClient,
   {
     driverKind: ProviderDriverKind.make("antigravity"),
     label: "Antigravity",
     modelFamilies: ["Gemini "],
-    acpRegistryAgentIds: ["antigravity-acp"],
     settingsSchema: AntigravitySettings,
   },
-  kiroClient,
-  museClient,
-  piClient,
-  acpRegistryClient,
+  localAcpClient,
 ]);
 
 export function getProviderClient(driver: string | null | undefined) {

@@ -18,7 +18,6 @@ import {
   parseMcpApprovalCode,
   type RuntimeMode,
 } from "@noli/contracts";
-import { DEFAULT_HOSTED_APP_URL } from "@noli/shared/connectAuth";
 import { encodeOAuthScope } from "@noli/shared/oauthScope";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -32,7 +31,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import { HttpServerRequest } from "effect/http";
 
-import { hostedAppUrlConfig } from "../cloud/publicConfig.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
@@ -48,7 +46,7 @@ import {
 } from "./utils.ts";
 import { requestUrl } from "../requestUrl.ts";
 
-// Request-derived origins support loopback, Tailscale and tunnels.
+// OAuth URLs are derived from the incoming request.
 // Signed client metadata keeps unauthenticated registration stateless.
 
 const SIGNING_SECRET_NAME = "mcp-oauth-signing-key";
@@ -214,7 +212,7 @@ export class McpOAuth extends Context.Service<
       readonly urls: McpOAuthUrls;
       readonly request: AuthMcpAuthorizationRequest;
     }) => Effect.Effect<AuthorizationRequest, McpOAuthPageError | McpOAuthRedirectError>;
-    /** A browser cookie session, or a Noli Connect session from the hosted app, that may approve. */
+    /** A browser cookie session that may approve. */
     readonly approvingSession: (
       request: HttpServerRequest.HttpServerRequest,
       authorization: AuthorizationRequest,
@@ -430,14 +428,11 @@ const make = Effect.gen(function* () {
       Effect.flatMap((session) =>
         // Approving manages access, and a session may only hand out scopes it holds.
         session.scopes.includes(AuthAccessWriteScope) &&
-        session.scopes.includes(AuthOrchestrationReadScope)
-          ? // The hosted app may get a fresh credential per call, all bound to one browser key.
-            csrfToken(
-              session.proofKeyThumbprint === undefined
-                ? session.sessionId
-                : `dpop:${session.proofKeyThumbprint}`,
-              authorization,
-            ).pipe(Effect.map((token) => ({ csrfToken: token, scopes: session.scopes })))
+        session.scopes.includes(AuthOrchestrationReadScope) &&
+        session.method === "browser-session-cookie"
+          ? csrfToken(session.sessionId, authorization).pipe(
+              Effect.map((token) => ({ csrfToken: token, scopes: session.scopes })),
+            )
           : Effect.undefined,
       ),
       Effect.orElseSucceed(() => undefined),
@@ -619,13 +614,6 @@ export const layerMcpClientAuthenticator = Layer.effect(
     const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const environmentId = yield* environment.getEnvironmentId;
-    const hostedAppUrl = yield* hostedAppUrlConfig.pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Outside MCP clients get app.noli.codes thread links", { cause }).pipe(
-          Effect.as(DEFAULT_HOSTED_APP_URL),
-        ),
-      ),
-    );
     return McpHttpServer.McpClientAuthenticator.of({
       authenticate: Effect.fn("McpHttpServer.McpClientAuthenticator.authenticate")(
         function (request) {
@@ -642,7 +630,6 @@ export const layerMcpClientAuthenticator = Layer.effect(
                     access: client.access,
                     linked: client.peerLink,
                     linkExpiresAt: client.linkExpiresAt,
-                    ...(client.peerLink ? {} : { hostedAppUrl }),
                   },
                   capabilities: new Set<McpInvocationContext.McpCapability>([
                     "orchestration",

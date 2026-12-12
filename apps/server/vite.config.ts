@@ -26,14 +26,6 @@ const buildVersion =
   process.env.APP_VERSION?.trim() ||
   resolveTaggedSourceVersion(NodePath.join(import.meta.dirname, "../.."), packageJson.version);
 const cliBuildChannel = /^[^-+]+-(?:nightly|preview)\./.test(buildVersion) ? "nightly" : "latest";
-// Official release workflows set the telemetry channel; local builds and forks use "dev".
-const TELEMETRY_CHANNELS = ["stable", "nightly", "preview", "dev"];
-const telemetryChannel = process.env.NOLI_TELEMETRY_CHANNEL?.trim() || "dev";
-if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
-  throw new Error(
-    `NOLI_TELEMETRY_CHANNEL must be one of ${TELEMETRY_CHANNELS.join(", ")}, got "${telemetryChannel}".`,
-  );
-}
 
 // tsdown SEA needs one chunk (sourcemaps count) and Node >=25.7, so package separately.
 // "bundle" emits the embedded CLI. "1" builds dist-exe/noli from the bootstrap.
@@ -155,7 +147,6 @@ export default mergeConfig(
       },
       define: {
         __NOLI_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
-        __NOLI_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
         __NOLI_BUILD_RELAY_URL__: JSON.stringify(repoEnv.NOLI_RELAY_URL?.trim() ?? ""),
         __NOLI_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
           repoEnv.NOLI_CLERK_PUBLISHABLE_KEY?.trim() ?? "",
@@ -178,10 +169,7 @@ export default mergeConfig(
       // Parallel sqlite/git/worktree/orchestration tests introduce load-sensitive flakes.
       fileParallelism: false,
       sequence: { sequencer: WeightedShardSequencer },
-      setupFiles: [
-        "./src/testUtils/gitConfig.setup.ts",
-        "./src/testUtils/managedServiceEnv.setup.ts",
-      ],
+      setupFiles: ["./src/testUtils/gitConfig.setup.ts"],
       hookTimeout: 120_000,
       testTimeout: 120_000,
     },

@@ -185,24 +185,28 @@ describe("ClientSettings quit confirmation", () => {
 
 describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
-    const cursor = ProviderDriverKind.make("cursor");
+    const antigravity = ProviderDriverKind.make("antigravity");
     const codex = ProviderDriverKind.make("codex");
-    expect(resolveProviderInstanceEnabled({ driver: cursor, config: {} })).toBe(false);
+    expect(resolveProviderInstanceEnabled({ driver: antigravity, config: {} })).toBe(false);
     expect(resolveProviderInstanceEnabled({ driver: codex, config: {} })).toBe(true);
     expect(
       resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("ollama"), config: {} }),
     ).toBe(true);
-    expect(resolveProviderInstanceEnabled({ driver: cursor, enabled: true, config: {} })).toBe(
+    expect(resolveProviderInstanceEnabled({ driver: antigravity, enabled: true, config: {} })).toBe(
       true,
     );
     expect(resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: {} })).toBe(
       false,
     );
-    expect(resolveProviderInstanceEnabled({ driver: cursor, config: { enabled: true } })).toBe(
+    expect(resolveProviderInstanceEnabled({ driver: antigravity, config: { enabled: true } })).toBe(
       true,
     );
     expect(
-      resolveProviderInstanceEnabled({ driver: cursor, enabled: true, config: { enabled: false } }),
+      resolveProviderInstanceEnabled({
+        driver: antigravity,
+        enabled: true,
+        config: { enabled: false },
+      }),
     ).toBe(false);
     expect(
       resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: { enabled: true } }),
@@ -233,22 +237,6 @@ describe("ServerSettings.sourceControlWritingStyle", () => {
       expect(() => decodeServerSettingsPatch(input)).toThrow();
     }
   });
-});
-
-const decodeDeviceHostSettings = Schema.decodeSync(ServerSettings);
-
-it("validates remote device hosts and rejects ambiguous host ids", () => {
-  const host = { id: "mini", label: "Mac mini", target: "user@mini", port: 2222 };
-  // Hosts saved before Expo hosts existed have no `kind`; they are SSH hosts.
-  expect(decodeDeviceHostSettings({ deviceHosts: [host] }).deviceHosts).toEqual([
-    { kind: "ssh", ...host },
-  ]);
-  expect(() => decodeDeviceHostSettings({ deviceHosts: [host, host] })).toThrow();
-  expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, id: "local" }] })).toThrow();
-  expect(() =>
-    decodeDeviceHostSettings({ deviceHosts: [{ ...host, target: "-oProxyCommand=bad" }] }),
-  ).toThrow();
-  expect(() => decodeDeviceHostSettings({ deviceHosts: [{ ...host, port: 0 }] })).toThrow();
 });
 
 describe("ServerSettings project overrides across versions", () => {

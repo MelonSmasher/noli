@@ -16,7 +16,6 @@ const emptyCatalog = {
   targets: [],
   profiles: [],
   credentials: [],
-  remoteDpopTokens: [],
   disabledEnvironmentIds: [],
   pinnedEnvironmentIds: [],
 } as const;

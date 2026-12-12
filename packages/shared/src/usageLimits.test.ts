@@ -119,65 +119,47 @@ describe("new thread model fallback", () => {
     ).toBeDefined();
   });
   it.each([
-    ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],
-    ["cursor", ["autoPercentUsed"], "composer-2.5", false, undefined, undefined],
-    ["cursor", ["autoPercentUsed", "apiPercentUsed"], "composer-2.5", true, undefined, undefined],
-    ["codex", ["individual"], "gpt-5.5", true, undefined, undefined],
-    ["antigravity", ["3p-5h"], "gemini-4-carbon", false, undefined, undefined],
-    ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined, undefined],
-    ["antigravity", ["3p-5h"], "antigravity-default", false, undefined, undefined],
-    ["antigravity", ["gemini-5h"], "antigravity-default", true, undefined, undefined],
-    ["opencode", ["go_weekly"], "opencode/big-pickle", false, undefined, undefined],
-    ["opencode", ["go_weekly"], "opencode-go/big-pickle", true, undefined, undefined],
-    ["opencode", ["budget_model"], "opencode/other", false, ["opencode/limited"], undefined],
-    ["opencode", ["budget_model"], "opencode/limited", true, ["opencode/limited"], undefined],
-    [
-      "opencode",
-      ["budget_all"],
-      "anthropic/claude",
-      false,
-      undefined,
-      ["opencode", "console-custom"],
-    ],
-    ["opencode", ["budget_all"], "opencode/model", true, undefined, ["opencode", "console-custom"]],
-  ] as const)(
-    "matches %s pools %s to %s",
-    (driver, ids, model, usesFallback, modelIds, providerIds) => {
-      const defaultSelection = { ...selection, model };
-      expect(
-        resolveNewThreadModelSelection({
-          ...defaults,
-          defaultSelection,
-          providers: [
-            provider({
-              driver: ProviderDriverKind.make(driver),
-              // Antigravity's saved default is an alias of the model the instance advertises.
-              models: [
-                {
-                  slug: "gemini-4-carbon",
-                  name: "Gemini 4 Carbon",
-                  isCustom: false,
-                  aliases: ["antigravity-default"],
-                  capabilities: null,
-                },
-              ],
-              usageLimits: {
-                checkedAt: limited.checkedAt,
-                windows: ids.map((id) => ({
-                  ...window,
-                  id,
-                  usedPercent: 100,
-                  ...(modelIds === undefined ? {} : { modelIds }),
-                  ...(providerIds === undefined ? {} : { providerIds }),
-                })),
+    ["codex", ["individual"], "gpt-5.5", true, undefined],
+    ["antigravity", ["3p-5h"], "gemini-4-carbon", false, undefined],
+    ["antigravity", ["3p-5h"], "claude-opus-5-5", true, undefined],
+    ["antigravity", ["3p-5h"], "antigravity-default", false, undefined],
+    ["antigravity", ["gemini-5h"], "antigravity-default", true, undefined],
+    ["claudeAgent", ["seven_day_fable"], "claude-opus-5-5", false, ["claude-fable-5"]],
+    ["claudeAgent", ["seven_day_fable"], "claude-fable-5", true, ["claude-fable-5"]],
+  ] as const)("matches %s pools %s to %s", (driver, ids, model, usesFallback, modelIds) => {
+    const defaultSelection = { ...selection, model };
+    expect(
+      resolveNewThreadModelSelection({
+        ...defaults,
+        defaultSelection,
+        providers: [
+          provider({
+            driver: ProviderDriverKind.make(driver),
+            // Antigravity's saved default is an alias of the model the instance advertises.
+            models: [
+              {
+                slug: "gemini-4-carbon",
+                name: "Gemini 4 Carbon",
+                isCustom: false,
+                aliases: ["antigravity-default"],
+                capabilities: null,
               },
-            }),
-            available,
-          ],
-        }).selection,
-      ).toEqual(usesFallback ? fallback : defaultSelection);
-    },
-  );
+            ],
+            usageLimits: {
+              checkedAt: limited.checkedAt,
+              windows: ids.map((id) => ({
+                ...window,
+                id,
+                usedPercent: 100,
+                ...(modelIds === undefined ? {} : { modelIds }),
+              })),
+            },
+          }),
+          available,
+        ],
+      }).selection,
+    ).toEqual(usesFallback ? fallback : defaultSelection);
+  });
 });
 
 describe("pace", () => {
@@ -263,19 +245,19 @@ describe("pools", () => {
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(55);
   });
 
-  it("merges OpenCode Go limits from machines with the same API key", () => {
-    const go = provider({
-      driver: ProviderDriverKind.make("opencode"),
-      instanceId: ProviderInstanceId.make("opencode"),
+  it("merges limits from machines that read the same credential", () => {
+    const shared = provider({
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
       auth: { status: "authenticated" },
       usageLimits: {
         checkedAt,
-        credentialFingerprint: "shared-go-key",
-        windows: [{ ...window, id: "go_rolling", usedPercent: 3 }],
+        credentialFingerprint: "shared-key",
+        windows: [{ ...window, id: "gemini-5h", usedPercent: 3 }],
       },
     });
     const input = new Map([
-      [EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers: [go] } }],
+      [EnvironmentId.make("env-a"), { ...laptop, serverConfig: { providers: [shared] } }],
       [
         EnvironmentId.make("env-b"),
         {
@@ -283,11 +265,11 @@ describe("pools", () => {
           serverConfig: {
             providers: [
               {
-                ...go,
+                ...shared,
                 usageLimits: {
-                  ...go.usageLimits!,
+                  ...shared.usageLimits!,
                   checkedAt: "2026-09-03T11:30:00.000Z",
-                  windows: [{ ...window, id: "go_rolling", usedPercent: 4 }],
+                  windows: [{ ...window, id: "gemini-5h", usedPercent: 4 }],
                 },
               },
             ],
@@ -305,8 +287,8 @@ describe("pools", () => {
     expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(4);
 
     const differentKey = {
-      ...go,
-      usageLimits: { ...go.usageLimits!, credentialFingerprint: "other-go-key" },
+      ...shared,
+      usageLimits: { ...shared.usageLimits!, credentialFingerprint: "other-key" },
     };
     input.set(EnvironmentId.make("env-b"), {
       entry: { target: { label: "Desktop" } },
@@ -317,7 +299,7 @@ describe("pools", () => {
     input.set(EnvironmentId.make("env-a"), {
       ...laptop,
       serverConfig: {
-        providers: [{ ...go, auth: { status: "authenticated", email: "same@example.com" } }],
+        providers: [{ ...shared, auth: { status: "authenticated", email: "same@example.com" } }],
       },
     });
     input.set(EnvironmentId.make("env-b"), {
@@ -956,12 +938,12 @@ describe("pooled account columns", () => {
         { ...weekly, usedPercent: 99 },
         { ...weekly, id: "seven_day_fable", usedPercent: 40 },
       ]),
-      { ...blocked, key: "cursor", driver: ProviderDriverKind.make("cursor") },
+      { ...blocked, key: "codex", driver: ProviderDriverKind.make("codex") },
     ];
     const snapshot = structuredClone(accounts);
-    const [claude, cursor] = collectLimitPools(accounts, now);
+    const [claude, codex] = collectLimitPools(accounts, now);
     expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 1, 70]);
-    expect.soft(cursor?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
+    expect.soft(codex?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
     expect(accounts).toEqual(snapshot);
   });
 

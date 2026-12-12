@@ -198,27 +198,6 @@ const emptyRecording = (): RecordedRegistration => ({
 });
 
 describe("DesktopLinuxUrlHandler", () => {
-  it.each([
-    { from: "Noli-Code-0.1.8-x86_64.AppImage", to: "Noli-Code-x86_64.AppImage", restored: true },
-    { from: "Noli-Code-x86_64.AppImage", to: "Noli-Code-x86_64.AppImage", restored: false },
-  ])("finds the launch path an update from $from to $to removed", ({ from, to, restored }) => {
-    for (const dir of ["/home/alice/Applications", '/home/al ice/My "100%" $Apps\\x']) {
-      const previous = dir + "/" + from;
-      const previousEntry = DesktopLinuxUrlHandler.renderUrlHandlerDesktopEntry({
-        displayName: "Noli (Beta)",
-        execTarget: previous,
-        scheme: "noli",
-      });
-      assert.equal(
-        DesktopLinuxUrlHandler.replacedVersionedAppImagePath({
-          previousEntry,
-          appImagePath: dir + "/" + to,
-        }),
-        restored ? previous : null,
-      );
-    }
-  });
-
   it.effect(
     "writes the handler entry, refreshes the MIME cache, and claims the scheme default",
     () => {

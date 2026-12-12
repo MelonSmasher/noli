@@ -6,7 +6,6 @@ import * as Schema from "effect/Schema";
 import { Command, GlobalFlag } from "effect/cli";
 import * as CliError from "effect/cli/CliError";
 
-import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
@@ -35,10 +34,8 @@ const runServerCommand = Effect.fnUntraced(function* (
   const logLevel = yield* GlobalFlag.LogLevel;
   const selectAutomaticPort = yield* AutomaticPort.make.pipe(Effect.provide(ProcessRunner.layer));
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
-  const run = Effect.raceFirst(
-    runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
-    awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
-  ).pipe(
+  const run = runServer.pipe(
+    Effect.provideService(ServerConfig.ServerConfig, config),
     // Settings' Reclaim stops the server; repair once the database is closed, before the restart.
     Effect.ensuring(
       DatabaseMaintenance.runRequestedReclaim(config.dbPath).pipe(
@@ -82,9 +79,7 @@ const { autoBootstrapProjectFromCwd: _, ...serveCommandFlags } = sharedServerCom
 
 export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
   Command.withShortDescription("Run Noli in this terminal, with no browser."),
-  Command.withDescription(
-    "Run Noli in this terminal without opening a browser, and print pairing details. The background service runs this too, without printing them: pair with `noli pair`. To set up access from your other devices, run `noli up`.",
-  ),
+  Command.withDescription("Run Noli in this terminal without opening a browser."),
   Command.withHandler((flags) =>
     runServerCommand(
       { ...flags, autoBootstrapProjectFromCwd: Option.none() },

@@ -24,9 +24,6 @@ import {
 } from "./mcpApps.ts";
 import {
   PeerLink,
-  PeerLinkClientPairingInput,
-  PeerLinkLinkPairingInput,
-  PeerLinkClientPairingResult,
   PeerLinkCreateInput,
   PeerLinkError,
   PeerLinkName,
@@ -77,30 +74,22 @@ import {
 } from "./providerSetup.ts";
 
 import {
-  AcpRegistryAcceptUrlAuthInput,
-  AcpRegistryAcceptUrlAuthResult,
-  AcpRegistryDeleteSessionInput,
-  AcpRegistryDeleteSessionResult,
-  AcpRegistryDisableProviderInput,
-  AcpRegistryDisableProviderResult,
-  AcpRegistryImportSessionInput,
-  AcpRegistryImportSessionResult,
-  AcpRegistryListSessionsInput,
-  AcpRegistryListSessionsResult,
-  AcpRegistryListProvidersInput,
-  AcpRegistryListProvidersResult,
-  AcpRegistryLogoutInput,
-  AcpRegistryLogoutResult,
-  AcpRegistryManagedBinaryUninstallInput,
-  AcpRegistryManagedBinaryUninstallResult,
-  AcpRegistryOperationError,
-  AcpRegistryPrepareInput,
-  AcpRegistryPrepareResult,
-  AcpRegistrySearchInput,
-  AcpRegistrySearchResult,
-  AcpRegistrySetProviderInput,
-  AcpRegistrySetProviderResult,
-} from "./acpRegistry.ts";
+  AcpDeleteSessionInput,
+  AcpDeleteSessionResult,
+  AcpDisableProviderInput,
+  AcpDisableProviderResult,
+  AcpImportSessionInput,
+  AcpImportSessionResult,
+  AcpListSessionsInput,
+  AcpListSessionsResult,
+  AcpListProvidersInput,
+  AcpListProvidersResult,
+  AcpLogoutInput,
+  AcpLogoutResult,
+  AcpOperationError,
+  AcpSetProviderInput,
+  AcpSetProviderResult,
+} from "./acpSessions.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
   AuthAccessStreamError,
@@ -212,9 +201,6 @@ import {
   McpServerIcons,
   McpGatewaySignInCompleteInput,
   McpGatewaySignInStartResult,
-  ProviderUploadFeedbackError,
-  ProviderUploadFeedbackInput,
-  ProviderUploadFeedbackResult,
 } from "./provider.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
@@ -244,11 +230,7 @@ import {
   IssueUpdateInput,
   ThreadIssueKey,
 } from "./issue.ts";
-import {
-  GuestShareCreateError,
-  GuestShareCreateInput,
-  GuestShareCreateResult,
-} from "./guestShare.ts";
+
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -295,11 +277,7 @@ import {
   PullRequestUnavailableError,
   PullRequestUpdateInput,
 } from "./pullRequest.ts";
-import {
-  RelayClientInstallFailedError,
-  RelayClientInstallProgressEventSchema,
-  RelayClientStatusSchema,
-} from "./relayClient.ts";
+
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationGetWorkflowScriptError,
@@ -380,14 +358,12 @@ import {
   DeviceDetailInput,
   DeviceError,
   DeviceListInput,
-  SshDeviceHostConfig,
   DeviceEasAccount,
   DeviceEasAccountError,
   DeviceEasAccountInput,
   DeviceSimlockIdentity,
   DeviceSimlockIdentityError,
   DeviceSimlockIdentityInput,
-  DeviceHostSummary,
   DeviceOpenInput,
   DeviceServiceState,
   DeviceSession,
@@ -395,7 +371,6 @@ import {
 } from "./device.ts";
 import {
   ServerConfigStreamEvent,
-  DesktopUpdateCommitInput,
   OtlpEndpointCheckInput,
   ServerPrepareTriageError,
   ServerPrepareTriageInput,
@@ -410,13 +385,6 @@ import {
   ServerProviderUpdatedPayload,
   ProviderRuntimeModeLimitsInput,
   ProviderRuntimeModeLimitsResult,
-  ServerSelfUpdateError,
-  ServerNpmRelease,
-  ServerNpmReleaseError,
-  ServerNpmReleaseInput,
-  ServerSelfUpdateInput,
-  ServerSelfUpdateProgressEvent,
-  ServerSelfUpdateResult,
   ServerTraceDiagnosticsResult,
   ServerProcessDiagnosticsResult,
   ServerProcessResourceHistoryInput,
@@ -438,7 +406,7 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
-import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -487,7 +455,6 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
-import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -551,7 +518,6 @@ export const WS_METHODS = {
   mcpAppsReadResource: "mcpApps.readResource",
   mcpAppsUpdateModelContext: "mcpApps.updateModelContext",
 
-  providerUploadFeedback: "provider.uploadFeedback",
   providerMcpSignInStart: "provider.mcpSignIn.start",
   mcpGatewayServers: "mcpGateway.servers",
   mcpServerIcons: "mcpGateway.serverIcons",
@@ -612,7 +578,6 @@ export const WS_METHODS = {
 
   deviceConfigure: "device.configure",
   deviceList: "device.list",
-  deviceTestHost: "device.testHost",
   deviceEasAccount: "device.easAccount",
   deviceSimlockIdentity: "device.simlockIdentity",
   deviceOpen: "device.open",
@@ -623,15 +588,11 @@ export const WS_METHODS = {
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
-  serverGetNpmRelease: "server.getNpmRelease",
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
-  serverUpdateServer: "server.updateServer",
-  serverUpdateServerWithProgress: "server.updateServerWithProgress",
-  serverCommitDesktopUpdate: "server.commitDesktopUpdate",
   serverUpsertKeybinding: "server.upsertKeybinding",
   serverRemoveKeybinding: "server.removeKeybinding",
   serverRunStorageCleanup: "server.runStorageCleanup",
@@ -650,23 +611,17 @@ export const WS_METHODS = {
   peerLinksSubscribeThread: "peerLinks.subscribeThread",
   peerLinksThreadHistoryPage: "peerLinks.threadHistoryPage",
   peerLinksThreadItem: "peerLinks.threadItem",
-  peerLinksPairClient: "peerLinks.pairClient",
-  peerLinksPairLink: "peerLinks.pairLink",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
-  serverSearchAcpRegistry: "server.searchAcpRegistry",
-  serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
-  serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
-  serverAcceptAcpRegistryUrlAuth: "server.acceptAcpRegistryUrlAuth",
-  serverListAcpRegistrySessions: "server.listAcpRegistrySessions",
-  serverImportAcpRegistrySession: "server.importAcpRegistrySession",
-  serverDeleteAcpRegistrySession: "server.deleteAcpRegistrySession",
-  serverListAcpRegistryProviders: "server.listAcpRegistryProviders",
-  serverSetAcpRegistryProvider: "server.setAcpRegistryProvider",
-  serverDisableAcpRegistryProvider: "server.disableAcpRegistryProvider",
-  serverLogoutAcpRegistry: "server.logoutAcpRegistry",
+  serverListAcpSessions: "server.listAcpSessions",
+  serverImportAcpSession: "server.importAcpSession",
+  serverDeleteAcpSession: "server.deleteAcpSession",
+  serverListAcpProviders: "server.listAcpProviders",
+  serverSetAcpProvider: "server.setAcpProvider",
+  serverDisableAcpProvider: "server.disableAcpProvider",
+  serverLogoutAcp: "server.logoutAcp",
   serverGetTraceDiagnostics: "server.getTraceDiagnostics",
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
@@ -679,7 +634,6 @@ export const WS_METHODS = {
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
-  serverRefreshUsageRates: "server.refreshUsageRates",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -699,13 +653,8 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
-  agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
-  guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
-
-  cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
-  cloudInstallRelayClient: "cloud.installRelayClient",
 
   pullRequestsList: "pullRequests.list",
   pullRequestsListStats: "pullRequests.listStats",
@@ -826,7 +775,6 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
      * A model picker opened: refetch a model manifest older than a few minutes and probe providers
      * only when it changed. The other fields are ignored and the config stream carries the result.
      */
-    modelCatalogOnly: Schema.optional(Schema.Boolean),
     /**
      * Usage limits view refreshed: refresh usage limit sources and provider usage limits in
      * parallel without full provider health checks, PATH/maintenance lookups, or model discovery.
@@ -969,31 +917,6 @@ const WsProviderInstallRemoveRpc = Rpc.make(WS_METHODS.providerInstallRemove, {
   error: ProviderSetupRpcError,
 });
 
-const WsServerGetNpmReleaseRpc = Rpc.make(WS_METHODS.serverGetNpmRelease, {
-  payload: ServerNpmReleaseInput,
-  success: Schema.NullOr(ServerNpmRelease),
-  error: Schema.Union([ServerNpmReleaseError, EnvironmentAuthorizationError]),
-});
-
-const WsServerUpdateServerRpc = Rpc.make(WS_METHODS.serverUpdateServer, {
-  payload: ServerSelfUpdateInput,
-  success: ServerSelfUpdateResult,
-  error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
-});
-
-const WsServerUpdateServerWithProgressRpc = Rpc.make(WS_METHODS.serverUpdateServerWithProgress, {
-  payload: ServerSelfUpdateInput,
-  success: ServerSelfUpdateProgressEvent,
-  error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-
-const WsServerCommitDesktopUpdateRpc = Rpc.make(WS_METHODS.serverCommitDesktopUpdate, {
-  payload: DesktopUpdateCommitInput,
-  success: ServerSelfUpdateResult,
-  error: Schema.Union([ServerSelfUpdateError, EnvironmentAuthorizationError]),
-});
-
 const WsToolsListRpc = Rpc.make(WS_METHODS.toolsList, {
   payload: AgentToolsListInput,
   success: AgentToolsList,
@@ -1125,18 +1048,6 @@ const WsPeerLinksThreadItemRpc = Rpc.make(WS_METHODS.peerLinksThreadItem, {
   error: Schema.Union([PeerLinkThreadReadError, EnvironmentAuthorizationError]),
 });
 
-const WsPeerLinksPairClientRpc = Rpc.make(WS_METHODS.peerLinksPairClient, {
-  payload: PeerLinkClientPairingInput,
-  success: PeerLinkClientPairingResult,
-  error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
-});
-
-const WsPeerLinksPairLinkRpc = Rpc.make(WS_METHODS.peerLinksPairLink, {
-  payload: PeerLinkLinkPairingInput,
-  success: PeerLinkClientPairingResult,
-  error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
-});
-
 const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, {
   payload: PeerLinkRequestAnswerInput,
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
@@ -1174,76 +1085,46 @@ const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource
   error: EnvironmentAuthorizationError,
 });
 
-const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
-  payload: AcpRegistrySearchInput,
-  success: AcpRegistrySearchResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerListAcpSessionsRpc = Rpc.make(WS_METHODS.serverListAcpSessions, {
+  payload: AcpListSessionsInput,
+  success: AcpListSessionsResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerPrepareAcpRegistryAgentRpc = Rpc.make(WS_METHODS.serverPrepareAcpRegistryAgent, {
-  payload: AcpRegistryPrepareInput,
-  success: AcpRegistryPrepareResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerImportAcpSessionRpc = Rpc.make(WS_METHODS.serverImportAcpSession, {
+  payload: AcpImportSessionInput,
+  success: AcpImportSessionResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerUninstallAcpRegistryManagedBinaryRpc = Rpc.make(
-  WS_METHODS.serverUninstallAcpRegistryManagedBinary,
-  {
-    payload: AcpRegistryManagedBinaryUninstallInput,
-    success: AcpRegistryManagedBinaryUninstallResult,
-    error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsServerAcceptAcpRegistryUrlAuthRpc = Rpc.make(WS_METHODS.serverAcceptAcpRegistryUrlAuth, {
-  payload: AcpRegistryAcceptUrlAuthInput,
-  success: AcpRegistryAcceptUrlAuthResult,
-  error: EnvironmentAuthorizationError,
+const WsServerDeleteAcpSessionRpc = Rpc.make(WS_METHODS.serverDeleteAcpSession, {
+  payload: AcpDeleteSessionInput,
+  success: AcpDeleteSessionResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerListAcpRegistrySessionsRpc = Rpc.make(WS_METHODS.serverListAcpRegistrySessions, {
-  payload: AcpRegistryListSessionsInput,
-  success: AcpRegistryListSessionsResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerListAcpProvidersRpc = Rpc.make(WS_METHODS.serverListAcpProviders, {
+  payload: AcpListProvidersInput,
+  success: AcpListProvidersResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerImportAcpRegistrySessionRpc = Rpc.make(WS_METHODS.serverImportAcpRegistrySession, {
-  payload: AcpRegistryImportSessionInput,
-  success: AcpRegistryImportSessionResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerSetAcpProviderRpc = Rpc.make(WS_METHODS.serverSetAcpProvider, {
+  payload: AcpSetProviderInput,
+  success: AcpSetProviderResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerDeleteAcpRegistrySessionRpc = Rpc.make(WS_METHODS.serverDeleteAcpRegistrySession, {
-  payload: AcpRegistryDeleteSessionInput,
-  success: AcpRegistryDeleteSessionResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerDisableAcpProviderRpc = Rpc.make(WS_METHODS.serverDisableAcpProvider, {
+  payload: AcpDisableProviderInput,
+  success: AcpDisableProviderResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerListAcpRegistryProvidersRpc = Rpc.make(WS_METHODS.serverListAcpRegistryProviders, {
-  payload: AcpRegistryListProvidersInput,
-  success: AcpRegistryListProvidersResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-});
-
-const WsServerSetAcpRegistryProviderRpc = Rpc.make(WS_METHODS.serverSetAcpRegistryProvider, {
-  payload: AcpRegistrySetProviderInput,
-  success: AcpRegistrySetProviderResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-});
-
-const WsServerDisableAcpRegistryProviderRpc = Rpc.make(
-  WS_METHODS.serverDisableAcpRegistryProvider,
-  {
-    payload: AcpRegistryDisableProviderInput,
-    success: AcpRegistryDisableProviderResult,
-    error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsServerLogoutAcpRegistryRpc = Rpc.make(WS_METHODS.serverLogoutAcpRegistry, {
-  payload: AcpRegistryLogoutInput,
-  success: AcpRegistryLogoutResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerLogoutAcpRpc = Rpc.make(WS_METHODS.serverLogoutAcp, {
+  payload: AcpLogoutInput,
+  success: AcpLogoutResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetTraceDiagnosticsRpc = Rpc.make(WS_METHODS.serverGetTraceDiagnostics, {
@@ -1309,29 +1190,10 @@ const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
   error: Schema.Union([EnvironmentAuthorizationError, UsageReadError]),
 });
 
-const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates, {
-  payload: Schema.Struct({}),
-  success: UsagePricing,
-  error: EnvironmentAuthorizationError,
-});
-
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
   payload: ServerSignalProcessInput,
   success: ServerSignalProcessResult,
   error: EnvironmentAuthorizationError,
-});
-
-const WsCloudGetRelayClientStatusRpc = Rpc.make(WS_METHODS.cloudGetRelayClientStatus, {
-  payload: Schema.Struct({}),
-  success: RelayClientStatusSchema,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsCloudInstallRelayClientRpc = Rpc.make(WS_METHODS.cloudInstallRelayClient, {
-  payload: Schema.Struct({}),
-  success: RelayClientInstallProgressEventSchema,
-  error: Schema.Union([RelayClientInstallFailedError, EnvironmentAuthorizationError]),
-  stream: true,
 });
 
 const WsServerReportClientActivityRpc = Rpc.make(WS_METHODS.serverReportClientActivity, {
@@ -1951,12 +1813,6 @@ const WsMcpAppsReadResourceRpc = Rpc.make(WS_METHODS.mcpAppsReadResource, {
   error: Schema.Union([McpAppRequestError, EnvironmentAuthorizationError]),
 });
 
-const WsProviderUploadFeedbackRpc = Rpc.make(WS_METHODS.providerUploadFeedback, {
-  payload: ProviderUploadFeedbackInput,
-  success: ProviderUploadFeedbackResult,
-  error: Schema.Union([ProviderUploadFeedbackError, EnvironmentAuthorizationError]),
-});
-
 const WsProviderMcpSignInStartRpc = Rpc.make(WS_METHODS.providerMcpSignInStart, {
   payload: ProviderMcpSignInStartInput,
   success: ProviderMcpSignInStartResult,
@@ -2231,12 +2087,6 @@ const WsSubscribeDiscoveredLocalServersRpc = Rpc.make(WS_METHODS.subscribeDiscov
   success: DiscoveredLocalServerList,
   error: EnvironmentAuthorizationError,
   stream: true,
-});
-
-const WsDeviceTestHostRpc = Rpc.make(WS_METHODS.deviceTestHost, {
-  payload: SshDeviceHostConfig,
-  success: DeviceHostSummary,
-  error: Schema.Union([DeviceError, EnvironmentAuthorizationError]),
 });
 
 const WsDeviceEasAccountRpc = Rpc.make(WS_METHODS.deviceEasAccount, {
@@ -2518,8 +2368,6 @@ export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerCon
      * pointing at them by `optionProfileId`. A snapshot that uses it arrives as `compactSnapshot`.
      */
     modelCapabilityProfiles: Schema.optional(Schema.Boolean),
-    /** Send late open/endpoint discovery as `discoveryUpdated`; older clients reject the event type. */
-    discoveryDeltas: Schema.optional(Schema.Boolean),
     /** Send checkedAt-only provider and usage-limit polls as `checkStampsUpdated`; older clients reject the event type. */
     checkStampDeltas: Schema.optional(Schema.Boolean),
   }),
@@ -2634,20 +2482,9 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
-const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
-  payload: GuestShareCreateInput,
-  success: GuestShareCreateResult,
-  error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
-});
-
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
-});
-
-const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerRequest, {
-  payload: AgentFeedbackAnswerInput,
-  error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
 });
 
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
@@ -2702,7 +2539,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersListRpc,
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
-  WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
@@ -2724,10 +2560,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsProviderInstallCancelRpc,
   WsProviderInstallSubscribeRpc,
   WsProviderInstallRemoveRpc,
-  WsServerUpdateServerRpc,
-  WsServerGetNpmReleaseRpc,
-  WsServerUpdateServerWithProgressRpc,
-  WsServerCommitDesktopUpdateRpc,
   WsServerUpsertKeybindingRpc,
   WsServerRemoveKeybindingRpc,
   WsServerRunStorageCleanupRpc,
@@ -2748,22 +2580,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksSubscribeThreadRpc,
   WsPeerLinksThreadHistoryPageRpc,
   WsPeerLinksThreadItemRpc,
-  WsPeerLinksPairClientRpc,
-  WsPeerLinksPairLinkRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
-  WsServerSearchAcpRegistryRpc,
-  WsServerPrepareAcpRegistryAgentRpc,
-  WsServerUninstallAcpRegistryManagedBinaryRpc,
-  WsServerAcceptAcpRegistryUrlAuthRpc,
-  WsServerListAcpRegistrySessionsRpc,
-  WsServerImportAcpRegistrySessionRpc,
-  WsServerDeleteAcpRegistrySessionRpc,
-  WsServerListAcpRegistryProvidersRpc,
+  WsServerListAcpSessionsRpc,
+  WsServerImportAcpSessionRpc,
+  WsServerDeleteAcpSessionRpc,
+  WsServerListAcpProvidersRpc,
   WsServerGetProviderRuntimeModeLimitsRpc,
-  WsServerSetAcpRegistryProviderRpc,
-  WsServerDisableAcpRegistryProviderRpc,
-  WsServerLogoutAcpRegistryRpc,
+  WsServerSetAcpProviderRpc,
+  WsServerDisableAcpProviderRpc,
+  WsServerLogoutAcpRpc,
   WsServerGetTraceDiagnosticsRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
@@ -2774,7 +2600,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
-  WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,
@@ -2793,12 +2618,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
-  WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,
-  WsCloudGetRelayClientStatusRpc,
-  WsCloudInstallRelayClientRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,
@@ -2877,7 +2699,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsMcpAppsToolInfoRpc,
   WsMcpAppsReadResourceRpc,
   WsMcpAppsUpdateModelContextRpc,
-  WsProviderUploadFeedbackRpc,
   WsProviderMcpSignInStartRpc,
   WsProviderMcpSignInCompleteRpc,
   WsMcpGatewayServersRpc,
@@ -2926,7 +2747,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeDiscoveredLocalServersRpc,
   WsDeviceConfigureRpc,
   WsDeviceListRpc,
-  WsDeviceTestHostRpc,
   WsDeviceEasAccountRpc,
   WsDeviceSimlockIdentityRpc,
   WsDeviceOpenRpc,

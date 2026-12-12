@@ -11,11 +11,9 @@ import {
   type ServerConfig,
 } from "@noli/contracts";
 import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
-import * as Option from "effect/Option";
 
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
-import type { RelayDiscoveredEnvironment } from "./relay/discovery.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -102,10 +100,8 @@ const isLoopbackUrl = (url: string) => {
 };
 
 /**
- * The catalog's machines other than the thread's own, in catalog order, then those only Noli
- * Connect knows. `links` are the thread environment's; an expired one no longer counts as
- * linked. `connect` is what relay discovery found, and a server reaches a machine there as a
- * browser does, so its Connect address is usable.
+ * The catalog's machines other than the thread's own, in catalog order. `links` are the thread
+ * environment's; an expired one no longer counts as linked.
  */
 export function linkableMachines(input: {
   readonly environments: ReadonlyArray<
@@ -114,60 +110,23 @@ export function linkableMachines(input: {
   /** Null lists every machine, for a view that is not about one environment. */
   readonly threadEnvironmentId: EnvironmentId | null;
   readonly links: ReadonlyArray<Pick<PeerLinkSummary, "environmentId" | "status">>;
-  readonly connect: ReadonlyMap<string, RelayDiscoveredEnvironment>;
 }): ReadonlyArray<LinkableMachine> {
   const linkedIds = new Set(
     input.links.flatMap((link) => (link.status === "expired" ? [] : [link.environmentId])),
   );
-  const saved = input.environments
+  return input.environments
     .filter((environment) => environment.environmentId !== input.threadEnvironmentId)
-    .map((environment) => {
-      const reported = (environment.serverConfig?.directEndpoints ?? []).map(
-        (endpoint) => endpoint.httpBaseUrl,
-      );
-      const routes = connectionRoutes(environment.entry).flatMap((route) => {
-        const url = route.target._tag === "RelayConnectionTarget" ? null : routeHttpBaseUrl(route);
-        return url === null ? [] : [url];
-      });
-      const connect = input.connect.get(environment.environmentId)?.environment.endpoint;
-      return {
-        environmentId: environment.environmentId,
-        label: environment.entry.target.label,
-        machine: resolveEnvironmentMachineKind(environment.serverConfig),
-        connected: environment.connection.phase === "connected",
-        connectOnly: false,
-        linked: linkedIds.has(environment.environmentId),
-        urls: [
-          ...new Set([
-            ...reported,
-            ...routes,
-            ...(connect === undefined ? [] : [connect.httpBaseUrl]),
-          ]),
-        ].filter((url) => !isLoopbackUrl(url)),
-      };
-    });
-  const savedIds = new Set<string>(saved.map((machine) => machine.environmentId));
-  const connectOnly = [...input.connect.values()]
-    .filter(
-      ({ environment }) =>
-        environment.environmentId !== input.threadEnvironmentId &&
-        !savedIds.has(environment.environmentId),
-    )
-    .map(({ environment, status }) => {
-      const descriptor = Option.getOrUndefined(status)?.descriptor;
-      return {
-        environmentId: environment.environmentId,
-        label: environment.label,
-        machine: resolveEnvironmentMachineKind(
-          descriptor === undefined ? null : { environment: descriptor },
-        ),
-        connected: false,
-        connectOnly: true,
-        linked: linkedIds.has(environment.environmentId),
-        urls: [environment.endpoint.httpBaseUrl].filter((url) => !isLoopbackUrl(url)),
-      };
-    });
-  return [...saved, ...connectOnly];
+    .map((environment) => ({
+      environmentId: environment.environmentId,
+      label: environment.entry.target.label,
+      machine: resolveEnvironmentMachineKind(environment.serverConfig),
+      connected: environment.connection.phase === "connected",
+      connectOnly: false,
+      linked: linkedIds.has(environment.environmentId),
+      urls: connectionRoutes(environment.entry)
+        .flatMap((route) => routeHttpBaseUrl(route) ?? [])
+        .filter((url) => !isLoopbackUrl(url)),
+    }));
 }
 
 const words = (text: string) =>

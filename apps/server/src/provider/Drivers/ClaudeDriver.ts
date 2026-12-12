@@ -302,39 +302,35 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.map((result) => result.capabilities),
     );
 
-    const checkProvider = catalogService.refreshInBackground.pipe(
-      Effect.andThen(
-        modelCatalog.pipe(
-          Effect.flatMap((catalog) =>
-            checkClaudeProviderStatus(
-              effectiveConfig,
-              () => resolveCapabilities,
-              processEnv,
-              stateDir,
-              catalog,
-              scopedLimitNames,
-              // Reset credits need Claude's sign-in token, which Noli reads only with usage access.
-              (version) =>
-                usageAccess.pipe(
-                  Effect.flatMap((allowed) =>
-                    allowed
-                      ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
-                      : Effect.undefined,
-                  ),
-                  Effect.provideService(HttpClient.HttpClient, httpClient),
-                  Effect.provideService(FileSystem.FileSystem, fileSystem),
-                  Effect.provideService(Path.Path, path),
-                ),
+    const checkProvider = modelCatalog.pipe(
+      Effect.flatMap((catalog) =>
+        checkClaudeProviderStatus(
+          effectiveConfig,
+          () => resolveCapabilities,
+          processEnv,
+          stateDir,
+          catalog,
+          scopedLimitNames,
+          // Reset credits need Claude's sign-in token, which Noli reads only with usage access.
+          (version) =>
+            usageAccess.pipe(
+              Effect.flatMap((allowed) =>
+                allowed
+                  ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
+                  : Effect.undefined,
+              ),
+              Effect.provideService(HttpClient.HttpClient, httpClient),
+              Effect.provideService(FileSystem.FileSystem, fileSystem),
+              Effect.provideService(Path.Path, path),
             ),
-          ),
-          Effect.tap((provider) =>
-            provider.auth.status === "unauthenticated"
-              ? Cache.invalidateAll(capabilitiesProbeCache)
-              : Effect.void,
-          ),
-          Effect.map(stampIdentity),
         ),
       ),
+      Effect.tap((provider) =>
+        provider.auth.status === "unauthenticated"
+          ? Cache.invalidateAll(capabilitiesProbeCache)
+          : Effect.void,
+      ),
+      Effect.map(stampIdentity),
       // Disabled, failed version checks and interruption never reach the probe.
       Effect.ensuring(modelRoutes.settle),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -422,12 +418,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       checkUsageLimits,
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
       awaitEnrichmentOnRefresh: true,
-      enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
+      enrichSnapshot: ({ snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
           Effect.flatMap((maintenanceCapabilities) =>
-            enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenanceCapabilities, {
-              enableProviderUpdateChecks: settings.enableProviderUpdateChecks,
-            }),
+            enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenanceCapabilities),
           ),
           Effect.flatMap((enrichedSnapshot) =>
             modelCatalog.pipe(

@@ -20,7 +20,6 @@ import {
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -223,7 +222,6 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
       ? options.manifestVersion
       : (options.installState?.version ?? null),
   );
-  const updateChecked = yield* Deferred.make<void>();
   let updateCheckInvalidations = 0;
   const installSteps = options.installSteps ?? [];
   const layerInstallation = Layer.mock(AntigravityInstallation.AntigravityInstallation)({
@@ -237,7 +235,6 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     latestVersion: SubscriptionRef.get(manifestVersion),
     latestVersionChanges: SubscriptionRef.changes(manifestVersion),
     start: Effect.succeed(installSteps[0] ?? noManagedRuntime),
-    checkForUpdate: Deferred.succeed(updateChecked, undefined).pipe(Effect.asVoid),
     fetchChannelVersion: SubscriptionRef.get(manifestVersion),
     invalidateUpdateCheck: Effect.sync(() => {
       updateCheckInvalidations += 1;
@@ -382,7 +379,6 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
     signedOut,
     controls,
     installState,
-    updateChecked,
     updateCheckInvalidations: () => updateCheckInvalidations,
     acquisitions,
     releases,
@@ -770,7 +766,6 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           managedVersionDirectory: null,
         };
         yield* h.instance.snapshot.refresh;
-        yield* Deferred.await(h.updateChecked);
         const snapshot = yield* h.instance.snapshot.getSnapshot;
         expect(snapshot.version).toBe("1.5.11");
         expect(snapshot.setup?.canInstall).toBe(false);

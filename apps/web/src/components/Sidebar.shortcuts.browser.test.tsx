@@ -86,7 +86,7 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
     input.removeAttribute(attribute);
   }
 
-  // A focused widget that claims a thread jump (the SSH host suggestions) keeps it.
+  // A focused widget can still claim a thread-jump key.
   input.addEventListener("keydown", (event) => event.stopPropagation());
   input.focus();
   await userEvent.keyboard("{Meta>}1{/Meta}");

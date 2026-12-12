@@ -37,15 +37,7 @@ import {
   RuntimeMode,
 } from "@noli/contracts";
 import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@noli/client-runtime/errors";
-import {
-  declinePendingApprovals,
-  sendApprovalFeedback,
-} from "@noli/client-runtime/state/thread-requests";
-import {
-  parseCodexFeedbackCommand,
-  submitCodexFeedback,
-  type CodexFeedbackSubmission,
-} from "@noli/client-runtime/state/threads";
+import { declinePendingApprovals } from "@noli/client-runtime/state/thread-requests";
 import { scopedThreadKey, scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
 import { createModelSelection } from "@noli/shared/model";
 import { type SetStateAction, useLayoutEffect, useRef } from "react";
@@ -61,7 +53,6 @@ import {
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
@@ -247,7 +238,6 @@ interface ComposerSendInput {
   readonly composerImagesRef: { current: ComposerImageAttachment[] };
   readonly composerFilesRef: { current: ComposerFileAttachment[] };
   readonly composerTerminalContextsRef: { current: TerminalContextDraft[] };
-  readonly feedbackUploadsInFlightRef: { readonly current: Set<string> };
   readonly queuedRunEdit: ReturnType<typeof useQueuedRunEdit>;
   readonly isRevertingCheckpoint: boolean;
   readonly threadDetailLoading: boolean;
@@ -286,9 +276,6 @@ interface ComposerSendInput {
     readonly track: (message: ChatMessage) => void;
     readonly release: (message: ChatMessage) => void;
   };
-  readonly setFeedbackSubmissionsByThreadKey: Dispatch<
-    SetStateAction<Record<string, ReadonlyArray<CodexFeedbackSubmission>>>
-  >;
   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
   readonly setKeepFullHistory: (threadKey: string, keep: boolean) => void;
   readonly anchorNewTurn: TimelineFollow["anchorNewTurn"];
@@ -312,7 +299,7 @@ interface ComposerSendInput {
 /**
  * Everything the composer's send button can start: a turn on this thread or a new one,
  * a multiple-model start, a queued or steering message, a plan follow-up or implementation
- * thread, a feedback upload, and resuming an interrupted run. Each path restores the draft
+ * thread, and resuming an interrupted run. Each path restores the draft
  * when it fails.
  */
 export function useComposerSend(input: ComposerSendInput) {
@@ -347,7 +334,6 @@ export function useComposerSend(input: ComposerSendInput) {
     composerImagesRef,
     composerFilesRef,
     composerTerminalContextsRef,
-    feedbackUploadsInFlightRef,
     queuedRunEdit,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -381,7 +367,6 @@ export function useComposerSend(input: ComposerSendInput) {
     setSetupQueueSendThreadKey,
     setOptimisticUserMessages,
     optimisticBlobPreviews,
-    setFeedbackSubmissionsByThreadKey,
     setThreadError,
     setKeepFullHistory,
     anchorNewTurn,
@@ -397,9 +382,6 @@ export function useComposerSend(input: ComposerSendInput) {
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
-    reportFailure: false,
-  });
-  const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
@@ -515,8 +497,7 @@ export function useComposerSend(input: ComposerSendInput) {
       isRevertingCheckpoint ||
       !clientSettingsHydrated ||
       threadDetailLoading ||
-      readPendingEnvironmentChange() !== null ||
-      feedbackUploadsInFlightRef.current.has(routeThreadKey)
+      readPendingEnvironmentChange() !== null
     ) {
       notifyDirectAnnotationAttached();
       return;
@@ -772,10 +753,6 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
-    const approvalFeedbackTarget = pendingApprovalsRef.current.find(
-      (approval) =>
-        approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
-    );
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -888,70 +865,6 @@ export function useComposerSend(input: ComposerSendInput) {
         composerThreadContexts.length +
         composerEnvironmentContexts.length,
     });
-    const feedbackCommand =
-      ctxSelectedProvider === "codex" &&
-      composerImages.length === 0 &&
-      composerFiles.length === 0 &&
-      sendableComposerTerminalContexts.length === 0 &&
-      composerPreviewAnnotations.length === 0 &&
-      composerReviewComments.length === 0 &&
-      composerThreadContexts.length === 0 &&
-      composerEnvironmentContexts.length === 0
-        ? parseCodexFeedbackCommand(trimmed)
-        : null;
-    if (feedbackCommand && multipleModelSelections === null) {
-      if (!isServerThread || activeThread.activeProviderThreadId === null) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "warning",
-            title: m(msg("Start a Codex thread first")),
-            description: m(msg("Send a message before you submit feedback.")),
-          }),
-        );
-        return;
-      }
-      feedbackUploadsInFlightRef.current.add(routeThreadKey);
-      await submitCodexFeedback(
-        {
-          submission: {
-            id: newMessageId(),
-            command: trimmed,
-            createdAt: new Date().toISOString(),
-          },
-          clearDraft: () => {
-            clearComposerDraftContent(composerDraftTarget);
-            // The reply waits in the bar for the next message.
-            if (replyTo) useComposerDraftStore.getState().setReplyTo(composerDraftTarget, replyTo);
-            if (currentRouteThreadKeyRef.current === routeThreadKey) {
-              promptRef.current = "";
-              composerRef.current?.resetCursorState();
-            }
-          },
-          onUpdate: (submission) => {
-            setFeedbackSubmissionsByThreadKey((current) => {
-              const existing = current[routeThreadKey] ?? [];
-              const found = existing.some((entry) => entry.id === submission.id);
-              return {
-                ...current,
-                [routeThreadKey]: found
-                  ? existing.map((entry) => (entry.id === submission.id ? submission : entry))
-                  : [...existing, submission],
-              };
-            });
-          },
-          upload: () =>
-            uploadThreadFeedback({
-              environmentId: activeThread.environmentId,
-              input: { threadId: activeThread.id, ...feedbackCommand },
-            }),
-        },
-        m,
-      ).finally(() => {
-        feedbackUploadsInFlightRef.current.delete(routeThreadKey);
-      });
-
-      return;
-    }
     const composerHoldsOnlyText =
       composerImages.length === 0 &&
       composerFiles.length === 0 &&
@@ -1305,7 +1218,7 @@ export function useComposerSend(input: ComposerSendInput) {
             sendCtx?.shownPendingApprovalIds.includes(approval.requestId),
           )
         : [];
-    if (approvalsToDecline.length > 0 || approvalFeedbackTarget !== undefined) {
+    if (approvalsToDecline.length > 0) {
       // A draft edited since send, or a paste still landing in it, is no longer the message
       // the user sent.
       const attachmentIdsAtSend = composerAttachmentsSnapshot.map((attachment) => attachment.id);
@@ -1349,42 +1262,6 @@ export function useComposerSend(input: ComposerSendInput) {
       const approvalResponding = approvalsToDecline.some((approval) =>
         respondingRequestIdsRef.current.includes(approval.requestId),
       );
-      if (approvalFeedbackTarget !== undefined) {
-        if (composerAttachmentsSnapshot.length > 0 || outgoingMessageContext !== undefined) {
-          setThreadError(
-            threadIdForSend,
-            m(msg("Send approval feedback without attachments or added context.")),
-          );
-          sendInFlightRef.current = false;
-          return;
-        }
-        if (
-          changedBeforeDecline ||
-          approvalResponding ||
-          currentRouteThreadKeyRef.current !== routeThreadKey
-        ) {
-          sendInFlightRef.current = false;
-          return;
-        }
-        const sent = await sendApprovalFeedback(
-          approvalFeedbackTarget,
-          messageTextForSend,
-          onRespondToApprovalStable,
-        ).catch(() => false);
-        sendInFlightRef.current = false;
-        if (
-          sent &&
-          !draftChangedSinceSend() &&
-          currentRouteThreadKeyRef.current === routeThreadKey &&
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget) ===
-            draftBeforeDecline
-        ) {
-          promptRef.current = "";
-          clearComposerDraftContent(composerDraftTarget);
-          composerRef.current?.resetCursorState();
-        }
-        return;
-      }
       const declined =
         !changedBeforeDecline &&
         !approvalResponding &&
@@ -1745,7 +1622,6 @@ export function useComposerSend(input: ComposerSendInput) {
           if (submissionIntent === "background") handleNewThreadInActiveProject();
           else advanceToNextThread?.();
         }
-        void recordPromptSent(environmentId);
       }
     }
 

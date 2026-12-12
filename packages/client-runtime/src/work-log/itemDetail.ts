@@ -146,19 +146,12 @@ interface ToolArgument {
 
 export function toolArgumentLanguage(
   argument: ToolArgument,
-  tool?: Pick<
-    Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
-    "toolName" | "nativeItemRef"
-  >,
+  tool?: Pick<Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>, "toolName">,
 ): "html" | "typescript" | "json" | null {
   const { key, inlineJson } = argument;
   if (inlineJson) return "json";
   if (key === "html") return "html";
-  if (
-    key === "code" &&
-    (isJavaScriptReplTool(tool?.toolName) ||
-      (tool?.toolName === "execute" && tool.nativeItemRef?.driver === "opencode"))
-  ) {
+  if (key === "code" && isJavaScriptReplTool(tool?.toolName)) {
     return "typescript";
   }
   const text = argument.text.trim();
@@ -415,26 +408,6 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
       (value) => positiveReadLine(value) !== undefined,
     );
   const output = isRecord(item.output) ? item.output : undefined;
-  const grokFile =
-    output?.type === "ReadFile" && isRecord(output.FileContent) ? output.FileContent : undefined;
-  if (
-    grokFile &&
-    typeof grokFile.absolute_path === "string" &&
-    grokFile.absolute_path &&
-    typeof grokFile.raw_output === "string"
-  ) {
-    const lines = splitFileReadLines(grokFile.raw_output);
-    if (!lines) return null;
-    const first = positiveReadLine(grokFile.offset) ?? start;
-    if (!Number.isSafeInteger(first + lines.length - 1)) return null;
-    // Grok includes the empty line after a trailing newline in total_lines.
-    const returned = lines.length + Number(grokFile.raw_output.endsWith("\n"));
-    const total = positiveReadLine(grokFile.total_lines);
-    const partial =
-      lines.length > 0 && (first > 1 || (total === undefined ? bounded : returned < total));
-    return { path: grokFile.absolute_path, startLine: partial ? first : null, lines };
-  }
-
   const file = output?.type === "text" && isRecord(output.file) ? output.file : undefined;
   if (
     file &&
@@ -517,13 +490,8 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
   const text = splitFileReadLines(raw.slice(0, eof?.index ?? continuation?.index));
   if (!text) return null;
 
-  const openCodeRead =
-    item.nativeItemRef?.driver === "opencode" &&
-    item.toolName === "read" &&
-    typeof input?.filePath === "string";
   const prefix =
     eof ||
-    openCodeRead ||
     typeof input?.Path === "string" ||
     typeof input?.AbsolutePath === "string" ||
     typeof input?.absolute_path === "string"

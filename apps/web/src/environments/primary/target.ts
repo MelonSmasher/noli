@@ -1,7 +1,6 @@
 import { PRIMARY_LOCAL_ENVIRONMENT_ID, type DesktopEnvironmentBootstrap } from "@noli/contracts";
 import * as Schema from "effect/Schema";
 
-import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { msg } from "gt-react";
 import { m } from "../../i18n/messages";
 
@@ -291,11 +290,7 @@ export function resolvePrimaryEnvironmentHttpUrl(
   return url.toString();
 }
 
-/** Null only for desktop with its local environment disabled; other hosts fall back to page origin. */
 export function readPrimaryEnvironmentTarget(): PrimaryEnvironmentTarget | null {
-  if (isLocalEnvironmentDisabled()) {
-    return null;
-  }
   return (
     resolveDesktopPrimaryTarget() ??
     resolveConfiguredPrimaryTarget() ??

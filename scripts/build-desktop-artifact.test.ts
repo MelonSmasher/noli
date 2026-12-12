@@ -44,10 +44,6 @@ import {
   WSL_RUNTIME_ARCHIVE_NAME,
   wslRuntimeArchiveStem,
 } from "./build-desktop-artifact.ts";
-import {
-  ReleasePackageManifestError,
-  releasePackageFiles,
-} from "./update-release-package-versions.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { symlinksSupported } from "@noli/shared/testing/symlinks";
 
@@ -234,139 +230,10 @@ const makeLinuxPackagedAppFixture = Effect.fn("test.makeLinuxPackagedAppFixture"
 );
 
 it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
-  it.effect(
-    "builds web, server and desktop with the resolved version, restores changed manifests and preserves edits to matching ones",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "noli-desktop-build-version-" });
-        const packageJson = `{
-          "name": "desktop-version-fixture",
-          "version": "0.0.42",
-          "scripts": { "build:desktop": "node build.cjs" }
-        }`;
-        yield* fs.writeFileString(path.join(root, "package.json"), packageJson);
-        const version = "0.0.43-nightly.20260920.2018";
-        const matchingPath = "packages/contracts/package.json";
-        const originals = releasePackageFiles.map((relativePath, index) => ({
-          relativePath,
-          contents: `{ "version": "${relativePath === matchingPath ? version : `0.0.${index + 1}`}", "name": "${relativePath}" }\r\n`,
-        }));
-        const afterBuild = originals.map(({ relativePath, contents }) => ({
-          relativePath,
-          contents:
-            relativePath === matchingPath
-              ? `${JSON.stringify({ version, name: matchingPath, description: "edited during compilation" })}\n`
-              : contents,
-        }));
-        for (const { relativePath, contents } of originals) {
-          const filePath = path.join(root, relativePath);
-          yield* fs.makeDirectory(path.dirname(filePath), { recursive: true });
-          yield* fs.writeFileString(filePath, contents);
-        }
-        yield* fs.writeFileString(
-          path.join(root, "build.cjs"),
-          `require("node:fs").writeFileSync("version.txt", [
-            process.env.APP_VERSION,
-            require("./apps/web/package.json").version,
-            require("./apps/server/package.json").version,
-            require("./apps/desktop/package.json").version
-          ].join("\\n"));
-          const manifest = require("./${matchingPath}");
-          manifest.description = "edited during compilation";
-          require("node:fs").writeFileSync("${matchingPath}", JSON.stringify(manifest) + "\\n");`,
-        );
-        yield* buildDesktopBundles(root, version, false);
-        assert.equal(
-          yield* fs.readFileString(path.join(root, "version.txt")),
-          [version, version, version, version].join("\n"),
-        );
-        for (const { relativePath, contents } of afterBuild) {
-          assert.equal(yield* fs.readFileString(path.join(root, relativePath)), contents);
-        }
-        assert.equal(yield* fs.readFileString(path.join(root, "package.json")), packageJson);
-        yield* fs.writeFileString(path.join(root, "build.cjs"), "process.exit(1);");
-        const failure = yield* Effect.flip(buildDesktopBundles(root, "0.0.44", false));
-        assert.instanceOf(failure, BuildCommandFailedError);
-        for (const { relativePath, contents } of afterBuild) {
-          assert.equal(yield* fs.readFileString(path.join(root, relativePath)), contents);
-        }
-        const invalidPath = releasePackageFiles[releasePackageFiles.length - 1]!;
-        yield* fs.writeFileString(path.join(root, invalidPath), "invalid manifest");
-        // A successful child would leave a marker if partial alignment accidentally starts it.
-        yield* fs.writeFileString(
-          path.join(root, "build.cjs"),
-          'require("node:fs").writeFileSync("unexpected-build.txt", "started");',
-        );
-        const alignmentFailure = yield* Effect.flip(buildDesktopBundles(root, "0.0.44", false));
-        assert.instanceOf(alignmentFailure, ReleasePackageManifestError);
-        for (const { relativePath, contents } of afterBuild) {
-          assert.equal(
-            yield* fs.readFileString(path.join(root, relativePath)),
-            relativePath === invalidPath ? "invalid manifest" : contents,
-          );
-        }
-        assert.isFalse(yield* fs.exists(path.join(root, "unexpected-build.txt")));
-        assert.isFalse(yield* fs.exists(path.join(root, ".desktop-build.lock")));
-        assert.equal(yield* fs.readFileString(path.join(root, "package.json")), packageJson);
-      }),
-  );
-
-  it.effect("omits update feeds for pull request preview builds", () =>
-    Effect.gen(function* () {
-      const preview = yield* createBuildConfig(
-        "mac",
-        "dmg",
-        "0.0.33-pr.8182.1",
-        false,
-        false,
-        undefined,
-        undefined,
-      );
-      const release = yield* createBuildConfig(
-        "mac",
-        "dmg",
-        "0.0.33",
-        false,
-        false,
-        undefined,
-        undefined,
-      );
-
-      const previewChannel = yield* createBuildConfig(
-        "mac",
-        "dmg",
-        "0.0.41-preview.20260912.1589",
-        false,
-        false,
-        undefined,
-        undefined,
-      );
-
-      assert.isNull(preview.publish);
-      assert.isNull(previewChannel.publish);
-      assert.deepStrictEqual(release.publish, [
-        {
-          provider: "github",
-          owner: "melonsmasher",
-          repo: "noli",
-          releaseType: "release",
-        },
-      ]);
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "melonsmasher/noli" } }),
-        ),
-      ),
-    ),
-  );
-
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
-        createBuildConfig(platform, target, "0.0.33", signed, false, undefined, undefined).pipe(
+        createBuildConfig(platform, target, "0.0.33", signed, undefined).pipe(
           Effect.map((config) => config.electronFuses),
         );
 
@@ -391,30 +258,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("names updatable AppImages without a version and apart per channel", () =>
-    Effect.gen(function* () {
-      const appImageName = (version: string) =>
-        createBuildConfig("linux", "AppImage", version, false, false, undefined, undefined).pipe(
-          Effect.map((config) => (config.appImage as { artifactName: string }).artifactName),
-        );
-
-      const stable = yield* appImageName("0.0.37");
-      const nightly = yield* appImageName("0.0.38-nightly.20261026.3740");
-
-      assert.notInclude(stable, "${version}");
-      assert.notInclude(nightly, "${version}");
-      assert.notEqual(stable, nightly);
-    }).pipe(
-      Effect.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "melonsmasher/noli" } }),
-        ),
-      ),
-    ),
-  );
-
-  // pnpm writes "set this to true or false" placeholders into allowBuilds when a
-  // tarball changes. pnpm ignores them, but the release build decode rejects them.
   it.effect("decodes the repo allowBuilds and every file: tarball it names exists", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -887,51 +730,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it("derives macOS passkey signing configuration from the Clerk publishable key", () => {
-    const configuration = resolveMacPasskeySigningConfiguration({
-      NOLI_APPLE_TEAM_ID: "abc1234567",
-      NOLI_MACOS_PROVISIONING_PROFILE: "/tmp/noli.provisionprofile",
-      NOLI_CLERK_PUBLISHABLE_KEY: `pk_test_${btoa("example.clerk.accounts.dev$")}`,
-    });
-
-    assert.deepStrictEqual(configuration, {
-      appId: "codes.noli",
-      teamId: "ABC1234567",
-      rpDomains: ["example.clerk.accounts.dev"],
-      provisioningProfilePath: "/tmp/noli.provisionprofile",
-    });
-  });
-
-  it("normalizes explicit macOS passkey RP domains and renders required entitlements", () => {
-    const configuration = resolveMacPasskeySigningConfiguration({
-      NOLI_APPLE_TEAM_ID: "ABC1234567",
-      NOLI_MACOS_PROVISIONING_PROFILE: "/tmp/noli.provisionprofile",
-      NOLI_CLERK_PASSKEY_RP_DOMAINS:
-        " Clerk.Example.com,example.clerk.accounts.dev,clerk.example.com ",
-    });
-    const entitlements = renderMacPasskeyEntitlements(configuration, {
-      touchIdKeychainAccessGroup: undefined,
-      browserPasskeys: false,
-    });
-
-    assert.deepStrictEqual(configuration.rpDomains, [
-      "clerk.example.com",
-      "example.clerk.accounts.dev",
-    ]);
-    assert.include(entitlements, "<string>ABC1234567.codes.noli</string>");
-    assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
-    assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
-    assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");
-    assert.match(
-      entitlements,
-      /<key>com\.apple\.security\.automation\.apple-events<\/key>\s*<true\/>/u,
-    );
-    assert.match(entitlements, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
-    assert.match(entitlements, /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/u);
-    assert.notInclude(entitlements, "keychain-access-groups");
-    assert.notInclude(entitlements, "com.apple.developer.web-browser.public-key-credential");
-  });
-
   it("grants in-app browser passkey entitlements only when the provisioning profile does", () => {
     const configuration = { appId: "codes.noli", teamId: "ABC1234567" };
     const profile = (entitlements: string, outside = "") =>
@@ -981,7 +779,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     );
 
     const entitlements = renderMacPasskeyEntitlements(
-      { ...configuration, rpDomains: ["clerk.example.com"], provisioningProfilePath: "" },
+      { ...configuration, provisioningProfilePath: "" },
       resolveMacWebAuthnEntitlements(
         profile(
           `${teamWildcardGroups}<key>com.apple.developer.web-browser.public-key-credential</key><true/>`,
@@ -1002,7 +800,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
       const signedWinConfig = (hostPlatform: string) =>
-        createBuildConfig("win", "nsis", "1.2.3", true, false, undefined, undefined).pipe(
+        createBuildConfig("win", "nsis", "1.2.3", true, undefined).pipe(
           Effect.map((config) => config.win as Record<string, unknown>),
           Effect.provideService(HostProcess.Platform, hostPlatform),
         );

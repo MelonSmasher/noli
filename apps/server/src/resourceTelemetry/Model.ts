@@ -16,9 +16,6 @@ const SCRIPT_RUNTIME = /^(?:node|bun|deno)(?:\.exe)?$/;
 const PROVIDER_GROUPS = [
   [/codex/, "codex"],
   [/claude/, "claude"],
-  [/cursor/, "cursor"],
-  [/opencode/, "opencode"],
-  [/grok/, "grok"],
   [/antigravity|gemini/, "antigravity"],
 ] as const;
 

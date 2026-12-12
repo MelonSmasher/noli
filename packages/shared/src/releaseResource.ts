@@ -1,10 +1,12 @@
-import { type CliReleaseChannel, cliReleaseChannelOf } from "./cliRelease.ts";
+export type ReleaseChannel = "dev" | "stable" | "nightly" | "preview";
 
-export type ReleaseChannel = "dev" | CliReleaseChannel;
-
-// Desktop PR preview builds are stamped `X.Y.Z-pr.<number>.<run>`; the CLI updater must not see them as preview.
+// Desktop PR preview builds are labeled separately for local observability.
 export const releaseChannelOf = (version: string): ReleaseChannel =>
-  /-pr\.\d+\.\d+$/.test(version) ? "preview" : cliReleaseChannelOf(version);
+  /-nightly\.\d{8}\.\d+$/.test(version)
+    ? "nightly"
+    : /-(?:pr\.\d+\.\d+|preview\.\d{8}\.\d+)$/.test(version)
+      ? "preview"
+      : "stable";
 
 // Effect lets code attributes beat OTEL_RESOURCE_ATTRIBUTES, so the operator value is applied here.
 export const releaseResourceAttributes = (

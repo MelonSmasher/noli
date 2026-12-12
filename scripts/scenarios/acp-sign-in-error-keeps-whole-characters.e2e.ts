@@ -45,11 +45,10 @@ test(
             operation: "upsert",
             instanceId,
             instance: {
-              driver: ProviderDriverKind.make("acpRegistry"),
+              driver: ProviderDriverKind.make("localAcp"),
               displayName: "Demo sign-in agent",
               enabled: true,
               config: {
-                source: "local",
                 commandPath: process.execPath,
                 commandArgs: [path.join(project, "sign-in-agent.mjs")],
               },

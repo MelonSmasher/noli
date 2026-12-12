@@ -71,7 +71,6 @@ const makeConfig = (baseDir: string) =>
       otlpLogsExport: DEFAULT_SIGNAL_EXPORT,
       mode: "web",
       port: 0,
-      host: "127.0.0.1",
       cwd: process.cwd(),
       baseDir,
       ...derivedPaths,
@@ -83,8 +82,6 @@ const makeConfig = (baseDir: string) =>
       desktopBootstrapToken: undefined,
       autoBootstrapProjectFromCwd: false,
       logWebSocketEvents: false,
-      tailscaleServeEnabled: false,
-      tailscaleServePort: 443,
     } satisfies ServerConfig.ServerConfig["Service"];
   });
 
@@ -143,7 +140,7 @@ it.effect(
       yield* persistServerRuntimeState({
         path: NodePath.join(liveBaseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
-          config: { host: "127.0.0.1", devUrl: undefined },
+          config: { devUrl: undefined },
           port: 3_773,
         }),
       });
@@ -268,7 +265,7 @@ it.effect("does not send a token to whatever took over a dead server's port", ()
     const workspaceRoot = NodePath.join(root, "workspace");
     yield* fs.makeDirectory(workspaceRoot);
     const state = yield* makePersistedServerRuntimeState({
-      config: { host: "127.0.0.1", devUrl: undefined },
+      config: { devUrl: undefined },
       port: 3_773,
     });
     yield* persistServerRuntimeState({

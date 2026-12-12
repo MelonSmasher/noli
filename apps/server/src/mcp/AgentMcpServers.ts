@@ -63,7 +63,7 @@ function found(
   return Option.isSome(decoded) ? { name, transport: decoded.value, ...rest } : undefined;
 }
 
-// The `mcpServers` shape Claude, Cursor (Grok Build), Kiro, Antigravity and fx share.
+// The `mcpServers` shape Claude and Antigravity share.
 const JSON_ENTRY_KEYS = new Set([
   "type",
   "command",
@@ -230,27 +230,9 @@ const configFiles = Effect.gen(function* () {
       parse: parseCodexToml,
     },
     {
-      agent: "Grok Build",
-      driver: ProviderDriverKind.make("cursor"),
-      path: path.join(dir("CURSOR_CONFIG_DIR", ".cursor"), "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "Kiro",
-      driver: ProviderDriverKind.make("kiro"),
-      path: path.join(home, ".kiro", "settings", "mcp.json"),
-      parse: parseMcpServersJson,
-    },
-    {
       agent: "Antigravity",
       driver: ProviderDriverKind.make("antigravity"),
       path: path.join(home, ".gemini", "antigravity", "mcp_config.json"),
-      parse: parseMcpServersJson,
-    },
-    {
-      agent: "fx",
-      driver: ProviderDriverKind.make("fx"),
-      path: path.join(dir("FX_HOME", ".fx"), "mcp.json"),
       parse: parseMcpServersJson,
     },
   ] satisfies ReadonlyArray<ConfigFile>;

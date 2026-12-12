@@ -423,7 +423,6 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     | undefined;
   readonly originalUrl?: string | undefined;
   readonly framed?: boolean | undefined;
-  readonly fallbackSrc?: string | undefined;
   readonly workspaceRoot?: string | undefined;
   readonly workspaceMutationId?: string | null | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
@@ -444,23 +443,15 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       : undefined,
   );
   const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
-  const fallbackSrc = assetUrl._tag === "Failure" ? props.fallbackSrc : undefined;
   const missingFileAccess =
-    assetUrl._tag === "Failure" &&
-    assetUrl.reason === "missing-file-access" &&
-    fallbackSrc === undefined;
+    assetUrl._tag === "Failure" && assetUrl.reason === "missing-file-access";
   const unavailableDetail = missingFileAccess
-    ? gt`This connection cannot read host files. Pair again with a new link to view it.`
+    ? gt`This connection cannot read host files.`
     : undefined;
-  const src =
-    assetUrl._tag === "Success"
-      ? assetUrl.url + (props.srcFragment ?? "")
-      : fallbackSrc === undefined
-        ? null
-        : fallbackSrc + (props.srcFragment ?? "");
+  const src = assetUrl._tag === "Success" ? assetUrl.url + (props.srcFragment ?? "") : null;
   const knownSize = assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined;
   const maxHeightRem = props.maxHeightRem ?? 30;
-  const unavailable = assetUrl._tag === "Failure" && fallbackSrc === undefined;
+  const unavailable = assetUrl._tag === "Failure";
   const style =
     props.style ??
     (knownSize
@@ -478,7 +469,6 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
     src,
     workspaceRoot: props.workspaceRoot,
     originalUrl: props.originalUrl,
-    downloadable: fallbackSrc === undefined,
     pending: props.pending,
   });
 

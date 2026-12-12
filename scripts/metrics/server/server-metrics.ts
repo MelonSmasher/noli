@@ -839,8 +839,6 @@ const startServer = Effect.fn("serverMetrics.startServer")(function* (
         baseDir,
         "--port",
         `${port}`,
-        "--host",
-        "127.0.0.1",
         project,
       ],
       {

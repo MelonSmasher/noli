@@ -6,7 +6,6 @@ import {
   ArrowUpCircleIcon,
   CopyIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   LayersIcon,
   PlusIcon,
   Trash2Icon,
@@ -24,7 +23,6 @@ import {
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
-  type AcpRegistryUrlAuthAction,
   type EnvironmentId,
   type ProjectId,
   type ProviderDriverKind,
@@ -168,12 +166,6 @@ function providerEnvironmentsEqual(
       );
     })
   );
-}
-
-function readConfigString(config: unknown, key: string): string | null {
-  if (config === null || typeof config !== "object") return null;
-  const value = (config as Record<string, unknown>)[key];
-  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
 /** Preserve explicit empty arrays/objects; clearing a custom list differs from selecting driver defaults. */
@@ -774,7 +766,6 @@ interface ProviderInstanceCardProps {
   readonly onRunUpdate?: (() => void) | undefined;
   readonly onInstallRecommended?: (() => void) | undefined;
   readonly isUpdating?: boolean | undefined;
-  readonly onAcceptUrlAuth?: ((action: AcpRegistryUrlAuthAction) => void) | undefined;
   readonly environmentId?: EnvironmentId | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly projectOverride?: ProjectOverrideControl | undefined;
@@ -845,7 +836,6 @@ export function ProviderInstanceCard({
   onRunUpdate,
   onInstallRecommended,
   isUpdating = false,
-  onAcceptUrlAuth,
   environmentId,
   acpProjects = EMPTY_ACP_PROJECTS,
   secretSources = NO_SECRET_SOURCES,
@@ -912,7 +902,6 @@ export function ProviderInstanceCard({
     : versionAdvisory?.targetVersion
       ? onInstallRecommended
       : onRunUpdate;
-  const urlAuthAction = liveProvider?.auth.action;
   const displayName =
     instance.displayName?.trim() || driverOption?.label || String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
@@ -1052,16 +1041,6 @@ export function ProviderInstanceCard({
       driverKind={driverKind ?? instance.driver}
       displayName={displayName}
       accentColor={accentColor}
-      acpRegistryAgentId={
-        readConfigString(instance.config, "source") === "local"
-          ? undefined
-          : (readConfigString(instance.config, "agentId") ?? undefined)
-      }
-      acpRegistryIconUrl={
-        readConfigString(instance.config, "source") === "local"
-          ? undefined
-          : (readConfigString(instance.config, "registryIconUrl") ?? undefined)
-      }
       showBadge={Boolean(accentColor)}
       className="size-5"
       iconClassName="size-4 text-foreground/80"
@@ -1284,11 +1263,7 @@ export function ProviderInstanceCard({
           <ManagedControl reason={enabled ? undefined : managedDriverReason}>
             <Switch
               checked={enabled}
-              disabled={
-                instance.driver === "grok" ||
-                readOnly ||
-                (projectOverride !== undefined && !canWriteSettings)
-              }
+              disabled={readOnly || (projectOverride !== undefined && !canWriteSettings)}
               onCheckedChange={(checked) => updateEnabled(Boolean(checked))}
               aria-label={gt`Enable ${{ provider: displayName }}`}
             />
@@ -1359,29 +1334,6 @@ export function ProviderInstanceCard({
           />
         </div>
       ) : null}
-      {urlAuthAction && onAcceptUrlAuth ? (
-        <div className="grid max-w-xl gap-1.5 pt-1 text-xs">
-          <p>{urlAuthAction.message}</p>
-          <code className="break-all text-2xs">{urlAuthAction.url}</code>
-          <Button
-            render={
-              <a
-                href={urlAuthAction.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => onAcceptUrlAuth(urlAuthAction)}
-              />
-            }
-            size="xs"
-            variant="outline"
-            className="w-fit"
-            disabled={readOnly}
-          >
-            <ExternalLinkIcon />
-            <T>Continue authentication</T>
-          </Button>
-        </div>
-      ) : null}
     </>
   );
 
@@ -1399,17 +1351,15 @@ export function ProviderInstanceCard({
     <SettingsRow
       title={gt`Driver`}
       description={
-        (instance.driver === "grok" ? liveProvider?.unavailableReason : undefined) ?? (
-          <span>
-            <T>
-              This instance uses{" "}
-              <code className="text-foreground">
-                <Var>{String(instance.driver)}</Var>
-              </code>
-              , which is not available in this build. Its configuration is preserved.
-            </T>
-          </span>
-        )
+        <span>
+          <T>
+            This instance uses{" "}
+            <code className="text-foreground">
+              <Var>{String(instance.driver)}</Var>
+            </code>
+            , which is not available in this build. Its configuration is preserved.
+          </T>
+        </span>
       }
     />
   );
@@ -1546,7 +1496,7 @@ export function ProviderInstanceCard({
           />
         </div>
       </SettingsSection>
-      {environmentId !== undefined && liveProvider?.driver === "acpRegistry" ? (
+      {environmentId !== undefined && liveProvider?.driver === "localAcp" ? (
         <AcpSessionManagementSection
           environmentId={environmentId}
           instanceId={instanceId}

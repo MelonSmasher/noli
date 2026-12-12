@@ -57,7 +57,6 @@ const clientLaunchHarness = (input: {
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
-  readonly hostedAppUrl?: string;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
   /** A thread making the call, instead of a client. */
@@ -120,7 +119,6 @@ const clientLaunchHarness = (input: {
               label: "Claude Code",
               access: input.runtimeModeCeiling,
               ...(input.linked ? { linked: true } : {}),
-              hostedAppUrl: input.hostedAppUrl,
             }
           : undefined,
       issuedAt: 0,
@@ -226,18 +224,16 @@ it.effect(
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
           readonly overrideModel?: ModelSelection;
-          readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const { targeted, overrideModel, refusedByCeiling, ...input } = params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const { projectId, modelSelection, dependencies } = clientLaunchHarness({
           runtimeModeCeiling,
           defaultRuntimeMode,
           launched,
           ...(overrideModel === undefined ? {} : { overrideModel }),
-          ...(hostedAppUrl === undefined ? {} : { hostedAppUrl }),
           ...(refusedByCeiling === undefined ? {} : { refusedByCeiling }),
         });
         const toolkit = yield* ProjectToolkit.pipe(
@@ -301,12 +297,8 @@ it.effect(
 
       const aboveCeiling = yield* launchWith("auto-accept-edits", "full-access", {
         title: "Fix",
-        hostedAppUrl: "https://noli.example.com",
       });
       expect(aboveCeiling.launched[0]?.runtimeMode).toBe("auto-accept-edits");
-      expect(aboveCeiling.result).toMatchObject({
-        link: `https://noli.example.com/threads/environment/${encodeURIComponent(aboveCeiling.launched[0]?.threadId ?? "")}`,
-      });
 
       const requested = yield* launchWith("full-access", "approval-required", {
         title: "Fix",
@@ -351,17 +343,17 @@ it.effect(
 
 it.effect("a launch steps an inherited mode down to the provider's, and refuses one it lacks", () =>
   Effect.gen(function* () {
-    // Pi offers no Auto; a mode a provider lacks would run as Supervised.
-    const pi = ProviderInstanceId.make("pi");
-    const launchPi = Effect.fn("test.launchPi")(function* (runtimeMode?: RuntimeMode) {
+    // This provider offers no Auto; a mode a provider lacks would run as Supervised.
+    const localAcp = ProviderInstanceId.make("localAcp");
+    const launchLocalAcp = Effect.fn("test.launchLocalAcp")(function* (runtimeMode?: RuntimeMode) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
       const { projectId, dependencies } = clientLaunchHarness({
         runtimeModeCeiling: "auto",
         launched,
         providers: [
           {
-            instanceId: pi,
-            driver: ProviderDriverKind.make("pi"),
+            instanceId: localAcp,
+            driver: ProviderDriverKind.make("localAcp"),
             enabled: true,
             installed: true,
             status: "ready",
@@ -386,21 +378,21 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
         .handle("noli_thread_launch", {
           projectId,
           title: "Fix",
-          modelSelection: { instanceId: pi, model: "pi-model" },
+          modelSelection: { instanceId: localAcp, model: "local-acp-model" },
           ...(runtimeMode === undefined ? {} : { runtimeMode }),
         })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
       return { result: result.at(-1)?.result, launched };
     });
 
-    const inherited = yield* launchPi();
+    const inherited = yield* launchLocalAcp();
     expect(inherited.launched[0]?.runtimeMode).toBe("auto-accept-edits");
 
-    const requested = yield* launchPi("auto");
+    const requested = yield* launchLocalAcp("auto");
     expect(requested.result).toMatchObject({ code: "invalid_request" });
     expect(requested.launched).toHaveLength(0);
 
-    const offered = yield* launchPi("approval-required");
+    const offered = yield* launchLocalAcp("approval-required");
     expect(offered.launched[0]?.runtimeMode).toBe("approval-required");
   }),
 );
@@ -542,7 +534,7 @@ it.effect("only a full-access client may pick the agent's own mode at launch", (
           providers: [
             {
               instanceId: agent,
-              driver: ProviderDriverKind.make("acpRegistry"),
+              driver: ProviderDriverKind.make("localAcp"),
               enabled: true,
               installed: true,
               status: "ready",

@@ -186,10 +186,10 @@ it.effect.each([
   { order: "cleanup-first", restoreFiles: false, leavesFolder: true },
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, shared: true },
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, createFails: true },
-  // Grok ACP threads: the adapter is gone, or a cursor instance took over its id.
+  // ACP threads: the adapter is gone, or another driver's instance took over its id.
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, provider: "retired" },
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, provider: "reused" },
-  // Reconcile hands the instance to cursor after the check, while the checkout is recreated.
+  // Reconcile hands the instance to another driver after the check, while the checkout is recreated.
   { order: "cleanup-first", restoreFiles: true, leavesFolder: true, provider: "reconciled" },
 ])("locks rollback with %s", (row) =>
   Effect.gen(function* () {
@@ -209,13 +209,13 @@ it.effect.each([
     const providerThreadId = ProviderThreadId.make("rollback-worktree-provider-thread");
     const providerSessionId = ProviderSessionId.make("rollback-worktree-provider-session");
     const providerInstanceId = ProviderInstanceId.make(
-      provider === undefined ? "rollback-worktree-provider-instance" : "grok",
+      provider === undefined ? "rollback-worktree-provider-instance" : "localAcp",
     );
-    const driver = ProviderDriverKind.make(provider === undefined ? "codex" : "grok");
+    const driver = ProviderDriverKind.make(provider === undefined ? "codex" : "localAcp");
     const registeredDrivers = new Map<string, string>([
       ["rollback-worktree-provider-instance", "codex"],
-      ...(provider === "reused" ? [["grok", "cursor"] as const] : []),
-      ...(provider === "reconciled" ? [["grok", "grok"] as const] : []),
+      ...(provider === "reused" ? [["localAcp", "antigravity"] as const] : []),
+      ...(provider === "reconciled" ? [["localAcp", "localAcp"] as const] : []),
     ]);
     const checkpointId = CheckpointId.make("rollback-worktree-checkpoint");
     const scopeId = CheckpointScopeId.make("rollback-worktree-scope");
@@ -274,7 +274,7 @@ it.effect.each([
                   path: worktreePath,
                 });
                 calls.push("create");
-                if (provider === "reconciled") registeredDrivers.set("grok", "cursor");
+                if (provider === "reconciled") registeredDrivers.set("localAcp", "antigravity");
                 if (createFails) return yield* Effect.die("the branch is gone");
                 yield* fileSystem
                   .makeDirectory(path.join(worktreePath, ".git"), { recursive: true })

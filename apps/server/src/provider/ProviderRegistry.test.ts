@@ -58,8 +58,6 @@ import { applyProviderCompatibility } from "./providerCompatibility.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
 import * as ProviderLatestVersions from "@noli/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
-import * as OpenCodeRuntime from "@noli/provider-opencode/server/OpenCodeRuntime";
-import * as OpenCodeServerLedger from "@noli/provider-opencode/server/OpenCodeServerLedger";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistryHydration from "./ProviderInstanceRegistryHydration.ts";
@@ -109,8 +107,6 @@ const disabledDefaultSlots = (
 const defaultClaudeSettings: ClaudeSettings = Schema.decodeSync(ClaudeSettings)({});
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 const defaultCodexSettings: CodexSettings = Schema.decodeSync(CodexSettings)({});
-
-process.env.NOLI_CURSOR_ENABLED = "1";
 
 const encoder = new TextEncoder();
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
@@ -763,16 +759,16 @@ it.layer(
   describe("ProviderRegistry.layer", () => {
     it("marks folder catalogs pending when a machine refresh changes the machine models", () => {
       const machineModel = {
-        slug: "opencode/big-pickle",
+        slug: "machine/big-pickle",
         name: "Big Pickle",
         isCustom: false,
         capabilities: null,
       } satisfies ServerProvider["models"][number];
       const projectModel = { ...machineModel, slug: "uni/medium-gpt", name: "Medium GPT" };
-      const addedModel = { ...machineModel, slug: "opencode/new", name: "New" };
+      const addedModel = { ...machineModel, slug: "machine/new", name: "New" };
       const provider = {
-        instanceId: ProviderInstanceId.make("opencode"),
-        driver: ProviderDriverKind.make("opencode"),
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
         status: "ready",
         enabled: true,
         installed: true,
@@ -968,8 +964,8 @@ it.layer(
 
     it("preserves previously discovered provider models when a refresh returns none", () => {
       const previousProvider = {
-        instanceId: ProviderInstanceId.make("cursor"),
-        driver: ProviderDriverKind.make("cursor"),
+        instanceId: ProviderInstanceId.make("otherAgent"),
+        driver: ProviderDriverKind.make("otherAgent"),
         status: "ready",
         enabled: true,
         installed: true,
@@ -1025,10 +1021,10 @@ it.layer(
       );
     });
 
-    it("retains ACP Registry models while discovery has not completed", () => {
+    it("retains ACP models while discovery has not completed", () => {
       const previousProvider = {
-        instanceId: ProviderInstanceId.make("acpRegistry_codex"),
-        driver: ProviderDriverKind.make("acpRegistry"),
+        instanceId: ProviderInstanceId.make("localAcp_codex"),
+        driver: ProviderDriverKind.make("localAcp"),
         status: "ready",
         enabled: true,
         installed: true,
@@ -1079,7 +1075,7 @@ it.layer(
       );
     });
 
-    it.each([["cursor", "error"]] as const)(
+    it.each([["otherAgent", "error"]] as const)(
       "drops %s models a completed listing no longer returns",
       (driver, failedStatus) => {
         const previousProvider = {
@@ -1171,38 +1167,35 @@ it.layer(
       );
     });
 
-    it.each(["kiro", "claudeAgent"] as const)(
-      "keeps %s models a ready probe can omit",
-      (driver) => {
-        const previousProvider = {
-          instanceId: ProviderInstanceId.make(driver),
-          driver: ProviderDriverKind.make(driver),
-          status: "ready",
-          enabled: true,
-          installed: true,
-          auth: { status: "authenticated" },
-          checkedAt: "2026-10-30T00:00:00.000Z",
-          version: "1.0.0",
-          models: [
-            { slug: "built-in-model", name: "Built-in", isCustom: false, capabilities: null },
-            { slug: "listed-model", name: "Listed", isCustom: false, capabilities: null },
-          ],
-          slashCommands: [],
-          skills: [],
-        } as const satisfies ServerProvider;
-        const partialProvider = {
-          ...previousProvider,
-          checkedAt: "2026-10-30T00:01:00.000Z",
-          models: [previousProvider.models[0]],
-          ...(driver === "claudeAgent" ? { modelsIncomplete: true } : {}),
-        } satisfies ServerProvider;
+    it("keeps Claude models a ready probe can omit", () => {
+      const previousProvider = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        status: "ready",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-10-30T00:00:00.000Z",
+        version: "1.0.0",
+        models: [
+          { slug: "built-in-model", name: "Built-in", isCustom: false, capabilities: null },
+          { slug: "listed-model", name: "Listed", isCustom: false, capabilities: null },
+        ],
+        slashCommands: [],
+        skills: [],
+      } as const satisfies ServerProvider;
+      const partialProvider = {
+        ...previousProvider,
+        checkedAt: "2026-10-30T00:01:00.000Z",
+        models: [previousProvider.models[0]],
+        modelsIncomplete: true,
+      } satisfies ServerProvider;
 
-        assert.deepStrictEqual(
-          ProviderRegistry.mergeProviderSnapshot(previousProvider, partialProvider).models,
-          [...previousProvider.models],
-        );
-      },
-    );
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(previousProvider, partialProvider).models,
+        [...previousProvider.models],
+      );
+    });
 
     it("drops a Claude gateway model the same gateway no longer lists (#43603)", () => {
       const auth = {
@@ -1247,148 +1240,6 @@ it.layer(
       );
     });
 
-    it("retains stale OpenCode models when a refresh fails or lists none", () => {
-      const previousProvider = {
-        instanceId: ProviderInstanceId.make("opencode"),
-        driver: ProviderDriverKind.make("opencode"),
-        status: "ready",
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated" },
-        checkedAt: "2026-07-17T00:00:00.000Z",
-        version: "1.0.0",
-        models: [
-          {
-            slug: "github/gpt-5",
-            name: "GPT-5",
-            subProvider: "GitHub",
-            isCustom: false,
-            capabilities: null,
-          },
-        ],
-        slashCommands: [{ name: "review", description: "Review changes" }],
-        skills: [
-          {
-            name: "typescript",
-            description: "TypeScript help",
-            path: "/skills/typescript/SKILL.md",
-            enabled: true,
-          },
-        ],
-      } as const satisfies ServerProvider;
-      const refreshedProvider = {
-        ...previousProvider,
-        status: "error",
-        auth: { status: "unknown" },
-        checkedAt: "2026-07-17T00:01:00.000Z",
-        models: [],
-        message: "Failed to refresh OpenCode models.",
-      } satisfies ServerProvider;
-
-      assert.deepStrictEqual(
-        ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).models,
-        [...previousProvider.models],
-      );
-      assert.deepStrictEqual(
-        ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).slashCommands,
-        previousProvider.slashCommands,
-      );
-      assert.deepStrictEqual(
-        ProviderRegistry.mergeProviderSnapshot(previousProvider, refreshedProvider).skills,
-        previousProvider.skills,
-      );
-
-      const emptyCatalogProvider = {
-        ...refreshedProvider,
-        status: "warning",
-        message: "OpenCode 2 is running, but it did not list any models yet.",
-        slashCommands: [],
-        skills: [],
-      } satisfies ServerProvider;
-      const mergedEmptyCatalog = ProviderRegistry.mergeProviderSnapshot(
-        previousProvider,
-        emptyCatalogProvider,
-      );
-      assert.deepStrictEqual(mergedEmptyCatalog.models, [...previousProvider.models]);
-      assert.deepStrictEqual(mergedEmptyCatalog.slashCommands, previousProvider.slashCommands);
-      assert.deepStrictEqual(mergedEmptyCatalog.skills, previousProvider.skills);
-    });
-
-    describe("Pi model inventories", () => {
-      const defaultModel = {
-        slug: "default",
-        name: "Pi default",
-        isCustom: false,
-        capabilities: null,
-      } as const;
-      const currentModel = {
-        slug: "openai/gpt-6.1-sol",
-        name: "GPT-6.1-Sol",
-        isCustom: false,
-        capabilities: null,
-      } as const;
-      const removedModel = {
-        slug: "openrouter/google/gemini-2.5-pro",
-        name: "Google: Gemini 2.5 Pro",
-        isCustom: false,
-        capabilities: null,
-      } as const;
-      const customModel = {
-        slug: "custom-model",
-        name: "Custom model",
-        isCustom: true,
-        capabilities: null,
-      } as const;
-      const cachedProvider = {
-        instanceId: ProviderInstanceId.make("pi-personal"),
-        driver: ProviderDriverKind.make("pi"),
-        status: "ready",
-        enabled: true,
-        installed: true,
-        auth: { status: "authenticated", type: "pi" },
-        checkedAt: "2026-10-03T00:00:00.000Z",
-        version: "1.0.0",
-        models: [
-          defaultModel,
-          currentModel,
-          removedModel,
-          { ...customModel, slug: "removed-custom" },
-        ],
-        slashCommands: [],
-        skills: [],
-      } satisfies ServerProvider;
-      const pendingProvider = {
-        ...cachedProvider,
-        status: "warning",
-        version: null,
-        auth: { status: "unknown" },
-        models: [defaultModel, customModel],
-      } satisfies ServerProvider;
-      const failedProvider = {
-        ...pendingProvider,
-        checkedAt: "2026-10-03T00:02:00.000Z",
-        status: "ready",
-        version: "1.0.0",
-        message: "Pi is available, but Noli could not refresh its models and commands.",
-      } satisfies ServerProvider;
-
-      it("retains Pi inventories during incomplete probes without restoring removed custom models", () => {
-        const incompleteProviders = [
-          pendingProvider,
-          { ...pendingProvider, installed: false },
-          failedProvider,
-          { ...failedProvider, status: "error" },
-        ] satisfies ReadonlyArray<ServerProvider>;
-
-        for (const provider of incompleteProviders) {
-          assert.deepStrictEqual(
-            ProviderRegistry.mergeProviderSnapshot(cachedProvider, provider).models,
-            [defaultModel, customModel, currentModel, removedModel],
-          );
-        }
-      });
-    });
-
     it.effect.each([
       "replay",
       "in-flight missing",
@@ -1414,7 +1265,7 @@ it.layer(
         const finished = yield* Deferred.make<void>();
         const paths: Array<string | undefined> = [];
         let first = true;
-        const driverKind = ProviderDriverKind.make("pi");
+        const driverKind = ProviderDriverKind.make("pathFixture");
         const instanceId = ProviderInstanceId.make("late-path");
         const driver: AnyProviderDriver = {
           driverKind,
@@ -1905,8 +1756,8 @@ it.layer(
 
     it("fills missing capabilities from the previous provider snapshot", () => {
       const previousProvider = {
-        instanceId: ProviderInstanceId.make("cursor"),
-        driver: ProviderDriverKind.make("cursor"),
+        instanceId: ProviderInstanceId.make("otherAgent"),
+        driver: ProviderDriverKind.make("otherAgent"),
         status: "ready",
         enabled: true,
         installed: true,
@@ -1955,7 +1806,6 @@ it.layer(
 
     it.effect("invalidates model caches only for an explicit model refresh", () =>
       Effect.gen(function* () {
-        const forceRefreshCalls = yield* Ref.make(0);
         const manifest = yield* Ref.make(ModelManifest.BUNDLED_MODEL_MANIFEST);
         const updateEvents = yield* Ref.make<ReadonlyArray<string>>([]);
         const hookFails = yield* Ref.make(false);
@@ -2058,12 +1908,6 @@ it.layer(
         );
         const layerModelManifest = Layer.succeed(ModelManifest.ModelManifest, {
           current: Ref.get(manifest),
-          refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          forceRefresh: Ref.update(forceRefreshCalls, (count) => count + 1).pipe(
-            Effect.as(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          ),
-          refreshOnDemand: Ref.get(manifest),
-          refreshInBackground: Effect.void,
         });
         const layerLatestVersions = Layer.effect(
           ProviderLatestVersions.ProviderLatestVersions,
@@ -2082,7 +1926,6 @@ it.layer(
 
           yield* registry.refreshInstance(first.instance.instanceId);
           yield* registry.refresh();
-          assert.strictEqual(yield* Ref.get(forceRefreshCalls), 0);
           assert.strictEqual(yield* Ref.get(first.invalidations), 0);
           assert.strictEqual(yield* readCachedVersion("codex_first-package"), "1.0.0");
           yield* first.takeMaintenanceReads;
@@ -2090,7 +1933,6 @@ it.layer(
           yield* registry.invalidateModelCaches({ instanceId: first.instance.instanceId });
           // The instance refresh that follows resolves installer metadata fresh itself.
           assert.deepStrictEqual(yield* first.takeMaintenanceReads, [false]);
-          assert.strictEqual(yield* Ref.get(forceRefreshCalls), 1);
           assert.strictEqual(yield* Ref.get(first.invalidations), 1);
           assert.strictEqual(yield* Ref.get(second.invalidations), 0);
           assert.strictEqual(yield* readCachedVersion("codex_first-package"), "2.0.0");
@@ -2108,21 +1950,6 @@ it.layer(
           assert.deepStrictEqual(yield* first.takeMaintenanceReads, [true]);
           yield* registry.invalidateModelCaches({ ...workspace, fresh: true });
           assert.deepStrictEqual(yield* first.takeMaintenanceReads, [false]);
-
-          // An opened model picker probes only when the manifest differs from what the last pass saw.
-          const probesBefore = yield* Ref.get(second.probes);
-          yield* registry.refreshModelCatalog;
-          assert.strictEqual(yield* Ref.get(second.probes), probesBefore);
-          assert.strictEqual(yield* readCachedVersion("codex_second-package", "3.0.0"), "2.0.0");
-          yield* Ref.set(manifest, {
-            ...ModelManifest.BUNDLED_MODEL_MANIFEST,
-            updatedAt: "2999-01-01T00:00:00Z",
-          });
-          yield* registry.refreshModelCatalog;
-          yield* registry.refreshModelCatalog;
-          assert.strictEqual(yield* Ref.get(second.probes), probesBefore + 1);
-          // A changed manifest also rechecks latest CLI versions.
-          assert.strictEqual(yield* readCachedVersion("codex_second-package", "3.0.0"), "3.0.0");
 
           // A limits refresh updates limits directly and skips full probes and maintenance checks.
           const probesBeforeLimits = yield* Ref.get(first.probes);
@@ -2574,10 +2401,6 @@ it.layer(
         );
         const layerModelManifest = Layer.succeed(ModelManifest.ModelManifest, {
           current: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          forceRefresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          refreshOnDemand: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-          refreshInBackground: Effect.void,
         });
         const scope = yield* Scope.make();
         yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
@@ -2636,7 +2459,7 @@ it.layer(
 
     it.effect("keeps an enriched snapshot that streams in before a manual refresh returns", () =>
       Effect.gen(function* () {
-        const driver = ProviderDriverKind.make("acpRegistry");
+        const driver = ProviderDriverKind.make("localAcp");
         const instanceId = ProviderInstanceId.make("gemini");
         const initialProvider = {
           instanceId,
@@ -2673,7 +2496,7 @@ it.layer(
         const instance = {
           instanceId,
           driverKind: driver,
-          continuationIdentity: { driverKind: driver, continuationKey: "acpRegistry:gemini" },
+          continuationIdentity: { driverKind: driver, continuationKey: "localAcp:gemini" },
           displayName: undefined,
           enabled: true,
           snapshot: {
@@ -2762,14 +2585,14 @@ it.layer(
     );
 
     it.effect(
-      "persists authoritative OpenCode removals without resurrecting them on a failed live refresh",
+      "persists authoritative Codex removals without resurrecting them on a failed live refresh",
       () =>
         Effect.gen(function* () {
-          const openCodeDriver = ProviderDriverKind.make("opencode");
-          const openCodeInstanceId = ProviderInstanceId.make("opencode");
+          const codexDriver = ProviderDriverKind.make("codex");
+          const codexInstanceId = ProviderInstanceId.make("codex");
           const initialProvider = {
-            instanceId: openCodeInstanceId,
-            driver: openCodeDriver,
+            instanceId: codexInstanceId,
+            driver: codexDriver,
             status: "ready",
             enabled: true,
             installed: true,
@@ -2806,15 +2629,15 @@ it.layer(
             auth: { status: "unknown" },
             checkedAt: "2026-07-17T00:02:00.000Z",
             models: [],
-            message: "Failed to refresh OpenCode models.",
+            message: "Failed to refresh Codex models.",
           } satisfies ServerProvider;
           const changes = yield* PubSub.unbounded<ServerProvider>();
           const instance = {
-            instanceId: openCodeInstanceId,
-            driverKind: openCodeDriver,
+            instanceId: codexInstanceId,
+            driverKind: codexDriver,
             continuationIdentity: {
-              driverKind: openCodeDriver,
-              continuationKey: "opencode:instance:opencode",
+              driverKind: codexDriver,
+              continuationKey: "codex:instance:codex",
             },
             displayName: undefined,
             enabled: true,
@@ -2822,7 +2645,7 @@ it.layer(
               resolveMaintenance: () =>
                 Effect.succeed(
                   makeManualOnlyProviderMaintenanceCapabilities({
-                    provider: openCodeDriver,
+                    provider: codexDriver,
                     packageName: null,
                   }),
                 ),
@@ -2838,7 +2661,7 @@ it.layer(
             ProviderInstanceRegistry.ProviderInstanceRegistry,
             {
               getInstance: (instanceId) =>
-                Effect.succeed(instanceId === openCodeInstanceId ? instance : undefined),
+                Effect.succeed(instanceId === codexInstanceId ? instance : undefined),
               listInstances: Effect.succeed([instance]),
               listUnavailable: Effect.succeed([]),
               streamChanges: Stream.empty,
@@ -2855,7 +2678,7 @@ it.layer(
               Layer.provideMerge(layerInstanceRegistry),
               Layer.provideMerge(
                 ServerConfig.layerTest(process.cwd(), {
-                  prefix: "noli-provider-registry-opencode-authoritative-persist-",
+                  prefix: "noli-provider-registry-authoritative-persist-",
                 }),
               ),
               Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -2867,7 +2690,7 @@ it.layer(
             const config = yield* ServerConfig.ServerConfig;
             const filePath = yield* resolveProviderStatusCachePath({
               cacheDir: config.providerStatusCacheDir,
-              instanceId: openCodeInstanceId,
+              instanceId: codexInstanceId,
             });
 
             const authoritativePersisted = yield* awaitPersistedProvider(
@@ -3027,7 +2850,7 @@ it.layer(
           decodeServerSettings(
             deepMerge(encodedDefaultServerSettings, {
               providerInstances: {
-                ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+                ...disabledDefaultSlots("claudeAgent"),
                 [ProviderInstanceId.make("codex")]: {
                   driver: ProviderDriverKind.make("codex"),
                   enabled: true,
@@ -3080,9 +2903,6 @@ it.layer(
           Layer.provideMerge(McpProviderSessions.layer),
           Layer.provideMerge(ModelManifest.layerTest),
           Layer.provideMerge(ResetCreditCoordinator.layerTest),
-          Layer.provideMerge(
-            OpenCodeRuntime.layer.pipe(Layer.provide(OpenCodeServerLedger.layerTest)),
-          ),
           Layer.updateService(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
             ChildProcessSpawner.make((command) => {
               if (command._tag !== "StandardCommand") return spawner.spawn(command);
@@ -3130,7 +2950,7 @@ it.layer(
           );
           yield* serverSettings.updateSettings({
             providerInstances: {
-              ...disabledDefaultSlots("claudeAgent", "cursor", "grok", "opencode"),
+              ...disabledDefaultSlots("claudeAgent"),
               [ProviderInstanceId.make("codex")]: {
                 driver: ProviderDriverKind.make("codex"),
                 enabled: true,

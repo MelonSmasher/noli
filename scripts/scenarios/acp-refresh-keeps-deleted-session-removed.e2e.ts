@@ -93,11 +93,10 @@ test(
               operation: "upsert",
               instanceId,
               instance: {
-                driver: ProviderDriverKind.make("acpRegistry"),
+                driver: ProviderDriverKind.make("localAcp"),
                 displayName: "Session scenario agent",
                 enabled: true,
                 config: {
-                  source: "local",
                   commandPath: process.execPath,
                   commandArgs: [
                     NodePath.join(project, "session-agent.mjs"),

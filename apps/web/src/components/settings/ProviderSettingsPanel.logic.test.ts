@@ -56,24 +56,10 @@ describe("buildProviderInstanceOverridePatch", () => {
 });
 
 describe("remote operate access", () => {
-  it("does not treat the old orchestration grant as provider management", () => {
-    expect(
-      resolveRemoteOperateAccess({
-        session: {
-          authenticated: true,
-          scopes: ["orchestration:operate"],
-          auth: { serverUpdateScope: "environment:maintain" },
-        },
-        isPending: false,
-        hasError: false,
-      }),
-    ).toBe("denied");
-  });
-
   it("accepts the orchestration grant from a server that predates providers:manage", () => {
     expect(
       resolveRemoteOperateAccess({
-        session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
+        session: { authenticated: true, scopes: ["orchestration:operate"] },
         isPending: false,
         hasError: false,
       }),

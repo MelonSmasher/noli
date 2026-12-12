@@ -1,35 +1,8 @@
 {
   "623d1eb13a2c362d": "Noli no pudo iniciarse",
   "d2170d757936f1dc": "Este directorio de Noli no está disponible",
-  "0d4569fb5cff90e0": "Buscando una versión más reciente…",
-  "be924a534cb8ecc5": [
-    "La versión ",
-    ["version"],
-    " está disponible. Puede incluir una corrección."
-  ],
-  "72dea87608e4858d": ["Actualizar a ", ["version"]],
-  "20ebbe09b3eec798": [
-    "Descargando ",
-    ["version"],
-    ". Noli se reiniciará cuando termine la descarga."
-  ],
-  "de907a66b4071bfe": [
-    "Descargando ",
-    ["version"],
-    " (",
-    ["percent"],
-    " %). Noli se reiniciará cuando termine la descarga."
-  ],
-  "bf2b26aeee1552f1": [
-    "La versión ",
-    ["version"],
-    " se inició correctamente en este ordenador. Descárgala e instálala para volver a ella."
-  ],
-  "518893f91e445430": ["Descargar ", ["version"]],
-  "60372d4553a730fd": "Consigue otra versión en la página de versiones.",
-  "c53bda742e62e95f": "Abrir versiones",
-  "ca065b623cf9a11d": "La política gestionada de tu organización impidió que Noli se iniciara. Envía los detalles de abajo a tu administrador de TI.",
   "15d2cd3718f98a83": "Noli no pudo iniciarse",
+  "849caa3443dea9c3": "Your organization’s managed policy stopped Noli from starting. Send the details below to your IT administrator.",
   "2a1bb6d6e945a5e9": "Copiar detalles",
   "36376190a4b2e0fa": "Salir",
   "8ac85f6f6b935f15": "El servidor no escribió ninguna salida.",
@@ -60,21 +33,21 @@
     ["port"],
     "). Detenlo con `noli service uninstall`, pasando `--base-dir` con este directorio de Noli, y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
   ],
-  "796e5a5dcc616282": [
-    "Otro servidor de Noli (por ejemplo, `noli serve` o uno iniciado por SSH) está usando este directorio de Noli (PID ",
+  "6a3f391db192268e": [
+    "Another Noli server (for example `noli serve`) is using this Noli home (PID ",
     ["pid"],
-    ", puerto ",
+    ", port ",
     ["port"],
-    ", versión ",
+    ", version ",
     ["version"],
-    "). Si lo inició por SSH una app de Noli en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
+    "). Stop that server, and reopen Noli. You can also set a separate NOLI_HOME."
   ],
-  "eaf485d46ec5d455": [
-    "Otro servidor de Noli (por ejemplo, `noli serve` o uno iniciado por SSH) está usando este directorio de Noli (PID ",
+  "d32495c06f9b7daa": [
+    "Another Noli server (for example `noli serve`) is using this Noli home (PID ",
     ["pid"],
-    ", puerto ",
+    ", port ",
     ["port"],
-    "). Si lo inició por SSH una app de Noli en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir Noli. También puedes definir otro NOLI_HOME y emparejarte con el servidor en ejecución."
+    "). Stop that server, and reopen Noli. You can also set a separate NOLI_HOME."
   ],
   "90ccaf218f2b1927": "Configurar Grabación de pantalla",
   "bec9cd92b8557fb9": "Configurar Accesibilidad",
@@ -114,42 +87,7 @@
   "5fc83e63e028cfed": "Vista previa del navegador",
   "9a977b37cce7d9ea": "Llave de acceso sin nombre",
   "8cfcc2b2943aae3e": "Elige una llave de acceso",
-  "936b24e87270b744": "Nightly",
-  "e0b83984bb26f730": "Estable",
-  "401d077e95c45668": "¡Estás al día!",
-  "199cc217a5e1db54": ["Noli ", ["version"], " es la versión más reciente disponible."],
-  "bc180ba81f137d59": "Actualización disponible",
-  "d7ea8831ca83b4e8": "Hay una nueva versión de Noli disponible.",
-  "48129a6df6d000aa": ["Noli ", ["version"], " está disponible."],
-  "631bd526d40ad373": ["Estás usando Noli ", ["version"], "."],
-  "716c7a6c7bba40ad": "Descargar",
-  "e821adbeb7085e2f": "Más tarde",
-  "6b1b0f96f8c91702": "Descargando actualización",
-  "e63f527b14f1b31e": "Ya se está descargando una nueva versión de Noli.",
-  "bd636453fb53750d": ["Ya se está descargando Noli ", ["version"], "."],
-  "e53efea34895f488": "Actualización lista",
-  "e75e36cb5ec2a3c7": "Una nueva versión de Noli está lista para instalarse.",
-  "7c87426b8e8ed397": ["Noli ", ["version"], " está listo para instalarse."],
-  "8f9e452abc9917b6": "Noli se reiniciará para instalarla. Las tareas en ejecución se interrumpirán.",
-  "2a756fa33474e953": "Reiniciar",
-  "ff98238d55935e08": "Error al buscar actualizaciones",
-  "fd5639b545281ae6": "No se pudo buscar actualizaciones.",
-  "e370358afa225f8f": [
-    "Esta compilación ",
-    ["build"],
-    " no puede actualizarse por sí sola desde el canal ",
-    ["saved"],
-    ". Vuelve a poner el canal de actualizaciones en ",
-    ["build"],
-    " o usa Revisar junto a Canal de actualizaciones para reintentar el cambio a ",
-    ["saved"],
-    "."
-  ],
-  "1f5f812f6dfbddce": "Se produjo un error desconocido. Vuelve a intentarlo más tarde.",
-  "21f3082feec7a4a3": "Actualizaciones no disponibles",
-  "f50c240922fc42a6": "Las actualizaciones automáticas no están disponibles ahora mismo.",
   "461d2709ee66419a": ["Acerca de ", ["appName"]],
-  "7899be6b2ab267c9": "Buscar actualizaciones...",
   "87111169e6f002e4": "Ajustes...",
   "4a68edd86ac8138e": "Servicios",
   "ea5807311cde5ccb": ["Ocultar ", ["appName"]],
@@ -185,7 +123,6 @@
   "8a377dbaf8e3aa33": "Minimizar",
   "e70c04e71faf3b55": "Zoom",
   "212f81a832f97856": "Traer todo al frente",
-  "b6cdad5a66a21f36": "Ayuda",
   "45e4a6de6b15817b": "Sin sugerencias",
   "65f3b974446a77d7": "Copiar enlace",
   "699e785bd8e7ccee": "Copiar dirección de correo",

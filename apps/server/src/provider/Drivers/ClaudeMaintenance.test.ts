@@ -257,7 +257,7 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
       const capabilities = yield* resolve();
       const enrich = (enabled: boolean) =>
         enrichProviderSnapshotWithVersionAdvisory(snapshot, capabilities, {
-          enableProviderUpdateChecks: enabled,
+          lookupLatest: enabled,
         }).pipe(
           Effect.provide(ProviderLatestVersions.layer),
           Effect.provideService(HttpClient.HttpClient, client),

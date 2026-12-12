@@ -22,7 +22,6 @@ import { ChildProcess } from "effect/process";
 
 import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-memory-limit.ts";
 import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
-import { type DevShareError, shareDevServer, unshareDevServer } from "./lib/dev-share.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
 
 Object.assign(process.env, loadRepoEnv());
@@ -49,31 +48,6 @@ const DEV_PORT_PROBE_HOSTS = ["127.0.0.1", "::1"] as const;
 // Migration prunes after copying, so large sources also need an automatic-seeding limit.
 const LARGE_DEV_DATABASE_BYTES = 500 * 1024 * 1024;
 
-/** Only loopback and wildcard binds keep the loopback proxy target reachable. */
-export function isProxiableBindHost(host: string): boolean {
-  const normalized = host.trim();
-  return (
-    normalized === "" ||
-    normalized === "localhost" ||
-    normalized === "127.0.0.1" ||
-    normalized === "::1" ||
-    normalized === "[::1]" ||
-    normalized === "0.0.0.0" ||
-    normalized === "::" ||
-    normalized === "[::]"
-  );
-}
-
-/**
- * The numeric loopback the backend listens on. A `localhost` name can resolve to the other
- * family, where another account on this machine may be listening.
- */
-function backendLoopbackHost(host: string | undefined): string {
-  const normalized = host?.trim().replace(/^\[|\]$/gu, "") ?? "";
-  // A `::` wildcard can be IPv6-only (bindv6only), but it always answers on ::1.
-  return normalized === "::1" || normalized === "::" ? "[::1]" : "127.0.0.1";
-}
-
 export const DEFAULT_NOLI_HOME = Effect.map(Effect.service(Path.Path), (path) =>
   path.join(NodeOS.homedir(), ".noli"),
 );
@@ -92,18 +66,7 @@ const MODE_ARGS = {
   "dev:desktop": ["run", "--filter=@noli/desktop", "--filter=@noli/web", "dev"],
 } as const satisfies Record<string, ReadonlyArray<string>>;
 
-// `--built`: the web package rebuilds into apps/web/dist and the backend serves
-// it, so no Vite dev server runs.
-const BUILT_DEV_ARGS = [
-  "run",
-  "--filter=@noli/web",
-  "--filter=noli",
-  "--parallel",
-  "dev:built",
-] as const;
-
 type DevMode = keyof typeof MODE_ARGS;
-// Only backend ports honor --host/NOLI_HOST; web ports stay loopback.
 type PortAvailabilityCheck<R = never> = (
   port: number,
   role?: "server" | "web",
@@ -184,29 +147,6 @@ export class DevRunnerProcessExitError extends Schema.TaggedError<DevRunnerProce
 ) {
   override get message(): string {
     return `Dev-runner process exited with code ${this.exitCode} in mode "${this.mode}".`;
-  }
-}
-
-export class DevRunnerHostNotProxiableError extends Schema.TaggedError<DevRunnerHostNotProxiableError>()(
-  "DevRunnerHostNotProxiableError",
-  {
-    mode: Schema.Literals(["dev", "dev:web"]),
-    host: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `--host ${this.host} cannot be combined with ${this.mode}: single-origin browser dev proxies the backend over loopback, and a backend bound only to ${this.host} leaves loopback unanswered, so every proxied request fails. Use a wildcard (0.0.0.0 or ::) to serve that interface and loopback together, or --share for remote access.`;
-  }
-}
-
-export class DevRunnerBuiltNeedsShareError extends Schema.TaggedError<DevRunnerBuiltNeedsShareError>()(
-  "DevRunnerBuiltNeedsShareError",
-  {
-    mode: Schema.Literals(["dev", "dev:server", "dev:web", "dev:desktop"]),
-  },
-) {
-  override get message(): string {
-    return `--built only works with \`dev --share\` (got ${this.mode}${this.mode === "dev" ? " without --share" : ""}): the backend serves the built client on the tailnet URL.`;
   }
 }
 
@@ -304,7 +244,6 @@ interface CreateDevRunnerEnvInput {
   readonly browser: boolean | undefined;
   readonly autoBootstrapProjectFromCwd: boolean | undefined;
   readonly logWebSocketEvents: boolean | undefined;
-  readonly host: string | undefined;
   readonly port: number | undefined;
   readonly devUrl: URL | undefined;
 }
@@ -318,7 +257,6 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   browser,
   autoBootstrapProjectFromCwd,
   logWebSocketEvents,
-  host,
   port,
   devUrl,
 }: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
@@ -354,7 +292,6 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
 
   // Each worktree has its own state, so a dev server would count as a new
   // install of the developer's real accounts. Set it explicitly to opt in.
-  output.NOLI_TELEMETRY_ENABLED = baseEnv.NOLI_TELEMETRY_ENABLED ?? "false";
 
   if (!isDesktopMode) {
     output.NOLI_PORT = String(serverPort);
@@ -373,8 +310,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       // single-origin mode.
       output.NOLI_SINGLE_ORIGIN_DEV = "1";
     } else {
-      output.VITE_HTTP_URL = `http://${backendLoopbackHost(host)}:${serverPort}`;
-      output.VITE_WS_URL = `ws://${backendLoopbackHost(host)}:${serverPort}`;
+      output.VITE_HTTP_URL = `http://127.0.0.1:${serverPort}`;
+      output.VITE_WS_URL = `ws://127.0.0.1:${serverPort}`;
       delete output.NOLI_SINGLE_ORIGIN_DEV;
     }
   } else {
@@ -387,14 +324,6 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
     delete output.NOLI_MODE;
     delete output.NOLI_NO_BROWSER;
     delete output.NOLI_DEV_AUTH_TOKEN;
-  }
-
-  // Agent shells inherit the parent Noli server's bind settings; only --host widens the dev server.
-  delete output.NOLI_LAN;
-  if (!isDesktopMode && host !== undefined) {
-    output.NOLI_HOST = host;
-  } else {
-    delete output.NOLI_HOST;
   }
 
   if (!isDesktopMode) {
@@ -457,14 +386,6 @@ export const checkPortAvailabilityOnHosts = Effect.fn("dev-runner.checkPortAvail
   },
 );
 
-export function devPortProbeHosts(configuredHost: string | undefined): ReadonlyArray<string> {
-  const host = configuredHost?.trim();
-  if (!host || DEV_PORT_PROBE_HOSTS.includes(host as (typeof DEV_PORT_PROBE_HOSTS)[number])) {
-    return DEV_PORT_PROBE_HOSTS;
-  }
-  return [...DEV_PORT_PROBE_HOSTS, host];
-}
-
 // Windows reserves port ranges (Hyper-V, WSL, Docker), so one port can be denied while binding
 // still works.
 const probePortSkippingReserved = (
@@ -484,18 +405,14 @@ const probePortSkippingReserved = (
     }),
   );
 
-const makeDefaultCheckPortAvailability =
-  (configuredHost: string | undefined): PortAvailabilityCheck<NetService.NetService> =>
-  (port, role) =>
-    Effect.gen(function* () {
-      const net = yield* NetService.NetService;
-      const hosts = role === "web" ? DEV_PORT_PROBE_HOSTS : devPortProbeHosts(configuredHost);
-      return yield* checkPortAvailabilityOnHosts(port, hosts, (candidatePort, host) =>
-        probePortSkippingReserved(net, candidatePort, host),
-      );
-    });
-
-const defaultCheckPortAvailability = makeDefaultCheckPortAvailability(undefined);
+const defaultCheckPortAvailability: PortAvailabilityCheck<NetService.NetService> = Effect.fn(
+  "defaultCheckPortAvailability",
+)(function* (port) {
+  const net = yield* NetService.NetService;
+  return yield* checkPortAvailabilityOnHosts(port, DEV_PORT_PROBE_HOSTS, (candidatePort, host) =>
+    probePortSkippingReserved(net, candidatePort, host),
+  );
+});
 
 interface FindFirstAvailableOffsetInput<R = NetService.NetService> {
   readonly startOffset: number;
@@ -759,13 +676,10 @@ interface DevRunnerCliInput {
   readonly browser: boolean | undefined;
   readonly autoBootstrapProjectFromCwd: boolean | undefined;
   readonly logWebSocketEvents: boolean | undefined;
-  readonly host: string | undefined;
   readonly port: number | undefined;
   readonly devUrl: URL | undefined;
   readonly dryRun: boolean;
-  readonly share: boolean;
   readonly seed?: boolean | undefined;
-  readonly built: boolean;
   readonly memoryLimitGb?: number | undefined;
   readonly runArgs: ReadonlyArray<string>;
 }
@@ -783,18 +697,6 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     ),
   );
 
-  if (
-    (input.mode === "dev" || input.mode === "dev:web") &&
-    input.host !== undefined &&
-    !isProxiableBindHost(input.host)
-  ) {
-    return yield* new DevRunnerHostNotProxiableError({ mode: input.mode, host: input.host });
-  }
-
-  if (input.built && (input.mode !== "dev" || !input.share)) {
-    return yield* new DevRunnerBuiltNeedsShareError({ mode: input.mode });
-  }
-
   const worktreePath = yield* resolveGitWorktreePath(yield* HostProcess.WorkingDirectory);
 
   const { offset, source } = yield* resolveOffset({
@@ -808,7 +710,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     startOffset: offset,
     hasExplicitServerPort: input.port !== undefined,
     hasExplicitDevUrl: input.devUrl !== undefined,
-    checkPortAvailability: makeDefaultCheckPortAvailability(input.host),
+    checkPortAvailability: defaultCheckPortAvailability,
   });
 
   const hostEnvironment = yield* HostProcess.Environment;
@@ -832,7 +734,6 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     browser: input.browser,
     autoBootstrapProjectFromCwd: input.autoBootstrapProjectFromCwd,
     logWebSocketEvents: input.logWebSocketEvents,
-    host: input.host,
     port: input.port,
     devUrl: input.devUrl,
   });
@@ -847,9 +748,6 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     `[dev-runner] mode=${input.mode} source=${source}${selectionSuffix} serverPort=${String(env.NOLI_PORT)} webPort=${String(env.PORT)} baseDir=${baseDir}`,
   );
 
-  // Before the share block: --dry-run only resolves and prints. Sharing would
-  // replace, then tear down, whatever mapping the port already had — a
-  // surprising side effect from a command documented as inert.
   if (input.dryRun) {
     return;
   }
@@ -863,88 +761,6 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     );
   }
 
-  const sharedWebPort = BASE_WEB_PORT + webOffset;
-  let built = false;
-  if (input.share) {
-    if (input.mode === "dev:server") {
-      yield* Effect.logInfo("[dev-runner] --share has no effect for dev:server (no web server).");
-    } else if (input.mode === "dev:desktop") {
-      yield* Effect.logWarning(
-        "[dev-runner] --share is not supported for dev:desktop (the renderer is pinned to loopback). Use `dev`, which runs the whole browser stack.",
-      );
-    } else {
-      // acquireRelease, not share-then-addFinalizer: the mapping outlives this
-      // process (and reboots), so the cleanup has to be registered atomically
-      // with creating it. An interrupt landing in between would otherwise
-      // leave a mapping pointing at a port nothing is listening on.
-      const shared = yield* Effect.acquireRelease(
-        shareDevServer({
-          webPort: sharedWebPort,
-          // The backend binds 127.0.0.1 unless --host changes it. A wildcard
-          // or `localhost` still answers there; `--host ::1` binds only the IPv6 loopback.
-          ...(input.built
-            ? {
-                localTarget: {
-                  port: Number(env.NOLI_PORT),
-                  host: backendLoopbackHost(input.host),
-                },
-              }
-            : {}),
-        }),
-        () =>
-          unshareDevServer(sharedWebPort).pipe(
-            Effect.flatMap((result) =>
-              result.cleared
-                ? Effect.void
-                : Effect.logWarning(
-                    `[dev-runner] could not remove the tailnet mapping for port ${String(sharedWebPort)}${
-                      result.explanation ? `: ${result.explanation}` : ""
-                    }. Remove it with \`tailscale serve --https=${String(sharedWebPort)} --set-path=/ off\`.`,
-                  ),
-            ),
-          ),
-      ).pipe(
-        Effect.tapError((error: DevShareError) =>
-          Effect.logWarning(
-            `[dev-runner] could not share on the tailnet: ${error.message}${
-              error.hint ? ` — ${error.hint}` : ""
-            }`,
-          ),
-        ),
-        Effect.option,
-        Effect.map(Option.getOrUndefined),
-      );
-
-      if (shared) {
-        // The app is reached from the tailnet origin. Vite already allows
-        // *.ts.net hosts; the backend needs the origin for credentialed
-        // requests that bypass the proxy (desktop renderer, direct calls).
-        env.NOLI_DEV_ALLOWED_ORIGINS = [env.NOLI_DEV_ALLOWED_ORIGINS, new URL(shared.url).origin]
-          .filter((entry) => entry && entry.length > 0)
-          .join(",");
-        if (input.devUrl === undefined) {
-          env.VITE_DEV_SERVER_URL = shared.url;
-        }
-        if (input.built) {
-          built = true;
-          env.NOLI_BUILT_DEV = "1";
-        } else if (env.NOLI_BUNDLED_DEV === undefined) {
-          // A shared origin serves a remote browser, where unbundled dev's
-          // per-module requests each pay a tailnet round trip — a cold module
-          // graph takes minutes to first paint. Bundled dev collapses that to a
-          // few chunk requests.
-          env.NOLI_BUNDLED_DEV = "1";
-        }
-        yield* Effect.logInfo(`[dev-runner] shared on tailnet: ${shared.url}`);
-      } else if (input.built) {
-        yield* Effect.logWarning(
-          "[dev-runner] --built needs the tailnet share; running the Vite dev server instead.",
-        );
-      }
-    }
-  }
-
-  // After sharing, so the warm step sees the same bundled-dev env as Vite.
   yield* prepareFirstStart({
     mode: input.mode,
     seed: input.seed !== false,
@@ -952,7 +768,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     env,
   });
 
-  const args = [...(built ? BUILT_DEV_ARGS : MODE_ARGS[input.mode]), ...input.runArgs];
+  const args = [...MODE_ARGS[input.mode], ...input.runArgs];
   const spawnCommand = yield* resolveSpawnCommand("vp", args, { env });
   const processContext = {
     mode: input.mode,
@@ -1035,13 +851,6 @@ const devRunnerCli = Command.make("dev-runner", {
     Flag.withAlias("log-ws-events"),
     Flag.withFallbackConfig(optionalBooleanConfig("NOLI_LOG_WS_EVENTS")),
   ),
-  host: Flag.String("host").pipe(
-    Flag.withDescription(
-      "Server host/interface override (forwards to NOLI_HOST). Ambient NOLI_HOST is ignored: agent shells inherit it from the Noli server that spawned them.",
-    ),
-    Flag.optional,
-    Flag.map(Option.getOrUndefined),
-  ),
   port: Flag.Int("port").pipe(
     Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
     Flag.withDescription(
@@ -1062,23 +871,11 @@ const devRunnerCli = Command.make("dev-runner", {
     Flag.withDescription("Resolve mode/ports/env and print, but do not spawn Vite+."),
     Flag.withDefault(false),
   ),
-  share: Flag.Boolean("share").pipe(
-    Flag.withDescription(
-      "Publish the web dev server on this machine's tailnet over HTTPS (via `tailscale serve`) and print the pairing URL for it. Removed again on exit.",
-    ),
-    Flag.withDefault(false),
-  ),
   seed: Flag.Boolean("seed").pipe(
     Flag.withDescription(
       "Seed an empty worktree database from ~/.noli on first start (read-only, via migrate-dev-db) if the source is at most 500 MiB. On by default; --no-seed or NOLI_DEV_SEED=0 skips it.",
     ),
     Flag.withFallbackConfig(optionalBooleanConfig("NOLI_DEV_SEED")),
-  ),
-  built: Flag.Boolean("built").pipe(
-    Flag.withDescription(
-      "With --share: serve a production web build from the backend instead of the Vite dev server. Rebuilds on change, no HMR, much smaller remote loads.",
-    ),
-    Flag.withDefault(false),
   ),
   memoryLimitGb: Flag.Int("memory-limit-gb").pipe(
     Flag.withSchema(NonNegativeInt),
@@ -1108,8 +905,7 @@ const cliRuntimeLayer = Layer.mergeAll(
 );
 
 if (import.meta.main) {
-  // runMain interrupts (running finalizers such as the --share unmapping) only
-  // on SIGINT/SIGTERM; a closed terminal or dropped SSH session sends SIGHUP.
+  // A closed terminal sends SIGHUP, but runMain handles SIGINT and SIGTERM.
   process.on("SIGHUP", () => process.kill(process.pid, "SIGTERM"));
   Command.run(devRunnerCli, { version: "0.0.0" }).pipe(
     Effect.scoped,

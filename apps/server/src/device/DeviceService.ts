@@ -26,14 +26,12 @@ import {
   type DeviceHostConfig,
   type EasDeviceHostConfig,
   type SimlockDeviceHostConfig,
-  type SshDeviceHostConfig,
   type DeviceHostSummary,
   LOCAL_DEVICE_HOST_ID,
   LOCAL_DEVICE_HOST_LABEL,
   type ThreadId,
 } from "@noli/contracts";
 import { extractPng } from "@noli/shared/png";
-import { SshCommandError } from "@noli/ssh/errors";
 import * as FileSystem from "effect/FileSystem";
 import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@noli/shared/nodeRuntime";
 import * as Path from "effect/Path";
@@ -69,7 +67,6 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as HttpClient from "effect/http/HttpClient";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { isLocalSshDeviceHost, remoteSshDeviceHosts } from "./localSshDeviceHost.ts";
 
 import { readDeviceDetail, runDeviceAction } from "./DeviceActions.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -77,7 +74,6 @@ import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolve
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as DeviceHost from "./DeviceHost.ts";
-import * as SshDeviceHost from "./SshDeviceHost.ts";
 import * as EasDeviceHost from "./EasDeviceHost.ts";
 import * as SimlockDeviceHost from "./SimlockDeviceHost.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
@@ -87,53 +83,9 @@ import * as LocalDeviceHost from "./LocalDeviceHost.ts";
 
 export const DEVICE_HUB_ROUTE_PREFIX = "/api/device-hub";
 
-const isSshCommandError = Schema.is(SshCommandError);
-
-// Only these lines, printed by the bootstrap script itself, are safe to expose from stderr.
-const sshProbePrerequisites = new Map([
-  [
-    "Node is missing from the non-interactive SSH PATH",
-    "Connected over SSH, but Node is not on this host's PATH for non-interactive SSH commands.",
-  ],
-  [
-    "Node 22.12 or newer is required on the device host.",
-    "Connected over SSH, but this host's Node is older than 22.12. Install Node 22.12 or newer.",
-  ],
-  [
-    "npm is missing from the non-interactive SSH PATH.",
-    "Connected over SSH, but npm is not on this host's PATH for non-interactive SSH commands.",
-  ],
-]);
-
-const sshProbeFailureMessage = (error: DeviceHost.DeviceHostError): string => {
-  if (SshDeviceHost.isSshConnectError(error.cause)) return error.cause.message;
-  const windows = SshDeviceHost.isSshWindowsHostError(error.cause) ? error.cause : null;
-  const cause = windows ? windows.cause : error.cause;
-  if (
-    !isSshCommandError(cause) ||
-    cause.exitCode === null ||
-    cause.exitCode < 1 ||
-    (cause.exitCode > 254 && cause.exitCode !== 9009)
-  )
-    return "Could not connect to this host over SSH.";
-
-  const prerequisite =
-    cause.exitCode === 1
-      ? cause.stderr
-          .split(/\r?\n/u)
-          .map((line) => sshProbePrerequisites.get(line.trim()))
-          .find((message) => message !== undefined)
-      : undefined;
-  if (prerequisite) return prerequisite;
-  if (windows) return windows.message;
-
-  return `Connected over SSH, but the device host check failed (exit code ${cause.exitCode}).`;
-};
-
 const isToolchainInstallError = Schema.is(DeviceToolchainInstallError);
 
 const actionableHostFailure = (error: DeviceHost.DeviceHostError): string | undefined => {
-  if (error.step === "probe") return sshProbeFailureMessage(error);
   if (isToolchainInstallError(error.cause) && error.cause.reason === "npm_not_found")
     return error.cause.message;
   return undefined;
@@ -191,9 +143,6 @@ export const isDeviceListFailedError = Schema.is(DeviceListFailedError);
 export class DeviceService extends Context.Service<
   DeviceService,
   {
-    readonly testHost: (
-      config: SshDeviceHostConfig,
-    ) => Effect.Effect<DeviceHostSummary, DeviceError>;
     /** Who an Expo credential signs in as and which Expo projects it can run sessions under. */
     readonly easAccount: (
       input: DeviceEasAccountInput,
@@ -317,14 +266,6 @@ export interface AgentDeviceLaunchers {
 
 export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* (
   hosts: ReadonlyMap<DeviceHostId, DeviceHost.DeviceHost["Service"]>,
-  testHost: DeviceService["Service"]["testHost"] = (host) =>
-    Effect.fail(
-      new DeviceHostUnavailableError({
-        hostId: host.id,
-        hostLabel: host.label,
-        reason: "SSH probing is unavailable in this device service.",
-      }),
-    ),
   configureAgent: (
     hostId: DeviceHostId,
     endpoint: DeviceHost.AgentDaemonEndpoint & { readonly stateDir?: string | undefined },
@@ -1103,13 +1044,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
           for (const session of ending) {
             const host = yield* resolveHost(session.hostId);
             const ready = yield* host.current;
-            // A lost SSH tunnel does not establish that the remote daemon stopped.
-            if (!ready && (yield* host.summary).kind === "ssh")
-              return yield* new DeviceHostUnavailableError({
-                hostId: session.hostId,
-                hostLabel: host.label,
-                reason: "Device host is reconnecting. Retry close after it reconnects.",
-              });
             if (ready?.releaseAgentSession) {
               const name = yield* agentDeviceSession(
                 session.threadId,
@@ -1253,7 +1187,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
         if (!(yield* idle)) return false;
         const host = yield* resolveHost(claim.hostId);
         const ready = yield* host.current;
-        if (!ready && (yield* host.summary).kind === "ssh") return false;
         if (ready?.releaseAgentSession) {
           const name = yield* agentDeviceSession(claim.threadId, claim.hostId, claim.deviceId).pipe(
             Effect.provideService(Digest.Digest, digest),
@@ -1360,7 +1293,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
 
   return {
     ...DeviceService.of({
-      testHost,
       updateTool: Effect.fn("DeviceService.updateTool")(function (tool) {
         return lifecycleLock.withPermit(
           Effect.gen(function* () {
@@ -1499,7 +1431,6 @@ export const makeWithHosts = Effect.fn("DeviceService.makeWithHosts")(function* 
       agentClaims,
       releaseIdleClaim,
     }),
-    setHostStatus,
     withLifecycleLock: lifecycleLock.withPermit,
     refreshHosts: Effect.gen(function* () {
       const summaries = yield* Effect.forEach(hosts.values(), (host) => host.summary);
@@ -1656,37 +1587,8 @@ export const make = Effect.gen(function* () {
         Effect.ignore,
       ),
   };
-  const probeContext =
-    yield* Effect.context<Effect.Services<ReturnType<typeof SshDeviceHost.probe>>>();
-  const localTargetContext =
-    yield* Effect.context<Effect.Services<ReturnType<typeof isLocalSshDeviceHost>>>();
   const service = yield* makeWithHosts(
     hosts,
-    (host) =>
-      Effect.gen(function* () {
-        if (yield* isLocalSshDeviceHost(host).pipe(Effect.provide(localTargetContext))) {
-          return yield* localHost.summary;
-        }
-        return yield* SshDeviceHost.probe(host).pipe(Effect.provide(probeContext));
-      }).pipe(
-        Effect.mapError((error) =>
-          error._tag === "DeviceHostError" &&
-          (isSshCommandError(error.cause) ||
-            SshDeviceHost.isSshConnectError(error.cause) ||
-            SshDeviceHost.isSshWindowsHostError(error.cause))
-            ? new DeviceHostUnavailableError({
-                hostId: host.id,
-                hostLabel: host.label,
-                reason: sshProbeFailureMessage(error),
-                cause: error,
-              })
-            : new DeviceOperationError({
-                operation: "probe host",
-                reason: "request_failed",
-                cause: error,
-              }),
-        ),
-      ),
     configureAgent,
     (tool) =>
       (tool === "hub" ? ensureDeviceHub(config.baseDir) : ensureAgentDevice(config.baseDir)).pipe(
@@ -1707,8 +1609,6 @@ export const make = Effect.gen(function* () {
       ),
     launchers,
   );
-  const hostContext =
-    yield* Effect.context<Effect.Services<ReturnType<typeof SshDeviceHost.make>>>();
   const easContext =
     yield* Effect.context<Effect.Services<ReturnType<typeof EasDeviceHost.make>>>();
   const simlockContext =
@@ -1730,18 +1630,10 @@ export const make = Effect.gen(function* () {
   );
   const configured = new Map<string, { config: DeviceHostConfig; scope: Scope.Closeable }>();
   const unchanged = (current: DeviceHostConfig, previous: DeviceHostConfig) =>
-    current.kind === "ssh" && previous.kind === "ssh"
-      ? current.label === previous.label &&
-        current.target === previous.target &&
-        current.port === previous.port &&
-        current.identityFile === previous.identityFile
-      : JSON.stringify(current) === JSON.stringify(previous);
+    JSON.stringify(current) === JSON.stringify(previous);
   const reconcile = Effect.fn("DeviceService.reconcile")(function* (
-    configuredHosts: ReadonlyArray<DeviceHostConfig>,
+    next: ReadonlyArray<DeviceHostConfig>,
   ) {
-    const next = yield* remoteSshDeviceHosts(configuredHosts).pipe(
-      Effect.provide(localTargetContext),
-    );
     const removed = yield* service.withLifecycleLock(
       Effect.gen(function* () {
         const removed: Array<{ id: string; scope: Scope.Closeable }> = [];
@@ -1806,29 +1698,6 @@ export const make = Effect.gen(function* () {
             configured.set(host.id, { config: host, scope: hostScope });
             continue;
           }
-          const instance = yield* SshDeviceHost.make(
-            host,
-            (ready) =>
-              (ready.agentDevice
-                ? configureAgent(host.id, ready.agentDevice).pipe(Effect.asVoid)
-                : Effect.void
-              ).pipe(
-                Effect.mapError(
-                  (error) =>
-                    new DeviceHost.DeviceHostError({
-                      hostId: host.id,
-                      step: "configuring agent access",
-                      cause: error,
-                    }),
-                ),
-              ),
-            (status, detail) =>
-              service
-                .setHostStatus(host.id, { status, ...(detail ? { detail } : {}) })
-                .pipe(Effect.asVoid),
-          ).pipe(Effect.provideService(Scope.Scope, hostScope), Effect.provide(hostContext));
-          hosts.set(host.id, instance);
-          configured.set(host.id, { config: host, scope: hostScope });
         }
         // Refresh again after removed scopes closed so a late status write from an old host cannot linger.
         if (added || removed.length > 0) yield* service.refreshHosts;
@@ -1838,12 +1707,11 @@ export const make = Effect.gen(function* () {
   const changes = yield* settings.subscribeChanges;
   // Each kind has its own settings list; an id two lists share stays the first one's.
   const configuredHosts = (value: {
-    readonly deviceHosts: ReadonlyArray<SshDeviceHostConfig>;
     readonly easDeviceHosts: ReadonlyArray<EasDeviceHostConfig>;
     readonly simlockDeviceHosts: ReadonlyArray<SimlockDeviceHostConfig>;
     readonly simlockDeviceHostsEnabled: boolean;
   }): ReadonlyArray<DeviceHostConfig> => {
-    const hosts: Array<DeviceHostConfig> = [...value.deviceHosts];
+    const hosts: Array<DeviceHostConfig> = [];
     for (const host of [
       ...value.easDeviceHosts,
       ...(value.simlockDeviceHostsEnabled ? value.simlockDeviceHosts : []),

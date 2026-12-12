@@ -51,11 +51,10 @@ test(
     const settings = JSON.parse(originalSettings);
     await NodeFSP.writeFile(script, ACP);
     settings.providerInstances["location-agent"] = {
-      driver: "acpRegistry",
+      driver: "localAcp",
       displayName: "Location Agent",
       enabled: true,
       config: {
-        source: "local",
         commandPath: process.execPath,
         commandArgs: [script, NodePath.join(project, "src", FILE), gate],
       },

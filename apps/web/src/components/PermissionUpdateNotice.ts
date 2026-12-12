@@ -49,7 +49,7 @@ function showPermissionNotice(
     title: m(msg`Permissions have changed for ${{ label }}`),
     description: m(
       msg(
-        "This connection still uses the old permissions, so some actions may no longer be available. Pair again using a new link with the permissions you need.",
+        "This connection still uses the old permissions, so some actions may no longer be available.",
       ),
     ),
     timeout: 0,

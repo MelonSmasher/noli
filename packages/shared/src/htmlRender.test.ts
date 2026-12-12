@@ -118,8 +118,6 @@ describe("htmlRenderFromToolItem", () => {
       ["noli-code.html_render", { structuredContent: result, content: [] }],
       ["noli-code-thread_1_html_render", JSON.stringify(result)],
       ["html_render", result],
-      // OpenCode 2 Code Mode reports a script's nested html_render call as one `execute` item.
-      ["execute", JSON.stringify(result)],
       // Antigravity runs the `acp-mcp-call` terminal fallback and wraps its stdout.
       [
         "noli-code.html_render",

@@ -1,6 +1,6 @@
 import type { UsageProviderKind } from "@noli/contracts";
 
-import { PROVIDER_DISPLAY_NAMES, ProviderDriverKind } from "@noli/contracts";
+import { ProviderDriverKind } from "@noli/contracts";
 
 import type { UsageMetric } from "./usageShortcuts";
 
@@ -21,35 +21,10 @@ export const PROVIDER_PRESENTATION = {
     color: "#d97757",
     driverKind: ProviderDriverKind.make("claudeAgent"),
   },
-  grok: {
-    label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("grok")] ?? "Grok",
-    color: "color-mix(in oklab, var(--contrast-foreground) 72%, var(--background))",
-    driverKind: ProviderDriverKind.make("grok"),
-  },
-  cursor: {
-    label: PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("cursor")] ?? "Grok Build",
-    color: "#8b8b8b",
-    driverKind: ProviderDriverKind.make("cursor"),
-  },
-  opencode: {
-    label: "OpenCode",
-    color: "#5b9bbd",
-    driverKind: ProviderDriverKind.make("opencode"),
-  },
   antigravity: {
     label: "Antigravity",
     color: "#8c7bd1",
     driverKind: ProviderDriverKind.make("antigravity"),
-  },
-  pi: {
-    label: "Pi",
-    color: "#4d9f8a",
-    driverKind: ProviderDriverKind.make("pi"),
-  },
-  muse: {
-    label: "Muse Code",
-    color: "#0866ff",
-    driverKind: ProviderDriverKind.make("muse"),
   },
 } satisfies Record<UsageProviderKind, UsageProviderPresentation>;
 

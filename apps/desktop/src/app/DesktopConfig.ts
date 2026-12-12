@@ -11,9 +11,6 @@ const trimNonEmptyOption = (value: string): Option.Option<string> => {
 export const trimmedString = (name: string) =>
   Config.String(name).pipe(Config.option, Config.map(Option.flatMap(trimNonEmptyOption)));
 
-const optionalBoolean = (name: string) =>
-  Config.Boolean(name).pipe(Config.option, Config.map(Option.getOrElse(() => false)));
-
 const commaSeparatedStrings = (name: string) =>
   trimmedString(name).pipe(
     Config.map(
@@ -40,7 +37,6 @@ export const DesktopConfig = Config.all({
   noliHome: trimmedString("NOLI_HOME"),
   devServerUrl: Config.URL("VITE_DEV_SERVER_URL").pipe(Config.option),
   appUserModelIdOverride: trimmedString("NOLI_DESKTOP_APP_USER_MODEL_ID"),
-  devRemoteNoliServerEntryPath: trimmedString("NOLI_DEV_REMOTE_NOLI_SERVER_ENTRY_PATH"),
   configuredBackendPort: Config.Port("NOLI_PORT").pipe(Config.option),
   commitHashOverride: trimmedString("NOLI_COMMIT_HASH"),
   desktopLanHostOverride: trimmedString("NOLI_DESKTOP_LAN_HOST"),
@@ -55,11 +51,6 @@ export const DesktopConfig = Config.all({
   ),
   desktopLauncherPath: trimmedString("NOLI_DESKTOP_LAUNCHER_PATH"),
   appImagePath: trimmedString("APPIMAGE"),
-  disableAutoUpdate: optionalBoolean("NOLI_DISABLE_AUTO_UPDATE"),
-  mockUpdates: optionalBoolean("NOLI_DESKTOP_MOCK_UPDATES"),
-  mockUpdateServerPort: Config.Port("NOLI_DESKTOP_MOCK_UPDATE_SERVER_PORT").pipe(
-    Config.withDefault(3000),
-  ),
 });
 
 export const layerTest = (env: Readonly<Record<string, string | undefined>>) =>

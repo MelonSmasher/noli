@@ -70,11 +70,10 @@ test(
             operation: "upsert",
             instanceId,
             instance: {
-              driver: ProviderDriverKind.make("acpRegistry"),
+              driver: ProviderDriverKind.make("localAcp"),
               displayName: "Question fixture",
               enabled: true,
               config: {
-                source: "local",
                 commandPath: process.execPath,
                 commandArgs: [NodePath.join(project, "question-agent.mjs")],
               },

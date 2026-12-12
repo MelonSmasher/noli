@@ -1,14 +1,9 @@
-import { DesktopSshEnvironmentTargetSchema, EnvironmentId } from "@noli/contracts";
+import { EnvironmentId } from "@noli/contracts";
+import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import {
-  BearerConnectionTarget,
-  PrimaryConnectionTarget,
-  RelayConnectionTarget,
-  SshConnectionTarget,
-  type ConnectionTarget,
-} from "./model.ts";
+import { BearerConnectionTarget, PrimaryConnectionTarget, type ConnectionTarget } from "./model.ts";
 
 const ConnectionProfileBase = {
   connectionId: Schema.String,
@@ -16,31 +11,33 @@ const ConnectionProfileBase = {
   label: Schema.String,
 };
 
+const loopbackUrl = (protocol: "http:" | "ws:") =>
+  Schema.String.check(
+    Schema.makeFilter((value) => {
+      try {
+        const url = new URL(value);
+        return (
+          url.protocol === protocol &&
+          isLocalLoopbackHost(url.hostname) &&
+          !url.username &&
+          !url.password
+        );
+      } catch {
+        return false;
+      }
+    }),
+  );
+
 export class BearerConnectionProfile extends Schema.TaggedClass<BearerConnectionProfile>()(
   "BearerConnectionProfile",
   {
     ...ConnectionProfileBase,
-    httpBaseUrl: Schema.String,
-    wsBaseUrl: Schema.String,
-    learned: Schema.optionalKey(Schema.Literal(true)),
-    authorization: Schema.optionalKey(Schema.Literal("noli-connect")),
-    /**
-     * "tailscale" on a learned route the server found on its Tailscale
-     * interface. A bare 100.64.0.0/10 address could belong to any VPN.
-     */
-    network: Schema.optionalKey(Schema.Literal("tailscale")),
+    httpBaseUrl: loopbackUrl("http:"),
+    wsBaseUrl: loopbackUrl("ws:"),
   },
 ) {}
 
-export class SshConnectionProfile extends Schema.TaggedClass<SshConnectionProfile>()(
-  "SshConnectionProfile",
-  {
-    ...ConnectionProfileBase,
-    target: DesktopSshEnvironmentTargetSchema,
-  },
-) {}
-
-export const ConnectionProfile = Schema.Union([BearerConnectionProfile, SshConnectionProfile]);
+export const ConnectionProfile = BearerConnectionProfile;
 export type ConnectionProfile = typeof ConnectionProfile.Type;
 
 export interface ConnectionRoute {
@@ -55,7 +52,6 @@ export interface ConnectionCatalogEntry {
   readonly enabled: boolean;
   readonly pinned?: boolean;
   readonly unsupportedReason?: string;
-  readonly serverUpdateRequired?: boolean;
 }
 
 export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnectionCredential>()(
@@ -65,32 +61,13 @@ export class BearerConnectionCredential extends Schema.TaggedClass<BearerConnect
   },
 ) {}
 
-/** A token bound to this device's DPoP key, which the host renews while the device uses it. */
-export class DpopConnectionCredential extends Schema.TaggedClass<DpopConnectionCredential>()(
-  "DpopConnectionCredential",
-  {
-    accessToken: Schema.String,
-    expiresAtEpochMs: Schema.Number,
-  },
-) {}
-
-export const ConnectionCredential = Schema.Union([
-  BearerConnectionCredential,
-  DpopConnectionCredential,
-]);
+export const ConnectionCredential = BearerConnectionCredential;
 export type ConnectionCredential = typeof ConnectionCredential.Type;
 
 export class PrimaryConnectionRegistration extends Schema.TaggedClass<PrimaryConnectionRegistration>()(
   "PrimaryConnectionRegistration",
   {
     target: PrimaryConnectionTarget,
-  },
-) {}
-
-export class RelayConnectionRegistration extends Schema.TaggedClass<RelayConnectionRegistration>()(
-  "RelayConnectionRegistration",
-  {
-    target: RelayConnectionTarget,
   },
 ) {}
 
@@ -103,21 +80,7 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
   },
 ) {}
 
-export class SshConnectionRegistration extends Schema.TaggedClass<SshConnectionRegistration>()(
-  "SshConnectionRegistration",
-  {
-    target: SshConnectionTarget,
-    profile: SshConnectionProfile,
-    /** The token from pairing over SSH, which later connects reuse. */
-    credential: BearerConnectionCredential,
-  },
-) {}
-
-export const ConnectionRegistration = Schema.Union([
-  RelayConnectionRegistration,
-  BearerConnectionRegistration,
-  SshConnectionRegistration,
-]);
+export const ConnectionRegistration = BearerConnectionRegistration;
 export type ConnectionRegistration = typeof ConnectionRegistration.Type;
 
 /**
@@ -137,14 +100,12 @@ export function connectionRegistrationCatalogEntry(
 ): ConnectionCatalogEntry {
   switch (registration._tag) {
     case "PrimaryConnectionRegistration":
-    case "RelayConnectionRegistration":
       return {
         target: registration.target,
         profile: Option.none(),
         enabled: true,
       };
     case "BearerConnectionRegistration":
-    case "SshConnectionRegistration":
       return {
         target: registration.target,
         profile: Option.some(registration.profile),

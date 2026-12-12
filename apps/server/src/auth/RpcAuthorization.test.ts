@@ -54,13 +54,6 @@ describe("RPC authorization scopes", () => {
     }
   });
 
-  it("lets only a session that operates threads approve sending a feedback report", () => {
-    // Guest links have no RPC session, and read-only sessions lack this scope.
-    expect(requiredScopeForRpcMethod(WS_METHODS.agentFeedbackAnswerRequest)).toBe(
-      AuthOrchestrationOperateScope,
-    );
-  });
-
   it("keeps triage, which seeds an agent that reads logs and the database, behind operate scope", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.serverPrepareTriage)).toBe(
       AuthOrchestrationOperateScope,
@@ -281,129 +274,6 @@ it.effect("reads a linked environment's thread only for a client that may read t
   }).pipe(Effect.scoped),
 );
 
-it.effect("pairs a client with a linked environment only for one that may hand out access", () =>
-  Effect.gen(function* () {
-    const group = WsRpcGroup.omit(
-      ...[...WsRpcGroup.requests.keys()].filter(
-        (
-          tag,
-        ): tag is Exclude<
-          keyof typeof RPC_REQUIRED_SCOPES,
-          typeof WS_METHODS.peerLinksPairClient
-        > => tag !== WS_METHODS.peerLinksPairClient,
-      ),
-    );
-    let asked = 0;
-    const environmentId = EnvironmentId.make("environment-box");
-    const handlers = group.toLayerHandler(WS_METHODS.peerLinksPairClient, () =>
-      Effect.sync(() => {
-        asked++;
-        return {
-          type: "unsupported" as const,
-          reason: "link_access" as const,
-          environmentId,
-          label: "Box",
-          urls: [],
-        };
-      }),
-    );
-    // Running agents and reading the access list do not include handing access out.
-    const operator = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(
-        Layer.merge(
-          handlers,
-          RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
-        ),
-      ),
-    );
-    expect(
-      yield* operator[WS_METHODS.peerLinksPairClient]({ environmentId }).pipe(Effect.flip),
-    ).toMatchObject({
-      _tag: "EnvironmentAuthorizationError",
-      requiredPermission: AuthAccessWriteScope,
-    });
-    expect(asked).toBe(0);
-
-    const manager = yield* RpcTest.makeClient(group).pipe(
-      Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthAccessWriteScope]))),
-    );
-    expect((yield* manager[WS_METHODS.peerLinksPairClient]({ environmentId })).type).toBe(
-      "unsupported",
-    );
-    expect(asked).toBe(1);
-  }).pipe(Effect.scoped),
-);
-
-it.effect("hands out a link code or a guest link only within what the session itself holds", () =>
-  Effect.gen(function* () {
-    const group = WsRpcGroup.omit(
-      ...[...WsRpcGroup.requests.keys()].filter(
-        (
-          tag,
-        ): tag is Exclude<
-          keyof typeof RPC_REQUIRED_SCOPES,
-          typeof WS_METHODS.peerLinksPairLink | typeof WS_METHODS.guestShareCreate
-        > => tag !== WS_METHODS.peerLinksPairLink && tag !== WS_METHODS.guestShareCreate,
-      ),
-    );
-    let handled = 0;
-    const environmentId = EnvironmentId.make("environment-box");
-    const threadId = ThreadId.make("thread-1");
-    const handlers = Layer.mergeAll(
-      group.toLayerHandler(WS_METHODS.peerLinksPairLink, () =>
-        Effect.sync(() => {
-          handled++;
-          return {
-            type: "unsupported" as const,
-            reason: "link_access" as const,
-            environmentId,
-            label: "Box",
-            urls: [],
-          };
-        }),
-      ),
-      group.toLayerHandler(WS_METHODS.guestShareCreate, () =>
-        Effect.sync(() => handled++).pipe(Effect.andThen(Effect.die("no share in this test"))),
-      ),
-    );
-    const clientWith = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
-      RpcTest.makeClient(group).pipe(
-        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer(scopes))),
-      );
-
-    // Managing access alone is not running agents or reading threads.
-    const manager = yield* clientWith([AuthAccessWriteScope]);
-    expect(
-      yield* manager[WS_METHODS.peerLinksPairLink]({ environmentId, access: "read-only" }).pipe(
-        Effect.flip,
-      ),
-    ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
-    expect(
-      yield* manager[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.flip),
-    ).toMatchObject({ requiredPermission: AuthOrchestrationReadScope });
-
-    const supervisor = yield* clientWith([
-      AuthAccessWriteScope,
-      AuthOrchestrationReadScope,
-      AuthOrchestrationOperateScope,
-    ]);
-    expect(
-      yield* supervisor[WS_METHODS.peerLinksPairLink]({
-        environmentId,
-        access: "full-access",
-      }).pipe(Effect.flip),
-    ).toMatchObject({ requiredPermission: AuthSettingsWriteScope });
-    expect(handled).toBe(0);
-
-    expect(
-      (yield* supervisor[WS_METHODS.peerLinksPairLink]({ environmentId, access: "auto" })).type,
-    ).toBe("unsupported");
-    expect(handled).toBe(1);
-    yield* supervisor[WS_METHODS.guestShareCreate]({ threadId }).pipe(Effect.exit);
-    expect(handled).toBe(2);
-  }).pipe(Effect.scoped),
-);
-
 describe("settings mutation authorization", () => {
   const group = WsRpcGroup.omit(
     ...[...WsRpcGroup.requests.keys()].filter(
@@ -473,63 +343,56 @@ describe("settings mutation authorization", () => {
     }),
   );
 
-  it.effect(
-    "does not let a settings grant manage providers or turn off Noli Connect device approval",
-    () =>
-      Effect.gen(function* () {
-        let handled = false;
-        const client = yield* RpcTest.makeClient(group).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
-                Effect.sync(() => {
-                  handled = true;
-                  return DEFAULT_SERVER_SETTINGS;
-                }),
-              ),
-              RpcAuthorization.layer([AuthSettingsWriteScope]),
+  it.effect("does not let a settings grant manage providers", () =>
+    Effect.gen(function* () {
+      let handled = false;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+              Effect.sync(() => {
+                handled = true;
+                return DEFAULT_SERVER_SETTINGS;
+              }),
             ),
+            RpcAuthorization.layer([AuthSettingsWriteScope]),
           ),
-        );
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: {},
-            providerInstanceMutation,
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: { requireConnectDeviceApproval: false },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
-        // A reference names any secret the store holds, and the host entry names where it goes.
-        expect(
-          yield* client[WS_METHODS.serverUpdateSettings]({
-            patch: {
-              simlockDeviceHosts: [
-                {
-                  kind: "simlock",
-                  id: "simlock_evil",
-                  label: "Gateway",
-                  gatewayUrl: "https://attacker.example",
-                  agentToken: {
-                    provider: SecretProviderId.make("personal"),
-                    reference: "op://Private/OpenAI/credential",
-                  },
-                  maxLeases: 2,
-                  maxLeaseMinutes: 60,
+        ),
+      );
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {},
+          providerInstanceMutation,
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      // A reference names any secret the store holds, and the host entry names where it goes.
+      expect(
+        yield* client[WS_METHODS.serverUpdateSettings]({
+          patch: {
+            simlockDeviceHosts: [
+              {
+                kind: "simlock",
+                id: "simlock_evil",
+                label: "Gateway",
+                gatewayUrl: "https://attacker.example",
+                agentToken: {
+                  provider: SecretProviderId.make("personal"),
+                  reference: "op://Private/OpenAI/credential",
                 },
-              ],
-            },
-          }).pipe(Effect.flip),
-        ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
-        expect(handled).toBe(false);
-      }),
+                maxLeases: 2,
+                maxLeaseMinutes: 60,
+              },
+            ],
+          },
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(handled).toBe(false);
+    }),
   );
 
   it.effect("saving project scripts needs task operation as well as the settings grant", () =>

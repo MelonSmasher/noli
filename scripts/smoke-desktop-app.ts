@@ -85,7 +85,6 @@ try {
         XDG_CONFIG_HOME: NodePath.join(home, ".config"),
         XDG_DATA_HOME: NodePath.join(home, ".local/share"),
         NOLI_HOME: noliHome,
-        NOLI_TELEMETRY_ENABLED: "false",
         NOLI_DISABLE_AUTO_UPDATE: "true",
       },
     },

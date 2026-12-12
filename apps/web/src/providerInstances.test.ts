@@ -65,25 +65,25 @@ describe("isProviderInstancePickerReady", () => {
 
   it("offers a warning provider's models on its usable sub-providers only", () => {
     const backendModel = (slug: string, subProvider: string) => ({ ...model(slug), subProvider });
-    const fx = (models: ServerProvider["models"]) => ({
+    const gateway = (models: ServerProvider["models"]) => ({
       ...provider({
-        provider: ProviderDriverKind.make("fx"),
-        instanceId: "fx",
+        provider: ProviderDriverKind.make("gateway"),
+        instanceId: "gateway",
         status: "warning",
         models,
       }),
       subProviders: [
         { name: "Gateway" },
-        { name: "Codex", unavailableReason: "Signed out. Run `fx login codex` on this machine." },
+        { name: "Codex", unavailableReason: "Signed out of Codex on this machine." },
       ],
     });
     const ready = (snapshot: ServerProvider) =>
       deriveProviderInstanceEntries([snapshot]).map(isProviderInstancePickerReady)[0];
 
     expect(
-      ready(fx([model("default", false, true), backendModel("openai/gpt-5.5", "Gateway")])),
+      ready(gateway([model("default", false, true), backendModel("openai/gpt-5.5", "Gateway")])),
     ).toBe(true);
-    expect(ready(fx([model("default", false, true), backendModel("gpt-5.5", "Codex")]))).toBe(
+    expect(ready(gateway([model("default", false, true), backendModel("gpt-5.5", "Codex")]))).toBe(
       false,
     );
   });

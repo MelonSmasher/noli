@@ -263,7 +263,7 @@ describe("resolvePromptLinkModelSelection", () => {
       exact: false,
     });
     expect(
-      resolvePromptLinkModelSelection(providers, { provider: "cursor", model: null }),
+      resolvePromptLinkModelSelection(providers, { provider: "antigravity", model: null }),
     ).toBeNull();
   });
 });

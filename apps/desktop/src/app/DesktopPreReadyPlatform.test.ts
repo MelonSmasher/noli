@@ -139,47 +139,4 @@ describe("DesktopPreReadyPlatform", () => {
       }),
     ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
   });
-
-  it.effect.each([{ relaunchedByUpdater: "true", restored: true }])(
-    "restores the versioned AppImage path an update removed (updater relaunch: $relaunchedByUpdater)",
-    ({ relaunchedByUpdater, restored }) => {
-      vi.stubEnv("VITE_DEV_SERVER_URL", "");
-      getSwitchValueMock.mockReturnValue("");
-      const entryPath = "/xdg/applications/com.noli.Noli.desktop";
-      const files = new Map([
-        [entryPath, "Exec=/Applications/Noli-Code-0.1.8-x86_64.AppImage %U\n"],
-      ]);
-      readFileSyncMock.mockImplementation((path: string) => files.get(path) ?? "{}");
-      writeFileSyncMock.mockImplementation((path: string, contents: string | Buffer) => {
-        files.set(path, String(contents));
-      });
-
-      return Effect.scoped(
-        Effect.gen(function* () {
-          yield* Layer.build(
-            DesktopPreReadyPlatform.layer.pipe(
-              Layer.provide(Layer.succeed(HostProcess.Platform, "linux")),
-              Layer.provide(
-                DesktopConfig.layerTest({
-                  XDG_DATA_HOME: "/xdg",
-                  APPIMAGE: "/Applications/Noli-Code-x86_64.AppImage",
-                  APPIMAGE_SILENT_INSTALL: relaunchedByUpdater,
-                }),
-              ),
-            ),
-          );
-          assert.deepEqual(
-            symlinkSyncMock.mock.calls,
-            restored
-              ? [["Noli-Code-x86_64.AppImage", "/Applications/Noli-Code-0.1.8-x86_64.AppImage"]]
-              : [],
-          );
-          assert.include(
-            files.get("/xdg/com.noli.Noli/open-url"),
-            "app='/Applications/Noli-Code-x86_64.AppImage'",
-          );
-        }),
-      ).pipe(Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())));
-    },
-  );
 });

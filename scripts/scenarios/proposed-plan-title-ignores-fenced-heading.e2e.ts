@@ -48,11 +48,10 @@ test(
         const original = yield* fs.readFileString(settingsPath);
         const settings = yield* decodeSettings(original);
         const planAgent = {
-          driver: "acpRegistry",
+          driver: "localAcp",
           displayName: "Plan Agent",
           enabled: true,
           config: {
-            source: "local",
             commandPath: process.execPath,
             commandArgs: [path.join(project, "plan-agent.mjs")],
           },

@@ -1,0 +1,71 @@
+import { assert, describe, it } from "@effect/vitest";
+
+import { rebrandPath, rebrandText } from "./rebrand.ts";
+
+describe("rebrandText", () => {
+  it.each([
+    ["T3 Code updates itself", "Noli updates itself"],
+    ['import { x } from "@t3tools/contracts";', 'import { x } from "@noli/contracts";'],
+    ["T3CODE_HOME=~/.t3/userdata", "NOLI_HOME=~/.noli/userdata"],
+    ["t3code://app/settings", "noli://app/settings"],
+    ["https://app.t3.codes/threads/a", "https://app.noli.codes/threads/a"],
+    [
+      "https://github.com/pingdotgg/t3code/issues/1",
+      "https://github.com/MelonSmasher/noli/issues/1",
+    ],
+    ["com.t3tools.t3code", "codes.noli"],
+    ["/.well-known/t3/environment", "/.well-known/noli/environment"],
+    ["run `t3 serve` in a terminal", "run `noli serve` in a terminal"],
+    ["const t3Home = resolveT3Home(hasT3Mcp)", "const noliHome = resolveNoliHome(hasNoliMcp)"],
+    ["t3_thread_read and t3-thread://v1", "noli_thread_read and noli-thread://v1"],
+    [
+      'Context.Service<X>()("t3/persistence/Database")',
+      'Context.Service<X>()("noli/persistence/Database")',
+    ],
+    ["refs/t3/checkpoints", "refs/noli/checkpoints"],
+    ["a T3 thread", "a Noli thread"],
+    [
+      "// oxlint-disable-next-line t3code/no-low-value-comments",
+      "// oxlint-disable-next-line noli/no-low-value-comments",
+    ],
+  ])("renames %s", (input, expected) => {
+    assert.strictEqual(rebrandText(input, "apps/server/src/example.ts"), expected);
+  });
+
+  it("leaves names that only contain the letters alone", () => {
+    for (const text of ["GPT3", "const ut3 = 1;", "T30 and t30", "rgb(0 0 0 / 0.3)"]) {
+      assert.strictEqual(rebrandText(text, "x.ts"), text);
+    }
+  });
+
+  it("never rewrites encoded data", () => {
+    const integrity =
+      "sha512-EuIvU8imMY3c/deOHm9/gEh9VJga8R7jjWiIKfjKHbDXjgMo/O3NDN15H0dLc/aT3Bf/QpY0xinfnv7xpf7Rw==";
+    assert.strictEqual(rebrandText(integrity, "pnpm-lock.yaml"), integrity);
+  });
+
+  it("keeps the version of a vendored, patched package", () => {
+    const spec = '"@pierre/words": "file:deps/pierre-words-0.2.2-t3.4-7c04b7f1.tgz"';
+    assert.strictEqual(rebrandText(spec, "apps/web/package.json"), spec);
+  });
+
+  it("keeps a t1, t2, t3 sequence but still renames product names beside it", () => {
+    const input = 'const t2 = 2; const t3 = 3; run("t3 serve"); path(".t3/userdata");';
+    assert.strictEqual(
+      rebrandText(input, "x.test.ts"),
+      'const t2 = 2; const t3 = 3; run("noli serve"); path(".noli/userdata");',
+    );
+  });
+});
+
+describe("rebrandPath", () => {
+  it("renames path segments the way content is renamed, so imports keep resolving", () => {
+    assert.strictEqual(
+      rebrandPath("packages/shared/src/t3McpToolPresentation.ts"),
+      "packages/shared/src/noliMcpToolPresentation.ts",
+    );
+    assert.strictEqual(rebrandPath("oxlint-plugin-t3code/index.ts"), "oxlint-plugin-noli/index.ts");
+    assert.strictEqual(rebrandPath("scripts/scenarios/t3.ts"), "scripts/scenarios/noli.ts");
+    assert.strictEqual(rebrandPath("apps/server/src/mesh/Mesh.ts"), "apps/server/src/mesh/Mesh.ts");
+  });
+});

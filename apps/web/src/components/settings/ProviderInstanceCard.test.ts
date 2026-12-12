@@ -7,9 +7,9 @@ import {
 } from "./ProviderInstanceCard";
 
 describe("provider environment helpers", () => {
-  const cursorApiKeyField = {
-    name: "CURSOR_API_KEY",
-    label: "Cursor API key",
+  const apiKeyField = {
+    name: "AGENT_API_KEY",
+    label: "Agent API key",
     sensitive: true,
   };
 
@@ -17,12 +17,12 @@ describe("provider environment helpers", () => {
     expect(
       nextProviderEnvironmentWithFieldValue(
         [{ name: "EXTRA_FLAG", value: "1", sensitive: false }],
-        cursorApiKeyField,
-        "  cursor-key  ",
+        apiKeyField,
+        "  agent-key  ",
       ),
     ).toEqual([
       { name: "EXTRA_FLAG", value: "1", sensitive: false },
-      { name: "CURSOR_API_KEY", value: "cursor-key", sensitive: true },
+      { name: "AGENT_API_KEY", value: "agent-key", sensitive: true },
     ]);
   });
 
@@ -31,29 +31,27 @@ describe("provider environment helpers", () => {
       nextProviderEnvironmentWithFieldValue(
         [
           {
-            name: "CURSOR_API_KEY",
+            name: "AGENT_API_KEY",
             value: "",
             sensitive: true,
             valueRedacted: true,
           },
         ],
-        cursorApiKeyField,
+        apiKeyField,
         "new-key",
       ),
-    ).toEqual([{ name: "CURSOR_API_KEY", value: "new-key", sensitive: true }]);
+    ).toEqual([{ name: "AGENT_API_KEY", value: "new-key", sensitive: true }]);
   });
 
   it("points a stored provider secret at a secret provider and drops the stored value", () => {
     const secret = {
       provider: SecretProviderId.make("personal"),
-      reference: "op://Private/Cursor/credential",
+      reference: "op://Private/Agent/credential",
     };
-    const stored = [{ name: "CURSOR_API_KEY", value: "", sensitive: true, valueRedacted: true }];
-    const referenced = nextProviderEnvironmentWithFieldSecret(stored, cursorApiKeyField, secret);
+    const stored = [{ name: "AGENT_API_KEY", value: "", sensitive: true, valueRedacted: true }];
+    const referenced = nextProviderEnvironmentWithFieldSecret(stored, apiKeyField, secret);
 
-    expect(referenced).toEqual([{ name: "CURSOR_API_KEY", value: secret, sensitive: true }]);
-    expect(
-      nextProviderEnvironmentWithFieldSecret(referenced, cursorApiKeyField, undefined),
-    ).toEqual([]);
+    expect(referenced).toEqual([{ name: "AGENT_API_KEY", value: secret, sensitive: true }]);
+    expect(nextProviderEnvironmentWithFieldSecret(referenced, apiKeyField, undefined)).toEqual([]);
   });
 });

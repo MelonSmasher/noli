@@ -95,10 +95,6 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
   }).pipe(
     Effect.provideService(ModelManifest.ModelManifest, {
       current: input.manifestCurrent ?? Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      forceRefresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshOnDemand: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshInBackground: Effect.void,
     }),
     Effect.provideService(HostProcess.Platform, input.platform ?? "darwin"),
     Effect.provideService(HostProcess.Architecture, "arm64"),
@@ -523,7 +519,6 @@ it.effect("updates a managed install to OpenAI's newest release and never downgr
       yield* digest.digest(Digest.sha256, upstreamArchive).pipe(Effect.orDie),
     );
     const h = yield* makeHarness({ responses: upstreamResponses(checksum) });
-    yield* h.installation.checkForUpdate;
     // A fresh install still gets the pinned release.
     expect((yield* h.installation.state).version).toBe("0.156.1");
     yield* h.installation.start;
@@ -567,7 +562,6 @@ it.effect("keeps the managed install when an update fails its published checksum
     const h = yield* makeHarness({ responses: upstreamResponses("f".repeat(64)) });
     yield* h.installation.start;
     yield* terminalState(h.installation);
-    yield* h.installation.checkForUpdate;
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
       phase: "failed",
@@ -591,8 +585,6 @@ it.effect("does not install a cached update the manifest has since withdrawn", (
     });
     yield* h.installation.start;
     yield* terminalState(h.installation);
-    yield* h.installation.checkForUpdate;
-    expect((yield* h.installation.state).version).toBe(upstreamVersion);
     manifest = {
       ...manifest,
       compatibility: [
@@ -629,7 +621,6 @@ it.effect("returns a managed install the manifest withdraws to the pinned releas
       responses: upstreamResponses(checksum),
       manifestCurrent: Effect.sync(() => manifest),
     });
-    yield* h.installation.checkForUpdate;
     yield* h.installation.start;
     yield* terminalState(h.installation);
     yield* h.installation.start;
@@ -650,11 +641,6 @@ it.effect("returns a managed install the manifest withdraws to the pinned releas
         },
       ],
     };
-    yield* h.installation.checkForUpdate;
-    expect(yield* h.installation.state).toMatchObject({
-      installedVersion: upstreamVersion,
-      version: "0.156.1",
-    });
     yield* h.installation.start;
     expect(yield* terminalState(h.installation)).toMatchObject({
       phase: "succeeded",

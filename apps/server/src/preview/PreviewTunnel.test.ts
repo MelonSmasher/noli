@@ -95,7 +95,6 @@ const serveTunnel = (
         Layer.provide(
           Layer.mock(SessionStore.SessionStore, {
             cookieName: "noli_session",
-            legacyCookieName: undefined,
             awaitInvalidation: () => sessionInvalidated,
           }),
         ),

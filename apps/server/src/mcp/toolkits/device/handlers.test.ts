@@ -11,7 +11,7 @@ const hosts = [
   { id: "mini-2", label: "Mac mini" },
 ].map((host): DeviceHostSummary => ({
   ...host,
-  kind: host.id === "local" ? "local" : "ssh",
+  kind: "local",
   platforms: [],
   hubInstalled: true,
   agentDeviceInstalled: true,

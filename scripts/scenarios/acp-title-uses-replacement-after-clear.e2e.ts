@@ -62,11 +62,10 @@ test(
               operation: "upsert",
               instanceId,
               instance: {
-                driver: ProviderDriverKind.make("acpRegistry"),
+                driver: ProviderDriverKind.make("localAcp"),
                 displayName: "Local Title Agent",
                 enabled: true,
                 config: {
-                  source: "local",
                   commandPath: process.execPath,
                   commandArgs: [NodePath.join(project, "title-agent.mjs")],
                 },

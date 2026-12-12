@@ -730,8 +730,6 @@ function useChatMarkdownState(
             target !== null &&
             resolveRemoteOpenState({
               target,
-              routes: [],
-              remoteOpenTargets: undefined,
               isDesktopRenderer: window.desktopBridge !== undefined,
               hostEnvironmentId: appAtomRegistry.get(hostEnvironmentIdAtom),
             }).mode !== "local-exec"
@@ -1773,8 +1771,10 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
       fileLinkChip,
       resolvedTheme,
+      openExternalLink,
     } = use(ChatMarkdownRendererContext);
     const imageExpand = use(MarkdownLinkContext) ? undefined : expandMedia;
+    const gt = useGT();
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
     if (contextReference) {
       const label = alt || contextReference.contextId;
@@ -1795,6 +1795,44 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const authoredSizeStyle = authoredImageSizeStyle(width, height);
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
+    const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
+    const externalUrl =
+      directUri !== null && resolveExternalWebLinkHost(directUri) !== null
+        ? resolveProtocolRelativeMediaUrl(directUri)
+        : null;
+    const hostMediaUrl =
+      externalUrl !== null && sourceControlMedia
+        ? (sourceControlClients.mediaUrl(externalUrl)?.fetchUrl ?? null)
+        : null;
+    if (
+      externalUrl !== null &&
+      (mediaKind === "audio" ||
+        hostMediaUrl === null ||
+        cwd === undefined ||
+        environmentId === null)
+    ) {
+      const label = altText || gt`Open external media`;
+      return (
+        <span data-markdown-copy={copyMarkdown}>
+          {imageExpand === undefined ? (
+            label
+          ) : (
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                void openExternalLink(externalUrl);
+              }}
+            >
+              {label}
+            </a>
+          )}
+        </span>
+      );
+    }
     if (mediaKind === "audio") {
       const filePath = imageSource._tag === "WorkspaceFile" ? imageSource.path : null;
       const name =
@@ -1830,12 +1868,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
       if (fileLinkMeta) return fileLinkChip(fileLinkMeta, copyMarkdown, false, srcString);
     }
     const kind = mediaKind ?? "image";
-    const directUri = imageSource._tag === "Direct" ? imageSource.uri : null;
-    const hostMediaUrl =
-      directUri === null
-        ? null
-        : (sourceControlClients.mediaUrl(resolveProtocolRelativeMediaUrl(directUri))?.fetchUrl ??
-          null);
     if (
       sourceControlMedia &&
       cwd !== undefined &&
@@ -1862,7 +1894,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
           srcFragment={markdownImageSourceFragment(classifiedSrc)}
           originalUrl={resolveProtocolRelativeMediaUrl(directUri)}
           framed={false}
-          fallbackSrc={hostMediaUrl}
           onImageExpand={imageExpand}
         />
       );

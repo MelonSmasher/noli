@@ -7,14 +7,8 @@ import { environmentPresentations } from "../../state/presentation";
 import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { readPreparedConnection } from "../../state/session";
 
-/**
- * Whether the server runs on this client's machine. An SSH tunnel also gives a loopback URL, but
- * only for the forwarded API port, so the provider's callback port on the remote stays unreachable.
- */
 export const isLocalConnection = (connection: PreparedConnection | null) =>
-  connection !== null &&
-  connection.target._tag !== "SshConnectionTarget" &&
-  isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
+  connection !== null && isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
 
 const isLocalEnvironment = (environmentId: EnvironmentId) =>
   isLocalConnection(readPreparedConnection(environmentId));

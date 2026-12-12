@@ -49,10 +49,6 @@ export function createDeviceEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    testHost: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:device:test-host",
-      tag: WS_METHODS.deviceTestHost,
-    }),
     easAccount: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:device:eas-account",
       tag: WS_METHODS.deviceEasAccount,
@@ -143,5 +139,5 @@ export function deviceToolUpdatePolicy(
       );
 }
 export const deviceToolUpdateOwnership = msg(
-  "This environment's Noli server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.",
+  "This environment's Noli server chooses device tool versions. Update that server to receive newer tool versions; updating only your browser does not update a remote server.",
 );

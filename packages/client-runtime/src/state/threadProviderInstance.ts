@@ -1,8 +1,4 @@
-import {
-  resolveOfficialAcpRegistryIconUrl,
-  type EnvironmentId,
-  type ProviderDriverKind,
-} from "@noli/contracts";
+import type { EnvironmentId, ProviderDriverKind } from "@noli/contracts";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import {
@@ -65,13 +61,8 @@ export function createThreadRowProviderInstanceResolver(
 /** Local ACP agents share one fallback glyph, so a badge alone cannot tell instances apart. */
 export function providerInstanceNameLabel(props: {
   readonly provider: string | null | undefined;
-  readonly iconUrl?: string | null | undefined;
   readonly displayName: string;
   readonly showBadge: boolean;
 }): string | null {
-  return props.showBadge &&
-    props.provider === "acpRegistry" &&
-    resolveOfficialAcpRegistryIconUrl(props.iconUrl) === null
-    ? props.displayName
-    : null;
+  return props.showBadge && props.provider === "localAcp" ? props.displayName : null;
 }

@@ -62,7 +62,7 @@ it.effect("list includes delegated threads across pages and still leaves out sub
     yield* persistServerRuntimeState({
       path: path.join(baseDir, "userdata", "server-runtime.json"),
       state: yield* makePersistedServerRuntimeState({
-        config: { host: "127.0.0.1", devUrl: undefined },
+        config: { devUrl: undefined },
         port: 3_773,
       }),
     });
@@ -205,7 +205,7 @@ it.effect(
       yield* persistServerRuntimeState({
         path: path.join(baseDir, "userdata", "server-runtime.json"),
         state: yield* makePersistedServerRuntimeState({
-          config: { host: "127.0.0.1", devUrl: undefined },
+          config: { devUrl: undefined },
           port: 3_773,
         }),
       });
