@@ -28,6 +28,12 @@ const handlers = {
       return yield* service.delegateTask(scope, input);
     }),
   ),
+  noli_model_roles: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.modelRoles();
+    }),
+  ),
   task_status: McpToolAccess.actsAsCaller(({ taskId }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

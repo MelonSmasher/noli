@@ -225,6 +225,7 @@ const NOLI_MCP_TOOLS: Readonly<Record<string, NoliMcpToolDefinition>> = {
     ["Get", "Getting", "Got", "orchestration capabilities"],
     "capabilities",
   ),
+  noli_model_roles: tool(["Read", "Reading", "Read", "model roles"], "capabilities"),
   delegate_task: tool(["Delegate", "Delegating", "Delegated", "a child task"], "delegate"),
   task_status: tool(["Get", "Getting", "Got", "delegated task status"], "task-status"),
   task_cancel: tool(

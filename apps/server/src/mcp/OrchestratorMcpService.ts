@@ -24,6 +24,7 @@ import {
   type OrchestratorMcpCreatedThread,
   type OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpModelRolesResult,
   type OrchestratorMcpDeleteScheduledTaskInput,
   type OrchestratorMcpRequestSecretInput,
   type OrchestratorMcpRequestSecretResult,
@@ -117,6 +118,7 @@ import {
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
+import { roleView } from "./ModelRoles.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
@@ -211,6 +213,8 @@ export interface OrchestratorMcpServiceShape {
     scope: McpInvocationScope,
     input: OrchestratorMcpDelegateTaskInput,
   ) => Effect.Effect<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure>;
+  /** Every routing role as this machine resolves it, for `delegate_task`'s `modelRole`. */
+  readonly modelRoles: () => Effect.Effect<OrchestratorMcpModelRolesResult, OrchestratorMcpFailure>;
   readonly taskStatus: (
     scope: McpInvocationScope,
     taskId: NodeId,
@@ -1784,6 +1788,41 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
 
+  /** A role runs on its own model, never the default: an unset role fails the call. */
+  const modelRoleTarget = Effect.fn("OrchestratorMcpService.modelRoleTarget")(function* (
+    input: OrchestratorMcpDelegateTaskInput,
+  ): Effect.fn.Return<OrchestratorMcpTarget | undefined, OrchestratorMcpFailure> {
+    const role = input.modelRole;
+    if (role === undefined) return input.target;
+    if (
+      input.target?.providerInstanceId !== undefined ||
+      input.target?.driverKind !== undefined ||
+      input.target?.model !== undefined
+    ) {
+      return yield* failure(
+        "invalid_request",
+        `Pass \`modelRole\` "${role}" or a target provider and model, not both.`,
+      );
+    }
+    const settings = yield* serverSettings.getSettings.pipe(
+      Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+    );
+    const selection = settings.accountRouting.roles[role];
+    if (selection === undefined) {
+      return yield* failure(
+        "invalid_request",
+        `The ${role} role is not configured. Tell the user to set it in Settings; do not substitute another model.`,
+      );
+    }
+    const options = input.target?.options ?? selection.options;
+    return {
+      ...input.target,
+      providerInstanceId: selection.instanceId,
+      model: selection.model,
+      ...(options === undefined ? {} : { options }),
+    };
+  });
+
   const resolveTargetRechecking = (
     input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
   ) => {
@@ -3078,12 +3117,24 @@ const make = Effect.gen(function* () {
         },
       };
     }),
+    modelRoles: Effect.fn("OrchestratorMcpService.modelRoles")(function* () {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      return roleView(settings, yield* loadProviders);
+    }),
     delegateTask: Effect.fn("OrchestratorMcpService.delegateTask")(function* (callerScope, input) {
       const title = firstLineTitle(input.title);
       const environmentId =
         input.target === undefined
           ? undefined
           : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
+      if (input.modelRole !== undefined && environmentId !== undefined) {
+        return yield* failure(
+          "invalid_request",
+          "`modelRole` names a model on this machine. Omit `target.environmentId`, or omit `modelRole` and pick that environment's provider and model.",
+        );
+      }
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
@@ -3130,7 +3181,7 @@ const make = Effect.gen(function* () {
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const target = yield* resolveTargetRechecking({
         parent,
-        target: input.target,
+        target: yield* modelRoleTarget(input),
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,

@@ -340,16 +340,15 @@ export const AntigravityDriver: ProviderDriver<
         .pipe(Effect.catch((cause) => Effect.flatMap(installationSetupError(cause), Effect.fail)));
       const refused = yield* runtimeIncompatibility(executable.version);
       if (refused) return yield* refused;
-      // An unreadable settings file leaves the profile's last instructions in place.
-      const instructions = yield* host.settings.get.pipe(
-        Effect.map((settings) => settings.agentInstructions),
-        Effect.orElseSucceed(() => undefined),
-      );
+      // An unreadable settings file leaves the profile's last instructions and skills in place.
+      const settings = yield* host.settings.get.pipe(Effect.orElseSucceed(() => undefined));
       const profile = yield* prepareAntigravityProfile({
         profileDirectory,
         baseEnv: processEnvironment,
         auth,
-        ...(instructions === undefined ? {} : { instructions }),
+        ...(settings === undefined
+          ? {}
+          : { instructions: settings.agentInstructions, disabledSkills: settings.disabledSkills }),
       }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),

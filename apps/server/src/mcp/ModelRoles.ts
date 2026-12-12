@@ -1,0 +1,69 @@
+import {
+  fallbackModelChain,
+  type ModelSelection,
+  type OrchestratorMcpModelRolesResult,
+  ROUTING_ROLES,
+  type RoutingPolicy,
+  type RoutingRole,
+  type ServerProvider,
+} from "@noli/contracts";
+
+const ROLE_LABELS: Record<RoutingRole, string> = {
+  judge: "Judge",
+  review: "Review",
+  "council-1": "Council 1",
+  "council-2": "Council 2",
+  "council-3": "Council 3",
+};
+
+/**
+ * Port of `role_view` (`noli:crates/noli-server/src/model_roles.rs`): every routing role as this
+ * machine resolves it. An unset role stays unconfigured, with no fallbacks, never the default model.
+ */
+export const roleView = (
+  settings: {
+    readonly fallbackModelSelection: ModelSelection | null;
+    readonly accountRouting: RoutingPolicy;
+  },
+  providers: ReadonlyArray<Pick<ServerProvider, "instanceId" | "displayName" | "models">>,
+): OrchestratorMcpModelRolesResult => {
+  const describe = (selection: ModelSelection) => {
+    const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
+    return {
+      providerInstanceId: selection.instanceId,
+      model: selection.model,
+      providerName: provider?.displayName ?? null,
+      modelName: provider?.models.find((model) => model.slug === selection.model)?.name ?? null,
+    };
+  };
+  const chain = fallbackModelChain(settings);
+  return {
+    roles: ROUTING_ROLES.map((name) => {
+      const selection = settings.accountRouting.roles[name];
+      if (selection === undefined) {
+        return {
+          name,
+          label: ROLE_LABELS[name],
+          configured: false,
+          selection: null,
+          fallbacks: [],
+        };
+      }
+      return {
+        name,
+        label: ROLE_LABELS[name],
+        configured: true,
+        selection: {
+          ...describe(selection),
+          ...(selection.options === undefined ? {} : { options: [...selection.options] }),
+        },
+        fallbacks: chain
+          .filter(
+            (fallback) =>
+              fallback.instanceId !== selection.instanceId || fallback.model !== selection.model,
+          )
+          .map(describe),
+      };
+    }),
+  };
+};

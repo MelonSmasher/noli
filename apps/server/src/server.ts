@@ -189,6 +189,7 @@ import * as FleetSync from "./fleet/FleetSync.ts";
 import * as FleetAccounts from "./fleet/FleetAccounts.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
 import * as AgentInstructions from "./provider/AgentInstructions.ts";
+import * as BundledSkills from "./provider/BundledSkills.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import * as AccountResolver from "./routing/AccountResolver.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
@@ -682,6 +683,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ManagedTools.layer,
   AccountSignIn.layer,
   AgentInstructions.layer,
+  BundledSkills.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(

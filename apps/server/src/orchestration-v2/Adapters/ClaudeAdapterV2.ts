@@ -2998,6 +2998,7 @@ export const CLAUDE_NOLI_MCP_TOOL_WILDCARD = "mcp__noli-code__*";
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_NOLI_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__noli-code__orchestrator_capabilities",
+  "mcp__noli-code__noli_model_roles",
   "mcp__noli-code__list_scheduled_tasks",
   "mcp__noli-code__noli_background_wait",
   "mcp__noli-code__noli_thread_list",

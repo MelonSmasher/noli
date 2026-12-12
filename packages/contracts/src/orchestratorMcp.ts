@@ -46,6 +46,7 @@ import {
 import { ProviderOptionSelection, ProviderOptionSelectionValue } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { ROUTING_ROLES } from "./accountRouting.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 const OrchestratorMcpTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(512));
@@ -148,6 +149,14 @@ export const OrchestratorMcpTaskRole = Schema.Literals([
   "general",
 ]);
 export type OrchestratorMcpTaskRole = typeof OrchestratorMcpTaskRole.Type;
+/** A routing role a delegated child may run on; the judge only classifies turns. */
+export const OrchestratorMcpDelegationModelRole = Schema.Literals([
+  "review",
+  "council-1",
+  "council-2",
+  "council-3",
+]);
+export type OrchestratorMcpDelegationModelRole = typeof OrchestratorMcpDelegationModelRole.Type;
 
 export const OrchestratorMcpDelegatedTaskStatus = Schema.Literals([
   "queued",
@@ -178,6 +187,12 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
+  modelRole: Schema.optional(
+    OrchestratorMcpDelegationModelRole.annotate({
+      description:
+        "Run on this routing role's model from `noli_model_roles`. Replaces target provider and model. Not configured: error.",
+    }),
+  ),
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
@@ -821,6 +836,39 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   }),
 });
 export type OrchestratorMcpCapabilitiesResult = typeof OrchestratorMcpCapabilitiesResult.Type;
+
+export const OrchestratorMcpModelRolesInput = Schema.Struct({});
+export type OrchestratorMcpModelRolesInput = typeof OrchestratorMcpModelRolesInput.Type;
+
+export const OrchestratorMcpModelRoleModel = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  model: Schema.String,
+  /** Null when this machine does not list the instance or model. */
+  providerName: Schema.NullOr(Schema.String),
+  modelName: Schema.NullOr(Schema.String),
+});
+export type OrchestratorMcpModelRoleModel = typeof OrchestratorMcpModelRoleModel.Type;
+
+export const OrchestratorMcpModelRole = Schema.Struct({
+  name: Schema.Literals(ROUTING_ROLES),
+  label: Schema.String,
+  configured: Schema.Boolean,
+  /** Null when the role is not configured; it never inherits another model. */
+  selection: Schema.NullOr(
+    Schema.Struct({
+      ...OrchestratorMcpModelRoleModel.fields,
+      options: Schema.optional(Schema.Array(ProviderOptionSelection)),
+    }),
+  ),
+  /** Tried in order when the role's model cannot serve; empty when the role is not configured. */
+  fallbacks: Schema.Array(OrchestratorMcpModelRoleModel),
+});
+export type OrchestratorMcpModelRole = typeof OrchestratorMcpModelRole.Type;
+
+export const OrchestratorMcpModelRolesResult = Schema.Struct({
+  roles: Schema.Array(OrchestratorMcpModelRole),
+});
+export type OrchestratorMcpModelRolesResult = typeof OrchestratorMcpModelRolesResult.Type;
 
 export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
