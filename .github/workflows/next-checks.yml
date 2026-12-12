@@ -1,6 +1,7 @@
 # Static checks for every change to the fork's train (port plan, section 18): formatting, lint,
-# typecheck, the identity check and the rename gate. No test suite runs here; a promotion runs
-# them all at once (next-promotion.yml).
+# typecheck, the identity check and the rename gate, plus an unsigned macOS arm64 package with its
+# Mesh helper and a smoke run of its headless archive (section 9). No test suite runs here; a
+# promotion runs them all at once (next-promotion.yml).
 name: next checks
 
 on:
@@ -35,3 +36,46 @@ jobs:
       - run: pnpm exec vp lint --report-unused-disable-directives
       - run: pnpm exec vp run -r --cache typecheck
       - run: node scripts/check-identity.ts
+
+  macos:
+    name: Package checks (macOS arm64)
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: rustup target add aarch64-apple-darwin
+      - run: pnpm install --frozen-lockfile
+      - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Stage the Mesh helper
+        run: node mesh/stage-helper.ts darwin-arm64
+      - name: Build the unsigned app
+        run: |
+          node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
+            --output-dir "$RUNNER_TEMP/desktop" --verbose
+      - name: Check the bundled Mesh helper
+        run: |
+          archives=("$RUNNER_TEMP"/desktop/*.app.tar.gz)
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "${archives[0]}" -C "$RUNNER_TEMP/app"
+          apps=("$RUNNER_TEMP"/app/*.app)
+          helper="${apps[0]}/Contents/Resources/mesh/noli-mesh"
+          test -x "$helper"
+          file "$helper" | grep -F 'Mach-O 64-bit executable arm64'
+      - name: Build and smoke the headless archive
+        run: |
+          version=$(jq -r .version apps/server/package.json)
+          node apps/server/scripts/cli.ts build-exe
+          monitor="$RUNNER_TEMP/resource-monitor/darwin-arm64"
+          mkdir -p "$monitor"
+          cp native/resource-monitor/target/aarch64-apple-darwin/release/noli-resource-monitor "$monitor/"
+          node scripts/build-cli-archive.ts --platform mac --arch arm64 --version "$version" \
+            --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir "$RUNNER_TEMP/cli"
+          node scripts/smoke-cli-archive.ts --archive "$RUNNER_TEMP/cli/noli-$version-darwin-arm64.tar.gz" \
+            --expect-version "$version"

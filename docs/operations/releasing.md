@@ -1,0 +1,49 @@
+# Releasing
+
+[`.github/workflows/release.yml`](../../.github/workflows/release.yml) builds, qualifies, signs and publishes the two shipped systems: Linux on x86-64 and macOS on Apple silicon. Only the owner cuts a release. No workflow creates a tag, and only a stable `vX.Y.Z` tag push publishes one.
+
+## One-time setup
+
+Repository secrets (**Settings → Secrets and variables → Actions**). Noli's release already used the first three, so they carry over:
+
+| Secret                       | Holds                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APPLE_CERTIFICATE`          | The Developer ID Application certificate and key, as base64 of a `.p12`                                                                                                                                                                                                                                                                                         |
+| `APPLE_CERTIFICATE_PASSWORD` | The `.p12` password                                                                                                                                                                                                                                                                                                                                             |
+| `APPLE_SIGNING_IDENTITY`     | `Developer ID Application: <Name> (<TEAMID>)`; the team ID comes from it                                                                                                                                                                                                                                                                                        |
+| `MACOS_PROVISIONING_PROFILE` | Optional and new: base64 of the Developer ID provisioning profile for the app ID `codes.noli`. It adds the in-app browser's passkeys: Touch ID passkeys when it grants the app's `webauthn` keychain group, and passkeys for web sites when it grants `com.apple.developer.web-browser.public-key-credential`, a restricted entitlement Apple grants on request |
+
+Without the first three, the macOS build is unsigned; a tag release then fails. Without the profile, the app is signed with the base entitlements and the build log says in-app browser passkeys are off; the in-app browser then has no Touch ID passkeys and no passkey bridge. Builds are signed, not notarised, as Noli's were (port plan, section 8.5).
+
+An environment **`release-signing`** (**Settings → Environments**) with yourself as required reviewer, deployments limited to tags `v*.*.*`, and two environment secrets. Noli's names are kept so its existing key moves unchanged:
+
+| Secret                               | Holds                                                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `TAURI_SIGNING_PRIVATE_KEY`          | The updater key in Tauri's format: base64 of the minisign secret-key file (key id `44A2B2BC677555B2`) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Its password                                                                                          |
+
+The updater key lives nowhere else in GitHub. Keep the offline backup.
+
+## Cutting a release
+
+1. On the commit to release, set the same `X.Y.Z` in `apps/server/package.json` and `apps/desktop/package.json`, and land it.
+2. Push an annotated tag: `git tag -a vX.Y.Z -m "<release notes>" && git push noli vX.Y.Z`. The tag message becomes the release notes. The first release built from this codebase must tell existing Noli users to install it fresh rather than take the in-app update (port plan, section 8.2).
+3. The workflow builds the AppImage, the dmg and `.app.tar.gz`, and both headless archives, and smoke-runs the archives. It qualifies the exact AppImage: an older build (the highest lower stable tag that carries this updater, else this source as `0.0.0`) updates itself to it on a loopback feed.
+4. Approve the `release-signing` deployment. The job signs the AppImage, the macOS updater archive and both headless archives, writes `noli-updater.json` (verified against the pinned production key) and `SHA256SUMS`.
+5. The publish job creates a draft, downloads its assets again, checks `SHA256SUMS`, verifies the manifest, matches the AppImage's digest to its passing qualification report, then publishes. It is marked latest only if it is newer than the current latest release.
+
+A failed run leaves at most a draft. Delete the draft before running it again.
+
+## Dry run
+
+Push any commit to `next/release-dry-run`, for example `git push noli HEAD:next/release-dry-run`. The whole pipeline runs at the package version with a throwaway minisign key generated in the job, outside `release-signing`. Signed payloads, the manifest, `SHA256SUMS`, the throwaway public key and the qualification report are left as workflow artifacts. No release step runs. The macOS build is signed when the Apple secrets exist.
+
+## Rotating the updater key
+
+Every installed build pins the public key (`PRODUCTION_PUBLIC_KEY` in [`packages/shared/src/updateManifest.ts`](../../packages/shared/src/updateManifest.ts)), so a new key cannot be delivered by an update signed with it. To rotate:
+
+1. Generate a new password-protected key in Tauri's format, for example with `tauri signer generate`, and back it up offline.
+2. Release once more with the old key, with the new public key pinned in that build.
+3. Replace both `release-signing` secrets. Releases after that are signed with the new key.
+
+If the old key is lost or compromised, step 2 is impossible: pin the new key, release, and every install must be upgraded by hand once. Say so in that release's notes.

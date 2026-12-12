@@ -250,8 +250,8 @@ export class MacPasskeySigningConfigurationResolutionError extends Schema.Tagged
 ) {
   static fromCause(
     cause: unknown,
-  ): MacPasskeySigningConfigurationError | MacPasskeySigningConfigurationResolutionError {
-    return isMacPasskeySigningConfigurationError(cause)
+  ): InvalidAppleTeamIdError | MacPasskeySigningConfigurationResolutionError {
+    return isInvalidAppleTeamIdError(cause)
       ? cause
       : new MacPasskeySigningConfigurationResolutionError({ cause });
   }
@@ -1142,34 +1142,18 @@ export class InvalidAppleTeamIdError extends Schema.TaggedError<InvalidAppleTeam
     return `NOLI_APPLE_TEAM_ID '${this.teamId}' must be a 10-character Apple Developer Team ID.`;
   }
 }
+const isInvalidAppleTeamIdError = Schema.is(InvalidAppleTeamIdError);
 
-export class MissingMacPasskeyProvisioningProfileError extends Schema.TaggedError<MissingMacPasskeyProvisioningProfileError>()(
-  "MissingMacPasskeyProvisioningProfileError",
-  {},
-) {
-  override get message(): string {
-    return "NOLI_MACOS_PROVISIONING_PROFILE must point to an Associated Domains provisioning profile.";
-  }
-}
-
-export const MacPasskeySigningConfigurationError = Schema.Union([
-  InvalidAppleTeamIdError,
-  MissingMacPasskeyProvisioningProfileError,
-]);
-export type MacPasskeySigningConfigurationError = typeof MacPasskeySigningConfigurationError.Type;
-export const isMacPasskeySigningConfigurationError = Schema.is(MacPasskeySigningConfigurationError);
-
+/** Undefined without a provisioning profile: the build then signs without passkey entitlements. */
 export function resolveMacPasskeySigningConfiguration(
   env: Readonly<Record<string, string | undefined>>,
-): MacPasskeySigningConfiguration {
+): MacPasskeySigningConfiguration | undefined {
+  const provisioningProfilePath = env.NOLI_MACOS_PROVISIONING_PROFILE?.trim() ?? "";
+  if (provisioningProfilePath.length === 0) return undefined;
+
   const teamId = env.NOLI_APPLE_TEAM_ID?.trim().toUpperCase() ?? "";
   if (!APPLE_TEAM_ID_PATTERN.test(teamId)) {
     throw new InvalidAppleTeamIdError({ teamId });
-  }
-
-  const provisioningProfilePath = env.NOLI_MACOS_PROVISIONING_PROFILE?.trim() ?? "";
-  if (provisioningProfilePath.length === 0) {
-    throw new MissingMacPasskeyProvisioningProfileError();
   }
 
   return {
@@ -1233,32 +1217,45 @@ export function resolveMacWebAuthnEntitlements(
   };
 }
 
-export function renderMacPasskeyEntitlements(
-  configuration: MacPasskeySigningConfiguration,
-  webAuthn: MacWebAuthnEntitlements,
+/**
+ * The signed app's entitlements. Without a provisioning profile they hold only the base set:
+ * the app identifier, team, keychain group and browser passkey entitlements all need one.
+ */
+export function renderMacEntitlements(
+  passkeys:
+    | {
+        readonly configuration: MacPasskeySigningConfiguration;
+        readonly webAuthn: MacWebAuthnEntitlements;
+      }
+    | undefined,
 ): string {
-  const keychainAccessGroups = webAuthn.touchIdKeychainAccessGroup
-    ? `
+  let profileEntitlements = "";
+  if (passkeys) {
+    const { configuration, webAuthn } = passkeys;
+    const keychainAccessGroups = webAuthn.touchIdKeychainAccessGroup
+      ? `
     <key>keychain-access-groups</key>
     <array>
       <string>${escapeXml(webAuthn.touchIdKeychainAccessGroup)}</string>
     </array>`
-    : "";
-  const browserPasskeys = webAuthn.browserPasskeys
-    ? `
+      : "";
+    const browserPasskeys = webAuthn.browserPasskeys
+      ? `
     <key>${BROWSER_PASSKEYS_ENTITLEMENT}</key>
     <true/>`
-    : "";
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-  <dict>
+      : "";
+    profileEntitlements = `
     <key>com.apple.application-identifier</key>
     <string>${escapeXml(`${configuration.teamId}.${configuration.appId}`)}</string>
     <key>com.apple.developer.team-identifier</key>
     <string>${escapeXml(configuration.teamId)}</string>
-    ${keychainAccessGroups}${browserPasskeys}
+    ${keychainAccessGroups}${browserPasskeys}`;
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>${profileEntitlements}
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
@@ -2562,10 +2559,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   target: string,
   version: string,
   signed: boolean,
-  macPasskeySigning:
+  macSigning:
     | {
         readonly entitlementsPath: string;
-        readonly provisioningProfilePath: string;
+        readonly provisioningProfilePath: string | undefined;
       }
     | undefined,
   wslRuntimeBundled = false,
@@ -2669,11 +2666,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         },
       ],
       ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
-      ...(macPasskeySigning
-        ? {
-            entitlements: macPasskeySigning.entitlementsPath,
-            provisioningProfile: macPasskeySigning.provisioningProfilePath,
-          }
+      ...(macSigning ? { entitlements: macSigning.entitlementsPath } : {}),
+      ...(macSigning?.provisioningProfilePath
+        ? { provisioningProfile: macSigning.provisioningProfilePath }
         : {}),
     };
   }
@@ -3838,9 +3833,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         ),
       }
     : undefined;
-  const macEntitlementsPath = macPasskeySigning
-    ? path.join(stageAppDir, "entitlements.mac.plist")
-    : undefined;
+  const macEntitlementsPath =
+    options.platform === "mac" && options.signed
+      ? path.join(stageAppDir, "entitlements.mac.plist")
+      : undefined;
   let macWebAuthn: MacWebAuthnEntitlements | undefined;
   if (macPasskeySigning && macEntitlementsPath) {
     if (!(yield* fs.exists(macPasskeySigning.provisioningProfilePath))) {
@@ -3857,8 +3853,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     );
     yield* fs.writeFileString(
       macEntitlementsPath,
-      renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
+      renderMacEntitlements({ configuration: macPasskeySigning, webAuthn: macWebAuthn }),
     );
+  } else if (macEntitlementsPath) {
+    yield* Effect.log(
+      "[desktop-artifact] In-app browser passkeys are off in this build: NOLI_MACOS_PROVISIONING_PROFILE is not set.",
+    );
+    yield* fs.writeFileString(macEntitlementsPath, renderMacEntitlements(undefined));
   }
 
   const stageDependencies =
@@ -3899,10 +3900,10 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.target,
       appVersion,
       options.signed,
-      macPasskeySigning && macEntitlementsPath
+      macEntitlementsPath
         ? {
             entitlementsPath: macEntitlementsPath,
-            provisioningProfilePath: macPasskeySigning.provisioningProfilePath,
+            provisioningProfilePath: macPasskeySigning?.provisioningProfilePath,
           }
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),

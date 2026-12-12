@@ -12,6 +12,7 @@
     "@effect/platform-node": "catalog:",
     "@electron/asar": "^4.3.0",
     "@electron/osx-sign": "2.7.0",
+    "@noble/hashes": "catalog:",
     "@noli/contracts": "workspace:*",
     "@noli/provider-testing": "workspace:*",
     "@noli/shared": "workspace:*",

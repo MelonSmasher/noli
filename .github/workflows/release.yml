@@ -1,0 +1,479 @@
+# Builds, qualifies, signs and publishes a release of the two shipped systems, Linux x86-64 and
+# macOS arm64 (port plan, sections 8.1 and 9). See docs/operations/releasing.md.
+#
+# A stable tag vX.Y.Z, which only the owner pushes, runs everything and publishes. A push to
+# next/release-dry-run runs the same pipeline with a throwaway updater key generated in the job,
+# outside the release-signing environment, and stops at workflow artifacts: no release step runs.
+# Nothing here creates a tag.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [next/release-dry-run]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.classify.outputs.version }}
+      tag: ${{ steps.classify.outputs.tag }}
+      release: ${{ steps.classify.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Require the version the tag names
+        id: classify
+        run: |
+          server=$(jq -r .version apps/server/package.json)
+          desktop=$(jq -r .version apps/desktop/package.json)
+          if [[ "$server" != "$desktop" ]]; then
+            echo "apps/server ($server) and apps/desktop ($desktop) versions differ" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version=${GITHUB_REF_NAME#v}
+            release=true
+            if [[ "$version" != "$server" ]]; then
+              echo "Tag $GITHUB_REF_NAME does not match the package version $server" >&2
+              exit 1
+            fi
+          else
+            version=$server
+            release=false
+          fi
+          number='(0|[1-9][0-9]*)'
+          if [[ ! "$version" =~ ^$number\.$number\.$number$ || "$version" == 0.0.0 ]]; then
+            echo "Expected a stable version above 0.0.0, got $version" >&2
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Build and qualify (Linux x64)
+    needs: version
+    # linux-after-pack.ts refuses any ELF needing a glibc above 2.39, Ubuntu 24.04's.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          # The qualification baseline is the highest lower stable tag.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - name: Install build and qualification prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev pkg-config imagemagick patchelf \
+            xvfb xauth xdotool xclip dbus fuse3 libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          rustup target add x86_64-unknown-linux-gnu
+      - run: pnpm install --frozen-lockfile
+      - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Build the AppImage
+        run: |
+          node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
+            --build-version "$VERSION" --output-dir "$RUNNER_TEMP/desktop" --verbose
+          mkdir -p "$RUNNER_TEMP/out"
+          mv "$RUNNER_TEMP/desktop/Noli_${VERSION}_amd64.AppImage" "$RUNNER_TEMP/out/"
+      - name: Build and smoke the headless archive
+        run: |
+          node apps/server/scripts/cli.ts build-exe
+          monitor="$RUNNER_TEMP/resource-monitor/linux-x64"
+          mkdir -p "$monitor"
+          cp native/resource-monitor/target/x86_64-unknown-linux-gnu/release/noli-resource-monitor "$monitor/"
+          node scripts/build-cli-archive.ts --platform linux --arch x64 --version "$VERSION" \
+            --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir "$RUNNER_TEMP/out"
+          node scripts/smoke-cli-archive.ts --archive "$RUNNER_TEMP/out/noli-$VERSION-linux-x64.tar.gz" \
+            --expect-version "$VERSION"
+      - name: Qualify the exact AppImage against an older build
+        run: |
+          name="Noli_${VERSION}_amd64.AppImage"
+          # Noli's rule: the highest lower stable tag if it carries this updater, else this source at 0.0.0.
+          baseline=same-source
+          stable='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          while IFS= read -r tag; do
+            [[ $tag =~ $stable ]] || continue
+            dpkg --compare-versions "${tag#v}" lt "$VERSION" || continue
+            if git grep -qF NOLI_UPDATE_QUALIFICATION_API "refs/tags/$tag" -- apps/desktop/src/updates/; then
+              baseline=$tag
+            else
+              status=$?
+              if (( status != 1 )); then exit "$status"; fi
+            fi
+            # Never skip past an older stable release that lacked the updater.
+            break
+          done < <(git tag --list --sort=-version:refname 'v*')
+          echo "Desktop update qualification baseline: $baseline"
+
+          work="$RUNNER_TEMP/baseline"
+          if [[ $baseline == same-source ]]; then
+            old_version=0.0.0
+            node scripts/build-desktop-artifact.ts --platform linux --target AppImage --arch x64 \
+              --build-version "$old_version" --output-dir "$work" --verbose
+          else
+            old_version=${baseline#v}
+            git worktree add --detach "$RUNNER_TEMP/baseline-tree" "refs/tags/$baseline"
+            (
+              cd "$RUNNER_TEMP/baseline-tree"
+              pnpm install --frozen-lockfile
+              PATH="$PWD/node_modules/.bin:$PATH" APP_VERSION="$old_version" node scripts/build-desktop-artifact.ts \
+                --platform linux --target AppImage --arch x64 --output-dir "$work" --verbose
+            )
+          fi
+          # Hosted runners forbid the unprivileged user namespaces Chromium's sandbox needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p "$RUNNER_TEMP/qualification"
+          node scripts/qualify-desktop-update.ts --old "$work/Noli_${old_version}_amd64.AppImage" \
+            --new "$RUNNER_TEMP/out/$name" --version "$VERSION" \
+            --report "$RUNNER_TEMP/qualification/update-qualification.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-qualification-linux-x86_64-appimage
+          path: ${{ runner.temp }}/qualification/update-qualification.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payloads-linux-x64
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          compression-level: 0
+
+  macos:
+    name: Build (macOS arm64)
+    needs: version
+    runs-on: macos-14
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      APP_VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - run: rustup target add aarch64-apple-darwin
+      - run: pnpm install --frozen-lockfile
+      - run: echo "$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Configure Developer ID signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+          RELEASE: ${{ needs.version.outputs.release }}
+        run: |
+          if [[ -z "$APPLE_CERTIFICATE" || -z "$APPLE_CERTIFICATE_PASSWORD" || -z "$APPLE_SIGNING_IDENTITY" ]]; then
+            if [[ "$RELEASE" == true ]]; then
+              echo "A release must be signed: set APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY" >&2
+              exit 1
+            fi
+            echo "Building unsigned: the Apple signing secrets are not all set."
+            exit 0
+          fi
+          if [[ ! "$APPLE_SIGNING_IDENTITY" =~ \(([A-Z0-9]{10})\)$ ]]; then
+            echo "APPLE_SIGNING_IDENTITY must end in the team ID, as 'Developer ID Application: Name (TEAMID)'" >&2
+            exit 1
+          fi
+          team=${BASH_REMATCH[1]}
+          keychain="$RUNNER_TEMP/noli-signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          echo "::add-mask::$keychain_password"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/noli-signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/noli-signing.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/noli-signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$keychain" | grep -F "\"$APPLE_SIGNING_IDENTITY\""
+          {
+            echo "NOLI_SIGNED=1"
+            echo "NOLI_CLI_MAC_SIGN_IDENTITY=$APPLE_SIGNING_IDENTITY"
+          } >> "$GITHUB_ENV"
+          # Optional: the profile adds the in-app browser's passkey entitlements.
+          if [[ -n "$MACOS_PROVISIONING_PROFILE" ]]; then
+            profile="$RUNNER_TEMP/noli.provisionprofile"
+            printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+            security cms -D -i "$profile" >/dev/null
+            {
+              echo "NOLI_APPLE_TEAM_ID=$team"
+              echo "NOLI_MACOS_PROVISIONING_PROFILE=$profile"
+            } >> "$GITHUB_ENV"
+          fi
+      - name: Build the app, dmg and updater archive
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          signed=()
+          if [[ "${NOLI_SIGNED:-}" == 1 ]]; then signed=(--signed); fi
+          node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
+            --build-version "$VERSION" --output-dir "$RUNNER_TEMP/desktop" --verbose "${signed[@]}"
+          mkdir -p "$RUNNER_TEMP/out"
+          mv "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.dmg" "$RUNNER_TEMP/desktop/Noli_${VERSION}_aarch64.app.tar.gz" "$RUNNER_TEMP/out/"
+      - name: Check the bundle's Mesh helper and signature
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          app_dir="$RUNNER_TEMP/app-check"
+          mkdir "$app_dir"
+          tar -xzf "$RUNNER_TEMP/out/Noli_${VERSION}_aarch64.app.tar.gz" -C "$app_dir"
+          apps=("$app_dir"/*.app)
+          app=${apps[0]}
+          helper="$app/Contents/Resources/mesh/noli-mesh"
+          test -x "$helper"
+          file "$helper" | grep -F 'Mach-O 64-bit executable arm64'
+          if [[ "${NOLI_SIGNED:-}" == 1 ]]; then
+            codesign --verify --deep --strict "$app"
+            codesign -dvv "$app" 2>&1 | grep -Fx "Authority=$APPLE_SIGNING_IDENTITY"
+            codesign -dvv "$helper" 2>&1 | grep -Fx "Identifier=codes.noli.mesh"
+            codesign -dvv "$helper" 2>&1 | grep -Fx "Authority=$APPLE_SIGNING_IDENTITY"
+          fi
+      - name: Build and smoke the headless archive
+        run: |
+          node apps/server/scripts/cli.ts build-exe
+          monitor="$RUNNER_TEMP/resource-monitor/darwin-arm64"
+          mkdir -p "$monitor"
+          cp native/resource-monitor/target/aarch64-apple-darwin/release/noli-resource-monitor "$monitor/"
+          node scripts/build-cli-archive.ts --platform mac --arch arm64 --version "$VERSION" \
+            --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir "$RUNNER_TEMP/out"
+          node scripts/smoke-cli-archive.ts --archive "$RUNNER_TEMP/out/noli-$VERSION-darwin-arm64.tar.gz" \
+            --expect-version "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payloads-macos-arm64
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
+          compression-level: 0
+      - name: Delete the signing keychain
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/noli-signing.keychain-db" ]]; then security delete-keychain "$RUNNER_TEMP/noli-signing.keychain-db"; fi
+          rm -f "$RUNNER_TEMP/noli.provisionprofile"
+
+  sign-release:
+    name: Sign and build the manifest
+    needs: [version, linux, macos]
+    if: github.ref_type == 'tag' && needs.version.outputs.release == 'true'
+    environment: release-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - &checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@v4
+      - &node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+      - &install
+        run: pnpm install --frozen-lockfile
+      - &download-payloads
+        uses: actions/download-artifact@v4
+        with:
+          pattern: payloads-*
+          path: assets
+          merge-multiple: true
+      - name: Sign the updater payloads with the release key
+        env:
+          # The names Noli's release used, so the environment's secrets carry over unchanged.
+          UPDATER_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          : "${UPDATER_SIGNING_PRIVATE_KEY:?Set TAURI_SIGNING_PRIVATE_KEY in the release-signing environment}"
+          node scripts/sign-update-payload.ts sign --version "$VERSION" \
+            "assets/Noli_${VERSION}_amd64.AppImage" "assets/Noli_${VERSION}_aarch64.app.tar.gz" \
+            "assets/noli-$VERSION-linux-x64.tar.gz" "assets/noli-$VERSION-darwin-arm64.tar.gz"
+      - name: Build the manifest and SHA256SUMS
+        run: |
+          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets assets \
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out assets/noli-updater.json
+          (cd assets && sha256sum -- * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: assets/*
+          if-no-files-found: error
+          compression-level: 0
+
+  sign-dry-run:
+    name: Sign and build the manifest (dry run, throwaway key)
+    needs: [version, linux, macos]
+    if: github.ref_type == 'branch' && needs.version.outputs.release == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *download-payloads
+      - name: Sign the updater payloads with a throwaway key
+        run: |
+          key_dir="$RUNNER_TEMP/throwaway-key"
+          mkdir -m 700 "$key_dir"
+          mkdir dry-run
+          UPDATER_SIGNING_PRIVATE_KEY_PASSWORD=$(openssl rand -hex 16)
+          export UPDATER_SIGNING_PRIVATE_KEY_PASSWORD
+          node scripts/sign-update-payload.ts generate \
+            --secret-key-out "$key_dir/updater.key" --public-key-out dry-run/updater-dry-run.pub
+          UPDATER_SIGNING_PRIVATE_KEY=$(cat "$key_dir/updater.key") node scripts/sign-update-payload.ts sign \
+            --version "$VERSION" \
+            "assets/Noli_${VERSION}_amd64.AppImage" "assets/Noli_${VERSION}_aarch64.app.tar.gz" \
+            "assets/noli-$VERSION-linux-x64.tar.gz" "assets/noli-$VERSION-darwin-arm64.tar.gz"
+          rm -rf "$key_dir"
+      - name: Build and verify the manifest and SHA256SUMS
+        run: |
+          public_key=$(cat dry-run/updater-dry-run.pub)
+          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets assets \
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --public-key "$public_key" \
+            --out assets/noli-updater.json
+          (cd assets && sha256sum -- * > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
+          node scripts/update-manifest.ts verify --manifest assets/noli-updater.json --assets assets \
+            --tag "$TAG" --public-key "$public_key"
+      - &download-qualification
+        uses: actions/download-artifact@v4
+        with:
+          pattern: update-qualification-*
+          path: qualification
+      - name: Match the Linux payload to its qualification report
+        run: &match-qualification |
+          python3 - "$ASSETS" <<'PY'
+          import hashlib, json, pathlib, sys
+          assets = pathlib.Path(sys.argv[1])
+          manifest = json.loads((assets / 'noli-updater.json').read_bytes())
+          qualified = [t for t in manifest['platforms'] if t.endswith('-appimage')]
+          if not qualified:
+              raise SystemExit('The manifest has no Linux desktop payload to match')
+          for target in qualified:
+              entry = manifest['platforms'][target]
+              report = json.loads(pathlib.Path(f'qualification/update-qualification-{target}/update-qualification.json').read_bytes())
+              with (assets / entry['name']).open('rb') as f:
+                  digest = hashlib.file_digest(f, 'sha256').hexdigest()
+              seen = {key: report.get(key) for key in ('target', 'asset', 'sha256', 'result')}
+              if seen != {'target': target, 'asset': entry['name'], 'sha256': digest, 'result': 'passed'}:
+                  raise SystemExit(f'{entry["name"]} is not the payload that passed qualification: {seen}')
+              print(f'{entry["name"]} ({digest}) passed qualification')
+          PY
+        env:
+          ASSETS: assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-dry-run
+          path: |
+            assets/
+            dry-run/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish the release
+    needs: [version, sign-release]
+    if: github.ref_type == 'tag' && needs.version.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: assets
+      - *download-qualification
+      - name: Create the draft and upload the assets
+        run: |
+          # Only a genuine 404 permits creation; any other answer fails closed.
+          status=$(curl --silent --show-error --output "$RUNNER_TEMP/release.json" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+          if [[ "$status" != 404 ]]; then
+            cat "$RUNNER_TEMP/release.json" >&2
+            echo "Release lookup for $TAG returned $status; refusing to create it" >&2
+            exit 1
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --latest=false --verify-tag \
+            --title "$TAG" --notes-from-tag
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" assets/*
+      - name: Verify the draft's assets as downloaded
+        run: |
+          mkdir draft
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir draft
+          diff <(cd assets && ls -A | sort) <(cd draft && ls -A | sort)
+          cmp assets/SHA256SUMS draft/SHA256SUMS
+          (cd draft && sha256sum --check --strict SHA256SUMS)
+          node scripts/update-manifest.ts verify --manifest draft/noli-updater.json --assets draft --tag "$TAG"
+      - name: Match the Linux payload to its qualification report
+        run: *match-qualification
+        env:
+          ASSETS: draft
+      - name: Publish, marking it latest only when it is newer
+        run: |
+          status=$(curl --silent --show-error --output "$RUNNER_TEMP/latest.json" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/latest")
+          case "$status" in
+            404) latest=true ;;
+            200)
+              current=$(jq -r .tag_name "$RUNNER_TEMP/latest.json")
+              if [[ ! "$current" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+                echo "The latest release $current is not a stable version tag" >&2
+                exit 1
+              fi
+              latest=false
+              if dpkg --compare-versions "$VERSION" gt "${current#v}"; then latest=true; fi
+              ;;
+            *)
+              echo "Latest release lookup returned $status; refusing to publish" >&2
+              exit 1
+              ;;
+          esac
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false "--latest=$latest"

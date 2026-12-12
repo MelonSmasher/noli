@@ -29,3 +29,8 @@ anything.
 - [00 · Development and local builds](./operations/00_development.md)
 - [01 · Dev container](./operations/01_devcontainer.md)
 - [04 · Observability](./operations/04_observability.md)
+- [Releasing](./operations/releasing.md)
+
+### Using Noli
+
+- [Desktop updates and recovery](./desktop-updates.md)

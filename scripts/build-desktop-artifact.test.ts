@@ -24,8 +24,10 @@ import {
   resolveMeshHelperTargets,
   DESKTOP_FILE_EXCLUSIONS,
   packWindowsServerAsar,
-  renderMacPasskeyEntitlements,
+  InvalidAppleTeamIdError,
+  renderMacEntitlements,
   resolveMacFileExclusions,
+  resolveMacPasskeySigningConfiguration,
   resolveMacWebAuthnEntitlements,
   resolveMergedStageDependencies,
   stageWslRuntimeArchive,
@@ -809,15 +811,15 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       },
     );
 
-    const entitlements = renderMacPasskeyEntitlements(
-      { ...configuration, provisioningProfilePath: "" },
-      resolveMacWebAuthnEntitlements(
+    const entitlements = renderMacEntitlements({
+      configuration: { ...configuration, provisioningProfilePath: "" },
+      webAuthn: resolveMacWebAuthnEntitlements(
         profile(
           `${teamWildcardGroups}<key>com.apple.developer.web-browser.public-key-credential</key><true/>`,
         ),
         configuration,
       ),
-    );
+    });
     assert.match(
       entitlements,
       /<key>keychain-access-groups<\/key>\s*<array>\s*<string>ABC1234567\.codes\.noli\.webauthn<\/string>\s*<\/array>/u,
@@ -827,6 +829,47 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       /<key>com\.apple\.developer\.web-browser\.public-key-credential<\/key>\s*<true\/>/u,
     );
   });
+
+  it.effect("signs a macOS build without a provisioning profile with the base entitlements", () =>
+    Effect.gen(function* () {
+      assert.isUndefined(
+        resolveMacPasskeySigningConfiguration({ NOLI_APPLE_TEAM_ID: "ABC1234567" }),
+      );
+      assert.throws(
+        () =>
+          resolveMacPasskeySigningConfiguration({
+            NOLI_MACOS_PROVISIONING_PROFILE: "noli.profile",
+          }),
+        InvalidAppleTeamIdError,
+      );
+      assert.deepStrictEqual(
+        resolveMacPasskeySigningConfiguration({
+          NOLI_APPLE_TEAM_ID: "abc1234567",
+          NOLI_MACOS_PROVISIONING_PROFILE: "noli.profile",
+        }),
+        { appId: "codes.noli", teamId: "ABC1234567", provisioningProfilePath: "noli.profile" },
+      );
+
+      const base = renderMacEntitlements(undefined);
+      for (const restricted of [
+        "com.apple.application-identifier",
+        "com.apple.developer.team-identifier",
+        "keychain-access-groups",
+        "com.apple.developer.web-browser.public-key-credential",
+      ]) {
+        assert.notInclude(base, restricted);
+      }
+      assert.match(base, /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/u);
+      assert.match(base, /<key>com\.apple\.security\.device\.camera<\/key>\s*<true\/>/u);
+
+      const mac = yield* createBuildConfig("mac", "dmg", "0.2.0", true, {
+        entitlementsPath: "entitlements.mac.plist",
+        provisioningProfilePath: undefined,
+      });
+      assert.propertyVal(mac.mac, "entitlements", "entitlements.mac.plist");
+      assert.notProperty(mac.mac, "provisioningProfile");
+    }),
+  );
 
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
