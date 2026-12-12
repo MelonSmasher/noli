@@ -251,6 +251,11 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   });
 }
 
+/** Writes pending draft changes now instead of after the debounce. */
+export function flushComposerDraftStorage(): void {
+  composerDebouncedStorage.flush();
+}
+
 export const PersistedComposerImageAttachment = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

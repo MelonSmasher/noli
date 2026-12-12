@@ -8352,6 +8352,102 @@
   "516ba3b741c07f77": "Invalid terminal launch input",
   "49413c094f376c9d": "This environment could not report usage.",
   "78a3c5c5e2ef4710": "This connection cannot change threads or projects.",
+  "a9a047c7167a81d7": "Close confirmation",
+  "5984337e1afa96de": "Dismiss update",
+  "53d465a63c7dc1f6": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " downloaded"
+  ],
+  "16d86be8274969b7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a0dfbee41b734d8b": "Retry update",
+  "fc4994357fec9e42": "Update and relaunch",
+  "7d5dfcd6b1526a57": "Download",
+  "1e38c29b9949110c": "Release notes",
+  "66bdc95ab4fd3e42": "Update interrupted",
+  "aecb1e2a7060809a": [
+    "Backup:",
+    " ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    }
+  ],
+  "b6d576c9e722d193": "Recovery instructions",
+  "a87e27bb37311c06": [
+    "Updated to ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "7830511ba50ffc43": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " →",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "8e0a660b2024880f": "Checking for updates…",
+  "9ec433045537acfc": "Check again",
+  "b34ddf38f65c5a0d": "Software updates",
+  "785d723afe13e35d": "Check for updates",
+  "090e7070ddac5217": "Checking for updates…",
+  "f4b6814a17f0b01a": "Not checked yet.",
+  "8a3c167bd06f33df": ["Last checked ", ["time"], "."],
+  "b2f5ea0ef98d3815": "Install method",
+  "2603af5a8a874826": "Update interrupted",
+  "a86be2b406885a23": "Available update",
+  "35764418eb75e063": ["Updating from ", ["current"], " to ", ["version"], "."],
+  "3212680f613591b9": ["Version ", ["version"], " is available. This app is on ", ["current"], "."],
+  "8ef768fe89c01d19": ["This app is on version ", ["current"], "."],
+  "da7e1c787bdcc920": ["Version ", ["current"], " is the latest."],
+  "cb7e37cc5c7f83de": "Check for updates",
+  "9153def84dc8aca3": "Starting update…",
+  "bff2cac3aec08574": "Downloading…",
+  "703685bb1916cc7e": "Verifying…",
+  "94642a0702f5276b": "Saving drafts…",
+  "bb13948928f4ce11": "Installing…",
+  "e0f68c2e11d6a0a1": "Restarting…",
+  "51b5a21c59342147": "Confirming the update…",
+  "72dea87608e4858d": ["Update to ", ["version"]],
+  "dc43d86e339742c0": ["Update to ", ["version"], " failed"],
+  "3ef224a6d1edb064": "Could not check for updates",
+  "9aa983c6fcb375ac": ["Updated to ", ["version"]],
+  "c3829b1594f91578": "Software update needs attention",
+  "a4a8a93542bedbd3": "Could not check for updates. Try again.",
+  "5137e445e2a35e8d": "Could not start the update. Try again.",
+  "6584e958ad554e02": "Could not dismiss the interrupted update. Try again.",
+  "e1bb789d6f7ed2f0": "The release changed. Wait for the next update check and try again.",
+  "4b60bde26ea5d584": "Another update is already running.",
+  "266635a4f6a9326b": "Dismiss the interrupted update first.",
+  "83aba3b841cca6e6": "This copy of Noli cannot update itself.",
+  "96f832b1d2bc3140": "macOS will ask for an administrator password to replace Noli.",
+  "7c3529a7a96b6fe0": "This release cannot be installed automatically. Download it from its release page.",
+  "f8c93c978c2abc89": "Noli installs updates itself and relaunches.",
+  "7f73550621c4c57d": "Updates open the release page to download.",
+  "9ddcaa9d26c900a3": "Updates are managed outside Noli.",
   "cbb0ab0547a749c5": "Read only",
   "9240bd2df689ab30": "Read projects and threads. Cannot start, message or change anything.",
   "a6a09f42e0a46d4c": "The environment returned an address this page will not open.",
@@ -10202,14 +10298,12 @@
   "19aa6cc6b656c74d": "Download a speech model once. Your audio is transcribed on your transcription environment.",
   "bdceb3697e644c61": "Pick a microphone, then start talking.",
   "e52970218d3268d2": "Speech model download progress",
-  "703685bb1916cc7e": "Verifying…",
   "d2f8b0c9d9908aa6": "Starting download…",
   "86878e5891ca4e79": [["progress"], "% downloaded"],
   "9b71ef8d48c55e91": "Microphone",
   "b526890a6850ee95": "Refresh microphones",
   "9ed5508f0bc1e2fa": "Other models",
   "0bd010593ad7eac7": "Choose a model",
-  "bff2cac3aec08574": "Downloading…",
   "a749074814609067": "Download model",
   "49ded0dd78951482": "Needs an admin to download",
   "efd1be7cc04dd85d": [
@@ -10723,7 +10817,6 @@
   "fe07417ad744e88c": "Agent access",
   "aef0117743a4cfda": "Enable device hub",
   "3e49cb6102c735e1": "Allow agents to control devices",
-  "bb13948928f4ce11": "Installing…",
   "f2a8281b4b9a0ea7": "Installing device hub…",
   "6167b12a3a0fa3de": "Starting device hub…",
   "ddca2d2d63ab2f5e": "Updating device hub…",
@@ -14767,7 +14860,6 @@
   "891e6a0042a5823d": ["Could not reclaim space on ", ["environment"]],
   "3056b6dca3c307c4": ["Restarts Noli there. It will be offline for about ", ["minutes"], " min."],
   "127d03b4d22e1c7e": ["The last attempt failed: ", ["reason"]],
-  "e0f68c2e11d6a0a1": "Restarting…",
   "2b083cdcf213ce2f": "Reclaim",
   "32441d85d8403ba4": "Copy command",
   "ce4546e7cc603908": [
@@ -16767,6 +16859,7 @@
   "a9790e6e86fd66cb": "Screen reader announcements",
   "b885cead8901c361": "Screen reader window title",
   "6e01051c277edcf0": "Response streaming",
+  "786cf46a0c226dc5": "Background activity",
   "ed2b58aa84b4ca1c": "Keep awake while agents work",
   "cdc4bd4153a3c440": "New thread mode",
   "7977c8bfe083b169": "New worktrees start from remote",
@@ -16896,7 +16989,6 @@
   "e65136ce506339f5": "All selected connected environments must support restart continuation.",
   "2bcccc63d8bf9734": "Reset continue threads after restarts to default",
   "57f49234792f5ab8": "Continue threads after restarts",
-  "786cf46a0c226dc5": "Background activity",
   "648e1a87627b7bf8": "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
   "6c79046ad1a11f7d": "Reset keep awake while agents work to default",
   "a468efeb1dea3419": "Inspect processes, resource use, and logs on this environment.",
@@ -18283,7 +18375,6 @@
   "09699211838572a5": "Needs sign-in",
   "4cfc9c05b5b568d7": "Other servers",
   "ce3e67b64d87bb9c": "Signing out…",
-  "9ec433045537acfc": "Check again",
   "31e8cf1bd24d1c62": "Agents stop getting it from Noli, and Noli signs out of it.",
   "111e0cea54dc53ee": "Agents stop getting it from Noli.",
   "31c35fb80263dc5b": "Servers from your agents' own configs. Adding one copies it to Noli without changing their files.",

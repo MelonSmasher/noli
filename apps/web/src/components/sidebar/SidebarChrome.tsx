@@ -38,6 +38,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+import { SidebarDesktopUpdateNotice } from "~/updates/SidebarDesktopUpdateNotice";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -191,7 +192,6 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         onBackdrop ? "text-white" : "text-foreground",
       )}
     >
-      {/* oxlint-disable-next-line noli/no-untranslated-copy -- product wordmark */}
       {"Noli"}
     </span>
   );
@@ -316,6 +316,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarHostPressureWarning />
+        <SidebarDesktopUpdateNotice />
       </div>
       <SidebarUtilityMenu />
     </SidebarFooter>
