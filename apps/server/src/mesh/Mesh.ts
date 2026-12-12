@@ -11,13 +11,18 @@ import {
   MeshSessionRefusal,
   MeshSessionRequest,
   type MeshStatus,
+  type MeshStatusUpdate,
   MeshUpdateStatus,
   selectMeshProtocolVersion,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as MeshControl from "./MeshControl.ts";
@@ -156,6 +161,13 @@ export class Mesh extends Context.Service<
     readonly updateStatus: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
     /** Tells a paired server to update itself; answers once its update has started. */
     readonly requestUpdate: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
+    /**
+     * The status now, then each change the helper reports. The helper is followed by one
+     * long poll, and only while something consumes this or `waitStatus`.
+     */
+    readonly statusChanges: Stream.Stream<MeshStatus>;
+    /** The status once its sequence differs from `afterSeq`, or the same one after 25 s. */
+    readonly waitStatus: (afterSeq: number) => Effect.Effect<MeshStatusUpdate>;
   }
 >()("noli/mesh/Mesh") {}
 
@@ -169,6 +181,74 @@ const make = Effect.gen(function* () {
     Effect.map(toStatus),
     Effect.orElseSucceed(() => UNAVAILABLE),
   );
+
+  // Unavailable is published as sequence 0: the helper's own sequences start above it, and
+  // asking it for sequence 0 answers at once once it is back.
+  const latest = yield* SubscriptionRef.make<MeshStatusUpdate | null>(null);
+  const follow = Effect.gen(function* () {
+    let retryMs = 1_000;
+    while (true) {
+      const current = yield* SubscriptionRef.get(latest);
+      retryMs = yield* control.statusWait(current?.seq ?? 0, MeshControl.MAX_STATUS_WAIT_MS).pipe(
+        Effect.matchEffect({
+          onSuccess: (answer) =>
+            (answer.status === null
+              ? Effect.void
+              : SubscriptionRef.set(latest, { seq: answer.seq, status: toStatus(answer.status) })
+            ).pipe(Effect.as(1_000)),
+          onFailure: () =>
+            (current?.status.available === false
+              ? Effect.void
+              : SubscriptionRef.set(latest, { seq: 0, status: UNAVAILABLE })
+            ).pipe(
+              // The only timer: a helper that is down is asked again, less often each time.
+              Effect.andThen(Effect.sleep(retryMs)),
+              Effect.as(Math.min(retryMs * 2, 15_000)),
+            ),
+        }),
+      );
+    }
+  });
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  let followers = 0;
+  let following: Fiber.Fiber<never> | undefined;
+  const startFollowing = Effect.sync(() => {
+    followers += 1;
+    following ??= runFork(follow);
+  });
+  const stopFollowing = Effect.suspend(() => {
+    followers -= 1;
+    if (followers > 0 || following === undefined) return Effect.void;
+    const fiber = following;
+    following = undefined;
+    return Fiber.interrupt(fiber);
+  });
+  yield* Effect.addFinalizer(() =>
+    following === undefined ? Effect.void : Fiber.interrupt(following),
+  );
+  const known = SubscriptionRef.changes(latest).pipe(
+    Stream.filter((entry): entry is MeshStatusUpdate => entry !== null),
+  );
+
+  const statusChanges: Mesh["Service"]["statusChanges"] = Stream.unwrap(
+    Effect.acquireRelease(startFollowing, () => stopFollowing).pipe(
+      Effect.as(known.pipe(Stream.map((entry) => entry.status))),
+    ),
+  );
+
+  const waitStatus: Mesh["Service"]["waitStatus"] = Effect.fn("Mesh.waitStatus")(function* (
+    afterSeq,
+  ) {
+    yield* Effect.acquireRelease(startFollowing, () => stopFollowing);
+    const next = yield* known.pipe(
+      Stream.filter((entry) => entry.seq !== afterSeq),
+      Stream.runHead,
+      Effect.timeoutOption(MeshControl.MAX_STATUS_WAIT_MS),
+    );
+    if (Option.isSome(next) && Option.isSome(next.value)) return next.value.value;
+    // Unchanged for the whole wait.
+    return (yield* SubscriptionRef.get(latest)) ?? { seq: afterSeq, status: UNAVAILABLE };
+  }, Effect.scoped);
 
   const apply = (command: MeshCommand) => {
     switch (command._tag) {
@@ -321,6 +401,8 @@ const make = Effect.gen(function* () {
 
   return Mesh.of({
     status,
+    statusChanges,
+    waitStatus,
     run: Effect.fn("Mesh.run")(function* (command) {
       yield* apply(command).pipe(Effect.mapError(MeshControl.toMeshError));
       return yield* status;

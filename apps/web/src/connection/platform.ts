@@ -28,6 +28,7 @@ import {
   AuthStandardClientScopes,
   type DesktopEnvironmentBootstrap,
   type MeshPairedServer,
+  type MeshStatus,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@noli/contracts";
 import * as Clock from "effect/Clock";
@@ -319,9 +320,12 @@ const loadMeshConnectionRegistration = Effect.fn(
   });
 });
 
-const MESH_POLL_INTERVAL = "5 seconds";
-// A restart on either side changes the local port or the session; reopening picks both up.
+// A restart on either side changes the route: here the local port, there the session (a paired
+// server issues a new one when it restarts, and that revokes the old). Reopening picks both up.
+// The status long poll answers at least every 25 s, so a due route is reopened then.
 const MESH_ROUTE_REFRESH_MS = 20_000;
+// How soon to ask again when this machine's own server did not answer.
+const MESH_STATUS_RETRY = "3 seconds";
 
 interface MeshRouteEntry {
   readonly registration: BearerConnectionRegistration;
@@ -334,14 +338,14 @@ interface MeshRouteEntry {
  */
 const refreshMeshRoutes = Effect.fn("web.connectionPlatform.refreshMeshRoutes")(function* (
   routes: Ref.Ref<ReadonlyMap<string, MeshRouteEntry>>,
+  status: MeshStatus,
 ) {
-  const status = yield* MeshApi.status.pipe(Effect.option);
   // A helper that is restarting lists no servers; that is not the pairings being forgotten.
-  if (Option.isNone(status) || !status.value.available) return;
+  if (!status.available) return;
   const previous = yield* Ref.get(routes);
   const nowEpochMs = yield* Clock.currentTimeMillis;
   const entries = yield* Effect.forEach(
-    status.value.servers,
+    status.servers,
     (server) => {
       const cached = previous.get(server.instanceId);
       if (cached !== undefined && nowEpochMs < cached.refreshAtEpochMs) {
@@ -363,6 +367,29 @@ const refreshMeshRoutes = Effect.fn("web.connectionPlatform.refreshMeshRoutes")(
     { concurrency: "unbounded" },
   );
   yield* Ref.set(routes, new Map(entries.filter((entry) => entry !== undefined)));
+});
+
+/** Follows this machine's Mesh status by long poll, and keeps a route to each paired server. */
+const followMeshRoutes = Effect.fn("web.connectionPlatform.followMeshRoutes")(function* (
+  routes: Ref.Ref<ReadonlyMap<string, MeshRouteEntry>>,
+) {
+  let afterSeq = -1;
+  while (true) {
+    const update = yield* MeshApi.waitStatus(afterSeq).pipe(Effect.option);
+    if (Option.isNone(update)) {
+      // This machine's server may have restarted with new forward ports: reopen every route.
+      yield* Ref.update(
+        routes,
+        (current) =>
+          new Map([...current].map(([id, entry]) => [id, { ...entry, refreshAtEpochMs: 0 }])),
+      );
+      afterSeq = -1;
+      yield* Effect.sleep(MESH_STATUS_RETRY);
+      continue;
+    }
+    afterSeq = update.value.seq;
+    yield* refreshMeshRoutes(routes, update.value.status);
+  }
 });
 
 // The bridge has no topology event. Cache registrations until bearer credentials near expiry.
@@ -506,9 +533,7 @@ const layerPlatformConnectionSource = Layer.effect(
     // Dialling a paired server can take seconds; it must never delay this machine's own
     // registrations, so the routes are kept current beside the poll below.
     const meshRoutes = yield* Ref.make<ReadonlyMap<string, MeshRouteEntry>>(new Map());
-    yield* Stream.tick(MESH_POLL_INTERVAL).pipe(
-      Stream.mapEffect(() => refreshMeshRoutes(meshRoutes)),
-      Stream.runDrain,
+    yield* followMeshRoutes(meshRoutes).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.forkScoped,
     );

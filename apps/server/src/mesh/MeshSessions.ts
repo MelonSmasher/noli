@@ -1,4 +1,16 @@
-import { AuthAccessWriteScope, AuthStandardClientScopes } from "@noli/contracts";
+import {
+  AuthAccessWriteScope,
+  type AuthEnvironmentScope,
+  AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthPreviewOperateScope,
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  AuthStandardClientScopes,
+  AuthTerminalOperateScope,
+  AuthTerminalReadScope,
+} from "@noli/contracts";
 import type { AuthSessionId } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -12,9 +24,30 @@ import * as MeshControl from "./MeshControl.ts";
 import * as MeshIngress from "./MeshIngress.ts";
 
 // Who may reach this server is decided by Mesh grants on this machine, never by a remote session.
-export const MESH_CONTROLLER_SCOPES = AuthStandardClientScopes.filter(
+const FULL_CONTROL_SCOPES = AuthStandardClientScopes.filter(
   (scope) => scope !== AuthAccessWriteScope,
 );
+
+/**
+ * Chat only: threads, their turns and pull requests. No terminals, no file browsing or editing,
+ * no loopback previews or tunnels (the helper refuses it SSH too), and nothing that changes or
+ * updates this machine.
+ */
+const CHAT_ONLY_EXCLUDED: ReadonlySet<AuthEnvironmentScope> = new Set([
+  AuthTerminalReadScope,
+  AuthTerminalOperateScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthPreviewOperateScope,
+  AuthEnvironmentMaintainScope,
+  AuthSettingsWriteScope,
+  AuthProvidersManageScope,
+]);
+const CHAT_ONLY_SCOPES = FULL_CONTROL_SCOPES.filter((scope) => !CHAT_ONLY_EXCLUDED.has(scope));
+
+/** The scopes a controller's session carries for its grant's role. An unknown role gets chat only. */
+export const meshControllerScopes = (role: string): ReadonlyArray<AuthEnvironmentScope> =>
+  role === "control" || role === "control_fleet_sync" ? FULL_CONTROL_SCOPES : CHAT_ONLY_SCOPES;
 
 export class MeshSessionError extends Schema.TaggedError<MeshSessionError>()("MeshSessionError", {
   reason: Schema.Literals(["not_granted", "helper_unavailable", "issue_failed"]),
@@ -94,7 +127,7 @@ const make = Effect.gen(function* () {
         .issue({
           subject: MeshIngress.meshSessionSubject(peer),
           method: "bearer-access-token",
-          scopes: MESH_CONTROLLER_SCOPES,
+          scopes: meshControllerScopes(grant.role),
           client: {
             label: `${grant.name.trim() || "Paired device"} (Mesh)`,
             deviceType: "desktop",

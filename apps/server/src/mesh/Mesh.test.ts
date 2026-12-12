@@ -1,8 +1,20 @@
+import {
+  AuthEnvironmentMaintainScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+  AuthOrchestrationOperateScope,
+  AuthPreviewOperateScope,
+  WS_METHODS,
+} from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
@@ -128,5 +140,82 @@ describe("Mesh refusals", () => {
     expect(
       MeshControl.toMeshError(MeshControl.helperRefusal("active tunnel limit reached")),
     ).toMatchObject({ reason: "rejected", detail: "active tunnel limit reached" });
+  });
+});
+
+describe("Mesh status push", () => {
+  it.effect("follows the helper with one long poll, only while someone subscribes", () =>
+    Effect.gen(function* () {
+      const asked = yield* Ref.make<ReadonlyArray<number>>([]);
+      const waiting = yield* Deferred.make<void>();
+      const stopped = yield* Deferred.make<void>();
+      const layer = Mesh.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(MeshControl.MeshControl)({
+              statusWait: (afterSeq) =>
+                Ref.update(asked, (all) => [...all, afterSeq]).pipe(
+                  Effect.andThen(
+                    afterSeq === 0
+                      ? Effect.succeed({ seq: 3, status: helperStatus })
+                      : Deferred.succeed(waiting, undefined).pipe(
+                          Effect.andThen(Effect.never),
+                          Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
+                        ),
+                  ),
+                ),
+            }),
+            Layer.mock(MeshForward.MeshForward)({}),
+            Layer.mock(MeshSessions.MeshSessions)({}),
+            Layer.mock(MeshSsh.MeshSsh)({}),
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const mesh = yield* Mesh.Mesh;
+        // Nothing asks the helper before a client subscribes.
+        expect(yield* Ref.get(asked)).toEqual([]);
+
+        const delivered = yield* Deferred.make<string>();
+        const subscriber = yield* mesh.statusChanges.pipe(
+          Stream.runForEach((status) => Deferred.succeed(delivered, status.state)),
+          Effect.forkChild,
+        );
+        expect(yield* Deferred.await(delivered)).toBe("online");
+        yield* Deferred.await(waiting);
+        // It asked once for the status, then waits for the next change after it.
+        expect(yield* Ref.get(asked)).toEqual([0, 3]);
+
+        yield* Fiber.interrupt(subscriber);
+        yield* Deferred.await(stopped);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+});
+
+describe("Mesh chat-only grants", () => {
+  it("leave out terminals, files, previews and updates, which full control keeps", () => {
+    const chatOnly = MeshSessions.meshControllerScopes("control_no_ssh");
+    const full = MeshSessions.meshControllerScopes("control");
+    for (const method of [
+      WS_METHODS.terminalOpen,
+      WS_METHODS.terminalWrite,
+      WS_METHODS.terminalObserve,
+    ]) {
+      const scope = RpcAuthorization.requiredScopeForRpcMethod(method);
+      expect(chatOnly).not.toContain(scope);
+      expect(full).toContain(scope);
+    }
+    for (const scope of [
+      AuthFilesystemReadScope,
+      AuthFilesystemWriteScope,
+      AuthPreviewOperateScope,
+      AuthEnvironmentMaintainScope,
+    ]) {
+      expect(chatOnly).not.toContain(scope);
+    }
+    expect(chatOnly).toContain(AuthOrchestrationOperateScope);
+    // A role this build does not know is never granted more than chat.
+    expect(MeshSessions.meshControllerScopes("control_future")).toEqual(chatOnly);
   });
 });

@@ -15663,11 +15663,9 @@
   "322216b8e675261b": "Aprovado. Aguardando a confirmação da outra máquina.",
   "4bfabb97a67736e5": "Verifique se as duas máquinas mostram os mesmos emojis e depois aprove na outra máquina.",
   "bb35658abe39222e": "A outra máquina aprovou. Confirme que os emojis coincidem.",
-  "e8a8d80e300c7d7c": "Coincidem, aprovar",
   "1d0d61833a79934f": "Coincidem, confirmar",
   "f574e91662aef3a8": "Rejeitar",
   "df07bd122123a912": "Esta máquina pode usá-lo.",
-  "90084d9f03ef750f": "Ela pode usar esta máquina.",
   "7bfc46a97cf993ed": "Na sua tailnet, não pareada.",
   "7b8eac4c9dbc0c15": "Offline.",
   "23a96c11e07eb8af": "Parear",
@@ -20276,7 +20274,6 @@
   "4b615738deb70c94": "Atualizar todos",
   "0884cb572e2ae0e6": "Esse servidor não aceita mais este dispositivo. Pareie-o novamente.",
   "62a5f73f44c2e074": "Coincidem, aprovar com sincronização da frota",
-  "27b930ff9efeba86": "Ela pode usar esta máquina e sincronizar com ela.",
   "4033f03ee632a7e4": "Não foi possível abrir o editor",
   "dc957650006e4fb5": "Esta máquina permite apenas chat a partir deste dispositivo.",
   "20fa67b6b23c9af6": "Nenhum editor instalado aqui abre uma pasta em outra máquina por SSH",
@@ -20285,5 +20282,10 @@
   "b2250993b2b557ae": [["hosts"], ": o SSH e editores remotos os alcançam pelo Noli Mesh."],
   "36b15a7c5e55bd2e": ["Gravados como ", ["hosts"], ", mas ", ["file"], " ainda não os inclui."],
   "1ea71709e9dfa962": "Gravar aliases",
-  "5223508a865c2493": "Atualizar aliases"
+  "5223508a865c2493": "Atualizar aliases",
+  "024ebe57e2d68eee": "Coincidem, aprovar controle total",
+  "3b6d5785c7fce689": "Coincidem, aprovar apenas chat",
+  "c92f9966b271885b": "Controle total. Pode usar esta máquina e sincronizar com ela.",
+  "22ead0e4af301600": "Controle total. Pode usar esta máquina.",
+  "29d200ff8c731c05": "Apenas chat. Sem terminais, arquivos, prévias ou SSH nesta máquina."
 }

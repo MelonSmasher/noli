@@ -5,6 +5,7 @@ import {
   MeshRoute,
   MeshSshStatus,
   MeshStatus,
+  MeshStatusUpdate,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -57,9 +58,19 @@ const post = (path: string, body: unknown) =>
     HttpClientRequest.bodyJsonUnsafe(body),
   );
 
-export const status = Effect.suspend(() =>
-  call(MeshStatus, HttpClientRequest.get(resolvePrimaryEnvironmentHttpUrl("/api/mesh/status"))),
-);
+/**
+ * A long poll: the status once its sequence moved past `afterSeq` (-1 answers at once), or the
+ * same status after about 25 s.
+ */
+export const waitStatus = (afterSeq: number) =>
+  Effect.suspend(() =>
+    call(
+      MeshStatusUpdate,
+      HttpClientRequest.get(
+        resolvePrimaryEnvironmentHttpUrl(`/api/mesh/status/wait?after=${afterSeq}`),
+      ),
+    ),
+  );
 
 export const run = (command: MeshCommand) =>
   Effect.suspend(() => call(MeshStatus, post("/api/mesh/command", command)));

@@ -15503,11 +15503,9 @@
   "322216b8e675261b": "Approved. Waiting for the other machine to confirm.",
   "4bfabb97a67736e5": "Check that both machines show the same emoji, then approve on the other machine.",
   "bb35658abe39222e": "The other machine approved. Confirm that the emoji match.",
-  "e8a8d80e300c7d7c": "They match, approve",
   "1d0d61833a79934f": "They match, confirm",
   "f574e91662aef3a8": "Reject",
   "df07bd122123a912": "This machine can use it.",
-  "90084d9f03ef750f": "It can use this machine.",
   "7bfc46a97cf993ed": "On your tailnet, not paired.",
   "7b8eac4c9dbc0c15": "Offline.",
   "23a96c11e07eb8af": "Pair",
@@ -20071,7 +20069,6 @@
   "4b615738deb70c94": "Update all",
   "0884cb572e2ae0e6": "That server no longer lets this device in. Pair with it again.",
   "62a5f73f44c2e074": "They match, approve with fleet sync",
-  "27b930ff9efeba86": "It can use this machine and sync with it.",
   "4033f03ee632a7e4": "Could not open the editor",
   "dc957650006e4fb5": "This machine allows chat only from this device.",
   "20fa67b6b23c9af6": "No installed editor here opens a folder on another machine over SSH",
@@ -20080,5 +20077,10 @@
   "b2250993b2b557ae": [["hosts"], ": SSH and remote editors reach them over Noli Mesh."],
   "36b15a7c5e55bd2e": ["Written as ", ["hosts"], ", but ", ["file"], " does not include them yet."],
   "1ea71709e9dfa962": "Write aliases",
-  "5223508a865c2493": "Refresh aliases"
+  "5223508a865c2493": "Refresh aliases",
+  "024ebe57e2d68eee": "They match, approve full control",
+  "3b6d5785c7fce689": "They match, approve chat only",
+  "c92f9966b271885b": "Full control. It can use this machine and sync with it.",
+  "22ead0e4af301600": "Full control. It can use this machine.",
+  "29d200ff8c731c05": "Chat only. No terminals, files, previews or SSH on this machine."
 }

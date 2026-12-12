@@ -15669,11 +15669,9 @@
   "322216b8e675261b": "Genehmigt. Warte auf die Bestätigung des anderen Rechners.",
   "4bfabb97a67736e5": "Prüfe, ob beide Rechner dieselben Emoji zeigen, und genehmige dann auf dem anderen Rechner.",
   "bb35658abe39222e": "Der andere Rechner hat genehmigt. Bestätige, dass die Emoji übereinstimmen.",
-  "e8a8d80e300c7d7c": "Stimmen überein, genehmigen",
   "1d0d61833a79934f": "Stimmen überein, bestätigen",
   "f574e91662aef3a8": "Ablehnen",
   "df07bd122123a912": "Dieser Rechner kann ihn nutzen.",
-  "90084d9f03ef750f": "Er kann diesen Rechner nutzen.",
   "7bfc46a97cf993ed": "In deinem Tailnet, nicht gekoppelt.",
   "7b8eac4c9dbc0c15": "Offline.",
   "23a96c11e07eb8af": "Koppeln",
@@ -20282,7 +20280,6 @@
   "4b615738deb70c94": "Alle aktualisieren",
   "0884cb572e2ae0e6": "Dieser Server lässt dieses Gerät nicht mehr zu. Koppeln Sie es erneut.",
   "62a5f73f44c2e074": "Stimmen überein, mit Flottensynchronisierung genehmigen",
-  "27b930ff9efeba86": "Er kann diesen Rechner nutzen und sich mit ihm synchronisieren.",
   "4033f03ee632a7e4": "Editor konnte nicht geöffnet werden",
   "dc957650006e4fb5": "Dieser Rechner erlaubt diesem Gerät nur den Chat.",
   "20fa67b6b23c9af6": "Kein hier installierter Editor öffnet einen Ordner auf einem anderen Rechner über SSH",
@@ -20297,5 +20294,10 @@
     " bindet sie noch nicht ein."
   ],
   "1ea71709e9dfa962": "Aliasse schreiben",
-  "5223508a865c2493": "Aliasse aktualisieren"
+  "5223508a865c2493": "Aliasse aktualisieren",
+  "024ebe57e2d68eee": "Stimmen überein, volle Kontrolle genehmigen",
+  "3b6d5785c7fce689": "Stimmen überein, nur Chat genehmigen",
+  "c92f9966b271885b": "Volle Kontrolle. Er kann diesen Rechner nutzen und sich mit ihm synchronisieren.",
+  "22ead0e4af301600": "Volle Kontrolle. Er kann diesen Rechner nutzen.",
+  "29d200ff8c731c05": "Nur Chat. Keine Terminals, Dateien, Vorschauen oder SSH auf diesem Rechner."
 }

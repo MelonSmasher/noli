@@ -15630,11 +15630,9 @@
   "322216b8e675261b": "Aprobado. Esperando a que la otra máquina confirme.",
   "4bfabb97a67736e5": "Comprueba que ambas máquinas muestran los mismos emoji y luego aprueba en la otra máquina.",
   "bb35658abe39222e": "La otra máquina lo aprobó. Confirma que los emoji coinciden.",
-  "e8a8d80e300c7d7c": "Coinciden, aprobar",
   "1d0d61833a79934f": "Coinciden, confirmar",
   "f574e91662aef3a8": "Rechazar",
   "df07bd122123a912": "Esta máquina puede usarlo.",
-  "90084d9f03ef750f": "Puede usar esta máquina.",
   "7bfc46a97cf993ed": "En tu tailnet, sin emparejar.",
   "7b8eac4c9dbc0c15": "Sin conexión.",
   "23a96c11e07eb8af": "Emparejar",
@@ -20262,7 +20260,6 @@
   "4b615738deb70c94": "Actualizar todos",
   "0884cb572e2ae0e6": "Ese servidor ya no admite este dispositivo. Vuelve a emparejarlo.",
   "62a5f73f44c2e074": "Coinciden, aprobar con sincronización de flota",
-  "27b930ff9efeba86": "Puede usar esta máquina y sincronizarse con ella.",
   "4033f03ee632a7e4": "No se pudo abrir el editor",
   "dc957650006e4fb5": "Esta máquina solo permite el chat desde este dispositivo.",
   "20fa67b6b23c9af6": "Ningún editor instalado aquí abre una carpeta de otra máquina por SSH",
@@ -20271,5 +20268,10 @@
   "b2250993b2b557ae": [["hosts"], ": SSH y los editores remotos llegan a ellos por Noli Mesh."],
   "36b15a7c5e55bd2e": ["Escritos como ", ["hosts"], ", pero ", ["file"], " aún no los incluye."],
   "1ea71709e9dfa962": "Escribir alias",
-  "5223508a865c2493": "Actualizar alias"
+  "5223508a865c2493": "Actualizar alias",
+  "024ebe57e2d68eee": "Coinciden, aprobar control total",
+  "3b6d5785c7fce689": "Coinciden, aprobar solo chat",
+  "c92f9966b271885b": "Control total. Puede usar esta máquina y sincronizarse con ella.",
+  "22ead0e4af301600": "Control total. Puede usar esta máquina.",
+  "29d200ff8c731c05": "Solo chat. Sin terminales, archivos, vistas previas ni SSH en esta máquina."
 }

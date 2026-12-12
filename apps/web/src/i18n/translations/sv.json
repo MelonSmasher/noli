@@ -15559,11 +15559,9 @@
   "322216b8e675261b": "Godkänd. Väntar på att den andra datorn bekräftar.",
   "4bfabb97a67736e5": "Kontrollera att båda datorerna visar samma emoji och godkänn sedan på den andra datorn.",
   "bb35658abe39222e": "Den andra datorn har godkänt. Bekräfta att emojin stämmer överens.",
-  "e8a8d80e300c7d7c": "De stämmer, godkänn",
   "1d0d61833a79934f": "De stämmer, bekräfta",
   "f574e91662aef3a8": "Avvisa",
   "df07bd122123a912": "Den här datorn kan använda den.",
-  "90084d9f03ef750f": "Den kan använda den här datorn.",
   "7bfc46a97cf993ed": "I ditt tailnet, inte parkopplad.",
   "7b8eac4c9dbc0c15": "Offline.",
   "23a96c11e07eb8af": "Parkoppla",
@@ -20146,7 +20144,6 @@
   "4b615738deb70c94": "Uppdatera alla",
   "0884cb572e2ae0e6": "Den servern släpper inte längre in den här enheten. Parkoppla den igen.",
   "62a5f73f44c2e074": "De stämmer, godkänn med flottsynkronisering",
-  "27b930ff9efeba86": "Den kan använda den här datorn och synkronisera med den.",
   "4033f03ee632a7e4": "Det gick inte att öppna redigeraren",
   "dc957650006e4fb5": "Den här datorn tillåter bara chatt från den här enheten.",
   "20fa67b6b23c9af6": "Ingen installerad redigerare här öppnar en mapp på en annan dator via SSH",
@@ -20155,5 +20152,10 @@
   "b2250993b2b557ae": [["hosts"], ": SSH och fjärrredigerare når dem via Noli Mesh."],
   "36b15a7c5e55bd2e": ["Skrivna som ", ["hosts"], ", men ", ["file"], " inkluderar dem inte än."],
   "1ea71709e9dfa962": "Skriv alias",
-  "5223508a865c2493": "Uppdatera alias"
+  "5223508a865c2493": "Uppdatera alias",
+  "024ebe57e2d68eee": "De stämmer, godkänn full kontroll",
+  "3b6d5785c7fce689": "De stämmer, godkänn endast chatt",
+  "c92f9966b271885b": "Full kontroll. Den kan använda den här datorn och synkronisera med den.",
+  "22ead0e4af301600": "Full kontroll. Den kan använda den här datorn.",
+  "29d200ff8c731c05": "Endast chatt. Inga terminaler, filer, förhandsvisningar eller SSH på den här datorn."
 }

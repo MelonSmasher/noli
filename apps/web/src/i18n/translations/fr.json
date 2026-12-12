@@ -15684,11 +15684,9 @@
   "322216b8e675261b": "Approuvé. En attente de la confirmation de l’autre machine.",
   "4bfabb97a67736e5": "Vérifiez que les deux machines affichent les mêmes emoji, puis approuvez sur l’autre machine.",
   "bb35658abe39222e": "L’autre machine a approuvé. Confirmez que les emoji correspondent.",
-  "e8a8d80e300c7d7c": "Ils correspondent, approuver",
   "1d0d61833a79934f": "Ils correspondent, confirmer",
   "f574e91662aef3a8": "Refuser",
   "df07bd122123a912": "Cette machine peut l’utiliser.",
-  "90084d9f03ef750f": "Elle peut utiliser cette machine.",
   "7bfc46a97cf993ed": "Sur votre tailnet, non appairé.",
   "7b8eac4c9dbc0c15": "Hors ligne.",
   "23a96c11e07eb8af": "Appairer",
@@ -20334,7 +20332,6 @@
   "4b615738deb70c94": "Tout mettre à jour",
   "0884cb572e2ae0e6": "Ce serveur n’accepte plus cet appareil. Appairez-le à nouveau.",
   "62a5f73f44c2e074": "Ils correspondent, approuver avec la synchronisation de flotte",
-  "27b930ff9efeba86": "Elle peut utiliser cette machine et se synchroniser avec elle.",
   "4033f03ee632a7e4": "Impossible d’ouvrir l’éditeur",
   "dc957650006e4fb5": "Cette machine n’autorise que le chat depuis cet appareil.",
   "20fa67b6b23c9af6": "Aucun éditeur installé ici n’ouvre un dossier d’une autre machine par SSH",
@@ -20349,5 +20346,10 @@
     " ne les inclut pas encore."
   ],
   "1ea71709e9dfa962": "Écrire les alias",
-  "5223508a865c2493": "Actualiser les alias"
+  "5223508a865c2493": "Actualiser les alias",
+  "024ebe57e2d68eee": "Ils correspondent, approuver le contrôle total",
+  "3b6d5785c7fce689": "Ils correspondent, approuver le chat seul",
+  "c92f9966b271885b": "Contrôle total. Il peut utiliser cette machine et se synchroniser avec elle.",
+  "22ead0e4af301600": "Contrôle total. Il peut utiliser cette machine.",
+  "29d200ff8c731c05": "Chat seul. Pas de terminaux, de fichiers, d’aperçus ni de SSH sur cette machine."
 }

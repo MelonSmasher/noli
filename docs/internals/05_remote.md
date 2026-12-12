@@ -57,7 +57,10 @@ the paired one, which would open the editor on its own desktop. This server keep
 OpenSSH alias per paired machine ([`MeshSsh`](../../apps/server/src/mesh/MeshSsh.ts)) whose
 ProxyCommand is `noli mesh ssh-proxy`, so the editor's SSH runs over the helper's `ssh_dial` and
 never names an address. The host key comes from the helper's `ssh_info` and is never re-pinned.
-A chat-only grant refuses SSH; that is not a lost pairing, so it never asks to pair again.
+A chat-only grant refuses SSH; that is not a lost pairing, so it never asks to pair again. The
+helper enforces SSH, but terminals, files and previews reach the server as RPCs, so its session
+for a chat-only controller also leaves out those scopes
+([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)).
 
 ## Desktop previews tunnel loopback
 

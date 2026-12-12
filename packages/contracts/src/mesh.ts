@@ -23,9 +23,14 @@ export type MeshPairedServer = typeof MeshPairedServer.Type;
 
 /**
  * What a host lets a controller do, chosen when it approves the pairing. Fleet sync is offered
- * only for a requester this machine discovered as a server (`meshOffersFleetSync`).
+ * only for a requester this machine discovered as a server (`meshOffersFleetSync`). Chat only
+ * (`control_no_ssh`) keeps the controller off SSH, terminals, files and loopback previews.
  */
-export const MeshControllerRole = Schema.Literals(["control", "control_fleet_sync"]);
+export const MeshControllerRole = Schema.Literals([
+  "control",
+  "control_fleet_sync",
+  "control_no_ssh",
+]);
 export type MeshControllerRole = typeof MeshControllerRole.Type;
 
 /** A device that may control this server: an incoming grant. */
@@ -68,6 +73,10 @@ export const MeshStatus = Schema.Struct({
   pairings: Schema.Array(MeshPairing),
 });
 export type MeshStatus = typeof MeshStatus.Type;
+
+/** `GET /api/mesh/status/wait`: the status once its sequence moved past the one the caller had. */
+export const MeshStatusUpdate = Schema.Struct({ seq: Schema.Number, status: MeshStatus });
+export type MeshStatusUpdate = typeof MeshStatusUpdate.Type;
 
 /**
  * Whether approving `pairing` may grant fleet sync: only an incoming request from a machine this

@@ -17,7 +17,7 @@ import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import * as MeshApi from "~/mesh/api";
-import { meshSshStatusAtom, meshStatusAtom } from "~/mesh/state";
+import { meshSshStatusAtom, meshStatusAtomFor } from "~/mesh/state";
 import { meshRequestUpdate, meshServerUpdatesAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
@@ -229,9 +229,12 @@ function Comparison({ code }: { readonly code: string }) {
 export function MeshSettings() {
   const gt = useGT();
   const setting = useSearchableSetting();
-  const status = AsyncResult.getOrElse(useAtomValue(meshStatusAtom), () => null);
-  const refresh = useAtomRefresh(meshStatusAtom);
-  const canManage = useEnvironmentScope(usePrimaryEnvironmentId(), AuthAccessWriteScope);
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const status = AsyncResult.getOrElse(
+    useAtomValue(meshStatusAtomFor(primaryEnvironmentId)),
+    () => null,
+  );
+  const canManage = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -243,7 +246,6 @@ export function MeshSettings() {
       const error = Cause.squash(exit.cause);
       setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
     }
-    refresh();
     setPending(false);
   };
   const disabled = pending || !canManage;
@@ -352,10 +354,17 @@ export function MeshSettings() {
           control={
             <div className="flex flex-wrap justify-end gap-2">
               {pairing.direction === "incoming" && pairing.state === "pending"
-                ? action(gt`They match, approve`, {
+                ? action(gt`They match, approve full control`, {
                     _tag: "approvePairing",
                     requestId: pairing.requestId,
                     role: "control",
+                  })
+                : null}
+              {pairing.direction === "incoming" && pairing.state === "pending"
+                ? action(gt`They match, approve chat only`, {
+                    _tag: "approvePairing",
+                    requestId: pairing.requestId,
+                    role: "control_no_ssh",
                   })
                 : null}
               {pairing.direction === "incoming" &&
@@ -399,8 +408,10 @@ export function MeshSettings() {
           title={controller.name}
           description={
             controller.role === "control_fleet_sync"
-              ? gt`It can use this machine and sync with it.`
-              : gt`It can use this machine.`
+              ? gt`Full control. It can use this machine and sync with it.`
+              : controller.role === "control"
+                ? gt`Full control. It can use this machine.`
+                : gt`Chat only. No terminals, files, previews or SSH on this machine.`
           }
           control={action(
             gt`Revoke`,

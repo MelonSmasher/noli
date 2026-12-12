@@ -1,4 +1,4 @@
-import { type MeshError, meshOffersFleetSync } from "@noli/contracts";
+import { type MeshControllerRole, type MeshError, meshOffersFleetSync } from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -134,6 +134,19 @@ const decisionCommand = (name: string, description: string, op: "pair_confirm" |
     ),
   );
 
+/** The role `mesh approve` grants, or why the flags conflict. */
+export const approvalRole = (flags: {
+  readonly fleetSync: boolean;
+  readonly chatOnly: boolean;
+}): MeshControllerRole | { readonly conflict: string } =>
+  flags.chatOnly && flags.fleetSync
+    ? { conflict: "--chat-only and --fleet-sync cannot be combined: chat only never syncs." }
+    : flags.chatOnly
+      ? "control_no_ssh"
+      : flags.fleetSync
+        ? "control_fleet_sync"
+        : "control";
+
 const approveCommand = Command.make("approve", {
   ...authLocationFlags,
   requestId: requestIdArgument,
@@ -143,17 +156,25 @@ const approveCommand = Command.make("approve", {
     ),
     Flag.withDefault(false),
   ),
+  chatOnly: Flag.Boolean("chat-only").pipe(
+    Flag.withDescription(
+      "Let it chat only: no SSH, terminals, files or previews on this machine. Not with --fleet-sync.",
+    ),
+    Flag.withDefault(false),
+  ),
 }).pipe(
   Command.withDescription("Let the requesting device use this machine. Only when the emoji match."),
-  Command.withHandler((flags) =>
-    runWithHelper(flags, (control) =>
-      MeshControl.approvePairing(
-        control,
-        flags.requestId,
-        flags.fleetSync ? "control_fleet_sync" : "control",
-      ).pipe(Effect.andThen(control.status)),
-    ).pipe(Effect.flatMap((status) => printStatus(status, false))),
-  ),
+  Command.withHandler((flags) => {
+    const role = approvalRole(flags);
+    if (typeof role !== "string") {
+      return Effect.fail(new CliError.UserError({ cause: role, userMessage: role.conflict }));
+    }
+    return runWithHelper(flags, (control) =>
+      MeshControl.approvePairing(control, flags.requestId, role).pipe(
+        Effect.andThen(control.status),
+      ),
+    ).pipe(Effect.flatMap((status) => printStatus(status, false)));
+  }),
 );
 
 const pairCommand = Command.make("pair", {

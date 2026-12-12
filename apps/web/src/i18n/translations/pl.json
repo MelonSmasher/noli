@@ -16974,11 +16974,9 @@
   "322216b8e675261b": "Zatwierdzono. Oczekiwanie na potwierdzenie z drugiego komputera.",
   "4bfabb97a67736e5": "Sprawdź, czy oba komputery pokazują te same emoji, a następnie zatwierdź na drugim komputerze.",
   "bb35658abe39222e": "Drugi komputer zatwierdził. Potwierdź, że emoji są zgodne.",
-  "e8a8d80e300c7d7c": "Zgadzają się, zatwierdź",
   "1d0d61833a79934f": "Zgadzają się, potwierdź",
   "f574e91662aef3a8": "Odrzuć",
   "df07bd122123a912": "Ten komputer może z niego korzystać.",
-  "90084d9f03ef750f": "Może korzystać z tego komputera.",
   "7bfc46a97cf993ed": "W Twoim tailnecie, niesparowany.",
   "7b8eac4c9dbc0c15": "Offline.",
   "23a96c11e07eb8af": "Sparuj",
@@ -21755,7 +21753,6 @@
   "4b615738deb70c94": "Zaktualizuj wszystkie",
   "0884cb572e2ae0e6": "Ten serwer nie wpuszcza już tego urządzenia. Sparuj je ponownie.",
   "62a5f73f44c2e074": "Zgadzają się, zatwierdź z synchronizacją floty",
-  "27b930ff9efeba86": "Może korzystać z tego komputera i synchronizować się z nim.",
   "4033f03ee632a7e4": "Nie udało się otworzyć edytora",
   "dc957650006e4fb5": "Ta maszyna pozwala temu urządzeniu tylko na czat.",
   "20fa67b6b23c9af6": "Żaden zainstalowany tu edytor nie otwiera folderu na innej maszynie przez SSH",
@@ -21770,5 +21767,10 @@
     " jeszcze ich nie dołącza."
   ],
   "1ea71709e9dfa962": "Zapisz aliasy",
-  "5223508a865c2493": "Odśwież aliasy"
+  "5223508a865c2493": "Odśwież aliasy",
+  "024ebe57e2d68eee": "Zgadzają się, zatwierdź pełną kontrolę",
+  "3b6d5785c7fce689": "Zgadzają się, zatwierdź tylko czat",
+  "c92f9966b271885b": "Pełna kontrola. Może używać tej maszyny i synchronizować się z nią.",
+  "22ead0e4af301600": "Pełna kontrola. Może używać tej maszyny.",
+  "29d200ff8c731c05": "Tylko czat. Bez terminali, plików, podglądów i SSH na tej maszynie."
 }

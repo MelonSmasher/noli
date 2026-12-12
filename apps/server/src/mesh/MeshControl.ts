@@ -12,6 +12,8 @@ import * as MeshPaths from "./MeshPaths.ts";
 
 const MAX_MESSAGE_BYTES = 1 << 20;
 const CONTROL_TIMEOUT = "30 seconds";
+/** The helper's own cap on `status_wait`, kept under `CONTROL_TIMEOUT`. */
+export const MAX_STATUS_WAIT_MS = 25_000;
 
 /** The helper is not running, or its socket did not answer. Local work is unaffected. */
 export class MeshHelperUnavailableError extends Schema.TaggedError<MeshHelperUnavailableError>()(
@@ -145,6 +147,10 @@ export const HelperStatus = Schema.Struct({
 });
 export type HelperStatus = typeof HelperStatus.Type;
 
+/** `status_wait`'s answer: `status` is null when the wait timed out unchanged. */
+const HelperStatusWait = Schema.Struct({ seq: Schema.Number, status: Schema.NullOr(HelperStatus) });
+export type HelperStatusWait = typeof HelperStatusWait.Type;
+
 export type HelperRequest =
   | { readonly op: "status" | "login" | "disconnect" | "logout" | "discover" }
   | { readonly op: "pair_start"; readonly peer_id: string }
@@ -166,6 +172,7 @@ const decodeControlResponse = Schema.decodeUnknownEffect(ControlResponse);
 const decodeStatus = Schema.decodeUnknownEffect(HelperStatus);
 const decodePairing = Schema.decodeUnknownEffect(HelperPairing);
 const decodeSshInfo = Schema.decodeUnknownEffect(Schema.Struct({ host_key: Schema.String }));
+const decodeStatusWait = Schema.decodeUnknownEffect(HelperStatusWait);
 
 export class MeshControl extends Context.Service<
   MeshControl,
@@ -186,6 +193,14 @@ export class MeshControl extends Context.Service<
     readonly sshInfo: (instanceId: string) => Effect.Effect<string, MeshControlError>;
     /** Like `dial`, to the paired server's SSH service. A chat-only grant refuses it. */
     readonly sshDial: (instanceId: string) => Effect.Effect<NodeNet.Socket, MeshControlError>;
+    /**
+     * The status once its sequence number differs from `afterSeq` (0 answers at once), or
+     * `status: null` with `seq: afterSeq` when `timeoutMs` (at most 25 s) passed unchanged.
+     */
+    readonly statusWait: (
+      afterSeq: number,
+      timeoutMs: number,
+    ) => Effect.Effect<HelperStatusWait, MeshControlError>;
   }
 >()("noli/mesh/MeshControl") {}
 
@@ -284,6 +299,16 @@ const make = Effect.gen(function* () {
     }),
     sshDial: Effect.fn("MeshControl.sshDial")(function* (instanceId) {
       return (yield* call({ op: "ssh_dial", instance_id: instanceId }, true)).socket;
+    }),
+    statusWait: Effect.fn("MeshControl.statusWait")(function* (afterSeq, timeoutMs) {
+      const timeout = Math.min(Math.max(0, Math.floor(timeoutMs)), MAX_STATUS_WAIT_MS);
+      const { value } = yield* call(
+        { op: "status_wait", after_seq: afterSeq, timeout_ms: timeout },
+        false,
+      );
+      return yield* decodeStatusWait(value).pipe(
+        Effect.mapError((cause) => new MeshHelperProtocolError({ cause })),
+      );
     }),
   });
 });

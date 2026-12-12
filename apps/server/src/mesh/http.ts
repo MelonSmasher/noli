@@ -126,18 +126,21 @@ export const layerSessionRoute = HttpRouter.add(
 
 /**
  * `/api/mesh/update` answers only a controller through the ingress whose Mesh grant here carries
- * environment:maintain. Every grant carries the same scopes, that one among them: holding a
- * grant is the port plan's "full control". Unversioned, so an older server can still update.
+ * environment:maintain: full control does, chat only does not. Unversioned, so an older server
+ * can still update.
  */
 const updateRefusal = Effect.fnUntraced(function* () {
   const ingress = yield* MeshIngress.MeshIngress;
   const peer = ingress.peerOf(yield* HttpServerRequest.HttpServerRequest);
   if (Option.isNone(peer)) return Option.some(notFound);
   const status = yield* (yield* MeshControl.MeshControl).status.pipe(Effect.option);
-  const granted =
-    Option.exists(status, (helper) =>
-      helper.controllers.some((grant) => grant.controller_id === peer.value.controllerId),
-    ) && MeshSessions.MESH_CONTROLLER_SCOPES.includes(AuthEnvironmentMaintainScope);
+  const granted = Option.exists(status, (helper) =>
+    helper.controllers.some(
+      (grant) =>
+        grant.controller_id === peer.value.controllerId &&
+        MeshSessions.meshControllerScopes(grant.role).includes(AuthEnvironmentMaintainScope),
+    ),
+  );
   return granted ? Option.none() : Option.some(HttpServerResponse.empty({ status: 403 }));
 });
 
@@ -206,6 +209,24 @@ const layerStatusRoute = HttpRouter.add(
   Effect.gen(function* () {
     if (!(yield* localSession(AuthAccessReadScope))) return unauthorized;
     return HttpServerResponse.jsonUnsafe(yield* (yield* Mesh.Mesh).status, { headers: NO_STORE });
+  }),
+);
+
+/**
+ * A long poll for clients outside the WebSocket (this machine's connection list): answers once
+ * the helper's status moved past `after`, or with the same status after 25 s.
+ */
+const layerStatusWaitRoute = HttpRouter.add(
+  "GET",
+  "/api/mesh/status/wait",
+  Effect.gen(function* () {
+    if (!(yield* localSession(AuthAccessReadScope))) return unauthorized;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const after = Number(new URL(request.url, "http://mesh.invalid").searchParams.get("after"));
+    return HttpServerResponse.jsonUnsafe(
+      yield* (yield* Mesh.Mesh).waitStatus(Number.isSafeInteger(after) ? after : -1),
+      { headers: NO_STORE },
+    );
   }),
 );
 
@@ -305,6 +326,7 @@ export const layerRoutes = Layer.mergeAll(
   layerSessionRoute,
   layerUpdateRoutes,
   layerStatusRoute,
+  layerStatusWaitRoute,
   layerCommandRoute,
   layerRouteRoute,
   layerSshRoutes,

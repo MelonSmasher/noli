@@ -1,21 +1,32 @@
-import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
-import { Atom } from "effect/reactivity";
+import { createEnvironmentRpcSubscriptionAtomFamily } from "@noli/client-runtime/state/runtime";
+import { type EnvironmentId, type MeshStatus, WS_METHODS } from "@noli/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
 
+import { connectionAtomRuntime } from "../connection/runtime";
 import * as MeshApi from "./api";
 
-// An incoming pairing request appears without anything on this device asking for it.
-const STATUS_POLL_INTERVAL = "2 seconds";
-
 /**
- * Polls only while something shows it. Null while this machine's server is unreachable, so a
- * dropped poll does not end the stream.
+ * This machine's Mesh status, pushed by its own server as the helper reports changes; an
+ * incoming pairing request appears without anything here asking for it. Subscribed only while
+ * something shows it.
  */
-export const meshStatusAtom = Atom.make(
-  Stream.tick(STATUS_POLL_INTERVAL).pipe(
-    Stream.mapEffect(() => MeshApi.status.pipe(Effect.orElseSucceed(() => null))),
-  ),
-).pipe(Atom.withLabel("mesh:status"));
+const meshStatusAtom = createEnvironmentRpcSubscriptionAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:mesh:status",
+  tag: WS_METHODS.subscribeMeshStatus,
+  idleTtlMs: 5_000,
+});
+
+const NO_MESH_STATUS = Atom.make<AsyncResult.AsyncResult<MeshStatus, unknown>>(
+  AsyncResult.initial(),
+).pipe(Atom.withLabel("mesh:status:none"));
+
+/** The status from this machine's own server, the primary environment. */
+export const meshStatusAtomFor = (
+  primaryEnvironmentId: EnvironmentId | null,
+): Atom.Atom<AsyncResult.AsyncResult<MeshStatus, unknown>> =>
+  primaryEnvironmentId === null
+    ? NO_MESH_STATUS
+    : meshStatusAtom({ environmentId: primaryEnvironmentId, input: {} });
 
 /**
  * This machine's OpenSSH aliases for its paired machines, read again whenever the paired
