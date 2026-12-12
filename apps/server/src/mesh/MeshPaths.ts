@@ -28,18 +28,22 @@ export class MeshPaths extends Context.Service<
 
 /**
  * Sockets live outside the home because a home path can exceed what a socket address holds.
- * The directory name is derived from the home, so two homes never share a helper.
+ * The directory name is derived from the home, so two homes never share a helper. macOS's
+ * temporary directory is itself long, so `/tmp` is the last resort; the owner-only check in
+ * `make` refuses a directory another user created there.
  */
 export function deriveMeshPaths(input: {
   readonly stateDir: string;
   readonly runtimeDir: string | undefined;
 }): MeshPaths["Service"] {
   const key = NodeCrypto.createHash("sha256").update(input.stateDir).digest("hex").slice(0, 16);
-  const preferred = NodePath.join(input.runtimeDir || NodeOS.tmpdir(), `noli-mesh-${key}`);
+  const candidates = [input.runtimeDir, NodeOS.tmpdir(), "/tmp"]
+    .filter((dir): dir is string => Boolean(dir))
+    .map((dir) => NodePath.join(dir, `noli-mesh-${key}`));
   const socketDir =
-    Buffer.byteLength(NodePath.join(preferred, "mesh-ingress.sock")) <= MAX_SOCKET_PATH_BYTES
-      ? preferred
-      : NodePath.join(NodeOS.tmpdir(), `noli-mesh-${key}`);
+    candidates.find(
+      (dir) => Buffer.byteLength(NodePath.join(dir, "mesh-ingress.sock")) <= MAX_SOCKET_PATH_BYTES,
+    ) ?? candidates.at(-1)!;
   return {
     stateDir: NodePath.join(input.stateDir, "mesh"),
     controlPath: NodePath.join(socketDir, "mesh.sock"),
