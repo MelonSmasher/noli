@@ -132,13 +132,25 @@ if (gate === "removal") {
     "packages/ssh",
     "packages/tailscale",
     "apps/desktop/src/ssh",
-    "apps/desktop/src/updates",
     "apps/web/src/cloud",
     "apps/web/src/components/clerk",
     "apps/web/src/components/cloud",
     "packages/client-runtime/src/relay",
   ]) {
     check(!fs.existsSync(path.join(ROOT, dir)), `${dir} is gone`);
+  }
+  // Noli's updater lives in apps/desktop/src/updates now; T3's own files there must stay gone.
+  for (const file of [
+    "DesktopRemoteUpdates.ts",
+    "DesktopUpdatePolicy.ts",
+    "githubUpdateFeed.ts",
+    "releaseNotes.ts",
+    "remoteUpdateFlow.ts",
+    "updateChannels.ts",
+    "updateMachine.ts",
+  ]) {
+    const at = `apps/desktop/src/updates/${file}`;
+    check(!fs.existsSync(path.join(ROOT, at)), `${at} (T3's updater) is gone`);
   }
   const manifests = execFileSync(
     "git",
