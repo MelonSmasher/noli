@@ -119,6 +119,7 @@ import * as EventStore from "../src/orchestration-v2/EventStore.ts";
 import * as OrchestrationHttp from "../src/orchestration-v2/http.ts";
 import * as Mesh from "../src/mesh/Mesh.ts";
 import * as FleetSync from "../src/fleet/FleetSync.ts";
+import * as ThreadReferences from "../src/references/ThreadReferences.ts";
 import * as AccountStore from "../src/accounts/AccountStore.ts";
 import { FleetSecretSync } from "../src/fleet/FleetSecretSync.ts";
 import * as ForgeAccounts from "../src/forge/ForgeAccounts.ts";
@@ -1369,6 +1370,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(DatabaseStorage.DatabaseStorage)({}),
         Layer.mock(Mesh.Mesh)({}),
         Layer.mock(FleetSync.FleetSync)({}),
+        Layer.mock(ThreadReferences.ThreadReferences)({}),
         Layer.mock(AccountStore.AccountStore)({}),
         Layer.mock(FleetSecretSync)({}),
         Layer.mock(ForgeAccounts.ForgeAccounts)({}),

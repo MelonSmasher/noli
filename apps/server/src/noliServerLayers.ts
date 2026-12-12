@@ -18,6 +18,7 @@ import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ForgeGitCredentials from "./forge/ForgeGitCredentials.ts";
 import * as ForgeProfiles from "./forge/ForgeProfiles.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
+import * as OrchestratorMcpService from "./mcp/OrchestratorMcpService.ts";
 import * as MeshHttp from "./mesh/http.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as MeshControl from "./mesh/MeshControl.ts";
@@ -28,11 +29,15 @@ import * as MeshPaths from "./mesh/MeshPaths.ts";
 import * as MeshSessions from "./mesh/MeshSessions.ts";
 import * as MeshSsh from "./mesh/MeshSsh.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as AgentInstructions from "./provider/AgentInstructions.ts";
 import * as BundledSkills from "./provider/BundledSkills.ts";
 import * as CodexTokenSharingRetirement from "./provider/CodexTokenSharingRetirement.ts";
 import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
 import * as AccountResolver from "./routing/AccountResolver.ts";
+import * as ReferenceStore from "./references/ReferenceStore.ts";
+import * as ThreadReferenceHost from "./references/ThreadReferenceHost.ts";
+import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as UserService from "./service/UserService.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 
@@ -124,5 +129,17 @@ export const provideManagedToolStore = Layer.provideMerge(ManagedTools.layerShar
 export const layerHeadlessUpdate = HeadlessUpdate.layer().pipe(Layer.provide(UserService.layer));
 
 export const layerRoutes = Layer.mergeAll(MeshHttp.layerRoutes, FleetHttp.layer);
+
+// Live thread references, provided with the routes, where threads and `/mcp`'s reads exist. The
+// grants live in the fleet database; other machines reach them through the helper's context socket.
+export const layerThreadReferences = ThreadReferences.layerWithIngress.pipe(
+  Layer.provide(ReferenceStore.layer),
+  Layer.provide(
+    ThreadReferenceHost.layer.pipe(
+      Layer.provide(OrchestratorMcpService.layer),
+      Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+    ),
+  ),
+);
 
 export const layerMeshHelper = MeshHelper.layer.pipe(Layer.provide(MeshPaths.layer));

@@ -26,6 +26,9 @@ export class MeshPaths extends Context.Service<
   }
 >()("noli/mesh/MeshPaths") {}
 
+/** Where the helper hands in scoped context requests: Mesh Core derives it from the ingress. */
+export const contextIngressPath = (ingressPath: string) => `${ingressPath}.context`;
+
 /**
  * Sockets live outside the home because a home path can exceed what a socket address holds.
  * The directory name is derived from the home, so two homes never share a helper. macOS's
@@ -42,7 +45,9 @@ export function deriveMeshPaths(input: {
     .map((dir) => NodePath.join(dir, `noli-mesh-${key}`));
   const socketDir =
     candidates.find(
-      (dir) => Buffer.byteLength(NodePath.join(dir, "mesh-ingress.sock")) <= MAX_SOCKET_PATH_BYTES,
+      (dir) =>
+        Buffer.byteLength(contextIngressPath(NodePath.join(dir, "mesh-ingress.sock"))) <=
+        MAX_SOCKET_PATH_BYTES,
     ) ?? candidates.at(-1)!;
   return {
     stateDir: NodePath.join(input.stateDir, "mesh"),

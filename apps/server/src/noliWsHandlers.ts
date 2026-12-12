@@ -4,16 +4,20 @@ import type { RpcGroup } from "effect/rpc";
 
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { accountsViewChanges } from "./accounts/accountsView.ts";
+import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
+import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as ServerSettings from "./serverSettings.ts";
 
-// Noli's Mesh, Fleet, Accounts and ManagedTools RPC handlers, which ws.ts spreads into its
-// handler object.
-export const makeNoliWsHandlers = Effect.gen(function* () {
+// Noli's Mesh, Fleet, Accounts, ManagedTools and thread reference RPC handlers, which ws.ts
+// spreads into its handler object.
+export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
+  session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
+) {
   const mesh = yield* Mesh.Mesh;
   const fleetSync = yield* FleetSync.FleetSync;
   const accountStore = yield* AccountStore.AccountStore;
@@ -21,9 +25,18 @@ export const makeNoliWsHandlers = Effect.gen(function* () {
   const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
   const managedTools = yield* ManagedTools.ManagedTools;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const threadReferences = yield* ThreadReferences.ThreadReferences;
+  // A grant names the controller that asked for it, so re-pairing that controller revokes it.
+  const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
     [WS_METHODS.meshUpdateStatus]: ({ instanceId }) => mesh.updateStatus(instanceId),
     [WS_METHODS.meshRequestUpdate]: ({ instanceId }) => mesh.requestUpdate(instanceId),
+    [WS_METHODS.threadReferencesPrepare]: (input) => threadReferences.prepare(input),
+    [WS_METHODS.threadReferencesDelegate]: (input) =>
+      threadReferences.delegate(input, controllerId),
+    [WS_METHODS.threadReferencesActivate]: (input) => threadReferences.activate(input),
+    [WS_METHODS.threadReferencesRevoke]: (input) => threadReferences.revoke(input),
+    [WS_METHODS.threadReferencesStatus]: (input) => threadReferences.status(input),
     [WS_METHODS.fleetSetGrant]: (input) => fleetSync.setGrant(input),
     [WS_METHODS.fleetResolveConflict]: (input) => fleetSync.resolveConflict(input),
     [WS_METHODS.fleetApproveKey]: ({ transport }) => fleetSync.approveKey(transport),

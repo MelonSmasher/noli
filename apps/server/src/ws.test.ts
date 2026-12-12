@@ -139,6 +139,7 @@ import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
+import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
@@ -1668,6 +1669,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(Mesh.Mesh)({}),
   Layer.mock(FleetSync.FleetSync)({}),
+  Layer.mock(ThreadReferences.ThreadReferences)({}),
   Layer.mock(AccountStore.AccountStore)({}),
   Layer.mock(FleetSecretSync)({}),
   Layer.mock(ForgeAccounts.ForgeAccounts)({}),

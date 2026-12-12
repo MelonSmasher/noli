@@ -24,6 +24,14 @@ const STATUS: MeshControl.HelperStatus = {
   pairings: [],
 };
 
+/** An answer the helper sends as `{ ok: false, error: text }`. */
+class Refusal {
+  readonly text: string;
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
 /** A helper control socket that answers each request line with `answer(request)`. */
 const withHelper = <A, E>(
   answer: (request: Record<string, unknown>) => unknown,
@@ -44,7 +52,10 @@ const withHelper = <A, E>(
           if (newline < 0) return;
           const request = JSON.parse(buffer.slice(0, newline)) as Record<string, unknown>;
           requests.push(request);
-          socket.end(`${JSON.stringify({ ok: true, value: answer(request) })}\n`);
+          const answered = answer(request);
+          socket.end(
+            `${JSON.stringify(answered instanceof Refusal ? { ok: false, error: answered.text } : { ok: true, value: answered })}\n`,
+          );
         });
       });
       server.listen(NodePath.join(directory, "mesh.sock"), () =>
@@ -97,6 +108,40 @@ it.live("status_wait answers a change with its status, and a timeout with none",
           { op: "status_wait", after_seq: 0, timeout_ms: MeshControl.MAX_STATUS_WAIT_MS },
           { op: "status_wait", after_seq: 4, timeout_ms: 1_000 },
         ]);
+      }),
+  ),
+);
+
+it.live("a scoped context request names only the server, and a refusal reads as denied", () =>
+  withHelper(
+    (request) => {
+      const payload = request.payload as { readonly reference_id: string };
+      if (payload.reference_id === "r".repeat(64)) return new Refusal("context request denied");
+      if (payload.reference_id === "u".repeat(64)) return new Refusal("context peer unavailable");
+      return { active: true };
+    },
+    (control, sent) =>
+      Effect.gen(function* () {
+        const server = "a".repeat(64);
+        const answered = yield* control.contextRequest(server, {
+          op: "check",
+          reference_id: "c".repeat(64),
+        });
+        expect(answered).toEqual({ active: true });
+        expect(sent).toEqual([
+          {
+            op: "context_request",
+            instance_id: server,
+            payload: { op: "check", reference_id: "c".repeat(64) },
+          },
+        ]);
+
+        const outcome = (referenceId: string) =>
+          control
+            .contextRequest(server, { op: "inspect", reference_id: referenceId })
+            .pipe(Effect.match({ onFailure: (error) => error._tag, onSuccess: () => "answered" }));
+        expect(yield* outcome("r".repeat(64))).toBe("MeshHelperDeniedError");
+        expect(yield* outcome("u".repeat(64))).toBe("MeshHelperRejectedError");
       }),
   ),
 );

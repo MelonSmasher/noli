@@ -7,6 +7,7 @@ import * as Schema from "effect/Schema";
 
 import { type MeshControllerRole, MeshError, meshOffersFleetSync } from "@noli/contracts";
 
+import type { MeshContextRequest } from "./MeshContextIngress.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 
 const MAX_MESSAGE_BYTES = 1 << 20;
@@ -72,6 +73,8 @@ export class MeshHelperChatOnlyError extends Schema.TaggedError<MeshHelperChatOn
 // Mesh Core's `ErrDenied` and `ErrSSHNotGranted`; the control protocol has no error codes.
 const HELPER_DENIED_TEXT = "the paired server refused this device; pair with it again";
 const HELPER_SSH_NOT_GRANTED_TEXT = "the paired server does not allow SSH for this device";
+// Mesh Core's `decodeContextResponse`: the referenced server refused this scoped request.
+const HELPER_CONTEXT_DENIED_TEXT = "context request denied";
 
 export type MeshControlError =
   | MeshHelperUnavailableError
@@ -143,6 +146,8 @@ export const HelperStatus = Schema.Struct({
     }),
   ),
   pairings: Schema.Array(HelperPairing),
+  /** 1 when the helper relays scoped context requests (`context_request`); absent before that. */
+  context_api: Schema.optionalKey(Schema.Number),
 });
 export type HelperStatus = typeof HelperStatus.Type;
 
@@ -200,6 +205,15 @@ export class MeshControl extends Context.Service<
       afterSeq: number,
       timeoutMs: number,
     ) => Effect.Effect<HelperStatusWait, MeshControlError>;
+    /**
+     * One scoped request to the server with this instance id, answered by its context endpoint.
+     * Needs no pairing or tunnel; that server authorizes the request by the reference it names.
+     * Interrupting it closes the socket, which cancels the request on both machines.
+     */
+    readonly contextRequest: (
+      instanceId: string,
+      payload: MeshContextRequest,
+    ) => Effect.Effect<unknown, MeshControlError>;
   }
 >()("noli/mesh/MeshControl") {}
 
@@ -308,6 +322,20 @@ const make = Effect.gen(function* () {
       return yield* decodeStatusWait(value).pipe(
         Effect.mapError((cause) => new MeshHelperProtocolError({ cause })),
       );
+    }),
+    contextRequest: Effect.fn("MeshControl.contextRequest")(function* (instanceId, payload) {
+      const { value } = yield* call(
+        { op: "context_request", instance_id: instanceId, payload },
+        false,
+      ).pipe(
+        Effect.catchTags({
+          MeshHelperRejectedError: (error) =>
+            Effect.fail(
+              error.detail === HELPER_CONTEXT_DENIED_TEXT ? new MeshHelperDeniedError({}) : error,
+            ),
+        }),
+      );
+      return value;
     }),
   });
 });

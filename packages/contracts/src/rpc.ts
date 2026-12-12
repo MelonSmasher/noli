@@ -441,6 +441,16 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { MeshError, MeshServerInput, MeshStatus, MeshUpdateStatus } from "./mesh.ts";
 import {
+  ThreadReferenceActivateInput,
+  ThreadReferenceDelegateInput,
+  ThreadReferenceEndpoint,
+  ThreadReferenceError,
+  ThreadReferenceGrant,
+  ThreadReferencePrepareInput,
+  ThreadReferenceStatus,
+  ThreadReferenceTarget,
+} from "./threadReferences.ts";
+import {
   FleetApproveKeyInput,
   FleetResolveConflictInput,
   FleetRpcError,
@@ -601,6 +611,11 @@ export const WS_METHODS = {
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   meshUpdateStatus: "mesh.updateStatus",
   meshRequestUpdate: "mesh.requestUpdate",
+  threadReferencesPrepare: "threadReferences.prepare",
+  threadReferencesDelegate: "threadReferences.delegate",
+  threadReferencesActivate: "threadReferences.activate",
+  threadReferencesRevoke: "threadReferences.revoke",
+  threadReferencesStatus: "threadReferences.status",
   fleetSetGrant: "fleet.setGrant",
   fleetResolveConflict: "fleet.resolveConflict",
   fleetApproveKey: "fleet.approveKey",
@@ -986,6 +1001,39 @@ const WsMeshRequestUpdateRpc = Rpc.make(WS_METHODS.meshRequestUpdate, {
   payload: MeshServerInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
+});
+
+/** On the destination: the endpoint a source machine grants a reference to. */
+const WsThreadReferencesPrepareRpc = Rpc.make(WS_METHODS.threadReferencesPrepare, {
+  payload: ThreadReferencePrepareInput,
+  success: ThreadReferenceEndpoint,
+  error: Schema.Union([ThreadReferenceError, EnvironmentAuthorizationError]),
+});
+
+/** On the source: issues a grant to read this thread from the destination thread. */
+const WsThreadReferencesDelegateRpc = Rpc.make(WS_METHODS.threadReferencesDelegate, {
+  payload: ThreadReferenceDelegateInput,
+  success: ThreadReferenceGrant,
+  error: Schema.Union([ThreadReferenceError, EnvironmentAuthorizationError]),
+});
+
+/** On the destination: fetches the grant from its source and keeps it for the thread's next send. */
+const WsThreadReferencesActivateRpc = Rpc.make(WS_METHODS.threadReferencesActivate, {
+  payload: ThreadReferenceActivateInput,
+  success: ThreadReferenceGrant,
+  error: Schema.Union([ThreadReferenceError, EnvironmentAuthorizationError]),
+});
+
+/** On either end. Irreversible. */
+const WsThreadReferencesRevokeRpc = Rpc.make(WS_METHODS.threadReferencesRevoke, {
+  payload: ThreadReferenceTarget,
+  error: Schema.Union([ThreadReferenceError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadReferencesStatusRpc = Rpc.make(WS_METHODS.threadReferencesStatus, {
+  payload: ThreadReferenceTarget,
+  success: ThreadReferenceStatus,
+  error: Schema.Union([ThreadReferenceError, EnvironmentAuthorizationError]),
 });
 
 /** Shares or withholds one replication domain with one peer. Local administrators only. */
@@ -2652,6 +2700,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReclaimDatabaseSpaceRpc,
   WsMeshUpdateStatusRpc,
   WsMeshRequestUpdateRpc,
+  WsThreadReferencesPrepareRpc,
+  WsThreadReferencesDelegateRpc,
+  WsThreadReferencesActivateRpc,
+  WsThreadReferencesRevokeRpc,
+  WsThreadReferencesStatusRpc,
   WsFleetSetGrantRpc,
   WsFleetResolveConflictRpc,
   WsFleetApproveKeyRpc,

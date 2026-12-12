@@ -276,6 +276,7 @@ export const make = Effect.gen(function* () {
       voicePcm16: true,
       serverBrowser: true,
       peerLinks: true,
+      threadReferences: true,
       threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,

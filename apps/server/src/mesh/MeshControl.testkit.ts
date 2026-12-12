@@ -26,6 +26,7 @@ export const layer = (
       dial: unavailable,
       sshInfo: unavailable,
       sshDial: unavailable,
+      contextRequest: unavailable,
       statusWait: (afterSeq) =>
         afterSeq === 0
           ? Effect.map(status, (current) => ({ seq: 1, status: current }))

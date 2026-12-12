@@ -1,6 +1,6 @@
 import { afterEach, assert, it } from "@effect/vitest";
 
-import { deriveMeshPaths } from "./MeshPaths.ts";
+import { contextIngressPath, deriveMeshPaths } from "./MeshPaths.ts";
 
 const originalTmpdir = process.env.TMPDIR;
 afterEach(() => {
@@ -17,6 +17,17 @@ it("keeps the sockets under /tmp when every other directory is too long for a so
   });
   assert.match(paths.ingressPath, /^\/tmp\/noli-mesh-[0-9a-f]{16}\/mesh-ingress\.sock$/);
   assert.isAtMost(Buffer.byteLength(paths.ingressPath), 100);
+});
+
+it("sizes the socket directory for the context socket, the longest beside the ingress", () => {
+  // The ingress alone would fit here (96 bytes); its `.context` sibling would not (104).
+  process.env.TMPDIR = `/${"t".repeat(49)}`;
+  const paths = deriveMeshPaths({
+    stateDir: "/home/someone/.noli/userdata",
+    runtimeDir: undefined,
+  });
+  assert.match(paths.ingressPath, /^\/tmp\/noli-mesh-[0-9a-f]{16}\/mesh-ingress\.sock$/);
+  assert.isAtMost(Buffer.byteLength(contextIngressPath(paths.ingressPath)), 100);
 });
 
 it("prefers the runtime directory when the socket path fits", () => {

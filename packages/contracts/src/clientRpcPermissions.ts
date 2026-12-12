@@ -35,6 +35,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.meshUpdateStatus]: AuthAccessWriteScope,
   [WS_METHODS.meshRequestUpdate]: AuthAccessWriteScope,
   [WS_METHODS.subscribeMeshStatus]: AuthAccessWriteScope,
+  // A live reference lets one thread's agent read another thread: the bar of running a thread.
+  [WS_METHODS.threadReferencesPrepare]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadReferencesDelegate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadReferencesActivate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadReferencesRevoke]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadReferencesStatus]: AuthOrchestrationReadScope,
   // Mesh sessions never hold access:write, so grants and keys change only at this machine.
   [WS_METHODS.fleetSetGrant]: AuthAccessWriteScope,
   [WS_METHODS.fleetApproveKey]: AuthAccessWriteScope,

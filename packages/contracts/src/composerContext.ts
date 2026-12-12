@@ -14,6 +14,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { ThreadReferenceId } from "./threadReferences.ts";
 import { GUEST_MESSAGE_MAX_LENGTH, GUEST_NAME_MAX_LENGTH } from "./guestShare.ts";
 
 /** Image and file records reference `ChatAttachment` ids, never bytes. */
@@ -231,6 +232,8 @@ export const ThreadContextRecord = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: ContextLabel,
+  /** A live reference the source machine granted to the thread this message is sent in. */
+  referenceId: Schema.optionalKey(ThreadReferenceId),
 });
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
 
@@ -256,6 +259,8 @@ export const ResponseContextRecord = Schema.Struct({
   /** Where the response is and how it starts, as the reader saw it. */
   citation: AssistantCitation,
   itemId: TurnItemId,
+  /** A live reference to the cited thread, when it is on another machine. */
+  referenceId: Schema.optionalKey(ThreadReferenceId),
   /** The subagents whose results that response reported on. */
   subagents: Schema.optional(
     Schema.Array(
