@@ -20,21 +20,40 @@ function localToken(env) {
     process.execPath,
     [
       path.join(ROOT, "apps/server/dist/bin.mjs"),
-      "auth", "session", "issue", "--base-dir", ENV[env].base, "--token-only", "--label", "mesh-check", "--ttl", "10m",
+      "auth",
+      "session",
+      "issue",
+      "--base-dir",
+      ENV[env].base,
+      "--token-only",
+      "--label",
+      "mesh-check",
+      "--ttl",
+      "10m",
     ],
     { encoding: "utf8", env: { ...process.env, DO_NOT_TRACK: "1" } },
-  ).trim().split("\n").at(-1);
+  )
+    .trim()
+    .split("\n")
+    .at(-1);
   return tokens[env];
 }
 async function api(env, method, route, body) {
   const response = await fetch(`${ENV[env].url}${route}`, {
     method,
-    headers: { authorization: `Bearer ${localToken(env)}`, ...(body ? { "content-type": "application/json" } : {}) },
+    headers: {
+      authorization: `Bearer ${localToken(env)}`,
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const text = await response.text();
   let json;
-  try { json = text ? JSON.parse(text) : null; } catch { json = text; }
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = text;
+  }
   return { status: response.status, json };
 }
 const status = async (env) => (await api(env, "GET", "/api/mesh/status")).json;
@@ -43,7 +62,9 @@ const command = (env, body) => api(env, "POST", "/api/mesh/command", body);
 const step = process.argv[2] ?? "route";
 const a = await status("a");
 const b = await status("b");
-console.log(`A ${a.name} ${a.instanceId.slice(0, 8)} ${a.state} | B ${b.name} ${b.instanceId.slice(0, 8)} ${b.state}`);
+console.log(
+  `A ${a.name} ${a.instanceId.slice(0, 8)} ${a.state} | B ${b.name} ${b.instanceId.slice(0, 8)} ${b.state}`,
+);
 assert(a.available && a.state === "online", "A's helper is online");
 assert(b.available && b.state === "online", "B's helper is online");
 
@@ -53,96 +74,245 @@ if (step === "pair") {
   assert(peer !== undefined && peer.online, `A discovers B as "${peer?.name}"`);
   const started = await command("a", { _tag: "startPairing", peerId: peer.peerId });
   assert(started.status === 200, "A starts pairing");
-  const outgoing = started.json.pairings.find((p) => p.direction === "outgoing" && p.instanceId === b.instanceId && p.state === "pending");
+  const outgoing = started.json.pairings.find(
+    (p) => p.direction === "outgoing" && p.instanceId === b.instanceId && p.state === "pending",
+  );
   let incoming;
   for (let i = 0; i < 40 && !incoming; i++) {
     await sleep(250);
     incoming = (await status("b")).pairings.find((p) => p.requestId === outgoing.requestId);
   }
-  assert(incoming?.direction === "incoming" && incoming.state === "pending", "B shows the incoming request");
-  assert(incoming.code === outgoing.code && /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/.test(outgoing.code), `both sides computed the same comparison code ${outgoing.code}`);
-  assert((await command("b", { _tag: "approvePairing", requestId: outgoing.requestId })).status === 200, "B approves");
+  assert(
+    incoming?.direction === "incoming" && incoming.state === "pending",
+    "B shows the incoming request",
+  );
+  assert(
+    incoming.code === outgoing.code && /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/.test(outgoing.code),
+    `both sides computed the same comparison code ${outgoing.code}`,
+  );
+  assert(
+    (await command("b", { _tag: "approvePairing", requestId: outgoing.requestId })).status === 200,
+    "B approves",
+  );
   for (let i = 0; i < 40; i++) {
     await sleep(250);
-    if ((await status("a")).pairings.find((p) => p.requestId === outgoing.requestId)?.state === "approved") break;
+    if (
+      (await status("a")).pairings.find((p) => p.requestId === outgoing.requestId)?.state ===
+      "approved"
+    )
+      break;
   }
-  assert((await command("a", { _tag: "confirmPairing", requestId: outgoing.requestId })).status === 200, "A confirms");
+  assert(
+    (await command("a", { _tag: "confirmPairing", requestId: outgoing.requestId })).status === 200,
+    "A confirms",
+  );
   await sleep(500);
-  assert((await status("a")).servers.some((s) => s.instanceId === b.instanceId), "A lists B as a paired server");
-  assert((await status("b")).controllers.some((c) => c.controllerId === a.instanceId), "B lists A as a controller");
+  assert(
+    (await status("a")).servers.some((s) => s.instanceId === b.instanceId),
+    "A lists B as a paired server",
+  );
+  assert(
+    (await status("b")).controllers.some((c) => c.controllerId === a.instanceId),
+    "B lists A as a controller",
+  );
 }
 
 if (step === "pair" || step === "route") {
   const opened = await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId });
-  assert(opened.status === 200 && opened.json.httpBaseUrl.startsWith("http://127.0.0.1:"), `A opens a route to B (${opened.status} ${JSON.stringify(opened.json).slice(0, 90)})`);
+  assert(
+    opened.status === 200 && opened.json.httpBaseUrl.startsWith("http://127.0.0.1:"),
+    `A opens a route to B (${opened.status} ${JSON.stringify(opened.json).slice(0, 90)})`,
+  );
   const { httpBaseUrl, bearerToken } = opened.json;
-  const descriptor = await (await fetch(`${httpBaseUrl}/.well-known/t3/environment`)).json();
+  // The descriptor moved to /.well-known/noli/ with the rename; older builds serve /.well-known/t3/.
+  const described = await fetch(`${httpBaseUrl}/.well-known/noli/environment`);
+  const descriptor = await (
+    described.ok ? described : await fetch(`${httpBaseUrl}/.well-known/t3/environment`)
+  ).json();
   assert(descriptor.label === b.name, `the route answers as B's environment "${descriptor.label}"`);
-  const session = await (await fetch(`${httpBaseUrl}/api/auth/session`, { headers: { authorization: `Bearer ${bearerToken}` } })).json();
-  assert(session.authenticated === true, "B accepts the session it issued for A's Mesh identity, with no pairing code");
+  const session = await (
+    await fetch(`${httpBaseUrl}/api/auth/session`, {
+      headers: { authorization: `Bearer ${bearerToken}` },
+    })
+  ).json();
+  assert(
+    session.authenticated === true,
+    "B accepts the session it issued for A's Mesh identity, with no pairing code",
+  );
   const anonymous = await (await fetch(`${httpBaseUrl}/api/auth/session`)).json();
-  assert(anonymous.authenticated === false, "the route alone is not a credential: no token, no session");
-  const foreign = await (await fetch(`${httpBaseUrl}/api/auth/session`, { headers: { authorization: `Bearer ${localToken("b")}` } })).json();
+  assert(
+    anonymous.authenticated === false,
+    "the route alone is not a credential: no token, no session",
+  );
+  const foreign = await (
+    await fetch(`${httpBaseUrl}/api/auth/session`, {
+      headers: { authorization: `Bearer ${localToken("b")}` },
+    })
+  ).json();
   assert(foreign.authenticated === false, "B's own local token is refused on the Mesh ingress");
-  const offIngress = await (await fetch(`${ENV.b.url}/api/auth/session`, { headers: { authorization: `Bearer ${bearerToken}` } })).json();
-  assert(offIngress.authenticated === false, "the Mesh session is refused on B's loopback listener");
-  for (const [method, route] of [["GET", "/"], ["POST", "/oauth/token"], ["POST", "/api/auth/browser-session"], ["GET", "/mcp"], ["POST", "/api/auth/pairing-token"]]) {
-    const response = await fetch(`${httpBaseUrl}${route}`, { method, headers: { authorization: `Bearer ${bearerToken}` } });
-    assert(response.status === 404, `B's ${method} ${route} does not exist for a Mesh controller (${response.status})`);
+  const offIngress = await (
+    await fetch(`${ENV.b.url}/api/auth/session`, {
+      headers: { authorization: `Bearer ${bearerToken}` },
+    })
+  ).json();
+  assert(
+    offIngress.authenticated === false,
+    "the Mesh session is refused on B's loopback listener",
+  );
+  for (const [method, route] of [
+    ["GET", "/"],
+    ["POST", "/oauth/token"],
+    ["POST", "/api/auth/browser-session"],
+    ["GET", "/mcp"],
+    ["POST", "/api/auth/pairing-token"],
+  ]) {
+    const response = await fetch(`${httpBaseUrl}${route}`, {
+      method,
+      headers: { authorization: `Bearer ${bearerToken}` },
+    });
+    assert(
+      response.status === 404,
+      `B's ${method} ${route} does not exist for a Mesh controller (${response.status})`,
+    );
   }
-  const management = await fetch(`${httpBaseUrl}/api/mesh/status`, { headers: { authorization: `Bearer ${bearerToken}` } });
+  const management = await fetch(`${httpBaseUrl}/api/mesh/status`, {
+    headers: { authorization: `Bearer ${bearerToken}` },
+  });
   assert(management.status === 401, "a Mesh controller cannot manage B's Mesh");
   const direct = await fetch(`${ENV.b.url}/api/mesh/session`, { method: "POST" });
   assert(direct.status === 404, "the session bootstrap does not exist off the ingress");
-  const sessions = execFileSync(process.execPath, [path.join(ROOT, "apps/server/dist/bin.mjs"), "auth", "session", "list", "--base-dir", ENV.b.base, "--json"], { encoding: "utf8" });
-  assert(sessions.includes(`mesh:${a.instanceId}`), "B's session list holds one session for subject mesh:<A's controller id>");
+  const sessions = execFileSync(
+    process.execPath,
+    [
+      path.join(ROOT, "apps/server/dist/bin.mjs"),
+      "auth",
+      "session",
+      "list",
+      "--base-dir",
+      ENV.b.base,
+      "--json",
+    ],
+    { encoding: "utf8" },
+  );
+  assert(
+    sessions.includes(`mesh:${a.instanceId}`),
+    "B's session list holds one session for subject mesh:<A's controller id>",
+  );
 }
 
 if (step === "revoke") {
-  const { httpBaseUrl, bearerToken } = (await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })).json;
-  const before = await (await fetch(`${httpBaseUrl}/api/auth/session`, { headers: { authorization: `Bearer ${bearerToken}` } })).json();
+  const { httpBaseUrl, bearerToken } = (
+    await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })
+  ).json;
+  const before = await (
+    await fetch(`${httpBaseUrl}/api/auth/session`, {
+      headers: { authorization: `Bearer ${bearerToken}` },
+    })
+  ).json();
   assert(before.authenticated === true, "before revoking, A's session on B works");
-  assert((await command("b", { _tag: "revokeController", controllerId: a.instanceId })).status === 200, "B revokes A's grant");
+  assert(
+    (await command("b", { _tag: "revokeController", controllerId: a.instanceId })).status === 200,
+    "B revokes A's grant",
+  );
   await sleep(500);
   const reopened = await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId });
-  assert(reopened.status === 409 && /refused this device/.test(reopened.json.detail), `A's next route is refused: "${reopened.json?.detail}"`);
-  const after = await fetch(`${httpBaseUrl}/api/auth/session`, { headers: { authorization: `Bearer ${bearerToken}` } }).then((r) => r.json(), (error) => ({ failed: error.cause?.code ?? error.message }));
-  assert(after.authenticated !== true, `the old route no longer reaches B (${JSON.stringify(after).slice(0, 80)})`);
-  const sessions = execFileSync(process.execPath, [path.join(ROOT, "apps/server/dist/bin.mjs"), "auth", "session", "list", "--base-dir", ENV.b.base, "--json"], { encoding: "utf8" });
+  assert(
+    reopened.status === 409 && /refused this device/.test(reopened.json.detail),
+    `A's next route is refused: "${reopened.json?.detail}"`,
+  );
+  const after = await fetch(`${httpBaseUrl}/api/auth/session`, {
+    headers: { authorization: `Bearer ${bearerToken}` },
+  }).then(
+    (r) => r.json(),
+    (error) => ({ failed: error.cause?.code ?? error.message }),
+  );
+  assert(
+    after.authenticated !== true,
+    `the old route no longer reaches B (${JSON.stringify(after).slice(0, 80)})`,
+  );
+  const sessions = execFileSync(
+    process.execPath,
+    [
+      path.join(ROOT, "apps/server/dist/bin.mjs"),
+      "auth",
+      "session",
+      "list",
+      "--base-dir",
+      ENV.b.base,
+      "--json",
+    ],
+    { encoding: "utf8" },
+  );
   assert(!sessions.includes(`mesh:${a.instanceId}`), "B's session for A's Mesh identity is gone");
 }
 if (step === "helper-stop") {
   // node mesh-api.mjs helper-stop <a|b>: stops that side's helper while a socket is open.
   const side = process.argv[3] ?? "a";
-  const { httpBaseUrl, wsBaseUrl, bearerToken } = (await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })).json;
+  const { httpBaseUrl, wsBaseUrl, bearerToken } = (
+    await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId })
+  ).json;
   const auth = { authorization: `Bearer ${bearerToken}` };
-  const ticket = await (await fetch(`${httpBaseUrl}/api/auth/websocket-ticket/rpc`, { method: "POST", headers: auth })).json();
-  const socket = new WebSocket(`${wsBaseUrl}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket.ticket)}`);
+  const ticket = await (
+    await fetch(`${httpBaseUrl}/api/auth/websocket-ticket/rpc`, { method: "POST", headers: auth })
+  ).json();
+  const socket = new WebSocket(
+    `${wsBaseUrl}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket.ticket)}`,
+  );
   const opened = await new Promise((resolve) => {
     socket.addEventListener("open", () => resolve(true));
     socket.addEventListener("error", () => resolve(false));
   });
   assert(opened, "A holds an open RPC WebSocket to B through the Mesh route");
-  const closed = new Promise((resolve) => socket.addEventListener("close", () => resolve(Date.now())));
-  const pid = Number(execFileSync("pgrep", ["-f", `noli-mesh serve --state-dir ${ENV[side].base}/userdata/mesh`], { encoding: "utf8" }).trim().split("\n")[0]);
+  const closed = new Promise((resolve) =>
+    socket.addEventListener("close", () => resolve(Date.now())),
+  );
+  const pid = Number(
+    execFileSync("pgrep", ["-f", `noli-mesh serve --state-dir ${ENV[side].base}/userdata/mesh`], {
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")[0],
+  );
   const stoppedAt = Date.now();
   process.kill(pid, "SIGTERM");
   const closedAt = await Promise.race([closed, sleep(30000).then(() => null)]);
-  assert(closedAt !== null, `the WebSocket closed ${closedAt - stoppedAt} ms after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`);
-  const during = await fetch(`${httpBaseUrl}/api/auth/session`, { headers: auth, signal: AbortSignal.timeout(3000) }).then((r) => r.status, (error) => error.cause?.code ?? error.name);
+  assert(
+    closedAt !== null,
+    `the WebSocket closed ${closedAt - stoppedAt} ms after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`,
+  );
+  const during = await fetch(`${httpBaseUrl}/api/auth/session`, {
+    headers: auth,
+    signal: AbortSignal.timeout(3000),
+  }).then(
+    (r) => r.status,
+    (error) => error.cause?.code ?? error.name,
+  );
   assert(during !== 200, `with the helper stopped, the route carries nothing (${during})`);
   const down = await status(side);
-  assert(down.available === false || down.state !== "online", `${side.toUpperCase()} reports Mesh as ${down.available ? down.state : "unavailable"}`);
+  assert(
+    down.available === false || down.state !== "online",
+    `${side.toUpperCase()} reports Mesh as ${down.available ? down.state : "unavailable"}`,
+  );
   const refused = await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId });
   // B's own server restarts its helper after 5 s, so on that side this can already succeed.
-  if (side === "a") assert(refused.status === 409, `A cannot open a route meanwhile (409 ${refused.json?.reason}: ${refused.json?.detail})`);
-  else console.log(`  note: A's route attempt ${Date.now() - stoppedAt} ms after the stop answered ${refused.status} ${refused.json?.detail ?? ""}`);
+  if (side === "a")
+    assert(
+      refused.status === 409,
+      `A cannot open a route meanwhile (409 ${refused.json?.reason}: ${refused.json?.detail})`,
+    );
+  else
+    console.log(
+      `  note: A's route attempt ${Date.now() - stoppedAt} ms after the stop answered ${refused.status} ${refused.json?.detail ?? ""}`,
+    );
   let back = null;
   for (let i = 0; i < 60 && back === null; i++) {
     await sleep(1000);
     const again = await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId });
     if (again.status === 200) back = Date.now();
   }
-  assert(back !== null, `the server restarted its helper and the route works again ${Math.round((back - stoppedAt) / 1000)} s after the stop`);
+  assert(
+    back !== null,
+    `the server restarted its helper and the route works again ${Math.round((back - stoppedAt) / 1000)} s after the stop`,
+  );
 }
 console.log(`mesh api check passed: ${step}`);
