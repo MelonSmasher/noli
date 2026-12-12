@@ -20,6 +20,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   9. The owner cut the harness list to the three that can be qualified: Claude Code, Codex and Antigravity. Sections 5.4, 5.6, 6.1, 6.8 and 15 follow.
   10. The owner cut the systems the same way: macOS on Apple silicon and Linux on x86-64. Sections 5.2, 5.3, 8, 9 and 15 follow.
   11. The owner said Mesh Core changes are made as needed, without asking: section 5.2.
+  12. The owner set how the work is run: fast, with tests written per change and run in bulk at promotion. Section 18 is new.
 
 ## 1. The decisions this plan makes
 
@@ -39,6 +40,7 @@ Each is argued in the section named. Section 16 records what the owner has decid
 12. **New code goes in new directories**, with thin seams in upstream files (section 14).
 13. **Mobile is built outside this repository**, on T3's mobile app (section 10).
 14. **Two systems: macOS on Apple silicon and Linux on x86-64.** They are the machines the owner has, so they are the ones that can be qualified. Nothing is released for Windows, Intel Macs or Linux on ARM (section 9).
+15. **Speed first.** Tests are written with each change and not run then. They run in bulk when a train of commits is promoted. Nothing between promotions stops forward progress (section 18).
 
 ## 2. The structural difference
 
@@ -903,7 +905,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
   1. The removal and rename gates (`.noli-prototype/checks/gate.mjs`).
   2. The identity check of section 5.7.
   3. An outbound capture of a scripted session (`.noli-prototype/checks/outbound.mjs`), compared with a checked-in list of allowed destinations. A new destination fails the merge until it is removed, or added to the list on purpose.
-- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`.
+- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. The fork uses the same two branches, under the rules of section 18.
 
 ## 15. Spikes to run in M0
 
@@ -944,6 +946,7 @@ Each is small, and each can change a design above.
 | Review gaps 1 to 6 | Each is a workstream: JD, HL, VC, CS, DL and UA |
 | Voice | Local speech-to-text as in Noli, on T3's engine. T3's cloud engines stay as an option |
 | Systems | macOS on Apple silicon and Linux on x86-64. Nothing is released for Windows, Intel Macs or Linux on ARM |
+| How the work is run | Fast and forward. Tests are written with each change and run in bulk at promotion, not per change |
 
 **Assumed, not asked:**
 
@@ -992,3 +995,35 @@ A review of this plan against both codebases, made after the decisions above.
 - **Running as root or elevated.** Noli's server refuses to run elevated on Windows (`noli:crates/noli-server/src/elevation.rs`). Windows is not shipped, so this waits with it.
 - **A decision control in the timeline.** T3 puts an approval button in the timeline (`apps/web/src/components/chat/TimelinePendingApprovalRow.tsx`), which Noli's UI rule forbids.
 - **Vendors' terms.** Carrying one subscription sign-in to several machines is what Noli does today for Claude Code and Codex. For Antigravity, Noli's notes record that Google's terms restrict this use (section 5.6).
+
+## 18. How the work is run
+
+**Decided by the owner.** Development stays rapid and keeps moving forward. No time or CPU goes to running tests change by change. Tests are written with the change and run in bulk when a train of commits is promoted, as the Jira project did.
+
+**During feature work:**
+
+1. **Write the test with the change.** A change that needs a test carries it in the same commit. Writing it is not optional. Running it is deferred.
+2. **Do not run tests.** No unit, integration or browser suite, and no single test file, per commit or per pull request. That holds for people, for agents and for CI. The fork's `AGENTS.md` says so in its "Verifying" section.
+3. **Run only what is nearly free:** the formatter and linter on staged files (the existing hook, `vite.config.ts:171-174`), and a typecheck of the package that was touched. The Jira project also kept static analysis per merge and left the suites to the train.
+4. **Do not stop to ask.** Where this plan records a decision or an assumption, follow it. Where it does not, choose the simpler option, write the choice down in the commit, and keep going.
+5. **Spikes are the exception.** A spike exists to observe a result, so it is run when it is written (section 15).
+
+**A train** is everything merged to `staging` since the last promotion.
+
+**A promotion** takes one fixed commit of `staging` to `main` and runs everything on it at once:
+
+- every test suite, and the typecheck and lint of the whole repository;
+- the Mesh end-to-end checks (`.noli-prototype/checks/mesh-api.mjs`);
+- the audit of section 14: removal gates, identity check, outbound capture;
+- for a release, the updater qualification of section 8.1.
+
+**So that a promotion never stops the work:**
+
+- Cut the promotion from a fixed commit, on its own branch. Merges to `staging` continue and belong to the next train. Noli holds `staging` while a promotion runs (`noli:README.md:109`); the fork does not.
+- A failing promotion blocks only the promotion. Fix forward: the fix lands on the promotion branch and on `staging`. Do not back a train out unless no fix is in sight.
+- Find the cause by bisecting the train with the one failing test, not by re-running suites.
+- Keep a train small enough to bisect in minutes. Promote at the end of each milestone step, and sooner when a train grows.
+
+**The first promotion has a backlog.** The tests of features the prototype removed do not typecheck today, and no suite has been run on the fork (section 5.1). Clearing that is part of workstream B, and it is the first train.
+
+**What this costs, accepted:** a defect is found at promotion, not at the commit that made it. Small trains and one-test bisection are what keep that cheap.
