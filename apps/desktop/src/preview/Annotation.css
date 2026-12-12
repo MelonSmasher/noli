@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--noli-font-sans);
+  --font-mono: var(--noli-font-mono);
+  --color-background: var(--noli-background);
+  --color-foreground: var(--noli-foreground);
+  --color-popover: var(--noli-popover);
+  --color-popover-foreground: var(--noli-popover-foreground);
+  --color-primary: var(--noli-primary);
+  --color-primary-foreground: var(--noli-primary-foreground);
+  --color-muted: var(--noli-muted);
+  --color-muted-foreground: var(--noli-muted-foreground);
+  --color-accent: var(--noli-accent);
+  --color-accent-foreground: var(--noli-accent-foreground);
+  --color-border: var(--noli-border);
+  --color-input: var(--noli-input);
+  --color-ring: var(--noli-ring);
+  --radius-sm: calc(var(--noli-radius) - 4px);
+  --radius-md: calc(var(--noli-radius) - 2px);
+  --radius-lg: var(--noli-radius);
+  --radius-xl: calc(var(--noli-radius) + 4px);
+  --radius-2xl: calc(var(--noli-radius) + 8px);
+}
+
+:host {
+  --noli-font-sans:
+    "DM Sans Variable", "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  --noli-font-mono:
+    "SF Mono", "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+  --noli-radius: 0.625rem;
+  --noli-background: white;
+  --noli-foreground: oklch(0.269 0 0);
+  --noli-popover: white;
+  --noli-popover-foreground: oklch(0.269 0 0);
+  --noli-primary: oklch(0.488 0.217 264);
+  --noli-primary-foreground: white;
+  --noli-destructive: oklch(0.577 0.245 27.325);
+  --noli-muted: rgb(0 0 0 / 4%);
+  --noli-muted-foreground: oklch(0.556 0 0);
+  --noli-accent: rgb(0 0 0 / 4%);
+  --noli-accent-foreground: oklch(0.269 0 0);
+  --noli-border: rgb(0 0 0 / 8%);
+  --noli-input: rgb(0 0 0 / 10%);
+  --noli-ring: oklch(0.488 0.217 264);
+  color: var(--noli-foreground);
+  font-family: var(--noli-font-sans);
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--noli-border);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--noli-ring) 72%, transparent);
+  outline-offset: -2px;
+}
+
+/* Utility display classes must not override the native hidden state. */
+[hidden] {
+  display: none !important;
+}
