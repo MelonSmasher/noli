@@ -8,8 +8,11 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type AuthSessionState,
+  type ManagedToolKey,
+  type ManagedToolOperation,
+  type ManagedToolStatus,
+  type ManagedToolsState,
   type ProviderAuthState,
-  type ProviderInstallState,
   type ServerProvider,
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
@@ -26,12 +29,12 @@ const state = vi.hoisted(() => ({
   session: null as unknown,
   providers: null as unknown,
   config: null as unknown,
-  installs: new Map<string, unknown>(),
+  tools: null as unknown,
   auths: new Map<string, unknown>(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
-  startProviderInstall: vi.fn(),
-  cancelProviderInstall: vi.fn(),
+  installManagedTool: vi.fn(),
+  cancelManagedTool: vi.fn(),
   startProviderAuth: vi.fn(),
   respondProviderAuth: vi.fn(),
   completeProviderAuth: vi.fn(),
@@ -63,7 +66,7 @@ vi.mock(import("../../localApi"), async (original) => ({
   ...(await original()),
   ensureLocalApi: (() => ({ shell: { openExternal: state.openExternal } })) as never,
 }));
-// Each instance's install and sign-in stream, which a test drives by setting its atom.
+// Each instance's sign-in stream, which a test drives by setting its atom.
 function liveAtom(map: Map<string, unknown>, instanceId: string) {
   let atom = map.get(instanceId);
   if (atom === undefined) {
@@ -81,14 +84,13 @@ vi.mock(import("../../state/server"), async (original) => {
       ...actual.serverEnvironment,
       providersValueAtom: (() => state.providers) as never,
       configValueAtom: (() => state.config) as never,
-      providerInstallState: ((target: Target) =>
-        liveAtom(state.installs, target.input.instanceId)) as never,
+      managedToolsState: (() => state.tools) as never,
       providerAuthState: ((target: Target) =>
         liveAtom(state.auths, target.input.instanceId)) as never,
       refreshProviders: "refreshProviders" as never,
       mutateProviderInstance: "mutateProviderInstance" as never,
-      startProviderInstall: "startProviderInstall" as never,
-      cancelProviderInstall: "cancelProviderInstall" as never,
+      installManagedTool: "installManagedTool" as never,
+      cancelManagedTool: "cancelManagedTool" as never,
       startProviderAuth: "startProviderAuth" as never,
       respondProviderAuth: "respondProviderAuth" as never,
       completeProviderAuth: "completeProviderAuth" as never,
@@ -152,19 +154,44 @@ function agent(
 const notInstalled = { installed: false, status: "error", auth: { status: "unknown" } } as const;
 const signedOut = { status: "error", auth: { status: "unauthenticated" } } as const;
 
-function install(overrides: Partial<ProviderInstallState>): ProviderInstallState {
+// The release each tool offers now; Set up installs exactly that one.
+const OFFERS: Record<ManagedToolKey, string> = {
+  "claude-code": "c".repeat(32),
+  codex: "d".repeat(32),
+  antigravity: "e".repeat(32),
+  gh: "f".repeat(32),
+  glab: "0".repeat(32),
+};
+
+function toolStatus(tool: ManagedToolKey): ManagedToolStatus {
   return {
-    driver: ProviderDriverKind.make("codex"),
-    operationId: "install",
-    phase: "downloading",
-    downloadedBytes: 0,
-    totalBytes: null,
-    version: null,
-    installedVersion: null,
-    canRemove: false,
-    message: null,
-    ...overrides,
+    tool,
+    label: tool,
+    supported: true,
+    installation: "missing",
+    active: null,
+    previous: null,
+    offer: { id: OFFERS[tool], version: "1.0.0" },
+    checking: false,
+    checkedAt: null,
+    checkError: null,
+    operation: null,
   };
+}
+
+function operation(id: string, overrides: Partial<ManagedToolOperation> = {}) {
+  return {
+    id,
+    kind: "install",
+    offerId: null,
+    state: "running",
+    phase: "preparing",
+    version: null,
+    message: null,
+    startedAt: 1,
+    finishedAt: null,
+    ...overrides,
+  } satisfies ManagedToolOperation;
 }
 
 function signIn(instanceId: string, overrides: Partial<ProviderAuthState>): ProviderAuthState {
@@ -182,11 +209,20 @@ function signIn(instanceId: string, overrides: Partial<ProviderAuthState>): Prov
 
 const setProviders = (providers: ReadonlyArray<ServerProvider>) =>
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, providers);
-const setInstall = (instanceId: string, value: ProviderInstallState) =>
+const toolsAtom = () => state.tools as Atom.Writable<AsyncResult.AsyncResult<ManagedToolsState>>;
+// Replaces one tool's status in the machine's managed-tools state.
+const setTool = (tool: ManagedToolKey, patch: Partial<ManagedToolStatus>) => {
+  const current = AsyncResult.getOrThrow(appAtomRegistry.get(toolsAtom()));
   appAtomRegistry.set(
-    liveAtom(state.installs, instanceId) as Live<ProviderInstallState>,
-    AsyncResult.success(value),
+    toolsAtom(),
+    AsyncResult.success({
+      ...current,
+      tools: current.tools.map((status) =>
+        status.tool === tool ? { ...status, ...patch } : status,
+      ),
+    }),
   );
+};
 const setAuth = (instanceId: string, value: ProviderAuthState) =>
   appAtomRegistry.set(
     liveAtom(state.auths, instanceId) as Live<ProviderAuthState>,
@@ -254,13 +290,18 @@ function setup(
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
   }).pipe(Atom.keepAlive);
-  state.installs.clear();
+  state.tools = Atom.make(
+    AsyncResult.success<ManagedToolsState>({
+      automaticChecks: true,
+      tools: (["claude-code", "codex", "antigravity"] as const).map(toolStatus),
+    }),
+  ).pipe(Atom.keepAlive);
   state.auths.clear();
   const ok = AsyncResult.success(undefined);
   for (const command of [
     state.refreshProviders,
     state.mutateProviderInstance,
-    state.cancelProviderInstall,
+    state.cancelManagedTool,
     state.respondProviderAuth,
     state.completeProviderAuth,
     state.cancelProviderAuth,
@@ -270,11 +311,11 @@ function setup(
   ]) {
     command.mockReset().mockResolvedValue(ok);
   }
-  state.startProviderInstall
+  state.installManagedTool
     .mockReset()
-    .mockImplementation(async ({ input }: { input: { instanceId: string } }) => {
-      const started = install({ operationId: `${input.instanceId}-install` });
-      setInstall(input.instanceId, started);
+    .mockImplementation(async ({ input }: { input: { tool: ManagedToolKey } }) => {
+      const started = operation(`${input.tool}-install`);
+      setTool(input.tool, { operation: started });
       return AsyncResult.success(started);
     });
   state.startProviderAuth.mockReset();
@@ -337,23 +378,46 @@ it("starts with three closed rows, then installs every agent at once and opens t
   // Projects wait for an agent.
   expect(pageText()).toContain("Projects · after your first agent is ready");
   expect(pageText()).not.toContain("Bring in your projects");
-  expect(state.startProviderInstall).not.toHaveBeenCalled();
+  expect(state.installManagedTool).not.toHaveBeenCalled();
 
   await click("Set up all");
-  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalledTimes(3));
   expect(pageText()).toContain("Install Claude Code");
   expect(pageText()).toContain("Step 1 of 2");
   await act(async () => {
-    setInstall(
-      "codex",
-      install({ operationId: "codex-install", downloadedBytes: 96e6, totalBytes: 160e6 }),
-    );
+    setTool("codex", { operation: operation("codex-install", { phase: "downloading" }) });
   });
   // Codex waits its turn, and its row still shows its install.
-  expect(pageText()).toContain("Installing · 96 of 160 MB");
-  await click("Show command");
-  expect(pageText()).toContain("curl -fsSL https://claude.ai/install.sh | bash");
+  expect(pageText()).toContain("Downloading…");
   expect(pageText()).not.toMatch(NO_CHATGPT_CONNECTION);
+});
+
+it("installs the release each agent's machine offers now", async () => {
+  setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
+  await using _screen = await mountWelcome();
+
+  await click("Set up Claude Code");
+  await vi.waitFor(() =>
+    expect(state.installManagedTool).toHaveBeenCalledWith({
+      environmentId: primaryId,
+      input: {
+        tool: "claude-code",
+        offerId: OFFERS["claude-code"],
+        operationId: expect.any(String),
+      },
+    }),
+  );
+  expect(pageText()).toContain("Preparing…");
+});
+
+it("installs nothing while the machine offers no release, and says where to check", async () => {
+  setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
+  setTool("claude-code", { offer: null });
+  await using _screen = await mountWelcome();
+
+  await click("Set up Claude Code");
+  await vi.waitFor(() => expect(pageText()).toContain("Settings → About → Tools"));
+  expect(state.installManagedTool).not.toHaveBeenCalled();
 });
 
 it("signs in to Claude Code with a pasted code, opening claude.ai only when asked", async () => {
@@ -375,7 +439,7 @@ it("signs in to Claude Code with a pasted code, opening claude.ai only when aske
   expect(pageText()).toContain("Installed · 1.0.0");
   expect(pageText()).toContain("This opens claude.ai in a new tab.");
   expect(state.openExternal).not.toHaveBeenCalled();
-  expect(state.startProviderInstall).not.toHaveBeenCalled();
+  expect(state.installManagedTool).not.toHaveBeenCalled();
 
   await click("Open claude.ai");
   expect(state.openExternal).toHaveBeenCalledWith("https://claude.ai/oauth/authorize?code=true");
@@ -488,16 +552,15 @@ it("shows why an install failed and tries again on Retry", async () => {
   await using _screen = await mountWelcome();
 
   await click("Set up Claude Code");
-  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalledOnce());
   await act(async () =>
-    setInstall(
-      "claudeAgent",
-      install({ operationId: "claudeAgent-install", phase: "failed", message: "No network." }),
-    ),
+    setTool("claude-code", {
+      operation: operation("claude-code-install", { state: "failed", message: "No network." }),
+    }),
   );
   await vi.waitFor(() => expect(pageText()).toContain("No network."));
   await click("Retry");
-  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalledTimes(2));
 });
 
 it("offers the server's other sign-in methods and a terminal, and restarts with the one picked", async () => {
@@ -558,20 +621,18 @@ it("keeps the sign-in a second Set up was given when the cancelled start answers
 it("stops an install that was still starting when setup is cancelled", async () => {
   setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
   const started = Promise.withResolvers<unknown>();
-  state.startProviderInstall.mockReturnValueOnce(started.promise);
+  state.installManagedTool.mockReturnValueOnce(started.promise);
   await using _screen = await mountWelcome();
 
   await click("Set up Claude Code");
-  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalledOnce());
   await click("Cancel setup: Claude Code");
-  expect(state.cancelProviderInstall).not.toHaveBeenCalled();
-  await act(async () =>
-    started.resolve(AsyncResult.success(install({ operationId: "claudeAgent-install" }))),
-  );
+  expect(state.cancelManagedTool).not.toHaveBeenCalled();
+  await act(async () => started.resolve(AsyncResult.success(operation("claude-code-install"))));
   await vi.waitFor(() =>
-    expect(state.cancelProviderInstall).toHaveBeenCalledWith({
+    expect(state.cancelManagedTool).toHaveBeenCalledWith({
       environmentId: primaryId,
-      input: { instanceId: "claudeAgent", operationId: "claudeAgent-install" },
+      input: { tool: "claude-code" },
     }),
   );
 });
@@ -579,35 +640,38 @@ it("stops an install that was still starting when setup is cancelled", async () 
 it("shows why an install could not start, and never treats or stops another instance's install as its own", async () => {
   setup([agent("codex", "Codex", notInstalled), agent("claudeAgent", "Claude Code")]);
   const busy = "Another Codex install is running on this computer. Try again when it finishes.";
-  state.startProviderInstall.mockResolvedValueOnce(
-    AsyncResult.failure(Cause.fail(new Error(busy))),
-  );
+  state.installManagedTool.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error(busy))));
   await using _screen = await mountWelcome();
 
-  // The driver's install stream shows an install another Codex instance started.
-  await act(async () => setInstall("codex", install({ operationId: "codex-work-install" })));
-  expect(pageText()).not.toContain("Installing");
+  // The tool's state shows an install another Codex instance started.
+  await act(async () => setTool("codex", { operation: operation("codex-work-install") }));
+  expect(pageText()).not.toContain("Preparing…");
   await click("Set up Codex");
   await vi.waitFor(() => expect(pageText()).toContain(busy));
-  expect(pageText()).not.toContain("Installing");
+  expect(pageText()).not.toContain("Preparing…");
   button("Retry");
   await click("Cancel setup: Codex");
   await act(async () => {});
-  expect(state.cancelProviderInstall).not.toHaveBeenCalled();
+  expect(state.cancelManagedTool).not.toHaveBeenCalled();
 });
 
-it("leaves the install step when Antigravity's install stream goes back to its managed runtime", async () => {
+it("moves on to the sign-in once the install finishes", async () => {
   setup([agent("antigravity", "Antigravity", notInstalled), agent("claudeAgent", "Claude Code")]);
   signInsStartWith({});
   await using _screen = await mountWelcome();
 
   await click("Set up Antigravity");
-  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalled());
+  await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalled());
   state.refreshProviders.mockClear();
-  // The operation's own end never reaches the page: the stream shows the managed runtime again.
-  await act(async () => setInstall("antigravity", install({ operationId: null, phase: "idle" })));
+  await act(async () =>
+    setTool("antigravity", {
+      installation: "ready",
+      active: { version: "1.0.0", source: "google" },
+      operation: operation("antigravity-install", { state: "succeeded", phase: null }),
+    }),
+  );
   await vi.waitFor(() => expect(state.refreshProviders).toHaveBeenCalled());
-  expect(pageText()).not.toContain("Installing");
+  expect(pageText()).not.toContain("Preparing…");
   expect(state.startProviderAuth).not.toHaveBeenCalled();
   await act(async () =>
     setProviders([
@@ -749,7 +813,7 @@ it("keeps a signed-in ChatGPT account ready, and moves a signed-out one to the C
   expect(saved()).toMatchObject({ enabled: true, config: { setupMode: "managed" } });
 });
 
-it("follows the Codex CLI install after Set up moves a signed-out ChatGPT account to the CLI", async () => {
+it("installs the Codex CLI after Set up moves a signed-out ChatGPT account to the CLI", async () => {
   type Instances = Record<string, { readonly config?: { readonly setupMode?: string } }>;
   type Config = { readonly settings: { readonly providerInstances: Instances } };
   type Mutation = { readonly instanceId: string; readonly instance: Instances[string] };
@@ -774,37 +838,18 @@ it("follows the Codex CLI install after Set up moves a signed-out ChatGPT accoun
       return AsyncResult.success(undefined);
     },
   );
-  // The server streams the installer of the mode the instance had when the page subscribed.
-  const empty = () =>
-    Atom.make(AsyncResult.success<ProviderInstallState | null>(null)).pipe(Atom.keepAlive);
-  const managedStream = empty();
-  const cliStream = empty();
-  state.installs.set(
-    "codex",
-    Atom.make((get) =>
-      get(
-        appAtomRegistry.get(config).settings.providerInstances.codex?.config?.setupMode ===
-          "managed"
-          ? managedStream
-          : cliStream,
-      ),
-    ).pipe(Atom.keepAlive),
-  );
-  state.startProviderInstall.mockImplementation(async () => {
-    const started = install({ operationId: "codex-install" });
-    appAtomRegistry.set(cliStream, AsyncResult.success(started));
-    return AsyncResult.success(started);
-  });
   await using _screen = await mountWelcome();
 
   await click("Set up Codex");
-  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(state.installManagedTool).toHaveBeenCalledOnce());
+  expect(appAtomRegistry.get(config).settings.providerInstances.codex?.config).toEqual({
+    setupMode: "existing",
+  });
   state.refreshProviders.mockClear();
   await act(async () =>
-    appAtomRegistry.set(
-      cliStream,
-      AsyncResult.success(install({ operationId: "codex-install", phase: "succeeded" })),
-    ),
+    setTool("codex", {
+      operation: operation("codex-install", { state: "succeeded", phase: null }),
+    }),
   );
   await vi.waitFor(() =>
     expect(state.refreshProviders).toHaveBeenCalledWith({
@@ -812,5 +857,5 @@ it("follows the Codex CLI install after Set up moves a signed-out ChatGPT accoun
       input: { instanceId: "codex" },
     }),
   );
-  expect(pageText()).not.toContain("Installing");
+  expect(pageText()).not.toContain("Preparing…");
 });

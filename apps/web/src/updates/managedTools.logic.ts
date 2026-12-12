@@ -158,3 +158,36 @@ export function lastManagedToolsCheck(machines: ReadonlyArray<ManagedToolsMachin
   }
   return latest;
 }
+
+/** The managed tool a provider driver runs, or null for a driver Noli does not install. */
+export function managedToolForDriver(driver: string): ManagedToolKey | null {
+  switch (driver) {
+    case "claudeAgent":
+      return "claude-code";
+    case "codex":
+      return "codex";
+    case "antigravity":
+      return "antigravity";
+    default:
+      return null;
+  }
+}
+
+/**
+ * The install a view shows: the one its own start began. Right after the install is admitted,
+ * the tool's state can still carry its previous operation.
+ */
+export const ownInstallOperation = (
+  started: ManagedToolOperation,
+  status: ManagedToolStatus | null | undefined,
+): ManagedToolOperation => (status?.operation?.id === started.id ? status.operation : started);
+
+/** Whether the install `started` began left its release active; `undefined` while it runs. */
+export function managedInstallOutcome(
+  started: ManagedToolOperation,
+  status: ManagedToolStatus | null | undefined,
+): boolean | undefined {
+  const operation = ownInstallOperation(started, status);
+  if (operation.state === "running") return undefined;
+  return operation.state === "succeeded";
+}

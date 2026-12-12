@@ -403,13 +403,18 @@ const STEP_RUNNERS = {
       // Run in this order so that A and B are paired again at the end.
       const result = await runAll(log, [
         ["gate removal", node, [".noli-prototype/checks/gate.mjs", "removal"]],
-        ...[["route"], ["helper-stop", "a"], ["helper-stop", "b"], ["revoke"], ["pair"]].map(
-          (args) => [
-            `mesh-api ${args.join(" ")}`,
-            node,
-            [".noli-prototype/checks/mesh-api.mjs", ...args],
-          ],
-        ),
+        ...[
+          ["route"],
+          ["helper-stop", "a"],
+          ["helper-stop", "b"],
+          ["revoke"],
+          ["pair"],
+          ["fleet"],
+        ].map((args) => [
+          `mesh-api ${args.join(" ")}`,
+          node,
+          [".noli-prototype/checks/mesh-api.mjs", ...args],
+        ]),
       ]);
       fs.appendFileSync(log, `idle for ${IDLE_MS / 1000} s under capture\n`);
       await sleep(IDLE_MS);

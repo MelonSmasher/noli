@@ -1,7 +1,7 @@
 import type {
   EnvironmentId,
+  ManagedToolOperation,
   ProviderAuthState,
-  ProviderInstallState,
   ProviderInstanceId,
   ServerProvider,
   ServerSettings,
@@ -13,7 +13,6 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@noli/client-runtime/state/runtime";
-import { vendorCliInstallCommand } from "@noli/shared/vendorCliInstall";
 import type { Atom } from "effect/reactivity";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
@@ -23,35 +22,37 @@ import { m } from "~/i18n/messages";
 import { isWebUrl } from "../../browser/webUrl";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
-import { cn } from "../../lib/utils";
+import { cn, randomUUID } from "../../lib/utils";
 import {
   agentSetupSteps,
   enqueueSetup,
-  installOutcome,
   isAuthRunning,
-  isInstallRunning,
   NO_SETUP_MARKS,
-  ownInstallState,
   welcomeSetupStep,
   type AgentSetupMarks,
   type AgentSetupStep,
   type WelcomeSetupStep,
 } from "../../onboarding/welcomeSetup.logic";
-import { isFirstClassAgentDriver, welcomeAgentState } from "../../onboarding/welcomePage.logic";
+import { welcomeAgentState } from "../../onboarding/welcomePage.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
-import { CommandBlock } from "../CommandBlock";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderAuthCredentialsForm } from "../settings/ProviderAuthenticationSection";
 import { readProviderAuthCallbackMode } from "../settings/providerSignInRouting";
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  managedInstallOutcome,
+  managedToolForDriver,
+  managedToolProgressLabel,
+  ownInstallOperation,
+} from "../../updates/managedTools.logic";
+import { managedToolsStateAtom } from "../../updates/useManagedTool";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
-type Platform = "darwin" | "linux" | "windows" | "unknown";
 
 const QUIET = { reportFailure: false, reportDefect: false } as const;
 // How long Set up waits for the agent's status to show a finished step before it stops.
@@ -158,8 +159,8 @@ export function useWelcomeSetup({
   readonly onCancel: (instanceId: ProviderInstanceId) => void;
 }) {
   const gt = useGT();
-  const startInstall = useAtomCommand(serverEnvironment.startProviderInstall, QUIET);
-  const cancelInstall = useAtomCommand(serverEnvironment.cancelProviderInstall, QUIET);
+  const installTool = useAtomCommand(serverEnvironment.installManagedTool, QUIET);
+  const cancelTool = useAtomCommand(serverEnvironment.cancelManagedTool, QUIET);
   const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, QUIET);
   const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, QUIET);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, QUIET);
@@ -174,8 +175,8 @@ export function useWelcomeSetup({
     () => new Map(),
   );
   // What each agent's latest install start returned, and why one could not start. Every instance
-  // of a driver shares one install stream, so rows show only the install started here.
-  const [installs, setInstalls] = useState<ReadonlyMap<ProviderInstanceId, ProviderInstallState>>(
+  // of a driver runs one managed tool, so rows show only the install started here.
+  const [installs, setInstalls] = useState<ReadonlyMap<ProviderInstanceId, ManagedToolOperation>>(
     () => new Map(),
   );
   const [installErrors, setInstallErrors] = useState<ReadonlyMap<ProviderInstanceId, string>>(
@@ -226,8 +227,7 @@ export function useWelcomeSetup({
 
   const authAtom = (instanceId: ProviderInstanceId) =>
     serverEnvironment.providerAuthState({ environmentId, input: { instanceId } });
-  const installAtom = (instanceId: ProviderInstanceId) =>
-    serverEnvironment.providerInstallState({ environmentId, input: { instanceId } });
+  const toolsAtom = managedToolsStateAtom(environmentId);
   const readAuth = (instanceId: ProviderInstanceId) => {
     const result = appAtomRegistry.get(authAtom(instanceId));
     return result._tag === "Success" ? result.value : null;
@@ -277,41 +277,55 @@ export function useWelcomeSetup({
 
   const install = async (provider: ServerProvider, signal: AbortSignal) => {
     const instanceId = provider.instanceId;
-    const request = startInstall({ environmentId, input: { instanceId } });
-    const runningId = (result: Awaited<typeof request>) =>
-      result._tag === "Success" && isInstallRunning(result.value) ? result.value.operationId : null;
-    heldInstallsRef.current.set(instanceId, request.then(runningId));
+    const tool = managedToolForDriver(provider.driver);
     setInstalls((current) => withEntry(current, instanceId, undefined));
     setInstallErrors((current) => withEntry(current, instanceId, undefined));
+    const fail = (message: string) => {
+      setInstallErrors((current) => withEntry(current, instanceId, message));
+      return false;
+    };
+    if (tool === null) return fail(gt`Could not install.`);
+    // The release this machine offers now; another machine's offer would be refused.
+    const status = await waitForQuerySettled({
+      registry: appAtomRegistry,
+      atom: toolsAtom,
+      settle: (state) =>
+        state === null ? undefined : (state.tools.find((entry) => entry.tool === tool) ?? null),
+      signal,
+    });
+    if (signal.aborted) return false;
+    const offer = status?.offer ?? null;
+    if (offer === null) {
+      return fail(
+        status?.checkError ??
+          gt`No release of ${{ agent: agentName(provider) }} is available. Check for updates in Settings → About → Tools.`,
+      );
+    }
+    const request = installTool({
+      environmentId,
+      input: { tool, offerId: offer.id, operationId: randomUUID() },
+    });
+    const runningId = (result: Awaited<typeof request>) =>
+      result._tag === "Success" && result.value.state === "running" ? result.value.id : null;
+    heldInstallsRef.current.set(instanceId, request.then(runningId));
     const result = await request;
     // Cancel stops what this start began once it answers.
     if (signal.aborted) return false;
     if (result._tag !== "Success") {
-      if (!isAtomCommandInterrupted(result)) {
-        const message = commandFailureMessage(result) ?? gt`Could not install.`;
-        setInstallErrors((current) => withEntry(current, instanceId, message));
-      }
-      return false;
+      if (isAtomCommandInterrupted(result)) return false;
+      return fail(commandFailureMessage(result) ?? gt`Could not install.`);
     }
     setInstalls((current) => withEntry(current, instanceId, result.value));
-    let seen = false;
-    // Start can answer with a finished state, when there was nothing to run.
-    const outcome = !isInstallRunning(result.value)
-      ? installOutcome(result.value, null)
-      : await waitForQuerySettled({
-          registry: appAtomRegistry,
-          atom: installAtom(instanceId),
-          settle: (current) => {
-            if (current?.operationId === result.value.operationId) {
-              seen = true;
-              return installOutcome(result.value, current);
-            }
-            // Antigravity's stream goes back to its managed runtime once this operation ends, so the
-            // end itself can be missed. The agent's status then says if the CLI is there.
-            return seen ? true : undefined;
-          },
-          signal,
-        });
+    const outcome = await waitForQuerySettled({
+      registry: appAtomRegistry,
+      atom: toolsAtom,
+      settle: (state) =>
+        managedInstallOutcome(
+          result.value,
+          state?.tools.find((entry) => entry.tool === tool),
+        ),
+      signal,
+    });
     // A finished install leaves the row to the agent's status; a failed one keeps its message.
     if (outcome === true) setInstalls((current) => withEntry(current, instanceId, undefined));
     return outcome === true;
@@ -326,9 +340,6 @@ export function useWelcomeSetup({
       if (step === "turnOn") {
         if (!(await turnOn(provider))) return;
       } else if (step === "install") {
-        // The server picks an install stream when it is subscribed, and Set up can have moved
-        // Codex from its ChatGPT account installer to the CLI's since then.
-        appAtomRegistry.refresh(installAtom(instanceId));
         if (!(await install(provider, signal))) return;
         void refreshProviders({ environmentId, input: { instanceId } });
       } else {
@@ -456,15 +467,16 @@ export function useWelcomeSetup({
     controllersRef.current.delete(instanceId);
     setPreparing((current) => withId(current, instanceId, false));
     setQueue((current) => current.filter((id) => id !== instanceId));
-    // Only the install this page started: the stream can show another instance's install.
+    // Only the install this page started: another instance of the driver can have started one.
     const held = heldInstallsRef.current.get(instanceId);
     heldInstallsRef.current.delete(instanceId);
+    const tool = managedToolForDriver(read(instanceId)?.provider.driver ?? "");
     void held?.then((operationId) => {
-      if (operationId === null) return;
+      if (operationId === null || tool === null) return;
       return stopUnlessHeld(
         () => heldInstallsRef.current.get(instanceId),
         operationId,
-        () => cancelInstall({ environmentId, input: { instanceId, operationId } }),
+        () => cancelTool({ environmentId, input: { tool } }),
       );
     });
     void cancelRunningSignIn(instanceId);
@@ -508,8 +520,6 @@ function openSignInPage(url: string) {
   return ensureLocalApi().shell.openExternal(url);
 }
 
-const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
-
 /**
  * A first-class agent's row on the Welcome page. Closed, it is one line with a status and an
  * action. Open, it lists the numbered steps to set the agent up, with one main action on the
@@ -525,7 +535,6 @@ export function SetupAgentRow({
   primary,
   canSetUp,
   terminalAvailable,
-  platform,
   setup,
   onOpenTerminal,
   settingsLink,
@@ -542,7 +551,6 @@ export function SetupAgentRow({
   readonly canSetUp: boolean;
   // Whether this agent has a terminal command to fall back on.
   readonly terminalAvailable: boolean;
-  readonly platform: Platform;
   readonly setup: WelcomeSetup;
   readonly onOpenTerminal: () => void;
   readonly settingsLink: (label: string) => ReactNode;
@@ -551,8 +559,9 @@ export function SetupAgentRow({
   const messages = useMessages();
   const instanceId = provider.instanceId;
   const target = { environmentId, input: { instanceId } };
-  const installQuery = useEnvironmentQuery(
-    provider.setup?.canInstall ? serverEnvironment.providerInstallState(target) : null,
+  const tool = managedToolForDriver(provider.driver);
+  const toolsQuery = useEnvironmentQuery(
+    tool !== null && provider.setup?.canInstall ? managedToolsStateAtom(environmentId) : null,
     messages,
   );
   const authQuery = useEnvironmentQuery(
@@ -560,7 +569,13 @@ export function SetupAgentRow({
     messages,
   );
   const started = setup.installs.get(instanceId);
-  const install = started === undefined ? null : ownInstallState(started, installQuery.data);
+  const install =
+    started === undefined
+      ? null
+      : ownInstallOperation(
+          started,
+          toolsQuery.data?.tools.find((entry) => entry.tool === tool),
+        );
   const auth = authQuery.data;
   const name = agentName(provider);
   const state = welcomeAgentState(provider, settings);
@@ -573,7 +588,7 @@ export function SetupAgentRow({
   }, [open, phase, authQuery.isSuccess, auth, setup, provider]);
 
   if (!open) {
-    const installing = isInstallRunning(install);
+    const installing = install?.state === "running";
     const installedLine =
       phase === "signIn" || phase === "terminalSignIn"
         ? gt`Installed · up next`
@@ -632,17 +647,16 @@ export function SetupAgentRow({
       onRetryAuth={authQuery.refresh}
       canSetUp={canSetUp}
       terminalAvailable={terminalAvailable}
-      platform={platform}
       setup={setup}
       onOpenTerminal={onOpenTerminal}
     />
   );
 }
 
-function InstallProgressText({ install }: { readonly install: ProviderInstallState | null }) {
+function InstallProgressText({ install }: { readonly install: ManagedToolOperation | null }) {
   const gt = useGT();
-  if (install === null || install.totalBytes === null) return gt`Installing…`;
-  return gt`Installing · ${{ downloaded: megabytes(install.downloadedBytes) }} of ${{ total: megabytes(install.totalBytes) }} MB`;
+  const messages = useMessages();
+  return install === null ? gt`Installing…` : managedToolProgressLabel(install, messages);
 }
 
 // Keyed by the sign-in flow, so what the user did on one sign-in never carries to the next.
@@ -656,20 +670,18 @@ function OpenAgentSetup({
   onRetryAuth,
   canSetUp,
   terminalAvailable,
-  platform,
   setup,
   onOpenTerminal,
 }: {
   readonly environmentId: EnvironmentId;
   readonly provider: ServerProvider;
   readonly phase: WelcomeSetupStep;
-  readonly install: ProviderInstallState | null;
+  readonly install: ManagedToolOperation | null;
   readonly auth: ProviderAuthState | null;
   readonly authError: string | null;
   readonly onRetryAuth: () => void;
   readonly canSetUp: boolean;
   readonly terminalAvailable: boolean;
-  readonly platform: Platform;
   readonly setup: WelcomeSetup;
   readonly onOpenTerminal: () => void;
 }) {
@@ -739,7 +751,6 @@ function OpenAgentSetup({
               onMark={(mark) => setMarks((currentMarks) => ({ ...currentMarks, [mark]: true }))}
               canSetUp={canSetUp}
               terminalAvailable={terminalAvailable}
-              platform={platform}
               setup={setup}
               onOpenTerminal={onOpenTerminal}
             />
@@ -812,7 +823,6 @@ function StepBody({
   onMark,
   canSetUp,
   terminalAvailable,
-  platform,
   setup,
   onOpenTerminal,
 }: {
@@ -820,7 +830,7 @@ function StepBody({
   readonly status: StepStatus;
   readonly environmentId: EnvironmentId;
   readonly provider: ServerProvider;
-  readonly install: ProviderInstallState | null;
+  readonly install: ManagedToolOperation | null;
   readonly auth: ProviderAuthState | null;
   // Why the sign-in state could not load; the sign-in waits for it.
   readonly authError: string | null;
@@ -829,7 +839,6 @@ function StepBody({
   readonly onMark: (mark: keyof AgentSetupMarks) => void;
   readonly canSetUp: boolean;
   readonly terminalAvailable: boolean;
-  readonly platform: Platform;
   readonly setup: WelcomeSetup;
   readonly onOpenTerminal: () => void;
 }) {
@@ -844,7 +853,6 @@ function StepBody({
   // A copied link opens the page by hand, so the code step can follow.
   const { copyToClipboard, isCopied } = useCopyToClipboard({ onCopy: () => onMark("opened") });
   const [pending, setPending] = useState(false);
-  const [showCommand, setShowCommand] = useState(false);
   const done = status === "done";
   const current = status === "current";
   const flowId = auth?.flowId ?? null;
@@ -920,8 +928,7 @@ function StepBody({
     ) : null;
 
   switch (step.kind) {
-    case "install":
-    case "terminalInstall": {
+    case "install": {
       if (done) {
         return (
           <StepTitle done>
@@ -933,40 +940,13 @@ function StepBody({
       }
       const title = <StepTitle done={false}>{gt`Install ${{ agent: name }}`}</StepTitle>;
       if (!current) return title;
-      if (step.kind === "terminalInstall") {
-        return (
-          <>
-            {title}
-            <StepText>
-              <T>This server cannot install it for you. Install it in a terminal here.</T>
-            </StepText>
-            <StepActions>
-              <Button size="xs" disabled={!terminalAvailable} onClick={onOpenTerminal}>
-                <T>Open terminal</T>
-              </Button>
-            </StepActions>
-          </>
-        );
-      }
-      const running = isInstallRunning(install);
+      const running = install?.state === "running";
       const startError = setup.installErrors.get(instanceId) ?? null;
-      const failed = startError !== null || install?.phase === "failed";
-      const command = isFirstClassAgentDriver(provider.driver)
-        ? vendorCliInstallCommand(provider.driver, platform)
-        : null;
+      const failed =
+        startError !== null || install?.state === "failed" || install?.state === "stale";
       return (
         <>
           {title}
-          {running && install?.totalBytes ? (
-            <div className="mt-2 h-0.5 w-48 max-w-full rounded-full bg-border">
-              <div
-                className="h-0.5 rounded-full bg-foreground"
-                style={{
-                  width: `${Math.min(100, Math.round((install.downloadedBytes / install.totalBytes) * 100))}%`,
-                }}
-              />
-            </div>
-          ) : null}
           {failed ? (
             <p role="alert" className="mt-0.5 text-destructive">
               {startError ?? install?.message ?? gt`Could not install.`}
@@ -976,9 +956,9 @@ function StepBody({
               {running ? (
                 <InstallProgressText install={install} />
               ) : setup.preparing.has(instanceId) ? (
-                gt`Starting the official installer…`
+                gt`Starting the install…`
               ) : (
-                gt`Installs with the official installer.`
+                gt`Installs the release Noli manages.`
               )}
             </StepText>
           )}
@@ -988,17 +968,7 @@ function StepBody({
                 {failed ? gt`Retry` : gt({ context: "verb, installs an agent CLI" })`Install`}
               </Button>
             ) : null}
-            {command !== null ? (
-              <InlineButton tone="muted" onClick={() => setShowCommand((shownNow) => !shownNow)}>
-                {showCommand ? gt`Hide command` : gt`Show command`}
-              </InlineButton>
-            ) : null}
           </StepActions>
-          {showCommand && command !== null ? (
-            <div className="mt-2">
-              <CommandBlock command={command} />
-            </div>
-          ) : null}
         </>
       );
     }

@@ -13,6 +13,7 @@ import type {
   ChatGptHandoffInput,
   ChatGptTransferredProfile,
   EnvironmentId,
+  ManagedToolOperation,
   ProviderInstanceId,
   ServerProvider,
 } from "@noli/contracts";
@@ -41,11 +42,10 @@ import {
   prefersClientCallback,
   readChatGptSignInRouting,
 } from "./providerSignInRouting";
-import {
-  settleAuthorizationPage,
-  settleHandoffAuthorizationPage,
-  settleProviderInstall,
-} from "./CodexSetupSection.logic";
+import { settleAuthorizationPage, settleHandoffAuthorizationPage } from "./CodexSetupSection.logic";
+import { randomUUID } from "../../lib/utils";
+import { managedInstallOutcome, managedToolProgressLabel } from "../../updates/managedTools.logic";
+import { managedToolsStateAtom, useManagedTool } from "../../updates/useManagedTool";
 
 const noop = () => undefined;
 
@@ -133,11 +133,9 @@ function ManagedCodexSetup({
 }) {
   const gt = useGT();
   const target = { environmentId, input: { instanceId } };
-  const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target), useMessages());
-  const installQuery = useEnvironmentQuery(
-    serverEnvironment.providerInstallState(target),
-    useMessages(),
-  );
+  const messages = useMessages();
+  const authQuery = useEnvironmentQuery(serverEnvironment.providerAuthState(target), messages);
+  const managed = useManagedTool(environmentId, "codex");
   const [handoff, setHandoff] = useState<{
     environmentId: EnvironmentId;
     input: ChatGptHandoffInput;
@@ -155,7 +153,7 @@ function ManagedCodexSetup({
   )?.accountEmail;
   const hasSavedAccount = auth?.methods?.some((method) => method.id.startsWith("chatgpt-profile:"));
   const url = auth?.interaction?.type === "browser" ? auth.interaction.url : auth?.authorizationUrl;
-  const installation = installQuery.data;
+  const runtime = managed.row;
   const local = isLocalConnection(Option.getOrNull(usePreparedConnection(environmentId)));
   const options = { reportFailure: false, reportDefect: false };
   const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, options);
@@ -167,8 +165,8 @@ function ManagedCodexSetup({
   const canRemoveAuthMethod = useAtomValue(
     serverEnvironment.removeProviderAuthMethod.permissionAtom(environmentId),
   );
-  const startInstall = useAtomCommand(serverEnvironment.startProviderInstall, options);
-  const cancelInstall = useAtomCommand(serverEnvironment.cancelProviderInstall, options);
+  const installTool = useAtomCommand(serverEnvironment.installManagedTool, options);
+  const cancelTool = useAtomCommand(serverEnvironment.cancelManagedTool, options);
   const reconnectProfile = useAtomCommand(serverEnvironment.chatGptReconnectProfile, options);
   const importProfile = useAtomCommand(serverEnvironment.chatGptImportProfile, options);
   const clientCallback = !handoff && prefersClientCallback(local);
@@ -201,13 +199,10 @@ function ManagedCodexSetup({
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- aborts the in-flight setup or sign-in AbortController on unmount
   useEffect(() => () => operation.current?.abort(), []);
   const [autoStartHandled, setAutoStartHandled] = useState(false);
-  const installed = installation?.installedVersion != null;
+  const installed = runtime?.status.active != null;
   const authenticated = provider?.auth.status === "authenticated";
   const updateAvailable =
-    installed &&
-    installation?.source !== "local" &&
-    installation?.version != null &&
-    installation.version !== installation.installedVersion;
+    installed && (runtime?.action === "update" || runtime?.action === "repair");
   const finishingSignIn =
     awaitingProvider !== null &&
     !authenticated &&
@@ -236,13 +231,10 @@ function ManagedCodexSetup({
     auth?.phase === "starting" ||
     auth?.phase === "waiting" ||
     auth?.phase === "verifying";
-  const installActive =
-    installation?.phase === "downloading" ||
-    installation?.phase === "extracting" ||
-    installation?.phase === "verifying";
+  const installActive = runtime?.running != null;
   const authActive = startingAutomatically || authInProgress || (pending && !installActive);
   const unavailable =
-    readOnly || !enabled || pending || authQuery.error !== null || installQuery.error !== null;
+    readOnly || !enabled || pending || authQuery.error !== null || managed.error !== null;
   const busy = pending || authInProgress || installActive;
 
   const run = async <A, E>(
@@ -423,6 +415,23 @@ function ManagedCodexSetup({
     );
   };
 
+  // Installs the release this machine offers now; another machine's offer would be refused.
+  const installRelease = (onSuccess?: (started: ManagedToolOperation) => void) => {
+    const offer = runtime?.status.offer ?? null;
+    if (offer === null) {
+      setError(gt`No Codex release is available. Check for updates in Settings → About → Tools.`);
+      return Promise.resolve(false);
+    }
+    return run(
+      () =>
+        installTool({
+          environmentId,
+          input: { tool: "codex", offerId: offer.id, operationId: randomUUID() },
+        }),
+      onSuccess,
+    );
+  };
+
   const setup = async (methodId = "chatgpt") => {
     if (unavailable || busy) return;
     const signal = beginOperation();
@@ -430,19 +439,20 @@ function ManagedCodexSetup({
       await signIn(methodId, signal);
       return;
     }
-    await run(
-      () => startInstall({ environmentId, input: { instanceId } }),
-      (started) => {
-        void waitForQuerySettled({
-          registry: appAtomRegistry,
-          atom: serverEnvironment.providerInstallState(target),
-          settle: (current) => settleProviderInstall(started, current),
-          signal,
-        }).then((ready) => {
-          if (ready && !signal.aborted) void signIn(methodId, signal);
-        });
-      },
-    );
+    await installRelease((started) => {
+      void waitForQuerySettled({
+        registry: appAtomRegistry,
+        atom: managedToolsStateAtom(environmentId),
+        settle: (state) =>
+          managedInstallOutcome(
+            started,
+            state?.tools.find((status) => status.tool === "codex"),
+          ),
+        signal,
+      }).then((ready) => {
+        if (ready && !signal.aborted) void signIn(methodId, signal);
+      });
+    });
   };
 
   if (
@@ -450,7 +460,7 @@ function ManagedCodexSetup({
     !autoStartHandled &&
     !unavailable &&
     !busy &&
-    installation !== null &&
+    runtime !== null &&
     provider?.setup?.canInstall
   ) {
     setAutoStartHandled(true);
@@ -474,24 +484,11 @@ function ManagedCodexSetup({
     };
   }, [clientCallback, url]);
 
-  const runtimeDescription =
-    installation?.phase === "downloading"
-      ? installation.totalBytes === null
-        ? gt`Downloading ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} MB.`
-        : gt`Downloading ${{ downloaded: (installation.downloadedBytes / 1_000_000).toFixed(1) }} of ${{ total: (installation.totalBytes / 1_000_000).toFixed(1) }} MB.`
-      : installation?.phase === "extracting"
-        ? gt`Installing Codex.`
-        : installation?.phase === "verifying"
-          ? gt`Checking Codex.`
-          : installed
-            ? installation?.installedVersion
-              ? installation?.source === "local"
-                ? gt`Using your installed Codex · v${{ version: installation.installedVersion }}.`
-                : gt`Managed by Noli · v${{ version: installation.installedVersion }}.`
-              : installation?.source === "local"
-                ? gt`Using your installed Codex.`
-                : gt`Managed by Noli.`
-            : (installation?.message ?? gt`Noli downloads and manages Codex for you.`);
+  const runtimeDescription = runtime?.running
+    ? managedToolProgressLabel(runtime.running, messages)
+    : runtime?.status.active
+      ? gt`Managed by Noli · v${{ version: runtime.status.active.version }}.`
+      : (runtime?.failure ?? gt`Noli downloads and manages Codex for you.`);
   const accountDescription = finishingSignIn ? (
     gt`Finishing sign-in...`
   ) : installActive ? (
@@ -711,14 +708,8 @@ function ManagedCodexSetup({
                 variant="ghost"
                 disabled={pending || readOnly}
                 onClick={() => {
-                  if (!installation?.operationId) return;
                   abortOperation();
-                  void run(() =>
-                    cancelInstall({
-                      environmentId,
-                      input: { instanceId, operationId: installation.operationId! },
-                    }),
-                  );
+                  void run(() => cancelTool({ environmentId, input: { tool: "codex" } }));
                 }}
               >
                 <T>Cancel</T>
@@ -730,9 +721,7 @@ function ManagedCodexSetup({
                     size="sm"
                     variant="outline"
                     disabled={unavailable || busy}
-                    onClick={() =>
-                      void run(() => startInstall({ environmentId, input: { instanceId } }))
-                    }
+                    onClick={() => void installRelease()}
                   >
                     <T>Update Codex</T>
                   </Button>
@@ -810,12 +799,11 @@ function ManagedCodexSetup({
         </p>
       ) : null}
       {callbackFallback ? <div className="px-3 py-3 sm:px-4">{callbackFallback}</div> : null}
-      {error || authQuery.error || installQuery.error || installation?.phase === "failed" ? (
+      {error || authQuery.error || managed.error || runtime?.failure ? (
         <p role="alert" className="px-3 py-2 text-xs text-destructive sm:px-4">
           {error ??
-            (installation?.phase === "failed"
-              ? installation.message
-              : gt`Could not read Codex setup status. Reconnect and try again.`)}
+            runtime?.failure ??
+            gt`Could not read Codex setup status. Reconnect and try again.`}
         </p>
       ) : null}
     </section>
@@ -823,40 +811,13 @@ function ManagedCodexSetup({
 }
 
 export function CodexManagedRuntimeFields({
-  environmentId,
-  instanceId,
   provider,
 }: {
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
 }) {
   const gt = useGT();
-  const installation = useEnvironmentQuery(
-    serverEnvironment.providerInstallState({
-      environmentId,
-      input: { instanceId },
-    }),
-    useMessages(),
-  );
-  const executablePath = installation.data?.executablePath ?? "";
   return (
     <>
-      <SettingsRow
-        title={gt`Binary path`}
-        description={gt`Selected by Noli.`}
-        control={
-          <div className="w-full sm:w-80">
-            <Input
-              aria-label={gt`Codex binary path`}
-              value={executablePath}
-              title={executablePath}
-              placeholder={installation.error ? gt`Could not read runtime path` : gt`Not installed`}
-              disabled
-            />
-          </div>
-        }
-      />
       <SettingsRow
         title={gt`CODEX_HOME path`}
         description={gt`Shared Codex config, sessions, and state.`}

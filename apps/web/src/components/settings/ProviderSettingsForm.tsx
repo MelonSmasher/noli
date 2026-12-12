@@ -103,7 +103,6 @@ function fieldAcceptsString(
 // Field text authored in contracts and the provider and source-control packages, which the server
 // also imports. Keyed by that English; text not listed here shows as authored.
 const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
-  ["Binary path", msg("Binary path")],
   ["CODEX_HOME path", msg("CODEX_HOME path")],
   ["Shadow home path", msg("Shadow home path")],
   ["Launch arguments", msg("Launch arguments")],
@@ -119,10 +118,6 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Atlassian account email", msg("Atlassian account email")],
   ["API token", msg("API token")],
   ["Token", msg({ context: "settings field, an access token" })`Token`],
-  [
-    "Path to the Codex binary used by this instance.",
-    msg("Path to the Codex binary used by this instance."),
-  ],
   ["Custom Codex home and config directory.", msg("Custom Codex home and config directory.")],
   [
     "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
@@ -133,10 +128,6 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   [
     "Additional CLI arguments passed to codex app-server on session start.",
     msg("Additional CLI arguments passed to codex app-server on session start."),
-  ],
-  [
-    "Path to the Claude binary used by this instance.",
-    msg("Path to the Claude binary used by this instance."),
   ],
   [
     "Custom Claude home and config directory. Keeps .claude.json and .claude separate.",

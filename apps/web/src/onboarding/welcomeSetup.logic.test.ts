@@ -1,7 +1,6 @@
 import {
   type ProviderAuthState,
   ProviderDriverKind,
-  type ProviderInstallState,
   ProviderInstanceId,
   type ServerProvider,
   type ServerSettings,
@@ -11,7 +10,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   agentSetupSteps,
   enqueueSetup,
-  installOutcome,
   NO_SETUP_MARKS,
   openSetupAgent,
   setUpInstance,
@@ -41,21 +39,6 @@ function codex(overrides: Partial<ServerProvider> = {}): ServerProvider {
 
 const notInstalled = { installed: false, status: "error", auth: { status: "unknown" } } as const;
 const signedOut = { auth: { status: "unauthenticated" }, status: "error" } as const;
-
-function install(overrides: Partial<ProviderInstallState>): ProviderInstallState {
-  return {
-    driver: ProviderDriverKind.make("codex"),
-    operationId: "install-1",
-    phase: "idle",
-    downloadedBytes: 0,
-    totalBytes: null,
-    version: null,
-    installedVersion: null,
-    canRemove: false,
-    message: null,
-    ...overrides,
-  };
-}
 
 function auth(overrides: Partial<ProviderAuthState>): ProviderAuthState {
   return {
@@ -91,10 +74,10 @@ describe("welcomeSetupStep", () => {
   it("installs and signs in in the app when the agent can, and in a terminal when it cannot", () => {
     expect(step({ ...notInstalled, setup: CAN_SET_UP })).toBe("install");
     expect(step({ ...signedOut, setup: CAN_SET_UP })).toBe("signIn");
-    // An older server does not report the capabilities.
-    expect(step(notInstalled)).toBe("terminalInstall");
+    // An older server does not report the capabilities: Settings installs, a terminal signs in.
+    expect(step(notInstalled)).toBe("done");
     expect(step(signedOut)).toBe("terminalSignIn");
-    // A custom binary path the server cannot install is fixed in Settings, not by the default CLI.
+    // A server that cannot install this agent leaves it to Settings.
     expect(step({ ...notInstalled, setup: { canInstall: false, canAuthenticate: true } })).toBe(
       "done",
     );
@@ -159,20 +142,6 @@ describe("setUpInstance", () => {
       config: { setupMode: "existing", homePath: "~/x" },
     });
     expect(setUpInstance(managed, true).config).toEqual(managed.config);
-  });
-});
-
-describe("installOutcome", () => {
-  it("settles only on the started operation's end", () => {
-    const started = install({ phase: "downloading" });
-    expect(installOutcome(started, install({ operationId: "old", phase: "failed" }))).toBe(
-      undefined,
-    );
-    expect(installOutcome(started, install({ phase: "verifying" }))).toBe(undefined);
-    expect(installOutcome(started, install({ phase: "succeeded" }))).toBe(true);
-    expect(installOutcome(started, install({ phase: "failed" }))).toBe(false);
-    // Start can answer with the finished state when there was nothing to download.
-    expect(installOutcome(install({ phase: "succeeded" }), null)).toBe(true);
   });
 });
 
@@ -269,8 +238,8 @@ describe("agentSetupSteps", () => {
   });
 
   it("falls back to a terminal for what an older server cannot do", () => {
-    expect(steps("terminalInstall", null, {}, false)).toEqual({
-      kinds: ["terminalInstall", "terminalSignIn"],
+    expect(steps("install", null, {}, false)).toEqual({
+      kinds: ["install", "terminalSignIn"],
       current: 0,
     });
     expect(steps("terminalSignIn", null, {}, false)).toEqual({

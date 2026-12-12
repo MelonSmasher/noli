@@ -2,8 +2,8 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ManagedToolsState,
   type ProviderAuthState,
-  type ProviderInstallState,
   type ServerProvider,
 } from "@noli/contracts";
 import { userEvent } from "vite-plus/test/browser";
@@ -13,36 +13,38 @@ import { act, render } from "../../../test/render";
 
 const setup = vi.hoisted(() => ({
   auth: null as ProviderAuthState | null,
-  installation: null as ProviderInstallState | null,
+  tools: null as ManagedToolsState | null,
   authState: vi.fn(() => "auth"),
-  installState: vi.fn(() => "installation"),
+  toolsState: vi.fn(() => "tools"),
   startAuth: vi.fn(),
   completeAuth: vi.fn(),
   respondAuth: vi.fn(),
   cancelAuth: vi.fn(),
   logoutAuth: vi.fn(),
-  startInstall: vi.fn(),
-  cancelInstall: vi.fn(),
-  removeInstall: vi.fn(),
-  confirm: vi.fn(),
+  installTool: vi.fn(),
+  cancelTool: vi.fn(),
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
+  // A hoisted mock factory cannot reach the file's static imports.
+  const { Atom } = await import("effect/reactivity");
+  const canMaintain = Atom.make(true);
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
       providerAuthState: setup.authState as never,
-      providerInstallState: setup.installState as never,
+      managedToolsState: setup.toolsState as never,
       startProviderAuth: setup.startAuth as never,
       completeProviderAuth: setup.completeAuth as never,
       respondProviderAuth: setup.respondAuth as never,
       cancelProviderAuth: setup.cancelAuth as never,
       logoutProviderAuth: setup.logoutAuth as never,
-      startProviderInstall: setup.startInstall as never,
-      cancelProviderInstall: setup.cancelInstall as never,
-      removeProviderInstallation: setup.removeInstall as never,
+      installManagedTool: Object.assign(setup.installTool, {
+        permissionAtom: () => canMaintain,
+      }) as never,
+      cancelManagedTool: setup.cancelTool as never,
     },
   };
 });
@@ -60,9 +62,7 @@ vi.mock(import("../../state/query"), async (original) => {
   return {
     ...(await original()),
     useEnvironmentQuery: ((atom: string) => ({
-      data: useSyncExternalStore(subscribe, () =>
-        atom === "auth" ? setup.auth : setup.installation,
-      ),
+      data: useSyncExternalStore(subscribe, () => (atom === "auth" ? setup.auth : setup.tools)),
       error: null,
       isPending: false,
       refresh: vi.fn(),
@@ -73,10 +73,6 @@ const publish = () =>
   act(async () => {
     for (const listener of queryListeners) listener();
   });
-vi.mock(import("../../localApi"), async (original) => ({
-  ...(await original()),
-  ensureLocalApi: () => ({ dialogs: { confirm: setup.confirm } }) as never,
-}));
 
 import { ProviderSetupSection } from "./ProviderSetupSection";
 
@@ -113,7 +109,6 @@ interface SectionOptions {
   readOnly?: boolean;
   provider?: ServerProvider;
   enabled?: boolean;
-  binaryPath?: string;
 }
 
 function section(options: SectionOptions = {}) {
@@ -123,12 +118,10 @@ function section(options: SectionOptions = {}) {
       environmentLabel="Remote Google device"
       instanceId={instanceId}
       provider={options.provider ?? provider}
-      binaryPath={options.binaryPath}
       enabled={options.enabled ?? true}
       readOnly={options.readOnly ?? false}
       onEnable={vi.fn()}
       displayName="Antigravity"
-      managedRuntime
     />
   );
 }
@@ -157,29 +150,17 @@ async function renderSetup(options: SectionOptions = {}) {
 function resetSetup() {
   vi.clearAllMocks();
   setup.auth = authState();
-  setup.installation = {
-    driver: ProviderDriverKind.make("antigravity"),
-    operationId: null,
-    phase: "idle",
-    downloadedBytes: 0,
-    totalBytes: null,
-    version: null,
-    installedVersion: null,
-    canRemove: false,
-    message: null,
-  };
+  setup.tools = { automaticChecks: true, tools: [] };
   for (const command of [
     setup.startAuth,
     setup.completeAuth,
     setup.cancelAuth,
     setup.logoutAuth,
-    setup.startInstall,
-    setup.cancelInstall,
-    setup.removeInstall,
+    setup.installTool,
+    setup.cancelTool,
   ]) {
     command.mockReset().mockResolvedValue({ _tag: "Success", value: undefined });
   }
-  setup.confirm.mockReset().mockResolvedValue(false);
 }
 
 describe("Antigravity setup", () => {

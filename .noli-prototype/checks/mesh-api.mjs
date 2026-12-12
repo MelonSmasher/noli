@@ -1,5 +1,5 @@
 // Drives the fork's own Mesh HTTP API on two running environments (A controls B).
-// Usage: node mesh-api.mjs <pair|route|revoke> ; env A on :3811, env B on :3812.
+// Usage: node mesh-api.mjs <pair|route|revoke|helper-stop|fleet> ; env A on :3811, env B on :3812.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -117,7 +117,9 @@ console.log(
 assert(a.available && a.state === "online", "A's helper is online");
 assert(b.available && b.state === "online", "B's helper is online");
 
-if (step === "pair") {
+// A asks to pair with B, B approves with `role`, A confirms. B must have discovered A first for
+// `control_fleet_sync`: fleet sync is only offered to a server this machine found.
+async function pairAtoB(role = "control") {
   const discovered = (await command("a", { _tag: "discover" })).json;
   const peer = discovered.peers.find((candidate) => candidate.instanceId === b.instanceId);
   assert(peer !== undefined && peer.online, `A discovers B as "${peer?.name}"`);
@@ -139,9 +141,14 @@ if (step === "pair") {
     incoming.code === outgoing.code && /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/.test(outgoing.code),
     `both sides computed the same comparison code ${outgoing.code}`,
   );
+  const approved = await command("b", {
+    _tag: "approvePairing",
+    requestId: outgoing.requestId,
+    ...(role === "control" ? {} : { role }),
+  });
   assert(
-    (await command("b", { _tag: "approvePairing", requestId: outgoing.requestId })).status === 200,
-    "B approves",
+    approved.status === 200,
+    `B approves as ${role} (${approved.status} ${approved.json?.detail ?? ""})`,
   );
   for (let i = 0; i < 40; i++) {
     await sleep(250);
@@ -160,10 +167,91 @@ if (step === "pair") {
     (await status("a")).servers.some((s) => s.instanceId === b.instanceId),
     "A lists B as a paired server",
   );
-  assert(
-    (await status("b")).controllers.some((c) => c.controllerId === a.instanceId),
-    "B lists A as a controller",
+  const controller = (await status("b")).controllers.find((c) => c.controllerId === a.instanceId);
+  assert(controller?.role === role, `B lists A as a controller with role ${controller?.role}`);
+}
+
+// One unary call over the server's RPC WebSocket (Effect RPC, JSON frames), as a client makes it.
+async function rpc(env, tag, payload) {
+  const { ticket } = (await api(env, "POST", "/api/auth/websocket-ticket/rpc")).json ?? {};
+  assert(typeof ticket === "string", `${env.toUpperCase()} issues an RPC WebSocket ticket`);
+  const socket = new WebSocket(
+    `${ENV[env].url.replace(/^http/, "ws")}/ws?orchestrationProtocol=2&wsTicket=${encodeURIComponent(ticket)}`,
   );
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${tag} got no answer in 20 s`)), 20_000);
+      socket.addEventListener("error", () => reject(new Error(`${tag}: the WebSocket failed`)));
+      socket.addEventListener("open", () =>
+        socket.send(JSON.stringify({ _tag: "Request", id: "1", tag, payload, headers: [] })),
+      );
+      socket.addEventListener("message", (event) => {
+        const parsed = JSON.parse(String(event.data));
+        for (const message of Array.isArray(parsed) ? parsed : [parsed]) {
+          if (message._tag !== "Exit" || String(message.requestId) !== "1") continue;
+          clearTimeout(timer);
+          if (message.exit._tag === "Success") resolve(message.exit.value);
+          else reject(new Error(`${tag} failed: ${JSON.stringify(message.exit).slice(0, 300)}`));
+        }
+      });
+    });
+  } finally {
+    socket.close();
+  }
+}
+const prefixOf = async (env) => (await rpc(env, "server.getSettings", {})).branchNamePrefix;
+const setPrefix = (env, value) =>
+  rpc(env, "server.updateSettings", { patch: { branchNamePrefix: value } });
+async function waitPrefix(env, value) {
+  const started = Date.now();
+  let seen;
+  for (let i = 0; i < 60; i++) {
+    seen = await prefixOf(env);
+    if (seen === value) break;
+    await sleep(500);
+  }
+  assert(
+    seen === value,
+    `${env.toUpperCase()} shows branchNamePrefix "${value}" after ${Math.round((Date.now() - started) / 1000)} s (saw "${seen}")`,
+  );
+}
+async function revokeA() {
+  assert(
+    (await command("b", { _tag: "revokeController", controllerId: a.instanceId })).status === 200,
+    "B revokes A's grant",
+  );
+  await sleep(500);
+}
+
+if (step === "pair") await pairAtoB();
+
+if (step === "fleet") {
+  // Re-pair A with fleet sync, edit a harmless portable setting on each side, then restore.
+  const original = { a: await prefixOf("a"), b: await prefixOf("b") };
+  await revokeA();
+  const seen = (await command("b", { _tag: "discover" })).json;
+  assert(
+    seen.peers.some((peer) => peer.instanceId === a.instanceId),
+    "B discovers A, so it may grant fleet sync",
+  );
+  await pairAtoB("control_fleet_sync");
+  try {
+    const fromA = `fleet-check-a-${Date.now().toString(36)}`;
+    await setPrefix("a", fromA);
+    await waitPrefix("b", fromA);
+    const fromB = `fleet-check-b-${Date.now().toString(36)}`;
+    await setPrefix("b", fromB);
+    await waitPrefix("a", fromB);
+    await setPrefix("a", original.a);
+    await waitPrefix("b", original.a);
+    if (original.b !== original.a)
+      console.log(
+        `  note: B's own prefix was "${original.b}"; while synced it now shows A's "${original.a}"`,
+      );
+  } finally {
+    await revokeA();
+    await pairAtoB("control");
+  }
 }
 
 if (step === "pair" || step === "route") {

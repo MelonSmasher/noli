@@ -1,11 +1,8 @@
-import { Spinner } from "~/components/ui/spinner";
-
 import {
   AlertTriangleIcon,
   CheckIcon,
   ArrowUpCircleIcon,
   CopyIcon,
-  DownloadIcon,
   LayersIcon,
   PlusIcon,
   Trash2Icon,
@@ -76,7 +73,6 @@ import {
   pendingCustomModelSaves,
   settleCustomModelSave,
 } from "./customModelSaves.logic";
-import { getProviderRestartNotice } from "../ProviderUpdateLaunchNotification.logic";
 import {
   getProviderReinstallCommand,
   getProviderVersionAdvisoryPresentation,
@@ -220,57 +216,6 @@ function ProviderAuthEmail(props: { readonly email: string | undefined }) {
       hideTooltip={gt`Click to hide email`}
       className="max-w-full truncate"
     />
-  );
-}
-
-type ProviderVersionAdvisory = NonNullable<
-  ReturnType<typeof getProviderVersionAdvisoryPresentation>
->;
-
-// The popover and the Status row both offer the same update action, so the
-// label, busy state and progress line live in one place.
-function ProviderVersionUpdateAction(props: {
-  readonly advisory: ProviderVersionAdvisory;
-  readonly isReinstall: boolean;
-  readonly isUpdating: boolean;
-  readonly progress: string | null;
-  readonly problem: string | null;
-  readonly stretch: boolean;
-  readonly onRun: () => void;
-}) {
-  const { advisory, isReinstall, isUpdating, progress, problem, stretch, onRun } = props;
-  const gt = useGT();
-  return (
-    <>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        className={cn(stretch ? "w-full" : "w-fit")}
-        disabled={isUpdating}
-        onClick={onRun}
-      >
-        {isUpdating ? <Spinner /> : <DownloadIcon />}
-        {isUpdating
-          ? gt`Updating`
-          : advisory.targetVersion
-            ? gt`Install ${{ version: getProviderVersionLabel(advisory.targetVersion) }}`
-            : isReinstall
-              ? gt`Reinstall`
-              : gt`Update now`}
-      </Button>
-      {progress || problem ? (
-        <p
-          aria-live="polite"
-          className={cn(
-            "text-xs leading-snug [overflow-wrap:anywhere]",
-            problem ? "text-warning" : "text-muted-foreground",
-          )}
-        >
-          {progress ?? problem}
-        </p>
-      ) : null}
-    </>
   );
 }
 
@@ -763,9 +708,6 @@ interface ProviderInstanceCardProps {
   readonly onFavoriteModelsChange: (next: ReadonlyArray<string>) => void;
   readonly onToggleFavorite: (model: string) => void;
   readonly onModelOrderChange: (next: ReadonlyArray<string>) => void;
-  readonly onRunUpdate?: (() => void) | undefined;
-  readonly onInstallRecommended?: (() => void) | undefined;
-  readonly isUpdating?: boolean | undefined;
   readonly environmentId?: EnvironmentId | undefined;
   readonly secretSources?: ReadonlyArray<SecretSource>;
   readonly projectOverride?: ProjectOverrideControl | undefined;
@@ -833,9 +775,6 @@ export function ProviderInstanceCard({
   onFavoriteModelsChange,
   onToggleFavorite,
   onModelOrderChange,
-  onRunUpdate,
-  onInstallRecommended,
-  isUpdating = false,
   environmentId,
   acpProjects = EMPTY_ACP_PROJECTS,
   secretSources = NO_SECRET_SOURCES,
@@ -879,29 +818,12 @@ export function ProviderInstanceCard({
         }
       : null);
   const updateCommand = versionAdvisory?.updateCommand ?? null;
-  const updateState = liveProvider?.updateState;
-  const updateProgress = isUpdating
-    ? ((updateState?.status === "queued" || updateState?.status === "running"
-        ? updateState.message
-        : null) ?? gt`Starting update`)
-    : null;
-  const updateProblem =
-    !isUpdating && (updateState?.status === "failed" || updateState?.status === "unchanged")
-      ? updateState.message
-      : null;
-  const restartNotice =
-    enabled && !isUpdating && liveProvider ? getProviderRestartNotice(liveProvider) : null;
   const hasCompatibilityWarning =
     compatibility !== undefined &&
     compatibility.status !== "supported" &&
     compatibility.status !== "unknown";
   const VersionAdvisoryIcon =
     hasCompatibilityWarning || isReinstall ? AlertTriangleIcon : ArrowUpCircleIcon;
-  const onRunVersionAction = readOnly
-    ? undefined
-    : versionAdvisory?.targetVersion
-      ? onInstallRecommended
-      : onRunUpdate;
   const displayName =
     instance.displayName?.trim() || driverOption?.label || String(instance.driver);
   const accentColor = normalizeProviderAccentColor(instance.accentColor);
@@ -1106,23 +1028,19 @@ export function ProviderInstanceCard({
                 size={mode === "list" ? "icon-micro" : "icon-xs"}
                 variant="ghost-muted"
                 className={mode === "list" ? "pointer-events-auto relative shrink-0" : undefined}
-                aria-label={gt`${{ status: updateProgress ? gt`Updating` : versionAdvisory.title }}, view details`}
+                aria-label={gt`${{ status: versionAdvisory.title }}, view details`}
               >
-                {updateProgress ? (
-                  <Spinner tone="muted" {...(mode === "list" ? { size: "sm" as const } : {})} />
-                ) : (
-                  <VersionAdvisoryIcon
-                    className={cn(
-                      mode === "list" && "size-3.5",
-                      (hasCompatibilityWarning || isReinstall) && "text-warning",
-                    )}
-                  />
-                )}
+                <VersionAdvisoryIcon
+                  className={cn(
+                    mode === "list" && "size-3.5",
+                    (hasCompatibilityWarning || isReinstall) && "text-warning",
+                  )}
+                />
               </Button>
             }
           />
         }
-        label={updateProgress ? gt`Updating` : versionAdvisory.title}
+        label={versionAdvisory.title}
       />
       <PopoverPopup side="bottom" align="end" width="md" aria-label={versionAdvisory.title}>
         <div className="grid min-w-0 gap-3">
@@ -1139,24 +1057,6 @@ export function ProviderInstanceCard({
               {versionAdvisory.detail}
             </p>
           </div>
-          {onRunVersionAction ? (
-            <ProviderVersionUpdateAction
-              advisory={versionAdvisory}
-              isReinstall={isReinstall}
-              isUpdating={isUpdating}
-              progress={updateProgress}
-              problem={updateProblem}
-              stretch
-              onRun={onRunVersionAction}
-            />
-          ) : null}
-          {onRunVersionAction && updateCommand ? (
-            <div className="flex items-center gap-2 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
-              <span aria-hidden className="h-px flex-1 bg-border" />
-              <T>or, update manually using</T>
-              <span aria-hidden className="h-px flex-1 bg-border" />
-            </div>
-          ) : null}
           {updateCommand ? (
             <div className="flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-muted/40 py-0.5 pr-0.5 pl-2">
               <code className="min-w-0 flex-1 truncate font-mono text-2xs text-foreground">
@@ -1222,7 +1122,7 @@ export function ProviderInstanceCard({
               {versionAdvisoryNode}
             </span>
             <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-normal text-muted-foreground/80">
-              {statusDotNode && !updateProgress ? (
+              {statusDotNode ? (
                 <span className="flex h-[1.45em] shrink-0 items-center">{statusDotNode}</span>
               ) : null}
               <ProviderStatusDiagnostic detail={statusDiagnostic}>
@@ -1231,14 +1131,8 @@ export function ProviderInstanceCard({
                   aria-live="polite"
                   className="pointer-events-auto line-clamp-2 [overflow-wrap:anywhere]"
                 >
-                  {updateProgress ? (
-                    gt`Updating · ${{ progress: updateProgress }}`
-                  ) : (
-                    <>
-                      {summary.headline}
-                      {needsAttention && inlineStatusDetail ? ` · ${inlineStatusDetail}` : null}
-                    </>
-                  )}
+                  {summary.headline}
+                  {needsAttention && inlineStatusDetail ? ` · ${inlineStatusDetail}` : null}
                 </span>
               </ProviderStatusDiagnostic>
             </span>
@@ -1316,24 +1210,6 @@ export function ProviderInstanceCard({
           {editorStatusNode}
         </div>
       </ProviderStatusDiagnostic>
-      {restartNotice ? (
-        <p aria-live="polite" className="text-xs leading-snug [overflow-wrap:anywhere]">
-          {restartNotice}
-        </p>
-      ) : null}
-      {versionAdvisory && onRunVersionAction ? (
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <ProviderVersionUpdateAction
-            advisory={versionAdvisory}
-            isReinstall={isReinstall}
-            isUpdating={isUpdating}
-            progress={updateProgress}
-            problem={updateProblem}
-            stretch={false}
-            onRun={onRunVersionAction}
-          />
-        </div>
-      ) : null}
     </>
   );
 

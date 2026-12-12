@@ -1,15 +1,7 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@noli/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  getOnboardingProviderState,
-  resolveOnboardingProviderLoginCommand,
-} from "./providerReadiness.logic";
+import { getOnboardingProviderState } from "./providerReadiness.logic";
 
 const readyCodex: ServerProvider = {
   instanceId: ProviderInstanceId.make("codex"),
@@ -62,27 +54,5 @@ describe("getOnboardingProviderState", () => {
     expect(getOnboardingProviderState({ ...readyCodex, installed: false, status: "error" })).toBe(
       "install",
     );
-  });
-});
-
-describe("resolveOnboardingProviderLoginCommand", () => {
-  it("quotes a Codex path with spaces for PowerShell", () => {
-    expect(
-      resolveOnboardingProviderLoginCommand(
-        readyCodex,
-        {
-          ...DEFAULT_SERVER_SETTINGS,
-          providerInstances: {
-            [ProviderInstanceId.make("codex")]: {
-              driver: ProviderDriverKind.make("codex"),
-              config: {
-                binaryPath: "C:\\Program Files\\Codex & Tools\\codex.exe",
-              },
-            },
-          },
-        },
-        "windows",
-      ),
-    ).toBe("& 'C:\\Program Files\\Codex & Tools\\codex.exe' login");
   });
 });

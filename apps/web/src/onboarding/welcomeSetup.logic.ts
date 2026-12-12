@@ -2,7 +2,6 @@ import {
   isProviderAvailable,
   type ProviderAuthInteraction,
   type ProviderAuthState,
-  type ProviderInstallState,
   type ProviderInstanceConfig,
   type ServerProvider,
   type ServerSettings,
@@ -13,32 +12,18 @@ import { isBrokenVersion, turnedOnInstance, welcomeAgentState } from "./welcomeP
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
-const INSTALL_RUNNING = new Set<ProviderInstallState["phase"]>([
-  "downloading",
-  "extracting",
-  "verifying",
-]);
 const AUTH_RUNNING = new Set<ProviderAuthState["phase"]>(["starting", "waiting", "verifying"]);
 
-export const isInstallRunning = (state: ProviderInstallState | null | undefined) =>
-  state != null && INSTALL_RUNNING.has(state.phase);
 export const isAuthRunning = (state: ProviderAuthState | null | undefined) =>
   state != null && AUTH_RUNNING.has(state.phase);
 
 /**
- * The next thing Set up does for an agent. Install and sign-in run in the app when the agent
- * reports it can, and fall back to a terminal on servers that cannot. `wait` means the agent's
- * status is still being checked; `done` means Welcome has nothing left to do, and Settings
- * handles anything that remains.
+ * The next thing Set up does for an agent. Install runs in the app through the release Noli
+ * manages; sign-in runs in the app when the agent reports it can, and falls back to a terminal on
+ * servers that cannot. `wait` means the agent's status is still being checked; `done` means
+ * Welcome has nothing left to do, and Settings handles anything that remains.
  */
-export type WelcomeSetupStep =
-  | "wait"
-  | "turnOn"
-  | "install"
-  | "terminalInstall"
-  | "signIn"
-  | "terminalSignIn"
-  | "done";
+export type WelcomeSetupStep = "wait" | "turnOn" | "install" | "signIn" | "terminalSignIn" | "done";
 
 export function welcomeSetupStep(
   provider: ServerProvider,
@@ -59,10 +44,9 @@ export function welcomeSetupStep(
   if (managed && !setupModeLocked) return "turnOn";
   if (isBrokenVersion(provider)) return "done";
   if (state === "install") {
-    // An older server sends no `setup`. One that cannot install this instance, such as one with a
-    // custom binary path, leaves it to Settings: the terminal would install the default CLI.
-    if (provider.setup === undefined) return "terminalInstall";
-    return provider.setup.canInstall ? "install" : "done";
+    // A server that cannot install this agent, such as an older one that sends no `setup`, leaves
+    // it to Settings.
+    return provider.setup?.canInstall ? "install" : "done";
   }
   // An installed agent whose check failed can still be fixed by signing in.
   const needsSignIn =
@@ -87,25 +71,6 @@ export function setUpInstance(
   return { ...on, config: { ...config, setupMode: "existing" } };
 }
 
-/**
- * The install a row shows: the one this page's latest start began. Every instance of a driver
- * shares one install stream, and right after a start it can still hold the previous operation.
- */
-export const ownInstallState = (
-  started: ProviderInstallState,
-  current: ProviderInstallState | null,
-) => (current?.operationId === started.operationId ? current : started);
-
-/** Whether the install that `started` describes ended with the agent installed; `undefined` while it runs. */
-export function installOutcome(
-  started: ProviderInstallState,
-  current: ProviderInstallState | null,
-): boolean | undefined {
-  const state = ownInstallState(started, current);
-  if (isInstallRunning(state)) return undefined;
-  return state.phase === "succeeded" || state.phase === "idle";
-}
-
 /** The host a sign-in page lives on, such as `claude.ai`, which the row names. */
 function signInHost(url: string | null | undefined) {
   if (!url) return null;
@@ -124,8 +89,7 @@ type CredentialFields = Extract<ProviderAuthInteraction, { type: "credentials" }
  */
 export type AgentSetupStep =
   | { readonly kind: "install" }
-  // An older server that cannot install for the user: the step opens a terminal.
-  | { readonly kind: "terminalInstall" }
+  // An older server that cannot sign in for the user: the step opens a terminal.
   | { readonly kind: "terminalSignIn" }
   // A sign-in that has not started, is starting, is being checked, failed, or was cancelled.
   | {
@@ -174,11 +138,8 @@ export function agentSetupSteps(input: {
   readonly canAuthenticate: boolean;
 }): { readonly steps: ReadonlyArray<AgentSetupStep>; readonly current: number } {
   const { phase, auth, marks } = input;
-  const installing =
-    phase === "wait" || phase === "turnOn" || phase === "install" || phase === "terminalInstall";
-  const install: AgentSetupStep = {
-    kind: phase === "terminalInstall" ? "terminalInstall" : "install",
-  };
+  const installing = phase === "wait" || phase === "turnOn" || phase === "install";
+  const install: AgentSetupStep = { kind: "install" };
   const signIn =
     phase === "terminalSignIn" || (installing && !input.canAuthenticate)
       ? [{ kind: "terminalSignIn" } as const]

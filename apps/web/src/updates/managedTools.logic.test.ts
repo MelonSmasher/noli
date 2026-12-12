@@ -1,8 +1,14 @@
-import type { EnvironmentId, ManagedToolStatus, ManagedToolsState } from "@noli/contracts";
+import type {
+  EnvironmentId,
+  ManagedToolOperation,
+  ManagedToolStatus,
+  ManagedToolsState,
+} from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   lastManagedToolsCheck,
+  managedInstallOutcome,
   managedToolGroups,
   managedToolProgressLabel,
   type ManagedToolsMachine,
@@ -136,4 +142,30 @@ it("reports the latest check across machines", () => {
     ]),
   ).toBe(30);
   expect(lastManagedToolsCheck([machine("laptop", [status({})])])).toBeNull();
+});
+
+it("settles an install only on its own operation's end", () => {
+  const operation = (overrides: Partial<ManagedToolOperation>): ManagedToolOperation => ({
+    id: "op-2",
+    kind: "install",
+    offerId: offerA,
+    state: "running",
+    phase: "preparing",
+    version: null,
+    message: null,
+    startedAt: 1,
+    finishedAt: null,
+    ...overrides,
+  });
+  const started = operation({});
+  const withOperation = (overrides: Partial<ManagedToolOperation>) =>
+    status({ operation: operation(overrides) });
+  // Right after admission the state can still carry the previous operation.
+  expect(managedInstallOutcome(started, withOperation({ id: "op-1", state: "failed" }))).toBe(
+    undefined,
+  );
+  expect(managedInstallOutcome(started, withOperation({ phase: "downloading" }))).toBe(undefined);
+  expect(managedInstallOutcome(started, withOperation({ state: "succeeded" }))).toBe(true);
+  expect(managedInstallOutcome(started, withOperation({ state: "failed" }))).toBe(false);
+  expect(managedInstallOutcome(started, withOperation({ state: "stale" }))).toBe(false);
 });

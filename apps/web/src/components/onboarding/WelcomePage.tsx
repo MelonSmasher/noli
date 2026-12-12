@@ -8,7 +8,6 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@noli/contracts";
-import { vendorCliInstallCommand } from "@noli/shared/vendorCliInstall";
 import { scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@noli/client-runtime/state/provider-instance-display";
 import {
@@ -58,7 +57,6 @@ import { resolveOnboardingProviderLoginCommand } from "../../onboarding/provider
 import {
   groupWelcomeAgents,
   isBrokenVersion,
-  isFirstClassAgentDriver,
   turnedOnInstance,
   welcomeAgentState,
 } from "../../onboarding/welcomePage.logic";
@@ -417,18 +415,12 @@ interface AgentTerminalSession {
 }
 
 /**
- * What the setup terminal types for an agent: the vendor's install script, or the CLI's sign-in
- * once installed. Null when the agent has no such command.
+ * What the setup terminal types for an agent: the CLI's sign-in once installed. Null when the
+ * agent has no such command; Noli installs agents itself.
  */
 function terminalCommandFor(provider: ServerProvider, serverConfig: ServerConfig | null) {
-  if (serverConfig === null) return null;
-  const os = serverConfig.environment.platform.os;
-  if (provider.installed) {
-    return resolveOnboardingProviderLoginCommand(provider, serverConfig.settings, os);
-  }
-  return isFirstClassAgentDriver(provider.driver)
-    ? vendorCliInstallCommand(provider.driver, os)
-    : null;
+  if (serverConfig === null || !provider.installed) return null;
+  return resolveOnboardingProviderLoginCommand(provider);
 }
 
 // Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
@@ -501,13 +493,9 @@ function AgentsSection({
       : step;
   };
   // Other rows keep their instance's mode; only a first-class row's Set up changes it.
-  const terminalStepOf = (provider: ServerProvider) => {
-    const step = welcomeSetupStep(provider, settings, true);
-    return (step === "terminalInstall" || step === "terminalSignIn") &&
-      terminalCommandFor(provider, serverConfig) !== null
-      ? step
-      : null;
-  };
+  const signsInInTerminal = (provider: ServerProvider) =>
+    welcomeSetupStep(provider, settings, true) === "terminalSignIn" &&
+    terminalCommandFor(provider, serverConfig) !== null;
   // Set up reads the computer's latest config, since it can run long after a render.
   const readConfig = () => appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
 
@@ -628,15 +616,13 @@ function AgentsSection({
         </Button>
       );
     }
-    // Settings updates a broken CLI the way it was installed, including a custom binary path.
+    // Settings updates a broken CLI to the release Noli manages.
     if (isBrokenVersion(provider))
       return settingsAction(provider, gt({ context: "verb, updates an agent CLI" })`Update`);
-    const terminalStep = terminalStepOf(provider);
-    if (terminalStep !== null) {
+    if (signsInInTerminal(provider)) {
       return (
         <TerminalAction
           name={name}
-          signIn={terminalStep === "terminalSignIn"}
           disabled={
             terminalSession?.providerInstanceId === provider.instanceId ||
             serverConfig === null ||
@@ -656,7 +642,7 @@ function AgentsSection({
   // With rows above it, the fold only adds agents; alone, it is where setup starts.
   const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
-    !canOperateTerminal && everyAgent.some((provider) => terminalStepOf(provider) !== null)
+    !canOperateTerminal && everyAgent.some(signsInInTerminal)
       ? gt`This connection cannot control terminals.`
       : null,
     !canManageProviders &&
@@ -705,7 +691,6 @@ function AgentsSection({
               terminalAvailable={
                 canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
               }
-              platform={serverConfig?.environment.platform.os ?? "unknown"}
               setup={setup}
               onOpenTerminal={() => openTerminal(provider)}
               settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
@@ -1074,17 +1059,15 @@ function ProjectsSection({
 
 function TerminalAction({
   name,
-  signIn,
   disabled,
   onClick,
 }: {
   readonly name: string;
-  readonly signIn: boolean;
   readonly disabled: boolean;
   readonly onClick: () => void;
 }) {
   const gt = useGT();
-  const label = signIn ? gt`Sign in` : gt`Install`;
+  const label = gt`Sign in`;
   return (
     <Button
       size="xs"
