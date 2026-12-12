@@ -154,16 +154,36 @@ export const portablePolicyValue = (value: unknown): boolean => {
   return true;
 };
 
-const portableDecoders = new Map(
-  [...PORTABLE_POLICY_FIELDS].map((name) => [
-    name,
-    Schema.decodeUnknownExit(ServerSettings.fields[name] as Schema.Decoder<unknown>),
-  ]),
+type SettingCodec = Schema.Codec<unknown, unknown>;
+
+const portableCodecs = new Map(
+  [...PORTABLE_POLICY_FIELDS].map((name) => {
+    const codec = ServerSettings.fields[name] as SettingCodec;
+    return [
+      name,
+      { decode: Schema.decodeUnknownExit(codec), encode: Schema.encodeUnknownExit(codec) },
+    ];
+  }),
 );
 
 const settingValueValid = (name: SettingName, value: unknown): boolean => {
-  const decode = portableDecoders.get(name);
-  return decode !== undefined && Exit.isSuccess(decode(value));
+  const codec = portableCodecs.get(name);
+  return codec !== undefined && Exit.isSuccess(codec.decode(value));
+};
+
+/** A portable setting's value as the journal carries it; `undefined` when it has no JSON form. */
+export const encodePolicySetting = (field: string, value: unknown): unknown => {
+  const encoded = portableCodecs.get(field.slice(1) as SettingName)?.encode(value);
+  return encoded !== undefined && Exit.isSuccess(encoded) ? encoded.value : undefined;
+};
+
+/** A replicated value as this machine's setting; `undefined` when it does not decode here. */
+export const decodePolicySetting = (
+  field: string,
+  value: unknown,
+): { readonly value: unknown } | undefined => {
+  const decoded = portableCodecs.get(field.slice(1) as SettingName)?.decode(value);
+  return decoded !== undefined && Exit.isSuccess(decoded) ? { value: decoded.value } : undefined;
 };
 
 /**

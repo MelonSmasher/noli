@@ -9,6 +9,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
 import Migration0001 from "./Migrations/001_FleetJournal.ts";
+import Migration0002 from "./Migrations/002_FleetPolicySnapshot.ts";
 
 /**
  * The fleet journal's own SQLite file with its own `fleet_migrations` ledger, so fork migrations
@@ -21,7 +22,10 @@ export class FleetDatabase extends Context.Service<
 >()("noli/fleet/FleetDatabase") {}
 
 const migrate = Migrator.make({})({
-  loader: Migrator.fromRecord({ "1_FleetJournal": Migration0001 }),
+  loader: Migrator.fromRecord({
+    "1_FleetJournal": Migration0001,
+    "2_FleetPolicySnapshot": Migration0002,
+  }),
   table: "fleet_migrations",
 });
 

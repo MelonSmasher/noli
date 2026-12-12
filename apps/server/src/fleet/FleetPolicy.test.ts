@@ -1,0 +1,269 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type FleetDesiredValue,
+  type FleetEnvelope,
+  type ManagedPolicyDocument,
+  type ServerSettings,
+} from "@noli/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSettingsModule from "../serverSettings.ts";
+import * as FleetDatabase from "./FleetDatabase.ts";
+import * as FleetIdentity from "./FleetIdentity.ts";
+import * as FleetJournal from "./FleetJournal.ts";
+import * as FleetPolicy from "./FleetPolicy.ts";
+
+const GROUP = "fleet-test";
+const seedOf = (byte: number) => new Uint8Array(32).fill(byte);
+const set = (value: unknown) => ({ mode: "set", value }) as FleetDesiredValue;
+
+const layerFleet = (seed: Uint8Array) =>
+  FleetPolicy.layer.pipe(
+    Layer.provideMerge(FleetJournal.layer),
+    Layer.provideMerge(FleetDatabase.layerMemory),
+    Layer.provideMerge(FleetIdentity.layerFromSeed(seed)),
+  );
+
+interface Machine {
+  readonly transport: string;
+  readonly policy: FleetPolicy.FleetPolicy["Service"];
+  readonly journal: FleetJournal.FleetJournal["Service"];
+  readonly db: FleetDatabase.FleetDatabase["Service"];
+  readonly identity: FleetIdentity.FleetIdentity["Service"];
+}
+
+const start = (transport: string, seed: Uint8Array) =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(layerFleet(seed));
+    return yield* Effect.gen(function* () {
+      const machine: Machine = {
+        transport,
+        policy: yield* FleetPolicy.FleetPolicy,
+        journal: yield* FleetJournal.FleetJournal,
+        db: yield* FleetDatabase.FleetDatabase,
+        identity: yield* FleetIdentity.FleetIdentity,
+      };
+      return machine;
+    }).pipe(Effect.provide(context));
+  });
+
+const join = (machine: Machine, peers: ReadonlyArray<Machine>) =>
+  machine.policy.join({
+    group: GROUP,
+    members: new Map(
+      peers.map((peer) => [
+        peer.transport,
+        FleetJournal.fleetMember(peer.transport, peer.identity.publicKey.bytes)!,
+      ]),
+    ),
+  });
+
+const send = (from: Machine, to: Machine) =>
+  Effect.gen(function* () {
+    const envelope: FleetEnvelope = yield* from.journal.page({
+      authority: yield* from.policy.authority,
+      peer: to.transport,
+      known: yield* from.journal.peerFrontier(to.transport),
+      accepted: yield* from.journal.peerAuthors(to.transport),
+    });
+    yield* to.journal.receive({
+      authority: yield* to.policy.authority,
+      peer: from.transport,
+      envelope,
+    });
+    yield* to.policy.applyReceived;
+  });
+
+const sync = (a: Machine, b: Machine) =>
+  Effect.gen(function* () {
+    for (let round = 0; round < 3; round += 1) {
+      yield* send(a, b);
+      yield* send(b, a);
+    }
+  });
+
+const policyKeys = (machine: Machine) =>
+  machine.db.sql<{ readonly key: string }>`SELECT key FROM ops ORDER BY seq`.pipe(
+    Effect.map((rows) => rows.map((row) => row.key)),
+  );
+
+it("lays the file, then the fleet, then this machine's profile; local-only fields stay the file's", () => {
+  const baseline: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    branchNamePrefix: "file",
+    worktreesDirectory: "/from/file",
+    snoozeLimitedThreads: true,
+  };
+  const snapshot: FleetPolicy.FleetPolicySnapshot = {
+    fleet: new Map<string, FleetDesiredValue>([
+      ["/branchNamePrefix", set("fleet")],
+      ["/reviewGuidesEnabled", set(true)],
+      ["/snoozeLimitedThreads", { mode: "default" }],
+      ["/worktreesDirectory", set("/from/fleet")],
+      ["/newerSetting", set("x")],
+      ["/defaultModelSelection", set({ instanceId: "missing-instance", model: "m" })],
+      ["/textGenerationModelSelection", set({ instanceId: "codex", model: "gpt-5" })],
+    ]),
+    machine: new Map<string, FleetDesiredValue>([
+      ["/branchNamePrefix", set("mine")],
+      ["/reviewGuidesEnabled", { mode: "inherit" }],
+    ]),
+  };
+  const shown = FleetPolicy.applyPolicySnapshot(baseline, snapshot);
+  assert.strictEqual(shown.branchNamePrefix, "mine");
+  assert.isTrue(shown.reviewGuidesEnabled);
+  assert.strictEqual(shown.snoozeLimitedThreads, DEFAULT_SERVER_SETTINGS.snoozeLimitedThreads);
+  assert.strictEqual(shown.worktreesDirectory, "/from/file");
+  assert.isFalse("newerSetting" in shown);
+  // An instance this machine lacks waits; a built-in default instance exists everywhere.
+  assert.deepEqual(shown.defaultModelSelection, baseline.defaultModelSelection);
+  assert.strictEqual(shown.textGenerationModelSelection.model, "gpt-5");
+  assert.strictEqual(
+    FleetPolicy.applyPolicySnapshot(baseline, FleetPolicy.EMPTY_POLICY_SNAPSHOT),
+    baseline,
+  );
+});
+
+it.effect("appends a changed portable field and never a local-only one", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const stored: ServerSettings = { ...DEFAULT_SERVER_SETTINGS, branchNamePrefix: "file" };
+      const after: ServerSettings = {
+        ...stored,
+        branchNamePrefix: "team",
+        worktreesDirectory: "/new/worktrees",
+        defaultAutoPull: true,
+      };
+      const written = yield* a.policy.recordSettingsEdit({ before: stored, after, stored });
+      assert.strictEqual(written.branchNamePrefix, "file");
+      assert.strictEqual(written.worktreesDirectory, "/new/worktrees");
+      assert.isTrue(written.defaultAutoPull);
+      assert.deepEqual(yield* policyKeys(a), ["/branchNamePrefix"]);
+      assert.deepEqual((yield* a.policy.snapshot).fleet.get("/branchNamePrefix"), set("team"));
+
+      // Nothing portable changed: nothing is signed.
+      yield* a.policy.recordSettingsEdit({
+        before: stored,
+        after: { ...stored, defaultAutoPull: false },
+        stored,
+      });
+      assert.deepEqual(yield* policyKeys(a), ["/branchNamePrefix"]);
+    }),
+  ),
+);
+
+it.effect("republishes solo choices on joining, then shows a conflict until one is chosen", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const b = yield* start("mesh-b", seedOf(2));
+      yield* a.policy.edit({ field: "/reviewGuidesEnabled", desired: set(true), scope: "fleet" });
+      yield* join(a, [b]);
+      yield* join(b, [a]);
+      yield* sync(a, b);
+      assert.deepEqual((yield* b.policy.snapshot).fleet.get("/reviewGuidesEnabled"), set(true));
+
+      yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("alpha"), scope: "fleet" });
+      yield* b.policy.edit({ field: "/branchNamePrefix", desired: set("beta"), scope: "fleet" });
+      yield* sync(a, b);
+      for (const machine of [a, b]) {
+        const conflicts = yield* machine.policy.conflicts;
+        assert.strictEqual(conflicts.length, 1);
+        assert.strictEqual(conflicts[0]?.field, "/branchNamePrefix");
+        assert.strictEqual(conflicts[0]?.candidates.length, 2);
+        // Disagreeing heads leave the file's value in effect.
+        assert.isUndefined((yield* machine.policy.snapshot).fleet.get("/branchNamePrefix"));
+      }
+
+      const [conflict] = yield* a.policy.conflicts;
+      const beta = conflict!.candidates.find(
+        (candidate) => candidate.id.author === b.identity.author,
+      )!;
+      yield* a.policy.resolveConflict({
+        profile: "fleet",
+        field: "/branchNamePrefix",
+        choice: beta.id,
+      });
+      yield* sync(a, b);
+      for (const machine of [a, b]) {
+        assert.deepEqual(yield* machine.policy.conflicts, []);
+        assert.deepEqual(
+          (yield* machine.policy.snapshot).fleet.get("/branchNamePrefix"),
+          set("beta"),
+        );
+      }
+    }),
+  ),
+);
+
+const layerSettings = (policy?: ManagedPolicyDocument) =>
+  ServerSettingsModule.layer.pipe(
+    Layer.provideMerge(layerFleet(seedOf(1))),
+    Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provide(ManagedPolicy.layerTest(policy)),
+    Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+    Layer.provideMerge(
+      Layer.fresh(ServerConfig.layerTest(process.cwd(), { prefix: "noli-fleet-settings-test-" })),
+    ),
+  );
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("settings over the fleet", (it) => {
+  it.effect("writes local-only fields to settings.json and replicated ones to the journal", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const policy = yield* FleetPolicy.FleetPolicy;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+
+      yield* service.updateSettings({ branchNamePrefix: "team", defaultAutoPull: true });
+      const file = yield* fs.readFileString(config.settingsPath);
+      assert.include(file, '"defaultAutoPull"');
+      assert.notInclude(file, "branchNamePrefix");
+      assert.deepEqual((yield* policy.snapshot).fleet.get("/branchNamePrefix"), set("team"));
+      const settings = yield* service.getSettings;
+      assert.strictEqual(settings.branchNamePrefix, "team");
+      assert.isTrue(settings.defaultAutoPull);
+    }).pipe(Effect.provide(layerSettings())),
+  );
+
+  it.effect("a managed key wins over a replicated value", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const policy = yield* FleetPolicy.FleetPolicy;
+      assert.strictEqual((yield* service.getSettings).defaultRuntimeMode, "approval-required");
+
+      yield* policy.edit({
+        field: "/defaultRuntimeMode",
+        desired: set("full-access"),
+        scope: "fleet",
+      });
+      yield* policy.edit({ field: "/branchNamePrefix", desired: set("fleet"), scope: "fleet" });
+      const settings = yield* service.getSettings;
+      assert.strictEqual(settings.defaultRuntimeMode, "approval-required");
+      assert.strictEqual(settings.branchNamePrefix, "fleet");
+
+      const refused = yield* service
+        .updateSettings({ defaultRuntimeMode: "full-access" })
+        .pipe(Effect.flip);
+      assert.strictEqual(refused.operation, "write-managed-setting");
+    }).pipe(
+      Effect.provide(
+        layerSettings({
+          schemaVersion: 1,
+          organization: "Example Corp",
+          settings: { defaultRuntimeMode: { value: "approval-required", locked: true } },
+        }),
+      ),
+    ),
+  );
+});

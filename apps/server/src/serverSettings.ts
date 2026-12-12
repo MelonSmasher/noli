@@ -60,6 +60,7 @@ import {
 } from "@noli/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
 import {
@@ -883,10 +884,17 @@ const make = Effect.gen(function* () {
     providers: managedProviders,
     summary: managedPolicy,
   } = yield* ManagedPolicy.ManagedPolicy;
+  // Replicated fleet values lie between the file and the locks; without the fleet the file is all.
+  const fleetPolicy = yield* Effect.serviceOption(FleetPolicy.FleetPolicy);
+  const readFleetSnapshot = Option.isSome(fleetPolicy)
+    ? fleetPolicy.value.snapshot
+    : Effect.succeed(FleetPolicy.EMPTY_POLICY_SNAPSHOT);
   // Locks are laid over every settings value that leaves this service, never persisted.
-  const toEffective = (settings: ServerSettings) =>
+  const toEffective = (settings: ServerSettings, fleet: FleetPolicy.FleetPolicySnapshot) =>
     resolveTextGenerationProvider(
-      managedProviders.applyLimits(managed.applyLocks(settings)),
+      managedProviders.applyLimits(
+        managed.applyLocks(FleetPolicy.applyPolicySnapshot(settings, fleet)),
+      ),
       managedProviders.isDriverAllowed,
     );
   const writeSemaphore = yield* Semaphore.make(1);
@@ -1171,8 +1179,11 @@ const make = Effect.gen(function* () {
 
   // Background sweeps read settings every few seconds; reading secret files each time is wasted.
   // Every secret write rewrites the settings file, so a new cached object implies fresh secrets.
-  let materialized: { readonly source: ServerSettings; readonly value: ServerSettings } | null =
-    null;
+  let materialized: {
+    readonly source: ServerSettings;
+    readonly fleet: FleetPolicy.FleetPolicySnapshot;
+    readonly value: ServerSettings;
+  } | null = null;
   // Odd while a save changes secrets. A read overlapping one may pair the old settings with the
   // new secrets, so it returns the last whole snapshot instead, or waits when there is none.
   let secretWriteGeneration = 0;
@@ -1182,13 +1193,15 @@ const make = Effect.gen(function* () {
   const getMaterializedSettings: Effect.Effect<ServerSettings, ServerSettingsError> =
     Effect.suspend(() => {
       const generation = secretWriteGeneration;
-      return getSettingsFromCache.pipe(
-        Effect.flatMap((source) => {
-          if (materialized?.source === source) return Effect.succeed(materialized.value);
+      return Effect.all([getSettingsFromCache, readFleetSnapshot]).pipe(
+        Effect.flatMap(([source, fleet]) => {
+          if (materialized?.source === source && materialized.fleet === fleet) {
+            return Effect.succeed(materialized.value);
+          }
           return materializeSettingsSecrets(source).pipe(
             Effect.flatMap((settings) => {
               if (generation % 2 === 0 && generation === secretWriteGeneration) {
-                materialized = { source, value: toEffective(settings) };
+                materialized = { source, fleet, value: toEffective(settings, fleet) };
                 return Effect.succeed(materialized.value);
               }
               return materialized === null
@@ -1423,15 +1436,17 @@ const make = Effect.gen(function* () {
         }
         // An older client echoes a reference as the redacted marker; restore it before vetting so
         // a removed provider's reference is cleared below rather than restored by persistence.
+        // Replicated values are edited as they show; the fleet journal takes them below.
+        const shown = FleetPolicy.applyPolicySnapshot(current, yield* readFleetSnapshot);
         const updated = withoutRedirectedSecrets(
           current,
           withEchoedObservabilityUrls(
             current,
-            withEchoedSecretReferences(current, yield* update(current)),
+            withEchoedSecretReferences(current, yield* update(shown)),
           ),
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
-        const vetted = managed.vetWrite(current, yield* normalizeServerSettings(updated), patch);
+        const vetted = managed.vetWrite(shown, yield* normalizeServerSettings(updated), patch);
         if (vetted._tag === "Locked") {
           return yield* new ServerSettingsError({
             settingsPath,
@@ -1458,10 +1473,28 @@ const make = Effect.gen(function* () {
             managedBy: managedPolicy?.organization,
           });
         }
+        const local = Option.isNone(fleetPolicy)
+          ? vettedProviders.settings
+          : yield* fleetPolicy.value
+              .recordSettingsEdit({
+                before: shown,
+                after: vettedProviders.settings,
+                stored: current,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ServerSettingsError({
+                      settingsPath,
+                      operation: "write-fleet-setting",
+                      cause,
+                    }),
+                ),
+              );
         // After vetting, which can keep stored variables a policy hides from clients.
         const persisted = yield* persistSettingsSecrets(
           current,
-          withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
+          withoutRemovedSecretProviderReferences(current, local),
         );
         const next = yield* normalizeServerSettings(persisted.settings);
         const resolved = yield* Effect.uninterruptibleMask(() =>
@@ -1482,7 +1515,12 @@ const make = Effect.gen(function* () {
               settings: next,
               parseFailure: Option.none(),
             });
-            materialized = { source: next, value: toEffective(materializedExit.value) };
+            const fleet = yield* readFleetSnapshot;
+            materialized = {
+              source: next,
+              fleet,
+              value: toEffective(materializedExit.value, fleet),
+            };
             return materialized.value;
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
@@ -1498,6 +1536,7 @@ const make = Effect.gen(function* () {
   const revalidateAndEmit = writeSemaphore.withPermits(1)(
     Effect.gen(function* () {
       const { settings } = yield* reloadSettings;
+      const fleet = yield* readFleetSnapshot;
       const value = yield* getMaterializedSettings.pipe(
         Effect.catch((error) =>
           Effect.logWarning("failed to materialize settings secrets", {
@@ -1505,7 +1544,7 @@ const make = Effect.gen(function* () {
             providerInstanceId: error.providerInstanceId,
             environmentVariable: error.environmentVariable,
             cause: error.cause,
-          }).pipe(Effect.as(toEffective(settings))),
+          }).pipe(Effect.as(toEffective(settings, fleet))),
         ),
       );
       yield* emitChange(value);
@@ -1567,6 +1606,14 @@ const make = Effect.gen(function* () {
     );
 
     const revalidateAndEmitSafely = revalidateAndEmit.pipe(Effect.ignoreCause({ log: true }));
+    // Operations applied from peers change what settings show without touching the file.
+    if (Option.isSome(fleetPolicy)) {
+      yield* fleetPolicy.value.changes.pipe(
+        Stream.filter((change) => !change.fromSettings),
+        Stream.runForEach(() => revalidateAndEmitSafely),
+        Effect.forkIn(watcherScope),
+      );
+    }
 
     // Watch symlink targets' directories for rewrites; re-resolve link changes to follow repointing.
     const watchLinkTarget = Effect.gen(function* () {

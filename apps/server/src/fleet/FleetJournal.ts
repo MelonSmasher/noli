@@ -134,7 +134,7 @@ export interface FleetGrant {
 /** A consumer's projection, committed in the same transaction as the operation's receipt. */
 export type FleetProjection<E> = (op: FleetOperation) => Effect.Effect<void, E>;
 
-type JournalError =
+export type JournalError =
   | FleetUnauthorizedError
   | FleetSignatureError
   | FleetInvalidOperationError
