@@ -247,6 +247,11 @@ function startServer(name, log) {
       `${JSON.stringify({ ...settings, managedToolChecks: false }, null, 2)}\n`,
     );
   }
+  // The server reads the login shell's environment (`zsh -ilc`), which runs the owner's dotfiles,
+  // and those may reach the network (an `hf` update check in promotion 22). The gate checks Noli,
+  // so its shell starts from an empty ZDOTDIR.
+  const zdotdir = path.join(OUT, "zdotdir");
+  fs.mkdirSync(zdotdir, { recursive: true });
   const child = spawn(
     "strace",
     [
@@ -270,7 +275,7 @@ function startServer(name, log) {
     ],
     {
       cwd: TREE,
-      env,
+      env: { ...env, ZDOTDIR: zdotdir },
       detached: true,
       stdio: ["ignore", output, output],
     },
