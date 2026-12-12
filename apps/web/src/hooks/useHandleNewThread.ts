@@ -1,6 +1,7 @@
 import {
   scopedProjectKey,
   scopeProjectRef,
+  scopedThreadKey,
   scopeThreadRef,
 } from "@noli/client-runtime/environment";
 import {
@@ -19,6 +20,7 @@ import {
   useComposerDraftStore,
 } from "../composerDraftStore";
 import { newDraftId, newThreadId } from "../lib/utils";
+import { pickAutoModel } from "../components/chat/autoModelPicks";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -420,6 +422,13 @@ export function createNewThreadHandler(router: AnyRouter) {
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);
       if (modelSelectionOverride) {
         setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
+      }
+      // "Auto for new threads", where this build can choose a model.
+      if (
+        targetServerSettings.accountRouting.autoModel.forNewThreads &&
+        environmentServerConfigs.get(projectRef.environmentId)?.autoModel === true
+      ) {
+        pickAutoModel(scopedThreadKey(scopeThreadRef(projectRef.environmentId, threadId)));
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);

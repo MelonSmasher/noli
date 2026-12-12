@@ -42,6 +42,7 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { OrchestrationV2AccountRoute } from "./accountRouting.ts";
+import { OrchestrationV2AutoModelChoice, OrchestrationV2RunAutoEffort } from "./autoSelection.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
@@ -924,6 +925,31 @@ export const OrchestrationV2RunFallback = Schema.Struct({
 });
 export type OrchestrationV2RunFallback = typeof OrchestrationV2RunFallback.Type;
 
+/**
+ * Manual prewalk. The `plan` run plans in plan mode on `from`; once it proposes a plan, the server
+ * sends the `implement` run (`ofRunId` names the plan run) on `into`. Both are requested
+ * selections, before "any account" is routed.
+ */
+export const OrchestrationV2RunPrewalk = Schema.Struct({
+  phase: Schema.Literals(["plan", "implement"]),
+  from: ModelSelection,
+  into: ModelSelection,
+  ofRunId: Schema.optional(RunId),
+});
+export type OrchestrationV2RunPrewalk = typeof OrchestrationV2RunPrewalk.Type;
+
+/** Harnesses whose turns honour plan mode; another harness would implement while it "plans". */
+export const PREWALK_PLANNER_DRIVERS: ReadonlyArray<string> = ["codex", "claudeAgent"];
+
+/** Why a plan run's implementation was never sent. */
+export const OrchestrationV2PrewalkEndReason = Schema.Literals([
+  "no_plan",
+  "failed",
+  "cancelled",
+  "selection_changed",
+]);
+export type OrchestrationV2PrewalkEndReason = typeof OrchestrationV2PrewalkEndReason.Type;
+
 export const OrchestrationV2Run = Schema.Struct({
   id: RunId,
   threadId: ThreadId,
@@ -972,8 +998,16 @@ export const OrchestrationV2Run = Schema.Struct({
   output: Schema.optional(OrchestrationV2RunOutput),
   /** Set when the selection named "any account": the account the router chose, and why. */
   accountRoute: Schema.optional(OrchestrationV2AccountRoute),
+  /** Set when the selection asked for `auto` effort: the level sent, and why. */
+  autoEffort: Schema.optional(OrchestrationV2RunAutoEffort),
+  /** Set on a thread's first run when its selection was Auto. */
+  autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
   /** Set on a run that re-sends a failed run's turn elsewhere. */
   fallback: Schema.optional(OrchestrationV2RunFallback),
+  /** Set on both runs of a prewalk. */
+  prewalk: Schema.optional(OrchestrationV2RunPrewalk),
+  /** Its own field, written by its own event, like `output`: a plan run whose handoff never ran. */
+  prewalkEnded: Schema.optional(OrchestrationV2PrewalkEndReason),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 
@@ -982,6 +1016,20 @@ export const OrchestrationV2RunOutputSubmitted = Schema.Struct({
   output: OrchestrationV2RunOutput,
 });
 export type OrchestrationV2RunOutputSubmitted = typeof OrchestrationV2RunOutputSubmitted.Type;
+
+export const OrchestrationV2RunPrewalkEnded = Schema.Struct({
+  runId: RunId,
+  reason: OrchestrationV2PrewalkEndReason,
+});
+export type OrchestrationV2RunPrewalkEnded = typeof OrchestrationV2RunPrewalkEnded.Type;
+
+/** A prewalk run's own mode wins over the thread's: it plans, then it implements. */
+export function orchestrationV2RunInteractionMode(
+  run: Pick<OrchestrationV2Run, "prewalk">,
+  threadMode: ProviderInteractionMode,
+): ProviderInteractionMode {
+  return run.prewalk === undefined ? threadMode : run.prewalk.phase === "plan" ? "plan" : "default";
+}
 
 export function orchestrationV2RunWorkStartedAt(
   run: Pick<OrchestrationV2Run, "workStartedAt" | "startedAt" | "requestedAt">,
@@ -2163,6 +2211,9 @@ export const OrchestrationV2TurnItem = Schema.Union([
     modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     /** The turn moved here from a failed run; clients show a quiet row instead of the prompt again. */
     fallback: Schema.optional(OrchestrationV2RunFallback),
+    /** Auto chose this thread's model before its first turn; clients show a quiet reason row. */
+    autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
+    prewalk: Schema.optional(OrchestrationV2RunPrewalk),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2493,6 +2544,11 @@ export const OrchestrationV2DomainEvent = Schema.Union([
     ...OrchestrationV2EventBase.fields,
     type: Schema.Literal("run.output-submitted"),
     payload: OrchestrationV2RunOutputSubmitted,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2EventBase.fields,
+    type: Schema.Literal("run.prewalk-ended"),
+    payload: OrchestrationV2RunPrewalkEnded,
   }),
   Schema.Struct({
     ...OrchestrationV2EventBase.fields,
@@ -3222,6 +3278,8 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     attachments: Schema.Array(ChatAttachment),
     modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
     fallback: Schema.optional(OrchestrationV2RunFallback),
+    autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
+    prewalk: Schema.optional(OrchestrationV2RunPrewalk),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -3612,6 +3670,11 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
   }),
   Schema.Struct({
     ...OrchestrationV2JsonEventBaseFields,
+    type: Schema.Literal("run.prewalk-ended"),
+    payload: OrchestrationV2RunPrewalkEnded,
+  }),
+  Schema.Struct({
+    ...OrchestrationV2JsonEventBaseFields,
     type: Schema.Literal("run-attempt.created"),
     payload: OrchestrationV2RunAttemptJson,
   }),
@@ -3759,6 +3822,9 @@ export const OrchestrationV2Command = Schema.Union([
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+        planFirst: Schema.optional(Schema.Literal(true)),
+        /** What Auto chose for the thread's model, when the thread's selection was Auto. */
+        autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
       }),
     ),
@@ -4034,6 +4100,12 @@ export const OrchestrationV2Command = Schema.Union([
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
     /** Server only: re-sends a failed run's turn on the selection the fallback worker chose. */
     fallback: Schema.optional(OrchestrationV2RunFallback),
+    /** Server only: what Auto chose before the thread's first launch. */
+    autoModel: Schema.optional(OrchestrationV2AutoModelChoice),
+    /** Plan first: this turn plans in plan mode, then the server sends its implementation. */
+    planFirst: Schema.optional(Schema.Literal(true)),
+    /** Server only: the implementation turn of a prewalk, or a fallback re-sending its plan turn. */
+    prewalk: Schema.optional(OrchestrationV2RunPrewalk),
     deliveryIntent: Schema.optional(Schema.Literals(["auto", "steer", "restart"])),
     explicitQueue: Schema.optional(Schema.Literal(true)),
     delegatedCompletion: Schema.optional(
@@ -4239,6 +4311,14 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     modelSelection: ModelSelection,
+  }),
+  /** Ends a plan run's handoff before its implementation is sent; a later end is a no-op. */
+  Schema.Struct({
+    type: Schema.Literal("run.prewalk.end"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    reason: OrchestrationV2PrewalkEndReason,
   }),
 ]);
 export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
@@ -4626,6 +4706,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
       text: Schema.String,
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
+      /** Plan first: the first turn plans in plan mode, then the server sends its implementation. */
+      planFirst: Schema.optional(Schema.Literal(true)),
     }),
   ),
 });

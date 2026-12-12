@@ -48,7 +48,13 @@ import {
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
-import { FallbackRow, FreshSessionRow, ModelSwitchRow } from "./V2LifecycleRow";
+import {
+  AutoModelRow,
+  FallbackRow,
+  FreshSessionRow,
+  ModelSwitchRow,
+  PrewalkRow,
+} from "./V2LifecycleRow";
 import { useAssetUrlRefresh, useAssetUrls, useAssetUrlState } from "../../assets/assetUrls";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
@@ -268,6 +274,8 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
   const fallback = item?.type === "user_message" ? item.fallback : undefined;
+  const prewalk = item?.type === "user_message" ? item.prewalk : undefined;
+  const autoModel = item?.type === "user_message" ? item.autoModel : undefined;
   // A moved turn repeats the prompt above it, so only the row saying where it moved shows.
   if (fallback) {
     return <FallbackRow environmentId={ctx.activeThreadEnvironmentId} fallback={fallback} />;
@@ -277,6 +285,16 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       {item?.type === "user_message" && item.freshContext ? <FreshSessionRow /> : null}
       {modelSwitch ? (
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
+      ) : null}
+      {autoModel ? (
+        <AutoModelRow environmentId={ctx.activeThreadEnvironmentId} autoModel={autoModel} />
+      ) : null}
+      {prewalk ? (
+        <PrewalkRow
+          environmentId={ctx.activeThreadEnvironmentId}
+          prewalk={prewalk}
+          ended={ctx.runs.find((run) => run.id === item?.runId)?.prewalkEnded}
+        />
       ) : null}
       <UserMessageContent row={row} />
     </>

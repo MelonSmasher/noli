@@ -20137,5 +20137,58 @@
   ],
   "6e77e3dccb81f136": "Leverantörskontona du har lagt till, utan deras inloggningar.",
   "ea7e5f102c65dd5c": "Inloggningar",
-  "3145dd441b52c483": "Inloggningar till GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. Andra inloggningar delas inte än."
+  "3145dd441b52c483": "Inloggningar till GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. Andra inloggningar delas inte än.",
+  "33f0bfd11a9b7555": "Planera först",
+  "e44115ff4b2798a9": "Nästa meddelande gör en plan i planläge, sedan genomför en annan tur den.",
+  "35a1dee7fb2b21b7": "Väljer en modell och en nivå för den här uppgiften",
+  "b513df0c31a757ea": ["Auto valde ", ["model"]],
+  "49beac1def01bd8d": ["Auto använde standard, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "Tråden hade redan startat",
+        "choice_unavailable": "Den valda modellen blev otillgänglig",
+        "judge_invalid": "Domaren gav ett oanvändbart svar",
+        "judge_no_opinion": "Domaren svarade inte",
+        "no_benchmark_data": "Den här versionen saknar benchmarkdata",
+        "no_candidates": "Ingen uppmätt modell är tillgänglig",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Planerad med ", ["planner"], ", genomförs med ", ["implementer"]],
+  "f2f4790f93539284": ["Planera först med ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Sedan genomförs med ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "Inte genomförd: ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "överlämningen avbröts",
+        "failed": "planeringen misslyckades",
+        "no_plan": "ingen plan föreslogs",
+        "other": "",
+        "selection_changed": "modellen byttes"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Planera först planerar en tur på en modell och genomför sedan planen på en annan.",
+  "a8b02235c5138bf1": "Automatiskt val",
+  "d125cbf5437668be": "Kräver en hastighetskontroll av domaren",
+  "aea3a905af79c15c": ["Automatisk nivå för ", ["provider"]],
+  "de52dd73269b7fb4": "Väljer en resonemangsnivå för varje ny uppgift du skriver. Avstängd använder Auto modellens standardnivå.",
+  "2008418de070c14b": "Högsta automatiska nivå",
+  "855fddcc8c191c74": "Automatisk nivå väljer aldrig en nivå över denna.",
+  "c51df27da01b1e3b": "Auto för nya trådar",
+  "d9da08425a5b864d": "Nya trådar startar på Auto, som väljer en modell och en nivå för den första uppgiften.",
+  "37d5b9823740847b": "Planera med",
+  "457e2dbe63cc0144": "Genomför med",
+  "c58147e067d9964c": "Modellen som skriver planen. Inte angiven betyder trådens modell.",
+  "2a99dd921a22df60": "Modellen som genomför planen. Inte angiven betyder trådens modell.",
+  "4545020c43b6a859": "Trådens modell",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

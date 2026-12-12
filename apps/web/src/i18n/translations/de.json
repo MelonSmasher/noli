@@ -20279,5 +20279,58 @@
   ],
   "6e77e3dccb81f136": "Die Anbieterkonten, die du hinzugefügt hast, ohne ihre Anmeldungen.",
   "ea7e5f102c65dd5c": "Anmeldungen",
-  "3145dd441b52c483": "GitHub- und GitLab-Anmeldungen, so versiegelt, dass nur die Rechner, mit denen du sie teilst, sie lesen können. Andere Anmeldungen werden noch nicht geteilt."
+  "3145dd441b52c483": "GitHub- und GitLab-Anmeldungen, so versiegelt, dass nur die Rechner, mit denen du sie teilst, sie lesen können. Andere Anmeldungen werden noch nicht geteilt.",
+  "33f0bfd11a9b7555": "Zuerst planen",
+  "e44115ff4b2798a9": "Die nächste Nachricht erstellt einen Plan im Planmodus, dann setzt ein weiterer Turn ihn um.",
+  "35a1dee7fb2b21b7": "Wählt ein Modell und einen Aufwand für diese Aufgabe",
+  "b513df0c31a757ea": ["Auto hat ", ["model"], " gewählt"],
+  "49beac1def01bd8d": ["Auto hat den Standard verwendet, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "Der Thread hatte schon begonnen",
+        "choice_unavailable": "Das gewählte Modell war nicht mehr verfügbar",
+        "judge_invalid": "Der Richter gab eine unbrauchbare Antwort",
+        "judge_no_opinion": "Der Richter gab keine Antwort",
+        "no_benchmark_data": "Dieser Build enthält keine Benchmark-Daten",
+        "no_candidates": "Kein gemessenes Modell ist verfügbar",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Geplant mit ", ["planner"], ", umgesetzt mit ", ["implementer"]],
+  "f2f4790f93539284": ["Zuerst planen mit ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Danach umgesetzt mit ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "Nicht umgesetzt: ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "die Übergabe wurde abgebrochen",
+        "failed": "die Planung ist fehlgeschlagen",
+        "no_plan": "es wurde kein Plan vorgeschlagen",
+        "other": "",
+        "selection_changed": "das Modell wurde gewechselt"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Zuerst planen plant einen Turn auf einem Modell und setzt den Plan dann auf einem anderen um.",
+  "a8b02235c5138bf1": "Automatische Auswahl",
+  "d125cbf5437668be": "Erfordert eine Geschwindigkeitsprüfung des Richters",
+  "aea3a905af79c15c": ["Auto-Aufwand für ", ["provider"]],
+  "de52dd73269b7fb4": "Wählt eine Denkstufe für jede neue Aufgabe, die du schreibst. Ausgeschaltet nutzt Auto die Standardstufe des Modells.",
+  "2008418de070c14b": "Höchster automatischer Aufwand",
+  "855fddcc8c191c74": "Auto-Aufwand wählt nie eine Stufe über dieser.",
+  "c51df27da01b1e3b": "Auto für neue Threads",
+  "d9da08425a5b864d": "Neue Threads starten mit Auto, das ein Modell und einen Aufwand für die erste Aufgabe wählt.",
+  "37d5b9823740847b": "Planen mit",
+  "457e2dbe63cc0144": "Umsetzen mit",
+  "c58147e067d9964c": "Das Modell, das den Plan schreibt. Nicht festgelegt heißt: das Modell des Threads.",
+  "2a99dd921a22df60": "Das Modell, das den Plan umsetzt. Nicht festgelegt heißt: das Modell des Threads.",
+  "4545020c43b6a859": "Modell des Threads",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

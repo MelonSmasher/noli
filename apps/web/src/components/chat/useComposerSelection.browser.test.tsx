@@ -84,6 +84,8 @@ function Picker(props: {
   const { onProviderModelSelectStable } = useComposerSelection({
     environmentId,
     composerDraftTarget: props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id),
+    routeThreadKey: props.thread.id,
+    openPrewalkRunId: null,
     draftThread: null,
     activeThread: props.thread,
     activeRuntime: props.runtime,

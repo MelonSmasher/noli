@@ -111,6 +111,33 @@ export function movedByFallback(
   return runs.some((candidate) => candidate.fallback?.ofRunId === run.id);
 }
 
+const OPEN_RUN_STATUSES: Partial<Record<OrchestrationV2Run["status"], true>> = {
+  queued: true,
+  preparing: true,
+  starting: true,
+  running: true,
+  waiting: true,
+};
+
+/**
+ * The plan run whose prewalk handoff is still open: queued, running, or the thread's latest turn,
+ * with no implementation sent, no end recorded and no fallback that moved it. A manual model pick
+ * ends it.
+ */
+export function openPrewalkRun(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+): OrchestrationV2Run | undefined {
+  const latest = latestExecutedRun(runs);
+  return runs.findLast(
+    (run) =>
+      run.prewalk?.phase === "plan" &&
+      run.prewalkEnded === undefined &&
+      !runs.some((candidate) => candidate.prewalk?.ofRunId === run.id) &&
+      !movedByFallback(run, runs) &&
+      (OPEN_RUN_STATUSES[run.status] === true || run.id === latest?.id),
+  );
+}
+
 export function usageLimitBlockedRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<FailureScanTurnItem>,

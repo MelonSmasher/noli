@@ -20252,5 +20252,58 @@
   ],
   "6e77e3dccb81f136": "Las cuentas de proveedor que añadiste, sin sus inicios de sesión.",
   "ea7e5f102c65dd5c": "Inicios de sesión",
-  "3145dd441b52c483": "Inicios de sesión de GitHub y GitLab, sellados para que solo las máquinas con las que los compartes puedan leerlos. Los demás inicios de sesión aún no se comparten."
+  "3145dd441b52c483": "Inicios de sesión de GitHub y GitLab, sellados para que solo las máquinas con las que los compartes puedan leerlos. Los demás inicios de sesión aún no se comparten.",
+  "33f0bfd11a9b7555": "Planificar primero",
+  "e44115ff4b2798a9": "El siguiente mensaje crea un plan en modo de planificación y luego otro turno lo ejecuta.",
+  "35a1dee7fb2b21b7": "Elige un modelo y un esfuerzo para esta tarea",
+  "b513df0c31a757ea": ["Auto eligió ", ["model"]],
+  "49beac1def01bd8d": ["Auto usó el predeterminado, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "El hilo ya había empezado",
+        "choice_unavailable": "El modelo elegido dejó de estar disponible",
+        "judge_invalid": "El juez dio una respuesta inservible",
+        "judge_no_opinion": "El juez no respondió",
+        "no_benchmark_data": "Esta compilación no incluye datos de benchmarks",
+        "no_candidates": "No hay ningún modelo medido disponible",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Planificado con ", ["planner"], ", implementando con ", ["implementer"]],
+  "f2f4790f93539284": ["Planificar primero con ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Después se implementa con ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "No implementado: ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "se canceló el traspaso",
+        "failed": "la planificación falló",
+        "no_plan": "no se propuso ningún plan",
+        "other": "",
+        "selection_changed": "se cambió el modelo"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Planificar primero planifica un turno en un modelo y luego implementa el plan en otro.",
+  "a8b02235c5138bf1": "Selección automática",
+  "d125cbf5437668be": "Requiere una prueba de velocidad del juez",
+  "aea3a905af79c15c": ["Esfuerzo automático de ", ["provider"]],
+  "de52dd73269b7fb4": "Elige un nivel de razonamiento para cada tarea nueva que escribes. Desactivado, Auto usa el nivel predeterminado del modelo.",
+  "2008418de070c14b": "Esfuerzo automático máximo",
+  "855fddcc8c191c74": "El esfuerzo automático nunca elige un nivel superior a este.",
+  "c51df27da01b1e3b": "Auto para hilos nuevos",
+  "d9da08425a5b864d": "Los hilos nuevos empiezan en Auto, que elige un modelo y un esfuerzo para la primera tarea.",
+  "37d5b9823740847b": "Planificar con",
+  "457e2dbe63cc0144": "Implementar con",
+  "c58147e067d9964c": "El modelo que escribe el plan. Sin definir significa el modelo del hilo.",
+  "2a99dd921a22df60": "El modelo que implementa el plan. Sin definir significa el modelo del hilo.",
+  "4545020c43b6a859": "Modelo del hilo",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

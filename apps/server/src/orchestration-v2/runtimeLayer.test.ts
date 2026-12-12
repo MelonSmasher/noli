@@ -11,6 +11,7 @@ import { PullRequestProviderError } from "@noli/source-control-core/server/PullR
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@noli/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import * as FallbackPlan from "./FallbackPlan.ts";
+import * as PrewalkWorker from "./PrewalkWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@noli/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -29,6 +30,8 @@ import {
   IssueTrackerKind,
   MessageId,
   NodeId,
+  orchestrationV2RunInteractionMode,
+  PlanId,
   RuntimeRequestId,
   TurnItemId,
   type ModelSelection,
@@ -13204,3 +13207,266 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+// Another model on the same instance: the worker's sends pass the enabled-instance check.
+const prewalkInto = { ...modelSelection, model: "gpt-5.5" } satisfies ModelSelection;
+
+// The worker runs only in production's layer; here it reads the same orchestrator and projections.
+const layerPrewalkTest = PrewalkWorker.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      RuntimeLayer.layer,
+      RuntimeLayer.layerEventSink,
+      ProjectionStore.layer,
+      EffectOutbox.layer,
+    ),
+  ),
+  Layer.provide(McpSessionRegistryTestkit.layer),
+  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(layerCheckpointStoreTest),
+  Layer.provide(layerServerConfig),
+  Layer.provide(
+    ServerSettings.layerTest({
+      accountRouting: { prewalk: { from: modelSelection, into: prewalkInto } },
+    }),
+  ),
+  Layer.provide(layerTestProviderInstanceRegistry),
+  Layer.provide(layerGitWorkflowTest),
+  Layer.provide(layerProjectServiceTest),
+  Layer.provide(layerPlatformTest),
+);
+
+it.layer(layerPrewalkTest)("prewalk", (it) => {
+  // A thread on `into`, whose first message plans first.
+  const armedThread = (name: string) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make(`prewalk:${name}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Prewalk",
+        modelSelection: prewalkInto,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:message`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:message`),
+        text: "Refactor the parser.",
+        attachments: [],
+        planFirst: true,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const planRun = projection.runs[0]!;
+      assert.isNotNull(planRun.rootNodeId);
+      return { threadId, planRun, projection };
+    });
+
+  // Ends the plan run as its provider would, with a proposed plan when one is given.
+  const settlePlanRun = (
+    planRun: OrchestrationV2Run,
+    status: "completed" | "failed" | "cancelled",
+    markdown?: string,
+  ) =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const now = yield* DateTime.now;
+      const nodeId = planRun.rootNodeId!;
+      const base = {
+        threadId: planRun.threadId,
+        runId: planRun.id,
+        nodeId,
+        providerInstanceId: planRun.providerInstanceId,
+        occurredAt: now,
+      };
+      const planId = PlanId.make(`${planRun.id}:plan`);
+      const planEvents: Array<OrchestrationV2DomainEvent> =
+        markdown === undefined
+          ? []
+          : [
+              {
+                ...base,
+                id: EventId.make(`${planRun.id}:plan`),
+                type: "plan.updated",
+                payload: {
+                  id: planId,
+                  threadId: planRun.threadId,
+                  runId: planRun.id,
+                  nodeId,
+                  status: "active",
+                  kind: "proposed_plan",
+                  markdown,
+                },
+              },
+              {
+                ...base,
+                id: EventId.make(`${planRun.id}:plan-item`),
+                type: "turn-item.updated",
+                payload: {
+                  id: TurnItemId.make(`${planRun.id}:plan-item`),
+                  type: "proposed_plan",
+                  threadId: planRun.threadId,
+                  runId: planRun.id,
+                  nodeId,
+                  providerThreadId: null,
+                  providerTurnId: null,
+                  nativeItemRef: null,
+                  parentItemId: null,
+                  ordinal: 2,
+                  status: "completed",
+                  title: null,
+                  startedAt: now,
+                  completedAt: now,
+                  updatedAt: now,
+                  planId,
+                  markdown,
+                  streaming: false,
+                },
+              },
+            ];
+      yield* eventSink.write({
+        events: [
+          ...planEvents,
+          {
+            ...base,
+            id: EventId.make(`${planRun.id}:${status}`),
+            type: "run.updated",
+            payload: { ...planRun, status, completedAt: now },
+          },
+        ],
+      });
+    });
+
+  // Reads from the sequence before the plan run settles, so the worker's answer cannot be missed.
+  const awaitEvent = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+    Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const afterSequence = yield* eventSink.latestSequence();
+      return yield* eventSink.stream({ afterSequence }).pipe(
+        Stream.map((stored) => stored.event),
+        Stream.filter(predicate),
+        Stream.runHead,
+        Effect.forkScoped,
+      );
+    });
+
+  it.effect("plans on `from` in plan mode, then sends the implementation on `into`", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, planRun, projection } = yield* armedThread("implement");
+      assert.deepEqual(planRun.modelSelection, modelSelection);
+      assert.deepEqual(planRun.prewalk, { phase: "plan", from: modelSelection, into: prewalkInto });
+      assert.equal(
+        orchestrationV2RunInteractionMode(planRun, projection.thread.interactionMode),
+        "plan",
+      );
+      assert.deepEqual(projection.thread.modelSelection, modelSelection);
+
+      const implementationCreated = yield* awaitEvent(
+        (event) =>
+          event.type === "run.created" &&
+          event.threadId === threadId &&
+          event.payload.prewalk?.phase === "implement",
+      );
+      yield* settlePlanRun(planRun, "completed", "1. Read the grammar\n2. Split the lexer");
+      const created = yield* Fiber.join(implementationCreated);
+      assert.isTrue(Option.isSome(created));
+
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      const implementation = after.runs.find((run) => run.prewalk?.ofRunId === planRun.id);
+      assert.isDefined(implementation);
+      assert.deepEqual(implementation.modelSelection, prewalkInto);
+      assert.equal(
+        orchestrationV2RunInteractionMode(implementation, after.thread.interactionMode),
+        "default",
+      );
+      assert.deepEqual(implementation.sourcePlanRef, {
+        threadId,
+        planId: PlanId.make(`${planRun.id}:plan`),
+      });
+      const prompt = after.messages.find((message) => message.id === implementation.userMessageId);
+      assert.include(prompt?.text ?? "", "- [ ] Split the lexer");
+      assert.deepEqual(after.thread.modelSelection, prewalkInto);
+
+      // Plan first is one-shot: the next message is an ordinary turn.
+      yield* settlePlanRun(implementation, "completed");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:next`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:next`),
+        text: "Now add tests.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const next = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.userMessageId === MessageId.make(`${threadId}:next`),
+      );
+      assert.isDefined(next);
+      assert.isUndefined(next.prewalk);
+    }),
+  );
+
+  it.effect.each([
+    { status: "completed", reason: "no_plan" },
+    { status: "failed", reason: "failed" },
+    { status: "cancelled", reason: "cancelled" },
+  ] as const)(
+    "sends no implementation when the plan run ends $status without a plan",
+    ({ status, reason }) =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const { threadId, planRun } = yield* armedThread(`end-${status}`);
+        const ended = yield* awaitEvent(
+          (event) => event.type === "run.prewalk-ended" && event.threadId === threadId,
+        );
+        yield* settlePlanRun(planRun, status);
+        yield* Fiber.join(ended);
+
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(after.runs.find((run) => run.id === planRun.id)?.prewalkEnded, reason);
+        assert.isFalse(after.runs.some((run) => run.prewalk?.phase === "implement"));
+      }),
+  );
+
+  it.effect("a manual model pick cancels the handoff", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const { threadId, planRun } = yield* armedThread("manual-pick");
+      yield* orchestrator.dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`${threadId}:pick`),
+        threadId,
+        modelSelection: { ...modelSelection, model: "gpt-5.5" },
+      });
+      const after = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        after.runs.find((run) => run.id === planRun.id)?.prewalkEnded,
+        "selection_changed",
+      );
+      // The ended handoff stays ended when the plan run then settles with a plan.
+      yield* settlePlanRun(planRun, "completed", "- Split the lexer");
+      const settled = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(
+        settled.runs.find((run) => run.id === planRun.id)?.prewalkEnded,
+        "selection_changed",
+      );
+      assert.isFalse(settled.runs.some((run) => run.prewalk?.phase === "implement"));
+    }),
+  );
+});

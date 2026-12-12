@@ -171,6 +171,10 @@ export interface SetThreadInteractionModeInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
 }
 
+export interface CancelThreadPrewalkInput extends ThreadCommandInput {
+  readonly runId: RunId;
+}
+
 export interface SetThreadToolOverridesInput extends ThreadCommandInput {
   readonly toolOverrides: ThreadToolOverrides;
 }
@@ -222,6 +226,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly bootstrap?: StartThreadBootstrap;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
+  /** Plan first: this turn plans in plan mode, then the server sends its implementation. */
+  readonly planFirst?: boolean;
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
   /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
@@ -780,6 +786,19 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
   },
 );
 
+/** A manual model or effort pick while a plan run's handoff is open cancels the handoff. */
+export const cancelThreadPrewalk = Effect.fn("EnvironmentCommands.cancelThreadPrewalk")(function* (
+  input: CancelThreadPrewalkInput,
+) {
+  return yield* dispatch({
+    type: "run.prewalk.end",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    runId: input.runId,
+    reason: "selection_changed",
+  });
+});
+
 export const setThreadToolOverrides = Effect.fn("EnvironmentCommands.setThreadToolOverrides")(
   function* (input: SetThreadToolOverridesInput) {
     return yield* dispatch({
@@ -861,6 +880,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         text: input.message.text,
         ...(context ? { context } : {}),
         attachments,
+        ...(input.planFirst === true ? { planFirst: true } : {}),
       },
     });
     return yield* resend ? resendAfterSocketLoss(launch, maxResends) : launch;
@@ -895,6 +915,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
         ...(input.sourceProposedPlan === undefined
           ? {}
           : { sourcePlanRef: input.sourceProposedPlan }),
+        ...(input.planFirst === true ? { planFirst: true } : {}),
         ...(input.freshContext ? { freshContext: true } : {}),
         dispatchMode: { type: "start_immediately" },
       },
@@ -926,6 +947,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...(input.sourceProposedPlan === undefined
         ? {}
         : { sourcePlanRef: input.sourceProposedPlan }),
+      ...(input.planFirst === true ? { planFirst: true } : {}),
       ...(input.freshContext ? { freshContext: true } : {}),
       ...(requestedMode !== "queue" ? { deliveryIntent: requestedMode } : {}),
       dispatchMode,

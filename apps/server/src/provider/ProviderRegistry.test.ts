@@ -2834,6 +2834,7 @@ it.layer(
             label: "Reasoning",
             type: "select",
             options: [
+              { id: "auto", label: "Auto", description: "Picks a level for each new task" },
               { id: "default", label: "Default", isDefault: true },
               { id: "low", label: "Low" },
               { id: "high", label: "High" },

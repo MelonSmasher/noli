@@ -5,6 +5,7 @@ import {
   ProviderDriverKind,
   type ServerProviderModel,
   type ServerProviderUpdateRequiredModel,
+  withAutoEffortChoice,
 } from "@noli/contracts";
 import type { ModelInfo as ClaudeModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import * as Option from "effect/Option";
@@ -222,7 +223,7 @@ export function claudeReportedModels(
       capabilities: {
         optionDescriptors: efforts.length
           ? [
-              {
+              withAutoEffortChoice({
                 id: "effort",
                 label: "Reasoning",
                 type: "select",
@@ -231,7 +232,7 @@ export function claudeReportedModels(
                   { id: "default", label: "Default", isDefault: true },
                   ...efforts.map((id) => ({ id, label: CLAUDE_EFFORT_LABELS[id] ?? id })),
                 ],
-              },
+              }),
             ]
           : [],
       },

@@ -138,7 +138,10 @@ import {
 import { formatModelSlugName, resolveSelectableModel } from "@noli/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@noli/shared/projectScripts";
 import { resolveProjectSettings } from "@noli/shared/projectSettings";
-import { orchestrationV2WorktreePending } from "@noli/shared/orchestrationV2ThreadError";
+import {
+  openPrewalkRun,
+  orchestrationV2WorktreePending,
+} from "@noli/shared/orchestrationV2ThreadError";
 import { resolveThreadReferenceCopyTarget } from "@noli/client-runtime/thread-reference";
 import { resolveTerminalSessionLabel } from "@noli/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
@@ -3235,6 +3238,8 @@ export default function ChatView(props: ChatViewProps) {
   } = useComposerSelection({
     environmentId,
     composerDraftTarget,
+    routeThreadKey,
+    openPrewalkRunId: serverProjection ? (openPrewalkRun(serverProjection.runs)?.id ?? null) : null,
     draftThread,
     activeThread,
     activeRuntime,

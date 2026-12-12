@@ -554,6 +554,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
           id: "thought_level",
           currentValue: "high",
           options: [
+            { id: "auto" },
             { id: "low" },
             { id: "medium" },
             { id: "high" },
@@ -572,7 +573,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         expect(narrowed).toMatchObject({
           id: "thought_level",
           currentValue: "medium",
-          options: [{ id: "low" }, { id: "medium" }],
+          options: [{ id: "auto" }, { id: "low" }, { id: "medium" }],
         });
 
         // A catalog probe records each model's default level and keeps the default model intact.

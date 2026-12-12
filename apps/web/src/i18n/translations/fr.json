@@ -20334,5 +20334,58 @@
   ],
   "6e77e3dccb81f136": "Les comptes de fournisseur que vous avez ajoutés, sans leurs connexions.",
   "ea7e5f102c65dd5c": "Connexions",
-  "3145dd441b52c483": "Connexions GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Les autres connexions ne sont pas encore partagées."
+  "3145dd441b52c483": "Connexions GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Les autres connexions ne sont pas encore partagées.",
+  "33f0bfd11a9b7555": "Planifier d'abord",
+  "e44115ff4b2798a9": "Le prochain message crée un plan en mode plan, puis un autre tour l'exécute.",
+  "35a1dee7fb2b21b7": "Choisit un modèle et un effort pour cette tâche",
+  "b513df0c31a757ea": ["Auto a choisi ", ["model"]],
+  "49beac1def01bd8d": ["Auto a utilisé le modèle par défaut, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "Le fil avait déjà commencé",
+        "choice_unavailable": "Le modèle choisi n'est plus disponible",
+        "judge_invalid": "Le juge a donné une réponse inutilisable",
+        "judge_no_opinion": "Le juge n'a pas répondu",
+        "no_benchmark_data": "Cette version ne contient aucune donnée de benchmark",
+        "no_candidates": "Aucun modèle mesuré n'est disponible",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Planifié avec ", ["planner"], ", implémentation avec ", ["implementer"]],
+  "f2f4790f93539284": ["Planifier d'abord avec ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Puis implémentation avec ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "Non implémenté : ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "le transfert a été annulé",
+        "failed": "la planification a échoué",
+        "no_plan": "aucun plan n'a été proposé",
+        "other": "",
+        "selection_changed": "le modèle a été changé"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Planifier d'abord planifie un tour sur un modèle, puis implémente le plan sur un autre.",
+  "a8b02235c5138bf1": "Sélection automatique",
+  "d125cbf5437668be": "Nécessite un test de vitesse du juge",
+  "aea3a905af79c15c": ["Effort automatique pour ", ["provider"]],
+  "de52dd73269b7fb4": "Choisit un niveau de raisonnement pour chaque nouvelle tâche que vous écrivez. Désactivé, Auto utilise le niveau par défaut du modèle.",
+  "2008418de070c14b": "Effort automatique maximal",
+  "855fddcc8c191c74": "L'effort automatique ne choisit jamais un niveau supérieur à celui-ci.",
+  "c51df27da01b1e3b": "Auto pour les nouveaux fils",
+  "d9da08425a5b864d": "Les nouveaux fils démarrent sur Auto, qui choisit un modèle et un effort pour la première tâche.",
+  "37d5b9823740847b": "Planifier avec",
+  "457e2dbe63cc0144": "Implémenter avec",
+  "c58147e067d9964c": "Le modèle qui rédige le plan. Non défini signifie le modèle du fil.",
+  "2a99dd921a22df60": "Le modèle qui implémente le plan. Non défini signifie le modèle du fil.",
+  "4545020c43b6a859": "Modèle du fil",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

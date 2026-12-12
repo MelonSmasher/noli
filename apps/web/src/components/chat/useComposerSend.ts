@@ -5,6 +5,8 @@ import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@noli/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
+import { disarmPlanFirst, readPlanFirstArm } from "./planFirstArms";
+import { clearAutoModel, readAutoModelPick } from "./autoModelPicks";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -23,6 +25,7 @@ import {
 import { isUsageLimitsCommand } from "@noli/shared/usageLimits";
 import { isSkillReloadCommand } from "@noli/client-runtime/providerSkills";
 import {
+  AUTO_MODEL_SELECTION,
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
   DEFAULT_MODEL,
@@ -885,6 +888,14 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
+    // Auto chooses a new thread's model on the server, from data only some builds carry.
+    const autoModel =
+      isLocalDraftThread &&
+      multipleModelSelections === null &&
+      readAutoModelPick(routeThreadKey) &&
+      appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.autoModel === true;
+    // A thread on Auto does not prewalk.
+    const planFirstArm = autoModel ? undefined : readPlanFirstArm(routeThreadKey);
     if (!hasSendableContent) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(
@@ -1478,7 +1489,7 @@ export function useComposerSend(input: ComposerSendInput) {
                     createThread: {
                       projectId: activeProject.id,
                       title,
-                      modelSelection: threadCreateModelSelection,
+                      modelSelection: autoModel ? AUTO_MODEL_SELECTION : threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
                       branch: activeThreadBranch,
@@ -1532,12 +1543,13 @@ export function useComposerSend(input: ComposerSendInput) {
               ),
             }),
           },
-          modelSelection: ctxSelectedModelSelection,
+          modelSelection: autoModel ? AUTO_MODEL_SELECTION : ctxSelectedModelSelection,
           titleSeed: title,
           runtimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(planFirstArm === undefined ? {} : { planFirst: true }),
           ...(bootstrap ? { bootstrap } : {}),
           createdAt: messageCreatedAt,
         },
@@ -1588,6 +1600,8 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
+        if (planFirstArm !== undefined) disarmPlanFirst(routeThreadKey, planFirstArm);
+        if (autoModel) clearAutoModel(routeThreadKey);
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);

@@ -28,6 +28,7 @@ function createHandoffRunsProjector() {
         ordinal: run.ordinal,
         providerInstanceId: run.providerInstanceId,
         modelSelection: run.modelSelection,
+        ...(run.prewalkEnded === undefined ? {} : { prewalkEnded: run.prewalkEnded }),
       }));
     }
     source = runs;

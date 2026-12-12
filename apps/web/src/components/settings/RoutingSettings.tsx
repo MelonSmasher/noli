@@ -1,11 +1,14 @@
+import { useAtomValue } from "@effect/atom-react";
 import {
   ANY_ACCOUNT_DRIVERS,
   type AccountRecord,
   AccountSchedule,
+  AutoEffortCap,
   accountDriverKind,
   accountScheduleFor,
   type EnvironmentId,
   type ModelSelection,
+  PREWALK_PLANNER_DRIVERS,
   PROVIDER_DISPLAY_NAMES,
   type RoutingPolicy,
   type RoutingRole,
@@ -21,6 +24,7 @@ import {
   getTextGenerationModelOptionsByInstance,
 } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
+import { serverEnvironment } from "../../state/server";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -32,6 +36,20 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
+
+/** Spike S14 measures how fast the judge answers; automatic selection stays off until it has. */
+const JUDGE_SPEED_CHECKED = false;
+
+const AUTO_EFFORT_CAPS = {
+  low: msg({ context: "reasoning level" })`Low`,
+  medium: msg({ context: "reasoning level" })`Medium`,
+  high: msg({ context: "reasoning level" })`High`,
+  xhigh: msg({ context: "reasoning level" })`Extra High`,
+  max: msg({ context: "reasoning level" })`Max`,
+} as const satisfies Record<AutoEffortCap, unknown>;
+
+const isAutoEffortCap = (value: unknown): value is AutoEffortCap =>
+  AutoEffortCap.literals.some((cap) => cap === value);
 
 const SCHEDULES = {
   your_order: {
@@ -98,83 +116,283 @@ export function RoutingSettings({
   const drivers = ANY_ACCOUNT_DRIVERS.filter((driver) =>
     accounts.some((account) => accountDriverKind(account.kind) === driver),
   );
+  const autoEffortDrivers = ANY_ACCOUNT_DRIVERS.filter((driver) =>
+    providers.some((provider) => provider.driver === driver),
+  );
+  const autoEffortOn = autoEffortDrivers.some((driver) => policy.autoEffort.enabled[driver]);
+  const autoModelAvailable =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.autoModel === true;
+  const autoLocked = readOnly || !JUDGE_SPEED_CHECKED;
 
   return (
-    <SettingsSection {...setting("routing")}>
-      {drivers.map((driver) => {
-        const schedule = accountScheduleFor(policy, driver);
-        const provider = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
-        return (
-          <SettingsRow
-            key={driver}
-            settingKeys={["accountRouting"]}
-            mixed={false}
-            title={gt`${{ provider }} accounts`}
-            description={m(SCHEDULES[schedule].description)}
-            control={
-              <Select
-                value={schedule}
-                disabled={readOnly}
-                onValueChange={(value) => {
-                  if (isSchedule(value)) {
-                    updatePolicy({ schedules: { ...policy.schedules, [driver]: value } });
-                  }
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  className="w-full sm:w-48"
-                  aria-label={gt`How ${{ provider }} picks an account`}
-                >
-                  <SelectValue>
-                    {(value: string | null) =>
-                      isSchedule(value) ? m(SCHEDULES[value].label) : null
+    <>
+      <SettingsSection {...setting("routing")}>
+        {drivers.map((driver) => {
+          const schedule = accountScheduleFor(policy, driver);
+          const provider = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+          return (
+            <SettingsRow
+              key={driver}
+              settingKeys={["accountRouting"]}
+              mixed={false}
+              title={gt`${{ provider }} accounts`}
+              description={m(SCHEDULES[schedule].description)}
+              control={
+                <Select
+                  value={schedule}
+                  disabled={readOnly}
+                  onValueChange={(value) => {
+                    if (isSchedule(value)) {
+                      updatePolicy({ schedules: { ...policy.schedules, [driver]: value } });
                     }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  {AccountSchedule.literals.map((option) => (
-                    <SelectItem key={option} hideIndicator value={option}>
-                      {m(SCHEDULES[option].label)}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
-            }
+                  }}
+                >
+                  <SelectTrigger
+                    size="sm"
+                    className="w-full sm:w-48"
+                    aria-label={gt`How ${{ provider }} picks an account`}
+                  >
+                    <SelectValue>
+                      {(value: string | null) =>
+                        isSchedule(value) ? m(SCHEDULES[value].label) : null
+                      }
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {AccountSchedule.literals.map((option) => (
+                      <SelectItem key={option} hideIndicator value={option}>
+                        {m(SCHEDULES[option].label)}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+          );
+        })}
+        <SettingsRow
+          settingKeys={["accountRouting"]}
+          mixed={false}
+          title={gt`API-key fallback`}
+          description={gt`When every subscription that can serve a model is out, continue on an API key, which is billed by use.`}
+          control={
+            <Switch
+              checked={policy.apiKeyFallback}
+              disabled={readOnly}
+              onCheckedChange={(apiKeyFallback) => updatePolicy({ apiKeyFallback })}
+              aria-label={gt`API-key fallback`}
+            />
+          }
+        />
+        {ROUTING_ROLES.map((role) => (
+          <RoleRow
+            key={role}
+            environmentId={environmentId}
+            providers={providers}
+            role={role}
+            readOnly={readOnly}
+            selection={policy.roles[role]}
+            onChange={(selection) => {
+              const roles = { ...policy.roles };
+              if (selection === null) delete roles[role];
+              else roles[role] = selection;
+              updatePolicy({ roles });
+            }}
           />
-        );
-      })}
-      <SettingsRow
-        settingKeys={["accountRouting"]}
-        mixed={false}
-        title={gt`API-key fallback`}
-        description={gt`When every subscription that can serve a model is out, continue on an API key, which is billed by use.`}
-        control={
-          <Switch
-            checked={policy.apiKeyFallback}
-            disabled={readOnly}
-            onCheckedChange={(apiKeyFallback) => updatePolicy({ apiKeyFallback })}
-            aria-label={gt`API-key fallback`}
-          />
-        }
-      />
-      {ROUTING_ROLES.map((role) => (
-        <RoleRow
-          key={role}
+        ))}
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Prewalk`}
+        description={gt`Plan first plans a turn on one model, then implements the plan on another.`}
+      >
+        <PrewalkModelRow
           environmentId={environmentId}
           providers={providers}
-          role={role}
+          side="from"
           readOnly={readOnly}
-          selection={policy.roles[role]}
-          onChange={(selection) => {
-            const roles = { ...policy.roles };
-            if (selection === null) delete roles[role];
-            else roles[role] = selection;
-            updatePolicy({ roles });
-          }}
+          selection={policy.prewalk.from}
+          onChange={(from) =>
+            updatePolicy({
+              prewalk: {
+                ...(policy.prewalk.into === undefined ? {} : { into: policy.prewalk.into }),
+                ...(from === null ? {} : { from }),
+              },
+            })
+          }
         />
-      ))}
-    </SettingsSection>
+        <PrewalkModelRow
+          environmentId={environmentId}
+          providers={providers}
+          side="into"
+          readOnly={readOnly}
+          selection={policy.prewalk.into}
+          onChange={(into) =>
+            updatePolicy({
+              prewalk: {
+                ...(policy.prewalk.from === undefined ? {} : { from: policy.prewalk.from }),
+                ...(into === null ? {} : { into }),
+              },
+            })
+          }
+        />
+      </SettingsSection>
+      <SettingsSection
+        title={gt`Automatic selection`}
+        description={JUDGE_SPEED_CHECKED ? null : gt`Needs a judge speed check`}
+      >
+        {autoEffortDrivers.map((driver) => {
+          const provider = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
+          return (
+            <SettingsRow
+              key={driver}
+              settingKeys={["accountRouting"]}
+              mixed={false}
+              title={gt`${{ provider }} auto effort`}
+              description={gt`Picks a reasoning level for each new task you write. Off, Auto uses the model's default level.`}
+              control={
+                <Switch
+                  checked={policy.autoEffort.enabled[driver] === true}
+                  disabled={autoLocked}
+                  onCheckedChange={(enabled) =>
+                    updatePolicy({
+                      autoEffort: {
+                        ...policy.autoEffort,
+                        enabled: { ...policy.autoEffort.enabled, [driver]: enabled },
+                      },
+                    })
+                  }
+                  aria-label={gt`${{ provider }} auto effort`}
+                />
+              }
+            />
+          );
+        })}
+        <SettingsRow
+          settingKeys={["accountRouting"]}
+          mixed={false}
+          title={gt`Highest automatic effort`}
+          description={gt`Auto effort never chooses a level above this.`}
+          control={
+            <Select
+              value={policy.autoEffort.maxEffort}
+              disabled={autoLocked || !autoEffortOn}
+              onValueChange={(value) => {
+                if (isAutoEffortCap(value)) {
+                  updatePolicy({ autoEffort: { ...policy.autoEffort, maxEffort: value } });
+                }
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-48"
+                aria-label={gt`Highest automatic effort`}
+              >
+                <SelectValue>
+                  {(value: string | null) =>
+                    isAutoEffortCap(value) ? m(AUTO_EFFORT_CAPS[value]) : null
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {AutoEffortCap.literals.map((cap) => (
+                  <SelectItem key={cap} hideIndicator value={cap}>
+                    {m(AUTO_EFFORT_CAPS[cap])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          settingKeys={["accountRouting"]}
+          mixed={false}
+          title={gt`Auto for new threads`}
+          description={gt`New threads start on Auto, which chooses a model and effort for the first task.`}
+          control={
+            <Switch
+              checked={policy.autoModel.forNewThreads}
+              disabled={autoLocked || !autoModelAvailable}
+              onCheckedChange={(forNewThreads) =>
+                updatePolicy({ autoModel: { ...policy.autoModel, forNewThreads } })
+              }
+              aria-label={gt`Auto for new threads`}
+            />
+          }
+        />
+      </SettingsSection>
+    </>
+  );
+}
+
+/** Where a prewalk plans (`from`) or implements (`into`); unset means the thread's own model. */
+function PrewalkModelRow({
+  environmentId,
+  providers,
+  side,
+  readOnly,
+  selection,
+  onChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly providers: ReadonlyArray<ServerProvider>;
+  readonly side: "from" | "into";
+  readonly readOnly: boolean;
+  readonly selection: ModelSelection | undefined;
+  readonly onChange: (selection: ModelSelection | null) => void;
+}) {
+  const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  // Only Claude and Codex have a plan mode, so only they can plan.
+  const offered =
+    side === "from"
+      ? providers.filter((provider) => PREWALK_PLANNER_DRIVERS.includes(provider.driver))
+      : providers;
+  const shown =
+    selection ?? settings.defaultModelSelection ?? settings.textGenerationModelSelection;
+  const title = side === "from" ? gt`Plan on` : gt`Implement on`;
+  return (
+    <SettingsRow
+      settingKeys={["accountRouting"]}
+      mixed={false}
+      title={title}
+      description={
+        side === "from"
+          ? gt`The model that writes the plan. Not set means the thread's model.`
+          : gt`The model that implements the plan. Not set means the thread's model.`
+      }
+      resetAction={
+        selection !== undefined && !readOnly ? (
+          <SettingResetButton
+            ariaLabel={gt`Clear the ${{ role: title }} model`}
+            onClick={() => onChange(null)}
+          />
+        ) : null
+      }
+      control={
+        <ProviderModelPicker
+          environmentId={environmentId}
+          activeInstanceId={shown.instanceId}
+          model={shown.model}
+          lockedProvider={null}
+          disabled={readOnly}
+          instanceEntries={providerInstanceEntriesFor(offered, settings, null)}
+          modelOptionsByInstance={getCustomModelOptionsByInstance(
+            settings,
+            offered,
+            shown.instanceId,
+            shown.model,
+          )}
+          triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+          triggerAriaLabel={gt`${{ role: title }} model`}
+          {...(selection === undefined
+            ? { triggerLabel: gt({ context: "prewalk side follows the thread" })`Thread's model` }
+            : {})}
+          onInstanceModelChange={(instanceId, model) =>
+            onChange(pickModelSelection(selection, instanceId, model))
+          }
+        />
+      }
+    />
   );
 }
 

@@ -23,6 +23,7 @@ import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
 import { withAnyAccountProviders } from "../routing/anyAccountProviders.ts";
+import { withModelDefaultEffort } from "../routing/effortDefaults.ts";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
 
 export type {
@@ -192,7 +193,7 @@ export const make = Effect.gen(function* () {
     return yield* installationGate.execute(
       target.instanceId,
       resolveInstance(registry, operation, target.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, target)),
+        Effect.flatMap((service) => invoke(service, withModelDefaultEffort(target, snapshots))),
       ),
     );
   });

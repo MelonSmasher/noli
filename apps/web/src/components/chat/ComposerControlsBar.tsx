@@ -3,27 +3,36 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { CircleAlertIcon, ListChecksIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
-import { ComposerControl } from "./ComposerControl";
+import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
 import {
+  anyAccountDriverOf,
   type EnvironmentId,
   type ModelSelection,
+  PREWALK_PLANNER_DRIVERS,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type RuntimeMode,
   type ServerProvider,
 } from "@noli/contracts";
+import { scopedThreadKey } from "@noli/client-runtime/environment";
 import type { EffortDisplay } from "@noli/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { serverEnvironment } from "../../state/server";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { clearAutoModel, pickAutoModel, useAutoModelPicked } from "./autoModelPicks";
+import { armPlanFirst, disarmPlanFirst, usePlanFirstArmed } from "./planFirstArms";
 import {
   ComposerEffortColumn,
   ComposerPickerFooter,
@@ -71,6 +80,8 @@ export function ComposerControlsBar(props: {
   providerCatalogPending: boolean;
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
+  /** A draft before its first message, where Auto may choose the model. */
+  newThread: boolean;
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
   selectedModelSelection: ModelSelection;
@@ -149,14 +160,47 @@ export function ComposerControlsBar(props: {
   const gt = useGT();
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
-  const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
+  const threadKey = scopedThreadKey(routeThreadRef);
+  const autoModelUsable =
+    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.autoModel === true;
+  // Auto chooses once, before a thread's first message, from benchmark data the server must have.
+  const autoModelOffered = autoModelUsable && props.newThread && multipleModelSelections === null;
+  const autoModelPicked = useAutoModelPicked(threadKey) && autoModelOffered;
+  const pickAutoModelStable = useStableCallback(() => {
+    pickAutoModel(threadKey);
+    // Noli's rule: a thread on Auto does not prewalk.
+    disarmPlanFirst(threadKey);
+  });
+  const prewalkFrom = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.accountRouting.prewalk.from,
+  );
+  const plannerInstanceId = prewalkFrom?.instanceId ?? selectedInstanceId;
+  const plannerDriver =
+    providerInstanceEntries.find((entry) => entry.instanceId === plannerInstanceId)?.driverKind ??
+    anyAccountDriverOf(plannerInstanceId);
+  // Only Claude and Codex honour plan mode, so another planner would implement while it plans.
+  const planFirstOffered =
+    !autoModelPicked &&
+    multipleModelSelections === null &&
+    plannerDriver !== undefined &&
+    PREWALK_PLANNER_DRIVERS.includes(plannerDriver);
+  const planFirstArmed = usePlanFirstArmed(threadKey) && planFirstOffered;
+  // An effort pick is a manual selection: it ends Auto and Plan first like a model pick does.
+  const onModelOptionsChange = useStableCallback(() => {
+    clearAutoModel(threadKey);
+    disarmPlanFirst(threadKey);
+    if (routeKind === "server") applyThreadModelPick(routeThreadRef);
+  });
   const traitsInput = resolveComposerTraitsInput({
     provider: selectedProvider,
     instanceId: selectedInstanceId,
     ...(routeKind === "server"
-      ? { threadRef: routeThreadRef, onDraftModelOptionsChange: applyRouteThreadModelPick }
+      ? { threadRef: routeThreadRef, onDraftModelOptionsChange: onModelOptionsChange }
       : {}),
-    ...(routeKind === "draft" && draftId ? { draftId } : {}),
+    ...(routeKind === "draft" && draftId
+      ? { draftId, onDraftModelOptionsChange: onModelOptionsChange }
+      : {}),
     model: selectedModel,
     models: selectedProviderModels,
     modelOptions: composerModelOptions?.[selectedInstanceId],
@@ -219,8 +263,9 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
-      triggerSuffix={effort.suffix}
-      triggerDetail={effort.detail}
+      // Auto chooses the effort with the model.
+      triggerSuffix={autoModelPicked ? null : effort.suffix}
+      triggerDetail={autoModelPicked ? null : effort.detail}
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
@@ -246,6 +291,9 @@ export function ComposerControlsBar(props: {
       onOpenChange={onModelPickerOpenChange}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
+      {...(autoModelOffered
+        ? { autoModel: { picked: autoModelPicked, onPick: pickAutoModelStable } }
+        : {})}
     />
   );
   return showProviderUnavailable ? (
@@ -266,6 +314,33 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {planFirstOffered ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ComposerControl
+                size={controlSize}
+                aria-pressed={planFirstArmed}
+                data-composer-plan-first
+                onClick={() =>
+                  planFirstArmed ? disarmPlanFirst(threadKey) : armPlanFirst(threadKey)
+                }
+              />
+            }
+          >
+            <ComposerControlIcon icon={ListChecksIcon} size={controlSize} />
+            <span
+              data-composer-control-label
+              className={composerControlsCollapsed ? "sr-only" : undefined}
+            >
+              {gt`Plan first`}
+            </span>
+          </TooltipTrigger>
+          <TooltipPopup side="top">
+            {gt`The next message makes a plan in plan mode, then another turn carries it out.`}
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {

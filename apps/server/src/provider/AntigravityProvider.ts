@@ -10,6 +10,7 @@ import {
   type ServerProviderSlashCommand,
   type ServerProviderUsageLimits,
   TrimmedNonEmptyString,
+  withAutoEffortChoice,
 } from "@noli/contracts";
 import { createModelCapabilities } from "@noli/shared/model";
 import * as Clock from "effect/Clock";
@@ -88,7 +89,7 @@ function thinkingCapabilities(config: ThinkingConfig | null | undefined) {
     ? acpProviderOptionDescriptors({ configOptions: [config], modeState: undefined })[0]
     : undefined;
   if (descriptor?.type !== "select") return EMPTY_MODEL_CAPABILITIES;
-  return createModelCapabilities({ optionDescriptors: [descriptor] });
+  return createModelCapabilities({ optionDescriptors: [withAutoEffortChoice(descriptor)] });
 }
 
 function selectOptionValues(config: ThinkingConfig): ReadonlyArray<string> {

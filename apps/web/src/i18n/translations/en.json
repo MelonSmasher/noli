@@ -20062,5 +20062,58 @@
   ],
   "6e77e3dccb81f136": "The provider accounts you added, without their sign-ins.",
   "ea7e5f102c65dd5c": "Sign-ins",
-  "3145dd441b52c483": "GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. Other sign-ins are not shared yet."
+  "3145dd441b52c483": "GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. Other sign-ins are not shared yet.",
+  "33f0bfd11a9b7555": "Plan first",
+  "e44115ff4b2798a9": "The next message makes a plan in plan mode, then another turn carries it out.",
+  "35a1dee7fb2b21b7": "Chooses a model and effort for this task",
+  "b513df0c31a757ea": ["Auto chose ", ["model"]],
+  "49beac1def01bd8d": ["Auto used the default, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "The thread had already started",
+        "choice_unavailable": "The chosen model became unavailable",
+        "judge_invalid": "The judge gave an unusable answer",
+        "judge_no_opinion": "The judge gave no answer",
+        "no_benchmark_data": "No benchmark data in this build",
+        "no_candidates": "No measured model is available",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Planned on ", ["planner"], ", implementing on ", ["implementer"]],
+  "f2f4790f93539284": ["Plan first on ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Then implementing on ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "Not implemented: ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "the handoff was cancelled",
+        "failed": "planning failed",
+        "no_plan": "no plan was proposed",
+        "other": "",
+        "selection_changed": "the model was changed"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Plan first plans a turn on one model, then implements the plan on another.",
+  "a8b02235c5138bf1": "Automatic selection",
+  "d125cbf5437668be": "Needs a judge speed check",
+  "aea3a905af79c15c": [["provider"], " auto effort"],
+  "de52dd73269b7fb4": "Picks a reasoning level for each new task you write. Off, Auto uses the model's default level.",
+  "2008418de070c14b": "Highest automatic effort",
+  "855fddcc8c191c74": "Auto effort never chooses a level above this.",
+  "c51df27da01b1e3b": "Auto for new threads",
+  "d9da08425a5b864d": "New threads start on Auto, which chooses a model and effort for the first task.",
+  "37d5b9823740847b": "Plan on",
+  "457e2dbe63cc0144": "Implement on",
+  "c58147e067d9964c": "The model that writes the plan. Not set means the thread's model.",
+  "2a99dd921a22df60": "The model that implements the plan. Not set means the thread's model.",
+  "4545020c43b6a859": "Thread's model",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

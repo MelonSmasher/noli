@@ -20,6 +20,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   isDeliveredProviderTurn,
+  orchestrationV2RunInteractionMode,
   parseGoalCommand,
   RunId,
   RunAttemptId,
@@ -50,6 +51,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AutoEffort from "../routing/AutoEffort.ts";
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
@@ -417,6 +419,7 @@ export const layer: Layer.Layer<
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | TaskFolders.TaskFolders
   | ThreadWorktreeRestore
+  | AutoEffort.AutoEffort
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
@@ -435,6 +438,7 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
+    const autoEffort = yield* AutoEffort.AutoEffort;
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1134,7 +1138,13 @@ export const layer: Layer.Layer<
 
       const resolvedPolicy = yield* runtimePolicy
         .resolve({
-          thread: projection.thread,
+          thread: {
+            ...projection.thread,
+            interactionMode: orchestrationV2RunInteractionMode(
+              run,
+              projection.thread.interactionMode,
+            ),
+          },
           modelSelection: run.modelSelection,
         })
         .pipe(Effect.result);
@@ -2417,7 +2427,10 @@ export const layer: Layer.Layer<
         startedAt: now,
         startedModes: {
           runtimeMode: projection.thread.runtimeMode,
-          interactionMode: projection.thread.interactionMode,
+          interactionMode: orchestrationV2RunInteractionMode(
+            run,
+            projection.thread.interactionMode,
+          ),
         },
       };
       const runningRootNode: OrchestrationV2ExecutionNode = {
@@ -2944,6 +2957,8 @@ export const layer: Layer.Layer<
           startingRun = run;
         };
         return yield* Effect.gen(function* () {
+          // Before the lease: the judge may take a moment, and no adapter may see `auto`.
+          yield* autoEffort.settleStartingRun(input);
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
           const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);

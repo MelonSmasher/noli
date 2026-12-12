@@ -5,11 +5,16 @@ import type { Dispatch } from "react";
 import type { ComposerThreadTarget, DraftSessionState } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
+import { disarmPlanFirst } from "./planFirstArms";
+import { clearAutoModel } from "./autoModelPicks";
+import { threadEnvironment } from "../../state/threads";
+import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   type EnvironmentId,
   type ModelSelection,
   ProviderInstanceId,
   type ServerProvider,
+  type RunId,
   type ThreadId,
   RuntimeMode,
 } from "@noli/contracts";
@@ -38,6 +43,9 @@ import {
 interface ComposerSelectionInput {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
+  readonly routeThreadKey: string;
+  /** The thread's plan run whose handoff is still open; a manual pick cancels it. */
+  readonly openPrewalkRunId: RunId | null;
   readonly draftThread: DraftSessionState | null;
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeRuntime: ReturnType<typeof deriveThreadStructureRuntime>;
@@ -69,6 +77,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const {
     environmentId,
     composerDraftTarget,
+    routeThreadKey,
+    openPrewalkRunId,
     draftThread,
     activeThread,
     activeRuntime,
@@ -94,6 +104,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const applyThreadModelPick = useApplyThreadModelPick();
+  const cancelPrewalk = useOrchestrationCommand(threadEnvironment.cancelPrewalk, {
+    label: "cancel plan first",
+  });
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -138,6 +151,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   ) => {
     if (!activeThread) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+    // Picking a model, even the one Auto would fall back to, is a choice Auto no longer makes.
+    clearAutoModel(routeThreadKey);
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
     const resolvedDriverKind = entry?.driver ?? null;
     if (
@@ -236,6 +251,14 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
+    // A manual pick wins over Plan first: it disarms the next turn and cancels an open handoff.
+    disarmPlanFirst(routeThreadKey);
+    if (openPrewalkRunId !== null && !isLocalDraftThread) {
+      void cancelPrewalk({
+        environmentId,
+        input: { threadId: activeThread.id, runId: openPrewalkRunId },
+      });
+    }
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };

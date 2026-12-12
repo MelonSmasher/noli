@@ -20266,5 +20266,58 @@
   ],
   "6e77e3dccb81f136": "As contas de provedor que você adicionou, sem os logins delas.",
   "ea7e5f102c65dd5c": "Logins",
-  "3145dd441b52c483": "Logins do GitHub e do GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Os outros logins ainda não são compartilhados."
+  "3145dd441b52c483": "Logins do GitHub e do GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Os outros logins ainda não são compartilhados.",
+  "33f0bfd11a9b7555": "Planejar primeiro",
+  "e44115ff4b2798a9": "A próxima mensagem cria um plano no modo de planejamento e depois outro turno o executa.",
+  "35a1dee7fb2b21b7": "Escolhe um modelo e um esforço para esta tarefa",
+  "b513df0c31a757ea": ["Auto escolheu ", ["model"]],
+  "49beac1def01bd8d": ["Auto usou o padrão, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "A thread já tinha começado",
+        "choice_unavailable": "O modelo escolhido deixou de estar disponível",
+        "judge_invalid": "O juiz deu uma resposta inutilizável",
+        "judge_no_opinion": "O juiz não respondeu",
+        "no_benchmark_data": "Esta versão não inclui dados de benchmark",
+        "no_candidates": "Nenhum modelo medido está disponível",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Planejado com ", ["planner"], ", implementando com ", ["implementer"]],
+  "f2f4790f93539284": ["Planejar primeiro com ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Depois implementando com ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "Não implementado: ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "a transferência foi cancelada",
+        "failed": "o planejamento falhou",
+        "no_plan": "nenhum plano foi proposto",
+        "other": "",
+        "selection_changed": "o modelo foi alterado"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Planejar primeiro planeja um turno em um modelo e depois implementa o plano em outro.",
+  "a8b02235c5138bf1": "Seleção automática",
+  "d125cbf5437668be": "Requer um teste de velocidade do juiz",
+  "aea3a905af79c15c": ["Esforço automático do ", ["provider"]],
+  "de52dd73269b7fb4": "Escolhe um nível de raciocínio para cada nova tarefa que você escreve. Desativado, o Auto usa o nível padrão do modelo.",
+  "2008418de070c14b": "Esforço automático máximo",
+  "855fddcc8c191c74": "O esforço automático nunca escolhe um nível acima deste.",
+  "c51df27da01b1e3b": "Auto para novas threads",
+  "d9da08425a5b864d": "Novas threads começam no Auto, que escolhe um modelo e um esforço para a primeira tarefa.",
+  "37d5b9823740847b": "Planejar com",
+  "457e2dbe63cc0144": "Implementar com",
+  "c58147e067d9964c": "O modelo que escreve o plano. Não definido significa o modelo da thread.",
+  "2a99dd921a22df60": "O modelo que implementa o plano. Não definido significa o modelo da thread.",
+  "4545020c43b6a859": "Modelo da thread",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

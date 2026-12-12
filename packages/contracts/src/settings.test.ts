@@ -323,7 +323,7 @@ it.each(["chatgpt", "openai"])(
 );
 
 describe("ServerSettings.accountRouting, the routing policy", () => {
-  it("defaults to Your order, no API-key fallback, and moving on limits and outages only", () => {
+  it("defaults to Your order, no API-key fallback, moving on limits and outages only, and no automatic selection", () => {
     expect(decodeServerSettings({}).accountRouting).toEqual({
       schedules: {},
       apiKeyFallback: false,
@@ -331,6 +331,9 @@ describe("ServerSettings.accountRouting, the routing policy", () => {
       switchWhen: { limitReached: true, unavailable: true, overloaded: false },
       switchBack: "when_available",
       roles: {},
+      prewalk: {},
+      autoEffort: { enabled: {}, maxEffort: "xhigh" },
+      autoModel: { forNewThreads: false },
     });
   });
 

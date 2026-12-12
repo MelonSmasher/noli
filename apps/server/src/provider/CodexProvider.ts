@@ -32,7 +32,11 @@ import type {
   ServerProviderSkill,
 } from "@noli/contracts";
 import type { CodexRuntimeSettings } from "../managedTools/managedExecutable.ts";
-import { PREFERRED_DEFAULT_CODEX_MODELS, ServerSettingsError } from "@noli/contracts";
+import {
+  PREFERRED_DEFAULT_CODEX_MODELS,
+  ServerSettingsError,
+  withAutoEffortChoice,
+} from "@noli/contracts";
 
 import { codexModelFamily, createModelCapabilities } from "@noli/shared/model";
 import { resolveSpawnCommand } from "@noli/shared/shell";
@@ -290,13 +294,15 @@ export function mapCodexModelCapabilities(
   const optionDescriptors: ProviderOptionDescriptor[] = [];
 
   if (reasoningOptions.length > 0) {
-    optionDescriptors.push({
-      id: "reasoningEffort",
-      label: "Reasoning",
-      type: "select",
-      options: reasoningOptions,
-      ...(defaultReasoning ? { currentValue: defaultReasoning } : {}),
-    });
+    optionDescriptors.push(
+      withAutoEffortChoice({
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select",
+        options: reasoningOptions,
+        ...(defaultReasoning ? { currentValue: defaultReasoning } : {}),
+      }),
+    );
   }
   if (serviceTiers.length > 0) {
     optionDescriptors.push({

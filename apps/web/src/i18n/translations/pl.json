@@ -21741,5 +21741,58 @@
   ],
   "6e77e3dccb81f136": "Dodane przez Ciebie konta dostawców, bez ich logowań.",
   "ea7e5f102c65dd5c": "Logowania",
-  "3145dd441b52c483": "Logowania do GitHub i GitLab, zapieczętowane tak, by mogły je odczytać tylko komputery, którym je udostępniasz. Pozostałe logowania nie są jeszcze udostępniane."
+  "3145dd441b52c483": "Logowania do GitHub i GitLab, zapieczętowane tak, by mogły je odczytać tylko komputery, którym je udostępniasz. Pozostałe logowania nie są jeszcze udostępniane.",
+  "33f0bfd11a9b7555": "Najpierw plan",
+  "e44115ff4b2798a9": "Następna wiadomość tworzy plan w trybie planowania, a potem kolejna tura go wykonuje.",
+  "35a1dee7fb2b21b7": "Wybiera model i wysiłek dla tego zadania",
+  "b513df0c31a757ea": ["Auto wybrało ", ["model"]],
+  "49beac1def01bd8d": ["Auto użyło domyślnego, ", ["model"]],
+  "4f0b3b34dec7c736": [
+    [
+      "fallbackReason",
+      "select",
+      {
+        "already_started": "Wątek już się rozpoczął",
+        "choice_unavailable": "Wybrany model przestał być dostępny",
+        "judge_invalid": "Sędzia dał bezużyteczną odpowiedź",
+        "judge_no_opinion": "Sędzia nie odpowiedział",
+        "no_benchmark_data": "Ta wersja nie zawiera danych z benchmarków",
+        "no_candidates": "Żaden zmierzony model nie jest dostępny",
+        "other": ""
+      }
+    ]
+  ],
+  "f93637e5c86164a1": ["Zaplanowano na ", ["planner"], ", realizacja na ", ["implementer"]],
+  "f2f4790f93539284": ["Najpierw plan na ", ["planner"]],
+  "e68f4fb29bd9e79d": ["Potem realizacja na ", ["implementer"]],
+  "5e550b35a99ea142": [
+    "Nie zrealizowano: ",
+    [
+      "reason",
+      "select",
+      {
+        "cancelled": "przekazanie anulowano",
+        "failed": "planowanie się nie powiodło",
+        "no_plan": "nie zaproponowano planu",
+        "other": "",
+        "selection_changed": "zmieniono model"
+      }
+    ]
+  ],
+  "56bc687408a3a9ba": "Najpierw plan planuje turę na jednym modelu, a potem realizuje plan na innym.",
+  "a8b02235c5138bf1": "Wybór automatyczny",
+  "d125cbf5437668be": "Wymaga sprawdzenia szybkości sędziego",
+  "aea3a905af79c15c": ["Automatyczny wysiłek: ", ["provider"]],
+  "de52dd73269b7fb4": "Wybiera poziom rozumowania dla każdego nowego zadania, które piszesz. Gdy wyłączone, Auto używa domyślnego poziomu modelu.",
+  "2008418de070c14b": "Najwyższy automatyczny wysiłek",
+  "855fddcc8c191c74": "Automatyczny wysiłek nigdy nie wybiera poziomu wyższego niż ten.",
+  "c51df27da01b1e3b": "Auto dla nowych wątków",
+  "d9da08425a5b864d": "Nowe wątki zaczynają na Auto, które wybiera model i wysiłek dla pierwszego zadania.",
+  "37d5b9823740847b": "Planuj na",
+  "457e2dbe63cc0144": "Realizuj na",
+  "c58147e067d9964c": "Model, który pisze plan. Nie ustawiono oznacza model wątku.",
+  "2a99dd921a22df60": "Model, który realizuje plan. Nie ustawiono oznacza model wątku.",
+  "4545020c43b6a859": "Model wątku",
+  "d2725a905203148c": "Auto",
+  "17b46f35ba2af2d2": "Prewalk"
 }

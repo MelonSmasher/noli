@@ -1,6 +1,7 @@
 import {
   isCompactionCommandMessage,
   type ModelSelection,
+  pickedRunModelSelection,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
 } from "@noli/contracts";
@@ -50,6 +51,7 @@ export function modelSwitchSince(
     if (!anchorsModelSwitch(run, shown)) continue;
     if (previous === undefined || runRanAfter(run, previous)) previous = run;
   }
-  const from = previous?.modelSelection ?? baseline;
+  // A level `auto` became is not a switch; compare what the earlier run was asked for.
+  const from = previous === undefined ? baseline : pickedRunModelSelection(previous);
   return from === undefined || modelSelectionsEqual(from, to) ? {} : { modelSwitch: { from, to } };
 }

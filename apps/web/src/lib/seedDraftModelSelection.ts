@@ -1,7 +1,9 @@
 import type { ScopedProjectRef } from "@noli/contracts";
+import { scopedThreadKey, scopeThreadRef } from "@noli/client-runtime/environment";
 import { resolveProjectSettings } from "@noli/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@noli/shared/usageLimits";
 
+import { pickAutoModel } from "../components/chat/autoModelPicks";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { resolveProjectDefaultProviderModelSelection } from "../providerInstances";
 import { readProject } from "../state/entities";
@@ -16,6 +18,15 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
   const project = readProject(projectRef);
   const settings = readEnvironment(projectRef.environmentId)?.serverConfig?.settings;
   const providers = readEnvironmentProviders(projectRef.environmentId) ?? [];
+  const threadId = store.getDraftSession(draftId)?.threadId;
+  // "Auto for new threads" on the new machine, where its build can choose a model.
+  if (
+    threadId !== undefined &&
+    settings?.accountRouting.autoModel.forNewThreads === true &&
+    readEnvironment(projectRef.environmentId)?.serverConfig?.autoModel === true
+  ) {
+    pickAutoModel(scopedThreadKey(scopeThreadRef(projectRef.environmentId, threadId)));
+  }
   const defaultSelection = settings
     ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).settings
         .defaultModelSelection

@@ -16,9 +16,10 @@ import { isReasoningSelect } from "./modelTraits.ts";
 import type { ThreadStructure } from "./state/models.ts";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 
+/** The runs timeline rows read: handoff endpoints, and why a prewalk's handoff never ran. */
 export type HandoffTimelineRun = Pick<
   OrchestrationV2Run,
-  "id" | "ordinal" | "providerInstanceId" | "modelSelection"
+  "id" | "ordinal" | "providerInstanceId" | "modelSelection" | "prewalkEnded"
 >;
 
 export type HandoffEndpoints = ReturnType<typeof resolveHandoffEndpoints>;

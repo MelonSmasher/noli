@@ -1,9 +1,14 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as FallbackWorker from "./FallbackWorker.ts";
+import * as PrewalkWorker from "./PrewalkWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as AccountCooldownFeed from "../routing/AccountCooldownFeed.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
+import * as AutoEffort from "../routing/AutoEffort.ts";
+import * as AutoModel from "../routing/AutoModel.ts";
+import * as Benchmarks from "../routing/benchmarks.ts";
+import * as Judge from "../routing/Judge.ts";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
@@ -107,6 +112,24 @@ const layerStores = Layer.mergeAll(
 export const layerEventSink = EventSink.layerFromStores.pipe(
   Layer.provide(Layer.merge(layerStores, ThreadViewers.layer)),
 );
+// The judge asks through text generation; both route "any account" with the shared resolver.
+const layerJudgeProvided = Judge.layer.pipe(
+  Layer.provide(
+    TextGeneration.layer.pipe(
+      Layer.provide(ProviderInstallationGate.layer),
+      Layer.provide(AccountResolver.layer),
+    ),
+  ),
+  Layer.provide(AccountResolver.layer),
+);
+const layerAutoEffortProvided = AutoEffort.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(layerJudgeProvided, layerEventSink, IdAllocator.layer, ProjectionStore.layer),
+  ),
+);
+const layerAutoModelProvided = AutoModel.layer.pipe(
+  Layer.provide(Layer.mergeAll(layerJudgeProvided, Benchmarks.layer, ProjectionStore.layer)),
+);
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
 );
@@ -200,6 +223,7 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerRuntimePolicyProvided,
       TurnItemPositionStore.layer,
       layerThreadWorktreeRestore,
+      layerAutoEffortProvided,
     ),
   ),
 );
@@ -267,6 +291,8 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerProviderSwitchServiceProvided,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
+      layerAutoEffortProvided,
+      layerAutoModelProvided,
       // Memoized by reference: text generation and the cooldown feed share its cooldowns.
       AccountResolver.layer,
     ),
@@ -486,6 +512,15 @@ export const layerProduction = Layer.mergeAll(
     ),
     // The same resolver reference as the cooldown feed, so it reads the cooldowns the feed writes.
     Layer.provide(AccountResolver.layer),
+  ),
+  PrewalkWorker.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        ProjectionStore.layer,
+        layerThreadManagementProvided,
+        layerOrchestratorProvided,
+      ),
+    ),
   ),
   layerProviderContinuationWorkerProvided,
   layerAgentSessionScannerProvided,

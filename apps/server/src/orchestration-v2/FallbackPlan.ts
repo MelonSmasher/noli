@@ -226,6 +226,8 @@ export const fallbackCommand = (
     count: source.count,
     to: target.selection,
   },
+  // A plan turn that moved still plans, then hands off as armed.
+  ...(source.run.prewalk?.phase === "plan" ? { prewalk: source.run.prewalk } : {}),
   dispatchMode: { type: "start_immediately" },
   createdBy: "agent",
   creationSource: "server",

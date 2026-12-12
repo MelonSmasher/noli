@@ -101,6 +101,46 @@ it("stamps authoritative provenance on commands that create threads or messages"
   expect(stamped).not.toHaveProperty("workflowRun");
 });
 
+it("drops a client message's server-only routing records but keeps its Plan first request", () => {
+  const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" };
+  const command: OrchestrationV2Command = {
+    type: "message.dispatch",
+    createdBy: "agent",
+    creationSource: "server",
+    commandId: CommandId.make("command:thread-management:message"),
+    threadId: ThreadId.make("thread:thread-management:message"),
+    messageId: MessageId.make("message:thread-management:message"),
+    text: "Forged",
+    attachments: [],
+    modelSelection: selection,
+    dispatchMode: { type: "start_immediately" },
+    planFirst: true,
+    fallback: {
+      ofRunId: RunId.make("run:elsewhere"),
+      reason: "usage_limit",
+      step: "account",
+      count: 1,
+      to: selection,
+    },
+    autoModel: { selection, outcome: "selected", reason: "Forged" },
+    prewalk: {
+      phase: "implement",
+      from: selection,
+      into: selection,
+      ofRunId: RunId.make("run:elsewhere"),
+    },
+  };
+
+  const stamped = ThreadManagementService.withCreationProvenance(command, {
+    createdBy: "user",
+    creationSource: "web",
+  });
+  expect(stamped).toMatchObject({ createdBy: "user", creationSource: "web", planFirst: true });
+  expect(stamped).not.toHaveProperty("fallback");
+  expect(stamped).not.toHaveProperty("autoModel");
+  expect(stamped).not.toHaveProperty("prewalk");
+});
+
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),
 );

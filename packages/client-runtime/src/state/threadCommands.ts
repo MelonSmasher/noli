@@ -51,6 +51,7 @@ import {
   dismissThreadUserInput,
   revertThreadCheckpoint,
   setThreadInteractionMode,
+  cancelThreadPrewalk,
   setThreadRuntimeMode,
   setThreadToolOverrides,
   pinThread,
@@ -412,6 +413,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setInteractionMode: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-interaction-mode",
       execute: setThreadInteractionMode,
+      scheduler,
+      concurrency,
+    }),
+    cancelPrewalk: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:cancel-prewalk",
+      execute: cancelThreadPrewalk,
       scheduler,
       concurrency,
     }),

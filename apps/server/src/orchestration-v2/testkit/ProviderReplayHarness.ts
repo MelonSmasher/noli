@@ -60,6 +60,7 @@ import * as ProviderSwitchService from "../ProviderSwitchService.ts";
 import * as ProviderTurnControlService from "../ProviderTurnControlService.ts";
 import * as ProviderTurnStartService from "../ProviderTurnStartService.ts";
 import * as ProviderTurnStartServiceTestkit from "../ProviderTurnStartService.testkit.ts";
+import * as AutoSelectionTestkit from "../../routing/AutoSelection.testkit.ts";
 import * as McpAppModelContext from "../../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../../preview/PreviewAgentActivity.ts";
 import * as RunExecutionService from "../RunExecutionService.ts";
@@ -486,6 +487,7 @@ export function layerWithRegistry<Error>(
         IdAllocator.layer,
         layerStores,
         layerProviderSessionManagerProvided,
+        AutoSelectionTestkit.layerPassthrough,
         Layer.mock(ProviderAuthService.ProviderAuthService)({
           tryHandlePromptCommand: () => Effect.succeed(false),
         }),
@@ -572,6 +574,7 @@ export function layerWithRegistry<Error>(
         Layer.mock(AccountResolver.AccountResolver)({
           resolve: (input) => Effect.succeed({ selection: input.selection }),
         }),
+        AutoSelectionTestkit.layerPassthrough,
       ),
     ),
   );

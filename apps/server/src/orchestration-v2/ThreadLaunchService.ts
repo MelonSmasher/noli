@@ -99,6 +99,8 @@ export interface ThreadLaunchInitialMessage {
   readonly context?: import("@noli/contracts").OrchestrationMessageContext | undefined;
   /** Ask the first run for a result as data matching this JSON Schema. */
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
+  /** Plan first: the first turn plans in plan mode, then the server sends its implementation. */
+  readonly planFirst?: true;
 }
 
 export interface ThreadLaunchInput {
@@ -1592,6 +1594,7 @@ const make = Effect.gen(function* () {
                 ...(input.initialMessage.outputSchema === undefined
                   ? {}
                   : { outputSchema: input.initialMessage.outputSchema }),
+                ...(input.initialMessage.planFirst === true ? { planFirst: true as const } : {}),
                 ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
               };
         const claimDispatch =

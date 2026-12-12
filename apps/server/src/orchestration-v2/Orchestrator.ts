@@ -10,11 +10,12 @@ import {
   latestExecutedRun,
   latestRootProviderFailure,
   movedByFallback,
+  openPrewalkRun,
   orchestrationV2WorktreePending,
   runRanAfter,
   usageLimitBlockedRun,
 } from "@noli/shared/orchestrationV2ThreadError";
-import { anyAccountDriverOf, threadIssueKeysEqual } from "@noli/contracts";
+import { anyAccountDriverOf, isAutoModelSelection, threadIssueKeysEqual } from "@noli/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@noli/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -26,6 +27,7 @@ import {
 import {
   ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  PREWALK_PLANNER_DRIVERS,
   type ChatAttachment,
   CommandId,
   isCompactionCommandMessage,
@@ -58,6 +60,7 @@ import {
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RemoteTaskChild,
   type OrchestrationV2ModelSwitch,
+  type OrchestrationV2PrewalkEndReason,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
   type OrchestrationV2ThreadShell,
@@ -95,6 +98,7 @@ import { modelSelectionsEqual } from "@noli/shared/model";
 import { expandAssistantCitationsForProvider } from "@noli/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import { fallbackChain, threadSelectionAfterFallback } from "./FallbackPlan.ts";
+import { armedPrewalk, prewalkDispatchAllowed } from "./PrewalkPlan.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -213,6 +217,8 @@ import { makeInterruptResultTurnItem } from "./runInterruptResult.ts";
 import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
+import * as AutoEffort from "../routing/AutoEffort.ts";
+import * as AutoModel from "../routing/AutoModel.ts";
 import { isAutomaticCompletionRun, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isRuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy.ts";
 import {
@@ -734,6 +740,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "subagent.stop":
     case "run.interrupt":
     case "run.output.submit":
+    case "run.prewalk.end":
     case "queued-message.promote-to-steer":
     case "queued-run.start":
     case "queue.resume":
@@ -931,7 +938,8 @@ function mayStartSubagentFollowup(
     command.createdBy === "user" ||
     command.creationSource === "mcp" ||
     command.usageLimitContinuationOfRunId !== undefined ||
-    command.fallback !== undefined
+    command.fallback !== undefined ||
+    command.prewalk !== undefined
   );
 }
 
@@ -1822,6 +1830,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const providerSessions = yield* ProviderSessionManagerV2;
   const providerSwitchService = yield* ProviderSwitchServiceV2;
   const accountResolver = yield* AccountResolver.AccountResolver;
+  const autoEffort = yield* AutoEffort.AutoEffort;
+  const autoModel = yield* AutoModel.AutoModel;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
@@ -3408,6 +3418,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: now,
         updatedAt: now,
         ...(activeHandoff === null ? modelSwitchSince(projection, queuedRun.modelSelection) : {}),
+        ...(queuedRun.prewalk === undefined ? {} : { prewalk: queuedRun.prewalk }),
       };
       const handoffTurnItem: OrchestrationV2TurnItem | null =
         activeHandoff === null
@@ -5081,6 +5092,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "thread.archive" ||
       command.type === "thread.settle" ||
       workspaceSessionsDetach;
+    // Auto is chosen once, for a new thread's first message; no adapter plans a switch to it.
+    if (
+      (command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
+      isAutoModelSelection(command.modelSelection)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Auto chooses a model only for a new thread's first message.",
+      });
+    }
     // "Any account" settles on an account at the next send, which plans the switch then.
     const anyAccountPick =
       (command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
@@ -6055,6 +6077,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       payload: updatedThread,
     });
 
+    // A manual pick wins over a prewalk: the plan run's handoff is cancelled, not redirected.
+    if (
+      (command.type === "thread.model-selection.set" || command.type === "provider.switch") &&
+      !modelSelectionsEqual(thread.modelSelection, command.modelSelection)
+    ) {
+      const { runs } = yield* loadProjectionForCommand(command, ["runs"], { latestRunLimit: 8 });
+      const open = openPrewalkRun(runs);
+      if (open !== undefined) {
+        yield* emitPrewalkEnded(command, events, runs, open, "selection_changed");
+      }
+    }
+
     if (
       command.type === "thread.model-selection.set" &&
       providerSwitchPlan !== null &&
@@ -6875,7 +6909,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
-  const dispatchSteerIntoRun = Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (input: {
+  const dispatchSteerIntoRun = Effect.fn("Orchestrator.dispatchSteerIntoRun")(function* (steer: {
     readonly command: Extract<
       OrchestrationV2Command,
       { readonly type: "message.dispatch" | "queued-message.promote-to-steer" }
@@ -6913,14 +6947,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
     readonly forceRestart: boolean;
   }) {
-    const targetRun = input.projection.runs.find((candidate) => candidate.id === input.targetRunId);
+    const targetRun = steer.projection.runs.find((candidate) => candidate.id === steer.targetRunId);
     if (targetRun === undefined) {
       return yield* new OrchestratorDispatchError({
-        commandId: input.command.commandId,
-        commandType: input.command.type,
-        cause: `Target run ${input.targetRunId} was not found.`,
+        commandId: steer.command.commandId,
+        commandType: steer.command.type,
+        cause: `Target run ${steer.targetRunId} was not found.`,
       });
     }
+    // A steer sends the level its run already uses for `auto`; the thread keeps its `auto` pick.
+    const input = {
+      ...steer,
+      modelSelection: yield* autoEffort.resolveSteer({
+        selection: steer.modelSelection,
+        targetRun,
+      }),
+      threadModelSelection: steer.threadModelSelection ?? steer.modelSelection,
+    };
     yield* ensureSteeringMessage(input.command, input);
     // An explicit restart already gives up the turn, so only steering holds commands back.
     if (!input.forceRestart && isSlashCommand(input)) {
@@ -7677,7 +7720,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerThreadId: restartProviderThread.id,
       providerInstanceId: input.modelSelection.instanceId,
       // Measured on the pre-restart projection, so the rewritten run is not its own baseline.
-      ...(restartHandoff === null ? modelSwitchSince(input.projection, input.modelSelection) : {}),
+      ...(restartHandoff === null ? modelSwitchSince(input.projection, steer.modelSelection) : {}),
       ordinal: restartHandoff === null ? steeringOrdinal : steeringOrdinal + 1,
     });
     const interruptedAttemptId = targetRun.activeAttemptId;
@@ -7755,6 +7798,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.restartContinuationOfRunId,
       command.usageLimitContinuationOfRunId,
       command.fallback?.ofRunId,
+      command.prewalk?.ofRunId,
       command.steerFollowUpOfRunId,
       command.delegatedCompletion?.parentRunId,
       ...(command.dispatchMode.type === "steer_active" ||
@@ -7923,6 +7967,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
         return;
       }
+    }
+    if (!prewalkDispatchAllowed(command, projection)) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        occurredAt: yield* DateTime.now,
+        payload: projection.thread,
+      });
+      return;
     }
 
     if (command.restartContinuationOfRunId !== undefined) {
@@ -8125,13 +8181,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
+    const ownSelection = command.modelSelection ?? projection.thread.modelSelection;
+    const runPrewalk =
+      command.prewalk ??
+      (command.planFirst === true && preRouted === undefined
+        ? armedPrewalk(
+            (yield* serverSettings.getSettings.pipe(Effect.orDie)).accountRouting.prewalk,
+            ownSelection,
+          )
+        : undefined);
     const routed =
       preRouted ??
       (yield* routeSelection(
         command,
-        command.modelSelection ?? projection.thread.modelSelection,
+        command.planFirst === true && runPrewalk !== undefined ? runPrewalk.from : ownSelection,
         projection.thread,
       ));
+    if (command.planFirst === true && runPrewalk !== undefined) {
+      const planner = yield* providerAdapters
+        .get(routed.selection.instanceId)
+        .pipe(mapDispatchError(command));
+      if (!PREWALK_PLANNER_DRIVERS.includes(planner.driver)) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "Plan first needs a Claude or Codex model to plan on.",
+        });
+      }
+    }
     let modelSelection = routed.selection;
     let accountRoute = routed.route;
     // Native goal commands must not steer an existing turn.
@@ -8215,6 +8292,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       (yield* stopReachedRun(command, command.threadId, dispatchMode.targetRunId))
     ) {
       dispatchMode = { type: "start_immediately" };
+    }
+    // A plan turn is a turn of its own: steering it into a running turn would skip plan mode.
+    if (
+      runPrewalk?.phase === "plan" &&
+      (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
+    ) {
+      dispatchMode = { type: "queue_after_active" };
     }
     const freshContext = command.freshContext === true;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
@@ -8865,6 +8949,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
+        ...(command.autoModel === undefined ? {} : { autoModel: command.autoModel }),
+        ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
         ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
         ...(freshContext ? { freshContext: true } : {}),
         ...output,
@@ -9322,6 +9408,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
+        ...(command.autoModel === undefined ? {} : { autoModel: command.autoModel }),
+        ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
         ...(dispatchMode.type === "defer_start" && dispatchMode.workspaceStrategy !== undefined
           ? { workspacePreparation: dispatchMode.workspaceStrategy }
           : {}),
@@ -9416,6 +9504,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(freshContext ? { freshContext: true } : {}),
         ...(run.contextHandoffId === null ? modelSwitchSince(projection, modelSelection) : {}),
         ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
+        ...(command.autoModel === undefined ? {} : { autoModel: command.autoModel }),
+        ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
       };
       const preparationTurnItem: OrchestrationV2TurnItem | null =
         dispatchMode.type === "defer_start"
@@ -10182,6 +10272,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
       ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
+      ...(command.autoModel === undefined ? {} : { autoModel: command.autoModel }),
+      ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
       ...(continuedTaskId === undefined ? {} : { delegatedTaskId: continuedTaskId }),
       ...wakeWorkStartedAt(projection, command),
       ...output,
@@ -10277,6 +10369,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
         : {}),
       ...(command.fallback === undefined ? {} : { fallback: command.fallback }),
+      ...(command.autoModel === undefined ? {} : { autoModel: command.autoModel }),
+      ...(runPrewalk === undefined ? {} : { prewalk: runPrewalk }),
     };
     // A side chat's "Context from" divider already marks its copied context.
     const activeHandoff =
@@ -13486,6 +13580,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         output: { value: command.value, submittedAt: DateTime.formatIso(now) },
       },
     });
+  });
+
+  /** A plan run's handoff ends once: never after its implementation was sent or another end. */
+  const emitPrewalkEnded = Effect.fn("Orchestrator.emitPrewalkEnded")(function* (
+    command: OrchestrationV2ServerCommand,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    run: OrchestrationV2Run,
+    reason: OrchestrationV2PrewalkEndReason,
+  ) {
+    if (
+      run.prewalk?.phase !== "plan" ||
+      run.prewalkEnded !== undefined ||
+      runs.some((candidate) => candidate.prewalk?.ofRunId === run.id)
+    ) {
+      return;
+    }
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "run.prewalk-ended",
+      threadId: run.threadId,
+      runId: run.id,
+      ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
+      providerInstanceId: run.providerInstanceId,
+      occurredAt: yield* DateTime.now,
+      payload: { runId: run.id, reason },
+    });
+  });
+
+  const dispatchRunPrewalkEnd = Effect.fn("Orchestrator.dispatchRunPrewalkEnd")(function* (
+    command: Extract<OrchestrationV2Command, { readonly type: "run.prewalk.end" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { runs } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs"])
+      .pipe(mapDispatchError(command));
+    const run = runs.find((candidate) => candidate.id === command.runId);
+    if (run !== undefined) yield* emitPrewalkEnded(command, events, runs, run, command.reason);
   });
 
   const dispatchQueuedRunEdit = Effect.fn("Orchestrator.dispatchQueuedRunEdit")(function* (
@@ -17651,6 +17785,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "run.output.submit":
         yield* dispatchRunOutputSubmit(command, events);
         break;
+      case "run.prewalk.end":
+        yield* dispatchRunPrewalkEnd(command, events);
+        break;
       case "checkpoint.rollback":
         yield* dispatchCheckpointRollback(command, events, effects);
         break;
@@ -18113,7 +18250,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),
-      dispatchWithReceiptEffect(command),
+      dispatchWithReceiptEffect(
+        command.type === "thread.create" ? yield* autoModel.prepareThreadCreate(command) : command,
+      ),
     );
     if (command.type === "thread.create" && command.importedNativeThread !== undefined) {
       // Separate app thread locks cannot serialize the check and write of a shared provider ID.
@@ -18167,13 +18306,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // place ahead of later messages to the same thread.
     const message =
       command.type === "thread.metadata.update" ? metadataUpdateContinuation(command) : command;
-    if (message?.type === "message.dispatch")
+    if (message?.type === "message.dispatch") {
+      // Auto picks a thread's first model inside intake, so later messages wait their turn, and
+      // outside the thread's lock, so Stop and other commands never wait on the judge.
+      const intakeDispatch =
+        command.type === "message.dispatch"
+          ? autoModel
+              .prepareMessage(command)
+              .pipe(
+                Effect.flatMap((prepared) =>
+                  threadDispatch.withLock(prepared.threadId, dispatchWithReceiptEffect(prepared)),
+                ),
+              )
+          : dispatch;
       return yield* messageIntake.withLock(
         message.threadId,
         mayStartSubagentFollowup(message)
-          ? withSubagentParentLock(message.threadId, dispatch)
-          : dispatch,
+          ? withSubagentParentLock(message.threadId, intakeDispatch)
+          : intakeDispatch,
       );
+    }
     // Answering a message-mode question can also start a follow-up.
     return yield* command.type === "runtime-request.respond"
       ? withSubagentParentLock(command.threadId, dispatch)
@@ -19051,6 +19203,8 @@ export const layer: Layer.Layer<
   OrchestratorV2,
   never,
   | AccountResolver.AccountResolver
+  | AutoEffort.AutoEffort
+  | AutoModel.AutoModel
   | CheckpointServiceV2
   | FileSystem.FileSystem
   | Path.Path

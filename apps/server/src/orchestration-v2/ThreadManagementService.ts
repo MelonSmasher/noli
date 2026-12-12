@@ -10,6 +10,7 @@ import type {
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
 import {
+  AUTO_MODEL_INSTANCE_ID,
   type ChatAttachment,
   CommandId,
   isDelegatedAppThread,
@@ -103,7 +104,11 @@ export function withCreationProvenance(
       } = command;
       return { ...rest, ...provenance };
     }
-    case "message.dispatch":
+    case "message.dispatch": {
+      // Only the server moves a turn, records what Auto chose, or sends a plan's implementation.
+      const { fallback: _fallback, autoModel: _autoModel, prewalk: _prewalk, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
     case "thread.fork":
     case "thread.merge_back":
     case "delegated_task.request":
@@ -653,6 +658,8 @@ const make = Effect.gen(function* () {
             : serverSettings.getSettings.pipe(
                 Effect.orDie,
                 Effect.flatMap((current) =>
+                  // Auto is no instance of its own; it chooses among the enabled ones.
+                  input.instanceId === AUTO_MODEL_INSTANCE_ID ||
                   resolveProjectProviderInstanceEnabled(current, input.projectId, input.instanceId)
                     ? Effect.void
                     : new ThreadManagementProviderInstanceDisabledError({

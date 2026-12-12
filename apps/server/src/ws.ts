@@ -312,6 +312,7 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { autoModelAvailable } from "./routing/benchmarks.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isOrchestratorThreadAlreadyExistsError = Schema.is(
@@ -2285,6 +2286,7 @@ export const layerWsRpc = (
           secretReferences: true,
           secretRequestReferences: true,
           ...((yield* testDriversEnabled) ? { testDrivers: true } : {}),
+          ...(autoModelAvailable ? { autoModel: true } : {}),
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
             tanstackSource: featureFlags.tanstackSource,
@@ -2745,6 +2747,9 @@ export const layerWsRpc = (
                                 ...(input.initialMessage.context === undefined
                                   ? {}
                                   : { context: input.initialMessage.context }),
+                                ...(input.initialMessage.planFirst === true
+                                  ? { planFirst: true }
+                                  : {}),
                               },
                             }),
                         createdBy: "user",

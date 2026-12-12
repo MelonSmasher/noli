@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AccountId, type AccountKind } from "./accounts.ts";
+import { AutoEffortPolicy, AutoModelPolicy } from "./autoSelection.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
@@ -72,6 +73,16 @@ export const RoutingRoles = Schema.Struct({
 });
 export type RoutingRoles = typeof RoutingRoles.Type;
 
+/**
+ * Manual prewalk: an armed turn plans on `from`, then the implementation turn is sent on `into`.
+ * An empty side means the thread's own selection, so by default both stay on the thread's model.
+ */
+export const PrewalkPolicy = Schema.Struct({
+  from: Schema.optionalKey(ModelSelection),
+  into: Schema.optionalKey(ModelSelection),
+});
+export type PrewalkPolicy = typeof PrewalkPolicy.Type;
+
 /** The routing policy; the settings key keeps its older name, `accountRouting`, so saved settings decode. */
 export const RoutingPolicy = Schema.Struct({
   /** By driver; a driver without an entry uses Your order. */
@@ -87,6 +98,9 @@ export const RoutingPolicy = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("when_available" as const)),
   ),
   roles: RoutingRoles.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  prewalk: PrewalkPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  autoEffort: AutoEffortPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  autoModel: AutoModelPolicy.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type RoutingPolicy = typeof RoutingPolicy.Type;
 
