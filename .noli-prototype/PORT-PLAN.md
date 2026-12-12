@@ -1027,3 +1027,56 @@ A review of this plan against both codebases, made after the decisions above.
 **The first promotion has a backlog.** The tests of features the prototype removed do not typecheck today, and no suite has been run on the fork (section 5.1). Clearing that is part of workstream B, and it is the first train.
 
 **What this costs, accepted:** a defect is found at promotion, not at the commit that made it. Small trains and one-test bisection are what keep that cheap.
+
+### 18.1 Caches survive between trains
+
+**Decided by the owner.** Build caches are kept from one train to the next. A promotion must not start cold.
+
+**What is cached:**
+
+| Cache | Where | Keyed by |
+|---|---|---|
+| Package store | pnpm's store | `pnpm-lock.yaml` |
+| Task results | The `vp run` task cache. Upstream runs `vp run test:cached` and reads a private remote cache the fork has no access to (`base:.github/actions/setup-ci-deps/action.yml`). Script caching is off today (`vite.config.ts:105-106`) | Each task's inputs |
+| Test modules | `node_modules/.vitest-cache` | Lockfile, then newest |
+| Type information | `*.tsbuildinfo` | The package's sources |
+| Electron and its packaging tools | `~/.cache/electron`, electron-builder's tool cache | Their versions |
+| Browser for browser tests | `~/.cache/ms-playwright` | Its version |
+| Mesh helper | `mesh/staged/` | `mesh/mesh-core.lock.json` |
+| Native resource monitor | Its Rust `target/` | Its `Cargo.lock` |
+
+**Run promotions on the owner's two machines.** They are the two shipped systems (section 9). On a machine that is not wiped, every cache above is a directory that is simply still there for the next train. It also means a promotion qualifies on the real machines. Use them as self-hosted runners, or run the promotion as one local script. Only promotion branches of this repository may run there, never a pull request from a fork. The release-signing job stays on a hosted runner, because it needs the protected signing environment (section 8.5).
+
+**If a hosted runner is used anyway**, two rules keep the caches alive:
+
+- **Roll the key forward.** Save each cache as `<name>-<inputs>-<run id>` and restore by the prefix `<name>-<inputs>-`. A fixed key is saved once and never refreshed. Noli lost three to four hours per run to exactly that before it changed its WebKit cache this way (`noli:.github/workflows/desktop-artifacts.yml:148-149`), and upstream keys its test-module cache the same way (`base:.github/workflows/ci.yml:543-547`).
+- **Save from `main`.** A branch can restore only its own caches and those of the default branch. That is GitHub's rule, stated here from its documentation and not re-checked. So after each promotion merges, one run on `main` saves the caches the next promotion branch will read.
+
+**On every development machine:** one package store and one cache root shared by all worktrees, at a path that does not change between sessions. Reuse worktrees; do not create and delete one per task.
+
+**Turn the task cache on for the bulk run.** With task results cached, a promotion re-runs only the packages whose inputs changed since the last train. Everything else is a cache hit. This is what makes "run everything" cheap.
+
+### 18.2 Other ways to keep the pace
+
+**Less to build and test:**
+
+1. **Delete first.** In M0, remove the seven driver packages (about 53,000 lines), the two mobile apps (3,029 files), the marketing site and the upstream docs before anything else. Every later typecheck, lint, test run and merge gets smaller. Then rename. Then build.
+2. **Delete the tests of removed features; do not repair them.** They account for the roughly 765 type errors in section 5.1.
+3. **Two systems in CI, not five** (section 9).
+4. **Keep upstream's sharding and path gating** at promotion: eight server shards, two web shards, and a job that skips suites a train cannot have touched (`base:.github/workflows/ci.yml:23,409-485`).
+
+**Less waiting on the owner:**
+
+5. **One sitting for everything only the owner can do.** The real-account steps of spikes S1, S2, S9 and S15 and the signing secrets are prepared in advance so that each is one link and one paste.
+6. **Keep signed-in qualification profiles** for the three harnesses on the owner's machines, readable by the owner only. A promotion can then check against real accounts without a new sign-in each time. The Antigravity thread worked this way.
+7. **Review the train, not the commit.** A review looks at a promotion's whole diff, once.
+
+**Less rework:**
+
+8. **Land the seams first.** One early commit adds, as typed stubs with no behaviour: the resolver call in `Orchestrator.ts` (section 6.1), the account and policy contract types, and the fleet journal's domain interface. Lanes behind a seam then run in parallel without editing the same lines.
+9. **One owner per hot file per train.** `apps/server/src/orchestration-v2/Orchestrator.ts` (18,891 lines), `packages/contracts/src/settings.ts` and `vite.config.ts` are where parallel work collides.
+10. **Wrap before rewriting.** Noli's sign-in workers are plain JavaScript (`claude.mjs`, `codex.mjs`, `antigravity.mjs`), and their sign-in, export, import and refresh halves need only Node built-ins; `claude.mjs` loads the Claude SDK for inference alone. Call those halves as they are, behind a thin service. Rewrite them into this codebase's style later, if ever. The Antigravity copy already passes its 24 tests from this repository.
+11. **Let Noli's code be the judge of the ports.** Generate fixed test vectors once from Noli's Rust for credential sealing, journal signatures, the update manifest and the account scheduler, and commit them as fixtures. A port is right when it reproduces them.
+12. **One harness end to end before three.** Take Claude Code through accounts, replication and fallback first. Codex and Antigravity then follow a path that is already known to work.
+13. **Move into the fork as soon as it can hold you.** Once M3 works on Linux for Claude Code and Codex, do the rest of the port from inside it. Daily use finds what no suite does.
+14. **Rehearse upstream merges on a schedule.** A scheduled job merges the newest nightly into a throwaway branch and reports the conflicts. The real merge of a stable release is then already understood.
