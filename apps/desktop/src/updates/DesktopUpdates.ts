@@ -31,6 +31,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import { resolveUserDataPath } from "../app/DesktopUserData.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -104,6 +105,10 @@ export class DesktopUpdates extends Context.Service<
     /** The renderer registered (or dropped) its draft saver; this also marks it ready. */
     readonly setRendererReady: (ready: boolean) => Effect.Effect<void>;
     readonly draftsSaved: (requestId: string, ok: boolean) => Effect.Effect<void>;
+    /** Persists the per-install choice; refused while the managed policy turns updates off. */
+    readonly setAutomaticChecks: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopUpdateView, DesktopUpdatesError>;
   }
 >()("@noli/desktop/updates/DesktopUpdates") {}
 
@@ -133,6 +138,7 @@ export const layer = Layer.effect(
     const electronApp = yield* ElectronApp.ElectronApp;
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const httpClient = yield* HttpClient.HttpClient;
+    const appSettings = yield* DesktopAppSettings.DesktopAppSettings;
     const path = yield* Path.Path;
     const scope = yield* Scope.Scope;
     const env = yield* HostProcess.Environment;
@@ -155,6 +161,7 @@ export const layer = Layer.effect(
 
     const state = new UpdateState(version, (view) => void sendToMain(UPDATES_STATE_CHANNEL, view));
     const rendererReady = yield* SubscriptionRef.make(false);
+    const automaticChecks = yield* SubscriptionRef.make(true);
     const checkRequests = yield* Queue.sliding<void>(1);
     const pendingDrafts = new Map<string, Deferred.Deferred<boolean>>();
     let config: UpdaterConfig | null = null;
@@ -194,11 +201,33 @@ export const layer = Layer.effect(
         : { _tag: "Failed", reason: describe(descriptor.failure) };
     });
 
+    // Waits for the next scheduled check while automatic checks are on; while off, only a
+    // requested check runs, and turning them on schedules one a few seconds later.
+    const nextScheduledCheck = Effect.fn("DesktopUpdates.nextScheduledCheck")(function* (
+      delay: Duration.Duration,
+    ) {
+      if (yield* SubscriptionRef.get(automaticChecks)) return yield* Effect.sleep(delay);
+      yield* SubscriptionRef.changes(automaticChecks).pipe(
+        Stream.filter((enabled) => enabled),
+        Stream.runHead,
+      );
+      yield* Effect.sleep(FIRST_CHECK_DELAY);
+    });
+
     const schedule = Effect.fn("DesktopUpdates.schedule")(function* (current: UpdaterConfig) {
+      // Defaults apply until the settings file is read; never check on them.
+      yield* appSettings.loaded;
+      const enabled = (yield* appSettings.get).updateChecksEnabled;
+      yield* SubscriptionRef.set(automaticChecks, enabled);
+      state.update({ automaticChecks: { enabled, lockedReason: null } });
       let delay = FIRST_CHECK_DELAY;
       let streak = 0;
       for (;;) {
-        yield* Queue.take(checkRequests).pipe(Effect.timeoutOption(delay));
+        const woke = yield* Effect.raceFirst(
+          Queue.take(checkRequests).pipe(Effect.as("request" as const)),
+          nextScheduledCheck(delay).pipe(Effect.as("schedule" as const)),
+        );
+        if (woke === "schedule" && !(yield* SubscriptionRef.get(automaticChecks))) continue;
         if (!state.view.checking) state.update({ checking: true });
         const result = yield* Effect.tryPromise({
           try: () => {
@@ -460,7 +489,12 @@ export const layer = Layer.effect(
       };
       config = current;
       state.available = offReason === null;
-      state.update({ install: channelView(current.channel) });
+      state.update({
+        install: channelView(current.channel),
+        ...(offReason === null
+          ? {}
+          : { automaticChecks: { enabled: false, lockedReason: offReason } }),
+      });
       yield* Effect.all(
         [
           reconcile({
@@ -531,6 +565,27 @@ export const layer = Layer.effect(
       draftsSaved: Effect.fn("DesktopUpdates.draftsSaved")(function* (requestId, ok) {
         const reply = pendingDrafts.get(requestId);
         if (reply !== undefined) yield* Deferred.succeed(reply, ok);
+      }),
+      setAutomaticChecks: Effect.fn("DesktopUpdates.setAutomaticChecks")(function* (enabled) {
+        const lockedReason = config?.offReason ?? null;
+        if (lockedReason !== null) {
+          return yield* new DesktopUpdatesError({
+            code: "settings_unavailable",
+            message: lockedReason,
+          });
+        }
+        yield* appSettings.setUpdateChecksEnabled(enabled).pipe(
+          Effect.mapError(
+            () =>
+              new DesktopUpdatesError({
+                code: "settings_unavailable",
+                message: "Noli could not save this setting. Try again.",
+              }),
+          ),
+        );
+        yield* SubscriptionRef.set(automaticChecks, enabled);
+        state.update({ automaticChecks: { enabled, lockedReason: null } });
+        return state.view;
       }),
     });
   }),

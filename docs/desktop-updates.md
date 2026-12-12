@@ -19,6 +19,8 @@ Install the first updater-capable release manually from [Noli Releases](https://
 
 The desktop app checks [the latest stable GitHub release](https://api.github.com/repos/MelonSmasher/noli/releases/latest) 3 seconds after it starts, then every six hours, or when you check explicitly. After a failed check it waits 15 minutes, doubling each time up to six hours, and never less than GitHub asks for when it rate-limits the check. Checks are anonymous: no account, no proxy, no referer, only a `Noli/<version>` user agent. Redirects are followed at most three times and only to GitHub's own release hosts. Noli then reads `noli-updater.json` from that exact release tag. Drafts, prereleases and versions that are not newer than the running build are not offered. A release without the updater file, or without a package for this system, is offered as a link.
 
+To stop the scheduled checks, turn off **Check automatically** in **Software updates**; Noli then makes no update request until you choose **Check for updates**, and a managed policy that turns updates off overrides the switch.
+
 Checks read only bounded metadata. Noli never downloads a package until you choose **Update and relaunch**. It then checks, before anything on disk is replaced:
 
 - that the offer has not changed since you clicked;

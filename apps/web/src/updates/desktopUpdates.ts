@@ -142,6 +142,25 @@ export async function resolveDesktopUpdateRecovery(attemptId: string): Promise<v
   updateLocal((local) => ({ ...local, resolving: false }));
 }
 
+/** Shows the new choice at once and reverts it, with an error, if the desktop refuses it. */
+export async function setDesktopUpdateAutomaticChecks(enabled: boolean): Promise<void> {
+  const bridge = getDesktopUpdatesBridge();
+  const state = readState();
+  if (!bridge || state.view === null || state.local.automaticChecks !== null) return;
+  if (state.view.automaticChecks.lockedReason !== null) return;
+  updateLocal((local) => ({ ...local, automaticChecks: enabled, error: null }));
+  const version = viewVersion;
+  try {
+    landView(await bridge.setAutomaticChecks(enabled), version);
+  } catch (error) {
+    updateLocal((local) => ({
+      ...local,
+      error: { kind: "settings", detail: thrownErrorMessage(error, m) },
+    }));
+  }
+  updateLocal((local) => ({ ...local, automaticChecks: null }));
+}
+
 export function dismissDesktopUpdateOffer(offerId: string): void {
   updateLocal((local) => dismissOffer(local, offerId));
 }

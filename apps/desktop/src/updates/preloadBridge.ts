@@ -31,6 +31,8 @@ export function makeUpdatesBridge(ipcRenderer: IpcRenderer): DesktopUpdatesBridg
       ipcRenderer.on(IpcChannels.UPDATES_STATE_CHANNEL, wrapped);
       return () => ipcRenderer.removeListener(IpcChannels.UPDATES_STATE_CHANNEL, wrapped);
     },
+    setAutomaticChecks: (enabled) =>
+      ipcRenderer.invoke(IpcChannels.UPDATES_SET_AUTOMATIC_CHECKS_CHANNEL, enabled),
     // Registering the saver is also the window's ready signal for confirming an update.
     onSaveDrafts: (listener) => {
       saveDrafts = listener;

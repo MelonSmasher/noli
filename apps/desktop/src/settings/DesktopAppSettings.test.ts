@@ -30,6 +30,7 @@ const DesktopSettingsPatch = Schema.Struct({
   wslMode: Schema.optionalKey(Schema.Literals(["local", "wsl"])),
   wslDistro: Schema.optionalKey(Schema.NullOr(Schema.String)),
   wslOnly: Schema.optionalKey(Schema.Boolean),
+  updateChecksEnabled: Schema.optionalKey(Schema.Boolean),
 });
 
 const decodeDesktopSettingsPatch = Schema.decodeEffect(Schema.fromJsonString(DesktopSettingsPatch));
@@ -196,6 +197,36 @@ describe("DesktopSettings", () => {
 
         const noop = yield* settings.setWslDistro(null);
         assert.isFalse(noop.changed);
+      }),
+    ),
+  );
+
+  it.effect("persists turning automatic update checks off and back on", () =>
+    withSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        assert.isTrue((yield* settings.load).updateChecksEnabled);
+
+        assert.isTrue((yield* settings.setUpdateChecksEnabled(false)).changed);
+        assert.deepEqual(
+          yield* decodeDesktopSettingsPatch(
+            yield* fileSystem.readFileString(environment.desktopSettingsPath),
+          ),
+          { updateChecksEnabled: false },
+        );
+        assert.isFalse((yield* settings.load).updateChecksEnabled);
+        assert.isFalse((yield* settings.loaded).updateChecksEnabled);
+
+        yield* settings.setUpdateChecksEnabled(true);
+        // The default is left out of the file.
+        assert.deepEqual(
+          yield* decodeDesktopSettingsPatch(
+            yield* fileSystem.readFileString(environment.desktopSettingsPath),
+          ),
+          {},
+        );
       }),
     ),
   );

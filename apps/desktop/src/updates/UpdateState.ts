@@ -30,7 +30,7 @@ export const HEALTH_TIMEOUT = Duration.seconds(180);
 export class DesktopUpdatesError extends Schema.TaggedError<DesktopUpdatesError>()(
   "DesktopUpdatesError",
   {
-    code: Schema.Literals(["check_unavailable", "unresolved_attempt"]),
+    code: Schema.Literals(["check_unavailable", "unresolved_attempt", "settings_unavailable"]),
     message: Schema.String,
   },
 ) {}
@@ -85,6 +85,7 @@ export class UpdateState {
       failure: null,
       recovery: null,
       completed: null,
+      automaticChecks: { enabled: true, lockedReason: null },
     };
   }
 

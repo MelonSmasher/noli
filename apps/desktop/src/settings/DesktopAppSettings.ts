@@ -1,6 +1,7 @@
 import { fromLenientJson } from "@noli/shared/schemaJson";
 import { resolveSymlinkTarget } from "@noli/shared/symlink";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -28,6 +29,8 @@ export interface DesktopSettings {
   readonly wslDistro: string | null;
   // Requires restart because the pool chooses its primary spec at layer initialization.
   readonly wslOnly: boolean;
+  /** Scheduled update checks; a check the user asks for runs either way. */
+  readonly updateChecksEnabled: boolean;
 }
 
 export interface DesktopSettingsChange {
@@ -61,6 +64,7 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   wslBackendEnabled: false,
   wslDistro: null,
   wslOnly: false,
+  updateChecksEnabled: true,
 };
 
 const DesktopWindowBoundsDocument = Schema.Struct({
@@ -83,6 +87,7 @@ const DesktopSettingsDocument = Schema.Struct({
   wslMode: optionalReadableKey(Schema.Literals(["local", "wsl"])),
   wslDistro: optionalReadableKey(Schema.NullOr(Schema.String)),
   wslOnly: optionalReadableKey(Schema.Boolean),
+  updateChecksEnabled: optionalReadableKey(Schema.Boolean),
 });
 
 type DesktopSettingsDocument = typeof DesktopSettingsDocument.Type;
@@ -127,6 +132,8 @@ export class DesktopAppSettings extends Context.Service<
   {
     readonly load: Effect.Effect<DesktopSettings>;
     readonly get: Effect.Effect<DesktopSettings>;
+    /** The settings once `load` has read them; waits until then. */
+    readonly loaded: Effect.Effect<DesktopSettings>;
     readonly setMainWindowBounds: (
       bounds: DesktopWindowBounds,
       isMaximized: boolean,
@@ -138,6 +145,9 @@ export class DesktopAppSettings extends Context.Service<
       distro: string | null,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly setWslOnly: (
+      enabled: boolean,
+    ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
+    readonly setUpdateChecksEnabled: (
       enabled: boolean,
     ) => Effect.Effect<DesktopSettingsChange, DesktopSettingsWriteError>;
     readonly applyWslWindowsFallback: Effect.Effect<
@@ -174,6 +184,7 @@ function normalizeDesktopSettingsDocument(parsed: DesktopSettingsDocument): Desk
     wslBackendEnabled,
     wslDistro: normalizeWslDistro(parsed.wslDistro),
     wslOnly: parsed.wslOnly === true,
+    updateChecksEnabled: parsed.updateChecksEnabled !== false,
   };
 }
 
@@ -200,6 +211,9 @@ function toDesktopSettingsDocument(
   }
   if (settings.wslOnly !== defaults.wslOnly) {
     document.wslOnly = settings.wslOnly;
+  }
+  if (settings.updateChecksEnabled !== defaults.updateChecksEnabled) {
+    document.updateChecksEnabled = settings.updateChecksEnabled;
   }
 
   return document;
@@ -247,6 +261,12 @@ function setWslOnly(settings: DesktopSettings, enabled: boolean): DesktopSetting
         ...settings,
         wslOnly: enabled,
       };
+}
+
+function setUpdateChecksEnabled(settings: DesktopSettings, enabled: boolean): DesktopSettings {
+  return settings.updateChecksEnabled === enabled
+    ? settings
+    : { ...settings, updateChecksEnabled: enabled };
 }
 
 function applyWslWindowsFallback(settings: DesktopSettings): DesktopSettings {
@@ -356,6 +376,7 @@ export const make = Effect.gen(function* () {
   const settingsRef = yield* SynchronizedRef.make(environment.defaultDesktopSettings);
   // Writing over a settings file we could not read would erase the preferences it holds.
   const persistenceEnabled = yield* Ref.make(true);
+  const loaded = yield* Deferred.make<DesktopSettings>();
 
   const updateInMemory = (update: (settings: DesktopSettings) => DesktopSettings) =>
     SynchronizedRef.modify(settingsRef, (settings) => {
@@ -409,7 +430,9 @@ export const make = Effect.gen(function* () {
           ),
         ),
       );
-      return yield* SynchronizedRef.setAndGet(settingsRef, settings);
+      const loadedSettings = yield* SynchronizedRef.setAndGet(settingsRef, settings);
+      yield* Deferred.succeed(loaded, loadedSettings);
+      return loadedSettings;
     }).pipe(Effect.withSpan("desktop.settings.load")),
     setMainWindowBounds: Effect.fn("desktop.settings.setMainWindowBounds")(
       function* (bounds, isMaximized) {
@@ -434,6 +457,13 @@ export const make = Effect.gen(function* () {
 
       return yield* persist((settings) => setWslDistro(settings, distro));
     }),
+    loaded: Deferred.await(loaded),
+    setUpdateChecksEnabled: Effect.fn("desktop.settings.setUpdateChecksEnabled")(
+      function* (enabled) {
+        yield* Effect.annotateCurrentSpan({ enabled });
+        return yield* persist((settings) => setUpdateChecksEnabled(settings, enabled));
+      },
+    ),
     setWslOnly: Effect.fn("desktop.settings.setWslOnly")(function* (enabled) {
       yield* Effect.annotateCurrentSpan({ enabled });
 
@@ -470,6 +500,12 @@ export const layerTest = (initialSettings: DesktopSettings = DEFAULT_DESKTOP_SET
       return DesktopAppSettings.of({
         get: SynchronizedRef.get(settingsRef),
         load: SynchronizedRef.get(settingsRef),
+        loaded: SynchronizedRef.get(settingsRef),
+        setUpdateChecksEnabled: Effect.fn("DesktopAppSettings.setUpdateChecksEnabled")(
+          function (enabled) {
+            return update((settings) => setUpdateChecksEnabled(settings, enabled));
+          },
+        ),
         setMainWindowBounds: Effect.fn("DesktopAppSettings.setMainWindowBounds")(
           function (bounds, isMaximized) {
             return update((settings) => setMainWindowBounds(settings, bounds, isMaximized));

@@ -3,6 +3,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 
 import { Button, InlineButton } from "../components/ui/button";
 import { SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
+import { Switch } from "../components/ui/switch";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { formatRelativeTimeLabel } from "../timestampFormat";
 import {
@@ -15,8 +16,10 @@ import {
   desktopUpdatesAtom,
   getDesktopUpdatesBridge,
   resolveDesktopUpdateRecovery,
+  setDesktopUpdateAutomaticChecks,
 } from "./desktopUpdates";
 import {
+  automaticChecksSwitch,
   canCheckForDesktopUpdate,
   describeOffer,
   desktopUpdateProgress,
@@ -50,6 +53,7 @@ function DesktopUpdatesSettingsContent() {
   const progress = desktopUpdateProgress(view, local);
   const offer = progress === null ? describeOffer(view) : null;
   const { recovery } = view;
+  const automaticChecks = automaticChecksSwitch(state);
   return (
     <SettingsSection id="software-updates" title={gt`Software updates`}>
       <SettingsRow
@@ -79,6 +83,20 @@ function DesktopUpdatesSettingsContent() {
           >
             <T>Check for updates</T>
           </Button>
+        }
+      />
+      <SettingsRow
+        title={gt`Check automatically`}
+        description={gt`Look for a new version at startup and every six hours. When off, Noli checks only when you ask.`}
+        devicePreference
+        managed={automaticChecks.lockedReason ?? undefined}
+        control={
+          <Switch
+            checked={automaticChecks.checked}
+            disabled={automaticChecks.disabled}
+            onCheckedChange={(checked) => void setDesktopUpdateAutomaticChecks(Boolean(checked))}
+            aria-label={gt`Check for updates automatically`}
+          />
         }
       />
       <SettingsRow title={gt`Install method`} description={channel.title} status={channel.detail} />

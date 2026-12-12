@@ -2,6 +2,7 @@ import type { DesktopUpdateView } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  automaticChecksSwitch,
   canCheckForDesktopUpdate,
   canInstallDesktopUpdate,
   describeDesktopUpdateNotice,
@@ -28,6 +29,7 @@ const idle: DesktopUpdateView = {
   failure: null,
   recovery: null,
   completed: null,
+  automaticChecks: { enabled: true, lockedReason: null },
 };
 
 const offer = {
@@ -239,5 +241,25 @@ describe("update requests", () => {
     const next = dismissOffer({ ...local, error: { kind: "busy" } }, "offer-2");
     expect(next).toMatchObject({ error: null, dismissedOffers: ["offer-2"] });
     expect(dismissOffer(next, "offer-2").dismissedOffers).toEqual(["offer-2"]);
+  });
+
+  it("shows a pending automatic-checks choice and locks the switch under a managed policy", () => {
+    expect(automaticChecksSwitch({ view: idle, local })).toEqual({
+      checked: true,
+      disabled: false,
+      lockedReason: null,
+    });
+    expect(
+      automaticChecksSwitch({ view: idle, local: { ...local, automaticChecks: false } }),
+    ).toEqual({ checked: false, disabled: true, lockedReason: null });
+    const managed: DesktopUpdateView = {
+      ...idle,
+      automaticChecks: { enabled: false, lockedReason: "Acme manages Noli updates." },
+    };
+    expect(automaticChecksSwitch({ view: managed, local })).toEqual({
+      checked: false,
+      disabled: true,
+      lockedReason: "Acme manages Noli updates.",
+    });
   });
 });

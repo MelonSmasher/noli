@@ -13,7 +13,10 @@ type Recovery = NonNullable<DesktopUpdateView["recovery"]>;
 type Failure = NonNullable<DesktopUpdateView["failure"]>;
 
 export type DesktopUpdatesError =
-  | { readonly kind: "check" | "install" | "resolve"; readonly detail: string | null }
+  | {
+      readonly kind: "check" | "install" | "resolve" | "settings";
+      readonly detail: string | null;
+    }
   | { readonly kind: Extract<DesktopUpdateInstallResult, { ok: false }>["code"] };
 
 /** What this window adds to the desktop's view. Dismissals live in memory: a relaunch offers again. */
@@ -26,6 +29,8 @@ export interface DesktopUpdatesLocal {
   readonly error: DesktopUpdatesError | null;
   readonly dismissedOffers: ReadonlyArray<string>;
   readonly dismissedCompletion: string | null;
+  /** The automatic-checks choice sent to the desktop and not yet confirmed by a view. */
+  readonly automaticChecks: boolean | null;
 }
 
 export interface DesktopUpdatesState {
@@ -42,6 +47,7 @@ export const INITIAL_DESKTOP_UPDATES_STATE: DesktopUpdatesState = {
     error: null,
     dismissedOffers: [],
     dismissedCompletion: null,
+    automaticChecks: null,
   },
 };
 
@@ -239,6 +245,22 @@ export function canResolveDesktopUpdateRecovery(
   return !state.local.resolving && state.view?.recovery?.attemptId === attemptId;
 }
 
+/** The switch shows the choice just made until the desktop confirms or refuses it. */
+export function automaticChecksSwitch(state: DesktopUpdatesState): {
+  readonly checked: boolean;
+  readonly disabled: boolean;
+  readonly lockedReason: string | null;
+} {
+  const automaticChecks = state.view?.automaticChecks ?? null;
+  const lockedReason = automaticChecks?.lockedReason ?? null;
+  return {
+    checked: state.local.automaticChecks ?? automaticChecks?.enabled ?? false,
+    disabled:
+      automaticChecks === null || lockedReason !== null || state.local.automaticChecks !== null,
+    lockedReason,
+  };
+}
+
 export function dismissOffer(local: DesktopUpdatesLocal, offerId: string): DesktopUpdatesLocal {
   return local.dismissedOffers.includes(offerId)
     ? { ...local, error: null }
@@ -314,6 +336,8 @@ export function desktopUpdatesErrorMessage(
       return error.detail ?? resolve(msg("Could not start the update. Try again."));
     case "resolve":
       return error.detail ?? resolve(msg("Could not dismiss the interrupted update. Try again."));
+    case "settings":
+      return error.detail ?? resolve(msg("Could not change automatic update checks. Try again."));
     case "offer_changed":
       return resolve(msg("The release changed. Wait for the next update check and try again."));
     case "busy":

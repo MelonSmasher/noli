@@ -89,6 +89,14 @@ export const DesktopUpdateView = Schema.Struct({
     }),
   ),
   completed: Schema.NullOr(Schema.Struct({ fromVersion: Schema.String, version: Schema.String })),
+  /**
+   * Scheduled checks. Off means no check runs until the user asks for one; `lockedReason` is set
+   * when the managed policy decides and the user cannot change it.
+   */
+  automaticChecks: Schema.Struct({
+    enabled: Schema.Boolean,
+    lockedReason: Schema.NullOr(Schema.String),
+  }),
 });
 export type DesktopUpdateView = typeof DesktopUpdateView.Type;
 
@@ -109,6 +117,8 @@ export interface DesktopUpdatesBridge {
   install: (offerId: string) => Promise<DesktopUpdateInstallResult>;
   /** Acknowledges a recovery notice; the backup it names is kept. */
   resolveRecovery: (attemptId: string) => Promise<DesktopUpdateView>;
+  /** Turns scheduled checks on or off for this install; rejects when the managed policy decides. */
+  setAutomaticChecks: (enabled: boolean) => Promise<DesktopUpdateView>;
   onState: (listener: (view: DesktopUpdateView) => void) => () => void;
   /** The renderer saves unsent drafts before the app is replaced; the install waits for it. */
   onSaveDrafts: (listener: () => Promise<void>) => () => void;

@@ -140,3 +140,4 @@ export const UPDATES_STATE_CHANNEL = "desktop:updates-state";
 export const UPDATES_SAVE_DRAFTS_CHANNEL = "desktop:updates-save-drafts";
 export const UPDATES_DRAFTS_SAVED_CHANNEL = "desktop:updates-drafts-saved";
 export const UPDATES_DRAFTS_READY_CHANNEL = "desktop:updates-drafts-ready";
+export const UPDATES_SET_AUTOMATIC_CHECKS_CHANNEL = "desktop:updates-set-automatic-checks";

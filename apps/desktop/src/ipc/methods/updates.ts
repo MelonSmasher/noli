@@ -60,6 +60,15 @@ export const updateDraftsSaved = makeIpcMethod({
   }),
 });
 
+export const setAutomaticUpdateChecks = makeIpcMethod({
+  channel: IpcChannels.UPDATES_SET_AUTOMATIC_CHECKS_CHANNEL,
+  payload: Schema.Boolean,
+  result: DesktopUpdateView,
+  handler: Effect.fn("desktop.ipc.updates.setAutomaticChecks")(function* (enabled) {
+    return yield* (yield* DesktopUpdates.DesktopUpdates).setAutomaticChecks(enabled);
+  }),
+});
+
 export const methods = [
   getUpdateState,
   checkForUpdate,
@@ -67,4 +76,5 @@ export const methods = [
   resolveUpdateRecovery,
   setUpdateDraftsReady,
   updateDraftsSaved,
+  setAutomaticUpdateChecks,
 ] as const;
