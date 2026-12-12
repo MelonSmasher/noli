@@ -47,6 +47,7 @@ it.effect(
               return `/managed/${tool}`;
             }),
           environment: (tool, input) => Effect.succeed({ ...input.env, BUILT_FOR: tool }),
+          login: () => Effect.die("unused"),
         },
         "glab",
         recordingProcess(commands, envs),
@@ -69,6 +70,7 @@ it.effect("fails as a missing executable without spawning when no release is ins
       {
         resolve: () => Effect.succeed(null),
         environment: () => Effect.die("no environment for a tool that is not installed"),
+        login: () => Effect.die("unused"),
       },
       "gh",
       recordingProcess(commands),

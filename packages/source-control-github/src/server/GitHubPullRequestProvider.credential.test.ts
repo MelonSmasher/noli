@@ -35,7 +35,7 @@ it.effect("keeps branch deletion on the credential that passed source repository
             source: "gh" as const,
             fingerprint: `${host}:${activeToken}`,
           })),
-        saved: () => Effect.succeedNone,
+        preferred: () => Effect.succeedNone,
         fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
         invalidate: () => Effect.void,
       }),

@@ -63,6 +63,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import packageJson from "../../../package.json" with { type: "json" };
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as EffectWorker from "../EffectWorker.ts";
@@ -77,9 +78,11 @@ import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
 
-const layerAdapterTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
+const layerAdapterTest = Layer.mergeAll(
+  IdAllocator.layer,
+  McpProviderSessions.layer,
+  ForgeAgentReach.layerNone,
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 const replayTranscriptJson = Schema.fromJsonString(CodexReplay.CodexAppServerReplayTranscript);
 const encodeReplayTranscriptJson = Schema.encodeEffect(replayTranscriptJson);
@@ -1442,6 +1445,62 @@ describe("CodexAdapterV2 session initialize", () => {
       if (Option.isSome(settled)) {
         assert.isTrue(failedOnDeadline(settled.value), "startTurn did not fail on the deadline");
       }
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+});
+
+describe("CodexAdapterV2 launch credential", () => {
+  it.effect("writes the sign-in before Codex starts and reports when it changed", () =>
+    Effect.gen(function* () {
+      const transcript = makeCodexReplayTranscript({ scenario: "launch-credential", entries: [] });
+      const driver = yield* CodexReplay.makeReplayDriver(withConfigReads(transcript));
+      const vault = yield* Ref.make<string | undefined>("access-token-1");
+      const steps: Array<string> = [];
+      const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
+        instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
+        settings: DEFAULT_CODEX_SETTINGS,
+        environment: {},
+        launchCredential: Effect.sync(() => steps.push("write auth.json")).pipe(
+          Effect.andThen(Ref.get(vault)),
+        ),
+        clientFactory: {
+          open: (openInput) =>
+            Effect.sync(() => steps.push("start codex")).pipe(
+              Effect.andThen(Layer.build(CodexReplay.layerReplayWithDriver(driver))),
+              Effect.flatMap((context) =>
+                Effect.service(CodexClient.CodexAppServerClient).pipe(Effect.provide(context)),
+              ),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterOpenSessionError({
+                    driver: CodexAdapterV2.CODEX_DRIVER_KIND,
+                    providerSessionId: openInput.providerSessionId,
+                    cause,
+                  }),
+              ),
+            ),
+        },
+        digest: yield* Digest.Digest,
+        fileSystem: yield* FileSystem.FileSystem,
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        serverConfig: yield* ProviderReplayHarness.makeReplayServerConfig(transcript.scenario).pipe(
+          Effect.orDie,
+        ),
+      });
+      const runtime = yield* adapter.openSession({
+        threadId: ThreadId.make("thread-launch-credential"),
+        providerSessionId: ProviderSessionId.make("provider-session-launch-credential"),
+        modelSelection: CODEX_TEST_MODEL_SELECTION,
+        runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+      });
+      assert.deepEqual(steps, ["write auth.json", "start codex"]);
+      assert.isDefined(runtime.credentialChanged);
+      assert.isFalse(yield* runtime.credentialChanged!);
+
+      // A refresh or new sign-in lands in the vault: the session manager restarts this session
+      // at its next idle turn boundary (ProviderSessionManager.test.ts covers that half).
+      yield* Ref.set(vault, "access-token-2");
+      assert.isTrue(yield* runtime.credentialChanged!);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
@@ -13333,5 +13392,12 @@ describe("Codex failure reasons", () => {
       reason("other", "other", '{"error":{"code":"context_length_exceeded"}}'),
       "validation",
     );
+  });
+
+  it("reads Codex's signed-out reply as an auth failure", () => {
+    // An access-only auth.json whose refresh token was removed, or none at all (spike S2).
+    assert.equal(reason(null, null, "Not logged in"), "auth");
+    assert.equal(reason("other", "other", "Not logged in"), "auth");
+    assert.equal(reason(undefined, undefined, "account/read: unauthenticated"), "auth");
   });
 });

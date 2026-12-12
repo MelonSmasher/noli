@@ -1,30 +1,55 @@
 /**
  * One small model call that answers a question before a turn runs. A judge never holds work up:
- * every caller passes a deadline, and a late, failed or unreadable answer is "no opinion", which
- * the caller treats as its default.
+ * every caller passes a budget, the answering source's deadline can shorten it, and a late, failed
+ * or unreadable answer is "no opinion", which the caller treats as its default.
  */
-import type { ModelSelection, ProjectId } from "@noli/contracts";
+import {
+  type ModelSelection,
+  type ProjectId,
+  type ProviderInstanceId,
+  type ServerSettings as ServerSettingsValue,
+  textGeneratorForSelection,
+} from "@noli/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as AccountResolver from "./AccountResolver.ts";
 
 /**
- * Spike S14 measures how fast each harness answers, cold and warm, and replaces this value; until
- * then callers use the S14 script's own deadline.
+ * Spike S14 (plan §15): a warm session's p90 plus about a quarter; Claude's also covers a cold
+ * call. Keyed by the driver of the source that answers, never by the caller's harness.
  */
-export const DEFAULT_JUDGE_DEADLINE = Duration.millis(4000);
+export const HARNESS_JUDGE_DEADLINES: Readonly<Record<string, Duration.Duration>> = {
+  claudeAgent: Duration.seconds(1),
+  codex: Duration.millis(2500),
+  antigravity: Duration.seconds(4),
+};
+/** A harness S14 did not measure gets the slowest measured deadline. */
+const UNMEASURED_HARNESS_JUDGE_DEADLINE = Duration.seconds(4);
+/** [ASSUMED] S14 did not measure this: one HTTP request to a model API, with no process to start. */
+export const TEXT_GENERATOR_JUDGE_DEADLINE = Duration.seconds(2);
+
+/** The answering source's deadline: an API-key text generator's, else its harness's. */
+export const sourceDeadline = (
+  settings: Pick<ServerSettingsValue, "textGenerators">,
+  instanceId: ProviderInstanceId,
+  driver: string | undefined,
+): Duration.Duration =>
+  textGeneratorForSelection(settings, instanceId) !== undefined
+    ? TEXT_GENERATOR_JUDGE_DEADLINE
+    : ((driver === undefined ? undefined : HARNESS_JUDGE_DEADLINES[driver]) ??
+      UNMEASURED_HARNESS_JUDGE_DEADLINE);
 
 export type JudgeNoOpinionReason =
   /** The deadline passed first. */
@@ -53,7 +78,8 @@ export interface JudgeAskInput<A, I> {
   readonly system: string;
   readonly prompt: string;
   readonly outputSchema: Schema.Codec<A, I>;
-  readonly deadline: Duration.Duration;
+  /** The most the caller can wait; the answering source's deadline applies when it is shorter. */
+  readonly budget: Duration.Duration;
   readonly projectId?: ProjectId | null | undefined;
 }
 
@@ -69,28 +95,36 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const accountResolver = yield* AccountResolver.AccountResolver;
-  const fileSystem = yield* FileSystem.FileSystem;
+  const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
 
   const ask = Effect.fn("Judge.ask")(function* <A, I>(input: JudgeAskInput<A, I>) {
     const startedAt = yield* Clock.currentTimeMillis;
     const projectId = input.projectId ?? null;
+    // The source is known only after resolving it, so its deadline is set from here on.
+    let deadline = input.budget;
     const answer = yield* Effect.gen(function* () {
       const current = yield* settings.getSettings;
       const requested = current.accountRouting.roles.judge ?? current.textGenerationModelSelection;
       const { selection } = yield* accountResolver.resolve({ selection: requested, projectId });
-      // A judge reads nothing from a checkout, so the source runs in an empty directory.
-      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "noli-judge-" });
-      const opinion = yield* textGeneration.judge({
-        cwd,
-        system: input.system,
-        prompt: input.prompt,
-        outputSchema: input.outputSchema,
-        modelSelection: selection,
-        projectId,
-        deadline: input.deadline,
-      });
-      return { opinion, selection };
-    }).pipe(Effect.scoped, Effect.exit, Effect.timeoutOption(input.deadline));
+      const driver = (yield* instances.getInstance(selection.instanceId))?.driverKind;
+      deadline = Duration.min(input.budget, sourceDeadline(current, selection.instanceId, driver));
+      const remaining = Duration.millis(
+        Math.max(0, Duration.toMillis(deadline) - ((yield* Clock.currentTimeMillis) - startedAt)),
+      );
+      return yield* textGeneration
+        .judge({
+          system: input.system,
+          prompt: input.prompt,
+          outputSchema: input.outputSchema,
+          modelSelection: selection,
+          projectId,
+          deadline: remaining,
+        })
+        .pipe(
+          Effect.map((opinion) => ({ opinion, selection })),
+          Effect.timeoutOption(remaining),
+        );
+    }).pipe(Effect.exit, Effect.timeoutOption(input.budget));
     const latencyMs = (yield* Clock.currentTimeMillis) - startedAt;
     const noOpinion = (reason: JudgeNoOpinionReason): JudgeVerdict<A> => ({
       _tag: "NoOpinion",
@@ -101,15 +135,18 @@ const make = Effect.gen(function* () {
       onNone: () => noOpinion("late"),
       onSome: (exit): JudgeVerdict<A> => {
         if (Exit.isSuccess(exit)) {
-          return {
-            _tag: "Opinion",
-            opinion: exit.value.opinion,
-            source: exit.value.selection,
-            latencyMs,
-          };
+          return Option.match(exit.value, {
+            onNone: () => noOpinion("late"),
+            onSome: (value): JudgeVerdict<A> => ({
+              _tag: "Opinion",
+              opinion: value.opinion,
+              source: value.selection,
+              latencyMs,
+            }),
+          });
         }
         // A source's own timer can fire with the deadline; that answer was late too.
-        if (latencyMs >= Duration.toMillis(input.deadline)) return noOpinion("late");
+        if (latencyMs >= Duration.toMillis(deadline)) return noOpinion("late");
         const error = Cause.squash(exit.cause);
         return noOpinion(
           Predicate.hasProperty(error, "cause") && Schema.isSchemaError(error.cause)
@@ -121,6 +158,7 @@ const make = Effect.gen(function* () {
     yield* Effect.annotateCurrentSpan({
       "judge.outcome": verdict._tag === "Opinion" ? "opinion" : verdict.reason,
       "judge.latency_ms": latencyMs,
+      "judge.deadline_ms": Duration.toMillis(deadline),
       ...(verdict._tag === "Opinion" ? { "judge.instance_id": verdict.source.instanceId } : {}),
     });
     return verdict;

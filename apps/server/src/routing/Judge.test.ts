@@ -4,17 +4,21 @@ import {
   AccountId,
   accountInstanceId,
   type ModelSelection,
+  ProviderDriverKind,
   ProviderInstanceId,
   TextGenerationError,
 } from "@noli/contracts";
+import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { expect } from "vite-plus/test";
+import { describe, expect } from "vite-plus/test";
 
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as AccountResolver from "./AccountResolver.ts";
@@ -22,6 +26,27 @@ import * as Judge from "./Judge.ts";
 
 const codexAccount = accountInstanceId(AccountId.make("00000000-0000-4000-8000-000000000001"));
 const Effort = Schema.Struct({ effort: Schema.Literals(["low", "high"]) });
+
+/** A registered instance of `driver`; the judge reads only its driver. */
+const instanceOf = (instanceId: ProviderInstanceId, driver: string): ProviderInstance => ({
+  instanceId,
+  driverKind: ProviderDriverKind.make(driver),
+  displayName: undefined,
+  enabled: true,
+  continuationIdentity: {
+    driverKind: ProviderDriverKind.make(driver),
+    continuationKey: instanceId,
+  },
+  get snapshot(): never {
+    throw new Error("The judge must not read a provider snapshot.");
+  },
+  get orchestrationAdapter(): never {
+    throw new Error("The judge must not start an adapter session.");
+  },
+  get textGeneration(): never {
+    throw new Error("The judge asks through text generation.");
+  },
+});
 
 const layerJudge = (
   runner: TextGenerationOperations.Runner,
@@ -48,6 +73,16 @@ const layerJudge = (
               }),
           }),
         ),
+        // Each instance id names its driver, as `claudeAgent-work` does.
+        // oxlint-disable-next-line noli/no-mock-soup-in-tests -- the judge reads only an instance's driver; building real drivers would test the registry, not the deadline.
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+          getInstance: (instanceId) =>
+            Effect.succeed(
+              instanceId === codexAccount
+                ? instanceOf(instanceId, "codex")
+                : instanceOf(instanceId, instanceId.split("-")[0] ?? instanceId),
+            ),
+        }),
         NodeServices.layer,
       ),
     ),
@@ -56,6 +91,7 @@ const layerJudge = (
 const ask = (
   runner: TextGenerationOperations.Runner,
   settings?: Parameters<typeof ServerSettings.layerTest>[0],
+  budget: Duration.Duration = Duration.seconds(20),
 ) =>
   Effect.gen(function* () {
     const judge = yield* Judge.Judge;
@@ -63,7 +99,7 @@ const ask = (
       system: 'Rate the effort the task needs. Return JSON: {"effort": "low" | "high"}.',
       prompt: "Rename one variable.",
       outputSchema: Effort,
-      deadline: Judge.DEFAULT_JUDGE_DEADLINE,
+      budget,
     });
   }).pipe(Effect.provide(layerJudge(runner, settings)));
 
@@ -79,6 +115,12 @@ const replying =
       return TextGenerationOperations.decodeJsonReply(request, "FakeJudge", text);
     });
 
+const judgeOn = (instanceId: string): Parameters<typeof ServerSettings.layerTest>[0] => ({
+  accountRouting: {
+    roles: { judge: { instanceId: ProviderInstanceId.make(instanceId), model: "model" } },
+  },
+});
+
 it.effect("returns the opinion that arrives within the deadline", () =>
   Effect.gen(function* () {
     const seen: Array<TextGenerationOperations.Request<Schema.Top>> = [];
@@ -89,19 +131,69 @@ it.effect("returns the opinion that arrives within the deadline", () =>
       source: { instanceId: codexAccount },
     });
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ operation: "judge", responseTimeout: "4000 millis" });
+    // The default source is a Codex account, so Codex's deadline applies, not the 20 s budget.
+    expect(seen[0]).toMatchObject({ operation: "judge", responseTimeout: "2500 millis" });
     // The fixed instructions lead, so every call shares one prefix.
     expect(seen[0]?.prompt.startsWith("Rate the effort")).toBe(true);
   }),
 );
 
-it.effect("has no opinion when the deadline passes first", () =>
-  Effect.gen(function* () {
-    const fiber = yield* ask(() => Effect.never).pipe(Effect.forkChild);
-    yield* TestClock.adjust("5 seconds");
-    expect(yield* Fiber.join(fiber)).toMatchObject({ _tag: "NoOpinion", reason: "late" });
-  }),
-);
+describe("the answering source's deadline", () => {
+  const cases = [
+    { instanceId: "claudeAgent-work", deadlineMs: 1000 },
+    { instanceId: "codex-work", deadlineMs: 2500 },
+    { instanceId: "antigravity-work", deadlineMs: 4000 },
+  ];
+  it.effect.each(cases)(
+    "gives $instanceId $deadlineMs ms, then has no opinion",
+    ({ instanceId, deadlineMs }) =>
+      Effect.gen(function* () {
+        const seen: Array<TextGenerationOperations.Request<Schema.Top>> = [];
+        const fiber = yield* ask((request) => {
+          seen.push(request);
+          return Effect.never;
+        }, judgeOn(instanceId)).pipe(Effect.forkChild);
+        yield* TestClock.adjust(`${deadlineMs - 1} millis`);
+        expect(fiber.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 millis");
+        expect(yield* Fiber.join(fiber)).toMatchObject({
+          _tag: "NoOpinion",
+          reason: "late",
+          latencyMs: deadlineMs,
+        });
+        expect(seen[0]?.responseTimeout).toBe(`${deadlineMs} millis`);
+      }),
+  );
+
+  it.effect("gives an API-key text generator 2 s", () =>
+    Effect.gen(function* () {
+      const fiber = yield* ask(() => Effect.never, {
+        ...judgeOn("anthropic-key"),
+        textGenerators: {
+          [ProviderInstanceId.make("anthropic-key")]: {
+            kind: "anthropic",
+            baseUrl: "https://api.anthropic.com/v1",
+            apiKey: "",
+          },
+        },
+      }).pipe(Effect.forkChild);
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* Fiber.join(fiber)).toMatchObject({ reason: "late", latencyMs: 2000 });
+    }),
+  );
+
+  it.effect("keeps a caller's budget shorter than the source's deadline", () =>
+    Effect.gen(function* () {
+      const fiber = yield* ask(
+        () => Effect.never,
+        judgeOn("antigravity-work"),
+        Duration.seconds(1),
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Fiber.join(fiber)).toMatchObject({ reason: "late", latencyMs: 1000 });
+    }),
+  );
+});
 
 it.effect("has no opinion when the source fails", () =>
   Effect.gen(function* () {

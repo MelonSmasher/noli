@@ -7,7 +7,7 @@ import * as AutoModel from "./AutoModel.ts";
 /** Automatic selection that changes nothing: for harnesses whose transcripts name concrete selections. */
 export const layerPassthrough = Layer.mergeAll(
   Layer.mock(AutoEffort.AutoEffort)({
-    settleStartingRun: () => Effect.void,
+    beginStartingRun: () => Effect.undefined,
     resolveSteer: (input) => Effect.succeed(input.selection),
   }),
   Layer.mock(AutoModel.AutoModel)({

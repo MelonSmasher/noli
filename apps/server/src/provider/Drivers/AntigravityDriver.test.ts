@@ -41,6 +41,7 @@ import {
 } from "../antigravityAuthSupport.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
 import * as ModelManifest from "../ModelManifest.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
@@ -406,7 +407,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   ),
   Layer.provideMerge(ModelManifest.layerTest),
   Layer.provideMerge(IdAllocator.layer),
-  Layer.provideMerge(McpProviderSessions.layer),
+  Layer.provideMerge(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const layerTest = ProviderHostLive.layer.pipe(
@@ -929,7 +930,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
               {
                 id: "thought_level",
                 currentValue: "medium",
-                options: [{ id: "low" }, { id: "medium" }, { id: "high" }],
+                options: [{ id: "auto" }, { id: "low" }, { id: "medium" }, { id: "high" }],
               },
             ],
           },
@@ -1246,7 +1247,8 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       yield* h.instance.snapshot.refreshUsage!({ fresh: true });
       const after = yield* usageLimitsMatching(h, (limits) => limits.needsUsageAccess === true);
       expect(after.usageLimits?.windows).toEqual([]);
-      expect(after.auth.email).toBeUndefined();
+      // The address comes from the sign-in's own token file, which usage access does not gate.
+      expect(after.auth.email).toBe("person@example.com");
       expect(usageArgs()).toEqual([["usage", "--json"]]);
       yield* h.assertClosed;
     }),
@@ -1275,6 +1277,107 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           expect(launch.geminiApiKey).toBe("vault-key");
           expect(launch.credentialKeys).toEqual(["GEMINI_API_KEY"]);
         }
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "launches a Google account from its vault sign-in without the refresh token",
+    () =>
+      Effect.gen(function* () {
+        const accountId = AccountId.make("7b2c3d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f");
+        const instanceId = accountInstanceId(accountId);
+        const secrets = yield* ServerSecretStore.ServerSecretStore;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tokenFile = (accessToken: string) => ({
+          token: {
+            access_token: accessToken,
+            refresh_token: "vault-refresh",
+            expiry: "2099-01-01T00:00:00Z",
+          },
+          id_token_email: "person@example.com",
+        });
+        const saveSignIn = (accessToken: string) =>
+          secrets.set(
+            `account:${accountId}:antigravity`,
+            new TextEncoder().encode(
+              JSON.stringify({ format: "antigravity", data: tokenFile(accessToken) }),
+            ),
+          );
+        yield* saveSignIn("vault-access-1");
+        // A profile from before access-only launch: the client's sign-in copy is still there.
+        const { profile } = yield* resolveAntigravityInstanceDirectories(
+          config.stateDir,
+          instanceId,
+        );
+        const homeToken = path.join(
+          profile,
+          "home",
+          ".gemini",
+          "antigravity-cli",
+          "antigravity-oauth-token",
+        );
+        yield* fs.makeDirectory(path.dirname(homeToken), { recursive: true });
+        yield* fs.writeFileString(homeToken, JSON.stringify(tokenFile("vault-access-1")));
+        const h = yield* makeHarness({ instanceId, signedIn: true });
+        const launchToken = path.join(profile, "antigravity-acp", "antigravity-oauth-token");
+        const { refresh_token: _refreshToken, ...accessOnly } = tokenFile("vault-access-1").token;
+
+        expect(yield* fs.exists(homeToken)).toBe(false);
+        expect(JSON.parse(yield* fs.readFileString(launchToken))).toEqual({
+          ...tokenFile("vault-access-1"),
+          token: accessOnly,
+        });
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const workspace = yield* fs.makeTempDirectoryScoped({ prefix: "noli-ag-vault-" });
+            const session = yield* h.instance.orchestrationAdapter.openSession({
+              threadId: ThreadId.make("thread-antigravity-vault"),
+              providerSessionId: ProviderSessionId.make("provider-session-antigravity-vault"),
+              modelSelection: { instanceId, model: "gemini-test-low" },
+              runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                cwd: workspace,
+              }),
+            });
+            const credentialChanged =
+              session.credentialChanged ?? Effect.die("The session does not watch its sign-in.");
+            expect(yield* credentialChanged).toBe(false);
+            // A renewal lands in the vault: the session asks to be reopened between turns.
+            yield* saveSignIn("vault-access-2");
+            expect(yield* credentialChanged).toBe(true);
+          }),
+        );
+
+        // The next launch carries the renewed access token, still without the refresh token.
+        yield* h.refresh();
+        const relaunched = yield* fs.readFileString(launchToken);
+        expect(relaunched).toContain("vault-access-2");
+        expect(relaunched).not.toContain("refresh_token");
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "asks a Google account the vault holds no sign-in for to sign in, and drops agy's own token",
+    () =>
+      Effect.gen(function* () {
+        // Gemini Enterprise signed in through agy's browser flow: a full token file, no vault entry.
+        const accountId = AccountId.make("9d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a");
+        const h = yield* makeHarness({ instanceId: accountInstanceId(accountId), signedIn: true });
+        const launchToken = h.path.join(
+          h.profileDirectory,
+          "antigravity-acp",
+          "antigravity-oauth-token",
+        );
+        expect(yield* h.fs.exists(launchToken)).toBe(false);
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.auth.status).toBe("unauthenticated");
+        expect(snapshot.message).toContain("Settings");
         yield* h.assertClosed;
       }),
   );

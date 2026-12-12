@@ -41,6 +41,8 @@ import {
   type TerminalSummary,
   type TerminalWriteInput,
   ProviderInstanceId,
+  accountIdOfInstance,
+  type AccountId,
   type AccountRecord,
 } from "@noli/contracts";
 import { makeKeyedCoalescingWorker } from "@noli/shared/KeyedCoalescingWorker";
@@ -84,6 +86,16 @@ import {
 import { currentToolDirectory } from "../managedTools/ManagedToolStore.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { claudeManagedHome } from "../provider/managedHomes.ts";
+import {
+  claudeLaunchAccess,
+  decodeClaudeCredential,
+  withClaudeLaunchAccess,
+} from "../provider/Drivers/ClaudeHome.ts";
+import {
+  CLAUDE_CREDENTIAL_NAMESPACE,
+  readAccountCredential,
+} from "../provider/ProviderCredentialStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -92,6 +104,7 @@ import { expandHomeVariable } from "@noli/provider-core/server/pathExpansion";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
+import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@noli/shared/PtyAdapter";
 
@@ -2046,6 +2059,10 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   readonly stateDir: string;
   readonly rawProviderInstanceId: string;
   readonly env: Record<string, string> | undefined;
+  /** The account's Claude sign-in record from the vault, if it has one. */
+  readonly readClaudeCredential: (
+    accountId: AccountId,
+  ) => Effect.Effect<Option.Option<Uint8Array>, ServerSecretStore.SecretStoreError>;
 }) {
   const providerInstanceId = ProviderInstanceId.make(input.rawProviderInstanceId);
   const settings = yield* input.serverSettings.getSettings.pipe(
@@ -2058,7 +2075,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  // A sign-in terminal signs in to the home the instance runs in, which is Noli's own.
+  // A provider terminal runs in the home the instance runs in, which is Noli's own, with the
+  // same sign-in a session gets: Codex's home holds only its access-only auth.json (a `codex login`
+  // there is moved into the vault by the driver's next check), and Claude gets the access token.
   let resolved: NodeJS.ProcessEnv = { ...input.env };
   if (instance.driver === "codex") {
     const layout = yield* resolveCodexHomeLayout(input.stateDir, providerInstanceId).pipe(
@@ -2066,7 +2085,25 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     );
     resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
   } else if (instance.driver === "claudeAgent") {
-    resolved = { ...resolved, CLAUDE_CONFIG_DIR: claudeManagedHome(input.path, input.stateDir) };
+    const accountId = accountIdOfInstance(providerInstanceId);
+    const signsIn = input.accounts.some(
+      (account) => account.id === accountId && account.kind === "claude",
+    );
+    const stored =
+      accountId === undefined || !signsIn
+        ? Option.none<Uint8Array>()
+        : yield* input
+            .readClaudeCredential(accountId)
+            .pipe(
+              Effect.mapError(
+                (cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause }),
+              ),
+            );
+    const credential = Option.isSome(stored) ? decodeClaudeCredential(stored.value) : undefined;
+    resolved = withClaudeLaunchAccess(
+      { ...resolved, CLAUDE_CONFIG_DIR: claudeManagedHome(input.path, input.stateDir) },
+      credential === undefined ? undefined : claudeLaunchAccess(credential),
+    );
   }
   const tool = TERMINAL_MANAGED_TOOLS[instance.driver];
   if (tool !== undefined) {
@@ -2110,6 +2147,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
   const accountStore = yield* AccountStore.AccountStore;
+  const secrets = yield* ServerSecretStore.ServerSecretStore;
   const resolveProviderInstanceEnvironment = Effect.fn(
     "terminal.resolveProviderInstanceEnvironment",
   )(function* (rawProviderInstanceId: string, env: Record<string, string> | undefined) {
@@ -2122,6 +2160,10 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       stateDir,
       rawProviderInstanceId,
       env,
+      readClaudeCredential: (accountId) =>
+        readAccountCredential(accountId, CLAUDE_CREDENTIAL_NAMESPACE).pipe(
+          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        ),
     });
   });
   return yield* makeWithOptions({
@@ -2156,6 +2198,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const baseEnv = options.env ?? process.env;
   const shellResolver = options.shellResolver ?? (() => defaultShellResolver(platform, baseEnv));
   const processRunner = yield* ProcessRunner.ProcessRunner;
+  const forgeReach = yield* ForgeAgentReach.ForgeAgentReach;
   const resolveLaunchInputEnvironment = Effect.fn("terminal.resolveLaunchInputEnvironment")(
     function* <Input extends TerminalOpenInput | TerminalAttachInput>(
       input: Input,
@@ -3466,12 +3509,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               Effect.provideService(FileSystem.FileSystem, fileSystem),
               withShellPreparationTimeout,
             );
-            const terminalEnv = createTerminalSpawnEnv(
-              baseEnv,
-              session.runtimeEnv,
-              platform,
-              yield* HostProcess.HomeDirectory,
-              session.threadId,
+            const terminalEnv = yield* forgeReach.environment(
+              input.cwd,
+              createTerminalSpawnEnv(
+                baseEnv,
+                session.runtimeEnv,
+                platform,
+                yield* HostProcess.HomeDirectory,
+                session.threadId,
+              ),
             );
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;

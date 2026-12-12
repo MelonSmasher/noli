@@ -810,6 +810,12 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly canResumeAfterRestart?: boolean;
   /** How long an idle session stays open, when the provider does useful work while idle. */
   readonly idleTimeoutMs?: number;
+  /**
+   * True once the account credential this session launched with has changed. The session manager
+   * then releases the session at the next turn boundary, when it is idle, and the next open resumes
+   * it natively with the new credential. A busy session keeps running on its old one.
+   */
+  readonly credentialChanged?: Effect.Effect<boolean>;
   readonly events: Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
   /** Manager runtimes broadcast independent subscriptions; adapters may expose only a single-consumer stream. */
   readonly subscribeEvents?: Effect.Effect<ProviderAdapterV2EventSubscription>;

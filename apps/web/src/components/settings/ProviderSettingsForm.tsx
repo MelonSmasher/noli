@@ -148,9 +148,9 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     ),
   ],
   [
-    "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+    "A Google account uses your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
     msg(
-      "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+      "A Google account uses your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
     ),
   ],
   [
@@ -158,13 +158,10 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Gemini or Vertex AI express key. Stored separately on the host."),
   ],
   [
-    "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.",
-    msg("Required for Gemini Enterprise. Agent Platform uses it when no API key is set."),
+    "Agent Platform uses it when no API key is set.",
+    msg("Agent Platform uses it when no API key is set."),
   ],
-  [
-    "Region for Gemini Enterprise or Agent Platform.",
-    msg("Region for Gemini Enterprise or Agent Platform."),
-  ],
+  ["Region for Agent Platform.", msg("Region for Agent Platform.")],
   [
     "Custom ACP executable. Leave empty to select automatically.",
     msg("Custom ACP executable. Leave empty to select automatically."),

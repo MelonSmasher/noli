@@ -203,6 +203,7 @@ import {
   type ManagedToolNotInstalledError,
 } from "../../managedTools/managedExecutable.ts";
 import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import {
   hasClaudeSkillMention,
@@ -231,10 +232,12 @@ import { claudeManagedHome } from "../../provider/managedHomes.ts";
 import { spawnAndCollect } from "@noli/provider-core/server/snapshotProbe";
 import { signalProcessGroup } from "@noli/provider-core/server/processGroup";
 import {
+  CLAUDE_SIGNED_OUT_MESSAGE,
   claudeLocalSettingsDirectory,
-  claudeSignedOutMessage,
+  type ClaudeLaunchAccess,
   makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
+  withClaudeLaunchAccess,
 } from "../../provider/Drivers/ClaudeHome.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -1079,6 +1082,15 @@ export class ClaudeBackgroundWorkBlocksQueryReplacementError extends Schema.Tagg
 ) {
   override get message(): string {
     return "Claude is still running background agents or commands, and this model or setting change would end them. Wait for them to finish, or press Stop, then send the message again.";
+  }
+}
+
+export class ClaudeSignInUnreadableError extends Schema.TaggedError<ClaudeSignInUnreadableError>()(
+  "ClaudeSignInUnreadableError",
+  { cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "Claude could not read this account's sign-in from this machine's vault. Send the message again; if it keeps failing, sign in to the account again in Settings → Providers.";
   }
 }
 
@@ -6377,6 +6389,8 @@ interface ClaudeLiveQueryContext {
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
   readonly program: string | undefined;
+  /** The access token the process started with; it keeps it for its whole life. */
+  readonly launchRevision: string | undefined;
   readonly startedWithApiModelId: string;
   readonly closed: Deferred.Deferred<void, never>;
   lastTurn: ActiveClaudeTurnContext | null;
@@ -6863,12 +6877,21 @@ export interface ClaudeAdapterV2Options {
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
   /** Keeps the managed release on disk for the session's life; fails when none is installed. */
   readonly leaseExecutable?: Effect.Effect<unknown, ManagedToolNotInstalledError, Scope.Scope>;
+  /**
+   * The account's access-only sign-in from the vault, read at each process launch. Absent for an
+   * API-key account, whose key is already in `environment`.
+   */
+  readonly launchAccess?: Effect.Effect<
+    ClaudeLaunchAccess | undefined,
+    ClaudeSignInUnreadableError
+  >;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   adapterOptions: ClaudeAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const forgeReach = yield* ForgeAgentReach.ForgeAgentReach;
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -6906,6 +6929,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     offer: () => Effect.void,
   };
   const homePath = adapterOptions.settings.homePath;
+  const readLaunchAccess = adapterOptions.launchAccess ?? Effect.undefined;
   const hostPlatform = yield* HostProcess.Platform;
   const announcedBypassDowngrades = new Set<ThreadId>();
   // Native session ids, so a resumed session does not repeat its notice.
@@ -7071,11 +7095,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   });
 
   const userInvocableSkills = (cwd: string | null) =>
-    discoverClaudeSkills(
-      adapterOptions.settings,
-      cwd ?? undefined,
-      adapterOptions.environment,
-    ).pipe(
+    readLaunchAccess.pipe(
+      Effect.orElseSucceed(() => undefined),
+      // The account's ids pick the claude.ai skills bucket, as they do in the process.
+      Effect.flatMap((access) =>
+        discoverClaudeSkills(
+          adapterOptions.settings,
+          cwd ?? undefined,
+          withClaudeLaunchAccess(adapterOptions.environment, access),
+        ),
+      ),
       Effect.map(
         (skills) =>
           new Map(
@@ -13153,10 +13182,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 }
               }
               if (message.error === "authentication_failed") {
-                context.authenticationFailureMessage = claudeSignedOutMessage({
-                  configDir: adapterOptions.settings.homePath,
-                  cwd: path.resolve(context.input.runtimePolicy.cwd ?? "."),
-                });
+                context.authenticationFailureMessage = CLAUDE_SIGNED_OUT_MESSAGE;
               }
             }
           }
@@ -15506,7 +15532,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           // Read before closing the live process so a bad path leaves it running.
-          const [appendSystemPromptFileText, toolSearchOverride] = yield* Effect.all(
+          const [appendSystemPromptFileText, toolSearchOverride, launchAccess] = yield* Effect.all(
             [
               readClaudeAppendSystemPromptFile({
                 settings: adapterOptions.settings,
@@ -15515,6 +15541,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 path,
               }),
               resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
+              readLaunchAccess,
             ],
             { concurrency: "unbounded" },
           );
@@ -15577,7 +15604,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(
-              adapterOptions.environment,
+              withClaudeLaunchAccess(
+                yield* forgeReach.environment(
+                  turnInput.runtimePolicy.cwd,
+                  adapterOptions.environment,
+                ),
+                launchAccess,
+              ),
               turnInput.appThread,
               turnInput.appThread.lineage.relationshipToParent === "subagent"
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
@@ -15681,6 +15714,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             selection: compiledSelection,
             pendingSelection: undefined,
             program,
+            launchRevision: launchAccess?.revision,
             startedWithApiModelId: compiledSelection.apiModelId,
             closed,
             lastTurn: null,
@@ -17239,6 +17273,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           getModelContextWindow: (selection) => claudeContextWindow(selection) ?? undefined,
           events: Stream.fromEffectRepeat(Queue.take(events)),
           backgroundTasksEndWithProcess: true,
+          // The live process keeps the token it started with; a session holding an older one than
+          // the vault's is replaced at the next turn and resumes natively.
+          credentialChanged: Effect.gen(function* () {
+            const live = yield* Ref.get(queryContext);
+            if (live === null || live.stopping) return false;
+            const current = yield* readLaunchAccess.pipe(Effect.option);
+            return Option.isSome(current) && current.value?.revision !== live.launchRevision;
+          }),
           hasPendingBackgroundWork: Effect.gen(function* () {
             // A wakeup can be up to an hour out, past the idle timeout, and dies with the process.
             if (
@@ -18013,7 +18055,8 @@ export type ClaudeAdapterV2DriverEnv =
   | Path.Path
   | ProviderInstallationGate.ProviderInstallationGate
   | ServerConfig.ServerConfig
-  | ManagedToolStore.ManagedToolStore;
+  | ManagedToolStore.ManagedToolStore
+  | ForgeAgentReach.ForgeAgentReach;
 
 export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
   function* (
@@ -18023,7 +18066,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       ...hooks
     }: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "launchAccess"
     > & {
       /** An API-key account's key, from the vault. */
       readonly apiKey?: string | undefined;

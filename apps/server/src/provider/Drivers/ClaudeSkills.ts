@@ -479,6 +479,7 @@ const resolveSyncedPluginBucket = Effect.fn("resolveSyncedPluginBucket")(functio
   const account = yield* readClaudeOauthAccount(
     claudeAccountConfigPath(yield* Path.Path, configDirPath),
   );
+  // Launches carry the account's organization from the vault, which wins over the shared home's.
   const organizationId = environment.CLAUDE_CODE_ORGANIZATION_UUID ?? account?.organizationUuid;
   // A stored claude.ai login names its own account; an injected token uses the env account.
   const environmentAccountId = environment.CLAUDE_CODE_ACCOUNT_UUID;

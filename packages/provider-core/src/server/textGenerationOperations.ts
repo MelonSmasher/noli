@@ -1,8 +1,16 @@
+import * as NodeOS from "node:os";
+
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 
-import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@noli/contracts";
+import { type ChatAttachment, ModelSelection, TextGenerationError } from "@noli/contracts";
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@noli/shared/git";
 import { extractJsonObject } from "@noli/shared/schemaJson";
 
@@ -249,7 +257,8 @@ export function fromRunner(
   ) {
     return yield* run({
       operation: "judge",
-      cwd: input.cwd,
+      // A judge reads nothing; only a runner without a warm session, such as a model API, gets here.
+      cwd: NodeOS.tmpdir(),
       prompt: `${input.system}\n\n${input.prompt}`,
       outputSchema: input.outputSchema,
       modelSelection: input.modelSelection,
@@ -267,3 +276,144 @@ export function fromRunner(
     judge,
   } satisfies ProviderTextGeneration;
 }
+
+/** A warm judge session closes after this long without a call. */
+export const WARM_JUDGE_IDLE_TIME_TO_LIVE = Duration.minutes(10);
+/** Every call adds to a session's history, so a session is replaced after this many calls. */
+export const WARM_JUDGE_MAX_CALLS = 20;
+/** A call outlives its caller's deadline in the background; one this slow replaces the session. */
+const WARM_JUDGE_CALL_LIMIT = Duration.minutes(1);
+
+/** One client session kept open for judge calls (plan §6.7 item 3). */
+export interface WarmJudgeSession {
+  /**
+   * Asks one question and returns the reply text, which the judge's instructions ask to be JSON.
+   * The pool never overlaps a session's calls.
+   */
+  readonly ask: (prompt: string) => Effect.Effect<string, TextGenerationError>;
+}
+
+interface WarmJudgeEntry {
+  readonly session: WarmJudgeSession;
+  readonly scope: Scope.Closeable;
+  readonly permit: Semaphore.Semaphore;
+  calls: number;
+}
+
+export interface WarmJudge {
+  readonly judge: ProviderTextGeneration["judge"];
+  /**
+   * Closes every session now, including one mid-call, whose caller then has no opinion. Before a
+   * harness update, so no judge holds the binary being replaced or runs under the old one.
+   */
+  readonly close: Effect.Effect<void>;
+}
+
+const decodeSelectionKey = Schema.decodeEffect(Schema.fromJsonString(ModelSelection));
+const encodeSelectionKey = Schema.encodeEffect(Schema.fromJsonString(ModelSelection));
+const invalidSelection = (cause: unknown) =>
+  new TextGenerationError({ operation: "judge", detail: "Invalid model selection.", cause });
+
+/**
+ * A judge on warm sessions, one idle session for one source and account. A session is opened
+ * for a model selection; another selection retires it. Opening and each call run in the session's
+ * own fibers, so a caller's deadline never interrupts them: a missed call still leaves the session
+ * warm for the next one. Sessions close with the scope this is made in, or on `close`.
+ */
+export const makeWarmJudge = Effect.fn("makeWarmJudge")(function* (
+  name: string,
+  open: (
+    modelSelection: ModelSelection,
+    /** The pool's one private folder, made on first use, for a session that needs a cwd. */
+    directory: Effect.Effect<string, TextGenerationError>,
+  ) => Effect.Effect<WarmJudgeSession, TextGenerationError, Scope.Scope>,
+): Effect.fn.Return<WarmJudge, never, Scope.Scope | FileSystem.FileSystem> {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const poolScope = yield* Scope.Scope;
+  const directory = yield* Effect.cached(
+    fileSystem.makeTempDirectoryScoped({ prefix: "noli-judge-" }).pipe(
+      // A cwd through a symlinked temp folder (Arch's /tmp) is one Codex cannot open.
+      Effect.flatMap((created) => fileSystem.realPath(created)),
+      Effect.provideService(Scope.Scope, poolScope),
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation: "judge",
+            detail: "Could not make the judge's folder.",
+            cause,
+          }),
+      ),
+    ),
+  );
+  const live = new Set<WarmJudgeEntry>();
+  const sessions = yield* RcMap.make({
+    lookup: Effect.fn("WarmJudge.open")(function* (key: string) {
+      const modelSelection = yield* decodeSelectionKey(key).pipe(Effect.mapError(invalidSelection));
+      // Its own scope, so `close` can end a session the map still lends out.
+      const scope = yield* Scope.make();
+      yield* Effect.addFinalizer((exit) => Scope.close(scope, exit));
+      const entry: WarmJudgeEntry = {
+        session: yield* open(modelSelection, directory).pipe(Scope.provide(scope)),
+        scope,
+        permit: yield* Semaphore.make(1),
+        calls: 0,
+      };
+      live.add(entry);
+      yield* Scope.addFinalizer(
+        scope,
+        Effect.sync(() => live.delete(entry)),
+      );
+      return entry;
+    }),
+    idleTimeToLive: WARM_JUDGE_IDLE_TIME_TO_LIVE,
+  });
+  const ask = Effect.fn("WarmJudge.ask")(function* (key: string, prompt: string) {
+    const stale = Array.from(yield* RcMap.keys(sessions)).filter((other) => other !== key);
+    yield* Effect.forEach(stale, (other) => RcMap.invalidate(sessions, other), { discard: true });
+    return yield* Effect.gen(function* () {
+      const entry = yield* RcMap.get(sessions, key);
+      entry.calls += 1;
+      // The session's last call retires it; the call after opens a new one.
+      if (entry.calls >= WARM_JUDGE_MAX_CALLS) yield* RcMap.invalidate(sessions, key);
+      const call = yield* entry.permit
+        .withPermits(1)(entry.session.ask(prompt))
+        .pipe(
+          Effect.timeoutOrElse({
+            duration: WARM_JUDGE_CALL_LIMIT,
+            orElse: () =>
+              Effect.fail(
+                new TextGenerationError({
+                  operation: "judge",
+                  detail: `${name} stopped answering the judge.`,
+                }),
+              ),
+          }),
+          Effect.forkIn(entry.scope),
+        );
+      return yield* Fiber.join(call);
+    }).pipe(
+      Effect.scoped,
+      // A failed open stays in the map and a failed session keeps failing; the next call reopens.
+      Effect.tapError(() => RcMap.invalidate(sessions, key)),
+    );
+  });
+  const judge = Effect.fn(`${name}.judge`)(function* <A, I>(input: JudgeInput<A, I>) {
+    const key = yield* encodeSelectionKey(input.modelSelection).pipe(
+      Effect.mapError(invalidSelection),
+    );
+    const text = yield* ask(key, `${input.system}\n\n${input.prompt}`);
+    return yield* decodeJsonReply(
+      { operation: "judge", outputSchema: input.outputSchema },
+      name,
+      text,
+    );
+  });
+  const close = Effect.gen(function* () {
+    const keys = Array.from(yield* RcMap.keys(sessions));
+    yield* Effect.forEach(keys, (key) => RcMap.invalidate(sessions, key), { discard: true });
+    yield* Effect.forEach(Array.from(live), (entry) => Scope.close(entry.scope, Exit.void), {
+      discard: true,
+    });
+  }).pipe(Effect.withSpan("WarmJudge.close"));
+  return { judge, close } satisfies WarmJudge;
+});

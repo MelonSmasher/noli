@@ -161,6 +161,8 @@ const delegatedTaskWillWake = (records: {
 
 export const ProviderSessionReleaseReason = Schema.Literals([
   "idle_timeout",
+  // Like an idle release: the next open resumes the native session with the new credential.
+  "credential_changed",
   "runtime_error",
   "manual_shutdown",
   "server_shutdown",
@@ -3487,6 +3489,16 @@ export const layerWithOptions = (
               }),
           ),
         );
+      // Background work would die with the process, so such a session keeps its old credential.
+      const credentialChangedWhileIdle = Effect.fn(
+        "ProviderSessionManager.credentialChangedWhileIdle",
+      )(function* (entry: LiveSessionEntry) {
+        const runtime = entry.runtime;
+        if (runtime.credentialChanged === undefined || entry.busyTurns.size > 0) return false;
+        if (!(yield* runtime.credentialChanged)) return false;
+        if (runtime.hasPendingBackgroundWork === undefined) return true;
+        return !(yield* runtime.hasPendingBackgroundWork);
+      });
 
       return ProviderSessionManagerV2.of({
         shutdown,
@@ -3512,6 +3524,30 @@ export const layerWithOptions = (
                 }
               }
               const key = sessionKey(input.providerSessionId);
+              const live = (yield* Ref.get(sessions)).get(key);
+              // A session keeps the credential it launched with; once that changed, an idle one is
+              // released here, at the turn boundary, so this open resumes it with the new one.
+              if (live !== undefined && (yield* credentialChangedWhileIdle(live))) {
+                yield* releaseEntry({
+                  providerSessionId: input.providerSessionId,
+                  reason: "credential_changed",
+                  keepIf: Ref.get(sessions).pipe(
+                    Effect.map((current) => {
+                      const latest = current.get(key);
+                      return latest?.runtime !== live.runtime || latest.busyTurns.size > 0;
+                    }),
+                  ),
+                }).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new ProviderSessionOpenError({
+                        instanceId: input.modelSelection.instanceId,
+                        providerSessionId: input.providerSessionId,
+                        cause,
+                      }),
+                  ),
+                );
+              }
               const existing = (yield* Ref.get(sessions)).get(key);
               const target = {
                 providerSessionId: input.providerSessionId,

@@ -34,6 +34,41 @@ export const PinnedGitHubCredential = Context.Reference<{
   defaultValue: () => null,
 });
 
+/**
+ * The checkout a request works for, so its credential (and any credential pinned inside it) is
+ * the account bound to that checkout's project. Null is a host-only call: the host's binding.
+ */
+export const GitHubCheckout = Context.Reference<string | null>(
+  "@noli/source-control-github/server/GitHubRequestPolicy/GitHubCheckout",
+  { defaultValue: () => null },
+);
+
+/**
+ * `service` with every method whose first argument names a `cwd` run under that checkout. One
+ * wrapper per entry surface, so a new checkout-bound method cannot forget its checkout.
+ */
+export const withGitHubCheckouts = <S extends object>(service: S): S => {
+  const wrapped: Record<string, unknown> = {};
+  for (const [name, member] of Object.entries(service) as Array<[string, unknown]>) {
+    if (typeof member !== "function") {
+      wrapped[name] = member;
+      continue;
+    }
+    const method = member as (...args: ReadonlyArray<unknown>) => unknown;
+    wrapped[name] = (...args: ReadonlyArray<unknown>) => {
+      const result = method(...args);
+      const input = args[0];
+      const cwd =
+        typeof input === "object" && input !== null && "cwd" in input ? input.cwd : undefined;
+      return typeof cwd === "string" && Effect.isEffect(result)
+        ? // oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- generic over a service's own methods; `S` carries their real types back out.
+          Effect.provideService(result, GitHubCheckout, cwd)
+        : result;
+    };
+  }
+  return wrapped as S;
+};
+
 export class GitHubApiRequestError extends Schema.TaggedError<GitHubApiRequestError>()(
   "GitHubApiRequestError",
   { host: Schema.String, operation: Schema.String, cause: Schema.Defect() },
@@ -257,8 +292,9 @@ export class GitHubRequestPolicy extends Context.Service<
       ) => Effect.Effect<GitHubAnswer<A>, E, R>,
     ) => Effect.Effect<A, E | GitHubApiError, R>;
     /**
-     * The credential requests to `host` use: a token saved in Settings, else the app sign-in,
-     * else `GH_TOKEN` or `gh`. `personal` skips the app, for repositories it cannot reach.
+     * The credential requests to `host` use: the bound forge account, else a token saved in
+     * Settings, else the app sign-in, else (when this machine's own login is allowed) `GH_TOKEN`
+     * or `gh`. `personal` skips the app, for repositories it cannot reach.
      */
     readonly credential: (
       host: string,
@@ -321,15 +357,15 @@ export const make = Effect.gen(function* () {
   const limits = yield* SourceControlRateLimit.SourceControlRateLimit;
   const slots = yield* Semaphore.make(CONCURRENCY);
 
-  const personalCredential = (host: string) =>
-    credentials.get(host).pipe(
-      Effect.map((held): ChosenCredential => ({
-        token: held.token,
-        fingerprint: held.fingerprint,
-        ...originOf(held),
-        fromApp: false,
-      })),
-    );
+  const personalCredential = Effect.fn("GitHubRest.personalCredential")(function* (host: string) {
+    const held = yield* credentials.get(host, yield* GitHubCheckout);
+    return {
+      token: held.token,
+      fingerprint: held.fingerprint,
+      ...originOf(held),
+      fromApp: false,
+    } satisfies ChosenCredential;
+  });
 
   const appCredential: GitHubRequestPolicy["Service"]["appCredential"] = Effect.fn(
     "GitHubRest.appCredential",
@@ -356,12 +392,12 @@ export const make = Effect.gen(function* () {
         fromApp: false,
       } satisfies ChosenCredential;
     }
-    const saved = yield* credentials.saved(host);
-    if (Option.isSome(saved)) {
+    const preferred = yield* credentials.preferred(host, yield* GitHubCheckout);
+    if (Option.isSome(preferred)) {
       return {
-        token: saved.value.token,
-        fingerprint: saved.value.fingerprint,
-        source: saved.value.source,
+        token: preferred.value.token,
+        fingerprint: preferred.value.fingerprint,
+        ...originOf(preferred.value),
         fromApp: false,
       };
     }

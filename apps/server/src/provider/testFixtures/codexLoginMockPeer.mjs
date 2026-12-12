@@ -1,12 +1,14 @@
 // Mock `codex app-server` for Codex CLI sign-in tests. It ignores its arguments, appends each
-// request to $NOLI_CODEX_LOGIN_LOG, writes its PID to $NOLI_CODEX_LOGIN_LOG.pid, and follows
-// $NOLI_CODEX_LOGIN_SCENARIO: "complete" (default), "hang", "deviceCodeDisabled", "rejectApiKey".
+// request to $NOLI_CODEX_LOGIN_LOG, writes its PID to $NOLI_CODEX_LOGIN_LOG.pid and its
+// CODEX_HOME to $NOLI_CODEX_LOGIN_LOG.home, and on a ChatGPT login writes a full auth.json there.
+// It follows $NOLI_CODEX_LOGIN_SCENARIO: "complete" (default), "hang", "deviceCodeDisabled", "rejectApiKey".
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
 
 const log = process.env.NOLI_CODEX_LOGIN_LOG;
 const scenario = process.env.NOLI_CODEX_LOGIN_SCENARIO ?? "complete";
 NodeFS.writeFileSync(`${log}.pid`, String(process.pid));
+NodeFS.appendFileSync(`${log}.home`, `${process.env.CODEX_HOME}\n`);
 
 let signedIn = false;
 const write = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -17,6 +19,21 @@ const complete = (loginId) => {
     params: { loginId: "other-login", success: false, error: "x" },
   });
   signedIn = true;
+  NodeFS.writeFileSync(
+    `${process.env.CODEX_HOME}/auth.json`,
+    JSON.stringify({
+      auth_mode: "chatgpt",
+      OPENAI_API_KEY: null,
+      tokens: {
+        id_token: "id-token",
+        access_token: "access-token-1",
+        refresh_token: "refresh-token-1",
+        account_id: "account-1",
+      },
+      last_refresh: "2026-12-12T00:00:00Z",
+    }),
+    { mode: 0o600 },
+  );
   write({ method: "account/login/completed", params: { loginId, success: true, error: null } });
 };
 

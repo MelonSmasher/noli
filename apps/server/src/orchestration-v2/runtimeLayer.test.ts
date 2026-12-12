@@ -13,6 +13,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
+import * as ForgeProfiles from "../forge/ForgeProfiles.ts";
 import * as ServerSourceControlHost from "../sourceControl/ServerSourceControlHost.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -26,6 +27,7 @@ import * as PrewalkWorker from "./PrewalkWorker.ts";
 import * as AccountResolverTestkit from "../routing/AccountResolver.testkit.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -193,6 +195,7 @@ const layerVcsDriverRegistryTest = VcsDriverRegistry.layer.pipe(
 
 const layerSourceControlProviderRegistryTest = SourceControlProviderRegistry.layer.pipe(
   Layer.provide(SourceControlBuiltInDrivers.layer),
+  Layer.provide(ForgeProfiles.layerProjectLookupNone),
   // The forge CLIs the drivers run are managed tools.
   Layer.provide(layerManagedToolsTest()),
   Layer.provide(ServerSourceControlHost.layer),
@@ -417,7 +420,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
@@ -430,7 +433,7 @@ const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionRep
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
@@ -447,7 +450,7 @@ const layerTerminalManagerTest = Layer.effect(
       ptyAdapter: { spawn: () => Effect.die("unused pty") },
     }),
   ),
-).pipe(Layer.provide(ProcessRunner.layer));
+).pipe(Layer.provide(Layer.merge(ProcessRunner.layer, ForgeAgentReach.layerNone)));
 const bootedSimulatorReady: DeviceHost.DeviceHostAgentReady = {
   nodePath: process.execPath,
   hub: { origin: "http://device.test" },
@@ -557,7 +560,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provideMerge(layerProjectServiceTest),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   // Exposed so tests can reach the attachments directory that resource cleanup removes from.
@@ -1196,7 +1199,7 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provideMerge(layerProjectServiceTest),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
@@ -5389,7 +5392,7 @@ const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
@@ -5768,7 +5771,7 @@ const layerPrewalkTest = PrewalkWorker.layer.pipe(
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
   Layer.provide(McpSessionRegistryTestkit.layer),
-  Layer.provide(McpProviderSessions.layer),
+  Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),

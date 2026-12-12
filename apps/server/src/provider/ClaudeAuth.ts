@@ -5,6 +5,7 @@ import {
 } from "@noli/contracts";
 import type { ProviderAuthController } from "@noli/provider-core/server/auth";
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
+import type { ProviderCredentials } from "@noli/provider-core/server/ProviderHost";
 import * as ProviderAuthFlow from "@noli/provider-core/server/providerAuthFlow";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { resolveSpawnCommand } from "@noli/shared/shell";
@@ -20,23 +21,26 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as NodeOS from "node:os";
+
+import {
+  type ClaudeAccount,
+  claudeCredentialFromOauth,
+  encodeClaudeCredential,
+  removeSharedClaudeCredentials,
+} from "./Drivers/ClaudeHome.ts";
 
 /**
- * Sign-in runs the unmodified `claude auth login` and only passes the one-time code from claude.ai
- * to its stdin. Noli never reads, stores, or sends Claude's credentials: success is the CLI's
- * exit code plus `claude auth status`.
+ * Sign-in runs the unmodified `claude auth login` in a scratch home made for that one sign-in and
+ * only passes the one-time code from claude.ai to its stdin. Once `claude auth status` confirms
+ * it, Noli moves the sign-in Claude saved into the account's vault entry and removes every copy
+ * Claude kept, so sessions get only its access token.
  */
 const CLAUDE_AUTH_METHODS: ReadonlyArray<ProviderAuthMethod> = [
   {
     id: "claudeai",
     name: "Claude subscription",
     description: "Use a Claude Pro, Max, Team, or Enterprise plan.",
-    type: "agent",
-  },
-  {
-    id: "console",
-    name: "Anthropic Console",
-    description: "Use API usage billing from an Anthropic Console account.",
     type: "agent",
   },
   {
@@ -50,10 +54,26 @@ const CLAUDE_AUTH_METHODS: ReadonlyArray<ProviderAuthMethod> = [
 const STATUS_TIMEOUT = "30 seconds";
 const MAX_URL_LENGTH = 16_384;
 const MAX_CODE_LENGTH = 4_096;
+const MAX_CREDENTIAL_BYTES = 64 * 1024;
 const SIGN_IN_HOSTS = /(?:^|\.)(?:claude\.ai|claude\.com|anthropic\.com)$/u;
 
 const AuthStatus = Schema.fromJsonString(Schema.Struct({ loggedIn: Schema.Boolean }));
 const decodeAuthStatus = Schema.decodeUnknownOption(AuthStatus);
+const NativeCredentials = Schema.fromJsonString(
+  Schema.Struct({ claudeAiOauth: Schema.optional(Schema.Unknown) }),
+);
+const decodeNativeCredentials = Schema.decodeUnknownOption(NativeCredentials);
+const AccountConfig = Schema.fromJsonString(
+  Schema.Struct({
+    oauthAccount: Schema.optional(
+      Schema.Struct({
+        organizationUuid: Schema.optional(Schema.Unknown),
+        accountUuid: Schema.optional(Schema.Unknown),
+      }),
+    ),
+  }),
+);
+const decodeAccountConfig = Schema.decodeUnknownOption(AccountConfig);
 
 /** A sign-in page link the CLI printed or opened; anything else is ignored. */
 export function claudeSignInUrl(value: string): string | undefined {
@@ -72,13 +92,193 @@ function quoteShellArgument(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
+/** The directories of one sign-in's scratch home, all inside `root`. */
+export interface ClaudeSignInScratch {
+  readonly root: string;
+  readonly home: string;
+  readonly configDir: string;
+  readonly storageDir: string;
+  readonly runtimeDir: string;
+  readonly tmpDir: string;
+}
+
+export const claudeSignInScratch = (path: Path.Path, root: string): ClaudeSignInScratch => ({
+  root,
+  home: path.join(root, "home"),
+  configDir: path.join(root, "config"),
+  storageDir: path.join(root, "storage"),
+  runtimeDir: path.join(root, "run"),
+  tmpDir: path.join(root, "tmp"),
+});
+
+/**
+ * The sign-in's environment. On macOS Claude keeps the sign-in in the Keychain, which needs the
+ * real HOME; everywhere else it gets a private HOME, XDG dirs and a D-Bus address with no socket
+ * behind it, because an unset address falls back to the owner's real session bus.
+ */
+export const claudeSignInEnvironment = (input: {
+  readonly base: NodeJS.ProcessEnv;
+  readonly scratch: ClaudeSignInScratch;
+  readonly platform: NodeJS.Platform;
+  readonly path: Path.Path;
+}): NodeJS.ProcessEnv => {
+  const { scratch, path } = input;
+  const environment: NodeJS.ProcessEnv = {
+    ...input.base,
+    CLAUDE_CONFIG_DIR: scratch.configDir,
+    CLAUDE_SECURESTORAGE_CONFIG_DIR: scratch.storageDir,
+  };
+  if (input.platform === "darwin" || input.platform === "win32") return environment;
+  for (const key of Object.keys(environment)) {
+    if (key.startsWith("DBUS_")) delete environment[key];
+  }
+  return {
+    ...environment,
+    HOME: scratch.home,
+    TMPDIR: scratch.tmpDir,
+    XDG_CONFIG_HOME: path.join(scratch.home, ".config"),
+    XDG_CACHE_HOME: path.join(scratch.home, ".cache"),
+    XDG_DATA_HOME: path.join(scratch.home, ".local", "share"),
+    XDG_STATE_HOME: path.join(scratch.home, ".local", "state"),
+    XDG_RUNTIME_DIR: scratch.runtimeDir,
+    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(scratch.runtimeDir, "dead-bus")}`,
+  };
+};
+
+/**
+ * The Keychain item Claude Code names after its secure-storage directory, as Noli reads it
+ * (`claude.mjs` `credentials()`): the first 8 hex digits of the path's SHA-256.
+ */
+export const claudeKeychainItem = Effect.fn("claudeKeychainItem")(function* (
+  storageDir: string,
+  account: string,
+) {
+  const digest = yield* Effect.promise(() =>
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(storageDir.normalize("NFC"))),
+  );
+  const suffix = Buffer.from(digest).toString("hex").slice(0, 8);
+  const service = `Claude Code-credentials-${suffix}`;
+  return {
+    read: ["find-generic-password", "-a", account, "-w", "-s", service],
+    remove: ["delete-generic-password", "-a", account, "-s", service],
+  } as const;
+});
+
+const sanitizedAccount = (config: string): ClaudeAccount | undefined => {
+  const parsed = decodeAccountConfig(config);
+  const account = Option.isSome(parsed) ? parsed.value.oauthAccount : undefined;
+  const text = (value: unknown) =>
+    typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  const organizationUuid = text(account?.organizationUuid);
+  const accountUuid = text(account?.accountUuid);
+  return organizationUuid === undefined && accountUuid === undefined
+    ? undefined
+    : {
+        ...(organizationUuid === undefined ? {} : { organizationUuid }),
+        ...(accountUuid === undefined ? {} : { accountUuid }),
+      };
+};
+
+/** Runs a short command to the end and returns its exit code and stdout. */
+const runToEnd = Effect.fnUntraced(function* <E, R>(
+  child: Effect.Effect<ChildProcessSpawner.ChildProcessHandle, E, R>,
+) {
+  return yield* Effect.gen(function* () {
+    const handle = yield* child;
+    const [stdout, , exitCode] = yield* Effect.all(
+      [
+        collectUint8StreamText({ stream: handle.stdout, maxBytes: MAX_CREDENTIAL_BYTES }),
+        Stream.runDrain(handle.stderr),
+        handle.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { exitCode: Number(exitCode), stdout: stdout.text };
+  }).pipe(Effect.scoped, Effect.timeoutOption(STATUS_TIMEOUT), Effect.map(Option.getOrUndefined));
+});
+
+const runSecurity = Effect.fnUntraced(function* (
+  args: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  return yield* runToEnd(
+    spawner.spawn(ChildProcess.make("/usr/bin/security", args, { env, extendEnv: false })),
+  ).pipe(Effect.orElseSucceed(() => undefined));
+});
+
+const keychainAccount = (env: NodeJS.ProcessEnv) => env.USER || NodeOS.userInfo().username;
+
+/** Creates a scratch home's directories, owner-only. */
+export const prepareClaudeScratch = Effect.fn("prepareClaudeScratch")(function* (root: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const scratch = claudeSignInScratch(path, root);
+  yield* Effect.forEach(
+    [
+      scratch.root,
+      scratch.home,
+      scratch.configDir,
+      scratch.storageDir,
+      scratch.runtimeDir,
+      scratch.tmpDir,
+      path.join(scratch.home, ".config"),
+      path.join(scratch.home, ".cache"),
+      path.join(scratch.home, ".local", "share"),
+      path.join(scratch.home, ".local", "state"),
+    ],
+    (dir) => fileSystem.makeDirectory(dir, { recursive: true, mode: 0o700 }),
+    { discard: true },
+  );
+  return scratch;
+});
+
+/** What Claude saved in a scratch home: the macOS Keychain item, else its credentials file. */
+export const readClaudeSavedOauth = Effect.fn("readClaudeSavedOauth")(function* (
+  scratch: ClaudeSignInScratch,
+  env: NodeJS.ProcessEnv,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if ((yield* HostProcess.Platform) === "darwin") {
+    const item = yield* claudeKeychainItem(scratch.storageDir, keychainAccount(env));
+    const result = yield* runSecurity(item.read, env);
+    if (result?.exitCode === 0) {
+      const parsed = decodeNativeCredentials(result.stdout.trim());
+      if (Option.isSome(parsed)) return parsed.value.claudeAiOauth;
+    }
+  }
+  for (const directory of [scratch.storageDir, scratch.configDir]) {
+    const text = yield* fileSystem
+      .readFileString(path.join(directory, ".credentials.json"))
+      .pipe(Effect.orElseSucceed(() => undefined));
+    const parsed = text === undefined ? Option.none() : decodeNativeCredentials(text);
+    if (Option.isSome(parsed) && parsed.value.claudeAiOauth !== undefined) {
+      return parsed.value.claudeAiOauth;
+    }
+  }
+  return undefined;
+});
+
+/** The Keychain item outlives the scratch folder, so it is removed on its own (macOS only). */
+export const removeClaudeKeychainItem = Effect.fn("removeClaudeKeychainItem")(function* (
+  scratch: ClaudeSignInScratch,
+  env: NodeJS.ProcessEnv,
+) {
+  if ((yield* HostProcess.Platform) !== "darwin") return;
+  const item = yield* claudeKeychainItem(scratch.storageDir, keychainAccount(env));
+  yield* runSecurity(item.remove, env);
+});
+
 export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
   readonly instanceId: ProviderInstanceId;
-  /** Instances that share one Claude config directory share one sign-in. */
-  readonly credentialKey: string;
   readonly binaryPath: string;
-  /** The instance's Claude environment, with CLAUDE_CONFIG_DIR set to Noli's home for Claude. */
+  /** The instance's Claude environment; each sign-in points it at its own scratch home. */
   readonly environment: NodeJS.ProcessEnv;
+  /** The account's vault entry; the only place its sign-in is kept. */
+  readonly credentials: ProviderCredentials;
+  /** The home every Claude session shares, which must never hold a sign-in. */
+  readonly sharedHomePath: string;
   /** Re-probes the provider after its sign-in changed. */
   readonly onChanged: Effect.Effect<void>;
 }) {
@@ -86,7 +286,6 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const home = yield* HostProcess.HomeDirectory;
   const failure = (operation: string, detail: string, cause?: unknown) =>
     new ProviderSetupError({
       instanceId: options.instanceId,
@@ -113,31 +312,29 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     );
   });
 
-  /** Runs a short `claude auth` command to the end and returns its exit code and stdout. */
-  const runAuthCommand = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
-    return yield* Effect.gen(function* () {
-      const child = yield* spawnClaude(args, options.environment, home);
-      const [stdout, , exitCode] = yield* Effect.all(
-        [
-          collectUint8StreamText({ stream: child.stdout, maxBytes: 64 * 1024 }),
-          Stream.runDrain(child.stderr),
-          child.exitCode,
-        ],
-        { concurrency: "unbounded" },
-      );
-      return { exitCode: Number(exitCode), stdout: stdout.text };
-    }).pipe(Effect.scoped, Effect.timeoutOption(STATUS_TIMEOUT), Effect.map(Option.getOrUndefined));
-  });
-
-  const isSignedIn = runAuthCommand(["auth", "status", "--json"]).pipe(
-    Effect.map(
-      (result) =>
-        result !== undefined &&
-        result.exitCode === 0 &&
-        Option.exists(decodeAuthStatus(result.stdout), (status) => status.loggedIn),
-    ),
-    Effect.orElseSucceed(() => false),
-  );
+  const isSignedIn = (env: NodeJS.ProcessEnv, cwd: string) =>
+    runToEnd(spawnClaude(["auth", "status", "--json"], env, cwd)).pipe(
+      Effect.map(
+        (result) =>
+          result !== undefined &&
+          result.exitCode === 0 &&
+          Option.exists(decodeAuthStatus(result.stdout), (status) => status.loggedIn),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+  const withServices = <A, E>(
+    effect: Effect.Effect<
+      A,
+      E,
+      ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+    >,
+  ) =>
+    effect.pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(HostProcess.Platform, platform),
+    );
 
   const authenticate = Effect.fn("ClaudeAuth.authenticate")(function* (
     methodId: string,
@@ -150,15 +347,24 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
     // browser ever opens on this machine. Windows has no portable helper, so it always gets the
     // pasted-code flow; a CLI that ignores BROWSER=true there opens the browser as it did before.
     const capturesBrowser = platform !== "win32";
+    const prepareFailure = (cause: unknown) =>
+      failure("start", "Could not prepare Claude Code sign-in.", cause);
+    // Removed with everything in it when the flow ends, however it ends.
     const directory = yield* fileSystem
       .makeTempDirectoryScoped({ prefix: "noli-claude-login-" })
-      .pipe(
-        Effect.mapError((cause) =>
-          failure("start", "Could not prepare Claude Code sign-in.", cause),
-        ),
-      );
+      .pipe(Effect.mapError(prepareFailure));
+    const scratch = yield* withServices(prepareClaudeScratch(directory)).pipe(
+      Effect.mapError(prepareFailure),
+    );
+    const env = claudeSignInEnvironment({
+      base: options.environment,
+      scratch,
+      platform,
+      path,
+    });
+    // The Keychain item outlives the scratch folder, so it goes whatever the outcome.
+    yield* Effect.addFinalizer(() => withServices(removeClaudeKeychainItem(scratch, env)));
     const capturedPath = path.join(directory, "url");
-    const env: NodeJS.ProcessEnv = { ...options.environment };
     const openedUrl = yield* Deferred.make<string>();
     // Cleared when the folder watch fails, so the flow uses the link the CLI prints.
     let capturing = capturesBrowser;
@@ -171,11 +377,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
           `#!/bin/sh\nprintf '%s\\n' "$1" > ${quoteShellArgument(partial)} && mv ${quoteShellArgument(partial)} ${quoteShellArgument(capturedPath)}\n`,
           { mode: 0o700 },
         )
-        .pipe(
-          Effect.mapError((cause) =>
-            failure("start", "Could not prepare Claude Code sign-in.", cause),
-          ),
-        );
+        .pipe(Effect.mapError(prepareFailure));
       env.BROWSER = helper;
       const readCaptured = fileSystem.readFileString(capturedPath).pipe(
         Effect.map((text) => claudeSignInUrl(text)),
@@ -202,19 +404,9 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
       env.BROWSER = "true";
     }
 
-    // Set once the CLI runs: it can save an account even when the flow is cancelled.
-    let changePending = false;
-    const reportChange = Effect.suspend(() => {
-      if (!changePending) return Effect.void;
-      changePending = false;
-      return options.onChanged;
-    });
-    // Added before the spawn, so closing the scope stops the CLI first.
-    yield* Effect.addFinalizer(() => reportChange);
     const child = yield* spawnClaude(["auth", "login", `--${methodId}`], env, directory).pipe(
       Effect.mapError((cause) => failure("start", "Could not start Claude Code sign-in.", cause)),
     );
-    changePending = true;
     const exited = yield* child.exitCode.pipe(
       Effect.map(Number),
       Effect.mapError((cause) =>
@@ -290,33 +482,58 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
 
     const exitCode = yield* Fiber.join(exited);
     yield* context.verifying;
-    // The CLI may have changed the sign-in even when a check below fails.
-    yield* reportChange;
     if (exitCode !== 0) {
       return yield* failure("start", "Claude Code could not finish sign-in. Start sign-in again.");
     }
-    if (!(yield* isSignedIn)) {
+    if (!(yield* isSignedIn(env, directory))) {
       return yield* failure(
         "start",
         "Claude Code did not report a signed-in account. Start sign-in again.",
       );
     }
+    const account = yield* fileSystem
+      .readFileString(path.join(scratch.configDir, ".claude.json"))
+      .pipe(
+        Effect.map(sanitizedAccount),
+        Effect.orElseSucceed(() => undefined),
+      );
+    const credential = claudeCredentialFromOauth(
+      yield* withServices(readClaudeSavedOauth(scratch, env)),
+      account,
+    );
+    // Sessions never refresh, so a sign-in without a refresh token would stop working in hours.
+    if (credential === undefined || !credential.oauth.refreshToken) {
+      return yield* failure(
+        "start",
+        "Claude Code signed in but saved no renewable sign-in. Start sign-in again.",
+      );
+    }
+    yield* options.credentials
+      .set(encodeClaudeCredential(credential))
+      .pipe(
+        Effect.mapError((cause) =>
+          failure("complete", "Could not save the Claude sign-in on this machine.", cause),
+        ),
+      );
+    yield* options.onChanged;
   });
 
   const logout = Effect.gen(function* () {
-    const result = yield* runAuthCommand(["auth", "logout"]).pipe(
+    yield* options.credentials.remove.pipe(
       Effect.mapError((cause) => failure("logout", "Could not sign out of Claude Code.", cause)),
     );
+    yield* removeSharedClaudeCredentials(options.sharedHomePath).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.ignore,
+    );
     yield* options.onChanged;
-    if (result?.exitCode !== 0) {
-      return yield* failure("logout", "Could not sign out of Claude Code.");
-    }
     return "Signed out of Claude Code.";
   });
 
   const controller: ProviderAuthController = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
-    credentialBinding: { owner: "provider", key: options.credentialKey },
+    credentialBinding: options.credentials.binding,
     methods: Effect.succeed(CLAUDE_AUTH_METHODS),
     defaultMethodId: "claudeai",
     authenticate,

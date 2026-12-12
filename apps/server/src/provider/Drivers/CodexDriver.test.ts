@@ -15,6 +15,8 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@noli/contracts";
+import type * as Cause from "effect/Cause";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -26,6 +28,7 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -38,6 +41,7 @@ import * as ServerConfig from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as ModelManifest from "../ModelManifest.ts";
 import { layerManagedToolsTest } from "../../managedTools/managedExecutable.testkit.ts";
@@ -55,7 +59,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   prefix: "noli-codex-driver-maintenance-",
 }).pipe(
   Layer.provideMerge(IdAllocator.layer),
-  Layer.provideMerge(McpProviderSessions.layer),
+  Layer.provideMerge(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(PortScanner.layerTest),
   Layer.provideMerge(
     Layer.mock(CodexAdapterV2.CodexAppServerClientFactory)({
@@ -68,7 +72,10 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
     }),
   ),
   Layer.provideMerge(layerManagedToolsTest()),
-  Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
+  // An empty vault: a ChatGPT instance with no sign-in launches signed out.
+  Layer.provideMerge(
+    Layer.mock(ServerSecretStore.ServerSecretStore)({ get: () => Effect.succeedNone }),
+  ),
   Layer.provideMerge(
     Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
       endpoint: Effect.succeed("unused-private-pipe"),
@@ -475,6 +482,85 @@ it.layer(layerTest)("CodexDriver", (it) => {
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
   );
 
+  it.effect("moves an old full auth.json into the vault and launches access-only", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const accountId = AccountId.make("5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a");
+      const instanceId = accountInstanceId(accountId);
+      const vault = new Map<string, Uint8Array>();
+      const layerVaultHost = Layer.fresh(ProviderHostLive.layer).pipe(
+        Layer.provide(
+          Layer.succeed(
+            ServerSecretStore.ServerSecretStore,
+            ServerSecretStore.ServerSecretStore.of({
+              get: (key) => Effect.sync(() => Option.fromUndefinedOr(vault.get(key))),
+              set: (key, value) => Effect.sync(() => void vault.set(key, value)),
+              remove: (key) => Effect.sync(() => void vault.delete(key)),
+              create: () => Effect.die("unused"),
+              getOrCreateRandom: () => Effect.die("unused"),
+            }),
+          ),
+        ),
+      );
+      const authPath = path.join(codexManagedShadowHome(path, stateDir, instanceId), "auth.json");
+      const signIn = {
+        auth_mode: "chatgpt",
+        tokens: {
+          access_token: "access-token-1",
+          refresh_token: "refresh-token-1",
+          account_id: "account-1",
+        },
+      };
+      yield* fs.makeDirectory(path.dirname(authPath), { recursive: true });
+      yield* fs.writeFileString(authPath, JSON.stringify(signIn));
+
+      yield* CodexDriver.create({
+        instanceId,
+        displayName: "ChatGPT",
+        enabled: false,
+        config: CodexDriver.defaultConfig(),
+      }).pipe(Effect.provide(layerVaultHost));
+
+      const stored = vault.get(
+        `account:${accountId}:${ProviderCredentialStore.CODEX_CREDENTIAL_NAMESPACE}`,
+      );
+      expect(JSON.parse(new TextDecoder().decode(stored))).toEqual({
+        format: "codex",
+        data: signIn,
+      });
+      // What every launch reads: the refresh token present and empty.
+      expect(JSON.parse(yield* fs.readFileString(authPath))).toEqual({
+        ...signIn,
+        tokens: { ...signIn.tokens, refresh_token: "" },
+      });
+      expect((yield* fs.stat(authPath)).mode & 0o777).toBe(0o600);
+
+      // A refresh lands in the vault; the next launch writes the renewed token, still access-only.
+      vault.set(
+        `account:${accountId}:${ProviderCredentialStore.CODEX_CREDENTIAL_NAMESPACE}`,
+        new TextEncoder().encode(
+          JSON.stringify({
+            format: "codex",
+            data: { ...signIn, tokens: { ...signIn.tokens, access_token: "access-token-2" } },
+          }),
+        ),
+      );
+      yield* CodexDriver.create({
+        instanceId,
+        displayName: "ChatGPT",
+        enabled: false,
+        config: CodexDriver.defaultConfig(),
+      }).pipe(Effect.provide(layerVaultHost));
+      expect(JSON.parse(yield* fs.readFileString(authPath)).tokens).toEqual({
+        access_token: "access-token-2",
+        refresh_token: "",
+        account_id: "account-1",
+      });
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
+  );
+
   it.effect("gives every instance the one continuation key of the shared home", () =>
     Effect.gen(function* () {
       const path = yield* Path.Path;
@@ -491,6 +577,157 @@ it.layer(layerTest)("CodexDriver", (it) => {
         );
       }
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
+  );
+
+  it.effect("keeps one judge app-server warm and closes it before an update", () =>
+    Effect.gen(function* () {
+      const encoder = new TextEncoder();
+      const appServers: Array<{ turns: number; closed: boolean }> = [];
+      // `mcp list` names no servers; `app-server` answers each judge turn with one word of JSON.
+      const spawner = ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const output = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+          const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
+          const write = (frame: unknown) =>
+            Queue.offer(output, encoder.encode(`${JSON.stringify(frame)}\n`));
+          const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+          const server = { turns: 0, closed: false };
+          if (args.includes("app-server")) {
+            appServers.push(server);
+            yield* Effect.addFinalizer(() => Effect.sync(() => (server.closed = true)));
+          } else {
+            yield* write([]);
+            yield* Queue.end(output);
+            yield* Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0));
+          }
+          const turn = (id: string, status: string) => ({ id, items: [], status });
+          const answer = (frame: {
+            readonly id?: number;
+            readonly method: string;
+          }): Effect.Effect<unknown> => {
+            if (frame.id === undefined) return Effect.void;
+            if (frame.method === "initialize") {
+              return write({
+                id: frame.id,
+                result: {
+                  codexHome: "/codex-home",
+                  platformFamily: "unix",
+                  platformOs: "linux",
+                  userAgent: "codex/0.0.0",
+                },
+              });
+            }
+            if (frame.method === "thread/start") {
+              return write({
+                id: frame.id,
+                result: {
+                  thread: {
+                    id: "judge-thread",
+                    sessionId: "judge-thread",
+                    projectId: null,
+                    forkedFromId: null,
+                    preview: "",
+                    ephemeral: true,
+                    modelProvider: "openai",
+                    createdAt: 1782622440,
+                    updatedAt: 1782622440,
+                    status: { type: "idle" },
+                    path: null,
+                    cwd: "/judge",
+                    cliVersion: "0.174.0",
+                    source: "vscode",
+                    threadSource: null,
+                    agentNickname: null,
+                    agentRole: null,
+                    gitInfo: null,
+                    name: null,
+                    turns: [],
+                  },
+                  model: "gpt-5.4-mini",
+                  modelProvider: "openai",
+                  serviceTier: null,
+                  cwd: "/judge",
+                  instructionSources: [],
+                  approvalPolicy: "never",
+                  approvalsReviewer: "user",
+                  sandbox: { type: "readOnly" },
+                  reasoningEffort: "low",
+                },
+              });
+            }
+            if (frame.method === "turn/start") {
+              server.turns += 1;
+              const turnId = `judge-turn-${server.turns}`;
+              return Effect.all([
+                write({ id: frame.id, result: { turn: turn(turnId, "inProgress") } }),
+                write({
+                  method: "item/completed",
+                  params: {
+                    threadId: "judge-thread",
+                    turnId,
+                    completedAtMs: 1782622450000,
+                    item: { type: "agentMessage", id: `${turnId}-answer`, text: '{"turn": 1}' },
+                  },
+                }),
+                write({
+                  method: "turn/completed",
+                  params: { threadId: "judge-thread", turn: turn(turnId, "completed") },
+                }),
+              ]);
+            }
+            return write({ id: frame.id, error: { code: -32601, message: frame.method } });
+          };
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(910_000_000 + appServers.length),
+            exitCode: Deferred.await(exited),
+            exitStatus: Effect.map(Deferred.await(exited), (code) => ({ _tag: "Exited", code })),
+            isRunning: Effect.map(Deferred.isDone(exited), (done) => !done),
+            kill: () =>
+              Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0)).pipe(Effect.asVoid),
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.forEach((chunk: string | Uint8Array) =>
+              Effect.forEach(
+                (typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk))
+                  .split("\n")
+                  .filter(Boolean),
+                (line) =>
+                  answer(JSON.parse(line) as { readonly id?: number; readonly method: string }),
+                { discard: true },
+              ),
+            ),
+            stdout: Stream.fromQueue(output),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
+        }),
+      );
+      const instance = yield* CodexDriver.create({
+        instanceId: ProviderInstanceId.make("codex-judge"),
+        displayName: "Judge",
+        enabled: false,
+        config: CodexDriver.defaultConfig(),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      const ask = instance.textGeneration.judge({
+        system: 'Return JSON: {"turn": <number>}.',
+        prompt: "Which turn?",
+        outputSchema: Schema.Struct({ turn: Schema.Number }),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex-judge"),
+          model: "gpt-5.4-mini",
+        },
+        deadline: Duration.millis(2500),
+      });
+
+      expect(yield* ask).toEqual({ turn: 1 });
+      expect(yield* ask).toEqual({ turn: 1 });
+      // Both turns ran on one warm app-server thread.
+      expect(appServers).toEqual([{ turns: 2, closed: false }]);
+
+      yield* instance.beforeUpdate ?? Effect.void;
+      expect(appServers).toEqual([{ turns: 2, closed: true }]);
+    }).pipe(Effect.scoped),
   );
 
   it.effect("probes again when auth.json in the Codex home changes", () =>

@@ -1,0 +1,225 @@
+/**
+ * Renews harness sign-ins before their access tokens expire. Sessions hold only access tokens
+ * (each harness launches from the vault), so this is the one place a refresh token is used: each
+ * harness runs its own client against a private refresh profile, and the rotated record goes back
+ * through the generation-bumping vault path, so live sessions follow it at their next turn.
+ */
+import { type AccountId, type AccountRecord, accountInstanceId } from "@noli/contracts";
+import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import { makeAntigravityRefresh } from "../provider/antigravityRefresh.ts";
+import { makeClaudeRefresh } from "../provider/claudeRefresh.ts";
+import { makeCodexRefresh } from "../provider/codexRefresh.ts";
+import * as AccountStore from "./AccountStore.ts";
+import { AccountRefreshError, type HarnessRefresh } from "./harnessRefresh.ts";
+
+export type AccountRefreshOutcome = "rotated" | "not_due" | "no_credential";
+
+export class AccountRefresher extends Context.Service<
+  AccountRefresher,
+  {
+    /** Renews the account's sign-in if its token is within the harness's margin of expiry. */
+    readonly refreshIfDue: (
+      accountId: AccountId,
+    ) => Effect.Effect<AccountRefreshOutcome, AccountRefreshError>;
+  }
+>()("noli/accounts/AccountRefresher") {}
+
+const MIN_BACKOFF = Duration.minutes(1);
+const MAX_BACKOFF = Duration.minutes(30);
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((byte, index) => byte === b[index]);
+
+type Attempt =
+  | { readonly _tag: "rotated" }
+  | { readonly _tag: "idle" }
+  | { readonly _tag: "wait"; readonly millis: number }
+  | { readonly _tag: "rejected"; readonly detail: string };
+
+export const make = Effect.fn("AccountRefresher.make")(function* (
+  harnesses: ReadonlyArray<HarnessRefresh>,
+) {
+  const accounts = yield* AccountStore.AccountStore;
+  const host = yield* ProviderHost.ProviderHost;
+  const byKind = new Map(harnesses.map((harness) => [harness.kind as string, harness]));
+  const locks = new Map<AccountId, Semaphore.Semaphore>();
+  // The record whose refresh token was refused; it is not tried again until the vault changes.
+  const refused = new Map<AccountId, Uint8Array>();
+
+  const lockFor = (accountId: AccountId) => {
+    const existing = locks.get(accountId);
+    if (existing !== undefined) return existing;
+    const created = Semaphore.makeUnsafe(1);
+    locks.set(accountId, created);
+    return created;
+  };
+
+  const transient = (detail: string) => (cause: unknown) =>
+    new AccountRefreshError({ reason: "transient", detail, cause });
+
+  /** One look at the account's record: refresh it if due, else say when it will be. */
+  const attempt = (accountId: AccountId, harness: HarnessRefresh) =>
+    lockFor(accountId).withPermits(1)(
+      Effect.gen(function* () {
+        const store = yield* host.credentials(harness.namespace, accountInstanceId(accountId));
+        const stored = yield* store.get.pipe(
+          Effect.mapError(transient("Could not read the account's sign-in from the vault.")),
+        );
+        if (Option.isNone(stored)) return { _tag: "idle" } satisfies Attempt;
+        const credential = stored.value;
+        const refusedRecord = refused.get(accountId);
+        if (refusedRecord !== undefined && sameBytes(refusedRecord, credential)) {
+          return { _tag: "idle" } satisfies Attempt;
+        }
+        refused.delete(accountId);
+        const expiresAt = harness.expiresAt(credential);
+        if (expiresAt === null) return { _tag: "idle" } satisfies Attempt;
+        const wait =
+          expiresAt - Duration.toMillis(harness.margin) - (yield* Clock.currentTimeMillis);
+        if (wait > 0) return { _tag: "wait", millis: wait } satisfies Attempt;
+        // A rotated refresh token may already be spent on the vendor's side: once the client
+        // ran, its result must reach the vault.
+        return yield* harness.refresh({ accountId, credential }).pipe(
+          Effect.flatMap((rotated) =>
+            store
+              .set(rotated)
+              .pipe(Effect.mapError(transient("Could not save the renewed sign-in in the vault."))),
+          ),
+          Effect.as({ _tag: "rotated" } satisfies Attempt),
+          Effect.catchIf(
+            (error) => error.reason === "rejected",
+            (error) =>
+              Effect.sync(() => {
+                refused.set(accountId, credential);
+                return { _tag: "rejected", detail: error.detail } satisfies Attempt;
+              }),
+          ),
+          Effect.uninterruptible,
+        );
+      }),
+    );
+
+  const markSignedOut = (accountId: AccountId, detail: string) =>
+    accounts
+      .reportSignIn(accountId, { status: "unauthenticated", detail })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logError("Could not mark an account as needing a sign-in", cause),
+        ),
+      );
+
+  /** Sleeps until the account is due, renews it, and repeats; idle once nothing is due. */
+  const follow = Effect.fn("AccountRefresher.follow")(function* (
+    accountId: AccountId,
+    harness: HarnessRefresh,
+  ) {
+    let backoff = MIN_BACKOFF;
+    while (true) {
+      const result = yield* attempt(accountId, harness).pipe(Effect.result);
+      if (result._tag === "Failure") {
+        yield* Effect.logWarning("Could not renew an account's sign-in; retrying", {
+          accountId,
+          kind: harness.kind,
+          detail: result.failure.detail,
+        });
+        yield* Effect.sleep(backoff);
+        backoff = Duration.min(Duration.times(backoff, 2), MAX_BACKOFF);
+        continue;
+      }
+      backoff = MIN_BACKOFF;
+      const outcome = result.success;
+      switch (outcome._tag) {
+        case "idle":
+          return;
+        case "rejected":
+          return yield* markSignedOut(accountId, outcome.detail);
+        case "wait":
+          yield* Effect.sleep(Duration.millis(outcome.millis));
+          continue;
+        case "rotated":
+          continue;
+      }
+    }
+  });
+
+  const fibers = yield* FiberMap.make<AccountId>();
+  // What each running follower was started for; a change to it starts a fresh one.
+  const followed = new Map<AccountId, string>();
+  const eligible = (account: AccountRecord) =>
+    account.state === "ready" ? byKind.get(account.kind) : undefined;
+
+  const reconcile = Effect.fnUntraced(function* (list: ReadonlyArray<AccountRecord>) {
+    const seen = new Set<AccountId>();
+    for (const account of list) {
+      const harness = eligible(account);
+      if (harness === undefined) continue;
+      seen.add(account.id);
+      // A new credential (a sign-in, a rotation, a fleet install) is re-read from the start.
+      const key = `${account.kind}:${account.credentialGeneration}`;
+      if (followed.get(account.id) === key) continue;
+      followed.set(account.id, key);
+      yield* FiberMap.run(fibers, account.id, follow(account.id, harness));
+    }
+    for (const accountId of followed.keys()) {
+      if (seen.has(accountId)) continue;
+      followed.delete(accountId);
+      yield* FiberMap.remove(fibers, accountId);
+    }
+  });
+
+  yield* accounts.changes.pipe(Stream.runForEach(reconcile), Effect.forkScoped);
+
+  const refreshIfDue: AccountRefresher["Service"]["refreshIfDue"] = Effect.fn(
+    "AccountRefresher.refreshIfDue",
+  )(function* (accountId) {
+    const account = (yield* accounts.list).find((candidate) => candidate.id === accountId);
+    const harness = account === undefined ? undefined : byKind.get(account.kind);
+    if (harness === undefined) return "no_credential" as const;
+    const outcome = yield* attempt(accountId, harness);
+    switch (outcome._tag) {
+      case "rotated":
+        return "rotated" as const;
+      case "wait":
+        return "not_due" as const;
+      case "idle":
+        return "no_credential" as const;
+      case "rejected":
+        yield* markSignedOut(accountId, outcome.detail);
+        return yield* new AccountRefreshError({ reason: "rejected", detail: outcome.detail });
+    }
+  });
+
+  return AccountRefresher.of({ refreshIfDue });
+});
+
+/** Each harness builds its refresh from its own services. */
+const HARNESS_REFRESHES = [makeClaudeRefresh, makeCodexRefresh, makeAntigravityRefresh] as const;
+
+export const layer = Layer.effect(
+  AccountRefresher,
+  Effect.all(HARNESS_REFRESHES).pipe(Effect.flatMap(make)),
+);
+
+/** The refresher with the given harnesses, for tests that fake the vendor clients. */
+export const layerWith = (harnesses: ReadonlyArray<HarnessRefresh>) =>
+  Layer.effect(AccountRefresher, make(harnesses));
+
+/** A refresher that never renews anything, for test graphs that do not exercise it. */
+export const layerTest = Layer.succeed(
+  AccountRefresher,
+  AccountRefresher.of({
+    refreshIfDue: Effect.fn("AccountRefresher.refreshIfDue")(function* () {
+      return yield* Effect.succeed("no_credential" as const);
+    }),
+  }),
+);

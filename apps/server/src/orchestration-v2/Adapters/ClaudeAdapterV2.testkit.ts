@@ -39,6 +39,7 @@ import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import { claudeTaskOutputRoot } from "./ClaudeTaskOutputTail.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import { ProviderAdapterDriverCreateError } from "@noli/provider-core/server/adapterDriver";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import { randomUuidV4 } from "@noli/provider-core/server/randomUuid";
@@ -1067,6 +1068,7 @@ function layerClaudeProviderAdapterRegistryReplay(
         layerClaudeAgentSdkReplay(transcript, options),
         IdAllocator.layer,
         ProviderInstallationGate.layer,
+        ForgeAgentReach.layerNone,
         layerServerConfig,
         layerManagedToolsTest(),
       ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

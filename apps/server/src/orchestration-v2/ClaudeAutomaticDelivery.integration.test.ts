@@ -33,6 +33,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
 import * as ProviderContinuationRequests from "@noli/provider-core/server/ProviderContinuationRequests";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -441,9 +442,11 @@ it.effect.each(deliveries)(
       );
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ForgeAgentReach.layerNone,
+        ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
       ),
     ),
 );
@@ -722,7 +725,7 @@ it.effect("offers a continuation for a later wake after a queued continuation is
     );
   }).pipe(
     Effect.provide(
-      Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+      Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, ForgeAgentReach.layerNone).pipe(
         Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
       ),
     ),
@@ -1041,9 +1044,11 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
       );
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ForgeAgentReach.layerNone,
+        ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
       ),
     ),
 );
@@ -1110,7 +1115,7 @@ const exitWhileIdle = (options: {
         }),
       ).pipe(
         Layer.provide(
-          IdAllocator.layer.pipe(
+          Layer.merge(IdAllocator.layer, ForgeAgentReach.layerNone).pipe(
             Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
           ),
         ),
@@ -1295,9 +1300,11 @@ const exitWhileIdle = (options: {
       );
     }).pipe(
       Effect.provide(
-        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          ForgeAgentReach.layerNone,
+        ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
       ),
     ),
   );

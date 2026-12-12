@@ -296,7 +296,6 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       for (const auth of [
         undefined,
         { type: "oauth-personal", label: "Google account" },
-        { type: "oauth-business", label: "Gemini Enterprise" },
         { type: "gemini-api-key", label: "Gemini API key" },
         { type: "agent-platform", label: "Agent Platform" },
       ]) {

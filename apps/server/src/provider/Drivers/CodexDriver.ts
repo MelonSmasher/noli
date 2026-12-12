@@ -1,5 +1,10 @@
 import { resolveProviderProbeTimeoutMs } from "@noli/provider-core/server/snapshotProbe";
-import { CodexSettings, ProviderDriverKind } from "@noli/contracts";
+import {
+  CodexSettings,
+  ProviderDriverKind,
+  ProviderSetupError,
+  TextGenerationError,
+} from "@noli/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Signature from "effect/crypto/Signature";
@@ -75,7 +80,8 @@ import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
-import { readAccountApiKey, writeCodexApiKeyAuth } from "../accountApiKey.ts";
+import { readAccountApiKey, syncCodexAccountAuth, writeCodexApiKeyAuth } from "../accountApiKey.ts";
+import { codexSignInHomes } from "../managedHomes.ts";
 import { CODEX_API_KEY_NAMESPACE } from "../ProviderCredentialStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
@@ -144,10 +150,8 @@ export const CodexDriver: ProviderDriver<
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
     // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
     const processEnv = stripAppImageRuntimeEnv(yield* HostProcess.Environment);
-    const homeLayout = yield* resolveCodexHomeLayout(
-      (yield* ServerConfig.ServerConfig).stateDir,
-      instanceId,
-    );
+    const stateDir = (yield* ServerConfig.ServerConfig).stateDir;
+    const homeLayout = yield* resolveCodexHomeLayout(stateDir, instanceId);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const accountApiKey = yield* readAccountApiKey(CODEX_API_KEY_NAMESPACE, instanceId).pipe(
       Effect.mapError(
@@ -198,6 +202,30 @@ export const CodexDriver: ProviderDriver<
         ),
       );
     }
+    const host = yield* ProviderHost.ProviderHost;
+    // A ChatGPT account's home holds the vault's sign-in without its refresh token, written again
+    // before anything runs Codex in it (rule: the vault is the sign-in's only durable home).
+    const syncAccess =
+      accountApiKey !== undefined
+        ? Effect.undefined
+        : syncCodexAccountAuth(instanceId, homeLayout.effectiveHomePath).pipe(
+            Effect.provideService(ProviderHost.ProviderHost, host),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, pathService),
+          );
+    const refreshAccess = syncAccess.pipe(Effect.asVoid, Effect.ignoreCause({ log: true }));
+    // Also imports a full auth.json an older sign-in left in the home, once.
+    yield* syncAccess.pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "Could not prepare this account's Codex sign-in.",
+            cause,
+          }),
+      ),
+    );
     const effectiveConfig: CodexRuntimeSettings = {
       ...config,
       enabled,
@@ -224,6 +252,21 @@ export const CodexDriver: ProviderDriver<
           Effect.map((value) => value.models),
         ),
         compatibility: installation.compatibility,
+        ...(accountApiKey === undefined
+          ? {
+              launchCredential: syncAccess.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderSetupError({
+                      instanceId,
+                      operation: "launch",
+                      detail: "Could not read this account's Codex sign-in.",
+                      cause,
+                    }),
+                ),
+              ),
+            }
+          : {}),
       },
     ).pipe(
       Effect.mapError(
@@ -238,7 +281,8 @@ export const CodexDriver: ProviderDriver<
     );
 
     const probe = Effect.zipWith(
-      checkCodexProviderStatus(effectiveConfig, undefined, processEnv).pipe(
+      refreshAccess.pipe(
+        Effect.andThen(checkCodexProviderStatus(effectiveConfig, undefined, processEnv)),
         Effect.provideService(Scope.Scope, providerScope),
       ),
       currentCatalog,
@@ -272,11 +316,16 @@ export const CodexDriver: ProviderDriver<
     const codexHelper = yield* makeCodexAppServerHelper().pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
-    const checkUsageLimits = probeCodexUsageLimits({
-      helper: codexHelper,
-      codexSettings: effectiveConfig,
-      environment: processEnv,
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+    const checkUsageLimits = refreshAccess.pipe(
+      Effect.andThen(
+        probeCodexUsageLimits({
+          helper: codexHelper,
+          codexSettings: effectiveConfig,
+          environment: processEnv,
+        }),
+      ),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<CodexSettings>>({
       resolveMaintenance,
@@ -309,10 +358,11 @@ export const CodexDriver: ProviderDriver<
       credentialKey: `codex:${accountKey}`,
       launch: {
         binaryPath: effectiveConfig.binaryPath,
-        homePath: effectiveConfig.homePath,
+        homePath: homeLayout.effectiveHomePath,
         launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
         environment: processEnv,
       },
+      signInHomes: codexSignInHomes(pathService, stateDir),
       onChanged: codexHelper.invalidateAll.pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignoreCause({ log: true }),
@@ -322,6 +372,18 @@ export const CodexDriver: ProviderDriver<
       effectiveConfig,
       processEnv,
       snapshot.getSnapshot,
+      undefined,
+      syncAccess.pipe(
+        Effect.asVoid,
+        Effect.mapError(
+          (cause) =>
+            new TextGenerationError({
+              operation: "launch",
+              detail: "Could not read this account's Codex sign-in.",
+              cause,
+            }),
+        ),
+      ),
     );
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -331,13 +393,18 @@ export const CodexDriver: ProviderDriver<
         ? snapshot.getSnapshot
         : Effect.all([
             snapshot.getSnapshot,
-            probeSkills({
-              binaryPath: effectiveConfig.binaryPath,
-              homePath: effectiveConfig.homePath,
-              launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-              cwd,
-              environment: processEnv,
-            }).pipe(Effect.timeout(resolveProviderProbeTimeoutMs("codex", 20_000, processEnv))),
+            refreshAccess.pipe(
+              Effect.andThen(
+                probeSkills({
+                  binaryPath: effectiveConfig.binaryPath,
+                  homePath: effectiveConfig.homePath,
+                  launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+                  cwd,
+                  environment: processEnv,
+                }),
+              ),
+              Effect.timeout(resolveProviderProbeTimeoutMs("codex", 20_000, processEnv)),
+            ),
           ]).pipe(
             Effect.map(([machineSnapshot, skills]) => ({ ...machineSnapshot, skills })),
             Effect.mapError(
@@ -357,6 +424,7 @@ export const CodexDriver: ProviderDriver<
       resetCreditCoordinator
         .redeem(accountKey, (idempotencyKey) =>
           Effect.gen(function* () {
+            yield* refreshAccess;
             const { client } = yield* withCodexAppServerClient({
               binaryPath: effectiveConfig.binaryPath,
               homePath: effectiveConfig.homePath,
@@ -401,7 +469,8 @@ export const CodexDriver: ProviderDriver<
           ),
         );
 
-    // `codex login` and `codex logout` rewrite auth.json outside Noli.
+    // `codex login` and `codex logout` rewrite auth.json outside Noli; the probe that follows
+    // moves a new login into the vault.
     // A missing home cannot be watched, so wait for it, watch it, and recheck once that watch
     // is ready: a login written before then produces no event.
     const authChanges = (
@@ -462,6 +531,8 @@ export const CodexDriver: ProviderDriver<
       auth,
       orchestrationAdapter,
       textGeneration,
+      // An idle warm judge session keeps the old binary running.
+      beforeUpdate: textGeneration.closeJudgeSessions,
       investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),

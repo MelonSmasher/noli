@@ -56,6 +56,11 @@ const USAGE_OUTPUT = {
 };
 
 const USER_HOME = "/noli-test-user-home";
+// A profile from before access-only launch still holds the full token file.
+const INSTANCE_TOKEN = {
+  token: { access_token: "instance-token", refresh_token: "instance-refresh" },
+  id_token_email: "person@example.com",
+};
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -72,7 +77,7 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
     yield* fs.makeDirectory(path.join(profileDirectory, "antigravity-acp"), { recursive: true });
     yield* fs.writeFileString(
       path.join(profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
-      "instance-token",
+      JSON.stringify(INSTANCE_TOKEN),
     );
   }
   const executablePath = path.join(root, "agy");
@@ -149,7 +154,10 @@ describe("Antigravity usage limits", () => {
         const limits = yield* probeWith({
           script: [
             `[ "$1 $2" = "usage --json" ] || exit 9`,
-            `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = instance-token ] || exit 8`,
+            'token="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"',
+            `grep -q '"access_token":"instance-token"' "$token" || exit 8`,
+            // `agy usage` never gets a refresh token outside the refresher's profile.
+            `! grep -q refresh_token "$token" || exit 7`,
             `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
           ].join("\n"),
         });

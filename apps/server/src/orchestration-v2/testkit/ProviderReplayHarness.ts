@@ -21,6 +21,7 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { checkpointWorkspace } from "@noli/provider-testing/replayWorkspace";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import * as ProviderContinuationRequests from "@noli/provider-core/server/ProviderContinuationRequests";
 import * as CheckpointStore from "../../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../../config.ts";
@@ -340,7 +341,7 @@ export function layerWithRegistry<Error>(
       ...sessions,
       set: () => Effect.void,
     })),
-  ).pipe(Layer.provide(McpProviderSessions.layer));
+  ).pipe(Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)));
   const layerContinuationRequests =
     options.continuationRequests ?? ProviderContinuationRequests.layer;
   const layerLeaves = Layer.mergeAll(

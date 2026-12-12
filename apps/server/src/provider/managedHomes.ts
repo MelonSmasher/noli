@@ -21,6 +21,14 @@ export const codexManagedShadowHome = (
   instanceId: ProviderInstanceId,
 ) => path.join(stateDir, "providers", "codex", "instances", instanceId);
 
+/** Where each Codex ChatGPT login runs, in a scratch home removed once the vault has its sign-in. */
+export const codexSignInHomes = (path: Path.Path, stateDir: string) =>
+  path.join(stateDir, "providers", "codex", "sign-in");
+
+/** A Codex account's private refresh profile; only the refresher uses it, and only while it runs. */
+export const codexRefreshProfile = (path: Path.Path, stateDir: string, accountId: string) =>
+  path.join(stateDir, "providers", "codex", "refresh", accountId);
+
 /** The directory holding one private Antigravity profile per instance. */
 export const antigravityManagedProfiles = (path: Path.Path, stateDir: string) =>
   path.join(stateDir, "providers", "antigravity");

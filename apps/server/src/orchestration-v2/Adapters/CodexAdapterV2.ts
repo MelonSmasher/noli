@@ -156,6 +156,7 @@ import {
   type CodexRuntimeSettings,
 } from "../../managedTools/managedExecutable.ts";
 import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import * as McpProviderSession from "@noli/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
 import {
@@ -1550,7 +1551,18 @@ const CODEX_TEXT_REASONS: ReadonlyArray<
     "usage_limit",
   ],
   [["context_length_exceeded", "context_window_exceeded", "context_too_large"], "validation"],
-  [["invalid_api_key", "token_revoked", "account_deactivated", "token_expired"], "auth"],
+  // The last two are Codex's own words when its auth.json holds no usable sign-in (spike S2).
+  [
+    [
+      "invalid_api_key",
+      "token_revoked",
+      "account_deactivated",
+      "token_expired",
+      "not logged in",
+      "unauthenticated",
+    ],
+    "auth",
+  ],
   [["model_not_found"], "not_found"],
 ];
 
@@ -2422,13 +2434,14 @@ export type CodexAdapterV2DriverEnv =
   | McpProviderSessions.McpProviderSessions
   | Path.Path
   | PortScanner.PortDiscovery
-  | ServerConfig;
+  | ServerConfig
+  | ForgeAgentReach.ForgeAgentReach;
 
 export const createCodexAdapterV2 = Effect.fn("CodexAdapterV2.createCodexAdapterV2")(function* (
   { instanceId, enabled, config }: ProviderAdapterDriverCreateInput<CodexSettings>,
   hooks: Pick<
     CodexAdapterV2Options,
-    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models"
+    "onUsageLimits" | "resolveRuntime" | "compatibility" | "models" | "launchCredential"
   > = {},
 ) {
   const clientFactory = yield* CodexAppServerClientFactory;
@@ -2485,6 +2498,12 @@ export interface CodexAdapterV2Options {
   /** The provider's published models, read per turn for catalog defaults. */
   readonly models?: Effect.Effect<ReadonlyArray<ServerProviderModel>>;
   readonly resolveRuntime?: Effect.Effect<CodexEffectiveRuntime, ProviderSetupError, Scope.Scope>;
+  /**
+   * Writes the account's access-only `auth.json` into the Codex home from the vault and returns
+   * the access token it holds (undefined when signed out). Runs before each launch, and again to
+   * tell whether the sign-in changed since.
+   */
+  readonly launchCredential?: Effect.Effect<string | undefined, ProviderSetupError>;
   readonly compatibility?: (
     version: string,
   ) => Effect.Effect<ServerProviderCompatibilityAdvisory | undefined>;
@@ -2506,6 +2525,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   adapterOptions: CodexAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const forgeReach = yield* ForgeAgentReach.ForgeAgentReach;
   // The elicitation handler shows Noli's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
@@ -2553,13 +2573,30 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
+        // Written into the home right before Codex starts, so it reads the vault's current sign-in.
+        const launchedCredential =
+          adapterOptions.launchCredential === undefined
+            ? undefined
+            : yield* adapterOptions.launchCredential.pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapter.ProviderAdapterOpenSessionError({
+                      driver: CODEX_PROVIDER,
+                      providerSessionId: input.providerSessionId,
+                      cause,
+                    }),
+                ),
+              );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
           settings: resolvedRuntime?.config ?? adapterOptions.settings,
-          environment: resolvedRuntime?.environment ?? adapterOptions.environment,
+          environment: yield* forgeReach.environment(
+            input.runtimePolicy.cwd,
+            resolvedRuntime?.environment ?? adapterOptions.environment,
+          ),
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
@@ -9550,6 +9587,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
           // Exec sessions, background terminals and subagents all live in the app-server process.
           backgroundTasksEndWithProcess: true,
+          ...(adapterOptions.launchCredential === undefined
+            ? {}
+            : {
+                // Codex keeps the token it launched with, so a new sign-in or refresh needs a new
+                // app-server; the session manager restarts this one at the next idle turn boundary.
+                credentialChanged: adapterOptions.launchCredential.pipe(
+                  Effect.map((current) => current !== launchedCredential),
+                  Effect.catchCause((cause) =>
+                    Effect.logWarning("Could not read the Codex account's sign-in.", cause).pipe(
+                      Effect.as(false),
+                    ),
+                  ),
+                ),
+              }),
           // Idle release can beat delayed subagent resumes: Codex reports them completed between turns with no resume-expected signal.
           hasPendingBackgroundWork: Effect.gen(function* () {
             for (const items of (yield* Ref.get(runningCommandItemsByTurn)).values()) {

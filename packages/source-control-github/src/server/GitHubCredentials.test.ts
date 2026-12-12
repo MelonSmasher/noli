@@ -14,6 +14,7 @@ import {
   SecretProviderKind,
   VcsProcessTimeoutError,
 } from "@noli/contracts";
+import type * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import type * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import { applyServerSettingsPatch } from "@noli/shared/serverSettings";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
@@ -41,6 +42,7 @@ function harness(
   tokens: Record<string, string> = {},
   activeLogin: string | null = "personal",
   tokenTimesOut = false,
+  login: ManagedCli.ManagedCliLogin = { kind: "own" },
 ) {
   const calls: Array<ReadonlyArray<string>> = [];
   const answer: SourceControlHost.SourceControlHost["Service"]["process"]["run"] = (input) =>
@@ -113,6 +115,7 @@ function harness(
           sourceControlHosts: { github: { hosts: hostSettings(hosts), tokens } },
         }),
         process: { run },
+        managedLogin: () => login,
       }),
     ),
     Layer.provide(NodeCrypto.layer),
@@ -231,6 +234,65 @@ describe("GitHubCredentials", () => {
       yield* Effect.flip(credentials.get("github.com"));
       expect(tokenRuns()).toBe(2);
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("ranks the bound account, then the Settings token, then GH_TOKEN and gh", () => {
+    vi.stubEnv("GH_TOKEN", "env-token");
+    const bound = harness({}, [], { "github.com": "saved-token" }, "personal", false, {
+      kind: "account",
+      login: "octo",
+      token: Redacted.make("gho_bound"),
+    });
+    const saved = harness({}, [], { "github.com": "saved-token" });
+    const own = harness();
+    return Effect.gen(function* () {
+      const fromBound = yield* GitHubCredentials.GitHubCredentials.pipe(
+        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.provide(bound.layer),
+      );
+      expect(Redacted.value(fromBound.token)).toBe("gho_bound");
+      expect(fromBound.source).toBe("managed");
+      expect(fromBound.account).toBe("octo");
+      expect(bound.calls).toEqual([]);
+
+      const fromSettings = yield* GitHubCredentials.GitHubCredentials.pipe(
+        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.provide(saved.layer),
+      );
+      expect(fromSettings.source).toBe("settings");
+
+      const fromEnv = yield* GitHubCredentials.GitHubCredentials.pipe(
+        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.provide(own.layer),
+      );
+      expect(fromEnv.source).toBe("env");
+    });
+  });
+
+  it.effect("carries no credential when nothing is bound and this machine's login is off", () => {
+    vi.stubEnv("GH_TOKEN", "env-token");
+    const none = harness({}, [], {}, "personal", false, { kind: "none" });
+    const saved = harness({}, [], { "github.com": "saved-token" }, "personal", false, {
+      kind: "none",
+    });
+    return Effect.gen(function* () {
+      const error = yield* GitHubCredentials.GitHubCredentials.pipe(
+        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.flip,
+        Effect.provide(none.layer),
+      );
+      expect(error._tag).toBe("GitHubNotSignedInError");
+      expect(error.message).toContain("Use this machine's own gh and glab login");
+      // Neither GH_TOKEN nor gh was asked.
+      expect(none.calls).toEqual([]);
+
+      // A token the user saved in Settings is not this machine's login, so it still serves.
+      const fromSettings = yield* GitHubCredentials.GitHubCredentials.pipe(
+        Effect.flatMap((credentials) => credentials.get("github.com")),
+        Effect.provide(saved.layer),
+      );
+      expect(fromSettings.source).toBe("settings");
+    });
   });
 
   it.effect("uses a token saved in Settings before GH_TOKEN and gh", () => {

@@ -190,8 +190,12 @@ import * as FleetSecrets from "./fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as FleetAccounts from "./fleet/FleetAccounts.ts";
+import * as AccountRefresher from "./accounts/AccountRefresher.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
+import * as ForgeGitCredentials from "./forge/ForgeGitCredentials.ts";
+import * as ForgeProfiles from "./forge/ForgeProfiles.ts";
+import * as ForgeAgentReach from "./provider/ForgeAgentReach.ts";
 import * as AgentInstructions from "./provider/AgentInstructions.ts";
 import * as BundledSkills from "./provider/BundledSkills.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
@@ -703,6 +707,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderUsageLimitsIngestion.layer,
   ManagedTools.layer,
   AccountSignIn.layer,
+  // Writes renewed sign-ins through the provider host, so the account's generation follows.
+  AccountRefresher.layer.pipe(Layer.provide(ProviderHostLive.layer)),
   ForgeAccounts.layer,
   AgentInstructions.layer,
   BundledSkills.layer,
@@ -737,8 +743,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     ),
   ),
   // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-  // reference, so the runtime layer shares it.
-  Layer.provideMerge(ProviderInstallationGate.layer),
+  // reference, so the runtime layer shares it. Forge reach sits below hydration and the
+  // terminals too: both lay a session's forge account over its environment.
+  Layer.provideMerge(Layer.merge(ProviderInstallationGate.layer, ForgeAgentReach.layer)),
   // Provider hydration builds the Claude runner, which reports agents to the same scanner the
   // terminal and preview layers share.
   Layer.provideMerge(layerPortScanner),
@@ -775,6 +782,16 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(Layer.merge(AssetSigner.layer, WorkspacePreviewRevisions.layer)),
   // Accounts project to provider instances and terminals, and remove their vault entries.
   Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(layerFleetAccounts))),
+  // Above forge reach and the drivers, which bind through it, and built before them, so the
+  // project lookup is in place when the binder reads it. The server's own git calls get the
+  // bound accounts' credential helpers.
+  Layer.provideMerge(
+    ForgeGitCredentials.layerServerGitCredentials.pipe(
+      Layer.provideMerge(ForgeProfiles.layer),
+      Layer.provideMerge(ForgeProfiles.layerProjectLookup.pipe(Layer.provide(ProjectStore.layer))),
+      Layer.provide(Layer.merge(layerServerSettings, layerPersistence)),
+    ),
+  ),
   Layer.provideMerge(ServerSecretStore.layer),
   // The managed-tool store and its shared state: drivers, terminals, source control and the
   // managed-tools service all lease from the one store.

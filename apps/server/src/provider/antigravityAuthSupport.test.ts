@@ -138,23 +138,16 @@ describe("Antigravity process environment", () => {
     expect(vertexKey.GOOGLE_API_KEY).toBe("vertex-secret");
     expect(vertexKey.GEMINI_API_KEY).toBeUndefined();
 
-    const business = spawnFor({
-      authMethod: "oauth-business",
+    // File token storage keeps every sign-in out of the keyring; no method pretends to run over SSH.
+    const personal = spawnFor({
+      authMethod: "oauth-personal",
       apiKey: "ignored",
       gcpProject: "proj",
       gcpLocation: "us-central1",
     });
-    expect(business.GEMINI_API_KEY).toBeUndefined();
-    expect(business.GOOGLE_API_KEY).toBeUndefined();
-
-    // File token storage keeps every sign-in out of the keyring; no method pretends to run over SSH.
-    const personal = spawnFor({
-      authMethod: "oauth-personal",
-      apiKey: "",
-      gcpProject: "",
-      gcpLocation: "",
-    });
-    for (const env of [geminiKey, vertexKey, business, personal]) {
+    expect(personal.GEMINI_API_KEY).toBeUndefined();
+    expect(personal.GOOGLE_API_KEY).toBeUndefined();
+    for (const env of [geminiKey, vertexKey, personal]) {
       expect(env.SSH_CONNECTION).toBeUndefined();
       expect(env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE).toBe("1");
     }
@@ -298,24 +291,28 @@ describe("Antigravity sign-in errors", () => {
 
 describe("Antigravity stdout compatibility", () => {
   it.effect(
-    "handles fragmented login lines between JSON messages without changing protocol bytes",
+    "keeps fragmented protocol bytes and reads a fragmented login line as a sign-in error",
     () =>
       Effect.gen(function* () {
-        const urls: string[] = [];
         const jsonBefore = '{"jsonrpc":"2.0","id":1,"result":{}}\r\n';
         const jsonAfter = '{"jsonrpc":"2.0","id":2,"result":{"text":"café"}}\n';
-        const chunks = [
-          encode(`${jsonBefore}${ANTIGRAVITY_AUTH_STDOUT_PREFIX.slice(0, 7)}`),
-          encode(ANTIGRAVITY_AUTH_STDOUT_PREFIX.slice(7)),
-          encode(authorizationUrl.slice(0, 40)),
-          encode(`${authorizationUrl.slice(40)}\r`),
-          encode(`\n${jsonAfter}`),
-        ];
-        const result = yield* makeAntigravityStdoutTransform({
-          onAuthorizationUrl: (url) => Effect.sync(() => void urls.push(url)),
-        })(Stream.fromIterable(chunks)).pipe(Stream.decodeText(), Stream.mkString);
-        expect(result).toBe(`${jsonBefore}${jsonAfter}`);
-        expect(urls).toEqual([authorizationUrl]);
+        const passed = yield* makeAntigravityStdoutTransform()(
+          Stream.fromIterable([
+            encode(jsonBefore.slice(0, 10)),
+            encode(`${jsonBefore.slice(10)}${jsonAfter}`),
+          ]),
+        ).pipe(Stream.decodeText(), Stream.mkString);
+        expect(passed).toBe(`${jsonBefore}${jsonAfter}`);
+        const error = yield* makeAntigravityStdoutTransform()(
+          Stream.fromIterable([
+            encode(`${jsonBefore}${ANTIGRAVITY_AUTH_STDOUT_PREFIX.slice(0, 7)}`),
+            encode(ANTIGRAVITY_AUTH_STDOUT_PREFIX.slice(7)),
+            encode(authorizationUrl.slice(0, 40)),
+            encode(`${authorizationUrl.slice(40)}\r`),
+            encode(`\n${jsonAfter}`),
+          ]),
+        ).pipe(Stream.runDrain, Effect.flip);
+        expect(isAntigravitySignInRequiredError(error)).toBe(true);
       }),
   );
 
@@ -348,19 +345,17 @@ describe("Antigravity stderr compatibility", () => {
     }),
   );
 
-  it.effect("forwards a fragmented browser-helper URL without exposing other stderr", () =>
+  it.effect("reads a fragmented browser-helper URL as a sign-in error, not other stderr", () =>
     Effect.gen(function* () {
-      const urls: string[] = [];
       const markerLine = `${ANTIGRAVITY_AUTH_BROWSER_MARKER}${encodeUnknownJson(authorizationUrl)}\n`;
-      const handleStderr = makeAntigravityStderrHandler({
-        onAuthorizationUrl: (url) => Effect.sync(() => void urls.push(url)),
-      });
+      const handleStderr = makeAntigravityStderrHandler();
 
       yield* handleStderr(`native log\n${markerLine.slice(0, 12)}`);
       yield* handleStderr(markerLine.slice(12, 70));
-      yield* handleStderr(`${markerLine.slice(70)}another native log\n`);
-
-      expect(urls).toEqual([authorizationUrl]);
+      const error = yield* handleStderr(`${markerLine.slice(70)}another native log\n`).pipe(
+        Effect.flip,
+      );
+      expect(isAntigravitySignInRequiredError(error)).toBe(true);
     }),
   );
 });

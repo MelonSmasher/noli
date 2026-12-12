@@ -211,8 +211,12 @@ describe("Antigravity sign-in", () => {
       yield* Fiber.join(completed);
 
       expect(JSON.parse(f.vault() ?? "null")).toEqual({ format: "antigravity", data: TOKEN });
-      // Sessions still launch from the full token file until spike S9 decides otherwise.
-      expect(yield* f.readFile(f.launchTokenPath)).toBe(yield* f.readFile(f.homeTokenPath));
+      // Sessions launch without the refresh token, and the client's own copy is gone.
+      const { refresh_token: _refreshToken, ...accessOnly } = TOKEN.token;
+      const launchToken = yield* f.readFile(f.launchTokenPath);
+      expect(launchToken).not.toContain("refresh_token");
+      expect(JSON.parse(launchToken)).toEqual({ ...TOKEN, token: accessOnly });
+      expect(yield* f.readFile(f.homeTokenPath)).toBe("");
       expect((yield* readAntigravityToken(f.launchTokenPath))?.email).toBe("user@example.com");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

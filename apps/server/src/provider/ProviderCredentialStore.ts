@@ -11,6 +11,10 @@ const accountSecretRef = (accountId: AccountId, namespace: string) =>
 
 /** Antigravity's exported token file, `{ format: "antigravity", data }`, kept after each sign-in. */
 export const ANTIGRAVITY_CREDENTIAL_NAMESPACE = "antigravity";
+/** A Claude subscription sign-in, `{ format: "claude-code", data: { claudeAiOauth } }`; it lives nowhere else. */
+export const CLAUDE_CREDENTIAL_NAMESPACE = "claude";
+/** A Codex ChatGPT sign-in, `{ format: "codex", data: <auth.json> }`; it lives nowhere else. */
+export const CODEX_CREDENTIAL_NAMESPACE = "codex";
 /** The Gemini API key of an Antigravity API-key account; it lives nowhere else. */
 export const ANTIGRAVITY_API_KEY_NAMESPACE = "antigravity-api-key";
 /** The Anthropic API key of a Claude API-key account. */
@@ -27,6 +31,8 @@ const ACCOUNT_CREDENTIAL_NAMESPACES = [
   "codex-chatgpt",
   "codex-chatgpt-registration",
   ANTIGRAVITY_CREDENTIAL_NAMESPACE,
+  CLAUDE_CREDENTIAL_NAMESPACE,
+  CODEX_CREDENTIAL_NAMESPACE,
   ANTIGRAVITY_API_KEY_NAMESPACE,
   CLAUDE_API_KEY_NAMESPACE,
   CODEX_API_KEY_NAMESPACE,

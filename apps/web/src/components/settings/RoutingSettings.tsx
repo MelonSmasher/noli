@@ -37,9 +37,6 @@ import {
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
-/** Spike S14 measures how fast the judge answers; automatic selection stays off until it has. */
-const JUDGE_SPEED_CHECKED = false;
-
 const AUTO_EFFORT_CAPS = {
   low: msg({ context: "reasoning level" })`Low`,
   medium: msg({ context: "reasoning level" })`Medium`,
@@ -122,7 +119,6 @@ export function RoutingSettings({
   const autoEffortOn = autoEffortDrivers.some((driver) => policy.autoEffort.enabled[driver]);
   const autoModelAvailable =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.autoModel === true;
-  const autoLocked = readOnly || !JUDGE_SPEED_CHECKED;
 
   return (
     <>
@@ -236,10 +232,7 @@ export function RoutingSettings({
           }
         />
       </SettingsSection>
-      <SettingsSection
-        title={gt`Automatic selection`}
-        description={JUDGE_SPEED_CHECKED ? null : gt`Needs a judge speed check`}
-      >
+      <SettingsSection title={gt`Automatic selection`}>
         {autoEffortDrivers.map((driver) => {
           const provider = PROVIDER_DISPLAY_NAMES[driver] ?? driver;
           return (
@@ -252,7 +245,7 @@ export function RoutingSettings({
               control={
                 <Switch
                   checked={policy.autoEffort.enabled[driver] === true}
-                  disabled={autoLocked}
+                  disabled={readOnly}
                   onCheckedChange={(enabled) =>
                     updatePolicy({
                       autoEffort: {
@@ -275,7 +268,7 @@ export function RoutingSettings({
           control={
             <Select
               value={policy.autoEffort.maxEffort}
-              disabled={autoLocked || !autoEffortOn}
+              disabled={readOnly || !autoEffortOn}
               onValueChange={(value) => {
                 if (isAutoEffortCap(value)) {
                   updatePolicy({ autoEffort: { ...policy.autoEffort, maxEffort: value } });
@@ -311,7 +304,7 @@ export function RoutingSettings({
           control={
             <Switch
               checked={policy.autoModel.forNewThreads}
-              disabled={autoLocked || !autoModelAvailable}
+              disabled={readOnly || !autoModelAvailable}
               onCheckedChange={(forNewThreads) =>
                 updatePolicy({ autoModel: { ...policy.autoModel, forNewThreads } })
               }

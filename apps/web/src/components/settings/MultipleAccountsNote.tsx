@@ -9,12 +9,10 @@ import { Alert, AlertDescription } from "../ui/alert";
 const MULTIPLE_ACCOUNTS_FAQ_URL =
   "https://github.com/melonsmasher/noli/blob/main/docs/user/faq.md#can-i-add-a-bunch-of-accounts-for-one-provider";
 
-const PROVIDER_NAMES = new Map<string, string>([
-  ["codex", "Codex"],
-  ["claudeAgent", "Claude"],
-]);
+// Claude accounts each keep their sign-in in Noli's vault, so only Codex still shares one.
+const PROVIDER_NAMES = new Map<string, string>([["codex", "Codex"]]);
 
-/** Shown while adding a Claude or Codex account when the environment already has one signed in. */
+/** Shown while adding a Codex account when the environment already has one signed in. */
 export function MultipleAccountsNote({
   environmentId,
   driver,

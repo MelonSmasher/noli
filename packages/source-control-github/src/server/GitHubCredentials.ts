@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 
 import * as HostProcess from "@noli/shared/HostProcess";
 
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import { readSourceControlHostSettings } from "@noli/source-control-core/shared/definition";
 import {
@@ -34,14 +35,15 @@ export const GH_PROCESS_CONCURRENCY = { key: "gh", limit: 4 } as const;
 const TOKEN_TTL = Duration.minutes(5);
 const MISSING_TTL = Duration.seconds(10);
 
-export const GitHubCredentialSource = Schema.Literals(["settings", "app", "env", "gh"]);
+/** Highest first: `managed` (the bound forge account), `settings`, `app`, then `env` and `gh`. */
+export const GitHubCredentialSource = Schema.Literals(["managed", "settings", "app", "env", "gh"]);
 export type GitHubCredentialSource = typeof GitHubCredentialSource.Type;
 
 export interface GitHubCredential {
   readonly host: string;
   readonly token: Redacted.Redacted<string>;
   readonly source: GitHubCredentialSource;
-  /** The gh login the token belongs to, when gh named it. */
+  /** The login the token belongs to, when gh or the bound account named it. */
   readonly account?: string;
   readonly fingerprint: string;
 }
@@ -70,6 +72,8 @@ export function credentialAccessHint(input: {
   const { host, source, account } = input;
   const as = account === undefined ? "" : ` (account ${account})`;
   switch (source) {
+    case "managed":
+      return `Noli used the account bound to ${host}${as}. If another account can see it, bind that account in ${SETTINGS}.`;
     case "gh":
       return `Noli used ${account === undefined ? "the active gh account" : `the gh account ${account}`} for ${host}. If another account can see it, pick that account in ${SETTINGS}.`;
     case "settings":
@@ -94,12 +98,20 @@ export class GitHubCliMissingError extends Schema.TaggedError<GitHubCliMissingEr
 
 export class GitHubNotSignedInError extends Schema.TaggedError<GitHubNotSignedInError>()(
   "GitHubNotSignedInError",
-  { host: Schema.String, account: Schema.optional(Schema.String) },
+  {
+    host: Schema.String,
+    account: Schema.optional(Schema.String),
+    /** No account is bound to the host and this machine's own login is off. */
+    noAccount: Schema.optional(Schema.Boolean),
+  },
 ) {
   override get message(): string {
+    if (this.noAccount === true) {
+      return `No GitHub account for ${this.host}: add one in ${SETTINGS}, or turn on "Use this machine's own gh and glab login" there.`;
+    }
     return this.account === undefined
       ? `No GitHub credential for ${this.host}: run \`gh auth login --hostname ${this.host}\`.`
-      : `No GitHub credential for ${this.account} on ${this.host}: run \`gh auth login --hostname ${this.host}\` for that account or pick another in Settings → Source control & issues.`;
+      : `No GitHub credential for ${this.account} on ${this.host}: run \`gh auth login --hostname ${this.host}\` for that account or pick another in ${SETTINGS}.`;
   }
 }
 
@@ -141,12 +153,19 @@ export type GitHubCredentialUnavailableError =
 export class GitHubCredentials extends Context.Service<
   GitHubCredentials,
   {
+    /**
+     * Every source in order: the bound account, the token saved in Settings, then (only when the
+     * user allows this machine's own login) `GH_TOKEN` and `gh`'s own login. With a `checkout`,
+     * the bound account is that checkout's project's; without one, the host's.
+     */
     readonly get: (
       host: string,
+      checkout?: string | null,
     ) => Effect.Effect<GitHubCredential, GitHubCredentialUnavailableError>;
-    /** The token saved in Settings for `host`, which outranks every other source. */
-    readonly saved: (
+    /** The sources that outrank the app sign-in: the bound account, then the Settings token. */
+    readonly preferred: (
       host: string,
+      checkout?: string | null,
     ) => Effect.Effect<
       Option.Option<GitHubCredential>,
       GitHubHostDisabledError | GitHubNotSignedInError | SettingsSecretUnresolvedError
@@ -190,6 +209,7 @@ export function environmentToken(
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const process = yield* makeGhProcess;
+  const cli = yield* ManagedCli.ManagedCli;
   const crypto = yield* Digest.Digest;
   const environment = yield* HostProcess.Environment;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
@@ -346,30 +366,57 @@ export const make = Effect.gen(function* () {
           : MISSING_TTL,
   });
 
-  const saved = Effect.fn("GitHubCredentials.saved")(function* (rawHost: string) {
+  /** The bound account, then the Settings token; and whether this machine's own login may follow. */
+  const ranked = Effect.fn("GitHubCredentials.ranked")(function* (
+    rawHost: string,
+    checkout: string | null | undefined,
+  ) {
     const host = normalizeHost(rawHost);
     if (!isGitHubHost(host)) return yield* new GitHubNotSignedInError({ host });
     if ((yield* hostChoice(host))?.enabled === false) {
       return yield* new GitHubHostDisabledError({ host });
     }
+    const login = yield* cli.login("gh", host, checkout ?? undefined);
+    if (login.kind === "account") {
+      const token = Redacted.value(login.token);
+      return {
+        host,
+        ownLogin: false,
+        credential: Option.some<GitHubCredential>({
+          host,
+          token: login.token,
+          source: "managed",
+          account: login.login,
+          fingerprint: yield* fingerprintOf(host, token),
+        }),
+      };
+    }
     const token = yield* savedToken(host);
-    if (token === null) return Option.none<GitHubCredential>();
-    return Option.some<GitHubCredential>({
+    return {
       host,
-      token: Redacted.make(token),
-      source: "settings",
-      fingerprint: yield* fingerprintOf(host, token),
-    });
+      ownLogin: login.kind === "own",
+      credential:
+        token === null
+          ? Option.none<GitHubCredential>()
+          : Option.some<GitHubCredential>({
+              host,
+              token: Redacted.make(token),
+              source: "settings",
+              fingerprint: yield* fingerprintOf(host, token),
+            }),
+    };
   });
 
   return GitHubCredentials.of({
-    get: Effect.fn("GitHubCredentials.get")(function* (rawHost) {
-      const host = normalizeHost(rawHost);
-      const fromSettings = yield* saved(host);
-      if (Option.isSome(fromSettings)) return fromSettings.value;
+    get: Effect.fn("GitHubCredentials.get")(function* (rawHost, checkout) {
+      const { host, ownLogin, credential } = yield* ranked(rawHost, checkout);
+      if (Option.isSome(credential)) return credential.value;
+      if (!ownLogin) return yield* new GitHubNotSignedInError({ host, noAccount: true });
       return yield* Cache.get(cache, cacheKey(host, (yield* hostChoice(host))?.account));
     }),
-    saved,
+    preferred: Effect.fn("GitHubCredentials.preferred")(function* (rawHost, checkout) {
+      return (yield* ranked(rawHost, checkout)).credential;
+    }),
     fingerprint: fingerprintOf,
     invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {
       const host = normalizeHost(rawHost);

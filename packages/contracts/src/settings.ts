@@ -858,7 +858,6 @@ export type ClaudeSettings = typeof ClaudeSettings.Type;
 
 export const ANTIGRAVITY_AUTH_METHODS = [
   { value: "oauth-personal", label: "Google account" },
-  { value: "oauth-business", label: "Gemini Enterprise" },
   { value: "gemini-api-key", label: "Gemini API key" },
   { value: "agent-platform", label: "Agent Platform (Vertex AI)" },
 ] as const satisfies ReadonlyArray<ProviderSettingsFormOption>;
@@ -866,9 +865,20 @@ export const AntigravityAuthMethod = Schema.Literals(
   ANTIGRAVITY_AUTH_METHODS.map((method) => method.value),
 );
 export type AntigravityAuthMethod = typeof AntigravityAuthMethod.Type;
+// Gemini Enterprise signed in through agy's own browser flow, which left the refresh token in the
+// session profile; `agy login` has no business sign-in, so such an instance signs in with Google.
+const LegacyAntigravityBusinessAuth = Schema.Literal("oauth-business").pipe(
+  Schema.decodeTo(
+    AntigravityAuthMethod,
+    SchemaTransformation.transform({
+      decode: (): AntigravityAuthMethod => "oauth-personal",
+      encode: () => "oauth-business" as const,
+    }),
+  ),
+);
 const antigravityGcpFieldVisibility = {
   field: "authMethod",
-  values: ["oauth-business", "agent-platform"],
+  values: ["agent-platform"],
 } satisfies ProviderSettingsFormAnnotation["visibleWhen"];
 
 export const AntigravitySettings = makeProviderSettingsSchema(
@@ -877,12 +887,12 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    authMethod: AntigravityAuthMethod.pipe(
+    authMethod: Schema.Union([AntigravityAuthMethod, LegacyAntigravityBusinessAuth]).pipe(
       Schema.withDecodingDefault(Effect.succeed("oauth-personal" as const)),
       Schema.annotateKey({
         title: "Sign-in method",
         description:
-          "Google account and Gemini Enterprise use your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
+          "A Google account uses your existing plan. Gemini API key and Agent Platform charge per use to your key or Google Cloud project.",
         providerSettingsForm: {
           control: "select",
           options: ANTIGRAVITY_AUTH_METHODS,
@@ -908,8 +918,7 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "GCP project",
-        description:
-          "Required for Gemini Enterprise. Agent Platform uses it when no API key is set.",
+        description: "Agent Platform uses it when no API key is set.",
         providerSettingsForm: {
           placeholder: "my-project-id",
           clearWhenEmpty: "omit",
@@ -921,7 +930,7 @@ export const AntigravitySettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "GCP location",
-        description: "Region for Gemini Enterprise or Agent Platform.",
+        description: "Region for Agent Platform.",
         providerSettingsForm: {
           placeholder: "us-central1",
           clearWhenEmpty: "omit",
@@ -1260,7 +1269,12 @@ export const ProjectSettingsOverrides = Schema.Struct({
   // Sparse: merged per name over the environment's value, not a replacement.
   mcpServers: ForwardCompatibleOptional(McpServerProjectOverrides),
   disabledSkills: ForwardCompatibleOptional(DisabledSkillsProjectOverride),
-} satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
+  /** Per host, ahead of the environment's `forgeHostAccounts`; unnamed hosts keep that default. */
+  forgeHostAccounts: Schema.optionalKey(Schema.Record(Schema.String, AccountId)),
+} satisfies Record<
+  ProjectScopedServerSettingKey | "providerInstances" | "forgeHostAccounts",
+  unknown
+>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
@@ -1636,12 +1650,17 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
   /**
-   * The forge account whose `gh` or `glab` profile serves each host, by host name. An unbound host
-   * runs on this machine's own login.
+   * The forge account whose `gh` or `glab` profile serves each host, by host name. A project's own
+   * `forgeHostAccounts` override goes ahead of it.
    */
   forgeHostAccounts: Schema.Record(Schema.String, AccountId).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /**
+   * Lets a forge call with no bound account use this machine's own `gh` and `glab` login and the
+   * server's `GH_TOKEN`-style variables. Off: such a call carries no credential. Not replicated.
+   */
+  useOwnForgeLogin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // User-chosen ids preserve rows across edits; undecodable entries round-trip untouched.
   usageLimitSources: Schema.Record(UsageLimitSourceId, UsageLimitSourceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2292,6 +2311,7 @@ export const ServerSettingsPatch = Schema.Struct({
   offeredSourceControlProviders: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
   // Merge per host; null unbinds it.
   forgeHostAccounts: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(AccountId))),
+  useOwnForgeLogin: Schema.optionalKey(Schema.Boolean),
   // Replace whole maps to avoid half-merged driver configs.
   providerInstances: Schema.optionalKey(Schema.Record(ProviderInstanceId, ProviderInstanceConfig)),
   // Merge per source to avoid racing other edits; null removes an entry.

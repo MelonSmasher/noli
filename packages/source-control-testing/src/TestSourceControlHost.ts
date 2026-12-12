@@ -24,6 +24,12 @@ export interface TestSourceControlHostOptions {
   readonly git?: Partial<SourceControlHost.SourceControlHost["Service"]["git"]>;
   /** The managed executable of each host CLI; by default its bare name, so runs keep `command`. */
   readonly managedCli?: (tool: ManagedCli.ManagedCliTool) => string | null;
+  /** Whose credential a forge call to `host` carries; by default this machine's own login. */
+  readonly managedLogin?: (
+    tool: ManagedCli.ManagedCliTool,
+    host: string,
+    checkout: string | undefined,
+  ) => ManagedCli.ManagedCliLogin;
 }
 
 export type TestSourceControlHostServices =
@@ -79,6 +85,8 @@ export const layer = (
         Context.add(ManagedCli.ManagedCli, {
           resolve: (tool) => Effect.succeed(resolve(tool)),
           environment: (_tool, input) => Effect.succeed(input.env ?? {}),
+          login: (tool, host, checkout) =>
+            Effect.succeed(options.managedLogin?.(tool, host, checkout) ?? { kind: "own" }),
         }),
         Context.add(TestSourceControlHostSettings, {
           update: (patch) => Effect.asVoid(update(patch)),

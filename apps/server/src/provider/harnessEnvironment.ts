@@ -1,8 +1,7 @@
 /**
- * One rule for the environment each harness inherits from the host: the variables that would
- * change that harness's sign-in or endpoint are removed, so it runs on the account Noli launches
- * it with. Other vendors' variables, `GH_*`, `GITHUB_*`, `AWS_*`, D-Bus and `PATH` stay: the
- * user's own project tools may need them.
+ * One rule for the environment each harness inherits from the host: its own sign-in and endpoint
+ * variables go, so it runs on Noli's account. `GH_*`, `GITHUB_*`, D-Bus and `PATH` stay for the
+ * user's tools; forge tokens go only for a session bound to a forge account (`scrubForgeTokens`).
  */
 export type ScrubbedHarness = "claude" | "codex" | "antigravity";
 
@@ -52,6 +51,29 @@ export function scrubHarnessEnvironment(
   for (const [key, value] of Object.entries(environment)) {
     const upper = key.toUpperCase();
     if (names.includes(upper) || prefixes.some((prefix) => upper.startsWith(prefix))) continue;
+    scrubbed[key] = value;
+  }
+  return scrubbed;
+}
+
+/**
+ * The host's tokens each forge client reads ahead of its config file. A session bound to a forge
+ * account drops them for that client, so `gh` or `glab` acts as the bound account.
+ */
+export const FORGE_TOKEN_VARIABLES = {
+  gh: ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"],
+  glab: ["GITLAB_TOKEN", "GL_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"],
+} as const;
+
+/** `environment` without the token variables of `tools`, the clients bound to a forge account. */
+export function scrubForgeTokens(
+  tools: ReadonlyArray<keyof typeof FORGE_TOKEN_VARIABLES>,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const names = new Set<string>(tools.flatMap((tool) => FORGE_TOKEN_VARIABLES[tool]));
+  const scrubbed: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(environment)) {
+    if (names.has(key.toUpperCase())) continue;
     scrubbed[key] = value;
   }
   return scrubbed;

@@ -65,6 +65,7 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+import * as ForgeAgentReach from "../provider/ForgeAgentReach.ts";
 import { terminalOutputStream } from "./OutputProtocol.ts";
 import * as PtyAdapter from "@noli/shared/PtyAdapter";
 
@@ -332,7 +333,10 @@ const createManager = (
         ...(options.resolveProviderInstanceEnvironment !== undefined
           ? { resolveProviderInstanceEnvironment: options.resolveProviderInstanceEnvironment }
           : {}),
-      }).pipe(Effect.provideService(SpawnExecutableResolution, (command) => command));
+      }).pipe(
+        Effect.provideService(SpawnExecutableResolution, (command) => command),
+        Effect.provide(ForgeAgentReach.layerNone),
+      );
       const eventsRef = yield* Ref.make<ReadonlyArray<TerminalEvent>>([]);
       const unsubscribe = yield* manager.subscribe((event) =>
         Ref.update(eventsRef, (events) => [...events, event]),
@@ -2211,11 +2215,52 @@ it.layer(
           stateDir: "/noli-base/userdata",
           rawProviderInstanceId: terminalInstanceId,
           env: { [name]: "/home/me/.own-home" },
+          readClaudeCredential: () => Effect.succeedNone,
         });
 
         expect(environment.env[name]).toBe(expectedHome);
         // A sign-in terminal runs the CLI Settings → Tools installed, not another copy on PATH.
         expect(environment.env.PATH?.startsWith(`${managedBin}:`)).toBe(true);
+      }).pipe(Effect.provide(ServerSettings.layerTest())),
+  );
+
+  it.effect(
+    "gives a Claude account's terminal its access token from the vault, never a refresh token",
+    () =>
+      Effect.gen(function* () {
+        const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          accounts: [terminalAccount("claude")],
+          serverSettings: yield* ServerSettings.ServerSettingsService,
+          path: yield* Path.Path,
+          baseDir: "/noli-base",
+          stateDir: "/noli-base/userdata",
+          rawProviderInstanceId: terminalInstanceId,
+          env: undefined,
+          readClaudeCredential: (accountId) =>
+            Effect.succeed(
+              accountId === terminalAccountId
+                ? Option.some(
+                    new TextEncoder().encode(
+                      JSON.stringify({
+                        format: "claude-code",
+                        data: {
+                          claudeAiOauth: {
+                            accessToken: "claude-access-token",
+                            refreshToken: "claude-refresh-token",
+                            expiresAt: 4_000_000_000_000,
+                          },
+                        },
+                      }),
+                    ),
+                  )
+                : Option.none(),
+            ),
+        });
+
+        expect(environment.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("claude-access-token");
+        expect(environment.env.CLAUDE_CONFIG_DIR).toBe("/noli-base/userdata/providers/claude/home");
+        expect(JSON.stringify(environment.env)).not.toContain("claude-refresh-token");
       }).pipe(Effect.provide(ServerSettings.layerTest())),
   );
 

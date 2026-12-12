@@ -1,23 +1,42 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { it } from "@effect/vitest";
 import {
   AUTO_EFFORT_CHOICE_ID,
   MessageId,
   type ModelSelection,
+  type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunAttemptId,
   RunId,
   type ServerProvider,
   ThreadId,
   withAutoEffortChoice,
 } from "@noli/contracts";
+import type { ProviderInstance } from "@noli/provider-core/server/driver";
+import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
+import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { describe, expect } from "vite-plus/test";
 
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as AccountResolver from "./AccountResolver.ts";
 import {
   AUTO_EFFORT_MIN_CONFIDENCE,
+  AutoEffort,
   type AutoEffortInput,
+  layer as layerAutoEffort,
   newUserTask,
   previousAutoLevel,
   resolveAutoEffort,
@@ -330,5 +349,150 @@ describe("newUserTask", () => {
     expect(
       previousAutoLevel([{ ...previous, autoEffort: undefined } as OrchestrationV2Run], run()),
     ).toBeUndefined();
+  });
+});
+
+describe("AutoEffort.beginStartingRun", () => {
+  const threadId = ThreadId.make("thread-start");
+  const messageId = MessageId.make("message-start");
+  const run = {
+    id: RunId.make("run-start"),
+    threadId,
+    ordinal: 1,
+    userMessageId: messageId,
+    status: "starting",
+    activeAttemptId: RunAttemptId.make("attempt-start"),
+    rootNodeId: null,
+    providerInstanceId: codexInstance,
+    modelSelection: autoSelection(codexInstance, "reasoningEffort"),
+  } as unknown as OrchestrationV2Run;
+  const projection = {
+    thread: { id: threadId, projectId: ProjectId.make("project-start") },
+    runs: [run],
+    messages: [
+      {
+        id: messageId,
+        threadId,
+        role: "user",
+        text: "Fix the race in the session cache.",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+      },
+    ],
+    turnItems: [{ type: "user_message", messageId, inputIntent: "turn_start" }],
+  } as unknown as Parameters<AutoEffort["Service"]["beginStartingRun"]>[0];
+
+  /** A Codex judge source, whose deadline is 2.5 s. */
+  const codexSource: ProviderInstance = {
+    instanceId: ProviderInstanceId.make("codex"),
+    driverKind: ProviderDriverKind.make("codex"),
+    displayName: undefined,
+    enabled: true,
+    continuationIdentity: {
+      driverKind: ProviderDriverKind.make("codex"),
+      continuationKey: "codex",
+    },
+    get snapshot(): never {
+      throw new Error("The judge must not read a provider snapshot.");
+    },
+    get orchestrationAdapter(): never {
+      throw new Error("The judge must not start an adapter session.");
+    },
+    get textGeneration(): never {
+      throw new Error("The judge asks through text generation.");
+    },
+  };
+
+  /** Auto effort on for Codex; the real judge asks a source that answers "high" after `answerAfter`. */
+  const layer = (written: Array<OrchestrationV2DomainEvent>, answerAfter: Duration.Input) =>
+    layerAutoEffort.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          // oxlint-disable-next-line noli/no-mock-soup-in-tests -- auto effort writes only through writeIfRunCurrent; a SQLite event store would test projection writes, not the timing.
+          Layer.mock(EventSink.EventSinkV2)({
+            writeIfRunCurrent: (input) =>
+              Effect.sync(() => {
+                written.push(...input.events);
+                return { committed: true, storedEvents: [] };
+              }),
+          }),
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+          // oxlint-disable-next-line noli/no-mock-soup-in-tests -- auto effort reads only the provider snapshots it is given here.
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed(providers),
+          }),
+          Judge.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(
+                  TextGeneration.TextGeneration,
+                  TextGenerationOperations.fromRunner("FakeJudge", (request) =>
+                    Effect.sleep(answerAfter).pipe(
+                      Effect.andThen(
+                        TextGenerationOperations.decodeJsonReply(
+                          request,
+                          "FakeJudge",
+                          '{"effort": "high", "confidence": 0.9}',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Layer.succeed(
+                  AccountResolver.AccountResolver,
+                  AccountResolver.AccountResolver.of({
+                    resolve: ({ selection }) => Effect.succeed({ selection }),
+                  }),
+                ),
+                // oxlint-disable-next-line noli/no-mock-soup-in-tests -- the judge reads only its source's driver.
+                Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                  getInstance: () => Effect.succeed(codexSource),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Layer.provide(
+        ServerSettings.layerTest({
+          accountRouting: {
+            autoEffort: { enabled: { [ProviderDriverKind.make("codex")]: true } },
+          },
+        }),
+      ),
+    );
+
+  /** The session is ready 100 ms after the judge starts; the turn then waits for the judge. */
+  const settleAfterSessionOpens = (waitAfterReady: Duration.Input) =>
+    Effect.gen(function* () {
+      const starting = yield* (yield* AutoEffort).beginStartingRun(projection, run);
+      // The session opens at the default level, never at `auto`.
+      expect(sent(starting!.provisional.modelSelection, "reasoningEffort")).toBe("medium");
+      yield* TestClock.adjust("100 millis");
+      const settling = yield* starting!.settle(starting!.provisional).pipe(Effect.forkChild);
+      yield* TestClock.adjust(waitAfterReady);
+      return yield* Fiber.join(settling);
+    });
+
+  it.effect("applies a judge that answers after the session is ready, within its deadline", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("1900 millis");
+      expect(sent(settled!.modelSelection, "reasoningEffort")).toBe("high");
+      expect(settled?.autoEffort).toMatchObject({ level: "high", reason: "judged" });
+      expect(written).toMatchObject([{ type: "run.updated", payload: settled }]);
+    }).pipe(Effect.provide(layer(written, "2 seconds")));
+  });
+
+  it.effect("keeps the default level when the judge passes its deadline", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      // Codex's 2.5 s deadline ends the wait, not the source's 3 s answer.
+      const settled = yield* settleAfterSessionOpens("2400 millis");
+      expect(sent(settled!.modelSelection, "reasoningEffort")).toBe("medium");
+      expect(settled?.autoEffort).toMatchObject({ level: "medium", reason: "no_opinion" });
+      expect(written).toMatchObject([{ type: "run.updated", payload: settled }]);
+    }).pipe(Effect.provide(layer(written, "3 seconds")));
   });
 });

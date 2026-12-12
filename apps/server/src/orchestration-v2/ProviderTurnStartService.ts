@@ -929,13 +929,16 @@ export const layer: Layer.Layer<
     ) {
       const { runId, threadId } = input;
       const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
-      const run = projection.runs.find((candidate) => candidate.id === runId);
-      if (run === undefined) {
+      const storedRun = projection.runs.find((candidate) => candidate.id === runId);
+      if (storedRun === undefined) {
         return yield* new ProviderTurnStartError({ runId, cause: `Run ${runId} was not found.` });
       }
-      if (projection.thread.deletedAt != null || run.status !== "starting") {
+      if (projection.thread.deletedAt != null || storedRun.status !== "starting") {
         return;
       }
+      // The judge rates an `auto` effort while the session opens, which opens at the default level.
+      const startingAutoEffort = yield* autoEffort.beginStartingRun(projection, storedRun);
+      let run = startingAutoEffort?.provisional ?? storedRun;
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
@@ -1543,6 +1546,12 @@ export const layer: Layer.Layer<
       }
       const session = sessionResult.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+      // The turn waits for the judge at most until its deadline, which ran alongside the open.
+      if (startingAutoEffort !== undefined) {
+        const settled = yield* startingAutoEffort.settle(run);
+        if (settled === undefined) return;
+        run = settled;
+      }
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
       if (
@@ -3327,8 +3336,6 @@ export const layer: Layer.Layer<
           startingRun = run;
         };
         return yield* Effect.gen(function* () {
-          // Before the lease: the judge may take a moment, and no adapter may see `auto`.
-          yield* autoEffort.settleStartingRun(input);
           // Storage cleanup removes worktrees under the same lease. Only startup
           // holds it; the provider turn runs after it is released.
           const { thread } = yield* projectionStore.getThreadRecords(input.threadId, []);

@@ -80,15 +80,13 @@ const ANTIGRAVITY_PERSONAL_AUTH: AntigravityAuthConfig = {
 };
 
 export function antigravityAuthUsesBrowser(authMethod: AntigravityAuthMethod): boolean {
-  return authMethod === "oauth-personal" || authMethod === "oauth-business";
+  return authMethod === "oauth-personal";
 }
 
 export function antigravityAuthLabel(authMethod: AntigravityAuthMethod): string {
   switch (authMethod) {
     case "oauth-personal":
       return "Google account";
-    case "oauth-business":
-      return "Gemini Enterprise";
     case "gemini-api-key":
       return "Gemini API key";
     case "agent-platform":
@@ -100,10 +98,6 @@ export function antigravityAuthConfigIssue(auth: AntigravityAuthConfig): string 
   switch (auth.authMethod) {
     case "oauth-personal":
       return null;
-    case "oauth-business":
-      return auth.gcpProject && auth.gcpLocation
-        ? null
-        : "Gemini Enterprise needs a GCP project and location in the Antigravity provider settings.";
     case "gemini-api-key":
       return auth.apiKey ? null : "Enter a Gemini API key in the Antigravity provider settings.";
     case "agent-platform":
@@ -510,26 +504,15 @@ export function antigravityLoginResponse(
   return value;
 }
 
-export function makeAntigravityStdoutTransform(
-  input: {
-    readonly onAuthorizationUrl?: (
-      authorizationUrl: string,
-    ) => Effect.Effect<void, AcpErrors.AcpError>;
-  } = {},
-) {
+/** Google sign-in runs through `agy login`, so a link the agent prints means it needs a sign-in. */
+export function makeAntigravityStdoutTransform() {
   const handleLine = Effect.fn("antigravityAuthSupport.handleStdoutLine")(function* (
     line: Uint8Array,
   ) {
     if (!authPrefixBytes.every((byte, index) => line[index] === byte)) return [line];
     const message = new TextDecoder().decode(line).replace(/\r?\n$/, "");
-    const request = yield* parseAntigravityAuthorizationUrl(
-      message.slice(ANTIGRAVITY_AUTH_STDOUT_PREFIX.length),
-    );
-    if (!input.onAuthorizationUrl) {
-      return yield* authSupportError(ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE);
-    }
-    yield* input.onAuthorizationUrl(request.authorizationUrl);
-    return [];
+    yield* parseAntigravityAuthorizationUrl(message.slice(ANTIGRAVITY_AUTH_STDOUT_PREFIX.length));
+    return yield* authSupportError(ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE);
   });
 
   return (
@@ -576,13 +559,7 @@ export function makeAntigravityStdoutTransform(
     });
 }
 
-export function makeAntigravityStderrHandler(
-  input: {
-    readonly onAuthorizationUrl?: (
-      authorizationUrl: string,
-    ) => Effect.Effect<void, AcpErrors.AcpError>;
-  } = {},
-) {
+export function makeAntigravityStderrHandler() {
   let pending = "";
   // Untraced: this runs for every stderr line.
   const handleLine = Effect.fnUntraced(function* (line: string) {
@@ -598,10 +575,7 @@ export function makeAntigravityStderrHandler(
       Effect.flatMap(parseAntigravityAuthorizationUrl),
       Effect.matchEffect({
         onFailure: () => Effect.void,
-        onSuccess: (request) =>
-          input.onAuthorizationUrl
-            ? input.onAuthorizationUrl(request.authorizationUrl)
-            : Effect.fail(authSupportError(ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE)),
+        onSuccess: () => Effect.fail(authSupportError(ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE)),
       }),
     );
   });

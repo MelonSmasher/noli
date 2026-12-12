@@ -1,9 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
-import * as HostProcess from "@noli/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
 import { describe, expect, it } from "vite-plus/test";
@@ -16,19 +13,6 @@ const grant = (overrides: Record<string, unknown>) => ({
   resets_left: 1,
   usable_now: true,
   ...overrides,
-});
-
-const writeLogin = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const directory = yield* fs.makeTempDirectoryScoped();
-  yield* fs.writeFileString(
-    path.join(directory, ".credentials.json"),
-    '{"claudeAiOauth":{"accessToken":"oauth-token"}}',
-  );
-  const accountConfigPath = path.join(directory, ".claude.json");
-  yield* fs.writeFileString(accountConfigPath, '{"oauthAccount":{"organizationUuid":"org-1"}}');
-  return { configDir: directory, accountConfigPath };
 });
 
 const respond = (status: number, body: unknown) =>
@@ -75,7 +59,6 @@ describe("claudeResetCreditsToContract", () => {
 effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
   it.effect("reads the grants with the CLI's request", () =>
     Effect.gen(function* () {
-      const { configDir } = yield* writeLogin;
       const client = HttpClient.make((request) => {
         expect(request.method).toBe("GET");
         expect(request.url).toBe("https://api.anthropic.com/api/oauth/usage");
@@ -92,8 +75,7 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
           ),
         );
       });
-      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
-        Effect.provideService(HostProcess.Platform, "linux"),
+      const credits = yield* ClaudeResetCredits.readClaudeResetCredits("oauth-token", "2.1.0").pipe(
         Effect.provideService(HttpClient.HttpClient, client),
       );
       expect(credits).toMatchObject({ availableCount: 1, nextCreditId: "grant_a" });
@@ -107,18 +89,11 @@ const ClaimBody = Schema.fromJsonString(
 const decodeClaimBody = Schema.decodeEffect(ClaimBody);
 
 const consume = (client: HttpClient.HttpClient, ids = { grantId: "grant_a", requestId: "r-1" }) =>
-  Effect.gen(function* () {
-    const login = yield* writeLogin;
-    return yield* ClaudeResetCredits.consumeClaudeResetCredit({
-      ...login,
-      version: "2.1.0",
-      ...ids,
-    }).pipe(
-      Effect.provideService(HostProcess.Platform, "linux"),
-      Effect.provideService(HttpClient.HttpClient, client),
-      Effect.result,
-    );
-  });
+  ClaudeResetCredits.consumeClaudeResetCredit({
+    login: Effect.succeed({ accessToken: "oauth-token", organizationUuid: "org-1" }),
+    version: "2.1.0",
+    ...ids,
+  }).pipe(Effect.provideService(HttpClient.HttpClient, client), Effect.result);
 
 effectIt.layer(NodeServices.layer)("consumeClaudeResetCredit", (it) => {
   it.effect("claims the grant for the organization", () =>

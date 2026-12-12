@@ -78,6 +78,7 @@ export function ForgeAccountsSettings({
       ?.accounts ?? NO_ACCOUNTS;
   const forgeAccounts = accountList.filter((account) => isAccountForgeKind(account.kind));
   const bindings = useEnvironmentSettings(environmentId, (settings) => settings.forgeHostAccounts);
+  const ownLogin = useEnvironmentSettings(environmentId, (settings) => settings.useOwnForgeLogin);
   const canManage = useAtomValue(accounts.add.permissionAtom(environmentId));
   const canBind = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
   const addAccount = useAtomCommand(accounts.add, { label: "add forge account" });
@@ -233,7 +234,14 @@ export function ForgeAccountsSettings({
       ) : null}
       {forgeAccounts.length === 0 && gitlabHost === null ? (
         <p className="px-4 py-3 text-sm text-muted-foreground">
-          <T>No accounts. Until you add one, gh and glab use this machine's own login.</T>
+          {ownLogin ? (
+            <T>No accounts. Until you add one, gh and glab use this machine's own login.</T>
+          ) : (
+            <T>
+              No accounts, so gh, glab and GitHub requests here have no login. Add an account, or
+              use this machine's own login below.
+            </T>
+          )}
         </p>
       ) : null}
       {forgeAccounts.map((account) => {
@@ -262,6 +270,30 @@ export function ForgeAccountsSettings({
           />
         );
       })}
+      <div className="flex items-start justify-between gap-4 border-t border-border px-4 py-3">
+        <div className="grid gap-0.5">
+          <p className="text-sm font-medium">
+            <T>Use this machine's own gh and glab login</T>
+          </p>
+          <p className="text-xs text-muted-foreground">
+            <T>
+              For hosts with no default account: the gh and glab logins and token variables already
+              on this machine. Off, those hosts have no login. Not shared with your other machines.
+            </T>
+          </p>
+        </div>
+        <Switch
+          checked={ownLogin}
+          disabled={!canBind}
+          aria-label={gt`Use this machine's own gh and glab login`}
+          onCheckedChange={(checked) =>
+            void updateSettings({
+              environmentId,
+              input: { patch: { useOwnForgeLogin: Boolean(checked) } },
+            })
+          }
+        />
+      </div>
     </SettingsSection>
   );
 }

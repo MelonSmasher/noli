@@ -419,6 +419,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     }) => Effect.Effect<void>;
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
+    readonly credentialChanged?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
     readonly canResumeAfterRestart?: boolean;
     readonly runtimeIdleTimeoutMs?: number;
@@ -557,6 +558,9 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
             : {
                 hasPendingBackgroundWorkForThread: () => options.hasPendingBackgroundWorkForThread!,
               }),
+          ...(options.credentialChanged === undefined
+            ? {}
+            : { credentialChanged: options.credentialChanged }),
           ensureThread: () => unimplemented("ensureThread unused in test"),
           resumeThread: (threadInput) =>
             Ref.update(state, (current) => ({
@@ -629,6 +633,7 @@ function layerTest(input: {
   };
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
+  readonly credentialChanged?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
   readonly canResumeAfterRestart?: boolean;
   readonly runtimeIdleTimeoutMs?: number;
@@ -688,6 +693,9 @@ function layerTest(input: {
       ...(input.hasPendingBackgroundWorkForThread === undefined
         ? {}
         : { hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread }),
+      ...(input.credentialChanged === undefined
+        ? {}
+        : { credentialChanged: input.credentialChanged }),
       ...(input.backgroundTasksEndWithProcess === undefined
         ? {}
         : { backgroundTasksEndWithProcess: input.backgroundTasksEndWithProcess }),
@@ -1143,6 +1151,65 @@ it.effect("ProviderSessionManagerV2 releases sessions when their provider instan
       Effect.provide(layerTest({ state, idleTimeoutMs: 60_000, eventStreamsEnded, retired })),
     );
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 replaces an idle session whose credential changed, never a busy one",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const changed = yield* Ref.make(false);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-credential");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const open = manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          initialNativeThreadId: "native-thread",
+        });
+        const first = yield* open;
+        assert.strictEqual(yield* open, first);
+
+        yield* Ref.set(changed, true);
+        const providerThreadId = idAllocator.derive.providerThread({
+          driver: CODEX_DRIVER,
+          nativeThreadId: "native-thread",
+        });
+        // A turn is running: the session keeps its old credential until it ends.
+        const duringTurn = yield* manager.holdForTurnStart(
+          { providerSessionId, providerThreadId, runOrdinal: 1 },
+          open,
+        );
+        assert.strictEqual(duringTurn, first);
+        assert.equal((yield* Ref.get(state)).closeCount, 0);
+
+        // The next turn boundary releases it and opens a fresh session on the same id.
+        const replaced = yield* open;
+        assert.notStrictEqual(replaced, first);
+        assert.isTrue(yield* manager.isLive(providerSessionId));
+        const counts = yield* Ref.get(state);
+        assert.equal(counts.openCount, 2);
+        assert.equal(counts.closeCount, 1);
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 60_000, credentialChanged: Ref.get(changed) }),
+        ),
+      );
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 opens a duplicate session only once", () =>

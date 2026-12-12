@@ -2,6 +2,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { ProviderInstanceId, type ProviderAuthState } from "@noli/contracts";
+import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
+import * as TestProviderHost from "@noli/provider-testing/TestProviderHost";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -9,7 +11,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import { decodeCodexCredential, parseCodexChatGptAuth } from "./accountApiKey.ts";
 import { makeCodexCliAuth } from "./CodexCliAuth.ts";
+import { CODEX_CREDENTIAL_NAMESPACE } from "./ProviderCredentialStore.ts";
 
 const instanceId = ProviderInstanceId.make("codex");
 const apiKey = "sk-test-secret-value";
@@ -32,6 +36,9 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
   const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "noli-codex-login-" });
   const log = path.join(dir, "requests.jsonl");
   const binaryPath = path.join(dir, "codex");
+  const homePath = path.join(dir, "home");
+  const signInHomes = path.join(dir, "sign-in");
+  yield* fileSystem.makeDirectory(homePath);
   const peer = path.join(import.meta.dirname, "testFixtures", "codexLoginMockPeer.mjs");
   yield* fileSystem.writeFileString(
     binaryPath,
@@ -44,13 +51,18 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
     credentialKey: "codex:test",
     launch: {
       binaryPath: options.missingBinary ? path.join(dir, "missing-codex") : binaryPath,
-      homePath: dir,
+      homePath,
       environment: { NOLI_CODEX_LOGIN_LOG: log, NOLI_CODEX_LOGIN_SCENARIO: scenario },
     },
+    signInHomes,
     onChanged: Effect.sync(() => {
       changed += 1;
     }),
   });
+  const vault = (yield* ProviderHost.ProviderHost).credentials(
+    CODEX_CREDENTIAL_NAMESPACE,
+    instanceId,
+  );
   const phase = (phase: ProviderAuthState["phase"]) =>
     controller.subscribe("owner").pipe(
       Stream.filter((state) => state.phase === phase),
@@ -66,10 +78,27 @@ const makeHarness = Effect.fn("CodexCliAuth.test.makeHarness")(function* (
     ),
   );
   const pid = fileSystem.readFileString(`${log}.pid`).pipe(Effect.map(Number));
-  return { controller, phase, requests, pid, changed: () => changed };
+  const homes = fileSystem
+    .readFileString(`${log}.home`)
+    .pipe(Effect.map((text) => text.trim().split("\n")));
+  return {
+    controller,
+    phase,
+    requests,
+    pid,
+    homes,
+    homePath,
+    signInHomes,
+    vault: vault.pipe(Effect.flatMap((credentials) => credentials.get)),
+    changed: () => changed,
+  };
 });
 
-const provide = Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer));
+const provide = Effect.provide(
+  TestProviderHost.layer().pipe(
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  ),
+);
 
 it.live("completes ChatGPT browser sign-in on the matching login notification", () =>
   Effect.gen(function* () {
@@ -81,6 +110,34 @@ it.live("completes ChatGPT browser sign-in on the matching login notification", 
     const methods = (yield* h.requests).map((request) => request.method);
     assert.deepEqual(methods.slice(1), ["initialized", "account/login/start", "account/read"]);
     assert.deepEqual((yield* h.requests)[2]!.params, { type: "chatgpt" });
+  }).pipe(Effect.scoped, provide),
+);
+
+it.live("keeps a ChatGPT sign-in in the vault and leaves no full auth.json behind", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const h = yield* makeHarness("complete");
+    yield* h.controller.start("owner", undefined, undefined, undefined, "client");
+    yield* h.phase("succeeded");
+
+    const stored = yield* h.vault;
+    assert.isTrue(Option.isSome(stored));
+    const credential = decodeCodexCredential(Option.getOrThrow(stored));
+    assert.strictEqual(credential?.tokens.refresh_token, "refresh-token-1");
+
+    // Codex logged in to a scratch home, not the instance's.
+    const [scratchHome] = yield* h.homes;
+    assert.notStrictEqual(scratchHome, h.homePath);
+    assert.strictEqual(path.dirname(scratchHome!), h.signInHomes);
+    assert.isFalse(yield* fileSystem.exists(path.join(scratchHome!, "auth.json")));
+
+    const launched = parseCodexChatGptAuth(
+      yield* fileSystem.readFileString(path.join(h.homePath, "auth.json")),
+    );
+    assert.strictEqual(launched?.tokens.access_token, "access-token-1");
+    assert.strictEqual(launched?.tokens.refresh_token, "");
+    assert.strictEqual(h.changed(), 1);
   }).pipe(Effect.scoped, provide),
 );
 

@@ -310,6 +310,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     snapshot,
     orchestrationAdapter,
     textGeneration,
+    // An idle warm judge session keeps the old binary running.
+    beforeUpdate: nativeGeneration.closeJudgeSessions,
     investigatesCheckout: true,
     auth: runtime.auth.controller,
     snapshotForCwd: (cwd: string) =>

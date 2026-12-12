@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { ANTIGRAVITY_DEFAULT_MODEL, ProviderInstanceId, ProviderSetupError } from "@noli/contracts";
 import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -572,5 +573,26 @@ it.layer(NodeServices.layer)("AntigravityTextGeneration", (it) => {
       );
       expect(yield* fixture.fs.readFileString(`${fixture.sessionBase}.meta`)).toBe(metadata);
     }),
+  );
+
+  it.effect("keeps one ACP session warm for the judge and closes it before an update", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({ outputs: ['{"effort":"low"}', '{"effort":"high"}'] });
+      const ask = fixture.textGeneration.judge({
+        system: 'Return JSON: {"effort": "low" | "high"}.',
+        prompt: "Rename one variable.",
+        outputSchema: Schema.Struct({ effort: Schema.String }),
+        modelSelection,
+        deadline: Duration.seconds(4),
+      });
+      expect(yield* ask).toEqual({ effort: "low" });
+      expect(yield* ask).toEqual({ effort: "high" });
+      // One runtime and one session/new; each call is a session/prompt on it.
+      expect(fixture.state.workspaces).toHaveLength(1);
+      expect(fixture.state.prompts).toHaveLength(2);
+      expect(fixture.state.closed).toEqual([]);
+      yield* fixture.textGeneration.closeJudgeSessions;
+      expect(fixture.state.closed).toEqual(fixture.state.workspaces);
+    }).pipe(Effect.scoped),
   );
 });

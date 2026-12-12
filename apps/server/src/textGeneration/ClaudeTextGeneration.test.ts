@@ -7,6 +7,7 @@ import {
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { createModelSelection } from "@noli/shared/model";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -431,5 +432,56 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         expect(error.detail).toBe(`Claude CLI command failed: ${expected}`);
       }),
     ),
+  );
+
+  it.effect("keeps one stream-json process warm for the judge and closes it before an update", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-claude-judge-" });
+      // Answers each user message with its own pid and how many messages it has had.
+      const binaryPath = writeFakeCli({
+        directory: path.join(tempDir, "bin"),
+        name: "claude",
+        platform: yield* HostProcess.Platform,
+        source: [
+          'import * as NodeReadline from "node:readline";',
+          'if (!process.argv.slice(2).join(" ").includes("--input-format stream-json")) process.exit(2);',
+          "let calls = 0;",
+          "NodeReadline.createInterface({ input: process.stdin }).on('line', (line) => {",
+          "  if (JSON.parse(line).type !== 'user') return;",
+          "  calls += 1;",
+          "  const result = JSON.stringify({ pid: process.pid, call: calls });",
+          "  process.stdout.write(JSON.stringify({ type: 'assistant' }) + '\\n');",
+          "  process.stdout.write(JSON.stringify({ type: 'result', is_error: false, result }) + '\\n');",
+          "});",
+        ].join("\n"),
+      });
+      const textGeneration = yield* makeClaudeTextGeneration(
+        {
+          ...decodeClaudeSettings({}),
+          binaryPath,
+          homePath: path.join(tempDir, "claude-home"),
+        },
+        yield* HostProcess.Environment,
+        Effect.succeed(SYNTHETIC_CLAUDE_MODEL_CATALOG),
+      );
+      const ask = textGeneration.judge({
+        system: 'Return JSON: {"pid": <number>, "call": <number>}.',
+        prompt: "Which process answers?",
+        outputSchema: Schema.Struct({ pid: Schema.Number, call: Schema.Number }),
+        modelSelection: createModelSelection(
+          ProviderInstanceId.make("claudeAgent"),
+          SYNTHETIC_CLAUDE_STANDARD_MODEL,
+        ),
+        deadline: Duration.seconds(1),
+      });
+      const first = yield* ask;
+      expect(yield* ask).toEqual({ pid: first.pid, call: 2 });
+      yield* textGeneration.closeJudgeSessions;
+      const afterClose = yield* ask;
+      expect(afterClose.call).toBe(1);
+      expect(afterClose.pid).not.toBe(first.pid);
+    }).pipe(Effect.scoped),
   );
 });

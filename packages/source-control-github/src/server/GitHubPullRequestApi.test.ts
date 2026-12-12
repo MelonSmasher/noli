@@ -213,7 +213,7 @@ const layer = it.layer(
             // oxlint-disable-next-line noli/require-error-cause -- test stub; any failed mocked credential stands for a missing gh
             Effect.mapError(() => new GitHubCredentials.GitHubCliMissingError({ host })),
           ),
-        saved: () => Effect.succeedNone,
+        preferred: () => Effect.succeedNone,
         fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
         invalidate: () => Effect.void,
       }),
@@ -671,7 +671,7 @@ it.effect(
               source: "gh" as const,
               fingerprint: `${host}:${activeToken.length}${activeToken.at(-1)}`,
             })),
-          saved: () => Effect.succeedNone,
+          preferred: () => Effect.succeedNone,
           fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
           invalidate: () => Effect.void,
         }),
@@ -3278,6 +3278,47 @@ layer("GitHubPullRequestApi.layer", (it) => {
 
       assert.strictEqual(mockedExecute.mock.calls.length, 3);
       expect(varsAt(2)["_0_pullRequestId"]).toEqual("PR_25");
+    }),
+  );
+
+  it.effect("pins the checkout project's account for a repository read", () =>
+    Effect.gen(function* () {
+      // The project's account for its own checkout; the host's default everywhere else.
+      mockedCredential.mockImplementation((host) =>
+        Effect.gen(function* () {
+          const checkout = yield* GitHubRequestPolicy.GitHubCheckout;
+          const token = checkout === "/work/project" ? "project-token" : "default-token";
+          return {
+            token: Redacted.make(token),
+            fingerprint: `${host}:${token}`,
+            source: "managed" as const,
+          };
+        }),
+      );
+      mockedExecute.mockImplementation((call) =>
+        Effect.succeed(
+          call.kind === "graphql" && call.operationName === "PullRequestList"
+            ? emptyList()
+            : emptySearch(),
+        ),
+      );
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+
+      yield* cli.listPullRequests({
+        cwd: "/work/project",
+        repository: "acme/web",
+        host: "github.com",
+        state: "open",
+        involvement: "all",
+        viewer: "bilal",
+        limit: 10,
+      });
+
+      const authorizations = mockedExecute.mock.calls.map(([call]) =>
+        call.kind === "graphql" ? call.authorization : null,
+      );
+      expect(authorizations.length).toBeGreaterThan(0);
+      expect(new Set(authorizations)).toEqual(new Set(["Bearer project-token"]));
     }),
   );
 });

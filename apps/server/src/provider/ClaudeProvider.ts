@@ -49,7 +49,7 @@ import {
 } from "@noli/provider-core/server/snapshotProbe";
 import { resolveClaudeSdkExecutablePath } from "./Drivers/ClaudeExecutable.ts";
 import {
-  claudeSignedOutMessage,
+  CLAUDE_SIGNED_OUT_MESSAGE,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
 } from "./Drivers/ClaudeHome.ts";
@@ -930,7 +930,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
   if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {
-    const path = yield* Path.Path;
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
       enabled: claudeSettings.enabled,
@@ -944,10 +943,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         version: parsedVersion,
         status: "error",
         auth: { status: "unauthenticated" },
-        message: claudeSignedOutMessage({
-          configDir: claudeSettings.homePath,
-          cwd: path.resolve(cwd ?? "."),
-        }),
+        message: CLAUDE_SIGNED_OUT_MESSAGE,
       },
     });
   }

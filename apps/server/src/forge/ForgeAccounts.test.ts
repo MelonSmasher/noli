@@ -132,6 +132,7 @@ const layerManagedCli = Layer.effect(
     return ManagedCli.ManagedCli.of({
       resolve: (tool) => Effect.succeed(path.join(dir, tool)),
       environment: () => Effect.die("unused"),
+      login: () => Effect.die("unused"),
     });
   }),
 );

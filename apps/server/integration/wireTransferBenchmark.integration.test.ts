@@ -161,6 +161,7 @@ import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
 import * as AcpSessions from "../src/provider/AcpSessions.ts";
 import * as AntigravityInstallation from "../src/provider/AntigravityInstallation.ts";
 import * as CodexInstallation from "../src/provider/CodexInstallation.ts";
+import * as ForgeAgentReach from "../src/provider/ForgeAgentReach.ts";
 import * as DocumentText from "../src/provider/DocumentText.ts";
 import * as ModelManifest from "../src/provider/ModelManifest.ts";
 import * as ProviderAuthService from "../src/provider/ProviderAuthService.ts";
@@ -183,6 +184,7 @@ import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "../src/serverRuntimeStartup.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
 import * as BuiltInDrivers from "../src/sourceControl/builtInDrivers.ts";
+import * as ForgeProfiles from "../src/forge/ForgeProfiles.ts";
 import * as SourceControlDiscovery from "../src/sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../src/sourceControl/SourceControlSignIn.ts";
@@ -1014,7 +1016,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         processKillGraceMs: 1,
       }).pipe(
         Effect.provideService(SpawnExecutableResolution, (command) => command),
-        Effect.provide(ProcessRunner.layer),
+        Effect.provide(Layer.merge(ProcessRunner.layer, ForgeAgentReach.layerNone)),
       );
 
       const telemetryNowMs = DateTime.toEpochMillis(FIXED_TIME);
@@ -1297,6 +1299,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
 
       const layerUnusedServices = Layer.mergeAll(
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
+        ForgeProfiles.layerProjectLookupNone,
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),
         Layer.mock(SecretCheck.SecretCheck)({}),

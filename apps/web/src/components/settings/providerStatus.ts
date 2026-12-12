@@ -44,9 +44,7 @@ function isAntigravitySignInUnchecked(provider: ServerProvider): boolean {
     provider.installed &&
     provider.status === "warning" &&
     provider.auth.status === "unknown" &&
-    (provider.auth.type === undefined ||
-      provider.auth.type === "oauth-personal" ||
-      provider.auth.type === "oauth-business")
+    (provider.auth.type === undefined || provider.auth.type === "oauth-personal")
   );
 }
 

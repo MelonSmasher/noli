@@ -7,6 +7,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -21,6 +22,7 @@ import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import {
+  ClaudeSignInUnreadableError,
   createClaudeAdapterV2,
   resolveClaudeModeAvailability,
   type ClaudeAdapterV2DriverEnv,
@@ -69,15 +71,22 @@ import {
   type ProviderSnapshotSettings,
 } from "@noli/provider-core/server/snapshotSettings";
 import {
+  CLAUDE_SIGNED_OUT_MESSAGE,
+  claudeLaunchAccess,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
-  makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
+  readClaudeCredential,
+  removeSharedClaudeCredentials,
+  withClaudeLaunchAccess,
 } from "./ClaudeHome.ts";
 import { claudeManagedHome } from "../managedHomes.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import { readAccountApiKey } from "../accountApiKey.ts";
-import { CLAUDE_API_KEY_NAMESPACE } from "../ProviderCredentialStore.ts";
+import {
+  CLAUDE_API_KEY_NAMESPACE,
+  CLAUDE_CREDENTIAL_NAMESPACE,
+} from "../ProviderCredentialStore.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -158,6 +167,35 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       yield* HostProcess.Environment,
       accountApiKey,
     );
+    const host = yield* ProviderHost.ProviderHost;
+    const signInCredentials = yield* host.credentials(CLAUDE_CREDENTIAL_NAMESPACE, instanceId);
+    // A subscription account's sign-in comes from the vault at each launch; an API-key account
+    // has none.
+    const readCredential =
+      accountApiKey === undefined
+        ? readClaudeCredential(instanceId).pipe(
+            Effect.provideService(ProviderHost.ProviderHost, host),
+          )
+        : Effect.undefined;
+    const launchAccess = readCredential.pipe(
+      Effect.map((credential) =>
+        credential === undefined ? undefined : claudeLaunchAccess(credential),
+      ),
+      Effect.mapError((cause) => new ClaudeSignInUnreadableError({ cause })),
+    );
+    // Probes, usage reads and text generation start Claude too. There an unreadable vault reads
+    // as signed out; a turn fails with its own error instead.
+    const readableLaunchAccess = launchAccess.pipe(Effect.orElseSucceed(() => undefined));
+    const launchEnvironment = readableLaunchAccess.pipe(
+      Effect.map((access) => withClaudeLaunchAccess(processEnv, access)),
+    );
+    // A sign-in file in the shared home would belong to no account in particular: sessions run on
+    // the vault's tokens alone.
+    yield* removeSharedClaudeCredentials(effectiveConfig.homePath).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not remove a sign-in file from Claude's shared home", cause),
+      ),
+    );
     const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,
@@ -169,7 +207,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       );
     const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig);
     const configDir = effectiveConfig.homePath;
-    const accountConfigPath = ClaudeResetCredits.claudeAccountConfigPath(path, configDir);
     const stampInstanceIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
@@ -213,6 +250,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
         apiKey: accountApiKey,
+        ...(accountApiKey === undefined ? { launchAccess } : {}),
       },
     ).pipe(
       Effect.mapError(
@@ -230,21 +268,37 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
       modelCatalog,
       modelRoutes.route,
+      readableLaunchAccess,
     );
 
-    // The organization ID comes from Claude's sign-in file, which Noli reads only with usage access.
+    // The organization ID is kept with the account's sign-in; Noli reads it only with usage access.
     const readOrganizationId = usageAccess.pipe(
-      Effect.flatMap((allowed) =>
-        allowed ? ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath) : Effect.undefined,
-      ),
+      Effect.flatMap((allowed) => (allowed ? readCredential : Effect.undefined)),
+      Effect.map((credential) => credential?.account?.organizationUuid?.trim() || undefined),
+      Effect.orElseSucceed(() => undefined),
     );
+    // Reset credits need the account's access token, which Noli lends only with usage access.
+    const readResetCredits = (version: string) =>
+      usageAccess.pipe(
+        Effect.flatMap((allowed) => (allowed ? readCredential : Effect.undefined)),
+        Effect.orElseSucceed(() => undefined),
+        Effect.flatMap((credential) =>
+          credential === undefined
+            ? Effect.undefined
+            : ClaudeResetCredits.readClaudeResetCredits(credential.oauth.accessToken, version),
+        ),
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      );
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
     // account-specific probes never share auth metadata across instances.
     // A transient miss may reuse the last account once, but its usage windows keep their age.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+        launchEnvironment.pipe(
+          Effect.flatMap((environment) =>
+            probeClaudeCapabilities(effectiveConfig, environment, stateDir),
+          ),
           Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
             _tag: "fresh" as const,
             capabilities:
@@ -297,28 +351,36 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.map((result) => result.capabilities),
     );
 
-    const probeProvider = modelCatalog.pipe(
-      Effect.flatMap((catalog) =>
+    const probeProvider = Effect.all([modelCatalog, launchEnvironment]).pipe(
+      Effect.flatMap(([catalog, environment]) =>
         checkClaudeProviderStatus(
           effectiveConfig,
           () => resolveCapabilities,
-          processEnv,
+          environment,
           stateDir,
           catalog,
           scopedLimitNames,
-          // Reset credits need Claude's sign-in token, which Noli reads only with usage access.
-          (version) =>
-            usageAccess.pipe(
-              Effect.flatMap((allowed) =>
-                allowed
-                  ? ClaudeResetCredits.readClaudeResetCredits(configDir, version)
-                  : Effect.undefined,
-              ),
-              Effect.provideService(HttpClient.HttpClient, httpClient),
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            ),
+          readResetCredits,
         ),
+      ),
+      // With no sign-in in the vault the account is signed out, whatever an older sign-in left
+      // behind for the shared home (the macOS Keychain item Claude names after it).
+      Effect.filterOrElse(
+        (provider) => provider.auth.status !== "authenticated" || accountApiKey !== undefined,
+        (provider) =>
+          readCredential.pipe(
+            Effect.option,
+            Effect.map((credential) =>
+              Option.isSome(credential) && credential.value === undefined
+                ? {
+                    ...provider,
+                    status: "error" as const,
+                    auth: { status: "unauthenticated" as const },
+                    message: CLAUDE_SIGNED_OUT_MESSAGE,
+                  }
+                : provider,
+            ),
+          ),
       ),
       Effect.tap((provider) =>
         provider.auth.status === "unauthenticated"
@@ -359,9 +421,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       const current = yield* readCurrentSnapshot;
       const version = current?.version ?? undefined;
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const access = yield* readableLaunchAccess;
       const probed = yield* probeClaudeCapabilities(
         effectiveConfig,
-        processEnv,
+        withClaudeLaunchAccess(processEnv, access),
         stateDir,
         "usageOnly",
       ).pipe(Effect.result);
@@ -369,11 +432,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
       }
       const capabilities = probed.success;
-      const usesSavedOAuth =
+      const usesSubscription =
+        access !== undefined &&
         Boolean(capabilities.subscriptionType) &&
-        !capabilities.apiKeySource &&
-        !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-      const workspaceId = usesSavedOAuth ? yield* readOrganizationId : undefined;
+        !capabilities.apiKeySource;
+      const workspaceId = usesSubscription ? yield* readOrganizationId : undefined;
       const auth =
         capabilities.email || workspaceId
           ? {
@@ -402,10 +465,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         response: capabilities.usage,
         checkedAt: capabilities.usageCheckedAt ?? checkedAt,
       });
-      // Reset credits need Claude's sign-in token, which Noli reads only with usage access.
       const resetCredits =
-        usesSavedOAuth && !usageLimits.unavailable && version && (yield* usageAccess)
-          ? yield* ClaudeResetCredits.readClaudeResetCredits(configDir, version)
+        usesSubscription && !usageLimits.unavailable && version
+          ? yield* readResetCredits(version)
           : undefined;
       return {
         usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
@@ -454,18 +516,18 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
 
     const auth = yield* makeClaudeAuth({
       instanceId,
-      credentialKey: continuationGroupKey,
       binaryPath: effectiveConfig.binaryPath,
-      environment: makeClaudeEnvironment(effectiveConfig, processEnv),
+      environment: processEnv,
+      credentials: signInCredentials,
+      sharedHomePath: configDir,
       onChanged: Cache.invalidateAll(capabilitiesProbeCache).pipe(
         Effect.andThen(snapshot.refresh),
         Effect.ignore,
       ),
     });
 
-    // Same rules as Codex: serialised on the config directory that holds the
-    // login, one request id kept until Claude answers (a cooldown or rate
-    // limit is an answer), then a re-probe.
+    // Same rules as Codex: serialised per account, one request id kept until
+    // Claude answers (a cooldown or rate limit is an answer), then a re-probe.
     const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = Effect.fn(
       "ClaudeDriver.consumeResetCredit",
     )(
@@ -481,11 +543,19 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         if (!grantId || !current.version) return "noCredit" as const;
         const version = current.version;
         return yield* resetCreditCoordinator.redeem(
-          configDir,
+          instanceId,
           (requestId) =>
             ClaudeResetCredits.consumeClaudeResetCredit({
-              configDir,
-              accountConfigPath,
+              login: readCredential.pipe(
+                Effect.map((credential) =>
+                  credential === undefined
+                    ? undefined
+                    : {
+                        accessToken: credential.oauth.accessToken,
+                        organizationUuid: credential.account?.organizationUuid,
+                      },
+                ),
+              ),
               version,
               grantId,
               requestId,
@@ -494,8 +564,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         );
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
@@ -561,9 +629,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
         ),
       snapshotForCwd: (cwd: string) =>
-        snapshot.getSnapshot.pipe(
-          Effect.flatMap((machineSnapshot) =>
-            probeClaudeWorkspaceSnapshot(effectiveConfig, machineSnapshot, cwd, processEnv),
+        Effect.all([snapshot.getSnapshot, launchEnvironment]).pipe(
+          Effect.flatMap(([machineSnapshot, environment]) =>
+            probeClaudeWorkspaceSnapshot(effectiveConfig, machineSnapshot, cwd, environment),
           ),
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
           Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -571,6 +639,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         ),
       orchestrationAdapter,
       textGeneration,
+      // An idle warm judge session keeps the old binary running.
+      beforeUpdate: textGeneration.closeJudgeSessions,
       investigatesCheckout: true,
       consumeResetCredit,
       auth,

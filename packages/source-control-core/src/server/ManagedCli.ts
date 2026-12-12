@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
+import type * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
 
 import {
@@ -14,6 +15,19 @@ import type * as SourceControlHost from "./SourceControlHost.ts";
 
 /** Host CLIs the server installs itself (port plan 5.4). */
 export type ManagedCliTool = "gh" | "glab";
+
+/**
+ * Whose credential a forge call on a host carries: the bound account's token, this machine's own
+ * login (only when the user allows it), or none, when no account is bound and it is not allowed.
+ */
+export type ManagedCliLogin =
+  | {
+      readonly kind: "account";
+      readonly login: string;
+      readonly token: Redacted.Redacted<string>;
+    }
+  | { readonly kind: "own" }
+  | { readonly kind: "none" };
 
 /**
  * Where a host CLI's executable comes from, and the environment each run of it gets. The server
@@ -29,13 +43,23 @@ export class ManagedCli extends Context.Service<
      */
     readonly resolve: (tool: ManagedCliTool) => Effect.Effect<string | null, never, Scope.Scope>;
     /**
-     * The `env` a run of `tool` is spawned with in place of the run's own: its forge profile's, or
-     * this machine's own login with the client's update checks and telemetry off.
+     * The `env` a run of `tool` is spawned with in place of the run's own: its forge profile's,
+     * this machine's own login with the client's update checks and telemetry off, or, when neither
+     * applies, an empty profile with no login.
      */
     readonly environment: (
       tool: ManagedCliTool,
       input: SourceControlHost.SourceControlProcessInput,
     ) => Effect.Effect<NodeJS.ProcessEnv>;
+    /**
+     * The credential a forge call to `host` carries: for `checkout`, its project's bound account;
+     * with none, the host's.
+     */
+    readonly login: (
+      tool: ManagedCliTool,
+      host: string,
+      checkout?: string,
+    ) => Effect.Effect<ManagedCliLogin>;
   }
 >()("@noli/source-control-core/server/ManagedCli") {}
 

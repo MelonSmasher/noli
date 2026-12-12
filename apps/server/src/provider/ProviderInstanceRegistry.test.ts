@@ -21,6 +21,7 @@ import {
 } from "@noli/contracts";
 import * as ProviderLatestVersions from "@noli/provider-core/server/ProviderLatestVersions";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "./ForgeAgentReach.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -212,7 +213,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         invalidateAll: Effect.void,
       }),
     ),
-    Layer.provideMerge(McpProviderSessions.layer),
+    Layer.provideMerge(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
     Layer.provideMerge(ProviderInstallationGate.layer),
     Layer.provideMerge(ModelManifest.layerTest),
     Layer.provideMerge(ResetCreditCoordinator.layerTest),

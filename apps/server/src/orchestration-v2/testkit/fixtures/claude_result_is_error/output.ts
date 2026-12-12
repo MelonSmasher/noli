@@ -12,9 +12,9 @@ import {
 } from "../shared.ts";
 
 const AUTH_ERROR_TEXT = "Failed to authenticate. API Error: 401 Invalid authentication credentials";
-// `claude auth login` alone would sign in ~/.claude, which Noli never reads: the hint names its managed home.
+// Each account's sign-in lives in Noli's vault, so the hint points at Settings, not a terminal login.
 const AUTH_FAILURE_PATTERN =
-  /^Claude could not authenticate\. Sign in to Claude Code in this provider's settings, or run `claude auth login` on this environment's machine from "[^"]+", with CLAUDE_CONFIG_DIR set to "[^"]+[\\/]providers[\\/]claude[\\/]home", then start a new thread\. For API-key authentication, check this instance's configured credentials\.$/;
+  /^Claude could not authenticate\. Sign in to this Claude account again in Settings → Providers, then send the message again\. For an API-key account, check its key\.$/;
 
 export function assertClaudeResultIsErrorOutput(
   result: OrchestratorV2ScenarioResult,

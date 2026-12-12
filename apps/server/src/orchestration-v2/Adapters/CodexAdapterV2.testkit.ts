@@ -14,6 +14,7 @@ import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 import { ProviderAdapterDriverCreateError } from "@noli/provider-core/server/adapterDriver";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import {
   makeReplayServerConfig,
@@ -141,6 +142,7 @@ export function layer(input: {
         layerServerConfig,
         IdAllocator.layer,
         PortScanner.layerTest,
+        ForgeAgentReach.layerNone,
       ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   );

@@ -23,6 +23,7 @@ import {
 import * as ThreadTitleLinks from "../../apps/server/src/textGeneration/ThreadTitleLinks.ts";
 import * as SourceControlProviderRegistry from "../../apps/server/src/sourceControl/SourceControlProviderRegistry.ts";
 import * as SourceControlBuiltInDrivers from "../../apps/server/src/sourceControl/builtInDrivers.ts";
+import * as ForgeProfiles from "../../apps/server/src/forge/ForgeProfiles.ts";
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
 import * as VcsProcess from "../../apps/server/src/vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../../apps/server/src/vcs/VcsDriverRegistry.ts";
@@ -157,6 +158,7 @@ await Effect.runPromise(
         ProcessRunner.layer,
         SourceControlProviderRegistry.layer.pipe(
           Layer.provide(SourceControlBuiltInDrivers.layer),
+          Layer.provide(ForgeProfiles.layerProjectLookupNone),
           Layer.provide(pathManagedToolStore),
           Layer.provide(FeatureFlags.layer),
           Layer.provide(ServerSettings.layerTest()),

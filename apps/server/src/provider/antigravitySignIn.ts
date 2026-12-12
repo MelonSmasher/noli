@@ -7,6 +7,7 @@
 import { type ProviderInstanceId, ProviderSetupError } from "@noli/contracts";
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
 import type { ProviderCredentials } from "@noli/provider-core/server/ProviderHost";
+import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import { resolveSpawnCommand } from "@noli/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -42,27 +43,71 @@ const DEFAULT_TIMING: AntigravitySignInTiming = {
 const MAX_TOKEN_BYTES = 64 * 1024;
 const MAX_EMAIL_LENGTH = 256;
 
-const TokenFile = Schema.Struct({
-  token: Schema.Struct({ access_token: Schema.String.check(Schema.isMinLength(1)) }),
-  id_token_email: Schema.optional(Schema.String),
-});
-const decodeTokenFile = Schema.decodeUnknownOption(TokenFile);
+const Rest = [Schema.Record(Schema.String, Schema.Unknown)] as const;
+/** The client's token file; fields Noli does not read are kept as written. */
+const AntigravityTokenFile = Schema.StructWithRest(
+  Schema.Struct({
+    token: Schema.StructWithRest(
+      Schema.Struct({
+        access_token: Schema.String.check(Schema.isMinLength(1)),
+        refresh_token: Schema.optionalKey(Schema.String),
+        expiry: Schema.optionalKey(Schema.String),
+      }),
+      Rest,
+    ),
+    id_token_email: Schema.optionalKey(Schema.String),
+  }),
+  Rest,
+);
+export type AntigravityTokenFile = typeof AntigravityTokenFile.Type;
+const decodeTokenFile = Schema.decodeUnknownOption(Schema.fromJsonString(AntigravityTokenFile));
+/** The token file's JSON as the client reads it. */
+export const encodeAntigravityTokenFile = Schema.encodeSync(
+  Schema.fromJsonString(AntigravityTokenFile),
+);
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 const isUsageSuccess = Schema.is(Schema.Struct({ status: Schema.Literal("SUCCESS") }));
 /** The vault copy: the token file's JSON as Noli's worker exported it. */
-const AntigravityCredential = Schema.Struct({
-  format: Schema.Literal("antigravity"),
-  data: Schema.Unknown,
+const AntigravityCredential = Schema.fromJsonString(
+  Schema.Struct({ format: Schema.Literal("antigravity"), data: AntigravityTokenFile }),
+);
+const encodeCredential = Schema.encodeSync(AntigravityCredential);
+const decodeCredential = Schema.decodeUnknownOption(AntigravityCredential);
+
+/** The vault record's token file, or undefined when the bytes are not an Antigravity sign-in. */
+export const decodeAntigravityCredential = (credential: Uint8Array) =>
+  Option.getOrUndefined(decodeCredential(new TextDecoder().decode(credential)))?.data;
+
+export const encodeAntigravityCredential = (data: AntigravityTokenFile) =>
+  new TextEncoder().encode(encodeCredential({ format: "antigravity", data }));
+
+/** A session's token file: the refresh token stays in the vault (plan §6.1, S9). */
+export function antigravityAccessTokenText(data: AntigravityTokenFile) {
+  const { refresh_token: _refreshToken, ...token } = data.token;
+  return encodeAntigravityTokenFile({ ...data, token });
+}
+
+/** Writes the access-only token file for `data`, only when its content differs. */
+export const writeAntigravityAccessToken = Effect.fn("writeAntigravityAccessToken")(function* (
+  file: string,
+  data: AntigravityTokenFile,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const contents = antigravityAccessTokenText(data);
+  const current = yield* fs.readFileString(file).pipe(Effect.option);
+  if (Option.isSome(current) && current.value === contents) return;
+  yield* fs.makeDirectory(path.dirname(file), { recursive: true, mode: 0o700 });
+  yield* writeFileStringAtomically({ filePath: file, contents });
 });
-const encodeCredential = Schema.encodeSync(Schema.fromJsonString(AntigravityCredential));
 
 /** Where `agy login` stores the sign-in for a `$HOME`; the token file is a client internal. */
 export const antigravityHomeTokenPath = (path: Path.Path, home: string) =>
   path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
 
 export interface AntigravityToken {
-  /** The whole token file, refresh token included. */
-  readonly data: unknown;
+  /** The whole token file, refresh token included when the file holds one. */
+  readonly data: AntigravityTokenFile;
   readonly email: string | undefined;
 }
 
@@ -71,10 +116,9 @@ export const readAntigravityToken = Effect.fn("readAntigravityToken")(function* 
   const fs = yield* FileSystem.FileSystem;
   const raw = yield* fs.readFileString(file).pipe(Effect.option);
   if (Option.isNone(raw) || raw.value.length > MAX_TOKEN_BYTES) return undefined;
-  const data = decodeJson(raw.value);
-  const token = Option.flatMap(data, decodeTokenFile);
-  if (Option.isNone(data) || Option.isNone(token)) return undefined;
-  const email = token.value.id_token_email?.trim();
+  const data = decodeTokenFile(raw.value);
+  if (Option.isNone(data)) return undefined;
+  const email = data.value.id_token_email?.trim();
   return {
     data: data.value,
     email: email && email.length <= MAX_EMAIL_LENGTH ? email : undefined,
@@ -258,24 +302,20 @@ export const startAntigravityCodeLogin = Effect.fn("startAntigravityCodeLogin")(
   });
 
   const store = Effect.fn("startAntigravityCodeLogin.store")(function* (token: AntigravityToken) {
-    // S9 boundary: sessions still launch from this full token file in the profile. Access-only
-    // launch, the launch profile (GEMINI_HOME) and renewal wait on spike S9.
-    yield* Effect.gen(function* () {
-      yield* fs.makeDirectory(path.dirname(input.launchTokenPath), {
-        recursive: true,
-        mode: 0o700,
-      });
-      yield* fs.copyFile(tokenPath, input.launchTokenPath);
-      yield* fs.chmod(input.launchTokenPath, 0o600);
-    }).pipe(Effect.mapError((cause) => failed("Could not save the Antigravity sign-in.", cause)));
-    if (input.vault === undefined) return;
-    yield* input.vault
-      .set(new TextEncoder().encode(encodeCredential({ format: "antigravity", data: token.data })))
-      .pipe(
-        Effect.mapError((cause) =>
-          failed("Could not save the Antigravity sign-in to this server's vault.", cause),
-        ),
-      );
+    if (input.vault !== undefined) {
+      yield* input.vault
+        .set(encodeAntigravityCredential(token.data))
+        .pipe(
+          Effect.mapError((cause) =>
+            failed("Could not save the Antigravity sign-in to this server's vault.", cause),
+          ),
+        );
+    }
+    yield* writeAntigravityAccessToken(input.launchTokenPath, token.data).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError((cause) => failed("Could not save the Antigravity sign-in.", cause)),
+    );
   });
 
   const completed = Effect.gen(function* () {
@@ -290,7 +330,8 @@ export const startAntigravityCodeLogin = Effect.fn("startAntigravityCodeLogin")(
       return yield* failed("Antigravity sign-in did not complete. Start sign-in again.");
     }
     yield* store(token);
-  });
+    // The vault is the sign-in's only durable home, so the client's own copy goes either way.
+  }).pipe(Effect.ensuring(fs.remove(tokenPath, { force: true }).pipe(Effect.ignore)));
 
   return {
     submit: (response: string) => Deferred.succeed(code, response).pipe(Effect.asVoid),

@@ -1,5 +1,8 @@
+import { accountIdOfInstance, type ProviderInstanceId } from "@noli/contracts";
+import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
@@ -12,9 +15,8 @@ import * as HostProcess from "@noli/shared/HostProcess";
 
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { scrubHarnessEnvironment } from "../harnessEnvironment.ts";
+import { CLAUDE_CREDENTIAL_NAMESPACE } from "../ProviderCredentialStore.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
-
-const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 /** Points Claude Code at Noli's home; HOME stays, so nothing else it starts moves. */
 export const makeClaudeEnvironment = (
@@ -56,6 +58,138 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   return settingsEntrypoint
     ? { ...environment, CLAUDE_CODE_ENTRYPOINT: settingsEntrypoint }
     : environment;
+});
+
+const ClaudeAiOauth = Schema.Struct({
+  accessToken: Schema.NonEmptyString,
+  refreshToken: Schema.optional(Schema.String),
+  expiresAt: Schema.optional(Schema.Finite),
+  scopes: Schema.optional(Schema.Array(Schema.String)),
+  subscriptionType: Schema.optional(Schema.NullOr(Schema.String)),
+  rateLimitTier: Schema.optional(Schema.NullOr(Schema.String)),
+});
+const decodeClaudeAiOauth = Schema.decodeUnknownOption(ClaudeAiOauth);
+const ClaudeAccount = Schema.Struct({
+  organizationUuid: Schema.optional(Schema.String),
+  accountUuid: Schema.optional(Schema.String),
+});
+export type ClaudeAccount = typeof ClaudeAccount.Type;
+const ClaudeCredentialRecord = Schema.Struct({
+  format: Schema.Literal("claude-code"),
+  // Kept whole, so fields Claude Code adds survive the trip through the vault.
+  data: Schema.Struct({ claudeAiOauth: Schema.Record(Schema.String, Schema.Unknown) }),
+  account: Schema.optional(ClaudeAccount),
+});
+const ClaudeCredentialRecordJson = Schema.fromJsonString(ClaudeCredentialRecord);
+const decodeClaudeCredentialRecord = Schema.decodeUnknownOption(ClaudeCredentialRecordJson);
+const encodeClaudeCredentialRecord = Schema.encodeSync(ClaudeCredentialRecordJson);
+
+/** A Claude subscription sign-in as the vault holds it: Claude Code's own `claudeAiOauth`. */
+export interface ClaudeCredential {
+  readonly oauth: typeof ClaudeAiOauth.Type;
+  /** `claudeAiOauth` exactly as Claude Code wrote it. */
+  readonly claudeAiOauth: Readonly<Record<string, unknown>>;
+  /** The organization and account the sign-in belongs to, from Claude's `.claude.json`. */
+  readonly account?: ClaudeAccount | undefined;
+}
+
+/** Reads Claude Code's `claudeAiOauth` object; undefined unless it holds an access token. */
+export const claudeCredentialFromOauth = (
+  claudeAiOauth: unknown,
+  account?: ClaudeAccount,
+): ClaudeCredential | undefined => {
+  if (typeof claudeAiOauth !== "object" || claudeAiOauth === null) return undefined;
+  const oauth = decodeClaudeAiOauth(claudeAiOauth);
+  if (Option.isNone(oauth)) return undefined;
+  return {
+    oauth: oauth.value,
+    claudeAiOauth: { ...claudeAiOauth },
+    ...(account === undefined ? {} : { account }),
+  };
+};
+
+export const decodeClaudeCredential = (bytes: Uint8Array): ClaudeCredential | undefined => {
+  const record = decodeClaudeCredentialRecord(new TextDecoder().decode(bytes));
+  return Option.isNone(record)
+    ? undefined
+    : claudeCredentialFromOauth(record.value.data.claudeAiOauth, record.value.account);
+};
+
+/** `{ format: "claude-code", data: { claudeAiOauth }, account? }`, the vault's `claude` record. */
+export const encodeClaudeCredential = (credential: ClaudeCredential): Uint8Array =>
+  new TextEncoder().encode(
+    encodeClaudeCredentialRecord({
+      format: "claude-code",
+      data: { claudeAiOauth: credential.claudeAiOauth },
+      ...(credential.account === undefined ? {} : { account: credential.account }),
+    }),
+  );
+
+/** What a Claude launch gets from the vault: the access token only, never the refresh token. */
+export interface ClaudeLaunchAccess {
+  readonly environment: Readonly<Record<string, string>>;
+  /** Changes whenever the token a new launch would get changes. */
+  readonly revision: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** Claude Code's access-token mode, as Noli launches it; the scope list only when well formed. */
+export const claudeLaunchAccess = (credential: ClaudeCredential): ClaudeLaunchAccess => {
+  const { oauth, account } = credential;
+  const scopes =
+    oauth.scopes !== undefined &&
+    oauth.scopes.length > 0 &&
+    oauth.scopes.every((scope) => scope.length > 0 && !/\s/u.test(scope))
+      ? oauth.scopes.join(" ")
+      : undefined;
+  const organizationUuid = account?.organizationUuid?.trim();
+  const accountUuid = account?.accountUuid?.trim();
+  return {
+    revision: oauth.accessToken,
+    environment: {
+      CLAUDE_CODE_OAUTH_TOKEN: oauth.accessToken,
+      ...(scopes ? { CLAUDE_CODE_OAUTH_SCOPES: scopes } : {}),
+      ...(oauth.subscriptionType ? { CLAUDE_CODE_SUBSCRIPTION_TYPE: oauth.subscriptionType } : {}),
+      ...(oauth.rateLimitTier ? { CLAUDE_CODE_RATE_LIMIT_TIER: oauth.rateLimitTier } : {}),
+      // The shared home's `.claude.json` names whichever account wrote it last, so the account
+      // the token belongs to comes with it.
+      ...(organizationUuid && UUID.test(organizationUuid)
+        ? { CLAUDE_CODE_ORGANIZATION_UUID: organizationUuid }
+        : {}),
+      ...(accountUuid && UUID.test(accountUuid) ? { CLAUDE_CODE_ACCOUNT_UUID: accountUuid } : {}),
+    },
+  };
+};
+
+/**
+ * The one place a launch environment gets an account's sign-in: after the scrub, so nothing the
+ * host set can stand in for it.
+ */
+export const withClaudeLaunchAccess = (
+  environment: NodeJS.ProcessEnv,
+  access: ClaudeLaunchAccess | undefined,
+): NodeJS.ProcessEnv =>
+  access === undefined ? environment : { ...environment, ...access.environment };
+
+/** The account's sign-in from the vault, read at each launch; undefined when it has none. */
+export const readClaudeCredential = Effect.fn("readClaudeCredential")(function* (
+  instanceId: ProviderInstanceId,
+) {
+  if (accountIdOfInstance(instanceId) === undefined) return undefined;
+  const host = yield* ProviderHost.ProviderHost;
+  const credentials = yield* host.credentials(CLAUDE_CREDENTIAL_NAMESPACE, instanceId);
+  const stored = yield* credentials.get;
+  return Option.isSome(stored) ? decodeClaudeCredential(stored.value) : undefined;
+});
+
+/** Sessions read the vault, so a sign-in file in the shared home is a leftover; it goes. */
+export const removeSharedClaudeCredentials = Effect.fn("removeSharedClaudeCredentials")(function* (
+  homePath: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* fileSystem.remove(path.join(homePath, ".credentials.json"), { force: true });
 });
 
 /** managed-mcp.json excludes other MCP config and forbids --strict-mcp-config; omit the flag when present. */
@@ -133,9 +267,6 @@ export const makeClaudeCapabilitiesCacheKey = (
   cwd?: string,
 ) => `${config.binaryPath}\0${config.homePath}\0${cwd ?? ""}`;
 
-/** Names Noli's home in the login command, so a terminal sign-in lands where Claude reads it. */
-export const claudeSignedOutMessage = (input: {
-  readonly configDir: string;
-  readonly cwd: string;
-}): string =>
-  `Claude could not authenticate. Sign in to Claude Code in this provider's settings, or run \`claude auth login\` on this environment's machine from ${quotePath(input.cwd)}, with CLAUDE_CONFIG_DIR set to ${quotePath(input.configDir)}, then start a new thread. For API-key authentication, check this instance's configured credentials.`;
+/** Each account's sign-in lives in Noli's vault, so only Settings can renew it. */
+export const CLAUDE_SIGNED_OUT_MESSAGE =
+  "Claude could not authenticate. Sign in to this Claude account again in Settings → Providers, then send the message again. For an API-key account, check its key.";

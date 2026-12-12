@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
 import * as Schedule from "effect/Schedule";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import { ChildProcessSpawner } from "effect/process";
 
@@ -158,12 +159,52 @@ const SERVER_GIT_CONFIG = [
   ["gc.auto", "0"],
 ] as const;
 
-export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) => {
+/** Appends `entries` in order, each after the ones before it. */
+export const gitConfigEntriesEnv = (
+  env: NodeJS.ProcessEnv,
+  entries: ReadonlyArray<readonly [key: string, value: string]>,
+  platform: NodeJS.Platform,
+) => {
   const added: NodeJS.ProcessEnv = {};
-  for (const [key, value] of SERVER_GIT_CONFIG) {
+  for (const [key, value] of entries) {
     Object.assign(added, gitConfigEnv({ ...env, ...added }, key, value, platform));
   }
   return added;
+};
+
+export const serverGitConfigEnv = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform) =>
+  gitConfigEntriesEnv(env, SERVER_GIT_CONFIG, platform);
+
+/**
+ * The git config entries that hand a server git call in `cwd` the forge accounts' credentials, as
+ * credential helpers. The server provides it; a lease the entries name lasts for the scope.
+ */
+export const GitCredentialHelpers = Context.Reference<
+  | ((
+      cwd: string,
+    ) => Effect.Effect<ReadonlyArray<readonly [key: string, value: string]>, never, Scope.Scope>)
+  | null
+>("noli/vcs/VcsProcess/GitCredentialHelpers", { defaultValue: () => null });
+
+const GIT_NETWORK_COMMANDS = new Set([
+  "clone",
+  "fetch",
+  "ls-remote",
+  "pull",
+  "push",
+  "remote",
+  "submodule",
+]);
+const GIT_OPTIONS_WITH_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace"]);
+
+/** Whether a git argv runs a command that may ask a remote for credentials. */
+export const reachesGitRemote = (args: ReadonlyArray<string>): boolean => {
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    if (GIT_OPTIONS_WITH_VALUE.has(arg)) index++;
+    else if (!arg.startsWith("-")) return GIT_NETWORK_COMMANDS.has(arg);
+  }
+  return false;
 };
 
 const REPOSITORY_SELECTORS = new Set([
@@ -257,8 +298,10 @@ export const make = Effect.gen(function* () {
     baseError: VcsProcessErrorContext,
   ) {
     let failedExit = false;
-    const execution = processRunner
-      .run({
+    const credentialHelpers =
+      input.command === "git" && reachesGitRemote(input.args) ? yield* GitCredentialHelpers : null;
+    const runWith = (credentialConfig: ReadonlyArray<readonly [key: string, value: string]>) =>
+      processRunner.run({
         command: input.command,
         args: input.args,
         cwd: input.cwd,
@@ -274,47 +317,55 @@ export const make = Effect.gen(function* () {
           // LANGUAGE leaves LC_CTYPE, which hooks inherit, alone.
           ...(input.command === "git" ? { LANGUAGE: "C" } : {}),
           ...input.env,
-          ...serverGitConfigEnv({ ...process.env, ...input.env }, hostPlatform),
+          ...gitConfigEntriesEnv(
+            { ...process.env, ...input.env },
+            [...SERVER_GIT_CONFIG, ...credentialConfig],
+            hostPlatform,
+          ),
         },
         timeout: input.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         maxOutputBytes: input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES,
         outputMode: input.outputMode ?? "truncate",
         truncatedMarker: input.appendTruncationMarker ? OUTPUT_TRUNCATED_MARKER : "",
         timeoutBehavior: "error",
-      })
-      .pipe(
-        Effect.tap((result) => {
-          failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
-          return Effect.void;
+      });
+    const execution = (
+      credentialHelpers === null
+        ? runWith([])
+        : Effect.scoped(Effect.flatMap(credentialHelpers(input.cwd), runWith))
+    ).pipe(
+      Effect.tap((result) => {
+        failedExit = result.code === null || (!input.allowNonZeroExit && result.code !== 0);
+        return Effect.void;
+      }),
+      Effect.mapError(
+        Match.valueTags({
+          ProcessSpawnError: (error) =>
+            VcsProcessSpawnError.fromProcessSpawnError(baseError, error),
+          ProcessOutputLimitError: (error) =>
+            new VcsProcessOutputLimitError({
+              ...baseError,
+              stream: error.stream,
+              maxBytes: error.maxBytes,
+              observedBytes: error.observedBytes,
+            }),
+          ProcessTimeoutError: (error) =>
+            VcsProcessTimeoutError.fromProcessTimeoutError(baseError, error),
+          ProcessStdinError: (error) =>
+            new VcsProcessStdinWriteError({
+              ...baseError,
+              stdinBytes: error.stdinBytes,
+              cause: error.cause,
+            }),
+          ProcessReadError: (error) =>
+            new VcsProcessOutputReadError({
+              ...baseError,
+              stream: error.stream,
+              cause: error.cause,
+            }),
         }),
-        Effect.mapError(
-          Match.valueTags({
-            ProcessSpawnError: (error) =>
-              VcsProcessSpawnError.fromProcessSpawnError(baseError, error),
-            ProcessOutputLimitError: (error) =>
-              new VcsProcessOutputLimitError({
-                ...baseError,
-                stream: error.stream,
-                maxBytes: error.maxBytes,
-                observedBytes: error.observedBytes,
-              }),
-            ProcessTimeoutError: (error) =>
-              VcsProcessTimeoutError.fromProcessTimeoutError(baseError, error),
-            ProcessStdinError: (error) =>
-              new VcsProcessStdinWriteError({
-                ...baseError,
-                stdinBytes: error.stdinBytes,
-                cause: error.cause,
-              }),
-            ProcessReadError: (error) =>
-              new VcsProcessOutputReadError({
-                ...baseError,
-                stream: error.stream,
-                cause: error.cause,
-              }),
-          }),
-        ),
-      );
+      ),
+    );
 
     return yield* input.command === "git"
       ? execution.pipe(

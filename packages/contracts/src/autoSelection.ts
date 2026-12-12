@@ -43,8 +43,8 @@ export type AutoEffortCap = typeof AutoEffortCap.Type;
 
 export const AutoEffortPolicy = Schema.Struct({
   /**
-   * By driver; a driver without an entry is off. Off until spike S14 shows how fast the judge
-   * answers on each harness: while off, `auto` is the model's default level and no judge runs.
+   * By the turn's driver; a driver without an entry is off until the user turns it on. While off,
+   * `auto` is the model's default level and no judge runs.
    */
   enabled: Schema.Record(ProviderDriverKind, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -55,7 +55,7 @@ export const AutoEffortPolicy = Schema.Struct({
 export type AutoEffortPolicy = typeof AutoEffortPolicy.Type;
 
 export const AutoModelPolicy = Schema.Struct({
-  /** New threads start on Auto. Off until spike S14 settles the judge's source and deadline. */
+  /** New threads start on Auto. Off by default; Auto needs shipped benchmark data to choose. */
   forNewThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 });
 export type AutoModelPolicy = typeof AutoModelPolicy.Type;

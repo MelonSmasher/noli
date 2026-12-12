@@ -23,6 +23,7 @@ import { clampPercent, makeUnavailableUsageLimits } from "@noli/provider-core/se
 
 import { antigravityCliEnvironment, resolveAntigravityCaBundle } from "./antigravityAuthSupport.ts";
 import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
+import { readAntigravityToken, writeAntigravityAccessToken } from "./antigravitySignIn.ts";
 
 /** The first release with `agy usage`. */
 const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
@@ -153,10 +154,13 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     // API-key and Agent Platform sign-ins have no account quota.
-    if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
+    if (input.authMethod !== "oauth-personal") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
-    if (!(yield* fs.exists(tokenPath))) {
+    const token = yield* readAntigravityToken(tokenPath).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+    );
+    if (token === undefined) {
       yield* fs.remove(usageTokenPath, { force: true });
       return makeUnavailableUsageLimits({
         checkedAt,
@@ -175,10 +179,12 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         message: UPDATE_MESSAGE,
       });
     }
-    // Copy each time so the read follows the instance's current sign-in, not an older account.
-    yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
-    yield* fs.copyFile(tokenPath, usageTokenPath);
-    yield* fs.chmod(usageTokenPath, 0o600);
+    // Written each time so the read follows the instance's current sign-in, not an older account.
+    // Access-only like the launch file: only the refresher's profile may renew the sign-in.
+    yield* writeAntigravityAccessToken(usageTokenPath, token.data).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+    );
     const env = antigravityCliEnvironment(path, input.environment, usageHome, caBundlePath);
     const resolved = yield* resolveSpawnCommand(executable.executablePath, ["usage", "--json"], {
       env,
@@ -244,7 +250,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     ),
     // Only the address is decoded, so the same account merges across machines and instances.
     accountEmail:
-      input.authMethod === "oauth-personal" || input.authMethod === "oauth-business"
+      input.authMethod === "oauth-personal"
         ? fs.readFileString(tokenPath).pipe(
             Effect.map(
               (text) =>

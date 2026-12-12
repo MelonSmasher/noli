@@ -92,6 +92,7 @@ interface GraphQlCall {
   readonly operationName: string;
   readonly query: string;
   readonly lookups: ReadonlyArray<Readonly<Record<string, unknown>>>;
+  readonly authorization: string | undefined;
 }
 
 type GraphQlAnswer = unknown;
@@ -129,6 +130,7 @@ function graphQlHttp(respond: GraphQlRespond, calls: Array<GraphQlCall>) {
         operationName: sent.operationName,
         query: sent.query,
         lookups,
+        authorization: request.headers["authorization"],
       };
       calls.push(call);
       const answers = lookups.map((lookup) => respond(lookup, call));
@@ -157,6 +159,7 @@ function harness(input: {
   readonly graphql?: GraphQlRespond;
   readonly credential?: (
     host: string,
+    checkout?: string | null,
   ) => Effect.Effect<
     GitHubCredentials.GitHubCredential,
     GitHubCredentials.GitHubCredentialUnavailableError
@@ -230,7 +233,7 @@ function harness(input: {
                 source: "gh" as const,
                 fingerprint: `${host}:token`,
               })),
-          saved: () => Effect.succeedNone,
+          preferred: () => Effect.succeedNone,
           fingerprint: (host, token) => Effect.succeed(`${host}:${token}`),
           invalidate: () => Effect.void,
         }),
@@ -549,6 +552,45 @@ describe("GitHubSourceControlProvider.getChangeRequest", () => {
           { owner: "other", name: "thing", number: 42 },
         ],
       );
+    }).pipe(Effect.provide(layer));
+  });
+});
+
+describe("GitHubSourceControlProvider checkouts", () => {
+  const PROJECT = "/work/project";
+  const boundCredential = (host: string, checkout?: string | null) => {
+    // The project's account for its own checkout; the host's default everywhere else.
+    const token = checkout === PROJECT ? "project-token" : "default-token";
+    return Effect.succeed({
+      host,
+      token: Redacted.make(token),
+      source: "managed" as const,
+      fingerprint: `${host}:${token}`,
+    });
+  };
+
+  it.effect("acts as the project's account on a repository-scoped call", () => {
+    const { layer, graphqlCalls } = harness({
+      remotes: remotesOutput(["origin", "git@github.com:acme/web.git"]),
+      graphql: () => ({ pullRequest: node(42, "feature") }),
+      credential: boundCredential,
+    });
+    return Effect.gen(function* () {
+      const gh = yield* GitHubSourceControlProvider.make;
+      yield* gh.getChangeRequest({ cwd: PROJECT, reference: "#42" });
+      assert.deepStrictEqual(
+        graphqlCalls.map((call) => call.authorization),
+        ["Bearer project-token"],
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("acts as the host's default account on a call with no checkout", () => {
+    const { layer } = harness({ remotes: "", credential: boundCredential });
+    return Effect.gen(function* () {
+      const policy = yield* GitHubRequestPolicy.GitHubRequestPolicy;
+      const held = yield* policy.credential("github.com");
+      assert.strictEqual(Redacted.value(held.token), "default-token");
     }).pipe(Effect.provide(layer));
   });
 });

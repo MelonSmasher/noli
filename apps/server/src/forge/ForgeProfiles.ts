@@ -2,19 +2,25 @@
  * Private `gh` and `glab` profiles, one per forge account (port plan §7.2), and the environment a
  * managed run of either client gets.
  */
-import type { AccountId, ServerSettings } from "@noli/contracts";
+import {
+  type AccountId,
+  DEFAULT_SERVER_SETTINGS,
+  type ProjectId,
+  type ServerSettings,
+} from "@noli/contracts";
 import type { ManagedCliTool } from "@noli/source-control-core/server/ManagedCli";
 import type { SourceControlProcessInput } from "@noli/source-control-core/server/SourceControlHost";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import { stringify as stringifyYaml } from "yaml";
 
 import { ServerConfig } from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 
 /** A forge account's client profile: `<stateDir>/forge-clients/<accountId>`. */
@@ -51,6 +57,20 @@ export const forgeSignInProfile = (
   accountId: AccountId,
 ): ForgeProfile => profileAt(path, path.join(stateDir, "forge-clients", `${accountId}.sign-in`));
 
+/**
+ * The access-only copy an agent session gets, inside the account's root so removing the account
+ * removes it: on the lease holder the account's own profile holds the refresh pair.
+ */
+export const forgeAgentProfile = (
+  path: Path.Path,
+  stateDir: string,
+  accountId: AccountId,
+): ForgeProfile => profileAt(path, path.join(stateDir, "forge-clients", accountId, "agent"));
+
+/** An empty profile: a run with no bound account, when this machine's own login is off. */
+export const forgeNoLoginProfile = (path: Path.Path, stateDir: string): ForgeProfile =>
+  profileAt(path, path.join(stateDir, "forge-clients", "no-login"));
+
 /** The file a signed-in profile holds for `tool`; without it the profile has no login. */
 export const forgeProfileConfigFile = (
   path: Path.Path,
@@ -71,7 +91,7 @@ const homeDirectories = (path: Path.Path, home: string) => ({
  * Update checks, telemetry, prompts and helper downloads off. Each switch is documented in the
  * pinned client: gh 2.107 `gh help environment`, glab 1.138 `glab config --help`.
  */
-const CLIENT_SWITCHES: Record<ManagedCliTool, Readonly<Record<string, string>>> = {
+export const CLIENT_SWITCHES: Record<ManagedCliTool, Readonly<Record<string, string>>> = {
   gh: {
     GH_NO_UPDATE_NOTIFIER: "1",
     GH_NO_EXTENSION_UPDATE_NOTIFIER: "1",
@@ -140,6 +160,35 @@ export const ownLoginEnvironment = (
   env: NodeJS.ProcessEnv | undefined,
 ): NodeJS.ProcessEnv => ({ ...CLIENT_SWITCHES[tool], ...env });
 
+/** The variables that point a client at `profile` and keep it off the owner's keyring. */
+export const profileVariables = (
+  path: Path.Path,
+  profile: ForgeProfile,
+  platform: NodeJS.Platform,
+): Record<string, string> => {
+  const directories = homeDirectories(path, profile.home);
+  return {
+    HOME: profile.home,
+    USERPROFILE: profile.home,
+    ...directories,
+    ...(platform === "win32"
+      ? {
+          APPDATA: directories.XDG_CONFIG_HOME,
+          LOCALAPPDATA: directories.XDG_DATA_HOME,
+          TEMP: directories.TMPDIR,
+          TMP: directories.TMPDIR,
+        }
+      : {}),
+    XDG_RUNTIME_DIR: profile.runtime,
+    // Set, never unset: with no address the clients' keyring library (godbus) falls back to
+    // `/run/user/<uid>/bus` and reaches the owner's session keyring.
+    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(profile.runtime, "dead-bus")}`,
+    GH_CONFIG_DIR: profile.gh,
+    GLAB_CONFIG_DIR: profile.glab,
+    GLAB_USE_KEYRING: "false",
+  };
+};
+
 /**
  * A run bound to `profile`, built from scratch: every inherited variable outside the passthrough
  * list is unset, the caller's `env` applies next, and the profile's own variables win over both.
@@ -160,26 +209,8 @@ export const profileEnvironment = (input: {
     env[name] = kept ? value : undefined;
   }
   Object.assign(env, input.env);
-  const directories = homeDirectories(path, profile.home);
   Object.assign(env, {
-    HOME: profile.home,
-    USERPROFILE: profile.home,
-    ...directories,
-    ...(platform === "win32"
-      ? {
-          APPDATA: directories.XDG_CONFIG_HOME,
-          LOCALAPPDATA: directories.XDG_DATA_HOME,
-          TEMP: directories.TMPDIR,
-          TMP: directories.TMPDIR,
-        }
-      : {}),
-    XDG_RUNTIME_DIR: profile.runtime,
-    // Set, never unset: with no address the clients' keyring library (godbus) falls back to
-    // `/run/user/<uid>/bus` and reaches the owner's session keyring.
-    DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(profile.runtime, "dead-bus")}`,
-    GH_CONFIG_DIR: profile.gh,
-    GLAB_CONFIG_DIR: profile.glab,
-    GLAB_USE_KEYRING: "false",
+    ...profileVariables(path, profile, platform),
     LANG: "C.UTF-8",
     TERM: "dumb",
     NO_COLOR: "1",
@@ -337,19 +368,59 @@ export const writeGlabProfile = Effect.fn("ForgeProfiles.writeGlab")(function* (
   );
 });
 
-/** Which forge account's profile a managed `gh` or `glab` run uses. */
+/**
+ * Whose login a forge call acts as on `host`: the bound account's profile; this machine's own
+ * login, when nothing is bound and the user allows it; or else the empty no-login profile.
+ */
+export type ForgeBinding =
+  | {
+      readonly kind: "account";
+      readonly host: string;
+      readonly accountId: AccountId;
+      readonly profile: ForgeProfile;
+      /** Whether this machine's own login is allowed, for a caller that cannot use the profile. */
+      readonly ownLogin: boolean;
+    }
+  | { readonly kind: "own"; readonly host: string }
+  | { readonly kind: "none"; readonly host: string; readonly profile: ForgeProfile };
+
+/** A host bound to a signed-in account, with the client that account signs in through. */
+export interface ForgeBoundHost {
+  readonly host: string;
+  readonly tool: ManagedCliTool;
+  readonly accountId: AccountId;
+  readonly profile: ForgeProfile;
+}
+
+export interface ForgeBindInput {
+  /** The checkout the call works in: its project's override, and its remotes' host. */
+  readonly cwd?: string | undefined;
+  /** The host the call names; with none, the checkout's remote, else the client's default. */
+  readonly host?: string | null | undefined;
+  /** The project, when the caller knows it; otherwise found from `cwd`. */
+  readonly projectId?: ProjectId | undefined;
+}
+
+/** Which forge account's profile a managed `gh` or `glab` call, or a git helper, uses. */
 export class ForgeProfiles extends Context.Service<
   ForgeProfiles,
   {
-    /** Null runs the client on this machine's own login, as before forge accounts. */
-    readonly select: (
-      tool: ManagedCliTool,
-      input: SourceControlProcessInput,
-    ) => Effect.Effect<ForgeProfile | null>;
+    readonly bind: (tool: ManagedCliTool, input: ForgeBindInput) => Effect.Effect<ForgeBinding>;
+    /** Every host bound for the checkout's project (or the environment) to a signed-in account. */
+    readonly boundHosts: (input: {
+      readonly cwd?: string | undefined;
+      readonly projectId?: ProjectId | undefined;
+    }) => Effect.Effect<ReadonlyArray<ForgeBoundHost>>;
   }
 >()("noli/forge/ForgeProfiles") {}
 
 const HOST_VARIABLES: Record<ManagedCliTool, string> = { gh: "GH_HOST", glab: "GITLAB_HOST" };
+
+/** The host each client picks when nothing names one. */
+export const DEFAULT_FORGE_HOSTS: Record<ManagedCliTool, string> = {
+  gh: "github.com",
+  glab: "gitlab.com",
+};
 
 const bareHost = (value: string) =>
   value
@@ -381,19 +452,116 @@ export const forgeRunHost = (
 };
 
 /**
- * The forge account a run on `host` acts as: the host's default. A project's own binding goes
- * ahead of it once projects can name one (port plan §7.9).
+ * The host of a git remote URL: `https://host[:port]/…`, `ssh://[user@]host[:port]/…` (the SSH
+ * port is not the forge's) or scp-like `[user@]host:path`. Null for local paths.
  */
-export const boundForgeAccount = (
-  settings: Pick<ServerSettings, "forgeHostAccounts">,
-  host: string,
-): AccountId | undefined =>
-  Object.hasOwn(settings.forgeHostAccounts, host) ? settings.forgeHostAccounts[host] : undefined;
+export const remoteUrlHost = (url: string): string | null => {
+  const trimmed = url.trim();
+  const withScheme = /^([a-z][a-z0-9+.-]*):\/\/(?:[^@/]*@)?([^/?#]+)/i.exec(trimmed);
+  if (withScheme !== null) {
+    const protocol = withScheme[1]!.toLowerCase();
+    const authority = withScheme[2]!.toLowerCase();
+    if (protocol === "file") return null;
+    return protocol === "http" || protocol === "https" ? authority : authority.replace(/:\d+$/, "");
+  }
+  // A one-letter "host" is a Windows drive, which git reads as a local path.
+  const scpLike = /^(?:[^@/:]+@)?([^/:\\]{2,}):(?!\/\/)/.exec(trimmed);
+  return scpLike === null ? null : scpLike[1]!.toLowerCase();
+};
+
+// The remotes gh and glab look at first when a checkout has several.
+const PREFERRED_REMOTES: Record<ManagedCliTool, ReadonlyArray<string>> = {
+  gh: ["upstream", "github", "origin"],
+  glab: ["upstream", "gitlab", "origin"],
+};
 
 /**
- * A run whose host is bound to a signed-in forge account gets that account's profile. Every other
- * run, and every run that names no host, keeps this machine's own login.
+ * The host a checkout's remotes point at, from `git config --get-regexp` output: the client's
+ * preferred remote names first, then the rest in config order.
  */
+export const checkoutRemoteHost = (tool: ManagedCliTool, remoteUrls: string): string | null => {
+  const remotes: Array<{ readonly name: string; readonly host: string }> = [];
+  for (const line of remoteUrls.split("\n")) {
+    const match = /^remote\.(.+)\.url\s+(.+)$/.exec(line.trim());
+    const host = match === null ? null : remoteUrlHost(match[2]!);
+    if (match !== null && host !== null) remotes.push({ name: match[1]!, host });
+  }
+  for (const name of PREFERRED_REMOTES[tool]) {
+    const preferred = remotes.find((remote) => remote.name === name);
+    if (preferred !== undefined) return preferred.host;
+  }
+  return remotes[0]?.host ?? null;
+};
+
+type BindingSettings = Pick<
+  ServerSettings,
+  "forgeHostAccounts" | "projectSettingsOverrides" | "useOwnForgeLogin"
+>;
+
+/** The forge account a call on `host` acts as: the project's own binding, else the host's. */
+export const boundForgeAccount = (
+  settings: Pick<ServerSettings, "forgeHostAccounts" | "projectSettingsOverrides">,
+  host: string,
+  projectId?: ProjectId,
+): AccountId | undefined => {
+  const project =
+    projectId === undefined
+      ? undefined
+      : settings.projectSettingsOverrides[projectId]?.forgeHostAccounts;
+  if (project !== undefined && Object.hasOwn(project, host)) return project[host];
+  return Object.hasOwn(settings.forgeHostAccounts, host)
+    ? settings.forgeHostAccounts[host]
+    : undefined;
+};
+
+const hasProjectBindings = (settings: Pick<ServerSettings, "projectSettingsOverrides">) =>
+  Object.values(settings.projectSettingsOverrides).some(
+    (entry) => entry.forgeHostAccounts !== undefined && Object.keys(entry.forgeHostAccounts).length,
+  );
+
+/** Read-only git queries: no hooks, no fsmonitor, and no bare repository found by walking up. */
+const GIT_QUERY_CONFIG = [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "safe.bareRepository=explicit",
+] as const;
+
+/** Which active project, if any, has its workspace root at the first of `roots` that has one. */
+export class ForgeProjectLookup extends Context.Service<
+  ForgeProjectLookup,
+  {
+    readonly find: (roots: ReadonlyArray<string>) => Effect.Effect<ProjectId | undefined>;
+  }
+>()("noli/forge/ForgeProfiles/ForgeProjectLookup") {}
+
+export const layerProjectLookup = Layer.effect(
+  ForgeProjectLookup,
+  Effect.gen(function* () {
+    const projects = yield* ProjectStore.ProjectStoreV2;
+    return ForgeProjectLookup.of({
+      find: Effect.fn("ForgeProjectLookup.find")(function* (roots) {
+        const rows = yield* projects
+          .list({ workspaceRoots: roots })
+          .pipe(Effect.orElseSucceed(() => []));
+        return roots
+          .map((root) => rows.find((project) => project.workspaceRoot === root)?.projectId)
+          .find((projectId) => projectId !== undefined);
+      }),
+    });
+  }),
+);
+
+/** For layers built without projects: no checkout belongs to one. */
+export const layerProjectLookupNone = Layer.succeed(
+  ForgeProjectLookup,
+  ForgeProjectLookup.of({
+    find: Effect.fn("ForgeProjectLookup.find")(function* () {
+      return yield* Effect.undefined;
+    }),
+  }),
+);
+
 export const layer = Layer.effect(
   ForgeProfiles,
   Effect.gen(function* () {
@@ -401,20 +569,129 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    return ForgeProfiles.of({
-      select: Effect.fn("ForgeProfiles.select")(function* (tool, input) {
-        const host = forgeRunHost(tool, input);
-        if (host === null) return null;
-        const current = yield* settings.getSettings.pipe(Effect.option);
-        if (Option.isNone(current)) return null;
-        const accountId = boundForgeAccount(current.value, host);
-        if (accountId === undefined) return null;
-        const profile = forgeProfile(path, config.stateDir, accountId);
-        const signedIn = yield* fs
-          .exists(forgeProfileConfigFile(path, profile, tool))
-          .pipe(Effect.orElseSucceed(() => false));
-        return signedIn ? profile : null;
-      }),
+    const processes = yield* ProcessRunner.ProcessRunner;
+    const projects = yield* ForgeProjectLookup;
+    const noLogin = forgeNoLoginProfile(path, config.stateDir);
+    const prepareNoLogin = yield* Effect.cached(
+      prepareForgeProfile(noLogin).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.ignore,
+      ),
+    );
+
+    const git = (cwd: string, args: ReadonlyArray<string>) =>
+      processes
+        .run({
+          command: "git",
+          args: [...GIT_QUERY_CONFIG, ...args],
+          cwd,
+          timeout: "5 seconds",
+          maxOutputBytes: 64 * 1024,
+          env: { GIT_DIR: undefined, GIT_WORK_TREE: undefined, LANGUAGE: "C" },
+        })
+        .pipe(
+          Effect.map((output) => (output.code === 0 ? output.stdout : "")),
+          Effect.orElseSucceed(() => ""),
+        );
+
+    const currentSettings: Effect.Effect<BindingSettings> = settings.getSettings.pipe(
+      Effect.orElseSucceed(() => DEFAULT_SERVER_SETTINGS),
+    );
+
+    // The checkout's own root and its main worktree's, so a thread worktree finds its project.
+    const projectOf = Effect.fn("ForgeProfiles.projectOf")(function* (cwd: string) {
+      const [topLevel, commonDir] = (yield* git(cwd, [
+        "rev-parse",
+        "--path-format=absolute",
+        "--show-toplevel",
+        "--git-common-dir",
+      ]))
+        .split("\n")
+        .map((line) => line.trim());
+      return yield* projects.find([
+        cwd,
+        ...(topLevel ? [topLevel] : []),
+        ...(commonDir && path.basename(commonDir) === ".git" ? [path.dirname(commonDir)] : []),
+      ]);
     });
+
+    const projectFor = (
+      current: BindingSettings,
+      input: Pick<ForgeBindInput, "cwd" | "projectId">,
+    ): Effect.Effect<ProjectId | undefined> =>
+      input.projectId !== undefined
+        ? Effect.succeed(input.projectId)
+        : input.cwd === undefined || !hasProjectBindings(current)
+          ? Effect.undefined
+          : projectOf(input.cwd);
+
+    const signedIn = (profile: ForgeProfile, tool: ManagedCliTool) =>
+      fs
+        .exists(forgeProfileConfigFile(path, profile, tool))
+        .pipe(Effect.orElseSucceed(() => false));
+
+    const bind = Effect.fn("ForgeProfiles.bind")(function* (
+      tool: ManagedCliTool,
+      input: ForgeBindInput,
+    ) {
+      const current = yield* currentSettings;
+      const named = input.host === undefined || input.host === null ? null : bareHost(input.host);
+      const fromRemote =
+        named === null && input.cwd !== undefined
+          ? checkoutRemoteHost(
+              tool,
+              yield* git(input.cwd, ["config", "--get-regexp", "^remote\\..*\\.url$"]),
+            )
+          : null;
+      const host = named ?? fromRemote ?? DEFAULT_FORGE_HOSTS[tool];
+      const accountId = boundForgeAccount(current, host, yield* projectFor(current, input));
+      if (accountId !== undefined) {
+        const profile = forgeProfile(path, config.stateDir, accountId);
+        if (yield* signedIn(profile, tool)) {
+          return {
+            kind: "account",
+            host,
+            accountId,
+            profile,
+            ownLogin: current.useOwnForgeLogin,
+          } satisfies ForgeBinding;
+        }
+      }
+      if (current.useOwnForgeLogin) return { kind: "own", host } satisfies ForgeBinding;
+      yield* prepareNoLogin;
+      return { kind: "none", host, profile: noLogin } satisfies ForgeBinding;
+    });
+
+    const boundHosts = Effect.fn("ForgeProfiles.boundHosts")(function* (input: {
+      readonly cwd?: string | undefined;
+      readonly projectId?: ProjectId | undefined;
+    }) {
+      const current = yield* currentSettings;
+      const projectId = yield* projectFor(current, input);
+      const hosts = new Set([
+        ...Object.keys(current.forgeHostAccounts),
+        ...Object.keys(
+          (projectId === undefined
+            ? undefined
+            : current.projectSettingsOverrides[projectId]?.forgeHostAccounts) ?? {},
+        ),
+      ]);
+      const bound: Array<ForgeBoundHost> = [];
+      for (const host of hosts) {
+        const accountId = boundForgeAccount(current, host, projectId);
+        if (accountId === undefined) continue;
+        const profile = forgeProfile(path, config.stateDir, accountId);
+        for (const tool of ["gh", "glab"] as const) {
+          if (yield* signedIn(profile, tool)) {
+            bound.push({ host, tool, accountId, profile });
+            break;
+          }
+        }
+      }
+      return bound;
+    });
+
+    return ForgeProfiles.of({ bind, boundHosts });
   }),
-);
+).pipe(Layer.provide(ProcessRunner.layer));

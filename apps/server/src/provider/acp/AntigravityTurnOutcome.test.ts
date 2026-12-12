@@ -8,13 +8,18 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "effect-acp/errors";
 import type {
   OrchestrationV2ProviderFailure,
   ServerProviderUsageLimits,
   ServerProviderUsageWindow,
 } from "@noli/contracts";
 
-import { quotaSpentFromUsage, watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+import {
+  antigravityPromptFailure,
+  quotaSpentFromUsage,
+  watchAntigravityPromptOutcome,
+} from "./AntigravityTurnOutcome.ts";
 
 const USER_INPUT = 14;
 const PLANNER_RESPONSE = 15;
@@ -758,4 +763,30 @@ describe("quotaSpentFromUsage", () => {
       assert.isUndefined(yield* Fiber.join(slow));
     }),
   );
+});
+
+describe("antigravityPromptFailure", () => {
+  it("cools the account when agy refuses a prompt for its expired sign-in", () => {
+    for (const cause of [
+      new EffectAcpErrors.AcpRequestError({
+        code: -32000,
+        errorMessage: "Missing Authentication header",
+      }),
+      new EffectAcpErrors.AcpRequestError({
+        code: -32603,
+        errorMessage: "Request had invalid authentication credentials. UNAUTHENTICATED",
+      }),
+    ]) {
+      const failure = antigravityPromptFailure(cause);
+      assert.equal(failure?.reason, "auth");
+      assert.equal(failure?.class, "permission_error");
+    }
+    // Other prompt errors keep the adapter's generic failure.
+    assert.isUndefined(
+      antigravityPromptFailure(
+        new EffectAcpErrors.AcpRequestError({ code: -32603, errorMessage: "Internal error" }),
+      ),
+    );
+    assert.isUndefined(antigravityPromptFailure(new Error("Missing Authentication header")));
+  });
 });

@@ -1,3 +1,4 @@
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -9,6 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
+  type ModelSelection,
   type ServerProvider,
   TextGenerationError,
 } from "@noli/contracts";
@@ -24,7 +26,11 @@ import {
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
-import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
+import {
+  codexAppServerEnvironment,
+  probeCodexCliVersion,
+  withCodexAppServerClient,
+} from "../provider/CodexProvider.ts";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -49,6 +55,13 @@ const CODEX_NO_PLUGIN_ARGS = [
   "features.plugins=false",
   "--config",
   "features.apps=false",
+] as const;
+// Current Codex gives hooks precedence over the historical codex_hooks alias.
+const CODEX_NO_HOOK_ARGS = [
+  "--config",
+  "features.codex_hooks=false",
+  "--config",
+  "features.hooks=false",
 ] as const;
 const CodexMcpServers = Schema.fromJsonString(
   Schema.Array(Schema.Struct({ name: Schema.String, enabled: Schema.Boolean })),
@@ -104,6 +117,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     import("@noli/contracts").ProviderSetupError,
     Scope.Scope
   >,
+  prepareLaunch?: Effect.Effect<void, TextGenerationError>,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -261,6 +275,95 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return servers.filter((server) => server.enabled).map((server) => server.name);
   });
 
+  /** What a run launches with: the runtime, model, effort and the MCP servers to turn off. */
+  const resolveCodexLaunch = Effect.fn("resolveCodexLaunch")(function* (
+    operation: TextGenerationOperations.Operation,
+    modelSelection: ModelSelection,
+    cwd: string,
+  ) {
+    if (prepareLaunch !== undefined) yield* prepareLaunch;
+    const resolved = resolveRuntime
+      ? yield* resolveRuntime.pipe(
+          Effect.mapError((cause) => new TextGenerationError({ operation, detail: cause.detail })),
+        )
+      : undefined;
+    const effectiveConfig = resolved?.config ?? codexConfig;
+    const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
+    const snapshot = yield* getSnapshot;
+    const models = snapshot.models;
+    const requestedModel = modelSelection.model;
+    const listed = models.filter((candidate) => !candidate.isCustom);
+    // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
+    const requestedFamily = codexModelFamily(requestedModel);
+    const matchedModel =
+      models.find((candidate) => candidate.slug === requestedModel)?.slug ??
+      // Managed snapshots omit configured custom models; send those as requested.
+      readCustomModelEntries(codexConfig.customModels).find(
+        (entry) => entry.slug === requestedModel,
+      )?.slug ??
+      listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
+    const model =
+      matchedModel ??
+      listed.find((candidate) => candidate.isDefault)?.slug ??
+      listed.find((candidate) => !candidate.isLegacy)?.slug ??
+      listed[0]?.slug ??
+      requestedModel;
+    // The selection's options were chosen for the requested model and may not fit a fallback.
+    const fellBack = matchedModel === undefined && model !== requestedModel;
+    const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
+    const reasoningEffort =
+      (fellBack
+        ? undefined
+        : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
+      DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
+    const serviceTier =
+      resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
+    // The managed release through `current`: a managed runtime's config names no binary.
+    const binary = codexConfig.binaryPath;
+    const env = {
+      ...codexAppServerEnvironment(effectiveEnvironment),
+      ...(effectiveConfig.homePath
+        ? {
+            CODEX_HOME: expandHomePath(effectiveConfig.homePath, yield* HostProcess.HomeDirectory),
+          }
+        : {}),
+    };
+    const enabledMcpServers = yield* listEnabledMcpServers({
+      operation,
+      binary,
+      cwd,
+      env,
+      launchArgs: codexMcpListLaunchArgs(launchArgs),
+    });
+    const execLaunchArgs = codexExecLaunchArgs(launchArgs);
+    // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
+    // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
+    // Unknown versions leave the key unset.
+    const strictConfig = execLaunchArgs.includes("--strict-config");
+    const strictConfigVersion = strictConfig
+      ? yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env })
+      : null;
+    const disableDaybreak =
+      !strictConfig ||
+      (strictConfigVersion != null &&
+        parseSemver(strictConfigVersion) !== null &&
+        compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
+    return {
+      snapshot,
+      model,
+      reasoningEffort,
+      serviceTier,
+      binary,
+      env,
+      effectiveConfig,
+      effectiveEnvironment,
+      enabledMcpServers,
+      launchArgs,
+      execLaunchArgs,
+      disableDaybreak,
+    };
+  });
+
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
     operation,
     cwd,
@@ -285,78 +388,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     );
 
     const runCodexCommand = Effect.fn("runCodexJson.runCodexCommand")(function* () {
-      const resolved = resolveRuntime
-        ? yield* resolveRuntime.pipe(
-            Effect.mapError(
-              (cause) => new TextGenerationError({ operation, detail: cause.detail }),
-            ),
-          )
-        : undefined;
-      const effectiveConfig = resolved?.config ?? codexConfig;
-      const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
-      const snapshot = yield* getSnapshot;
-      const models = snapshot.models;
-      const requestedModel = modelSelection.model;
-      const listed = models.filter((candidate) => !candidate.isCustom);
-      // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
-      const requestedFamily = codexModelFamily(requestedModel);
-      const matchedModel =
-        models.find((candidate) => candidate.slug === requestedModel)?.slug ??
-        // Managed snapshots omit configured custom models; send those as requested.
-        readCustomModelEntries(codexConfig.customModels).find(
-          (entry) => entry.slug === requestedModel,
-        )?.slug ??
-        listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
-      const model =
-        matchedModel ??
-        listed.find((candidate) => candidate.isDefault)?.slug ??
-        listed.find((candidate) => !candidate.isLegacy)?.slug ??
-        listed[0]?.slug ??
-        requestedModel;
-      // The selection's options were chosen for the requested model and may not fit a fallback.
-      const fellBack = matchedModel === undefined && model !== requestedModel;
-      const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
-      const reasoningEffort =
-        (fellBack
-          ? undefined
-          : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
-        DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
-      const serviceTier =
-        resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
-      // The managed release through `current`: a managed runtime's config names no binary.
-      const binary = codexConfig.binaryPath;
-      const env = {
-        ...codexAppServerEnvironment(effectiveEnvironment),
-        ...(effectiveConfig.homePath
-          ? {
-              CODEX_HOME: expandHomePath(
-                effectiveConfig.homePath,
-                yield* HostProcess.HomeDirectory,
-              ),
-            }
-          : {}),
-      };
-      const enabledMcpServers = yield* listEnabledMcpServers({
-        operation,
+      const {
+        snapshot,
+        model,
+        reasoningEffort,
+        serviceTier,
         binary,
-        cwd,
         env,
-        launchArgs: codexMcpListLaunchArgs(launchArgs),
-      });
+        effectiveEnvironment,
+        enabledMcpServers,
+        execLaunchArgs,
+        disableDaybreak,
+      } = yield* resolveCodexLaunch(operation, modelSelection, cwd);
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
-      const execLaunchArgs = codexExecLaunchArgs(launchArgs);
-      // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
-      // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
-      // Unknown versions leave the key unset.
-      const strictConfig = execLaunchArgs.includes("--strict-config");
-      const strictConfigVersion = strictConfig
-        ? yield* probeCodexCliVersion({ binaryPath: binary, cwd, environment: env })
-        : null;
-      const disableDaybreak =
-        !strictConfig ||
-        (strictConfigVersion != null &&
-          parseSemver(strictConfigVersion) !== null &&
-          compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
       const spawnCommand = yield* resolveSpawnCommand(
@@ -380,11 +424,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           model,
           "--config",
           `model_reasoning_effort="${reasoningEffort}"`,
-          // Current Codex gives hooks precedence over the historical codex_hooks alias.
-          "--config",
-          "features.codex_hooks=false",
-          "--config",
-          "features.hooks=false",
+          ...CODEX_NO_HOOK_ARGS,
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",
@@ -486,7 +526,110 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
-    enforcesOutputSchema: true,
-  });
+  // S14's warm recipe: one app-server thread, one turn per call, in the pool's private folder.
+  const openJudgeSession = Effect.fn("CodexTextGeneration.openJudgeSession")(
+    function* (
+      modelSelection: ModelSelection,
+      directory: Effect.Effect<string, TextGenerationError>,
+    ) {
+      const judgeDirectory = yield* directory;
+      const failed = (detail: string, cause?: unknown) =>
+        new TextGenerationError({
+          operation: "judge",
+          detail,
+          ...(cause === undefined ? {} : { cause }),
+        });
+      const launch = yield* resolveCodexLaunch("judge", modelSelection, judgeDirectory);
+      const { client } = yield* withCodexAppServerClient({
+        binaryPath: launch.binary,
+        ...(launch.effectiveConfig.homePath === undefined
+          ? {}
+          : { homePath: launch.effectiveConfig.homePath }),
+        // A user's plugin, app or hook could act on the judge's prompt.
+        launchArgs: [launch.launchArgs, ...CODEX_NO_PLUGIN_ARGS, ...CODEX_NO_HOOK_ARGS].join(" "),
+        cwd: judgeDirectory,
+        environment: launch.effectiveEnvironment,
+      }).pipe(
+        Effect.mapError((cause) => failed("Codex could not start its judge session.", cause)),
+      );
+      const { thread } = yield* client
+        .request("thread/start", {
+          cwd: judgeDirectory,
+          approvalPolicy: "never",
+          sandbox: "read-only",
+          ephemeral: true,
+          model: launch.model,
+          ...(codexThreadSourceArgs(launch.snapshot, "judge").length > 0
+            ? { threadSource: CODEX_THREAD_SOURCE.judge }
+            : {}),
+          ...(launch.serviceTier ? { serviceTier: launch.serviceTier } : {}),
+          config: {
+            model_reasoning_effort: launch.reasoningEffort,
+            ...(launch.disableDaybreak ? { daybreak: false } : {}),
+            // A table merges with the user's servers, so naming each turns it off.
+            ...(launch.enabledMcpServers.length === 0
+              ? {}
+              : {
+                  mcp_servers: Object.fromEntries(
+                    launch.enabledMcpServers.map((name) => [name, { enabled: false }]),
+                  ),
+                }),
+          },
+        })
+        .pipe(Effect.mapError((cause) => failed("Codex could not open its judge thread.", cause)));
+      let current:
+        | { text: string; readonly done: Deferred.Deferred<string, TextGenerationError> }
+        | undefined;
+      yield* client.handleServerNotification("item/completed", (payload) =>
+        Effect.sync(() => {
+          if (current === undefined || payload.threadId !== thread.id) return;
+          if (payload.item.type === "agentMessage") current.text = payload.item.text;
+        }),
+      );
+      yield* client.handleServerNotification("turn/completed", (payload) => {
+        if (current === undefined || payload.threadId !== thread.id) return Effect.void;
+        const { text, done } = current;
+        return (
+          payload.turn.status === "completed"
+            ? Deferred.succeed(done, text)
+            : Deferred.fail(
+                done,
+                failed(payload.turn.error?.message ?? `Codex's judge turn ${payload.turn.status}.`),
+              )
+        ).pipe(Effect.asVoid);
+      });
+      const session: TextGenerationOperations.WarmJudgeSession = {
+        ask: Effect.fn("CodexTextGeneration.judgeSession.ask")(
+          function* (prompt) {
+            const done = yield* Deferred.make<string, TextGenerationError>();
+            current = { text: "", done };
+            yield* client
+              .request("turn/start", {
+                threadId: thread.id,
+                input: [{ type: "text", text: prompt }],
+                effort: launch.reasoningEffort,
+              })
+              .pipe(Effect.mapError((cause) => failed("Codex refused the judge turn.", cause)));
+            return yield* Deferred.await(done);
+          },
+          Effect.ensuring(
+            Effect.sync(() => {
+              current = undefined;
+            }),
+          ),
+        ),
+      };
+      return session;
+    },
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, commandSpawner),
+  );
+
+  const warmJudge = yield* TextGenerationOperations.makeWarmJudge("Codex", openJudgeSession);
+  return {
+    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
+      enforcesOutputSchema: true,
+    }),
+    judge: warmJudge.judge,
+    closeJudgeSessions: warmJudge.close,
+  };
 });

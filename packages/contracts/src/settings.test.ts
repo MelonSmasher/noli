@@ -6,6 +6,8 @@ import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
+  ANTIGRAVITY_AUTH_METHODS,
+  AntigravitySettings,
   ClientSettingsSchema,
   ClaudeSettings,
   CodexSettings,
@@ -27,6 +29,7 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 const encodeServerSettingsPatch = Schema.encodeSync(ServerSettingsPatch);
 const decodeClaudeSettings = Schema.decodeUnknownSync(ClaudeSettings);
+const decodeAntigravitySettings = Schema.decodeSync(AntigravitySettings);
 
 describe("storage cleanup settings", () => {
   it("keeps cleanup disabled for existing installations", () => {
@@ -108,6 +111,17 @@ describe("settings from before Noli owned the homes", () => {
         settings.providerInstances[ProviderInstanceId.make("claudeAgent")]?.config,
       ),
     ).not.toHaveProperty("homePath");
+  });
+
+  it("offers no Gemini Enterprise sign-in and reads a saved one as a Google account", () => {
+    expect(ANTIGRAVITY_AUTH_METHODS.map((method) => method.value)).not.toContain("oauth-business");
+    expect(
+      decodeAntigravitySettings({
+        authMethod: "oauth-business",
+        gcpProject: "proj",
+        gcpLocation: "us-central1",
+      }).authMethod,
+    ).toBe("oauth-personal");
   });
 });
 

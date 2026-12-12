@@ -87,6 +87,7 @@ import {
   NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@noli/provider-core/server/orchestrationInstructions";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
+import * as ForgeAgentReach from "../../provider/ForgeAgentReach.ts";
 import { PreviewControlsToolkit } from "../../mcp/toolkits/previewControls/tools.ts";
 import { HtmlToolkit } from "../../mcp/toolkits/html/tools.ts";
 import { MessageToolkit } from "../../mcp/toolkits/message/tools.ts";
@@ -135,9 +136,11 @@ beforeEach(() => {
   });
 });
 
-const layerAdapterTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-);
+const layerAdapterTest = Layer.mergeAll(
+  IdAllocator.layer,
+  McpProviderSessions.layer,
+  ForgeAgentReach.layerNone,
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 // The driver passes the active managed release's `current` executable.
 const decodeClaudeSettingsSchema = Schema.decodeSync(ClaudeSettings);
@@ -4004,6 +4007,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly offer?: (message: SDKUserMessage) => Effect.Effect<void>;
     readonly promptSuggestions?: boolean;
     readonly routeModelCatalog?: ClaudeAdapterV2.ClaudeAdapterV2Options["routeModelCatalog"];
+    readonly launchAccess?: ClaudeAdapterV2.ClaudeAdapterV2Options["launchAccess"];
   }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -4070,6 +4074,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         idAllocator,
         ...(options?.onSessionInit ? { onSessionInit: options.onSessionInit } : {}),
         ...(options?.routeModelCatalog ? { routeModelCatalog: options.routeModelCatalog } : {}),
+        ...(options?.launchAccess ? { launchAccess: options.launchAccess } : {}),
         continuationRequests: {
           offer: (request) =>
             Effect.sync(() => {
@@ -4362,6 +4367,54 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           assert.deepEqual(harness.renameCalls, ["First title", "First title"]);
           assert.equal(attempts, 2);
           yield* finishTurn(harness, 2);
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
+  });
+
+  describe("ClaudeAdapterV2 follows the account's credential", () => {
+    it.effect(
+      "launches with the vault's access token and reports a newer one only for the next turn",
+      () =>
+        Effect.gen(function* () {
+          let token = "access-1";
+          let reads = 0;
+          const harness = yield* makeWakeHarnessWithOptions({
+            launchAccess: Effect.sync(() => {
+              reads++;
+              return { revision: token, environment: { CLAUDE_CODE_OAUTH_TOKEN: token } };
+            }),
+          });
+          const credentialChanged = harness.runtime.credentialChanged!;
+          // Nothing runs yet, so there is nothing to restart.
+          assert.isFalse(yield* credentialChanged);
+
+          yield* harness.runtime.startTurn(
+            makeClaudeTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make("attempt-credential-1"),
+              text: "First.",
+              attachments: [],
+            }),
+          );
+          const opened = harness.getOpenedOptions();
+          assert.equal(opened?.env?.CLAUDE_CODE_OAUTH_TOKEN, "access-1");
+          assert.isFalse(yield* credentialChanged);
+
+          // The refresher rotates the token while the turn runs: the turn keeps its process.
+          token = "access-2";
+          assert.isTrue(yield* credentialChanged);
+          yield* harness.offerAndWait(
+            makeResultFrame({ uuid: "credential-result-1", result: "Done." }),
+          );
+          const terminal = yield* Queue.take(harness.terminalReceipts);
+          assert.equal(terminal.status, "completed");
+          assert.strictEqual(harness.getOpenedOptions(), opened);
+          assert.equal(opened?.env?.CLAUDE_CODE_OAUTH_TOKEN, "access-1");
+          // Between turns the session manager sees the change and reopens the session.
+          assert.isTrue(yield* credentialChanged);
+          assert.isAbove(reads, 1);
         }).pipe(Effect.provide(layerAdapterTest)),
     );
   });
@@ -8232,11 +8285,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
   it.effect("names an expired Claude login instead of the terminal API error", () =>
     Effect.gen(function* () {
-      const configDir = "/synthetic/Claude config";
       // The adapter resolves the cwd on the host, which adds a drive letter on Windows.
       const cwd = NodePath.resolve("/synthetic/project");
       const harness = yield* makeWakeHarnessWithOptions({
-        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: configDir },
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: "/synthetic/Claude config" },
       });
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
@@ -8269,9 +8321,10 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
-      assert.include(terminal.failure.message, "run `claude auth login`");
-      assert.include(terminal.failure.message, configDir);
-      assert.include(terminal.failure.message, JSON.stringify(cwd));
+      // The sign-in lives in Noli's vault, so only Settings can renew it; a terminal login
+      // into the shared home would be removed.
+      assert.include(terminal.failure.message, "Settings → Providers");
+      assert.notInclude(terminal.failure.message, "claude auth login");
       assert.notInclude(terminal.failure.message, "repeated API errors");
     }).pipe(Effect.provide(layerAdapterTest)),
   );

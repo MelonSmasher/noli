@@ -4,8 +4,11 @@ import {
   type ProviderInstanceId,
 } from "@noli/contracts";
 import * as ProviderAuthFlow from "@noli/provider-core/server/providerAuthFlow";
+import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -13,7 +16,14 @@ import type * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 
+import {
+  encodeCodexCredential,
+  holdsCodexRefreshToken,
+  parseCodexChatGptAuth,
+  syncCodexAccountAuth,
+} from "./accountApiKey.ts";
 import { withCodexAppServerClient } from "./CodexProvider.ts";
+import { CODEX_CREDENTIAL_NAMESPACE } from "./ProviderCredentialStore.ts";
 
 const METHODS: ReadonlyArray<ProviderAuthMethod> = [
   { id: "chatgpt", name: "ChatGPT account", description: null, type: "agent" },
@@ -22,6 +32,7 @@ const METHODS: ReadonlyArray<ProviderAuthMethod> = [
 
 const isSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
 const isRequestError = Schema.is(CodexErrors.CodexAppServerRequestError);
+const isSetupError = Schema.is(ProviderSetupError);
 const SIGN_IN_URL = /^https?:\/\//i;
 // Codex's text when the OpenAI auth server refuses device-code sign-in for this account or server.
 const DEVICE_CODE_DISABLED =
@@ -32,8 +43,9 @@ const DEVICE_CODE_DISABLED_DETAIL =
 type LoginCompleted = CodexSchema.V2AccountLoginCompletedNotification;
 
 /**
- * Sign-in for a Codex instance that uses the user's own Codex CLI login. Each flow starts its own
- * short-lived `codex app-server` and drives `account/login/*`, so the CLI keeps owning auth.json.
+ * Sign-in for a Codex instance that uses a Codex CLI login. Each flow starts its own short-lived
+ * `codex app-server` and drives `account/login/*`. A ChatGPT login runs in a scratch home: the
+ * vault takes the `auth.json` it leaves, and the instance's home gets the access-only copy.
  */
 export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options: {
   readonly instanceId: ProviderInstanceId;
@@ -41,14 +53,20 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   readonly credentialKey: string;
   readonly launch: {
     readonly binaryPath: string;
-    readonly homePath?: string | undefined;
+    /** The instance's own home; an API-key login and sign-out run here. */
+    readonly homePath: string;
     readonly launchArgs?: string | undefined;
     readonly environment?: NodeJS.ProcessEnv | undefined;
   };
+  /** Where each ChatGPT login gets its scratch home, removed when the login ends. */
+  readonly signInHomes: string;
   /** Runs after Codex confirms a sign-in or sign-out, to refresh the provider snapshot. */
   readonly onChanged: Effect.Effect<void>;
 }) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const host = yield* ProviderHost.ProviderHost;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const failure = (operation: string, detail: string, cause?: unknown) =>
     new ProviderSetupError({
       instanceId: options.instanceId,
@@ -57,8 +75,8 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       ...(cause === undefined ? {} : { cause }),
     });
 
-  const openClient = (operation: string) =>
-    withCodexAppServerClient({ ...options.launch, cwd: process.cwd() }).pipe(
+  const openClient = (operation: string, homePath: string) =>
+    withCodexAppServerClient({ ...options.launch, homePath, cwd: process.cwd() }).pipe(
       Effect.map(({ client }) => client),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.mapError((cause) =>
@@ -83,6 +101,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   const confirm = Effect.fnUntraced(function* (
     client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
+    keep: Effect.Effect<void, ProviderSetupError> = Effect.void,
   ) {
     yield* context.verifying;
     const read = yield* client
@@ -94,13 +113,44 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       );
     if (!read.account)
       return yield* failure("verify", "Codex did not report a signed-in account. Start again.");
+    yield* keep;
     yield* options.onChanged;
   });
 
+  // The vault takes the login's auth.json and the scratch copy goes at once; the instance's home
+  // only ever gets the access-only copy.
+  const keepSignIn = Effect.fnUntraced(
+    function* (scratchHome: string) {
+      const filePath = path.join(scratchHome, "auth.json");
+      const auth = parseCodexChatGptAuth(yield* fileSystem.readFileString(filePath));
+      if (auth === undefined || !holdsCodexRefreshToken(auth))
+        return yield* failure("verify", "Codex did not save the ChatGPT sign-in. Start again.");
+      const credentials = yield* host.credentials(CODEX_CREDENTIAL_NAMESPACE, options.instanceId);
+      yield* credentials.set(encodeCodexCredential(auth));
+      yield* fileSystem.remove(filePath);
+      yield* syncCodexAccountAuth(options.instanceId, options.launch.homePath);
+    },
+    Effect.mapError((cause) =>
+      isSetupError(cause)
+        ? cause
+        : failure("verify", "Noli could not save the ChatGPT sign-in. Try again.", cause),
+    ),
+    Effect.provideService(ProviderHost.ProviderHost, host),
+    Effect.provideService(FileSystem.FileSystem, fileSystem),
+    Effect.provideService(Path.Path, path),
+  );
+
   const signInWithChatGpt = Effect.fnUntraced(function* (
-    client: CodexClient.CodexAppServerClient["Service"],
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
+    yield* fileSystem
+      .makeDirectory(options.signInHomes, { recursive: true, mode: 0o700 })
+      .pipe(Effect.mapError((cause) => failure("start", "Could not prepare the sign-in.", cause)));
+    // Acquired before the client, so it is removed after Codex stops.
+    const scratchHome = yield* fileSystem
+      .makeTempDirectoryScoped({ directory: options.signInHomes, prefix: "login-" })
+      .pipe(Effect.mapError((cause) => failure("start", "Could not prepare the sign-in.", cause)));
+    const client = yield* openClient("start", scratchHome);
     // Register before starting: Codex may report completion before the start response is read.
     const completions = yield* Queue.unbounded<LoginCompleted>();
     yield* client.handleServerNotification("account/login/completed", (notification) =>
@@ -157,7 +207,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     const completed = yield* Effect.raceFirst(awaitCompletion, stopped(client));
     pending = false;
     if (!completed.success) return yield* loginFailure(completed.error, completed.error);
-    yield* confirm(client, context);
+    yield* confirm(client, context, keepSignIn(scratchHome));
   });
 
   const signInWithApiKey = Effect.fnUntraced(function* (
@@ -191,14 +241,18 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     methodId: string,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
-    const client = yield* openClient("start");
-    if (methodId === "apiKey") return yield* signInWithApiKey(client, context);
-    return yield* signInWithChatGpt(client, context);
+    if (methodId !== "apiKey") return yield* signInWithChatGpt(context);
+    return yield* signInWithApiKey(yield* openClient("start", options.launch.homePath), context);
   });
 
   const logout = Effect.scoped(
     Effect.gen(function* () {
-      const client = yield* openClient("logout");
+      // The vault holds the sign-in; Codex then clears what the home holds.
+      yield* host.credentials(CODEX_CREDENTIAL_NAMESPACE, options.instanceId).pipe(
+        Effect.flatMap((credentials) => credentials.remove),
+        Effect.mapError((cause) => failure("logout", "Noli could not remove the sign-in.", cause)),
+      );
+      const client = yield* openClient("logout", options.launch.homePath);
       yield* client
         .request("account/logout", undefined)
         .pipe(

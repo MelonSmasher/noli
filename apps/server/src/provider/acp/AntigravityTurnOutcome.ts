@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as EffectAcpSchema from "effect-acp/compat";
+import * as EffectAcpErrors from "effect-acp/errors";
 
 import { antigravityPlannerStepHasToolCalls } from "./AntigravityChildWork.ts";
 import { antigravityManagedPath, antigravityProfileRoot } from "./AntigravityProfilePaths.ts";
@@ -552,3 +553,27 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   });
   return check;
 });
+
+const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
+// `agy acp` answers a prompt with -32000 ("Missing Authentication header") when its access token
+// is missing or expired; Noli's worker maps that code to `auth` (antigravity.mjs:284).
+const UNAUTHENTICATED_PROMPT = /\bUNAUTHENTICATED\b|Missing Authentication header/;
+
+/** An unusable sign-in cools the account; other prompt errors keep the generic failure. */
+export function antigravityPromptFailure(
+  cause: unknown,
+): OrchestrationV2ProviderFailure | undefined {
+  if (
+    !isAcpRequestError(cause) ||
+    (cause.code !== -32000 && !UNAUTHENTICATED_PROMPT.test(cause.errorMessage))
+  ) {
+    return undefined;
+  }
+  return makeProviderFailure({
+    class: "permission_error",
+    reason: "auth",
+    message: "Antigravity's Google sign-in is no longer valid. Retry, or sign in again.",
+    code: "UNAUTHENTICATED",
+    retryable: false,
+  });
+}

@@ -63,8 +63,10 @@ import {
 } from "../antigravityAuthSupport.ts";
 import {
   antigravityHomeTokenPath,
+  decodeAntigravityCredential,
   readAntigravityToken,
   startAntigravityCodeLogin,
+  writeAntigravityAccessToken,
 } from "../antigravitySignIn.ts";
 import {
   ANTIGRAVITY_API_KEY_NAMESPACE,
@@ -78,7 +80,6 @@ import {
   makeAntigravityAcpRuntime,
   OPEN_MODEL_ACCESS_RELEASE,
   readAntigravityProfileMcpNames,
-  type AntigravityAcpRuntimeInput,
 } from "../acp/AntigravityAcpSupport.ts";
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import type { ServerProviderDraft } from "@noli/provider-core/server/snapshotProbe";
@@ -111,6 +112,7 @@ import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
 import { withInstanceIdentity } from "@noli/provider-core/server/instanceIdentity";
 import { readProviderStatusCache, resolveProviderStatusCachePath } from "../providerStatusCache.ts";
 import { discoverAntigravitySkills } from "./AntigravitySkills.ts";
+import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -149,7 +151,8 @@ export type AntigravityDriverEnv =
   | ModelCatalog.ModelCatalog
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
-  | ManagedToolsStateRef;
+  | ManagedToolsStateRef
+  | ForgeAgentReach.ForgeAgentReach;
 
 export const AntigravityDriver: ProviderDriver<
   AntigravitySettings,
@@ -179,6 +182,7 @@ export const AntigravityDriver: ProviderDriver<
     const installation = yield* AntigravityInstallation.AntigravityInstallation;
     const managedToolsState = yield* ManagedToolsStateRef;
     const loggers = yield* ProviderEventLoggers.ProviderEventLoggers;
+    const forgeReach = yield* ForgeAgentReach.ForgeAgentReach;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER);
     const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
@@ -238,6 +242,59 @@ export const AntigravityDriver: ProviderDriver<
     );
     const signInVault = accountBound
       ? yield* host.credentials(ANTIGRAVITY_CREDENTIAL_NAMESPACE, instanceId)
+      : undefined;
+    const vaultCredential = signInVault
+      ? signInVault.get.pipe(Effect.map(Option.getOrUndefined))
+      : Effect.undefined;
+    // Sessions launch from the vault's sign-in without its refresh token (plan §6.1, S9).
+    const writeLaunchToken = Effect.gen(function* () {
+      const credential = yield* vaultCredential;
+      const token = credential === undefined ? undefined : decodeAntigravityCredential(credential);
+      if (token === undefined) return false;
+      yield* writeAntigravityAccessToken(launchTokenPath, token);
+      return true;
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    // Profiles from before the vault held the sign-in keep full token files; strip them. A Google
+    // account the vault holds no sign-in for has none: one left by agy's own browser sign-in, as
+    // Gemini Enterprise used, goes too, and the account asks for a sign-in.
+    const homeTokens = [signInHome, path.join(profileDirectory, "usage-home")].map((home) =>
+      antigravityHomeTokenPath(path, home),
+    );
+    const unsignedAccount = yield* writeLaunchToken.pipe(
+      Effect.flatMap((vaulted) => {
+        const unsigned = !vaulted && accountBound && auth.authMethod === "oauth-personal";
+        return Effect.forEach(
+          vaulted ? homeTokens : unsigned ? [launchTokenPath, ...homeTokens] : [],
+          (file) => fileSystem.remove(file, { force: true }),
+          { discard: true },
+        ).pipe(Effect.as(unsigned));
+      }),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not strip Antigravity profile token files.", cause).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+    // A running client keeps the token it started with (S9), so a session reports a changed
+    // vault sign-in and the session manager reopens it between turns.
+    const credentialWatch = signInVault
+      ? vaultCredential.pipe(
+          Effect.orElseSucceed(() => undefined),
+          Effect.map((launched) =>
+            vaultCredential.pipe(
+              Effect.map((current) =>
+                launched === undefined || current === undefined
+                  ? launched !== current
+                  : launched.length !== current.length ||
+                    launched.some((byte, index) => byte !== current[index]),
+              ),
+              Effect.orElseSucceed(() => false),
+            ),
+          ),
+        )
       : undefined;
     // Only a session reports whether agy offers Auto, so keep the last answer across restarts.
     const runtimeModesPath = path.join(profileDirectory, "noli-runtime-modes.json");
@@ -369,6 +426,17 @@ export const AntigravityDriver: ProviderDriver<
             : cause,
         ),
       );
+      yield* writeLaunchToken.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderSetupError({
+              instanceId,
+              operation: "start",
+              detail: "Could not prepare the Antigravity sign-in for this session.",
+              cause,
+            }),
+        ),
+      );
       const profileMcpNames = yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
@@ -443,9 +511,12 @@ export const AntigravityDriver: ProviderDriver<
       const { processEnvironment: threadEnvironment, profileMcpLogFile, ...runtimeInput } = input;
       const { spawn, profileMcpNames } = yield* prepareSpawn(
         runtimeInput.cwd,
-        threadEnvironment === undefined
-          ? processEnvironment
-          : { ...processEnvironment, ...threadEnvironment },
+        yield* forgeReach.environment(
+          runtimeInput.cwd,
+          threadEnvironment === undefined
+            ? processEnvironment
+            : { ...processEnvironment, ...threadEnvironment },
+        ),
         profileMcpLogFile,
       );
       const runtime = yield* makeAntigravityAcpRuntime({
@@ -475,59 +546,52 @@ export const AntigravityDriver: ProviderDriver<
         start: () =>
           startCompatible().pipe(
             Effect.tapError((cause): Effect.Effect<void> =>
-              runtimeInput.onAuthorizationUrl === undefined &&
-              isAntigravitySignInRequiredError(cause)
-                ? provider.onAuthRequired
-                : Effect.void,
+              isAntigravitySignInRequiredError(cause) ? provider.onAuthRequired : Effect.void,
             ),
           ),
       };
     });
 
-    const makeDisposableRuntime = Effect.fn("AntigravityDriver.makeDisposableRuntime")(function* (
-      input: Pick<AntigravityAcpRuntimeInput, "onAuthorizationUrl">,
-    ) {
-      const cwd = yield* fileSystem
-        .makeTempDirectoryScoped({ prefix: "noli-antigravity-setup-" })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new ProviderSetupError({
-                instanceId,
-                operation: "start",
-                detail: "Could not create an Antigravity setup workspace.",
-                cause,
-              }),
+    const makeDisposableRuntime = Effect.fn("AntigravityDriver.makeDisposableRuntime")(
+      function* () {
+        const cwd = yield* fileSystem
+          .makeTempDirectoryScoped({ prefix: "noli-antigravity-setup-" })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderSetupError({
+                  instanceId,
+                  operation: "start",
+                  detail: "Could not create an Antigravity setup workspace.",
+                  cause,
+                }),
+            ),
+          );
+        let sessionId: string | undefined;
+        yield* Effect.addFinalizer(() =>
+          removeAntigravitySessionFiles({
+            profileDirectory,
+            sessionId,
+            cwd,
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
           ),
         );
-      let sessionId: string | undefined;
-      yield* Effect.addFinalizer(() =>
-        removeAntigravitySessionFiles({
-          profileDirectory,
-          sessionId,
-          cwd,
-        }).pipe(
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        ),
-      );
-      const runtime = yield* makeRuntime({
-        cwd,
-        mcpServers: [],
-        ...(input.onAuthorizationUrl ? { onAuthorizationUrl: input.onAuthorizationUrl } : {}),
-      });
-      return {
-        ...runtime,
-        start: () =>
-          runtime.start().pipe(
-            Effect.tap((started) =>
-              Effect.sync(() => {
-                sessionId = started.sessionId;
-              }),
+        const runtime = yield* makeRuntime({ cwd, mcpServers: [] });
+        return {
+          ...runtime,
+          start: () =>
+            runtime.start().pipe(
+              Effect.tap((started) =>
+                Effect.sync(() => {
+                  sessionId = started.sessionId;
+                }),
+              ),
             ),
-          ),
-      };
-    });
+        };
+      },
+    );
 
     // Google sign-in runs the client's own `login --no-browser` in the account's private home, then
     // checks the account with `usage --json` before Noli keeps the sign-in.
@@ -725,6 +789,7 @@ export const AntigravityDriver: ProviderDriver<
           }),
       ),
     );
+    if (unsignedAccount) yield* provider.onAuthRequired;
     // The alias requests the model the picker shows as the default. The manifest default covers a
     // snapshot that has no default yet.
     const defaultModel = Effect.all([provider.snapshot.getSnapshot, currentCatalog]).pipe(
@@ -748,6 +813,7 @@ export const AntigravityDriver: ProviderDriver<
       profileDirectory,
       // Only a quota failure reads usage, so a refused prompt does not cool the account.
       quotaSpent: quotaSpentFromUsage(usage.probe),
+      ...(credentialWatch === undefined ? {} : { credentialWatch }),
       onSessionStarted: (started, cwd, session) =>
         provider
           .onSessionStarted(started, cwd, session)
@@ -787,7 +853,7 @@ export const AntigravityDriver: ProviderDriver<
           .withProcess(
             Scope.close(processScope, Exit.void),
             Effect.gen(function* () {
-              const runtime = yield* makeDisposableRuntime({});
+              const runtime = yield* makeDisposableRuntime();
               const started = yield* runtime.start();
               yield* publishCatalog(started, runtime);
             }),
@@ -865,6 +931,8 @@ export const AntigravityDriver: ProviderDriver<
             ),
       orchestrationAdapter,
       textGeneration,
+      // An idle warm judge session keeps the old binary running.
+      beforeUpdate: textGeneration.closeJudgeSessions,
       auth: authFlow.controller,
       refreshModels,
     } satisfies ProviderInstance;

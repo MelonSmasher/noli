@@ -1,7 +1,7 @@
 /**
- * Replaces an `auto` effort with a concrete level before a turn reaches its adapter; adapters
- * pass effort values through verbatim. For a new task the user wrote, and only while auto effort
- * is on for the harness, the judge rates the task; anything else uses the model's default level.
+ * Replaces an `auto` effort with a concrete level before a turn reaches its adapter. For a new
+ * task the user wrote, while auto effort is on, the judge rates it as the session opens and the
+ * turn waits until the judge's deadline; otherwise the model's default level stands.
  */
 import {
   AUTO_EFFORT_CHOICE_ID,
@@ -14,20 +14,20 @@ import {
   type OrchestrationV2RunAutoEffort,
   type OrchestrationV2ThreadProjection,
   type ProjectId,
-  type RunId,
   type SelectProviderOptionDescriptor,
   type ServerProvider,
-  type ThreadId,
 } from "@noli/contracts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { modelDefaultLevel, reasoningDescriptorFor } from "./effortDefaults.ts";
@@ -35,12 +35,17 @@ import * as Judge from "./Judge.ts";
 
 /**
  * Below this confidence the judge's level is not used and the model's default stands. Chosen as
- * a little better than a coin flip between neighbouring levels; S14's measurements may move it.
+ * a little better than a coin flip between neighbouring levels.
  */
 export const AUTO_EFFORT_MIN_CONFIDENCE = 0.6;
 
 /** The judge sees at most this much of the task. */
 const MAX_TASK_BYTES = 12 * 1024;
+/**
+ * The most auto effort waits for the judge: the slowest source's deadline. The source's own
+ * deadline is usually shorter, and it counts from when the judge starts, alongside the session.
+ */
+export const AUTO_EFFORT_JUDGE_BUDGET = Duration.seconds(4);
 
 /** Written for this classifier from the difficulty rubric Noli's auto model uses. */
 export const AUTO_EFFORT_SYSTEM = [
@@ -170,7 +175,7 @@ export const resolveAutoEffort = Effect.fn("AutoEffort.resolve")(function* (
     system: AUTO_EFFORT_SYSTEM,
     prompt: judgePrompt(levels, input.task),
     outputSchema: AutoEffortJudgment,
-    deadline: Judge.DEFAULT_JUDGE_DEADLINE,
+    budget: AUTO_EFFORT_JUDGE_BUDGET,
     projectId: input.projectId,
   });
   if (verdict._tag === "NoOpinion") return fallback("no_opinion");
@@ -183,6 +188,43 @@ export const resolveAutoEffort = Effect.fn("AutoEffort.resolve")(function* (
 });
 
 type StartContext = Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "turnItems">;
+type TurnStartContext = StartContext & {
+  readonly thread: Pick<OrchestrationV2ThreadProjection["thread"], "id" | "projectId">;
+};
+
+/** A starting run whose selection asks for `auto` effort, while its session opens. */
+export interface StartingAutoEffort {
+  /** The run to open the session with: `auto` is the model's default level, as no adapter sees `auto`. */
+  readonly provisional: OrchestrationV2Run;
+  /**
+   * Writes the run's level, and why, once its session is ready for the turn. Waits for the judge
+   * until its deadline, counted from when it started alongside the session, then takes the judge's
+   * level, or the provisional one when the judge had no opinion in time. Undefined when the run
+   * moved on and the write was refused.
+   */
+  readonly settle: (
+    run: OrchestrationV2Run,
+  ) => Effect.Effect<
+    OrchestrationV2Run | undefined,
+    EventSink.EventSinkV2Error | IdAllocator.IdAllocatorV2AllocationError
+  >;
+}
+
+const withResolution = (
+  run: OrchestrationV2Run,
+  resolution: AutoEffortResolution,
+): OrchestrationV2Run => ({
+  ...run,
+  modelSelection: resolution.selection,
+  ...(resolution.record === undefined ? {} : { autoEffort: resolution.record }),
+});
+
+/** Stands in for a judge that is not back yet. */
+const judgeNotBack = Judge.Judge.of({
+  ask: Effect.fn("AutoEffort.judgeNotBack")(() =>
+    Effect.succeed<Judge.JudgeVerdict<never>>({ _tag: "NoOpinion", reason: "late", latencyMs: 0 }),
+  ),
+});
 
 /**
  * The run's prompt, when it is a new task the user wrote: not a steer, a queued steer, a
@@ -252,18 +294,13 @@ export class AutoEffort extends Context.Service<
   AutoEffort,
   {
     /**
-     * Writes a starting run's concrete level, and why, before its turn starts. A run whose
-     * selection has no `auto` is left as it is.
+     * Starts rating a starting run's task, concurrently with opening its session (plan §6.7
+     * item 5). Undefined for a run whose selection has no `auto`.
      */
-    readonly settleStartingRun: (input: {
-      readonly threadId: ThreadId;
-      readonly runId: RunId;
-    }) => Effect.Effect<
-      void,
-      | ProjectionStore.ProjectionStoreV2Error
-      | EventSink.EventSinkV2Error
-      | IdAllocator.IdAllocatorV2AllocationError
-    >;
+    readonly beginStartingRun: (
+      projection: TurnStartContext,
+      run: OrchestrationV2Run,
+    ) => Effect.Effect<StartingAutoEffort | undefined>;
     /** A steer keeps the level its run already sends; a different model gets its default. */
     readonly resolveSteer: (input: {
       readonly selection: ModelSelection;
@@ -273,7 +310,6 @@ export class AutoEffort extends Context.Service<
 >()("noli/routing/AutoEffort") {}
 
 const make = Effect.gen(function* () {
-  const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const idAllocator = yield* IdAllocator.IdAllocatorV2;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -292,59 +328,69 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const settleStartingRun = Effect.fn("AutoEffort.settleStartingRun")(function* (input: {
-    readonly threadId: ThreadId;
-    readonly runId: RunId;
-  }) {
-    const projection = yield* projectionStore.getTurnStartContext(input.threadId, input.runId);
-    const run = projection.runs.find((candidate) => candidate.id === input.runId);
+  const beginStartingRun = Effect.fn("AutoEffort.beginStartingRun")(function* (
+    projection: TurnStartContext,
+    run: OrchestrationV2Run,
+  ) {
+    const activeAttemptId = run.activeAttemptId;
     if (
-      run === undefined ||
       run.status !== "starting" ||
-      run.activeAttemptId === null ||
+      activeAttemptId === null ||
       run.modelSelection.options?.some((option) => option.value === AUTO_EFFORT_CHOICE_ID) !== true
     ) {
-      return;
+      return undefined;
     }
     const providers = yield* providerRegistry.getProviders;
-    const resolution = yield* resolveAutoEffort(
-      {
-        selection: run.modelSelection,
-        task: newUserTask(projection, run),
-        autoModelTurn: run.autoModel !== undefined,
-        previousLevel: previousAutoLevel(projection.runs, run),
-        projectId: projection.thread.projectId,
-      },
-      providers,
-      yield* policyFor(run.modelSelection, providers),
-    ).pipe(Effect.provideService(Judge.Judge, judge));
-    yield* Effect.annotateCurrentSpan({
-      "auto_effort.reason": resolution.record?.reason ?? "none",
-      "auto_effort.level": resolution.record?.level ?? "none",
-    });
-    // A run that moved on while the judge ran is not current; the write is then refused.
-    yield* eventSink.writeIfRunCurrent({
-      threadId: input.threadId,
-      runId: run.id,
-      activeAttemptId: run.activeAttemptId,
-      expectedStatus: "starting",
-      events: [
-        {
-          id: yield* idAllocator.allocate.event({ threadId: input.threadId }),
-          type: "run.updated",
-          threadId: input.threadId,
-          runId: run.id,
-          ...(run.rootNodeId === null ? {} : { nodeId: run.rootNodeId }),
-          providerInstanceId: run.providerInstanceId,
-          occurredAt: yield* DateTime.now,
-          payload: {
-            ...run,
-            modelSelection: resolution.selection,
-            ...(resolution.record === undefined ? {} : { autoEffort: resolution.record }),
+    const input: AutoEffortInput = {
+      selection: run.modelSelection,
+      task: newUserTask(projection, run),
+      autoModelTurn: run.autoModel !== undefined,
+      previousLevel: previousAutoLevel(projection.runs, run),
+      projectId: projection.thread.projectId,
+    };
+    const policy = yield* policyFor(run.modelSelection, providers);
+    const fallback = yield* resolveAutoEffort(input, providers, policy).pipe(
+      Effect.provideService(Judge.Judge, judgeNotBack),
+    );
+    // A child of the turn start: it ends with the start, and a warm judge session keeps warming.
+    const judged = yield* resolveAutoEffort(input, providers, policy).pipe(
+      Effect.provideService(Judge.Judge, judge),
+      Effect.forkChild,
+    );
+    const threadId = projection.thread.id;
+    const settle = Effect.fn("AutoEffort.settleStartingRun")(function* (
+      current: OrchestrationV2Run,
+    ) {
+      // Never past the judge's deadline: a late judge answers "no opinion", the default level.
+      const answer = yield* Fiber.await(judged);
+      const resolution = Exit.isSuccess(answer) ? answer.value : fallback;
+      yield* Effect.annotateCurrentSpan({
+        "auto_effort.reason": resolution.record?.reason ?? "none",
+        "auto_effort.level": resolution.record?.level ?? "none",
+      });
+      const settled = withResolution(current, resolution);
+      // A run that moved on while its session opened is not current; the write is then refused.
+      const written = yield* eventSink.writeIfRunCurrent({
+        threadId,
+        runId: current.id,
+        activeAttemptId,
+        expectedStatus: "starting",
+        events: [
+          {
+            id: yield* idAllocator.allocate.event({ threadId }),
+            type: "run.updated",
+            threadId,
+            runId: current.id,
+            ...(current.rootNodeId === null ? {} : { nodeId: current.rootNodeId }),
+            providerInstanceId: current.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: settled,
           },
-        },
-      ],
+        ],
+      });
+      return written.committed ? settled : undefined;
     });
+    return { provisional: withResolution(run, fallback), settle } satisfies StartingAutoEffort;
   });
 
   const resolveSteer = Effect.fn("AutoEffort.resolveSteer")(function* (input: {
@@ -384,7 +430,7 @@ const make = Effect.gen(function* () {
     return resolution.selection;
   });
 
-  return AutoEffort.of({ settleStartingRun, resolveSteer });
+  return AutoEffort.of({ beginStartingRun, resolveSteer });
 });
 
 export const layer = Layer.effect(AutoEffort, make);

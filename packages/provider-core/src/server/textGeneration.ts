@@ -124,7 +124,6 @@ export interface TranscriptionPostProcessingResult {
 
 /** One short classification: the answer decodes as `outputSchema`, or the call fails. */
 export interface JudgeInput<A, I> {
-  cwd: string;
   /** Fixed instructions, sent ahead of the prompt so a cached prefix stays the same across calls. */
   system: string;
   prompt: string;

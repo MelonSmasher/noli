@@ -139,6 +139,7 @@ it.effect.each([
           Layer.succeed(ManagedCli.ManagedCli, {
             resolve: (tool) => Effect.succeed(tool),
             environment: (_tool, input) => Effect.succeed(input.env ?? {}),
+            login: () => Effect.succeed({ kind: "own" }),
           }),
           Layer.effect(
             SourceControlHost.SourceControlHost,
