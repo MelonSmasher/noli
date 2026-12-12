@@ -280,7 +280,8 @@ if (step === "revoke") {
   const after = await fetch(`${httpBaseUrl}/api/auth/session`, {
     headers: { authorization: `Bearer ${bearerToken}` },
   }).then(
-    (r) => r.json(),
+    // A dial the helper now denies answers 403 with plain text from MeshForward.
+    async (r) => (r.status === 403 ? { status: 403, detail: await r.text() } : r.json()),
     (error) => ({ failed: error.cause?.code ?? error.message }),
   );
   assert(
