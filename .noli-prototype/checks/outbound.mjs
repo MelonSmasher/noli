@@ -174,8 +174,11 @@ if (allowFile) {
     );
     process.exit(1);
   }
+  // glibc's getaddrinfo connects a UDP socket to each answer, port 0, to pick a source address
+  // (RFC 6724). Nothing can be sent to port 0, so those rows are listed above but never refused.
   const refused = [...rows.values()].filter(
     (row) =>
+      !(row.proto === "connect" && Number(row.port) === 0) &&
       !anyDestination.has(row.comm) &&
       !destinations.has(`${row.comm}|${row.ip.toLowerCase()}|${Number(row.port)}`),
   );
