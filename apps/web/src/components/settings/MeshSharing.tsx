@@ -40,10 +40,13 @@ export function MeshSharing({
     const result = await setGrant({ environmentId, input: { transport, domain, granted } });
     const failure = AsyncResult.isFailure(result);
     setRequested((current) => {
-      const { [domain]: entry, ...rest } = current;
-      return failure || entry === undefined
-        ? rest
-        : { ...rest, [domain]: { ...entry, pending: false } };
+      const entry = current[domain];
+      if (!failure && entry !== undefined) {
+        return { ...current, [domain]: { ...entry, pending: false } };
+      }
+      const next = { ...current };
+      delete next[domain];
+      return next;
     });
     if (failure) setFailed(true);
   };

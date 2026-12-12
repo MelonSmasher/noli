@@ -7943,7 +7943,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       // The adapter resolves the cwd on the host, which adds a drive letter on Windows.
       const cwd = NodePath.resolve("/synthetic/project");
       const harness = yield* makeWakeHarnessWithOptions({
-        environment: { CLAUDE_CONFIG_DIR: configDir },
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: configDir },
       });
       const now = yield* DateTime.now;
       yield* harness.runtime.startTurn(
