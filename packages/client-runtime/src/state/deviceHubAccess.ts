@@ -23,7 +23,6 @@ const TICKET_TIMEOUT_MS = 8_000;
 export const mintMediaTicket = Effect.fn("clientRuntime.state.mintMediaTicket")(function* (
   prepared: PreparedConnection,
 ) {
-
   // Each attempt signs its own URL, so the bare-path fallback carries a matching DPoP proof.
   return yield* issueWebSocketTicketWithFallback("media", (use) =>
     executeAuthenticatedEnvironmentHttpRequest({

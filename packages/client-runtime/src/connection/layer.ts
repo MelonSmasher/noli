@@ -25,10 +25,7 @@ export function layerWithOptions(options: ConnectionLayerOptions) {
     ),
   );
   const layerRegistry = EnvironmentRegistry.layer.pipe(Layer.provide(layerDriver));
-  const layerConnectionServices = Layer.mergeAll(
-    layerRegistry,
-    ConnectionResolver.layer,
-  );
+  const layerConnectionServices = Layer.mergeAll(layerRegistry, ConnectionResolver.layer);
   const layerConnectionStartup = Layer.effectDiscard(
     Effect.gen(function* () {
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;

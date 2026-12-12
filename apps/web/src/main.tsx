@@ -16,7 +16,6 @@ import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 const router = startAppServices();
 
-
 const initialRouteLoad = router.load();
 if (isElectron) {
   // Preload the /_chat route chunk while Electron's root auth check waits on the local server.
@@ -28,12 +27,15 @@ if (isElectron) {
 }
 
 // Chained so settings have usually hydrated; English resolves without a chunk load.
-export const startup = initialRouteLoad.then(whenLocaleReady)
+export const startup = initialRouteLoad
+  .then(whenLocaleReady)
   .then(() => {
     // Route chunk failures resolve router.load() and surface later through the error boundary.
     if (chunkLoadState.reloadScheduled) return;
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-      <React.StrictMode><AppRoot router={router} /></React.StrictMode>,
+      <React.StrictMode>
+        <AppRoot router={router} />
+      </React.StrictMode>,
     );
   })
   .catch((error: unknown) => {

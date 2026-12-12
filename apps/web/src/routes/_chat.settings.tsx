@@ -56,10 +56,9 @@ function SettingsScopeBoundary({ pathname, children }: { pathname: string; child
     select: (location) => (location.pathname === pathname ? location.hash : ""),
   });
   const searchTarget = getSettingsSearchTargetScope(hash);
-  const targetAvailability =
-    searchTarget?.requiresThreadAutoSettlement
-      ? getThreadAutoSettlementSearchAvailability(environments, scope)
-      : null;
+  const targetAvailability = searchTarget?.requiresThreadAutoSettlement
+    ? getThreadAutoSettlementSearchAvailability(environments, scope)
+    : null;
   if (
     scope.kind !== "unavailable" &&
     searchTarget &&

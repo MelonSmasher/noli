@@ -43,7 +43,10 @@ const program = Effect.gen(function* () {
             sessionUpdate: "agent_message_chunk",
             messageId,
             // One paragraph per chunk: the server delivers assistant text a paragraph at a time.
-            content: { type: "text", text: `chunk ${index}/${CHUNKS} from the paired machine.\n\n` },
+            content: {
+              type: "text",
+              text: `chunk ${index}/${CHUNKS} from the paired machine.\n\n`,
+            },
           },
         });
         yield* Effect.sleep(CHUNK_DELAY_MS);

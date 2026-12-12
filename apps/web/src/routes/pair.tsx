@@ -1,9 +1,6 @@
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
-import {
-  PairingPendingSurface,
-  PairingRouteSurface,
-} from "../components/auth/PairingRouteSurface";
+import { PairingPendingSurface, PairingRouteSurface } from "../components/auth/PairingRouteSurface";
 
 export const Route = createFileRoute("/pair")({
   beforeLoad: async ({ context }) => {

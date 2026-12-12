@@ -39,4 +39,3 @@ export type ThreadGuestShare = typeof ThreadGuestShare.Type;
 
 export const pendingGuestMessageCount = (share: ThreadGuestShare | null | undefined): number =>
   share?.messages.filter((message) => message.status === "pending").length ?? 0;
-

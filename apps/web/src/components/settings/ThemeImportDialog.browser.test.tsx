@@ -11,7 +11,6 @@ import {
 } from "../../themePalette";
 import { ThemeImportDialog } from "./ThemeImportDialog";
 
-
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 vi.mock("../../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
 
