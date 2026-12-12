@@ -83,7 +83,7 @@ What follows from this:
 | FG  | Forge on managed `gh` and `glab`                                                                        | L    | MT, AR                                                  | 7            |
 | RA  | Radio                                                                                                   | S    | B                                                       | 11.1         |
 | VO  | Voice input: local speech-to-text as in Noli; cloud engines optional                                    | S    | B                                                       | 11.2         |
-| UA  | Upstream audit at every merge: removal gates and outbound capture                                       | S    | B                                                       | 14           |
+| UA  | Upstream: take every stable release within two days, audit every merge, make each release cheaper       | M    | B                                                       | 14, UPSTREAM |
 | HL  | Headless and remote machines: server package, service, terminal enrolment, remote update                | L    | U                                                       | 8.4          |
 | VC  | Ceiling on client versions for managed tools                                                            | S    | MT                                                      | 5.4          |
 | CS  | Credentials inside agent processes: threat model and environment scrubbing                              | M    | AC                                                      | 6.8          |
@@ -888,6 +888,8 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 - `noli-client-mobile` and the Noli wire protocol.
 
 ## 14. Upstream sync
+
+**The long-term plan is [UPSTREAM.md](./UPSTREAM.md):** taking every stable release within two days, the rules for resolving a merge, new upstream features, security fixes, making each release cheaper, and the work it adds to workstream UA (its section 11). It continues this section; where the two differ, it is the later one.
 
 The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial merge of upstream `main` at `be97dbc7`, 1,206 commits later, conflicted in 314 paths: 225 were upstream edits to files the fork deleted, and 89 were content conflicts with 180 hunks. That is the cost a careless merge pays, and the reason for the rules below.
 
