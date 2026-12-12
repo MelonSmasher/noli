@@ -161,7 +161,7 @@ jobs:
           compression-level: 0
 
   macos:
-    name: Build (macOS arm64)
+    name: Build and qualify (macOS arm64)
     needs: version
     runs-on: macos-latest
     timeout-minutes: 120
@@ -172,6 +172,8 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+          # The qualification baseline is the highest lower stable tag.
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
@@ -267,6 +269,62 @@ jobs:
             --resource-monitor-dir "$RUNNER_TEMP/resource-monitor" --output-dir "$RUNNER_TEMP/out"
           node scripts/smoke-cli-archive.ts --archive "$RUNNER_TEMP/out/noli-$VERSION-darwin-arm64.tar.gz" \
             --expect-version "$VERSION"
+      - name: Qualify the exact app archive against an older build
+        env:
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          name="Noli_${VERSION}_aarch64.app.tar.gz"
+          # macOS has no dpkg: true when stable version $1 is lower than $2.
+          lower() {
+            node -e 'const [a, b] = process.argv.slice(1).map((v) => v.split(".").map(Number));
+              process.exit(a.map((n, i) => n - b[i]).find((n) => n !== 0) < 0 ? 0 : 1);' "$1" "$2"
+          }
+          # Noli's rule, as on Linux: the highest lower stable tag if it carries this updater, else this source at 0.0.0.
+          baseline=same-source
+          stable='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          while IFS= read -r tag; do
+            [[ $tag =~ $stable ]] || continue
+            lower "${tag#v}" "$VERSION" || continue
+            if git grep -qF NOLI_UPDATE_QUALIFICATION_API "refs/tags/$tag" -- apps/desktop/src/updates/; then
+              baseline=$tag
+            else
+              status=$?
+              if (( status != 1 )); then exit "$status"; fi
+            fi
+            # Never skip past an older stable release that lacked the updater.
+            break
+          done < <(git tag --list --sort=-version:refname 'v*')
+          echo "Desktop update qualification baseline: $baseline"
+
+          # Signed like the payload: the updater requires the running app's team.
+          signed=()
+          if [[ "${NOLI_SIGNED:-}" == 1 ]]; then signed=(--signed); fi
+          work="$RUNNER_TEMP/baseline"
+          if [[ $baseline == same-source ]]; then
+            old_version=0.0.0
+            node scripts/build-desktop-artifact.ts --platform mac --target dmg --arch arm64 \
+              --build-version "$old_version" --output-dir "$work" --verbose "${signed[@]}"
+          else
+            old_version=${baseline#v}
+            git worktree add --detach "$RUNNER_TEMP/baseline-tree" "refs/tags/$baseline"
+            (
+              cd "$RUNNER_TEMP/baseline-tree"
+              pnpm install --frozen-lockfile
+              PATH="$PWD/node_modules/.bin:$PATH" APP_VERSION="$old_version" node scripts/build-desktop-artifact.ts \
+                --platform mac --target dmg --arch arm64 --output-dir "$work" --verbose "${signed[@]}"
+            )
+          fi
+          mkdir -p "$RUNNER_TEMP/qualification"
+          node scripts/qualify-desktop-update.ts --target darwin-aarch64-app \
+            --old "$work/Noli_${old_version}_aarch64.app.tar.gz" \
+            --new "$RUNNER_TEMP/out/$name" --version "$VERSION" \
+            --report "$RUNNER_TEMP/qualification/update-qualification.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-qualification-darwin-aarch64-app
+          path: ${{ runner.temp }}/qualification/update-qualification.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: payloads-macos-arm64
@@ -374,15 +432,15 @@ jobs:
         with:
           pattern: update-qualification-*
           path: qualification
-      - name: Match the Linux payload to its qualification report
+      - name: Match the desktop payloads to their qualification reports
         run: &match-qualification |
           python3 - "$ASSETS" <<'PY'
           import hashlib, json, pathlib, sys
           assets = pathlib.Path(sys.argv[1])
           manifest = json.loads((assets / 'noli-updater.json').read_bytes())
-          qualified = [t for t in manifest['platforms'] if t.endswith('-appimage')]
+          qualified = [t for t in manifest['platforms'] if t.endswith(('-appimage', '-app'))]
           if not qualified:
-              raise SystemExit('The manifest has no Linux desktop payload to match')
+              raise SystemExit('The manifest has no desktop payload to match')
           for target in qualified:
               entry = manifest['platforms'][target]
               report = json.loads(pathlib.Path(f'qualification/update-qualification-{target}/update-qualification.json').read_bytes())
@@ -451,7 +509,7 @@ jobs:
           cmp assets/SHA256SUMS draft/SHA256SUMS
           (cd draft && sha256sum --check --strict SHA256SUMS)
           node scripts/update-manifest.ts verify --manifest draft/noli-updater.json --assets draft --tag "$TAG"
-      - name: Match the Linux payload to its qualification report
+      - name: Match the desktop payloads to their qualification reports
         run: *match-qualification
         env:
           ASSETS: draft

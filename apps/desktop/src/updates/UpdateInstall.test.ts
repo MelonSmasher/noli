@@ -15,6 +15,7 @@ import {
   installError,
   placeAppImage,
   relaunchCommand,
+  sameTeam,
 } from "./UpdateInstall.ts";
 import { Journal, uuidV7 } from "./UpdateJournal.ts";
 
@@ -219,5 +220,20 @@ describe("relaunchCommand", () => {
     const command = relaunchCommand(mac, { HOME: "/Users/u" }, 7, false, ["--no-sandbox"]);
     expect(command.args[1]).toContain('exec /usr/bin/open -n "$bundle" --args "$@"');
     expect(command.args.slice(3)).toEqual(["/Applications/Noli.app", "--no-sandbox"]);
+  });
+});
+
+describe("sameTeam", () => {
+  it.each([
+    ["TEAM000001", "TEAM000001", false, true],
+    ["TEAM000001", "TEAM000001", true, true],
+    ["TEAM000001", "TEAM000002", true, false],
+    ["TEAM000001", null, false, false],
+    ["TEAM000001", null, true, false],
+    [null, "TEAM000001", true, false],
+    [null, null, false, false],
+    [null, null, true, true],
+  ] as const)("running %s, update %s, qualification %s: %s", (running, next, qualify, allowed) => {
+    expect(sameTeam(running, next, qualify)).toBe(allowed);
   });
 });

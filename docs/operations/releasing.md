@@ -28,9 +28,9 @@ The updater key lives nowhere else in GitHub. Keep the offline backup.
 
 1. On the commit to release, set the same `X.Y.Z` in `apps/server/package.json` and `apps/desktop/package.json`, and land it.
 2. Push an annotated tag: `git tag -a vX.Y.Z -m "<release notes>" && git push noli vX.Y.Z`. The tag message becomes the release notes. The first release built from this codebase must tell existing Noli users to install it fresh rather than take the in-app update (port plan, section 8.2).
-3. The workflow builds the AppImage, the dmg and `.app.tar.gz`, and both headless archives, and smoke-runs the archives. It qualifies the exact AppImage: an older build (the highest lower stable tag that carries this updater, else this source as `0.0.0`) updates itself to it on a loopback feed.
+3. The workflow builds the AppImage, the dmg and `.app.tar.gz`, and both headless archives, and smoke-runs the archives. It qualifies the exact AppImage and the exact `.app.tar.gz`: on each system an older build (the highest lower stable tag that carries this updater, else this source as `0.0.0`) updates itself to it on a loopback feed.
 4. Approve the `release-signing` deployment. The job signs the AppImage, the macOS updater archive and both headless archives, writes `noli-updater.json` (verified against the pinned production key) and `SHA256SUMS`.
-5. The publish job creates a draft, downloads its assets again, checks `SHA256SUMS`, verifies the manifest, matches the AppImage's digest to its passing qualification report, then publishes. It is marked latest only if it is newer than the current latest release.
+5. The publish job creates a draft, downloads its assets again, checks `SHA256SUMS`, verifies the manifest, matches the AppImage's and the `.app.tar.gz`'s digests to their passing qualification reports, then publishes. It is marked latest only if it is newer than the current latest release.
 
 A failed run leaves at most a draft. Delete the draft before running it again.
 

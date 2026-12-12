@@ -215,13 +215,20 @@ const teamIdentifier = async (bundle: string): Promise<string | null> => {
 };
 
 /**
+ * Same team only. Two ad-hoc bundles (no team on either side) pass only for the qualification
+ * feed, so CI can qualify unsigned builds; an ad-hoc payload never replaces a signed app.
+ */
+export const sameTeam = (running: string | null, next: string | null, qualification: boolean) =>
+  running === next && (running !== null || qualification);
+
+/**
  * Unpacks the bundle beside the running one, then requires a valid deep signature from the same
  * team as the running app.
  */
 export async function placeMacApp(
   staged: string,
   install: UpdateInstall,
-  allowUnsignedTeam: boolean,
+  qualification: boolean,
 ): Promise<Replacement> {
   const container = NodePath.join(
     NodePath.dirname(install.root),
@@ -243,7 +250,7 @@ export async function placeMacApp(
       teamIdentifier(install.root),
       teamIdentifier(bundle),
     ]);
-    if (running !== next || (running === null && !allowUnsignedTeam)) {
+    if (!sameTeam(running, next, qualification)) {
       throw new Error(m(msg("The update is not signed by the same team as this copy of Noli.")));
     }
     await NodeFSP.chmod(container, 0o755);
