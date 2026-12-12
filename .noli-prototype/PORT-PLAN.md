@@ -1008,9 +1008,9 @@ A review of this plan against both codebases, made after the decisions above.
 | 8   | Skill installation and the bundled skills. The review and council roles, and the two skills that use them, moved to workstream DL | SK         |
 | 9   | Usage and cost across the fleet                                                                                                   | US         |
 
-**The rest of T3 was never audited.** This plan lists what to port from Noli and which harness drivers to remove. It does not decide the rest of what the fork inherits:
+**The rest of T3 stays, by the owner's decision of 2026-12-12.** This plan lists what to port from Noli and which harness drivers to remove; everything else the fork inherits stays as T3 ships it:
 
-- Integrations with their own credentials, none of them managed or replicated: Jira and Linear (`packages/issue-tracker-*`), 1Password (`packages/secret-provider-onepassword`), and four more source-control providers (Azure DevOps, Bitbucket, Forgejo, GitCafe).
+- Integrations with their own credentials, none of them managed or replicated by the fork's vault: Jira and Linear (`packages/issue-tracker-*`), 1Password (`packages/secret-provider-onepassword`), and four more source-control providers (Azure DevOps, Bitbucket, Forgejo, GitCafe).
 - Features that reach third parties when used: cloud voice, speech-model downloads, the browser download.
 - Product areas with no Noli counterpart: workflows, scheduled tasks, triage, device hosts.
 - `apps/marketing` (108 files), `apps/docs` and `docs/` (92 files) describe T3's product under T3's name. The identity rule of section 5.7 means deleting the first and rewriting or dropping the others.
