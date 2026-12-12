@@ -70,7 +70,11 @@ const evidence = {
 };
 const criteria = evidence.criteria;
 
-const labels = (await listVault("codex")).map((record) => record.label);
+const vaultRecords = await listVault("codex");
+const labels = vaultRecords.map((record) => record.label);
+// A renewal below replaces each record's `previous`, and an account's two tokens can expire minutes
+// apart; keep the replaced tokens from before it, so (2) still finds the expired one.
+const replacedBefore = vaultRecords.map((record) => record.previous);
 const fresh = {};
 for (const label of labels) {
   const result = await ensureFresh("codex", label, { force: args["force-refresh"] === true });
@@ -330,14 +334,14 @@ evidence.externalTokens = {
 };
 
 // --- (2) expiry. ---
-const expired = Object.values(fresh).find(
-  (record) => record.previous?.expiresAt && record.previous.expiresAt < Date.now(),
+const expired = [...replacedBefore, ...Object.values(fresh).map((record) => record.previous)].find(
+  (previous) => previous?.expiresAt && previous.expiresAt < Date.now(),
 );
 if (expired) {
   const shadowOld = await shadowHome(
     "expired",
     codexAccessAuth(
-      { data: expired.previous.data },
+      { data: expired.data },
       refreshMode === "neither works" ? "delete" : refreshMode,
     ),
   );
@@ -345,7 +349,7 @@ if (expired) {
   const oldExternal = await appServerTurn(
     "app-server with an expired external token",
     await shadowHome("expired-external"),
-    { login: external(expired.previous.data.tokens) },
+    { login: external(expired.data.tokens) },
   );
   const clean = (t) => !t.ok && !t.timedOut && /auth/.test(t.errorClass);
   criteria.push(
@@ -360,7 +364,7 @@ if (expired) {
         errorClass: oldExternal.errorClass,
         refreshRequested: oldExternal.refreshRequested ?? null,
       },
-      expiredAt: new Date(expired.previous.expiresAt).toISOString(),
+      expiredAt: new Date(expired.expiresAt).toISOString(),
     }),
   );
 } else {
