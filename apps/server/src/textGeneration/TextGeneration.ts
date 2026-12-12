@@ -12,7 +12,7 @@ import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@noli/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@noli/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProviderTextGeneration } from "@noli/provider-core/server/textGeneration";
+import type { JudgeInput, ProviderTextGeneration } from "@noli/provider-core/server/textGeneration";
 import { TextGenerationError } from "@noli/contracts";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -50,7 +50,8 @@ type TextGenerationOp =
   | "generateBranchName"
   | "generateThreadTitle"
   | "generateReviewGuide"
-  | "generateTranscriptionPostProcessing";
+  | "generateTranscriptionPostProcessing"
+  | "judge";
 
 const resolveInstance = (
   registry: ProviderInstanceRegistry.ProviderInstanceRegistry["Service"],
@@ -237,6 +238,11 @@ export const make = Effect.gen(function* () {
         null,
         (service, modelSelection) =>
           service.generateTranscriptionPostProcessing({ ...input, modelSelection }),
+      );
+    }),
+    judge: Effect.fn("TextGeneration.judge")(function <A, I>(input: JudgeInput<A, I>) {
+      return generate("judge", input.modelSelection, input.projectId, (service, modelSelection) =>
+        service.judge({ ...input, modelSelection }),
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {

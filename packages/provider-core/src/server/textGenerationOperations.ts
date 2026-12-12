@@ -1,4 +1,4 @@
-import type * as Duration from "effect/Duration";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -6,7 +6,7 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@noli/shared/git";
 import { extractJsonObject } from "@noli/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { JudgeInput, ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -233,6 +233,19 @@ export function fromRunner(
     });
   });
 
+  const judge: ProviderTextGeneration["judge"] = Effect.fn(`${name}.judge`)(function* <A, I>(
+    input: JudgeInput<A, I>,
+  ) {
+    return yield* run({
+      operation: "judge",
+      cwd: input.cwd,
+      prompt: `${input.system}\n\n${input.prompt}`,
+      outputSchema: input.outputSchema,
+      modelSelection: input.modelSelection,
+      responseTimeout: `${Duration.toMillis(input.deadline)} millis`,
+    });
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
@@ -240,5 +253,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    judge,
   } satisfies ProviderTextGeneration;
 }

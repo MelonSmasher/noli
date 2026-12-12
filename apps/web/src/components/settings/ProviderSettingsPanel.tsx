@@ -105,6 +105,7 @@ import { readCodexSetupMode, withCodexSetupMode } from "./CodexSetupSection.logi
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
+import { RoutingSettings } from "./RoutingSettings";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -1112,6 +1113,14 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      <RoutingSettings
+        key={`routing:${environmentId}`}
+        environmentId={environmentId}
+        providers={serverProviders}
+        accounts={accountList}
+        readOnly={readOnly || !canWriteSettings}
+      />
 
       <UsageProviderSettings
         key={environmentId}

@@ -8,6 +8,7 @@ import type {
 } from "@noli/contracts";
 import type * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Schema from "effect/Schema";
 
 import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
@@ -121,6 +122,19 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+/** One short classification: the answer decodes as `outputSchema`, or the call fails. */
+export interface JudgeInput<A, I> {
+  cwd: string;
+  /** Fixed instructions, sent ahead of the prompt so a cached prefix stays the same across calls. */
+  system: string;
+  prompt: string;
+  outputSchema: Schema.Codec<A, I>;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+  /** How long to wait for the answer. */
+  deadline: Duration.Duration;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
@@ -145,4 +159,6 @@ export interface ProviderTextGeneration {
   readonly generateReviewGuide: (
     input: ReviewGuideGenerationInput,
   ) => Effect.Effect<ReviewGuideGenerationResult, TextGenerationError>;
+
+  readonly judge: <A, I>(input: JudgeInput<A, I>) => Effect.Effect<A, TextGenerationError>;
 }

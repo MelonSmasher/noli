@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
+import { fallbackModelChain } from "./accountRouting.ts";
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
@@ -320,3 +321,52 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+
+describe("ServerSettings.accountRouting, the routing policy", () => {
+  it("defaults to Your order, no API-key fallback, and moving on limits and outages only", () => {
+    expect(decodeServerSettings({}).accountRouting).toEqual({
+      schedules: {},
+      apiKeyFallback: false,
+      fallbackModels: [],
+      switchWhen: { limitReached: true, unavailable: true, overloaded: false },
+      switchBack: "when_available",
+      roles: {},
+    });
+  });
+
+  it("decodes the account routing settings saved before the policy grew", () => {
+    const fallback = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const settings = decodeServerSettings({
+      fallbackModelSelection: fallback,
+      accountRouting: { schedules: { claudeAgent: "balanced" }, apiKeyFallback: true },
+    });
+    expect(settings.accountRouting).toMatchObject({
+      schedules: { claudeAgent: "balanced" },
+      apiKeyFallback: true,
+      switchBack: "when_available",
+      roles: {},
+    });
+    expect(fallbackModelChain(settings)).toEqual([fallback]);
+  });
+
+  it("keeps role models and the rest of the fallback chain", () => {
+    const judge = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku-4-5" };
+    const next = { instanceId: ProviderInstanceId.make("antigravity"), model: "gemini-3-flash" };
+    const settings = decodeServerSettings({
+      accountRouting: {
+        fallbackModels: [next],
+        switchWhen: { overloaded: true },
+        switchBack: "never",
+        roles: { judge },
+      },
+    });
+    expect(settings.accountRouting.switchWhen).toEqual({
+      limitReached: true,
+      unavailable: true,
+      overloaded: true,
+    });
+    expect(settings.accountRouting.roles).toEqual({ judge });
+    expect(fallbackModelChain(settings)).toEqual([next]);
+    expect(() => decodeServerSettings({ accountRouting: { switchBack: "next_turn" } })).toThrow();
+  });
+});

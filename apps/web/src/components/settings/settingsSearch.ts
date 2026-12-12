@@ -1133,6 +1133,17 @@ const SETTINGS_SEARCH_ITEMS = [
     providerSettingsOnly: true,
   },
   {
+    id: "routing",
+    title: msg("Routing"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg(
+        "accounts schedule your order one at a time balanced expiring soonest api key fallback judge review council role models",
+      ),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "text-generators",
     title: msg("Text generators"),
     to: "/settings/providers",

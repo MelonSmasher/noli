@@ -46,6 +46,25 @@ describe("policy field registry", () => {
     }
   });
 
+  it("shares the routing policy, which a machine can keep for itself", () => {
+    expect(policyFieldClass("/accountRouting")).toBe("portable");
+    const policy = {
+      mode: "set",
+      value: {
+        schedules: { claudeAgent: "balanced" },
+        apiKeyFallback: true,
+        roles: { judge: { instanceId: "claudeAgent", model: "claude-haiku-4-5" } },
+      },
+    };
+    expect(validPolicyOperation(policyOp("/accountRouting", policy))).toBe(true);
+    expect(validPolicyOperation(policyOp("/accountRouting", policy, "machine:m1"))).toBe(true);
+    expect(
+      validPolicyOperation(
+        policyOp("/accountRouting", { mode: "set", value: { switchBack: "sometimes" } }),
+      ),
+    ).toBe(false);
+  });
+
   it("keeps paths, project keys, credentials, secret sources, proxies and grants on the machine", () => {
     for (const name of [
       "worktreesDirectory",

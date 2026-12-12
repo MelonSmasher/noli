@@ -602,6 +602,8 @@ export function applyServerSettingsPatch(
     ...(patch.fallbackModelSelection !== undefined
       ? { fallbackModelSelection: patch.fallbackModelSelection }
       : {}),
+    // Whole replacement: deepMerge would keep a role the client meant to clear.
+    ...(patch.accountRouting !== undefined ? { accountRouting: patch.accountRouting } : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),

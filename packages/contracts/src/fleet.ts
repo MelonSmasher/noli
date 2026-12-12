@@ -11,6 +11,7 @@ import type { ServerSettings } from "./settings.ts";
 export const FLEET_PORTABLE_SETTINGS = [
   "defaultModelSelection",
   "fallbackModelSelection",
+  "accountRouting",
   "textGenerationModelSelection",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
