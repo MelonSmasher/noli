@@ -96,6 +96,18 @@ it.layer(layer)("AccountResolver", (it) => {
     }),
   );
 
+  it.effect("treats an excluded account as cooling, before any cooldown is recorded", () =>
+    Effect.gen(function* () {
+      const resolved = yield* (yield* AccountResolver.AccountResolver).resolve({
+        selection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+        projectId: null,
+        excludeAccountIds: [signedIn],
+      });
+      // The only ready account is out, so the router can name it only as what frees up first.
+      expect(resolved.route?.reason).toBe("soonest_available");
+    }),
+  );
+
   it.effect("fails when the harness has no account that can sign in", () =>
     Effect.gen(function* () {
       const failure = yield* Effect.flip(

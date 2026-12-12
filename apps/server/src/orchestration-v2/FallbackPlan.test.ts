@@ -240,6 +240,7 @@ describe("fallback steps", () => {
   ) => {
     const source = fallbackSource(projection(runs, "usage_limit"), ALL_ON)!;
     const asked: Array<string> = [];
+    const excluded: Array<string> = [];
     return planFallback({
       source,
       runs,
@@ -248,13 +249,14 @@ describe("fallback steps", () => {
         selection(ProviderInstanceId.make("claudeAgent"), "claude-sonnet-4-6"),
       ],
       driverOf,
-      route: (requested) =>
+      route: (requested, { excludeFailedAccount }) =>
         Effect.sync(() => {
           const key = `${requested.instanceId}/${requested.model}`;
           asked.push(key);
+          if (excludeFailedAccount) excluded.push(key);
           return routes[key];
         }),
-    }).pipe(Effect.map((target) => ({ target, asked })));
+    }).pipe(Effect.map((target) => ({ target, asked, excluded })));
   };
 
   it.effect("tries another account first, then the next model, then another harness", () =>
@@ -292,6 +294,8 @@ describe("fallback steps", () => {
         selection: selection(claudeAccount, "claude-sonnet-4-6"),
       });
       expect(noModel.asked).toEqual([any, nextModel, otherHarness]);
+      // Only step 1 keeps the failed account out, whether or not its cooldown is recorded yet.
+      expect(noModel.excluded).toEqual([any]);
 
       expect((yield* plan({})).target).toBe(undefined);
     }),

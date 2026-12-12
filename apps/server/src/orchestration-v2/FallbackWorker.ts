@@ -4,6 +4,7 @@
  * a thread whose failed run still has background work waits for that work's events, then moves.
  */
 import {
+  accountIdOfInstance,
   anyAccountDriverOf,
   fallbackModelChain,
   type OrchestrationV2DomainEvent,
@@ -79,6 +80,7 @@ export const layer = Layer.effectDiscard(
         return;
       }
       const providers = yield* providerRegistry.getProviders;
+      const failedAccountId = accountIdOfInstance(source.run.providerInstanceId);
       const target = yield* planFallback({
         source,
         runs: head.runs,
@@ -86,14 +88,22 @@ export const layer = Layer.effectDiscard(
         driverOf: (instanceId) =>
           providers.find((provider) => provider.instanceId === instanceId && provider.enabled)
             ?.driver ?? anyAccountDriverOf(instanceId),
-        route: (selection) =>
-          accountResolver.resolve({ selection, projectId: head.thread.projectId }).pipe(
-            Effect.map((resolution) => ({
-              selection: resolution.selection,
-              soonestOnly: resolution.route?.reason === "soonest_available",
-            })),
-            Effect.orElseSucceed(() => undefined),
-          ),
+        route: (selection, { excludeFailedAccount }) =>
+          accountResolver
+            .resolve({
+              selection,
+              projectId: head.thread.projectId,
+              ...(excludeFailedAccount && failedAccountId !== undefined
+                ? { excludeAccountIds: [failedAccountId] }
+                : {}),
+            })
+            .pipe(
+              Effect.map((resolution) => ({
+                selection: resolution.selection,
+                soonestOnly: resolution.route?.reason === "soonest_available",
+              })),
+              Effect.orElseSucceed(() => undefined),
+            ),
       });
       if (target === undefined || attempts >= MAX_DISPATCH_ATTEMPTS) {
         waiting.delete(threadId);

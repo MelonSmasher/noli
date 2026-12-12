@@ -8120,6 +8120,35 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         type: "message.dispatch",
         createdBy: "user",
         creationSource: "web",
+        commandId: CommandId.make(`${threadId}:earlier`),
+        threadId,
+        messageId: MessageId.make(`${threadId}:earlier`),
+        text: "Read the grammar first.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const earlier = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const earlierAt = yield* DateTime.now;
+      yield* eventSink.write({
+        events: [
+          {
+            id: EventId.make(`${threadId}:earlier-completed`),
+            type: "run.updated",
+            threadId,
+            runId: earlier.id,
+            ...(earlier.rootNodeId === null ? {} : { nodeId: earlier.rootNodeId }),
+            providerInstanceId: earlier.providerInstanceId,
+            occurredAt: earlierAt,
+            payload: { ...earlier, status: "completed", completedAt: earlierAt },
+          },
+        ],
+      });
+      yield* TestClock.adjust("1 second");
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
         commandId: CommandId.make(`${threadId}:message`),
         threadId,
         messageId: MessageId.make(`${threadId}:message`),
@@ -8128,7 +8157,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         modelSelection,
         dispatchMode: { type: "start_immediately" },
       });
-      const failed = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const failed = (yield* orchestrator.getThreadProjection(threadId)).runs.find(
+        (run) => run.userMessageId === MessageId.make(`${threadId}:message`),
+      )!;
       assert.isNotNull(failed.rootNodeId);
       const now = yield* DateTime.now;
       yield* eventSink.write({
@@ -8208,6 +8239,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       );
       assert.equal(resent?.type === "user_message" ? resent.text : null, "Refactor the parser.");
       assert.equal(resent?.type === "user_message" ? resent.fallback?.ofRunId : null, failed.id);
+      // The other account's handoff ends before the failed turn, so the request reaches it once.
+      const handoff = moved.contextHandoffs.find(
+        (candidate) => candidate.targetRunId === fallbackRun.id,
+      );
+      assert.isDefined(handoff);
+      assert.deepEqual(handoff.coveredRunOrdinals, {
+        from: earlier.ordinal,
+        to: earlier.ordinal,
+      });
+      const handedOff = JSON.stringify([handoff.summaryText, handoff.history ?? null]);
+      assert.include(handedOff, "Read the grammar first.");
+      assert.notInclude(handedOff, "Refactor the parser.");
       // when_available: the thread keeps its own pick, so the next user turn goes back to it.
       assert.deepEqual(moved.thread.modelSelection, modelSelection);
       assert.equal(moved.thread.providerInstanceId, alternateInstanceId);
@@ -8220,7 +8263,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
 
       // A second try for the same failed run is refused without another run.
       yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 1));
-      assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 2);
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).runs.length, 3);
       assert.isNull(FallbackPlan.fallbackSource(moved, switchWhen));
     }),
   );

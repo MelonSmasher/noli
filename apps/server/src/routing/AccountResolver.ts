@@ -4,6 +4,7 @@
  * reaches an adapter; a selection that already names an instance passes through unchanged.
  */
 import {
+  type AccountId,
   accountScheduleFor,
   anyAccountDriverOf,
   type ModelSelection,
@@ -41,6 +42,11 @@ export interface AccountResolveInput {
   readonly projectId: ProjectId | null;
   /** The instance the thread last ran on; the router keeps it while it can serve. */
   readonly lastInstanceId?: ProviderInstanceId | undefined;
+  /**
+   * Accounts treated as cooling with no end, such as the one a turn just failed on, before the
+   * cooldown feed has recorded that failure.
+   */
+  readonly excludeAccountIds?: ReadonlyArray<AccountId> | undefined;
 }
 
 export interface AccountResolution {
@@ -89,7 +95,10 @@ export const make = Effect.gen(function* () {
           apiKeyFallback: current.accountRouting.apiKeyFallback,
           lastInstanceId: input.lastInstanceId,
           now,
-          coolingUntil: (accountId, model) => coolingUntil(accountId, model, now),
+          coolingUntil: (accountId, model) =>
+            input.excludeAccountIds?.includes(accountId) === true
+              ? Number.POSITIVE_INFINITY
+              : coolingUntil(accountId, model, now),
           // The account's own switch covers this machine; a project can still switch it off.
           instanceEnabled: (instanceId) =>
             input.projectId === null ||

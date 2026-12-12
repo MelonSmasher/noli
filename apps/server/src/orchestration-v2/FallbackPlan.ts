@@ -135,26 +135,25 @@ export interface FallbackRoute {
 const selectionKey = (selection: ModelSelection) =>
   `${selection.instanceId}\u0000${selection.model}`;
 
-/** The selections this user turn already ran on: the failed run and each run it moved from. */
-const triedSelections = (run: OrchestrationV2Run, runs: ReadonlyArray<OrchestrationV2Run>) => {
-  const tried = new Set<string>();
+/** The runs of one user turn's prompt: `run` and each run it moved from, newest first. */
+export const fallbackChain = (
+  run: OrchestrationV2Run,
+  runs: ReadonlyArray<OrchestrationV2Run>,
+): ReadonlyArray<OrchestrationV2Run> => {
+  const chain: Array<OrchestrationV2Run> = [];
   let current: OrchestrationV2Run | undefined = run;
-  for (
-    let hop = 0;
-    current !== undefined && hop <= ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN;
-    hop++
-  ) {
-    tried.add(selectionKey(current.modelSelection));
+  while (current !== undefined && chain.length <= ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN) {
+    chain.push(current);
     const previousId: OrchestrationV2Run["id"] | undefined = current.fallback?.ofRunId;
     current =
       previousId === undefined ? undefined : runs.find((candidate) => candidate.id === previousId);
   }
-  return tried;
+  return chain;
 };
 
 /**
  * The first step that can serve, in order: the same model on another account of the harness
- * (the router skips the account that just failed, now cooling), each model of the chain on the
+ * (never the account that just failed), each model of the chain on the
  * same harness, then each chain entry on another harness. A step the router can only serve once
  * something resets, or one this turn already ran on, is skipped.
  */
@@ -164,24 +163,31 @@ export const planFallback = Effect.fnUntraced(function* <E, R>(input: {
   readonly chain: ReadonlyArray<ModelSelection>;
   /** The harness of an enabled instance or of "any account"; undefined skips the entry. */
   readonly driverOf: (instanceId: ProviderInstanceId) => ProviderDriverKind | undefined;
-  readonly route: (selection: ModelSelection) => Effect.Effect<FallbackRoute | undefined, E, R>;
+  /** Step 1 asks the router to skip the failed account, whether or not it is cooling yet. */
+  readonly route: (
+    selection: ModelSelection,
+    options: { readonly excludeFailedAccount: boolean },
+  ) => Effect.Effect<FallbackRoute | undefined, E, R>;
 }) {
   const { run } = input.source;
   const driver = input.driverOf(run.providerInstanceId);
   if (driver === undefined) return undefined;
-  const tried = triedSelections(run, input.runs);
+  const tried = new Set(
+    fallbackChain(run, input.runs).map((ranRun) => selectionKey(ranRun.modelSelection)),
+  );
   const onDriver = (selection: ModelSelection) => input.driverOf(selection.instanceId) === driver;
+  const accountStep = ANY_ACCOUNT_DRIVERS.includes(driver);
   const requests: ReadonlyArray<ModelSelection> = [
-    ...(ANY_ACCOUNT_DRIVERS.includes(driver)
-      ? [{ ...run.modelSelection, instanceId: anyAccountInstanceId(driver) }]
-      : []),
+    ...(accountStep ? [{ ...run.modelSelection, instanceId: anyAccountInstanceId(driver) }] : []),
     ...input.chain.filter(onDriver),
     ...input.chain.filter(
       (selection) => !onDriver(selection) && input.driverOf(selection.instanceId) !== undefined,
     ),
   ];
-  for (const requested of requests) {
-    const routed = yield* input.route(requested);
+  for (const [index, requested] of requests.entries()) {
+    const routed = yield* input.route(requested, {
+      excludeFailedAccount: accountStep && index === 0,
+    });
     if (routed === undefined || routed.soonestOnly || tried.has(selectionKey(routed.selection))) {
       continue;
     }

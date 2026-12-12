@@ -94,7 +94,7 @@ import { threadToolOverridesEqual } from "@noli/shared/agentTools";
 import { modelSelectionsEqual } from "@noli/shared/model";
 import { expandAssistantCitationsForProvider } from "@noli/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
-import { threadSelectionAfterFallback } from "./FallbackPlan.ts";
+import { fallbackChain, threadSelectionAfterFallback } from "./FallbackPlan.ts";
 import {
   contextBoundaryOrdinal,
   isScheduledFreshRun,
@@ -9115,7 +9115,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const runId = idAllocator.derive.run({ threadId: command.threadId, ordinal });
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
     const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
-    const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
+    // A fallback re-sends its turn's prompt, so the runs that failed on that prompt are not
+    // handed off as well; the new provider sees the request once.
+    const fallbackSourceRun =
+      command.fallback === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === command.fallback?.ofRunId);
+    const resentRunIds = new Set(
+      (fallbackSourceRun === undefined
+        ? []
+        : fallbackChain(fallbackSourceRun, projection.runs)
+      ).map((run) => run.id),
+    );
+    const latestHandoffRun = projection.runs.findLast(
+      (run) => isHandoffSourceRun(run) && !resentRunIds.has(run.id),
+    );
     const legacyImportItems =
       projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
         ? yield* readHandoffItems(command.threadId, [null])
