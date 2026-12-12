@@ -203,9 +203,11 @@ export const meshCommand = Command.make("mesh").pipe(
     statusCommand("status", "Show Noli Mesh, pairing requests and paired machines.", {
       op: "status",
     }),
-    statusCommand("connect", "Turn Noli Mesh on. Prints a Tailscale sign-in link if needed.", {
-      op: "login",
-    }),
+    statusCommand(
+      "login",
+      "Sign this machine in to Noli Mesh and turn it on. Prints a Tailscale sign-in link if needed.",
+      { op: "login" },
+    ),
     statusCommand("disconnect", "Turn Noli Mesh off on this machine.", { op: "disconnect" }),
     statusCommand("discover", "Look for your other machines on the tailnet.", { op: "discover" }),
     pairCommand,
