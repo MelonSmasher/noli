@@ -1046,6 +1046,7 @@ A review of this plan against both codebases, made after the decisions above.
 - A failing promotion blocks only the promotion. Fix forward: the fix lands on the promotion branch and on `staging`. Do not back a train out unless no fix is in sight.
 - Find the cause by bisecting the train with the one failing test, not by re-running suites.
 - Keep a train small enough to bisect in minutes. Promote at the end of each milestone step, and sooner when a train grows.
+- **Browser-test flakes.** The web browser tests run many files at once in one Chromium. Under that load some file fails to load or times out on most runs, and every such file passes alone (promotions 16, 18 and 19). The promotion therefore reruns only the failed browser test files, once and alone (`.noli-prototype/run-tests.sh`). A file that fails again, or any unit-test failure, keeps the promotion red. Every rerun file is named in the promotion's summary, so a flake is never hidden, and a file that keeps appearing there is a bug to fix. Decided 2026-12-12; the owner can revert it.
 
 **The first promotion has a backlog.** The tests of features the prototype removed do not typecheck today, and no suite has been run on the fork (section 5.1). Clearing that is part of workstream B, and it is the first train.
 
