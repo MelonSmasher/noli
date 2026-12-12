@@ -2,7 +2,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Streams release payloads through node:fs file handles.
 /**
  * Builds and verifies `noli-updater.json` for a release: a port of Noli's `noli-update-manifest`
- * CLI. The fork ships two targets, so `--targets` defaults to those instead of all five.
+ * CLI. `--targets` defaults to the targets the fork ships instead of all of them.
  */
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -31,12 +31,14 @@ import {
   serializeManifest,
   tagVersion,
   targetAssetName,
-  targetAssetSuffix,
+  targetAssetVersion,
 } from "@noli/shared/updateManifest";
 
 export const SHIPPED_TARGETS: ReadonlyArray<UpdateTarget> = [
   "linux-x86_64-appimage",
   "darwin-aarch64-app",
+  "linux-x86_64-server",
+  "darwin-aarch64-server",
 ];
 
 const BUILD =
@@ -188,10 +190,7 @@ async function build(
     const target = names.get(name);
     if (target !== undefined) {
       present.add(target);
-    } else if (
-      name.startsWith("Noli_") &&
-      UPDATE_TARGETS.some((candidate) => name.endsWith(targetAssetSuffix(candidate)))
-    ) {
+    } else if (UPDATE_TARGETS.some((candidate) => targetAssetVersion(candidate, name) !== null)) {
       throw new Error(`updater payload ${name} does not match --version ${version}`);
     }
   }

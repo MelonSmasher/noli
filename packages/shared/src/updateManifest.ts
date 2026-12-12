@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Ed25519 and SHA-256 come from node:crypto in the desktop main process and release scripts.
 /**
- * Release discovery and payload verification for desktop updates: a port of Noli's
+ * Release discovery and payload verification for desktop and headless updates: a port of Noli's
  * `crates/noli-update-manifest`. Every refusal throws `UpdateManifestError`.
  */
 import * as NodeCrypto from "node:crypto";
@@ -25,34 +25,47 @@ export const UPDATE_TARGETS = [
   "darwin-aarch64-app",
   "darwin-x86_64-app",
   "windows-x86_64-nsis",
+  // Headless installs: the server archives `scripts/build-cli-archive.ts` writes.
+  "linux-x86_64-server",
+  "darwin-aarch64-server",
 ] as const;
 export type UpdateTarget = (typeof UPDATE_TARGETS)[number];
 
-const ASSET_SUFFIX: Record<UpdateTarget, string> = {
-  "linux-x86_64-appimage": "_amd64.AppImage",
-  "linux-aarch64-appimage": "_aarch64.AppImage",
-  "darwin-aarch64-app": "_aarch64.app.tar.gz",
-  "darwin-x86_64-app": "_x86_64.app.tar.gz",
-  "windows-x86_64-nsis": "_x64-setup.exe",
+/** The payload name around its version. */
+const ASSET_NAME: Record<UpdateTarget, readonly [prefix: string, suffix: string]> = {
+  "linux-x86_64-appimage": ["Noli_", "_amd64.AppImage"],
+  "linux-aarch64-appimage": ["Noli_", "_aarch64.AppImage"],
+  "darwin-aarch64-app": ["Noli_", "_aarch64.app.tar.gz"],
+  "darwin-x86_64-app": ["Noli_", "_x86_64.app.tar.gz"],
+  "windows-x86_64-nsis": ["Noli_", "_x64-setup.exe"],
+  "linux-x86_64-server": ["noli-", "-linux-x64.tar.gz"],
+  "darwin-aarch64-server": ["noli-", "-darwin-arm64.tar.gz"],
 };
 
 export function isUpdateTarget(key: string): key is UpdateTarget {
   return (UPDATE_TARGETS as ReadonlyArray<string>).includes(key);
 }
 
-export function targetAssetSuffix(target: UpdateTarget): string {
-  return ASSET_SUFFIX[target];
+export function targetAssetName(target: UpdateTarget, version: string): string {
+  const [prefix, suffix] = ASSET_NAME[target];
+  return `${prefix}${version}${suffix}`;
 }
 
-export function targetAssetName(target: UpdateTarget, version: string): string {
-  return `Noli_${version}${ASSET_SUFFIX[target]}`;
+/** The version in a payload name of `target`, or null when `name` is not one. */
+export function targetAssetVersion(target: UpdateTarget, name: string): string | null {
+  const [prefix, suffix] = ASSET_NAME[target];
+  return name.length > prefix.length + suffix.length &&
+    name.startsWith(prefix) &&
+    name.endsWith(suffix)
+    ? name.slice(prefix.length, -suffix.length)
+    : null;
 }
 
 /** The target for this process, named as Node names systems and CPUs. */
 export function currentUpdateTarget(
   platform: string,
   arch: string,
-  installer: "appimage" | "app" | "nsis",
+  installer: "appimage" | "app" | "nsis" | "server",
 ): UpdateTarget | null {
   switch (`${platform}/${arch}/${installer}`) {
     case "linux/x64/appimage":
@@ -65,6 +78,10 @@ export function currentUpdateTarget(
       return "darwin-x86_64-app";
     case "win32/x64/nsis":
       return "windows-x86_64-nsis";
+    case "linux/x64/server":
+      return "linux-x86_64-server";
+    case "darwin/arm64/server":
+      return "darwin-aarch64-server";
     default:
       return null;
   }
@@ -138,7 +155,7 @@ const ERROR_MESSAGES = {
   truncated: "The updater payload header is truncated; download the complete file.",
   app_image: "The updater payload is not a 64-bit little-endian AppImage (type 2).",
   architecture: "The AppImage architecture does not match this update target.",
-  gzip: "The macOS updater package is not a gzip archive.",
+  gzip: "The updater package is not a gzip archive.",
   windows_exe: "The Windows updater package is not an MZ executable.",
 } as const;
 
@@ -1039,6 +1056,8 @@ export function checkPackage(target: UpdateTarget, prefix: Uint8Array): void {
     }
     case "darwin-aarch64-app":
     case "darwin-x86_64-app":
+    case "linux-x86_64-server":
+    case "darwin-aarch64-server":
       if (!startsWith(prefix, [0x1f, 0x8b])) fail("gzip");
       return;
     case "windows-x86_64-nsis":

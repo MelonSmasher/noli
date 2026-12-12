@@ -2,19 +2,11 @@
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 
+import { qualificationFeed, type UpdateFeed } from "@noli/shared/updateFeed";
 import { DEFAULT_FEED_BASES, PRODUCTION_PUBLIC_KEY } from "@noli/shared/updateManifest";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import {
-  allowedRedirect,
-  CADENCE_MS,
-  configuredFeed,
-  feedGet,
-  qualificationFeed,
-  rateLimitDelayMs,
-  retryDelayMs,
-  type UpdateFeed,
-} from "./UpdateDiscovery.ts";
+import { CADENCE_MS, configuredFeed, feedGet, retryDelayMs } from "./UpdateDiscovery.ts";
 
 const servers: Array<NodeHttp.Server> = [];
 afterEach(async () => {
@@ -64,43 +56,6 @@ describe("retryDelayMs", () => {
     expect(retryDelayMs(10, null)).toBe(CADENCE_MS);
     expect(retryDelayMs(1, 60 * minute)).toBe(60 * minute);
     expect(retryDelayMs(1, 24 * 60 * minute)).toBe(CADENCE_MS);
-  });
-});
-
-describe("rateLimitDelayMs", () => {
-  it("takes the longer of Retry-After and X-RateLimit-Reset", () => {
-    expect(rateLimitDelayMs({ "retry-after": "3600" }, 0)).toBe(3_600_000);
-    expect(rateLimitDelayMs({ "retry-after": "Thu, 01 Jan 1970 00:01:00 GMT" }, 0)).toBe(60_000);
-    expect(rateLimitDelayMs({ "x-ratelimit-reset": "120" }, 60_000)).toBe(60_000);
-    expect(rateLimitDelayMs({ "retry-after": "10", "x-ratelimit-reset": "120" }, 0)).toBe(120_000);
-    expect(rateLimitDelayMs({}, 0)).toBeNull();
-  });
-});
-
-describe("allowedRedirect", () => {
-  it("allows only GitHub's release hosts over https on 443, without credentials", () => {
-    for (const url of [
-      "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/x",
-      "https://objects.githubusercontent.com/x",
-      "https://release-assets.githubusercontent.com/x",
-    ]) {
-      expect(allowedRedirect(new URL(url), null)).toBe(true);
-    }
-    for (const url of [
-      "http://github.com/x",
-      "https://github.com:8443/x",
-      "https://user@github.com/x",
-      "https://example.com/x",
-      "https://api.github.com.evil.example/x",
-    ]) {
-      expect(allowedRedirect(new URL(url), null)).toBe(false);
-    }
-  });
-
-  it("keeps a qualification feed on its loopback origin", () => {
-    expect(allowedRedirect(new URL("http://127.0.0.1:4000/web/x"), 4000)).toBe(true);
-    expect(allowedRedirect(new URL("http://127.0.0.1:4001/web/x"), 4000)).toBe(false);
-    expect(allowedRedirect(new URL("https://github.com/x"), 4000)).toBe(false);
   });
 });
 

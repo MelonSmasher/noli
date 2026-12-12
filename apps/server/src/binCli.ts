@@ -19,6 +19,7 @@ import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outb
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { meshCommand } from "./cli/mesh.ts";
 import { serviceCommand } from "./cli/service.ts";
+import { updateCommand } from "./cli/update.ts";
 import { projectCommand } from "./cli/project.ts";
 import { threadCommand } from "./cli/thread.ts";
 import { workflowCommand } from "./cli/workflow.ts";
@@ -50,6 +51,7 @@ export const cli = Command.make("noli", { ...sharedServerCommandFlags }).pipe(
     environmentCommand,
     meshCommand,
     serviceCommand,
+    updateCommand,
     browserCommand,
     projectCommand,
     threadCommand,

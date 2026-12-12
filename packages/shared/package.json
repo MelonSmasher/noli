@@ -719,6 +719,14 @@
     "./updateManifest": {
       "types": "./src/updateManifest.ts",
       "import": "./src/updateManifest.ts"
+    },
+    "./updateFeed": {
+      "types": "./src/updateFeed.ts",
+      "import": "./src/updateFeed.ts"
+    },
+    "./updateArchive": {
+      "types": "./src/updateArchive.ts",
+      "import": "./src/updateArchive.ts"
     }
   },
   "scripts": {

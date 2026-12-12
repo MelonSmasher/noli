@@ -6,6 +6,7 @@
  */
 import type { DesktopUpdateInstallResult, DesktopUpdateView } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
+import type { UpdateFeed } from "@noli/shared/updateFeed";
 import type { UpdateTarget } from "@noli/shared/updateManifest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -55,7 +56,6 @@ import {
   fetchError,
   isUpdateFetchError,
   retryDelayMs,
-  type UpdateFeed,
   type UpdateFetchError,
 } from "./UpdateDiscovery.ts";
 import {

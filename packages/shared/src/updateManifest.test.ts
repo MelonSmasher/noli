@@ -29,6 +29,7 @@ import {
   selectPayload,
   serializeManifest,
   targetAssetName,
+  targetAssetVersion,
   verifyPayload,
 } from "./updateManifest.ts";
 
@@ -450,6 +451,14 @@ describe("package checks", () => {
     expectCode(() => checkPackage(TARGET, prefix), "app_image");
     expectCode(() => checkPackage("darwin-aarch64-app", prefix), "gzip");
     expectCode(() => checkPackage("windows-x86_64-nsis", prefix), "windows_exe");
+    expectCode(() => checkPackage("linux-x86_64-server", prefix), "gzip");
+    const gzip = new Uint8Array(64);
+    gzip.set([0x1f, 0x8b]);
+    checkPackage("darwin-aarch64-server", gzip);
+    expect(targetAssetName("darwin-aarch64-server", "2.0.0")).toBe(
+      "noli-2.0.0-darwin-arm64.tar.gz",
+    );
+    expect(targetAssetVersion("linux-x86_64-server", "noli-2.0.0-linux-x64.tar.gz")).toBe("2.0.0");
   });
 
   it("pins the production key Noli's desktop app ships", () => {

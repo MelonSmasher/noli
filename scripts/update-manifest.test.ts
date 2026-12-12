@@ -62,7 +62,7 @@ function payload(target: UpdateTarget): Buffer {
     bytes.set([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]);
     bytes.set([0x41, 0x49, 0x02], 8);
     bytes[18] = target === "linux-x86_64-appimage" ? 62 : 183;
-  } else if (target.endsWith("-app")) {
+  } else if (target.endsWith("-app") || target.endsWith("-server")) {
     bytes.set([0x1f, 0x8b]);
   } else {
     bytes.set([0x4d, 0x5a]);
@@ -130,7 +130,12 @@ describe("update-manifest CLI", () => {
     const json = NodeFS.readFileSync(NodePath.join(directory, MANIFEST_ASSET), "utf8");
     const manifest = parseManifest(json);
     expect(manifest.notes).toBe(feedUrls(DEFAULT_FEED_BASES).releasePage("v2.0.0"));
-    expect(Object.keys(manifest.platforms)).toEqual([MAC, LINUX]);
+    expect(Object.keys(manifest.platforms)).toEqual([
+      MAC,
+      "darwin-aarch64-server",
+      LINUX,
+      "linux-x86_64-server",
+    ]);
     expect(json).toBe(serializeManifest(manifest));
     expect(json.startsWith('{\n  "version": "2.0.0",\n  "notes": ')).toBe(true);
 
@@ -145,7 +150,7 @@ describe("update-manifest CLI", () => {
     await expect(verify(directory, keys)).rejects.toThrow("checksum does not match");
   });
 
-  it("builds every target Noli names when asked", async () => {
+  it("builds every target when asked", async () => {
     const directory = tempDirectory();
     const keys = generateKeys();
     const all: UpdateTarget[] = [
@@ -154,6 +159,8 @@ describe("update-manifest CLI", () => {
       "darwin-aarch64-app",
       "darwin-x86_64-app",
       "windows-x86_64-nsis",
+      "linux-x86_64-server",
+      "darwin-aarch64-server",
     ];
     for (const target of all) fixture(directory, keys, target, "2.0.0");
     await build(directory, keys, "v2.0.0", ["--targets", all.join(",")]);
