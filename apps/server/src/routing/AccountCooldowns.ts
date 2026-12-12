@@ -4,43 +4,59 @@
  * (at most the reported reset), each machine sees only its own failures, and a restart that forgets
  * one costs a single failed turn on that account.
  */
-import type { AccountId, OrchestrationV2ProviderFailure } from "@noli/contracts";
+import type {
+  AccountId,
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderFailureReason,
+} from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-export type CooldownCause =
-  | "rate_limited"
-  | "quota_exhausted"
-  | "auth"
-  | "not_found"
-  | "overloaded";
+/** The failure reasons that cool an account; a rejected request or prompt says nothing about it. */
+export type CooldownCause = Exclude<
+  OrchestrationV2ProviderFailureReason,
+  "validation" | "refused_prompt" | "other"
+>;
 
 const SECOND = 1_000;
 const MAX_BACKOFF_MS = 30 * 60 * SECOND;
+/** A provider's own retry time counts for at least this long, as in Noli. */
+const MIN_RETRY_HINT_MS = 10 * SECOND;
 
 const backoffMs = (failures: number) =>
   Math.min(SECOND * 2 ** Math.min(failures, 11), MAX_BACKOFF_MS);
 
-/** How long an account cools after a failure; `failures` counts the ones before it. */
+const causeDelayMs = (cause: CooldownCause, failures: number, resetMs: number | undefined) => {
+  switch (cause) {
+    case "rate_limited":
+      return backoffMs(failures);
+    case "usage_limit":
+      return resetMs ?? backoffMs(failures);
+    case "auth":
+    case "forbidden":
+      return MAX_BACKOFF_MS;
+    case "not_found":
+      return 12 * 60 * 60 * SECOND;
+    case "overloaded":
+    case "transient":
+      return 60 * SECOND;
+  }
+};
+
+/**
+ * How long an account cools after a failure, Noli's `cooldown.rs` `deadline`; `failures` counts
+ * the ones before it. A reported reset outlasts the cause's own delay.
+ */
 export const cooldownDelayMs = (
   cause: CooldownCause,
   failures: number,
   now: number,
   resetAtMs?: number,
 ): number => {
-  switch (cause) {
-    case "rate_limited":
-      return backoffMs(failures);
-    case "quota_exhausted":
-      return resetAtMs !== undefined && resetAtMs > now ? resetAtMs - now : backoffMs(failures);
-    case "auth":
-      return MAX_BACKOFF_MS;
-    case "not_found":
-      return 12 * 60 * 60 * SECOND;
-    case "overloaded":
-      return 60 * SECOND;
-  }
+  const resetMs = resetAtMs !== undefined && resetAtMs > now ? resetAtMs - now : undefined;
+  const delayMs = causeDelayMs(cause, failures, resetMs);
+  return resetMs === undefined ? delayMs : Math.max(delayMs, resetMs, MIN_RETRY_HINT_MS);
 };
 
 /** Claude's weekly buckets that limit one model; every other window limits the whole account. */
@@ -58,37 +74,30 @@ export interface CooldownClass {
 }
 
 /**
- * Reads the classes the adapters already report. A request the provider refused as invalid says
- * nothing about the account, so it sets no cooldown.
+ * Reads the reason the adapter classified. A request or prompt the provider refused says nothing
+ * about the account, and a failure stored before reasons existed means `other`: neither cools.
+ * As in Noli, only a credential failure or an account-wide allowance cools the whole account; a
+ * rate limit, overload, transient error or missing model cools that model on it.
  */
 export const classifyFailure = (
   failure: OrchestrationV2ProviderFailure,
 ): CooldownClass | undefined => {
-  switch (failure.class) {
-    case "usage_limit": {
-      const resetAtMs = failure.resetAt == null ? Number.NaN : Date.parse(failure.resetAt);
-      const scope =
-        failure.usageLimitWindow !== undefined &&
-        MODEL_USAGE_WINDOWS[failure.usageLimitWindow] === true
-          ? "model"
-          : "account";
-      return Number.isFinite(resetAtMs)
-        ? { cause: "quota_exhausted", scope, resetAtMs }
-        : { cause: "rate_limited", scope };
-    }
-    case "permission_error":
-      return { cause: "auth", scope: "account" };
-    case "transport_error":
-      return { cause: "overloaded", scope: "account" };
-    case "provider_error":
-      if (failure.retryable === true) return { cause: "overloaded", scope: "account" };
-      return failure.code !== null && /not_found|404/i.test(failure.code)
-        ? { cause: "not_found", scope: "model" }
-        : undefined;
-    case "validation_error":
-    case "unknown":
-      return undefined;
+  const reason = failure.reason ?? "other";
+  if (reason === "validation" || reason === "refused_prompt" || reason === "other") {
+    return undefined;
   }
+  const resetAtMs = failure.resetAt == null ? Number.NaN : Date.parse(failure.resetAt);
+  const scope =
+    reason === "auth" ||
+    reason === "forbidden" ||
+    (reason === "usage_limit" &&
+      (failure.usageLimitWindow === undefined ||
+        MODEL_USAGE_WINDOWS[failure.usageLimitWindow] !== true))
+      ? "account"
+      : "model";
+  return Number.isFinite(resetAtMs)
+    ? { cause: reason, scope, resetAtMs }
+    : { cause: reason, scope };
 };
 
 interface CooldownEntry {

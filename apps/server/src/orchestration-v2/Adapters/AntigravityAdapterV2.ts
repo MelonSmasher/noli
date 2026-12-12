@@ -118,6 +118,8 @@ export interface AntigravityAdapterV2Options {
   readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
   /** The agent's GEMINI_HOME. Its session logs show turns that ended on an upstream error. */
   readonly profileDirectory?: string;
+  /** Whether the account has a spent quota group; tells a spent quota from a refused prompt. */
+  readonly quotaSpent?: Effect.Effect<boolean | undefined>;
 }
 
 /**
@@ -368,7 +370,12 @@ export function makeAntigravityAcpAdapterFlavor(
       ? {}
       : {
           watchPromptOutcome: (sessionId, turnStart) =>
-            watchAntigravityPromptOutcome(profileDirectory, sessionId, turnStart),
+            watchAntigravityPromptOutcome(
+              profileDirectory,
+              sessionId,
+              turnStart,
+              options.quotaSpent,
+            ),
           subagentsOutlivingPrompt: ({ sessionId, nativeTaskIds, childSessionIds }) =>
             readAntigravityChildrenAtWork({
               profileDirectory,

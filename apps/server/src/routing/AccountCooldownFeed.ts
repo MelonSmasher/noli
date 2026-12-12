@@ -1,6 +1,6 @@
 /**
- * Feeds the cooldown table from the failures the adapters already classify: an error item on a
- * run cools the run's account, and a run that completes clears it.
+ * Feeds the cooldown table from the `reason` each adapter gives a failure: an error item on a run
+ * cools the run's account as its reason says, and a run that completes clears it.
  */
 import { accountIdOfInstance, type OrchestrationV2DomainEvent } from "@noli/contracts";
 import * as DateTime from "effect/DateTime";

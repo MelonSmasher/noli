@@ -3,7 +3,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import type { OrchestrationV2ProviderFailure } from "@noli/contracts";
+import type {
+  OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderFailureReason,
+  ServerProviderUsageLimits,
+} from "@noli/contracts";
 import { makeProviderFailure } from "@noli/provider-core/server/failure";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -208,17 +212,39 @@ function verificationErrorInfo(text: string) {
   return undefined;
 }
 
+/** The router's cooldown reason for a Google API error that is not a spent quota. */
+function apiErrorReason(
+  httpStatus: number,
+  status: string,
+  transientNotFound: boolean,
+): OrchestrationV2ProviderFailureReason {
+  if (httpStatus === 404 || status === "NOT_FOUND") {
+    return transientNotFound ? "transient" : "not_found";
+  }
+  if (httpStatus === 401 || status === "UNAUTHENTICATED") return "auth";
+  if (httpStatus === 403 || status === "PERMISSION_DENIED") return "forbidden";
+  if (httpStatus === 503 || status === "UNAVAILABLE") return "overloaded";
+  if (httpStatus >= 500 || status === "INTERNAL" || status === "DEADLINE_EXCEEDED") {
+    return "transient";
+  }
+  if (httpStatus >= 400 || status === "INVALID_ARGUMENT" || status === "FAILED_PRECONDITION") {
+    return "validation";
+  }
+  return "other";
+}
+
+/** How an Antigravity turn failed, read from its session log. */
+interface AntigravityTurnFailure {
+  readonly failure: OrchestrationV2ProviderFailure;
+  readonly threadDisposition: "reusable" | "broken";
+  readonly resumeWith?: string;
+}
+
 function turnFailure(
   stopReason: EffectAcpSchema.StopReason,
   step: LastStep | undefined,
   now: DateTime.Utc | undefined,
-):
-  | {
-      readonly failure: OrchestrationV2ProviderFailure;
-      readonly threadDisposition: "reusable" | "broken";
-      readonly resumeWith?: string;
-    }
-  | undefined {
+): AntigravityTurnFailure | undefined {
   const errorText =
     step?.type === ERROR_STEP_TYPE
       ? new TextDecoder().decode(step.payload ?? new Uint8Array())
@@ -233,6 +259,7 @@ function turnFailure(
     return reusable(
       makeProviderFailure({
         class: "usage_limit",
+        reason: "usage_limit",
         message: "You have reached your Antigravity quota for this period.",
         code: apiError?.[3] ?? "QUOTA_EXHAUSTED",
         retryable: true,
@@ -244,6 +271,8 @@ function turnFailure(
     return {
       failure: makeProviderFailure({
         class: "provider_error",
+        // The broken saved session refuses the request; the account is fine.
+        reason: "validation",
         message:
           "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
         code: "INVALID_THINKING_SIGNATURE",
@@ -257,6 +286,7 @@ function turnFailure(
     return reusable(
       makeProviderFailure({
         class: "permission_error",
+        reason: "auth",
         message: "Verify your Google account, then retry this turn.",
         code: "VALIDATION_REQUIRED",
         retryable: false,
@@ -278,6 +308,9 @@ function turnFailure(
   const transientNotFound = httpStatus === "404" && step?.reachedModel === true;
   const failure = makeProviderFailure({
     class: rateLimited ? "usage_limit" : "provider_error",
+    reason: rateLimited
+      ? "usage_limit"
+      : apiErrorReason(Number.parseInt(httpStatus!, 10), status!, transientNotFound),
     message: message!.trim(),
     code: status ?? null,
     retryable: rateLimited || transientNotFound || Number(httpStatus) >= 500,
@@ -288,12 +321,69 @@ function turnFailure(
     : reusable(failure);
 }
 
+const REFUSED_PROMPT_MESSAGE =
+  "Google refused this prompt as RESOURCE_EXHAUSTED, but the account still has quota. Rephrase the request or start a new thread; switching accounts does not help.";
+
+/**
+ * A 429 from Google is not always a spent quota: Google answers RESOURCE_EXHAUSTED to some
+ * prompts on an account with quota to spare (port plan §5.6). A quota failure stays a usage limit
+ * only while `usage --json` shows a spent group; otherwise it is a refused prompt, which cools no
+ * account. `quotaSpent` undefined, or answering undefined, keeps the usage limit.
+ */
+const refusedPromptUnlessSpent = (
+  outcome: AntigravityTurnFailure | undefined,
+  quotaSpent: Effect.Effect<boolean | undefined> | undefined,
+): Effect.Effect<AntigravityTurnFailure | undefined> =>
+  outcome?.failure.reason !== "usage_limit" || quotaSpent === undefined
+    ? Effect.succeed(outcome)
+    : Effect.map(quotaSpent, (spent) =>
+        spent === false
+          ? {
+              failure: makeProviderFailure({
+                class: "provider_error",
+                reason: "refused_prompt",
+                message: REFUSED_PROMPT_MESSAGE,
+                code: outcome.failure.code,
+                retryable: false,
+              }),
+              threadDisposition: "reusable",
+            }
+          : outcome,
+      );
+
+const QUOTA_READ_TIMEOUT = "10 seconds";
+
+/**
+ * Whether the account's `usage --json` shows a spent quota group, for `watchAntigravityPromptOutcome`.
+ * A read that times out, fails or reports no groups answers undefined, which keeps the usage limit.
+ */
+export const quotaSpentFromUsage = (
+  readUsage: Effect.Effect<ServerProviderUsageLimits>,
+): Effect.Effect<boolean | undefined> =>
+  readUsage.pipe(
+    Effect.timeoutOption(QUOTA_READ_TIMEOUT),
+    Effect.flatMap((read) => {
+      if (Option.isNone(read)) {
+        return Effect.logWarning("Antigravity quota read timed out; keeping the usage limit.").pipe(
+          Effect.as(undefined),
+        );
+      }
+      const usage = read.value;
+      if (usage.unavailable !== undefined || usage.windows.length === 0) {
+        return Effect.logWarning("Antigravity quota read failed; keeping the usage limit.", {
+          reason: usage.unavailable?.reason ?? "no quota groups",
+        }).pipe(Effect.as(undefined));
+      }
+      return Effect.succeed(usage.windows.some((window) => window.usedPercent >= 100));
+    }),
+  );
+
 const conversationSegments = ["antigravity-acp", "conversations"];
 
 type PromptOutcomeCheck = (
   result: EffectAcpSchema.PromptResponse,
   options?: { readonly retired?: boolean },
-) => Effect.Effect<ReturnType<typeof turnFailure> | "completed">;
+) => Effect.Effect<AntigravityTurnFailure | undefined | "completed">;
 
 interface PromptBaseline {
   readonly root: string;
@@ -315,9 +405,15 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
   profileDirectory: string,
   sessionId: string,
   turnStart?: PromptOutcomeCheck,
+  // Whether `usage --json` shows a spent group (`quotaSpentFromUsage`); read only for quota failures.
+  quotaSpent?: Effect.Effect<boolean | undefined>,
 ) {
   const typedOnly: PromptOutcomeCheck = (result) =>
-    DateTime.now.pipe(Effect.map((now) => turnFailure(result.stopReason, undefined, now)));
+    DateTime.now.pipe(
+      Effect.flatMap((now) =>
+        refusedPromptUnlessSpent(turnFailure(result.stopReason, undefined, now), quotaSpent),
+      ),
+    );
   if (!NATIVE_SESSION_ID.test(sessionId)) return typedOnly;
   const segments = [...conversationSegments, `${sessionId}.db`];
   const before = yield* Effect.tryPromise({
@@ -391,7 +487,10 @@ export const watchAntigravityPromptOutcome = Effect.fn("AntigravityTurnOutcome.w
     // A retired prompt's check runs long after the error, so a relative delay has no anchor.
     const retired = options?.retired === true;
     const now = retired ? undefined : yield* DateTime.now;
-    const failure = turnFailure(result.stopReason, step, now);
+    const failure = yield* refusedPromptUnlessSpent(
+      turnFailure(result.stopReason, step, now),
+      quotaSpent,
+    );
     // The reply finished but session/prompt never answered.
     const finished =
       retired &&

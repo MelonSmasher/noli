@@ -3,12 +3,18 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 import type * as EffectAcpSchema from "effect-acp/compat";
-import type { OrchestrationV2ProviderFailure } from "@noli/contracts";
+import type {
+  OrchestrationV2ProviderFailure,
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@noli/contracts";
 
-import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+import { quotaSpentFromUsage, watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
 
 const USER_INPUT = 14;
 const PLANNER_RESPONSE = 15;
@@ -174,6 +180,7 @@ describe("watchAntigravityPromptOutcome", () => {
         ]),
         reusable({
           class: "usage_limit",
+          reason: "usage_limit",
           message: "You have reached your Antigravity quota for this period.",
           code: "RESOURCE_EXHAUSTED",
           retryable: true,
@@ -201,6 +208,7 @@ describe("watchAntigravityPromptOutcome", () => {
           ]),
           reusable({
             class: "usage_limit",
+            reason: "usage_limit",
             message: "You have reached your Antigravity quota for this period.",
             code: "RESOURCE_EXHAUSTED",
             retryable: true,
@@ -243,6 +251,7 @@ describe("watchAntigravityPromptOutcome", () => {
         ]),
         reusable({
           class: "usage_limit",
+          reason: "usage_limit",
           message: "Resource has been exhausted (e.g. check quota).",
           code: "RESOURCE_EXHAUSTED",
           retryable: true,
@@ -256,6 +265,7 @@ describe("watchAntigravityPromptOutcome", () => {
         ]),
         reusable({
           class: "provider_error",
+          reason: "validation",
           message: "Request contains an invalid argument.",
           code: "INVALID_ARGUMENT",
           retryable: false,
@@ -268,6 +278,7 @@ describe("watchAntigravityPromptOutcome", () => {
         ]))?.failure,
         {
           class: "provider_error",
+          reason: "transient",
           message: "Bad Gateway: Failed to connect to backend API",
           retryable: true,
         },
@@ -307,6 +318,7 @@ describe("watchAntigravityPromptOutcome", () => {
           {
             ...reusable({
               class: "provider_error",
+              reason: "transient",
               message: "Requested entity was not found.",
               code: "NOT_FOUND",
               retryable: true,
@@ -316,12 +328,12 @@ describe("watchAntigravityPromptOutcome", () => {
         );
       }
       // A 404 before the model answered is an unknown or unentitled model.
-      assert.equal(
+      assert.deepInclude(
         (yield* turn([
           [USER_INPUT, input],
           [ERROR_MESSAGE, STATUS_NOT_FOUND_ERROR],
-        ]))?.failure.retryable,
-        false,
+        ]))?.failure,
+        { retryable: false, reason: "not_found" },
       );
       // A prompt-steer reads its own final step, but the model answering earlier in the turn counts.
       const steered = (
@@ -353,6 +365,7 @@ describe("watchAntigravityPromptOutcome", () => {
         {
           ...reusable({
             class: "provider_error",
+            reason: "transient",
             message: "Requested entity was not found.",
             code: "NOT_FOUND",
             retryable: true,
@@ -402,6 +415,7 @@ describe("watchAntigravityPromptOutcome", () => {
           ]),
           reusable({
             class: "permission_error",
+            reason: "auth",
             message: "Verify your Google account, then retry this turn.",
             code: "VALIDATION_REQUIRED",
             retryable: false,
@@ -446,11 +460,139 @@ describe("watchAntigravityPromptOutcome", () => {
         yield* turn([], { stopReason: "refusal" }),
         reusable({
           class: "usage_limit",
+          reason: "usage_limit",
           message: "You have reached your Antigravity quota for this period.",
           code: "QUOTA_EXHAUSTED",
           retryable: true,
         }),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reports a RESOURCE_EXHAUSTED on an account with quota left as a refused prompt", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const profileDirectory = yield* fs.makeTempDirectoryScoped();
+      const sessionId = "0f5a4d1c-5c2e-4c79-9d55-0a4a8c6f1e21";
+      const conversations = path.join(profileDirectory, "antigravity-acp", "conversations");
+      yield* fs.makeDirectory(conversations, { recursive: true });
+      let nextIndex = 0;
+      let probes = 0;
+      const turn = (
+        steps: ReadonlyArray<readonly [number, Uint8Array]>,
+        spent: boolean | undefined,
+        result: EffectAcpSchema.PromptResponse = { stopReason: "end_turn" },
+      ) =>
+        Effect.gen(function* () {
+          const check = yield* watchAntigravityPromptOutcome(
+            profileDirectory,
+            sessionId,
+            undefined,
+            Effect.sync(() => {
+              probes += 1;
+              return spent;
+            }),
+          );
+          const database = new NodeSqlite.DatabaseSync(path.join(conversations, `${sessionId}.db`));
+          try {
+            database.exec(
+              "CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, step_type INTEGER, step_payload BLOB)",
+            );
+            const insert = database.prepare("INSERT INTO steps VALUES (?, ?, ?)");
+            for (const [type, payload] of steps) insert.run(nextIndex++, type, payload);
+          } finally {
+            database.close();
+          }
+          return failureOf(yield* check(result))?.failure;
+        });
+      const input = Buffer.from("Run the fixture.");
+      const limited = [
+        [USER_INPUT, input],
+        [ERROR_MESSAGE, RATE_LIMIT_ERROR],
+      ] as const;
+
+      // No group spent: Google refused the prompt, and no account should cool for it.
+      assert.deepEqual(yield* turn(limited, false), {
+        class: "provider_error",
+        reason: "refused_prompt",
+        message:
+          "Google refused this prompt as RESOURCE_EXHAUSTED, but the account still has quota. Rephrase the request or start a new thread; switching accounts does not help.",
+        code: "RESOURCE_EXHAUSTED",
+        retryable: false,
+      });
+      // A spent group, or a usage read that could not tell, keeps the usage limit.
+      assert.deepInclude(yield* turn(limited, true), {
+        class: "usage_limit",
+        reason: "usage_limit",
+      });
+      assert.deepInclude(
+        yield* turn(
+          [
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, QUOTA_ERROR],
+          ],
+          undefined,
+        ),
+        { class: "usage_limit", reason: "usage_limit" },
+      );
+      // The SDK's QUOTA_EXHAUSTED refusal follows the same rule.
+      assert.deepInclude(yield* turn([], false, { stopReason: "refusal" }), {
+        reason: "refused_prompt",
+      });
+      assert.equal(probes, 4);
+      // Other failures never read usage.
+      assert.deepInclude(
+        yield* turn(
+          [
+            [USER_INPUT, input],
+            [ERROR_MESSAGE, INVALID_ARGUMENT_ERROR],
+          ],
+          false,
+        ),
+        { reason: "validation" },
+      );
+      assert.equal(probes, 4);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("quotaSpentFromUsage", () => {
+  const group = (id: string, usedPercent: number): ServerProviderUsageWindow => ({
+    id,
+    kind: "session",
+    label: id,
+    usedPercent,
+  });
+  const usage = (
+    windows: ReadonlyArray<ServerProviderUsageWindow>,
+    unavailable?: ServerProviderUsageLimits["unavailable"],
+  ): ServerProviderUsageLimits => ({
+    checkedAt: "2026-12-12T12:00:00.000Z",
+    windows,
+    ...(unavailable === undefined ? {} : { unavailable }),
+  });
+
+  it.effect("reads a spent group, and answers undefined when the read cannot tell", () =>
+    Effect.gen(function* () {
+      assert.isTrue(
+        yield* quotaSpentFromUsage(
+          Effect.succeed(usage([group("gemini-5h", 12), group("3p-weekly", 100)])),
+        ),
+      );
+      assert.isFalse(
+        yield* quotaSpentFromUsage(
+          Effect.succeed(usage([group("gemini-5h", 12), group("3p-weekly", 40)])),
+        ),
+      );
+      assert.isUndefined(
+        yield* quotaSpentFromUsage(Effect.succeed(usage([], { reason: "probeFailed" }))),
+      );
+      assert.isUndefined(yield* quotaSpentFromUsage(Effect.succeed(usage([]))));
+      // A read slower than 10 seconds keeps the usage limit rather than holding the turn.
+      const slow = yield* quotaSpentFromUsage(Effect.never).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 seconds");
+      assert.isUndefined(yield* Fiber.join(slow));
+    }),
   );
 });

@@ -19485,3 +19485,152 @@ describe("ClaudeAdapterV2 query message stream", () => {
     }),
   );
 });
+
+describe("Claude failure reasons", () => {
+  const receivedAt = DateTime.makeUnsafe("2026-12-12T12:00:00.000Z");
+  const failureOf = (input: {
+    readonly result: string;
+    readonly status?: number;
+    readonly usageLimited?: boolean;
+    readonly assistantError?: "authentication_failed" | "model_not_found";
+  }) =>
+    ClaudeAdapterV2.providerFailureFromResult(
+      {
+        type: "result",
+        subtype: "success",
+        duration_ms: 10,
+        duration_api_ms: 10,
+        is_error: true,
+        num_turns: 1,
+        result: input.result,
+        stop_reason: null,
+        total_cost_usd: 0,
+        usage: {
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_creation_input_tokens: 0,
+          cache_read_input_tokens: 0,
+        },
+        modelUsage: {},
+        permission_denials: [],
+        uuid: "00000000-0000-4000-8000-000000000901",
+        session_id: "claude-failure-reasons",
+        terminal_reason: "api_error",
+        ...(input.status === undefined ? {} : { api_error_status: input.status }),
+      } as unknown as SDKResultMessage,
+      receivedAt,
+      undefined,
+      input.usageLimited ?? false,
+      input.assistantError ?? null,
+    );
+  const apiError = (status: number, type: string, message: string) =>
+    `API Error: ${status} ${JSON.stringify({ type: "error", error: { type, message } })}`;
+
+  it("reads overload, rate limits, spent allowances and credit refusals", () => {
+    assert.deepInclude(
+      failureOf({ status: 529, result: apiError(529, "overloaded_error", "Overloaded") }),
+      {
+        class: "provider_error",
+        reason: "overloaded",
+        retryable: true,
+      },
+    );
+    // A rejected subscription window is a spent allowance; a bare 429 is a request rate.
+    assert.deepInclude(
+      failureOf({ status: 429, result: "API Error: 429 Rate limited.", usageLimited: true }),
+      { class: "usage_limit", reason: "usage_limit" },
+    );
+    assert.deepInclude(
+      failureOf({
+        status: 429,
+        result: apiError(
+          429,
+          "rate_limit_error",
+          "Number of request tokens has exceeded your per-minute rate limit",
+        ),
+      }),
+      { class: "usage_limit", reason: "rate_limited" },
+    );
+    assert.deepInclude(
+      failureOf({
+        status: 429,
+        result: apiError(429, "rate_limit_error", "You have reached your weekly limit"),
+      }),
+      { class: "usage_limit", reason: "usage_limit" },
+    );
+    // A gateway's 429 names its reset only as text.
+    assert.deepInclude(
+      failureOf({
+        status: 429,
+        result:
+          "API Error: Request rejected (429) · All credentials for model claude-opus-4 are cooling down (reset after 2m)",
+      }),
+      { reason: "rate_limited", resetAt: "2026-12-12T12:02:00.000Z" },
+    );
+    // Noli's billing rule: an API key with no credit can still be served by another account.
+    assert.deepInclude(
+      failureOf({
+        status: 400,
+        result: apiError(
+          400,
+          "invalid_request_error",
+          "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.",
+        ),
+      }),
+      { class: "provider_error", reason: "usage_limit" },
+    );
+    assert.equal(
+      failureOf({
+        status: 400,
+        result: apiError(400, "invalid_request_error", "max_tokens: too large"),
+      })?.reason,
+      "validation",
+    );
+  });
+
+  it("reads auth, access and missing models", () => {
+    assert.equal(
+      failureOf({ status: 401, result: apiError(401, "authentication_error", "invalid x-api-key") })
+        ?.reason,
+      "auth",
+    );
+    assert.equal(
+      failureOf({
+        result: "Not logged in · Please run /login",
+        assistantError: "authentication_failed",
+      })?.reason,
+      "auth",
+    );
+    assert.equal(
+      failureOf({
+        status: 403,
+        result: apiError(
+          403,
+          "permission_error",
+          "Your account does not have access to this model",
+        ),
+      })?.reason,
+      "forbidden",
+    );
+    assert.equal(
+      failureOf({
+        status: 403,
+        result: apiError(403, "permission_error", "OAuth token has been revoked"),
+      })?.reason,
+      "auth",
+    );
+    assert.equal(
+      failureOf({ status: 404, result: apiError(404, "not_found_error", "model: claude-nope") })
+        ?.reason,
+      "not_found",
+    );
+    assert.equal(
+      failureOf({
+        result:
+          "There's an issue with the selected model (claude-nope). It may not exist or you may not have access to it.",
+        assistantError: "model_not_found",
+      })?.reason,
+      "not_found",
+    );
+  });
+});

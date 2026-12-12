@@ -193,17 +193,83 @@ describe("cooldowns", () => {
     expect(cooldownDelayMs("rate_limited", 0, NOW)).toBe(1_000);
     expect(cooldownDelayMs("rate_limited", 3, NOW)).toBe(8_000);
     expect(cooldownDelayMs("rate_limited", 20, NOW)).toBe(30 * 60_000);
-    expect(cooldownDelayMs("quota_exhausted", 0, NOW, NOW + 3_600_000)).toBe(3_600_000);
+    expect(cooldownDelayMs("usage_limit", 0, NOW, NOW + 3_600_000)).toBe(3_600_000);
+    expect(cooldownDelayMs("usage_limit", 2, NOW)).toBe(4_000);
     expect(cooldownDelayMs("auth", 0, NOW)).toBe(30 * 60_000);
+    expect(cooldownDelayMs("forbidden", 0, NOW)).toBe(30 * 60_000);
     expect(cooldownDelayMs("not_found", 0, NOW)).toBe(12 * 3_600_000);
     expect(cooldownDelayMs("overloaded", 0, NOW)).toBe(60_000);
+    expect(cooldownDelayMs("transient", 0, NOW)).toBe(60_000);
+    // A reported reset outlasts the cause's delay, and counts for at least 10 seconds.
+    expect(cooldownDelayMs("rate_limited", 0, NOW, NOW + 120_000)).toBe(120_000);
+    expect(cooldownDelayMs("rate_limited", 0, NOW, NOW + 2_000)).toBe(10_000);
   });
 
-  it("classifies only what the adapters report", () => {
-    expect(classifyFailure(failure({ class: "permission_error" }))?.cause).toBe("auth");
-    expect(classifyFailure(failure({ retryable: true }))?.cause).toBe("overloaded");
-    expect(classifyFailure(failure({ class: "validation_error" }))).toBe(undefined);
-    expect(classifyFailure(failure({ class: "usage_limit" }))?.cause).toBe("rate_limited");
+  it("cools by the reason the adapter gave, not the class", () => {
+    const cause = (overrides: object) => classifyFailure(failure(overrides))?.cause;
+    expect(cause({ class: "permission_error", reason: "auth" })).toBe("auth");
+    expect(cause({ reason: "forbidden" })).toBe("forbidden");
+    expect(cause({ retryable: true, reason: "overloaded" })).toBe("overloaded");
+    expect(cause({ class: "transport_error", reason: "transient" })).toBe("transient");
+    expect(cause({ class: "usage_limit", reason: "rate_limited" })).toBe("rate_limited");
+    expect(cause({ class: "usage_limit", reason: "usage_limit" })).toBe("usage_limit");
+    // Claude's credit 400 is a provider error whose reason is a spent allowance.
+    expect(cause({ code: "api_error_400", reason: "usage_limit" })).toBe("usage_limit");
+    // Neither a refused request or prompt nor a reasonless stored failure cools the account.
+    expect(cause({ class: "validation_error", reason: "validation" })).toBe(undefined);
+    expect(cause({ class: "usage_limit", reason: "refused_prompt" })).toBe(undefined);
+    expect(cause({ reason: "other" })).toBe(undefined);
+    expect(cause({ class: "usage_limit", resetAt: "2026-12-15T00:00:00.000Z" })).toBe(undefined);
+    expect(cause({ class: "permission_error" })).toBe(undefined);
+  });
+
+  it("cools the whole account only for credentials and account-wide allowances, as Noli does", () => {
+    const scope = (overrides: object) => classifyFailure(failure(overrides))?.scope;
+    expect(scope({ reason: "auth" })).toBe("account");
+    expect(scope({ reason: "forbidden" })).toBe("account");
+    expect(scope({ class: "usage_limit", reason: "usage_limit" })).toBe("account");
+    expect(
+      scope({ class: "usage_limit", reason: "usage_limit", usageLimitWindow: "five_hour" }),
+    ).toBe("account");
+    expect(
+      scope({ class: "usage_limit", reason: "usage_limit", usageLimitWindow: "seven_day_opus" }),
+    ).toBe("model");
+    expect(scope({ class: "usage_limit", reason: "rate_limited" })).toBe("model");
+    expect(scope({ reason: "overloaded" })).toBe("model");
+    expect(scope({ reason: "transient" })).toBe("model");
+    expect(scope({ reason: "not_found" })).toBe("model");
+
+    const table = new Map();
+    noteFailure(table, id(1), "claude-opus-4", failure({ reason: "overloaded" }), NOW);
+    expect(coolingUntil(table, id(1), "claude-opus-4", NOW)).toBe(NOW + 60_000);
+    expect(coolingUntil(table, id(1), "claude-sonnet-4", NOW)).toBe(undefined);
+    noteFailure(table, id(1), "claude-opus-4", failure({ reason: "auth" }), NOW);
+    expect(coolingUntil(table, id(1), "claude-sonnet-4", NOW)).toBe(NOW + 30 * 60_000);
+  });
+
+  it("keeps a refused prompt's account eligible", () => {
+    const table = new Map();
+    noteFailure(
+      table,
+      id(1),
+      "gemini-3-pro",
+      failure({ class: "provider_error", code: "RESOURCE_EXHAUSTED", reason: "refused_prompt" }),
+      NOW,
+    );
+    expect(coolingUntil(table, id(1), "gemini-3-pro", NOW)).toBe(undefined);
+    noteFailure(
+      table,
+      id(1),
+      "gemini-3-pro",
+      failure({
+        class: "usage_limit",
+        code: "RESOURCE_EXHAUSTED",
+        reason: "usage_limit",
+        resetAt: "2026-12-12T13:00:00.000Z",
+      }),
+      NOW,
+    );
+    expect(coolingUntil(table, id(1), "gemini-3-pro", NOW)).toBe(NOW + 3_600_000);
   });
 
   it("cools only the model a weekly model bucket names", () => {
@@ -214,6 +280,7 @@ describe("cooldowns", () => {
       "claude-opus-4",
       failure({
         class: "usage_limit",
+        reason: "usage_limit",
         resetAt: "2026-12-15T00:00:00.000Z",
         usageLimitWindow: "seven_day_opus",
       }),
@@ -227,10 +294,12 @@ describe("cooldowns", () => {
       table,
       id(1),
       "claude-sonnet-4",
-      failure({ class: "usage_limit", usageLimitWindow: "five_hour" }),
+      failure({ class: "usage_limit", reason: "usage_limit", usageLimitWindow: "five_hour" }),
       NOW,
     );
+    // The 5-hour window limits the whole account.
     expect(coolingUntil(table, id(1), "claude-sonnet-4", NOW)).toBe(NOW + 1_000);
+    expect(coolingUntil(table, id(1), "claude-haiku-4", NOW)).toBe(NOW + 1_000);
     noteSuccess(table, id(1), "claude-sonnet-4");
     expect(coolingUntil(table, id(1), "claude-sonnet-4", NOW)).toBe(undefined);
     expect(coolingUntil(table, id(1), "claude-opus-4", NOW)).not.toBe(undefined);

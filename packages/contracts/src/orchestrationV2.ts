@@ -1843,6 +1843,25 @@ export const OrchestrationV2ProviderFailureClass = Schema.Literals([
 ]);
 export type OrchestrationV2ProviderFailureClass = typeof OrchestrationV2ProviderFailureClass.Type;
 
+/**
+ * Why the provider refused, in Noli's cooldown classes: the account router cools and falls back
+ * by these. `usage_limit` is a spent allowance (with `resetAt` when known); `validation` and
+ * `refused_prompt` say nothing about the account. A failure stored without one means `other`.
+ */
+export const OrchestrationV2ProviderFailureReason = Schema.Literals([
+  "rate_limited",
+  "usage_limit",
+  "auth",
+  "forbidden",
+  "not_found",
+  "overloaded",
+  "transient",
+  "validation",
+  "refused_prompt",
+  "other",
+]);
+export type OrchestrationV2ProviderFailureReason = typeof OrchestrationV2ProviderFailureReason.Type;
+
 const OrchestrationV2ProviderFailureMessage = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4_096),
 );
@@ -1858,6 +1877,7 @@ export const GoogleAccountVerificationUrl = TrimmedNonEmptyString.check(
 /** Producers must redact credentials from diagnostic text before construction. */
 export const OrchestrationV2ProviderFailure = Schema.Struct({
   class: OrchestrationV2ProviderFailureClass,
+  reason: Schema.optionalKey(OrchestrationV2ProviderFailureReason),
   message: OrchestrationV2ProviderFailureMessage,
   code: Schema.NullOr(OrchestrationV2ProviderFailureCode),
   retryable: Schema.NullOr(Schema.Boolean),

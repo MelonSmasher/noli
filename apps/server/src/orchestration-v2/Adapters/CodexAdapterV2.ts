@@ -79,6 +79,7 @@ import type {
   OrchestrationV2PlanArtifact,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderFailure,
+  OrchestrationV2ProviderFailureReason,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
@@ -1438,6 +1439,102 @@ function codexTerminalErrorNeedsEvidence(
   );
 }
 
+const CODEX_REASON_BY_ERROR_CODE: Partial<Record<string, OrchestrationV2ProviderFailureReason>> = {
+  usageLimitExceeded: "usage_limit",
+  rateLimitExceeded: "rate_limited",
+  serverOverloaded: "overloaded",
+  internalServerError: "transient",
+  unauthorized: "auth",
+  badRequest: "validation",
+  contextWindowExceeded: "validation",
+  modelNotFound: "not_found",
+  misalignmentPolicyViolation: "refused_prompt",
+  httpConnectionFailed: "transient",
+  responseStreamConnectionFailed: "transient",
+  responseStreamDisconnected: "transient",
+};
+
+/** OpenAI error codes inside the failure text, as Noli's `provider/openai/errors.rs` reads them. */
+const CODEX_TEXT_REASONS: ReadonlyArray<
+  readonly [ReadonlyArray<string>, OrchestrationV2ProviderFailureReason]
+> = [
+  [
+    [
+      "insufficient_quota",
+      "usage_limit_reached",
+      "usage_not_included",
+      "billing_hard_limit_reached",
+    ],
+    "usage_limit",
+  ],
+  [["context_length_exceeded", "context_window_exceeded", "context_too_large"], "validation"],
+  [["invalid_api_key", "token_revoked", "account_deactivated", "token_expired"], "auth"],
+  [["model_not_found"], "not_found"],
+];
+
+/** ChatGPT sharing refusals: usage limits are spent allowances, the rest name the grant or request. */
+const CODEX_MANAGED_REASONS: Partial<Record<string, OrchestrationV2ProviderFailureReason>> = {
+  subscription_sharing_usage_limit_exceeded: "usage_limit",
+  subscription_sharing_workplace_individual_usage_limit_exceeded: "usage_limit",
+  subscription_sharing_usage_unavailable: "transient",
+  subscription_sharing_v2_user_unavailable: "transient",
+  subscription_sharing_user_unavailable: "transient",
+  subscription_sharing_v2_user_not_eligible: "forbidden",
+  subscription_sharing_user_not_eligible: "forbidden",
+  subscription_sharing_v2_client_not_enabled: "forbidden",
+  subscription_sharing_v2_invalid_user: "auth",
+  subscription_sharing_invalid_user: "auth",
+  chatpass_v2_scope_not_authorized: "forbidden",
+  chatpass_v2_invalid_authorization_context: "auth",
+  subscription_sharing_unsupported_capability: "validation",
+  subscription_sharing_v2_route_not_supported: "validation",
+  subscription_sharing_route_not_supported: "validation",
+  invalid_encrypted_content: "validation",
+};
+
+function codexHttpStatusReason(status: number): OrchestrationV2ProviderFailureReason {
+  if (status === 401) return "auth";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not_found";
+  if (status === 429) return "rate_limited";
+  if (status === 503) return "overloaded";
+  if (status === 408 || status >= 500) return "transient";
+  return status >= 400 ? "validation" : "transient";
+}
+
+/**
+ * Classifies a Codex failure into the router's cooldown reasons: OpenAI's codes in the text first,
+ * then Codex's error code, then the HTTP status it forwarded. Undefined leaves the class's default.
+ */
+export function codexFailureReason(
+  errorInfo: CodexErrorInfo | null | undefined,
+  code: string | null | undefined,
+  text: string | undefined,
+): OrchestrationV2ProviderFailureReason | undefined {
+  const lowered = text?.toLowerCase() ?? "";
+  const textReason = CODEX_TEXT_REASONS.find(([codes]) =>
+    codes.some((entry) => lowered.includes(entry)),
+  )?.[1];
+  if (textReason !== undefined) return textReason;
+  const status = codexErrorHttpStatus(errorInfo);
+  const codeReason = code == null ? undefined : CODEX_REASON_BY_ERROR_CODE[code];
+  // A transport variant that carries a status reports what the server answered.
+  if (codeReason !== undefined && !(codeReason === "transient" && status !== null)) {
+    return codeReason;
+  }
+  return status === null ? undefined : codexHttpStatusReason(status);
+}
+
+/** The `reason` field for `makeProviderFailure`, omitted when Codex's failure names none. */
+function codexReasonField(
+  errorInfo: CodexErrorInfo | null | undefined,
+  code: string | null | undefined,
+  text: string | undefined,
+): { readonly reason?: OrchestrationV2ProviderFailureReason } {
+  const reason = codexFailureReason(errorInfo, code, text);
+  return reason === undefined ? {} : { reason };
+}
+
 /**
  * Codex wraps structured service failures in generic turn errors. Preserve the
  * inner code and safe message; sharing allowance limits also change the class.
@@ -1454,6 +1551,9 @@ function withCodexManagedFailure(
         message: managed.message,
         code: managed.code,
         ...(managed.usageLimit ? { class: "usage_limit" } : {}),
+        ...(CODEX_MANAGED_REASONS[managed.code] === undefined
+          ? {}
+          : { reason: CODEX_MANAGED_REASONS[managed.code] }),
       };
 }
 
@@ -5919,6 +6019,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       payload.error.codexErrorInfo,
                       notificationCode,
                     ),
+                    ...codexReasonField(
+                      payload.error.codexErrorInfo,
+                      notificationCode,
+                      `${payload.error.message}\n${payload.error.additionalDetails ?? ""}`,
+                    ),
                   }),
                   payload.error,
                 ),
@@ -5957,6 +6062,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
                     ? "transport_error"
                     : "provider_error",
+                ...codexReasonField(
+                  payload.error.codexErrorInfo,
+                  code,
+                  `${payload.error.message}\n${payload.error.additionalDetails ?? ""}`,
+                ),
                 retryable: true,
               }),
               payload.error,
@@ -7202,6 +7312,11 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                         message: input.failureMessage,
                         code: failureCode,
                         class: failureClass,
+                        ...codexReasonField(
+                          input.failureErrorInfo,
+                          failureCode,
+                          input.failureMessage,
+                        ),
                       }),
                       input.failureMessage,
                     );
@@ -7225,7 +7340,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   (notification?.failure.class === "transport_error" &&
                     input.failureMessage === notification.nativeMessage))
               ) {
-                failure = { ...failure, class: "transport_error" };
+                failure = { ...failure, class: "transport_error", reason: "transient" };
               }
               const failureItemId = codexFailureItemId(input.context);
               return {
@@ -7982,7 +8097,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   failure: {
                     ...state.failure,
                     retryable: false,
-                    ...(codexErrorHttpStatus(errorInfo) === 429 ? { class: "usage_limit" } : {}),
+                    ...(codexErrorHttpStatus(errorInfo) === 429
+                      ? {
+                          class: "usage_limit",
+                          reason:
+                            state.failure.reason === "usage_limit" ? "usage_limit" : "rate_limited",
+                        }
+                      : {}),
                   },
                 },
               },
@@ -8052,6 +8173,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     context.latestProviderFailure?.failure.message ?? terminal.failureMessage,
                   code,
                   class: "provider_error",
+                  reason: "overloaded",
                   retryable: true,
                 }),
                 retry: { attempt, maxAttempts: CODEX_CAPACITY_MAX_RETRIES, retryDelayMs },

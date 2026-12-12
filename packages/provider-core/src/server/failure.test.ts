@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   NodeId,
+  OrchestrationV2ProviderFailure,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -10,6 +11,7 @@ import {
   RunId,
   ThreadId,
 } from "@noli/contracts";
+import * as Schema from "effect/Schema";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -69,6 +71,8 @@ it("reports an oversized provider request as not retryable instead of the gatewa
 
     assert.equal(failure.class, "provider_error");
     assert.equal(failure.retryable, false);
+    // The request itself is at fault, so it says nothing about the account.
+    assert.equal(failure.reason, "validation");
     assert.equal(
       failure.message,
       "This thread's request is too large for the provider (HTTP 413), so retrying fails the same way. Start a fresh session with /clear, or continue in a new thread.",
@@ -83,6 +87,31 @@ it("reports an oversized provider request as not retryable instead of the gatewa
     assert.equal(failure.message, message);
     assert.equal(failure.retryable, true);
   }
+});
+
+const decodeProviderFailure = Schema.decodeSync(OrchestrationV2ProviderFailure);
+
+it("gives every failure a cooldown reason, from its class unless the producer names one", () => {
+  for (const [input, expected] of [
+    [{ class: "usage_limit" }, "usage_limit"],
+    [{ class: "permission_error" }, "auth"],
+    [{ class: "transport_error" }, "transient"],
+    [{ class: "validation_error" }, "validation"],
+    [{ class: "provider_error", retryable: true }, "transient"],
+    [{ class: "provider_error" }, "other"],
+    [{}, "other"],
+    [{ class: "usage_limit", reason: "rate_limited" }, "rate_limited"],
+  ] as const) {
+    assert.equal(makeProviderFailure({ message: "failed", ...input }).reason, expected);
+  }
+  // A failure stored before reasons existed still decodes, without one.
+  const stored = decodeProviderFailure({
+    class: "usage_limit",
+    message: "Usage limit reached.",
+    code: null,
+    retryable: true,
+  });
+  assert.isUndefined(stored.reason);
 });
 
 it("does not expose arbitrary cause messages and preserves explicit messages", () => {

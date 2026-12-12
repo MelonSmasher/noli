@@ -1675,12 +1675,14 @@ describe("AcpAdapterV2", () => {
           details === "details"
             ? {
                 class: "provider_error",
+                reason: "other",
                 message: "Missing Authentication header",
                 code: "-32000",
                 retryable: null,
               }
             : {
                 class: "provider_error",
+                reason: "other",
                 message: "Provider turn failed.",
                 code: null,
                 retryable: null,

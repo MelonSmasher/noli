@@ -3,6 +3,7 @@ import {
   type NodeId,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2ProviderFailureReason,
   type OrchestrationV2ProviderRetry,
   type OrchestrationV2TurnItem,
   type ProviderDriverKind,
@@ -305,11 +306,34 @@ function boundedText(value: string, maxLength: number): string {
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
 
+/** The reason a producer that names only a class most likely means. */
+function defaultFailureReason(
+  failureClass: OrchestrationV2ProviderFailureClass,
+  retryable: boolean | null | undefined,
+): OrchestrationV2ProviderFailureReason {
+  switch (failureClass) {
+    case "usage_limit":
+      return "usage_limit";
+    case "permission_error":
+      return "auth";
+    case "transport_error":
+      return "transient";
+    case "validation_error":
+      return "validation";
+    case "provider_error":
+      return retryable === true ? "transient" : "other";
+    case "unknown":
+      return "other";
+  }
+}
+
 export function makeProviderFailure(input: {
   readonly cause?: unknown;
   readonly message?: string | undefined;
   readonly code?: string | null | undefined;
   readonly class?: OrchestrationV2ProviderFailureClass;
+  /** Defaults from the class; adapters that can read the provider's refusal name it. */
+  readonly reason?: OrchestrationV2ProviderFailureReason;
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
   readonly verificationUrl?: unknown;
@@ -327,8 +351,12 @@ export function makeProviderFailure(input: {
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
+  const failureClass = input.class ?? "unknown";
   return {
-    class: input.class ?? "unknown",
+    class: failureClass,
+    reason: requestTooLarge
+      ? "validation"
+      : (input.reason ?? defaultFailureReason(failureClass, input.retryable)),
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),

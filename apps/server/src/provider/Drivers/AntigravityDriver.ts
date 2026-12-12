@@ -98,6 +98,7 @@ import {
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
+import { quotaSpentFromUsage } from "../acp/AntigravityTurnOutcome.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
 import {
@@ -721,6 +722,8 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       profileDirectory,
+      // Only a quota failure reads usage, so a refused prompt does not cool the account.
+      quotaSpent: quotaSpentFromUsage(usage.probe),
       onSessionStarted: (started, cwd, session) =>
         provider
           .onSessionStarted(started, cwd, session)
