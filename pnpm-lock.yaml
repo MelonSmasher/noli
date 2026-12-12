@@ -277,7 +277,6 @@ overrides:
   micromark-extension-llm-math: 3.1.0
   micromark: 4.0.2
   mdast-util-to-hast: 13.2.1
-  '@cursor/sdk': 1.5.5
   '@ff-labs/fff-node': 0.11.0
   '@legendapp/list': 3.9.0
   '@pierre/diffs': 1.7.0-beta.4
@@ -285,7 +284,6 @@ overrides:
   node-pty: 1.2.0-beta.15
   '@vitest/browser': 5.1.2
   app-builder-lib: 26.16.1
-  '@opencode-ai/sdk': 1.15.13
   '@exodus/bytes>@noble/hashes': 1.8.0
   dbus-next>usocket: '-'
   '@anthropic-ai/claude-agent-sdk>@anthropic-ai/claude-agent-sdk-darwin-arm64': '-'
@@ -309,8 +307,6 @@ overrides:
   '@tailwindcss/vite': 4.3.3
   '@types/node': 24.12.4
   effect: 4.2.0
-  '@opencode/protocol>effect': 4.2.0
-  '@opencode/schema>effect': 4.2.0
   node-abi: 4.33.0
   electron-webauthn>@electron-webauthn/macos: 1.3.1
   '@electron-webauthn/macos>objc-js': 1.5.0
@@ -330,13 +326,10 @@ packageExtensionsChecksum: sha256-+v8ntounVLrYFu5whiqOiF5wsCM8sIM8cT3HaXVONag=
 pnpmfileChecksum: sha256-G0L7+qfid3Wo9BlLIlMyF/+fqBnAnqHKSe0HlWAtlg8=
 
 patchedDependencies:
-  '@cursor/sdk@1.5.5': 555fbe36fdc91b00f3d97ea9b4815b4b72a60a627e5d338c001ebdf6d2b872f9
   '@effect/platform-node-shared@4.2.0': 393050df0c8016bd28dd54bd330bd658ad48bc1a7b0fc25c007d772fc430f987
   '@effect/vitest@4.2.0': ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0
   '@ff-labs/fff-node@0.11.0': 93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252
   '@legendapp/list@3.9.0': c25646442029896901845e418ade4eaebb33cc101dc3bb4a38201f6923cf5e67
-  '@muse-code/sdk@1.4.6': 7b495b607fc5d76b444c7c4d58821e839726a30e6f3c53564f0d59f2d5b42101
-  '@opencode-ai/sdk@1.15.13': 8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4
   '@pierre/diffs@1.7.0-beta.4': 4a3b0ade235b33e36d889a3839aa1e844b443e9e3f4b51aa585d4b9824460f30
   '@vitest/browser@5.1.2': 92f36cbf5b1f90691fa696db358eaaf7be96c34fb051b218348437998005cf36
   '@zip.js/zip.js@2.25.0': 62b608aaa02ac3c9e1307c4980f1544b74574da22b26fbca9c29ef8724a6911d
@@ -458,9 +451,6 @@ importers:
       '@breezystack/lamejs':
         specifier: 1.2.7
         version: 1.2.7
-      '@cursor/sdk':
-        specifier: 1.5.5
-        version: 1.5.5(patch_hash=555fbe36fdc91b00f3d97ea9b4815b4b72a60a627e5d338c001ebdf6d2b872f9)(zod@4.6.7)
       '@effect/platform-node':
         specifier: 4.2.0
         version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
@@ -470,9 +460,6 @@ importers:
       '@ff-labs/fff-node':
         specifier: 0.11.0
         version: 0.11.0(patch_hash=93f62a76399b435a76588b2bef237db0a1e85880c1ac0d0759c416e9cc579252)
-      '@muse-code/sdk':
-        specifier: 1.4.6
-        version: 1.4.6(patch_hash=7b495b607fc5d76b444c7c4d58821e839726a30e6f3c53564f0d59f2d5b42101)(@types/node@24.12.4)
       '@t3tools/issue-tracker-jira':
         specifier: workspace:*
         version: link:../../packages/issue-tracker-jira
@@ -482,30 +469,9 @@ importers:
       '@t3tools/provider-acp':
         specifier: workspace:*
         version: link:../../packages/provider-acp
-      '@t3tools/provider-acp-registry':
-        specifier: workspace:*
-        version: link:../../packages/provider-acp-registry
       '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../../packages/provider-core
-      '@t3tools/provider-cursor':
-        specifier: workspace:*
-        version: link:../../packages/provider-cursor
-      '@t3tools/provider-fx':
-        specifier: workspace:*
-        version: link:../../packages/provider-fx
-      '@t3tools/provider-kiro':
-        specifier: workspace:*
-        version: link:../../packages/provider-kiro
-      '@t3tools/provider-muse':
-        specifier: workspace:*
-        version: link:../../packages/provider-muse
-      '@t3tools/provider-opencode':
-        specifier: workspace:*
-        version: link:../../packages/provider-opencode
-      '@t3tools/provider-pi':
-        specifier: workspace:*
-        version: link:../../packages/provider-pi
       '@t3tools/source-control-azure-devops':
         specifier: workspace:*
         version: link:../../packages/source-control-azure-devops
@@ -612,9 +578,6 @@ importers:
       '@handy-computer/models':
         specifier: 0.2.3
         version: 0.2.3
-      '@opencode-ai/sdk':
-        specifier: 1.15.13
-        version: 1.15.13(patch_hash=8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4)
       '@t3tools/audio-cpp':
         specifier: workspace:*
         version: link:../../packages/audio-cpp
@@ -995,30 +958,12 @@ importers:
       '@t3tools/issue-tracker-linear':
         specifier: workspace:*
         version: link:../issue-tracker-linear
-      '@t3tools/provider-acp-registry':
-        specifier: workspace:*
-        version: link:../provider-acp-registry
       '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
-      '@t3tools/provider-cursor':
+      '@t3tools/provider-testing':
         specifier: workspace:*
-        version: link:../provider-cursor
-      '@t3tools/provider-fx':
-        specifier: workspace:*
-        version: link:../provider-fx
-      '@t3tools/provider-kiro':
-        specifier: workspace:*
-        version: link:../provider-kiro
-      '@t3tools/provider-muse':
-        specifier: workspace:*
-        version: link:../provider-muse
-      '@t3tools/provider-opencode':
-        specifier: workspace:*
-        version: link:../provider-opencode
-      '@t3tools/provider-pi':
-        specifier: workspace:*
-        version: link:../provider-pi
+        version: link:../provider-testing
       '@t3tools/secret-provider-definitions':
         specifier: workspace:*
         version: link:../secret-provider-definitions
@@ -1222,46 +1167,6 @@ importers:
         specifier: 1.9.0
         version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
 
-  packages/provider-acp-registry:
-    dependencies:
-      '@noble/hashes':
-        specifier: 'catalog:'
-        version: 1.8.0
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-acp':
-        specifier: workspace:*
-        version: link:../provider-acp
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@t3tools/provider-testing':
-        specifier: workspace:*
-        version: link:../provider-testing
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      effect-acp:
-        specifier: workspace:*
-        version: link:../effect-acp
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
   packages/provider-core:
     dependencies:
       '@t3tools/contracts':
@@ -1287,219 +1192,6 @@ importers:
         specifier: 1.9.0
         version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
 
-  packages/provider-cursor:
-    dependencies:
-      '@cursor/sdk':
-        specifier: 1.5.5
-        version: 1.5.5(patch_hash=555fbe36fdc91b00f3d97ea9b4815b4b72a60a627e5d338c001ebdf6d2b872f9)(zod@4.6.7)
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-      jsonc-parser:
-        specifier: 'catalog:'
-        version: 3.3.1
-      yaml:
-        specifier: ^2.9.0
-        version: 2.9.0
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@t3tools/provider-testing':
-        specifier: workspace:*
-        version: link:../provider-testing
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
-  packages/provider-fx:
-    dependencies:
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-acp':
-        specifier: workspace:*
-        version: link:../provider-acp
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      effect-acp:
-        specifier: workspace:*
-        version: link:../effect-acp
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
-  packages/provider-kiro:
-    dependencies:
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-acp':
-        specifier: workspace:*
-        version: link:../provider-acp
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      effect-acp:
-        specifier: workspace:*
-        version: link:../effect-acp
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
-  packages/provider-muse:
-    dependencies:
-      '@muse-code/sdk':
-        specifier: 1.4.6
-        version: 1.4.6(patch_hash=7b495b607fc5d76b444c7c4d58821e839726a30e6f3c53564f0d59f2d5b42101)(@types/node@24.12.4)
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@t3tools/provider-testing':
-        specifier: workspace:*
-        version: link:../provider-testing
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
-  packages/provider-opencode:
-    dependencies:
-      '@opencode-ai/sdk':
-        specifier: 1.15.13
-        version: 1.15.13(patch_hash=8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4)
-      '@opencode/client':
-        specifier: 2.0.28
-        version: 2.0.28(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))
-      '@opencode/protocol':
-        specifier: 2.0.28
-        version: 2.0.28
-      '@opencode/schema':
-        specifier: 2.0.28
-        version: 2.0.28
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@t3tools/provider-testing':
-        specifier: workspace:*
-        version: link:../provider-testing
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
-  packages/provider-pi:
-    dependencies:
-      '@t3tools/contracts':
-        specifier: workspace:*
-        version: link:../contracts
-      '@t3tools/provider-core':
-        specifier: workspace:*
-        version: link:../provider-core
-      '@t3tools/shared':
-        specifier: workspace:*
-        version: link:../shared
-      effect:
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 4.2.0
-        version: 4.2.0(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(redis@6.2.1)
-      '@effect/vitest':
-        specifier: 4.2.0
-        version: 4.2.0(patch_hash=ad2db0b4df808cf52800fb8320afbf7b7a008b16c9c5e3d19c97c489581b20c0)(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-      '@t3tools/provider-testing':
-        specifier: workspace:*
-        version: link:../provider-testing
-      '@types/node':
-        specifier: 24.12.4
-        version: 24.12.4
-      vite-plus:
-        specifier: 1.9.0
-        version: 1.9.0(@types/node@24.12.4)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(esbuild@0.28.2)(jiti@2.7.0)(jsdom@30.1.0(@noble/hashes@1.8.0))(playwright@1.64.1)(typescript@6.0.3)(yaml@2.9.0)
-
   packages/provider-testing:
     dependencies:
       '@effect/platform-node':
@@ -1508,6 +1200,9 @@ importers:
       '@t3tools/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@t3tools/provider-acp':
+        specifier: workspace:*
+        version: link:../provider-acp
       '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
@@ -1517,6 +1212,9 @@ importers:
       effect:
         specifier: 4.2.0
         version: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
+      effect-acp:
+        specifier: workspace:*
+        version: link:../effect-acp
     devDependencies:
       '@effect/vitest':
         specifier: 4.2.0
@@ -2381,42 +2079,6 @@ packages:
     resolution: {integrity: sha512-bPlN9S9O1A0euCpEWE4qnvB5YDuyYVsUTrxSgmAM1Is0j4tICHoVyOVAXfWMP/kS9ZrjvyIXWV2PmomiAXXqOw==}
     engines: {node: '>=20.19.0'}
 
-  '@cursor/sdk-darwin-arm64@1.5.5':
-    resolution: {integrity: sha512-orJJ1j6mvCMylOijWil0TeRarGacPHriBzlmw7wXqtYiCA6T/oAfnF2m1OLuwDVP8oDRgDcZj+NwlgstFmVXdw==}
-    cpu: [arm64]
-    os: [darwin]
-    hasBin: true
-
-  '@cursor/sdk-darwin-x64@1.5.5':
-    resolution: {integrity: sha512-M6kOazyQmZI/mjbFC35GejyW/smtd1vmTBhViFUjjigYU4MdUd0wfdm41ELSLO9JoRh4WsWZ+TYUIwMFokgImg==}
-    cpu: [x64]
-    os: [darwin]
-    hasBin: true
-
-  '@cursor/sdk-linux-arm64@1.5.5':
-    resolution: {integrity: sha512-3AK6jO1p2fYWr11zKs/gwHF/BlQ4tRt5lFFFCXJCUl5TtqjpE7PuDMx1WPYnvUYZKHZ74ELhMJr/yv+qWbUetw==}
-    cpu: [arm64]
-    os: [linux]
-    hasBin: true
-
-  '@cursor/sdk-linux-x64@1.5.5':
-    resolution: {integrity: sha512-F4Lf/AjZUiM01RR3OieIgRVGdprXNYzO5ZpNImQYETaR38FeUFS+CLmntvpJDgGTCR3/a7YOIWeVcP1Ag1HECw==}
-    cpu: [x64]
-    os: [linux]
-    hasBin: true
-
-  '@cursor/sdk-win32-x64@1.5.5':
-    resolution: {integrity: sha512-XyyDjB48Pq5Y78Albq7uNSL43uUI+7AYY141wsnYsVT67p1YZvJmJvErQq9MCEGQDtSMPCbIDVf1uqTzYo2TeQ==}
-    cpu: [x64]
-    os: [win32]
-    hasBin: true
-
-  '@cursor/sdk@1.5.5':
-    resolution: {integrity: sha512-V2lMLr9RJYcOoes94o7w00b52fO8EZJVJDs4vb22nNjizQVt1Dgj93qMdYLUy2ING4Ls5UAtTUWkxREhssjvJA==}
-    engines: {node: '>=22.13'}
-    peerDependencies:
-      zod: ^3.25.0 || ^4.0.0
-
   '@date-fns/tz@1.5.0':
     resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
 
@@ -3263,15 +2925,6 @@ packages:
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
 
-  '@muse-code/sdk@1.4.6':
-    resolution: {integrity: sha512-pUENCnmn9q4e2xMXicdRbzbSMdH1fiyTIh5fVBXuxNdNP2ZKA0kwQz5fWMxIB8wzxS2ZyH0v27dvfbZuGuoUjg==}
-    engines: {node: '>=20'}
-    peerDependencies:
-      '@types/node': 24.12.4
-    peerDependenciesMeta:
-      '@types/node':
-        optional: true
-
   '@napi-rs/canvas-android-arm64@1.0.13':
     resolution: {integrity: sha512-trn7AaDzQ+yeeA0ezhkC7cB1ZDPtp4UYk0EvB5F8qtYL9jEVWtVrU30WOpI52DszoTxaTsCgf5PP4ZVaOlOIHQ==}
     engines: {node: '>= 10'}
@@ -3553,26 +3206,6 @@ packages:
   '@nornagon/put@0.0.8':
     resolution: {integrity: sha512-ugvXJjwF5ldtUpa7D95kruNJ41yFQDEKyF5CW4TgKJnh+W/zmlBzXXeKTyqIgwMFrkePN2JqOBqcF0M0oOunow==}
     engines: {node: '>=0.3.0'}
-
-  '@opencode-ai/sdk@1.15.13':
-    resolution: {integrity: sha512-4TwojIoQ8EG6/mVBuUVYZXiFcwNmiiytEnjnvyuvSJjGwFIlw2YIBFxtSVC3FbwwbwHT63teh1RHiQUUC4U5xw==}
-
-  '@opencode/client@2.0.28':
-    resolution: {integrity: sha512-YV0Yxk93/K2h4Xy/sEW/4ZYGMwn7ltxG2Y/Vdy2VCIZ2z0/r9MI6x5/XawSNfCvImBxuHkQNbYtu9Rgp3ArJ4g==}
-    peerDependencies:
-      effect: 4.2.0
-      solid-js: '>=1.9.0'
-    peerDependenciesMeta:
-      effect:
-        optional: true
-      solid-js:
-        optional: true
-
-  '@opencode/protocol@2.0.28':
-    resolution: {integrity: sha512-yfc0SDa7FxqSDZRC0olACnhB7Gvsx8X0ji0gEmO2xunCswNiJTCPUngcIKphxN5NFeMl/A5E0iNG4q39KW5fyA==}
-
-  '@opencode/schema@2.0.28':
-    resolution: {integrity: sha512-NHl42ngFN6uLCjtmtooYlEGEayng9ZFc+30DAqQuPcvKpMWsO23OqximHlukxtErp209C4f9LW+OJH/6k60+yw==}
 
   '@oslojs/asn1@1.0.0':
     resolution: {integrity: sha512-zw/wn0sj0j0QKbIXfIlnEcTviaCzYOY3V5rAyjR6YtOByFtJiT574+8p9Wlach0lZH9fddD4yb9laEAIl4vXQA==}
@@ -4751,12 +4384,6 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
-
-  '@statsig/client-core@3.31.0':
-    resolution: {integrity: sha512-SuxQD6TmVszPG7FoMKwTk/uyBuVFk7XnxI3T/E0uyb7PL7GNjONtfsoh+NqBBVUJVse0CUeSFfgJPoZy1ZOslQ==}
-
-  '@statsig/js-client@3.31.0':
-    resolution: {integrity: sha512-LFa5E0LjT6sTfZv3sNGoyRLSZ1078+agdgOA+Vm1ecjG+KbSOfBLTW7hMwimrJ29slRwbYDzbtKaPJo/R37N2g==}
 
   '@szmarczak/http-timer@4.0.6':
     resolution: {integrity: sha512-4BAffykYOgO+5nzBWYwE3W90sBgLJoUPRWWcL8wlyiM8IB8ipJz3UMJ9KXQd1RKQXpKp8Tutn80HZtWsu2u76w==}
@@ -9184,32 +8811,6 @@ snapshots:
 
   '@csstools/css-tokenizer@4.0.1': {}
 
-  '@cursor/sdk-darwin-arm64@1.5.5':
-    optional: true
-
-  '@cursor/sdk-darwin-x64@1.5.5':
-    optional: true
-
-  '@cursor/sdk-linux-arm64@1.5.5':
-    optional: true
-
-  '@cursor/sdk-linux-x64@1.5.5':
-    optional: true
-
-  '@cursor/sdk-win32-x64@1.5.5':
-    optional: true
-
-  '@cursor/sdk@1.5.5(patch_hash=555fbe36fdc91b00f3d97ea9b4815b4b72a60a627e5d338c001ebdf6d2b872f9)(zod@4.6.7)':
-    dependencies:
-      '@statsig/js-client': 3.31.0
-      zod: 4.6.7
-    optionalDependencies:
-      '@cursor/sdk-darwin-arm64': 1.5.5
-      '@cursor/sdk-darwin-x64': 1.5.5
-      '@cursor/sdk-linux-arm64': 1.5.5
-      '@cursor/sdk-linux-x64': 1.5.5
-      '@cursor/sdk-win32-x64': 1.5.5
-
   '@date-fns/tz@1.5.0': {}
 
   '@daypicker/react@10.0.1(@types/react@19.3.0)(react@19.3.0)':
@@ -10004,10 +9605,6 @@ snapshots:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
 
-  '@muse-code/sdk@1.4.6(patch_hash=7b495b607fc5d76b444c7c4d58821e839726a30e6f3c53564f0d59f2d5b42101)(@types/node@24.12.4)':
-    optionalDependencies:
-      '@types/node': 24.12.4
-
   '@napi-rs/canvas-android-arm64@1.0.13':
     optional: true
 
@@ -10192,27 +9789,6 @@ snapshots:
       fastq: 1.20.3
 
   '@nornagon/put@0.0.8': {}
-
-  '@opencode-ai/sdk@1.15.13(patch_hash=8baa895f1aa22188d41ec6b96e3cbce8d43af74e7e8f57ea497341df40bc1fe4)':
-    dependencies:
-      cross-spawn: 7.0.6
-
-  '@opencode/client@2.0.28(effect@4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca))':
-    dependencies:
-      '@opencode/protocol': 2.0.28
-      '@opencode/schema': 2.0.28
-    optionalDependencies:
-      effect: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-
-  '@opencode/protocol@2.0.28':
-    dependencies:
-      '@opencode/schema': 2.0.28
-      effect: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
-
-  '@opencode/schema@2.0.28':
-    dependencies:
-      '@standard-schema/spec': 1.1.0
-      effect: 4.2.0(patch_hash=15c9b2ba13f36064f7632ed935b162b6be2d9ac11b85ad81bcd5cef3b667e8ca)
 
   '@oslojs/asn1@1.0.0':
     dependencies:
@@ -10875,12 +10451,6 @@ snapshots:
   '@sindresorhus/is@4.6.0': {}
 
   '@standard-schema/spec@1.1.0': {}
-
-  '@statsig/client-core@3.31.0': {}
-
-  '@statsig/js-client@3.31.0':
-    dependencies:
-      '@statsig/client-core': 3.31.0
 
   '@szmarczak/http-timer@4.0.6':
     dependencies:

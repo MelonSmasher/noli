@@ -95,9 +95,6 @@ const makeHarness = Effect.fn("test.makeCodexInstallation")(function* (
   }).pipe(
     Effect.provideService(ModelManifest.ModelManifest, {
       current: input.manifestCurrent ?? Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      forceRefresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshOnDemand: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
     }),
     Effect.provideService(HostProcess.Platform, input.platform ?? "darwin"),
     Effect.provideService(HostProcess.Architecture, "arm64"),

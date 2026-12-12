@@ -857,7 +857,6 @@ describe("sparse ServerSettings wire encoding", () => {
       sparseSettings: { defaultAutoPull: true },
     });
     expect(compact.settings.defaultAutoPull).toBe(true);
-    expect(compact.settings.enableProviderUpdateChecks).toBe(true);
     expect(compact).not.toHaveProperty("sparseSettings");
   });
 

@@ -5,7 +5,6 @@ import { defaultInclude, defineConfig } from "vite-plus";
 import { Rolldown } from "vite-plus/pack";
 
 import { isDesktopRuntimeExternalDependency } from "../../scripts/lib/desktop-external-packages.ts";
-import { productNamePlugin } from "../../scripts/lib/product-name.ts";
 
 const domTests = ["src/preview/PickPreload.test.ts"];
 
@@ -101,7 +100,6 @@ export default defineConfig({
       },
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
-      plugins: [productNamePlugin()],
       clean: true,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
@@ -123,7 +121,6 @@ export default defineConfig({
         "src/snapShot/RegionSnapShotWorker.ts",
         "src/snapShot/SnapShotAccessibilityWorker.ts",
       ],
-      plugins: [productNamePlugin()],
       clean: false,
       deps: {
         alwaysBundle: (id) => !id.startsWith("node:") && !isMainProcessExternal(id),
@@ -139,7 +136,6 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/boot.ts", "src/compileCache.ts", "src/serverCompileCache.ts"],
-      plugins: [productNamePlugin()],
       clean: false,
       deps: {
         neverBundle: (id) => id === "./main.cjs" || id === "./compileCache.cjs",
@@ -152,7 +148,6 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/preload.ts"],
-      plugins: [productNamePlugin()],
     },
     {
       format: "cjs",
@@ -161,7 +156,7 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/preview-pick-preload.ts"],
-      plugins: [productNamePlugin(), pageWorldFunction()],
+      plugins: [pageWorldFunction()],
       deps: {
         alwaysBundle: (id) => id === "@t3tools/shared/keybindingMatching",
       },
@@ -173,7 +168,6 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/preview-pip-preload.ts"],
-      plugins: [productNamePlugin()],
     },
     {
       // Sandboxed preloads must be self-contained, without shared runtime chunks.
@@ -183,7 +177,6 @@ export default defineConfig({
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
       entry: ["src/mac-permission-preload.ts"],
-      plugins: [productNamePlugin()],
     },
   ],
   test: {

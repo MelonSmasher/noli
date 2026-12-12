@@ -1,12 +1,4 @@
 import {
-  errorI18nMessage,
-  type MarkedText,
-  markedTextEnglish,
-  resolveMarkedText,
-  thrownErrorMessage,
-  withI18nMessage,
-} from "../errors/translatable.ts";
-import {
   type EnvironmentId,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
@@ -14,9 +6,7 @@ import {
   type ServerConfigStreamEvent,
   type ServerFeatureFlags,
   type ServerLifecycleLegacyThreadMigrationPayload,
-  type ServerLifecycleReadyPayload,
   type ServerLifecycleWelcomePayload,
-  type ServerLifecycleStreamReadyEvent,
   type ServerProviderWorkspaceSnapshot,
   applyWorkflowRunsUpdate,
   resolveProviderInstanceEnabled,
@@ -31,20 +21,14 @@ import {
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
 } from "@t3tools/shared/keybindings";
-import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -56,7 +40,6 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
-  createRuntimeCommand,
 } from "./runtime.ts";
 import type { ConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
@@ -68,13 +51,9 @@ import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
 import { sameData } from "./sameData.ts";
 import { workflowRunRefreshKey } from "../workflows.ts";
 import {
-  currentSession,
-  isRpcClientError,
   request,
   requestGuarded,
-  requestInSession,
   runStream,
-  runStreamInSession,
   subscribe,
   subscribeDynamicWithSession,
   type EnvironmentRpcInput,
@@ -87,8 +66,6 @@ import {
   type ServerConfigProjection,
   withoutEnvironmentThemes,
 } from "./serverConfigProjection.ts";
-import { mFallback, msg, select, type Msg } from "gt-i18n";
-import type { M } from "gt-i18n";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
@@ -1443,7 +1420,10 @@ export function createServerEnvironmentAtoms<R, E>(
         previous: Option.Option<UsageSummary>,
       ) {
         const { maxStaleMs: requestedMaxStaleMs, ...baseInput } = input;
-        const readBaseInput = { ...baseInput, maxStaleMs: requestedMaxStaleMs ?? USAGE_MAX_STALE_MS };
+        const readBaseInput = {
+          ...baseInput,
+          maxStaleMs: requestedMaxStaleMs ?? USAGE_MAX_STALE_MS,
+        };
         const followUpBaseInput = { ...readBaseInput, awaitRefresh: true };
         const settled = (summary: UsageSummary) =>
           !summary.sources.some((source) => source.refreshing === true);
@@ -1512,13 +1492,6 @@ export function createServerEnvironmentAtoms<R, E>(
           }),
         );
       },
-    }),
-    searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:acp-registry:search",
-      tag: WS_METHODS.serverSearchAcpRegistry,
-      // Reopening Add provider reuses recent results. Submitting the same search asks the
-      // server again, which reuses a Registry index fetched in the last five minutes.
-      staleTimeMs: 5 * 60_000,
     }),
     configProjection,
     welcome,
@@ -1666,88 +1639,63 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     updateSettings,
     mutateProviderInstance: updateSettings,
-    prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:prepare",
-      tag: WS_METHODS.serverPrepareAcpRegistryAgent,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) => `${environmentId}:${input.agentId}`,
-      },
-    }),
-    uninstallAcpRegistryManagedBinary: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:uninstall-managed-binary",
-      tag: WS_METHODS.serverUninstallAcpRegistryManagedBinary,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) => `${environmentId}:${input.agentId}`,
-      },
-    }),
-    acceptAcpRegistryUrlAuth: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:accept-url-auth",
-      tag: WS_METHODS.serverAcceptAcpRegistryUrlAuth,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) =>
-          `${environmentId}:${input.instanceId}:${input.elicitationId}`,
-      },
-    }),
-    listAcpRegistrySessions: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:list-sessions",
-      tag: WS_METHODS.serverListAcpRegistrySessions,
+    listAcpSessions: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:list-sessions",
+      tag: WS_METHODS.serverListAcpSessions,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           `${environmentId}:${input.instanceId}:${input.projectId}:${input.cursor ?? "first"}`,
       },
     }),
-    importAcpRegistrySession: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:import-session",
-      tag: WS_METHODS.serverImportAcpRegistrySession,
+    importAcpSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:import-session",
+      tag: WS_METHODS.serverImportAcpSession,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           `${environmentId}:${input.instanceId}:${input.projectId}:${input.sessionId}`,
       },
     }),
-    deleteAcpRegistrySession: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:delete-session",
-      tag: WS_METHODS.serverDeleteAcpRegistrySession,
+    deleteAcpSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:delete-session",
+      tag: WS_METHODS.serverDeleteAcpSession,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           `${environmentId}:${input.instanceId}:${input.projectId}:${input.sessionId}`,
       },
     }),
-    listAcpRegistryProviders: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:list-providers",
-      tag: WS_METHODS.serverListAcpRegistryProviders,
+    listAcpProviders: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:list-providers",
+      tag: WS_METHODS.serverListAcpProviders,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           `${environmentId}:${input.instanceId}:${input.projectId}`,
       },
     }),
-    setAcpRegistryProvider: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:set-provider",
-      tag: WS_METHODS.serverSetAcpRegistryProvider,
+    setAcpProvider: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:set-provider",
+      tag: WS_METHODS.serverSetAcpProvider,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           `${environmentId}:${input.instanceId}:${input.projectId}:${input.providerId}`,
       },
     }),
-    disableAcpRegistryProvider: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:disable-provider",
-      tag: WS_METHODS.serverDisableAcpRegistryProvider,
+    disableAcpProvider: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:disable-provider",
+      tag: WS_METHODS.serverDisableAcpProvider,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) =>
           `${environmentId}:${input.instanceId}:${input.projectId}:${input.providerId}`,
       },
     }),
-    logoutAcpRegistry: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:acp-registry:logout",
-      tag: WS_METHODS.serverLogoutAcpRegistry,
+    logoutAcp: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:acp:logout",
+      tag: WS_METHODS.serverLogoutAcp,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) => `${environmentId}:${input.instanceId}`,

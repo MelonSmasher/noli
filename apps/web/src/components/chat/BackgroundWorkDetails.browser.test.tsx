@@ -120,7 +120,7 @@ it("offers Details for a task the line already shows only when the line is cut o
               awaited: true,
             },
           ],
-          // A running command whose output can stream, as OpenCode reports a background shell.
+          // A running command whose output can stream, as a background shell reports it.
           turnItems: [
             {
               id: TurnItemId.make("shell-item"),

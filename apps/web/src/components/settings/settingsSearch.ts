@@ -1117,7 +1117,7 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("ChatGPT account"),
       msg(
-        "agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
+        "agents cli codex claude antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
       ),
     ],
   },
@@ -1167,7 +1167,7 @@ const SETTINGS_SEARCH_ITEMS = [
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
-      msg("import mcp servers claude codex grok cursor kiro antigravity config"),
+      msg("import mcp servers claude codex antigravity config"),
     ],
   },
   {
@@ -1182,9 +1182,7 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Device sources"),
     to: "/settings/devices",
     searchTerms: [
-      msg(
-        "device hosts connection eas expo cloud simlock pool gateway local simulators",
-      ),
+      msg("device hosts connection eas expo cloud simlock pool gateway local simulators"),
     ],
   },
   {
@@ -1431,11 +1429,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "connections-environment",
     title: msg("Environments"),
     to: "/settings/connections",
-    searchTerms: [
-      msg(
-        "connections server backend local environment WSL",
-      ),
-    ],
+    searchTerms: [msg("connections server backend local environment WSL")],
   },
   {
     id: "connections-mesh",

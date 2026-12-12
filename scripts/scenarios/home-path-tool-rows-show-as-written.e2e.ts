@@ -64,10 +64,10 @@ test(
     const settings = JSON.parse(originalSettings);
     await NodeFSP.writeFile(script, ACP);
     settings.providerInstances["home-path-agent"] = {
-      driver: "acpRegistry",
+      driver: "localAcp",
       displayName: "Home path agent",
       enabled: true,
-      config: { source: "local", commandPath: process.execPath, commandArgs: [script] },
+      config: { commandPath: process.execPath, commandArgs: [script] },
     };
     try {
       await NodeFSP.writeFile(settingsPath, JSON.stringify(settings));

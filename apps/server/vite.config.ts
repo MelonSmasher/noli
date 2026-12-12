@@ -16,7 +16,6 @@ import {
   isExternalCliDependency,
   shouldBundleCliDependency,
 } from "../../scripts/lib/cli-external-packages.ts";
-import { productNamePlugin } from "../../scripts/lib/product-name.ts";
 
 export { shouldBundleCliDependency };
 
@@ -88,7 +87,6 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
-        productNamePlugin(),
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",

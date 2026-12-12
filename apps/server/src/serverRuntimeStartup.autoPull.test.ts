@@ -20,6 +20,7 @@ import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import { ServerActivation } from "./serverActivation.ts";
@@ -128,6 +129,7 @@ it.effect("parks automatic pull until activation without delaying command readin
       }),
       Layer.mock(ProjectService.ProjectService)({}),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
+      Layer.mock(ThreadManagement.ThreadManagementService)({}),
       Layer.mock(GitVcsDriver.GitVcsDriver)({
         statusDetailsRemote: (root) =>
           Deferred.succeed(statusCalled, root).pipe(

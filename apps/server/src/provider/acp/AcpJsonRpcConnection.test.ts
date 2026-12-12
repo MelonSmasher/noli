@@ -388,7 +388,7 @@ describe("AcpSessionRuntime", () => {
     }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
-  // A provided env is the complete child environment, as in OpenCodeRuntime; the AppImage
+  // A provided env is the complete child environment; the AppImage
   // scrub deletes mount-only variables, which inheritance would put back.
   it.effect.each([{ label: "when extendEnv is unset", extendEnv: undefined }])(
     "does not restore ambient variables to a sanitized child environment $label",

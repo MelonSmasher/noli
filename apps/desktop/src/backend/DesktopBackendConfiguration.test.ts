@@ -43,7 +43,6 @@ const layerBackendConfiguration = (prepared = true) =>
     Layer.provide(DesktopState.layer),
   );
 
-
 function layerEnvironment(
   baseDir: string,
   options?: {
@@ -194,7 +193,6 @@ const withPackagedWslHarness = <A, E, R>(
               isAvailable: true,
               distros: [{ name: "Ubuntu", isDefault: true, version: 2 }],
               windowsToWslPath: () => Option.some(mountedAppRoot),
-              getDistroIp: () => Option.some("172.27.0.99"),
               ...input.wsl(context),
             }),
           ),
@@ -299,10 +297,6 @@ describe("DesktopBackendConfiguration", () => {
                     t3Home: null,
                   };
                 },
-                getDistroIp: (distro) => {
-                  observedDistros.push(distro);
-                  return Option.some("172.27.0.99");
-                },
               }),
             ),
             Layer.provideMerge(
@@ -318,7 +312,7 @@ describe("DesktopBackendConfiguration", () => {
 
       assert.equal(config.runningDistro, "Ubuntu");
       assert.deepEqual(config.args.slice(0, 5), ["-d", "Ubuntu", "--cd", "~", "--exec"]);
-      assert.deepEqual(observedDistros, ["Ubuntu", "Ubuntu", "Ubuntu"]);
+      assert.deepEqual(observedDistros, ["Ubuntu", "Ubuntu"]);
       assert.isTrue(Option.isNone(config.preflightFailure));
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -553,7 +547,6 @@ describe("DesktopBackendConfiguration", () => {
               DesktopWslEnvironment.layerTest({
                 isAvailable: true,
                 windowsToWslPath: () => Option.some("/mnt/c/repo/apps/server/src/index.ts"),
-                getDistroIp: () => Option.some("172.27.0.99"),
               }),
             ),
             Layer.provideMerge(layerEnvironment(baseDir, { platform: "win32" })),
@@ -598,7 +591,6 @@ describe("DesktopBackendConfiguration", () => {
               DesktopWslEnvironment.layerTest({
                 isAvailable: true,
                 windowsToWslPath: () => Option.some("/mnt/c/repo/apps/server/src/index.ts"),
-                getDistroIp: () => Option.some("172.27.0.99"),
               }),
             ),
             Layer.provideMerge(layerEnvironment(baseDir, { platform: "win32" })),

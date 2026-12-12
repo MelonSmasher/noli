@@ -68,7 +68,7 @@ it.effect("keeps hosts independent when serials collide and another host fails",
         summary: Effect.succeed({
           id,
           label: id,
-          kind: id === "b" ? "ssh" : "local",
+          kind: id === "b" ? "eas" : "local",
           hubInstalled: true,
           agentDeviceInstalled: true,
           platforms: id === "b" ? [] : [{ platform: "android", available: true }],
@@ -94,7 +94,7 @@ it.effect("keeps hosts independent when serials collide and another host fails",
     const writeStarted = yield* Deferred.make<void>();
     const finishWrite = yield* Deferred.make<void>();
     const order: string[] = [];
-    const service = yield* DeviceService.makeWithHosts(hosts, undefined, () =>
+    const service = yield* DeviceService.makeWithHosts(hosts, () =>
       Effect.gen(function* () {
         order.push("write started");
         yield* Deferred.succeed(writeStarted, undefined);
@@ -140,7 +140,6 @@ it.effect("keeps hosts independent when serials collide and another host fails",
     yield* service.open({ threadId, hostId: "b", deviceId: "emulator-5554", platform: "android" });
     hosts.delete("b");
     yield* service.refreshHosts;
-    yield* service.setHostStatus("b", { status: "ready" });
     expect((yield* service.state).hostStatuses.b).toBeUndefined();
     expect((yield* service.state).sessions).toEqual([]);
     yield* service.agentReadinessIfSupported("a");

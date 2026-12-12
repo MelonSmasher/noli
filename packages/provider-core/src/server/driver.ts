@@ -1,10 +1,10 @@
 // Context tags are runtime singletons; drivers need multiple instances.
 import type {
   ProviderConsumeResetCreditOutcome,
-  AcpRegistryListSessionsResult,
-  AcpRegistryListProvidersResult,
-  AcpRegistryOperationError,
-  AcpRegistrySetProviderInput,
+  AcpListSessionsResult,
+  AcpListProvidersResult,
+  AcpOperationError,
+  AcpSetProviderInput,
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
@@ -78,24 +78,24 @@ export interface ProviderInstance {
     readonly listSessions: (input: {
       readonly cwd: string;
       readonly cursor?: string;
-    }) => Effect.Effect<AcpRegistryListSessionsResult, AcpRegistryOperationError>;
-    readonly logout: (cwd: string) => Effect.Effect<void, AcpRegistryOperationError>;
+    }) => Effect.Effect<AcpListSessionsResult, AcpOperationError>;
+    readonly logout: (cwd: string) => Effect.Effect<void, AcpOperationError>;
     readonly deleteSession: (input: {
       readonly cwd: string;
       readonly sessionId: string;
-    }) => Effect.Effect<void, AcpRegistryOperationError>;
+    }) => Effect.Effect<void, AcpOperationError>;
     readonly listProviders: (
       cwd: string,
-    ) => Effect.Effect<AcpRegistryListProvidersResult, AcpRegistryOperationError>;
+    ) => Effect.Effect<AcpListProvidersResult, AcpOperationError>;
     readonly setProvider: (
-      input: Omit<AcpRegistrySetProviderInput, "instanceId" | "projectId"> & {
+      input: Omit<AcpSetProviderInput, "instanceId" | "projectId"> & {
         readonly cwd: string;
       },
-    ) => Effect.Effect<void, AcpRegistryOperationError>;
+    ) => Effect.Effect<void, AcpOperationError>;
     readonly disableProvider: (input: {
       readonly cwd: string;
       readonly providerId: string;
-    }) => Effect.Effect<void, AcpRegistryOperationError>;
+    }) => Effect.Effect<void, AcpOperationError>;
   };
 }
 

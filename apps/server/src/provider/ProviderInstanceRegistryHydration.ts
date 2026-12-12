@@ -26,7 +26,7 @@ import { BUILT_IN_DRIVERS, type BuiltInDriversEnv } from "./builtInDrivers.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
-import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import { TEST_DRIVERS, testDriversEnabled, type TestDriversEnv } from "./testDrivers.ts";
 import * as ProviderHostLive from "./ProviderHostLive.ts";
 import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -35,9 +35,8 @@ import type * as PortScanner from "../preview/PortScanner.ts";
 
 type ProviderInstanceRegistryHydrationEnv =
   | Exclude<
-      BuiltInDriversEnv,
+      BuiltInDriversEnv | TestDriversEnv,
       | ProviderOrchestrationAdapterInfrastructure.ProviderOrchestrationAdapterInfrastructure
-      | AcpRegistrySupport.AcpRegistryCatalog
       | ProviderHost.ProviderHost
     >
   | Settings.ServerSettingsService
@@ -107,17 +106,18 @@ const seedDevReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedD
     const existingConfig = existing?.config as Record<string, unknown> | undefined;
     // Rewritten only when stale: the node and checkout paths can move.
     if (
+      existing?.driver === "localAcp" &&
       existingConfig?.commandPath === commandPath &&
       (existingConfig.commandArgs as ReadonlyArray<unknown> | undefined)?.[0] === agentPath
     ) {
       return;
     }
-    // Keeps user edits, such as turning the provider off.
+    // Keeps user edits, such as turning the provider off, but not the config of an older driver.
     const instance: ProviderInstanceConfig = {
       displayName: "Replay (dev)",
       ...existing,
-      driver: ProviderDriverKind.make("acpRegistry"),
-      config: { ...existingConfig, source: "local", commandPath, commandArgs: [agentPath] },
+      driver: ProviderDriverKind.make("localAcp"),
+      config: { commandPath, commandArgs: [agentPath] },
     };
     yield* serverSettings.updateProviderInstance({
       operation: "upsert",
@@ -131,7 +131,7 @@ const seedDevReplayInstance = Effect.fn("ProviderInstanceRegistryHydration.seedD
 const vaultConfigs = (settings: ServerSettings) =>
   Object.entries(settings.secretProviders).map(([id, { kind, config }]) => [id, kind, config]);
 
-// A host built earlier (for the ACP registry) lacks PortDiscovery; build this one fresh.
+// A host built earlier lacks PortDiscovery; build this one fresh.
 const providerHostLayer = Layer.fresh(ProviderHostLive.layer);
 
 export const layerSettingsWatcher = (
@@ -200,13 +200,12 @@ export const layer: Layer.Layer<
     // Instances of drivers the policy leaves out stay listed, as unavailable, so their threads
     // explain why instead of losing their provider.
     const layerMutable = ProviderInstanceRegistry.layer({
-      drivers: BUILT_IN_DRIVERS,
+      drivers: (yield* testDriversEnabled) ? [...BUILT_IN_DRIVERS, ...TEST_DRIVERS] : BUILT_IN_DRIVERS,
       configMap: initialConfigMap,
       blockedReason: (driver) =>
         ManagedProviders.disallowedDriverReason(serverSettings.managedPolicy, driver),
     }).pipe(
       Layer.provide(ProviderOrchestrationAdapterInfrastructure.layer),
-      Layer.provide(AcpRegistrySupport.layerFromHost),
       Layer.provide(providerHostLayer),
       Layer.provide(Layer.succeed(HostProcess.Environment, hostEnvironment)),
       Layer.provide(SecretResolver.layer),

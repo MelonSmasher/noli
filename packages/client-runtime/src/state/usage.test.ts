@@ -71,22 +71,6 @@ function harness(ids = ["a"], modelFilters: Record<string, UsageModelFilter> = {
       },
       usageModelFilterAtom: (environmentId: EnvironmentId) =>
         Atom.make<UsageModelFilter | undefined>(modelFilters[environmentId]),
-      refreshUsageRates: {
-        label: "test:rates",
-        requiredScopes: () => [],
-        permissionAtom: () => Atom.make(true),
-        run: (
-          _registry: AtomRegistry.AtomRegistry,
-          { environmentId }: { environmentId: EnvironmentId },
-        ) =>
-          Effect.promise(() => get(environmentId).rates.promise).pipe(
-            Effect.flatMap((result) =>
-              AsyncResult.isSuccess(result)
-                ? Effect.succeed(result.value)
-                : Effect.failCause(result.cause),
-            ),
-          ),
-      },
     },
     presentations: {
       presentationAtom: (environmentId: EnvironmentId) => get(environmentId).presentation,

@@ -163,7 +163,7 @@ const fixture = Effect.fn("fixture")(function* (
   let shutDown = false;
   const connection = {
     online: true,
-    kind: "local" as "local" | "ssh",
+    kind: "local" as const,
     failShutdown: false,
     shutdownDelay: undefined as Duration.Input | undefined,
     adbDevices: undefined as { code: number; stdout: string; stderr: string } | undefined,
@@ -1083,7 +1083,7 @@ it.effect.each([LOCAL_DEVICE_HOST_ID])(
         label: "Test device host",
         summary: Effect.succeed({
           id: hostId,
-          kind: hostId === LOCAL_DEVICE_HOST_ID ? "local" : "ssh",
+          kind: "local",
           label: "Test device host",
           platforms: [{ platform: "android", available: true }],
           hubInstalled: true,
@@ -1412,7 +1412,7 @@ describe("locating a device id across hosts", () => {
       ...host,
       summary: Effect.succeed({
         ...host,
-        kind: host.id === LOCAL_DEVICE_HOST_ID ? "local" : "ssh",
+        kind: "local",
         platforms: [
           { platform: "ios", available: true },
           { platform: "android", available: true },

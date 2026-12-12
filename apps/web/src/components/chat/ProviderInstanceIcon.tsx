@@ -8,7 +8,6 @@ import {
 
 import { ProviderDriverKind } from "@t3tools/contracts";
 import {
-  ACPRegistryIcon,
   AnthropicIcon,
   AntigravityIcon,
   ClaudeAI,
@@ -94,7 +93,6 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     : undefined;
   const badgeContent = props.badgeContent ?? "initials";
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
-  const isAcpRegistry = props.driverKind === "acpRegistry";
   // A custom OpenAI-compatible endpoint has no brand: show its name, marked with the protocol.
   const isCustomEndpoint = props.driverKind === "openaiCompatible";
 
@@ -107,9 +105,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
       style={accentStyle}
       data-provider-accent-color={accentColor}
     >
-      {isAcpRegistry ? (
-        <ACPRegistryIcon className={cn("size-5 text-muted-foreground", iconClassName)} aria-hidden />
-      ) : isCustomEndpoint ? (
+      {isCustomEndpoint ? (
         // The tile is a size container: below ~18px it keeps one letter and drops the mark.
         <span
           className={cn(

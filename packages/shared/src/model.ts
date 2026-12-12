@@ -393,7 +393,7 @@ export function formatModelSlugName(slug: string): string {
       prefix + name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase())
     );
   }
-  if (!/^(claude-(opus|sonnet|haiku|fable)|gemini|grok|composer)-\d/i.test(name)) return slug;
+  if (!/^(claude-(opus|sonnet|haiku|fable)|gemini)-\d/i.test(name)) return slug;
   return (
     prefix +
     name

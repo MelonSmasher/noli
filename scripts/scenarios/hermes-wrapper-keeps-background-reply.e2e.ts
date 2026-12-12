@@ -59,11 +59,10 @@ test(
     const settings = JSON.parse(originalSettings);
     await NodeFSP.writeFile(script, ACP);
     settings.providerInstances["hermes-wrapper"] = {
-      driver: "acpRegistry",
+      driver: "localAcp",
       displayName: "Hermes Agent",
       enabled: true,
       config: {
-        source: "local",
         commandPath: process.execPath,
         commandArgs: [script, gate],
       },

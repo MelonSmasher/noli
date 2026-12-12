@@ -5,8 +5,6 @@ import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
-import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import {
   AuthEnvironmentScope,
@@ -155,7 +153,7 @@ import * as ProjectSetupScriptRunner from "../src/project/ProjectSetupScriptRunn
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as ThreadWorkspaceService from "../src/project/ThreadWorkspaceService.ts";
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
-import * as AcpRegistrySessions from "../src/provider/AcpRegistrySessions.ts";
+import * as AcpSessions from "../src/provider/AcpSessions.ts";
 import * as AntigravityInstallation from "../src/provider/AntigravityInstallation.ts";
 import * as CodexInstallation from "../src/provider/CodexInstallation.ts";
 import * as DocumentText from "../src/provider/DocumentText.ts";
@@ -303,7 +301,6 @@ const CLIENT_SERVER_CONFIG_OPT_INS = {
   providerCatalogDigests: true,
   providerStatusDeltas: true,
   modelCapabilityProfiles: true,
-  discoveryDeltas: true,
   checkStampDeltas: true,
 } satisfies Required<typeof WsSubscribeServerConfigRpc.payloadSchema.Type>;
 
@@ -1304,9 +1301,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(TriageService.TriageService)({}),
         Layer.mock(TextGenerators.TextGenerators)({}),
         Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
-        Layer.mock(AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator)({}),
-        Layer.mock(AcpRegistrySupport.AcpRegistryCatalog)({}),
-        Layer.mock(AcpRegistrySessions.AcpRegistrySessions)({}),
+        Layer.mock(AcpSessions.AcpSessions)({}),
         Layer.mock(AgentSessionImporter.AgentSessionImporter)({}),
         Layer.mock(AgentSessionScanner.AgentSessionScanner)({}),
         Layer.mock(AntigravityInstallation.AntigravityInstallation)({

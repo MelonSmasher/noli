@@ -216,7 +216,6 @@ export function decodeScanCache(
   ): UsageRecord[] | null => {
     const records: UsageRecord[] = [];
     const isClaude = provider === "claude";
-    const isLegacyGrok = provider === "grok" && version < 17;
     const supportsUnresolvedTier = version >= 7;
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -304,15 +303,7 @@ export function decodeScanCache(
         },
         reportedCostUsd: typeof reportedCostUsd === "number" ? reportedCostUsd : null,
         speed,
-        dedupeKey:
-          typeof dedupeKey !== "string"
-            ? null
-            : // Saved copies of moved transcripts must still match the re-parsed v17 key.
-              isLegacyGrok &&
-                dedupeKey.endsWith(`:${model}`) &&
-                !dedupeKey.endsWith(`:${timestampMs}:${model}`)
-              ? `${dedupeKey.slice(0, -model.length)}${timestampMs}:${model}`
-              : dedupeKey,
+        dedupeKey: typeof dedupeKey === "string" ? dedupeKey : null,
       };
       if (rateModel !== undefined) record.rateModel = rateModel;
       if (cacheCreation1h > 0) record.cacheCreation1hTokens = cacheCreation1h;
@@ -364,11 +355,9 @@ export function decodeScanCache(
       continue;
     }
     // Keep history for deleted rollouts, but re-parse incompatible reducer state:
-    // v13 1h cache writes, v14 Codex ledgers, v15 rewound Codex counters,
-    // v17 time-keyed Grok turns, v18 Grok modelCalls for per-call context tiers.
+    // v13 1h cache writes, v14 Codex ledgers, v15 rewound Codex counters.
     const legacy =
       (entry.p === "claude" && version < 13) ||
-      (entry.p === "grok" && version < 18) ||
       (format.state !== undefined &&
         (version < 6 ||
           (entry.p === "codex" && (version < 14 || (version < 15 && malformedCount > 0)))));

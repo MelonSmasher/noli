@@ -9,7 +9,7 @@ import {
 } from "./orchestrationInstructions.ts";
 
 describe("T3 device instructions", () => {
-  it("reach OpenCode and Cursor only when the session holds device access", () => {
+  it("reach the session only when it holds device access", () => {
     assert.include(t3OrchestrationSystemPrompt(true, true), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(t3OrchestrationSystemPrompt(true, false), "## T3 Code devices");
     assert.isUndefined(t3OrchestrationSystemPrompt(false, true));

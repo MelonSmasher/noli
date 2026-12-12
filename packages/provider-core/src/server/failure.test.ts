@@ -139,7 +139,7 @@ it("tells the user to sign in only when an ACP agent answers auth_required", () 
   const sessionOpenFailure = (code: number) => ({
     _tag: "ProviderSessionOpenError",
     cause: new ProviderAdapter.ProviderAdapterOpenSessionError({
-      driver: ProviderDriverKind.make("acpRegistry"),
+      driver: ProviderDriverKind.make("localAcp"),
       providerSessionId,
       cause: Cause.fail({ _tag: "AcpRequestError", code, errorMessage: "Private agent text" }),
     }),

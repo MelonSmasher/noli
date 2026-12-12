@@ -108,7 +108,10 @@ describe("fileReadExcerpt", () => {
 
   const body = "  const rows = [\n\n\t];";
   it.each([
-    { name: "Cursor SDK", output: { content: body + "\n", totalLines: 4, fileSize: 22 } },
+    {
+      name: "content and size object",
+      output: { content: body + "\n", totalLines: 4, fileSize: 22 },
+    },
     {
       name: "Claude structured",
       output: {
@@ -121,9 +124,9 @@ describe("fileReadExcerpt", () => {
       output: "1:   const rows = [\n2:\n3: \t];",
       input: { Path: path, path },
     },
-    { name: "Pi plain text", output: body },
+    { name: "plain text", output: body },
     {
-      name: "Kiro's ACP file envelope",
+      name: "ACP file envelope",
       output: {
         message:
           '<file name="' +
@@ -133,9 +136,9 @@ describe("fileReadExcerpt", () => {
           "\n</content>\n</file>",
       },
     },
-    { name: "Muse tool output", output: body, toolName: "read_file" },
+    { name: "read_file tool output", output: body, toolName: "read_file" },
     {
-      name: "fx numbered ACP text",
+      name: "numbered ACP path text",
       output: [
         {
           type: "content",
@@ -149,7 +152,7 @@ describe("fileReadExcerpt", () => {
     },
     { name: "generic ACP raw output", output: { content: body } },
     {
-      name: "OpenCode 2",
+      name: "Read file header text",
       output: [
         {
           type: "text",
@@ -167,7 +170,7 @@ describe("fileReadExcerpt", () => {
     ).toEqual({ path, startLine: null, lines: excerpt.lines });
   });
 
-  it("keeps a Pi continuation note separate from the numbered file content", () => {
+  it("keeps a continuation note separate from the numbered file content", () => {
     const note = "[Showing lines 21-23 of 100. Use offset=24 to continue.]";
     const item = {
       ...toolItem(body + "\n\n" + note),
@@ -177,7 +180,7 @@ describe("fileReadExcerpt", () => {
     expect(fileReadExcerpt(item)).toEqual({ ...excerpt, note });
   });
 
-  it("shows the available lines from an fx preview clipped before the closing tag", () => {
+  it("shows the available lines from a path preview clipped before the closing tag", () => {
     const item = {
       ...toolItem("<path>" + path + "</path>\n<content>\n21\t  const rows = [\n22\t"),
       toolName: "Read",
@@ -201,25 +204,6 @@ describe("fileReadExcerpt", () => {
       startLine: null,
       lines: ["1\tred", "2\tblue"],
     });
-  });
-
-  it("removes line prefixes from OpenCode reads without an EOF footer", () => {
-    const item = {
-      ...toolItem("1: hello\n2: </content> literal\n3: world"),
-      toolName: "read",
-      input: { filePath: path },
-    };
-    expect(
-      fileReadExcerpt({
-        ...item,
-        nativeItemRef: {
-          driver: ProviderDriverKind.make("opencode"),
-          nativeId: "read",
-          strength: "strong",
-        },
-      }),
-    ).toEqual({ path, startLine: null, lines: ["hello", "</content> literal", "world"] });
-    expect(fileReadExcerpt(item)?.lines).toEqual(["1: hello", "2: </content> literal", "3: world"]);
   });
 
   it("omits startLine for an empty file read", () => {

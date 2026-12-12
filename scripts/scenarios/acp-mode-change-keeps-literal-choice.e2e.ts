@@ -88,7 +88,6 @@ test(
       await setReplay({
         ...original,
         config: {
-          source: "local",
           commandPath: process.execPath,
           commandArgs: [NodePath.join(project, "replay.mjs")],
         },

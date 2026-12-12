@@ -1,14 +1,14 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
-  AcpRegistryOperationError,
+  AcpOperationError,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthOrchestrationReadScope,
 } from "@t3tools/contracts";
 import { useEnvironmentScope, readEnvironmentScope } from "~/state/session";
 import type {
-  AcpRegistryConfigurableProvider,
-  AcpRegistrySession,
+  AcpConfigurableProvider,
+  AcpSession,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -39,11 +39,11 @@ interface AcpSessionProject {
   readonly workspaceRoot: string;
 }
 
-const isAcpRegistryOperationError = Schema.is(AcpRegistryOperationError);
+const isAcpOperationError = Schema.is(AcpOperationError);
 
-type SessionOwnership = Pick<AcpRegistrySession, "importedThreadId" | "nativeHistoryPending">;
+type SessionOwnership = Pick<AcpSession, "importedThreadId" | "nativeHistoryPending">;
 
-function needsImport(session: AcpRegistrySession) {
+function needsImport(session: AcpSession) {
   return session.importedThreadId === null || session.nativeHistoryPending === true;
 }
 
@@ -137,13 +137,13 @@ function InstanceSessionManagement(
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retiring a project invalidates its pending operations even when the instance stays mounted.
   }, [projectId]);
-  const [sessions, setSessions] = useState<ReadonlyArray<AcpRegistrySession>>([]);
+  const [sessions, setSessions] = useState<ReadonlyArray<AcpSession>>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [importingSessionId, setImportingSessionId] = useState<string | null>(null);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [providers, setProviders] = useState<ReadonlyArray<AcpRegistryConfigurableProvider>>([]);
+  const [providers, setProviders] = useState<ReadonlyArray<AcpConfigurableProvider>>([]);
   const [loadingProviders, setLoadingProviders] = useState(false);
   const [savingProviderId, setSavingProviderId] = useState<string | null>(null);
   const [providerDrafts, setProviderDrafts] = useState<
@@ -162,25 +162,25 @@ function InstanceSessionManagement(
     setSavingProviderId(null);
     setProviderDrafts({});
   }
-  const listSessions = useAtomCommand(serverEnvironment.listAcpRegistrySessions, {
+  const listSessions = useAtomCommand(serverEnvironment.listAcpSessions, {
     reportFailure: false,
   });
-  const importSession = useAtomCommand(serverEnvironment.importAcpRegistrySession, {
+  const importSession = useAtomCommand(serverEnvironment.importAcpSession, {
     reportFailure: false,
   });
-  const deleteSession = useAtomCommand(serverEnvironment.deleteAcpRegistrySession, {
+  const deleteSession = useAtomCommand(serverEnvironment.deleteAcpSession, {
     reportFailure: false,
   });
-  const listProviders = useAtomCommand(serverEnvironment.listAcpRegistryProviders, {
+  const listProviders = useAtomCommand(serverEnvironment.listAcpProviders, {
     reportFailure: false,
   });
-  const setProvider = useAtomCommand(serverEnvironment.setAcpRegistryProvider, {
+  const setProvider = useAtomCommand(serverEnvironment.setAcpProvider, {
     reportFailure: false,
   });
-  const disableProvider = useAtomCommand(serverEnvironment.disableAcpRegistryProvider, {
+  const disableProvider = useAtomCommand(serverEnvironment.disableAcpProvider, {
     reportFailure: false,
   });
-  const logout = useAtomCommand(serverEnvironment.logoutAcpRegistry, { reportFailure: false });
+  const logout = useAtomCommand(serverEnvironment.logoutAcp, { reportFailure: false });
   const canList = props.provider.nativeSessions?.canList === true;
   const canImport =
     props.provider.nativeSessions?.canLoad === true ||
@@ -244,7 +244,7 @@ function InstanceSessionManagement(
     );
   };
 
-  const importNativeSession = async (session: AcpRegistrySession) => {
+  const importNativeSession = async (session: AcpSession) => {
     const generation = projectGeneration.current;
     if (
       !readEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope) ||
@@ -277,7 +277,7 @@ function InstanceSessionManagement(
       return;
     }
     const error = result._tag === "Failure" ? squashAtomCommandFailure(result) : undefined;
-    const threadId = isAcpRegistryOperationError(error) ? error.threadId : undefined;
+    const threadId = isAcpOperationError(error) ? error.threadId : undefined;
     if (threadId !== undefined) {
       // The thread now owns the native session; only its history copy needs a retry.
       recordOwnership(session.sessionId, {
@@ -288,7 +288,7 @@ function InstanceSessionManagement(
     reportFailure(gt`Could not import ACP session`, result);
   };
 
-  const deleteNativeSession = async (session: AcpRegistrySession) => {
+  const deleteNativeSession = async (session: AcpSession) => {
     const generation = projectGeneration.current;
     if (projectId === null || deletingSessionId !== null || session.importedThreadId !== null)
       return;
@@ -350,7 +350,7 @@ function InstanceSessionManagement(
     reportFailure(gt`Could not list ACP providers`, result);
   };
 
-  const saveProvider = async (provider: AcpRegistryConfigurableProvider) => {
+  const saveProvider = async (provider: AcpConfigurableProvider) => {
     const generation = projectGeneration.current;
     if (
       !readEnvironmentScope(props.environmentId, AuthProvidersManageScope) ||
@@ -392,7 +392,7 @@ function InstanceSessionManagement(
     reportFailure(gt`Could not configure ACP provider`, result);
   };
 
-  const disableConfiguredProvider = async (provider: AcpRegistryConfigurableProvider) => {
+  const disableConfiguredProvider = async (provider: AcpConfigurableProvider) => {
     const generation = projectGeneration.current;
     if (projectId === null || savingProviderId !== null || loadingProviders || provider.required)
       return;

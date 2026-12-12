@@ -100,7 +100,7 @@ export function AddUsageLimitSourceDialog({
               </T>
             ) : (
               <T>
-                Show the quota of every Codex, Claude, and Grok account the hub pools, next to the
+                Show the quota of every Codex and Claude account the hub pools, next to the
                 providers on <Var>{environmentLabel}</Var>. The key stays on that server.
               </T>
             )}

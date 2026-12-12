@@ -3,34 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { parseGrepOutput } from "./grepOutput.ts";
 
 describe("parseGrepOutput", () => {
-  it("reads OpenCode's grep output", () => {
-    const output = [
-      "Found 3 matches",
-      "/repo/src/one.ts:",
-      '  Line 1: export const heading = "intro";',
-      "",
-      '  Line 3: export const footer = "outro";',
-      "",
-      "",
-      "/repo/src/two.ts:",
-      "  Line 1: export const second = 2;",
-      "",
-      "(Results are truncated. Consider using a more specific path or pattern.)",
-    ].join("\n");
-    expect(parseGrepOutput(output, "/repo/src")).toEqual([
-      { fileName: "/repo/src/one.ts", line: 1, preview: 'export const heading = "intro";' },
-      { fileName: "/repo/src/one.ts", line: 3, preview: 'export const footer = "outro";' },
-      { fileName: "/repo/src/two.ts", line: 1, preview: "export const second = 2;" },
-      {
-        fileName: "/repo/src",
-        preview: "(Results are truncated. Consider using a more specific path or pattern.)",
-      },
-    ]);
-    expect(
-      parseGrepOutput("Found 1 matches\n/tmp/a:12:b.txt:\n  Line 2: needle second\n", "/tmp"),
-    ).toEqual([{ fileName: "/tmp/a:12:b.txt", line: 2, preview: "needle second" }]);
-  });
-
   it("reads ripgrep's inline and heading forms", () => {
     expect(parseGrepOutput("src/a.ts:4:const a = 1;\nC:\\w\\b.ts:9:b: 2", ".")).toEqual([
       { fileName: "src/a.ts", line: 4, preview: "const a = 1;" },

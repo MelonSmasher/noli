@@ -1,5 +1,5 @@
 import {
-  AcpRegistryOperationError,
+  AcpOperationError,
   EnvironmentId,
   ProjectId,
   ProviderDriverKind,
@@ -34,13 +34,13 @@ vi.mock(import("~/state/session"), async (original) => ({
 vi.mock(import("../../state/use-atom-command"), async (original) => {
   const { serverEnvironment } = await import("../../state/server");
   const byAtom = new Map<unknown, unknown>([
-    [serverEnvironment.listAcpRegistrySessions, commands.list],
-    [serverEnvironment.importAcpRegistrySession, commands.import],
-    [serverEnvironment.deleteAcpRegistrySession, commands.delete],
-    [serverEnvironment.listAcpRegistryProviders, commands.listProviders],
-    [serverEnvironment.setAcpRegistryProvider, commands.setProvider],
-    [serverEnvironment.disableAcpRegistryProvider, commands.disableProvider],
-    [serverEnvironment.logoutAcpRegistry, commands.logout],
+    [serverEnvironment.listAcpSessions, commands.list],
+    [serverEnvironment.importAcpSession, commands.import],
+    [serverEnvironment.deleteAcpSession, commands.delete],
+    [serverEnvironment.listAcpProviders, commands.listProviders],
+    [serverEnvironment.setAcpProvider, commands.setProvider],
+    [serverEnvironment.disableAcpProvider, commands.disableProvider],
+    [serverEnvironment.logoutAcp, commands.logout],
   ]);
   return {
     ...(await original()),
@@ -55,7 +55,7 @@ vi.mock(import("../../localApi"), async (original) => ({
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 
 const environmentId = EnvironmentId.make("remote-device");
-const instanceId = ProviderInstanceId.make("acpRegistry_antigravity");
+const instanceId = ProviderInstanceId.make("localAcp_antigravity");
 const projectId = ProjectId.make("project-antigravity");
 const session = {
   sessionId: "native-session-1",
@@ -67,7 +67,7 @@ const session = {
 } as const;
 const provider = {
   instanceId,
-  driver: ProviderDriverKind.make("acpRegistry"),
+  driver: ProviderDriverKind.make("localAcp"),
   enabled: true,
   installed: true,
   version: "1.0.0",
@@ -169,7 +169,7 @@ it("keeps Delete off and Import retryable after a failed history copy", async ()
   setup();
   commands.import.mockResolvedValueOnce(
     AsyncResult.fail(
-      new AcpRegistryOperationError({
+      new AcpOperationError({
         reason: "session_import_failed",
         message: "Could not import the ACP session history.",
         threadId: ThreadId.make("thread-history-pending"),

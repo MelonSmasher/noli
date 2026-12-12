@@ -208,9 +208,8 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
         ...providerInstances,
         devReplay: {
           displayName: "Replay (dev)",
-          driver: "acpRegistry",
+          driver: "localAcp",
           config: {
-            source: "local",
             commandPath: node,
             commandArgs: [yield* path.fromFileUrl(REPLAY_AGENT)],
           },
@@ -256,6 +255,8 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     OTEL_SDK_DISABLED: "true",
     T3CODE_DEV_SEED: "0",
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
+    // Not a dev server, so it opts in to the test-only Local ACP driver the replay provider uses.
+    T3CODE_TEST_DRIVERS: "1",
     ...SCENARIO_MACHINE_ENV,
     ...forge.env,
     // The fake GitHub's proxy only tunnels its host; the Browser case's headless shell downloads direct.
@@ -265,19 +266,15 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   const port = yield* freePort;
   const credential = NodeCrypto.randomBytes(32).toString("hex");
   const child = yield* spawner.spawn(
-    ChildProcess.make(
-      node,
-      ["src/bin.ts", "serve", "--base-dir", baseDir, "--port", `${port}`],
-      {
-        cwd: serverDir,
-        env: { ...env, T3CODE_DEV_AUTH_TOKEN: credential },
-        extendEnv: false,
-        forceKillAfter: Duration.seconds(10),
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "pipe",
-      },
-    ),
+    ChildProcess.make(node, ["src/bin.ts", "serve", "--base-dir", baseDir, "--port", `${port}`], {
+      cwd: serverDir,
+      env: { ...env, T3CODE_DEV_AUTH_TOKEN: credential },
+      extendEnv: false,
+      forceKillAfter: Duration.seconds(10),
+      stdin: "ignore",
+      stdout: "ignore",
+      stderr: "pipe",
+    }),
   );
   const pid = Number(child.pid);
   const stderr = yield* Ref.make("");

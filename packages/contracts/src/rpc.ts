@@ -24,7 +24,6 @@ import {
 } from "./mcpApps.ts";
 import {
   PeerLink,
-  PeerLinkLinkPairingInput,
   PeerLinkCreateInput,
   PeerLinkError,
   PeerLinkName,
@@ -75,30 +74,22 @@ import {
 } from "./providerSetup.ts";
 
 import {
-  AcpRegistryAcceptUrlAuthInput,
-  AcpRegistryAcceptUrlAuthResult,
-  AcpRegistryDeleteSessionInput,
-  AcpRegistryDeleteSessionResult,
-  AcpRegistryDisableProviderInput,
-  AcpRegistryDisableProviderResult,
-  AcpRegistryImportSessionInput,
-  AcpRegistryImportSessionResult,
-  AcpRegistryListSessionsInput,
-  AcpRegistryListSessionsResult,
-  AcpRegistryListProvidersInput,
-  AcpRegistryListProvidersResult,
-  AcpRegistryLogoutInput,
-  AcpRegistryLogoutResult,
-  AcpRegistryManagedBinaryUninstallInput,
-  AcpRegistryManagedBinaryUninstallResult,
-  AcpRegistryOperationError,
-  AcpRegistryPrepareInput,
-  AcpRegistryPrepareResult,
-  AcpRegistrySearchInput,
-  AcpRegistrySearchResult,
-  AcpRegistrySetProviderInput,
-  AcpRegistrySetProviderResult,
-} from "./acpRegistry.ts";
+  AcpDeleteSessionInput,
+  AcpDeleteSessionResult,
+  AcpDisableProviderInput,
+  AcpDisableProviderResult,
+  AcpImportSessionInput,
+  AcpImportSessionResult,
+  AcpListSessionsInput,
+  AcpListSessionsResult,
+  AcpListProvidersInput,
+  AcpListProvidersResult,
+  AcpLogoutInput,
+  AcpLogoutResult,
+  AcpOperationError,
+  AcpSetProviderInput,
+  AcpSetProviderResult,
+} from "./acpSessions.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
   AuthAccessStreamError,
@@ -373,7 +364,6 @@ import {
   DeviceSimlockIdentity,
   DeviceSimlockIdentityError,
   DeviceSimlockIdentityInput,
-  DeviceHostSummary,
   DeviceOpenInput,
   DeviceServiceState,
   DeviceSession,
@@ -416,7 +406,7 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
-import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -625,17 +615,13 @@ export const WS_METHODS = {
   serverUpdateSettings: "server.updateSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
-  serverSearchAcpRegistry: "server.searchAcpRegistry",
-  serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
-  serverUninstallAcpRegistryManagedBinary: "server.uninstallAcpRegistryManagedBinary",
-  serverAcceptAcpRegistryUrlAuth: "server.acceptAcpRegistryUrlAuth",
-  serverListAcpRegistrySessions: "server.listAcpRegistrySessions",
-  serverImportAcpRegistrySession: "server.importAcpRegistrySession",
-  serverDeleteAcpRegistrySession: "server.deleteAcpRegistrySession",
-  serverListAcpRegistryProviders: "server.listAcpRegistryProviders",
-  serverSetAcpRegistryProvider: "server.setAcpRegistryProvider",
-  serverDisableAcpRegistryProvider: "server.disableAcpRegistryProvider",
-  serverLogoutAcpRegistry: "server.logoutAcpRegistry",
+  serverListAcpSessions: "server.listAcpSessions",
+  serverImportAcpSession: "server.importAcpSession",
+  serverDeleteAcpSession: "server.deleteAcpSession",
+  serverListAcpProviders: "server.listAcpProviders",
+  serverSetAcpProvider: "server.setAcpProvider",
+  serverDisableAcpProvider: "server.disableAcpProvider",
+  serverLogoutAcp: "server.logoutAcp",
   serverGetTraceDiagnostics: "server.getTraceDiagnostics",
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
@@ -1099,76 +1085,46 @@ const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource
   error: EnvironmentAuthorizationError,
 });
 
-const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
-  payload: AcpRegistrySearchInput,
-  success: AcpRegistrySearchResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerListAcpSessionsRpc = Rpc.make(WS_METHODS.serverListAcpSessions, {
+  payload: AcpListSessionsInput,
+  success: AcpListSessionsResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerPrepareAcpRegistryAgentRpc = Rpc.make(WS_METHODS.serverPrepareAcpRegistryAgent, {
-  payload: AcpRegistryPrepareInput,
-  success: AcpRegistryPrepareResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerImportAcpSessionRpc = Rpc.make(WS_METHODS.serverImportAcpSession, {
+  payload: AcpImportSessionInput,
+  success: AcpImportSessionResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerUninstallAcpRegistryManagedBinaryRpc = Rpc.make(
-  WS_METHODS.serverUninstallAcpRegistryManagedBinary,
-  {
-    payload: AcpRegistryManagedBinaryUninstallInput,
-    success: AcpRegistryManagedBinaryUninstallResult,
-    error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsServerAcceptAcpRegistryUrlAuthRpc = Rpc.make(WS_METHODS.serverAcceptAcpRegistryUrlAuth, {
-  payload: AcpRegistryAcceptUrlAuthInput,
-  success: AcpRegistryAcceptUrlAuthResult,
-  error: EnvironmentAuthorizationError,
+const WsServerDeleteAcpSessionRpc = Rpc.make(WS_METHODS.serverDeleteAcpSession, {
+  payload: AcpDeleteSessionInput,
+  success: AcpDeleteSessionResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerListAcpRegistrySessionsRpc = Rpc.make(WS_METHODS.serverListAcpRegistrySessions, {
-  payload: AcpRegistryListSessionsInput,
-  success: AcpRegistryListSessionsResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerListAcpProvidersRpc = Rpc.make(WS_METHODS.serverListAcpProviders, {
+  payload: AcpListProvidersInput,
+  success: AcpListProvidersResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerImportAcpRegistrySessionRpc = Rpc.make(WS_METHODS.serverImportAcpRegistrySession, {
-  payload: AcpRegistryImportSessionInput,
-  success: AcpRegistryImportSessionResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerSetAcpProviderRpc = Rpc.make(WS_METHODS.serverSetAcpProvider, {
+  payload: AcpSetProviderInput,
+  success: AcpSetProviderResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerDeleteAcpRegistrySessionRpc = Rpc.make(WS_METHODS.serverDeleteAcpRegistrySession, {
-  payload: AcpRegistryDeleteSessionInput,
-  success: AcpRegistryDeleteSessionResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerDisableAcpProviderRpc = Rpc.make(WS_METHODS.serverDisableAcpProvider, {
+  payload: AcpDisableProviderInput,
+  success: AcpDisableProviderResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
-const WsServerListAcpRegistryProvidersRpc = Rpc.make(WS_METHODS.serverListAcpRegistryProviders, {
-  payload: AcpRegistryListProvidersInput,
-  success: AcpRegistryListProvidersResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-});
-
-const WsServerSetAcpRegistryProviderRpc = Rpc.make(WS_METHODS.serverSetAcpRegistryProvider, {
-  payload: AcpRegistrySetProviderInput,
-  success: AcpRegistrySetProviderResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-});
-
-const WsServerDisableAcpRegistryProviderRpc = Rpc.make(
-  WS_METHODS.serverDisableAcpRegistryProvider,
-  {
-    payload: AcpRegistryDisableProviderInput,
-    success: AcpRegistryDisableProviderResult,
-    error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsServerLogoutAcpRegistryRpc = Rpc.make(WS_METHODS.serverLogoutAcpRegistry, {
-  payload: AcpRegistryLogoutInput,
-  success: AcpRegistryLogoutResult,
-  error: Schema.Union([AcpRegistryOperationError, EnvironmentAuthorizationError]),
+const WsServerLogoutAcpRpc = Rpc.make(WS_METHODS.serverLogoutAcp, {
+  payload: AcpLogoutInput,
+  success: AcpLogoutResult,
+  error: Schema.Union([AcpOperationError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetTraceDiagnosticsRpc = Rpc.make(WS_METHODS.serverGetTraceDiagnostics, {
@@ -2626,18 +2582,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsPeerLinksThreadItemRpc,
   WsServerDiscoverSourceControlRpc,
   WsServerCheckSecretSourceRpc,
-  WsServerSearchAcpRegistryRpc,
-  WsServerPrepareAcpRegistryAgentRpc,
-  WsServerUninstallAcpRegistryManagedBinaryRpc,
-  WsServerAcceptAcpRegistryUrlAuthRpc,
-  WsServerListAcpRegistrySessionsRpc,
-  WsServerImportAcpRegistrySessionRpc,
-  WsServerDeleteAcpRegistrySessionRpc,
-  WsServerListAcpRegistryProvidersRpc,
+  WsServerListAcpSessionsRpc,
+  WsServerImportAcpSessionRpc,
+  WsServerDeleteAcpSessionRpc,
+  WsServerListAcpProvidersRpc,
   WsServerGetProviderRuntimeModeLimitsRpc,
-  WsServerSetAcpRegistryProviderRpc,
-  WsServerDisableAcpRegistryProviderRpc,
-  WsServerLogoutAcpRegistryRpc,
+  WsServerSetAcpProviderRpc,
+  WsServerDisableAcpProviderRpc,
+  WsServerLogoutAcpRpc,
   WsServerGetTraceDiagnosticsRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,

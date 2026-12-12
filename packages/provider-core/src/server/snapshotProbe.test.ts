@@ -16,7 +16,7 @@ import {
   spawnAndCollect,
 } from "./snapshotProbe.ts";
 
-const OPENCODE_CUSTOM_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
+const DRIVER_DEFAULT_CAPABILITIES: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [
     {
       id: "variant",
@@ -43,7 +43,7 @@ describe("providerModelsFromSettings", () => {
     const models = providerModelsFromSettings(
       [],
       ["bare", { slug: "named", name: "Named", capabilities }],
-      OPENCODE_CUSTOM_MODEL_CAPABILITIES,
+      DRIVER_DEFAULT_CAPABILITIES,
     );
 
     expect(models).toEqual([
@@ -51,7 +51,7 @@ describe("providerModelsFromSettings", () => {
         slug: "bare",
         name: "bare",
         isCustom: true,
-        capabilities: OPENCODE_CUSTOM_MODEL_CAPABILITIES,
+        capabilities: DRIVER_DEFAULT_CAPABILITIES,
       },
       { slug: "named", name: "Named", isCustom: true, capabilities },
     ]);
@@ -60,7 +60,7 @@ describe("providerModelsFromSettings", () => {
 
 describe("parseGenericCliVersion", () => {
   it("parses a v-prefixed version", () => {
-    expect(parseGenericCliVersion("opencode v2.0.3")).toBe("2.0.3");
+    expect(parseGenericCliVersion("agent v2.0.3")).toBe("2.0.3");
     expect(parseGenericCliVersion("v22.19.0")).toBe("22.19.0");
   });
 });

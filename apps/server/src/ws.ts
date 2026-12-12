@@ -39,7 +39,7 @@ import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
 import {
-  AcpRegistryOperationError,
+  AcpOperationError,
   CommandId,
   authScopeResponse,
   AuthAccessStreamError,
@@ -48,7 +48,6 @@ import {
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
-  ProviderDriverKind,
   type ScheduledTaskListResult,
   WorkflowRequestError,
   AuthSessionId,
@@ -58,11 +57,11 @@ import {
   type GitActionProgressEvent,
   type GitManagerServiceError,
   type MessageId,
-  type AcpRegistryDeleteSessionInput,
-  type AcpRegistryDisableProviderInput,
-  type AcpRegistryListProvidersInput,
-  type AcpRegistryListSessionsInput,
-  type AcpRegistrySetProviderInput,
+  type AcpDeleteSessionInput,
+  type AcpDisableProviderInput,
+  type AcpListProvidersInput,
+  type AcpListSessionsInput,
+  type AcpSetProviderInput,
   OrchestrationGetFullThreadDiffError,
   OrchestrationSearchThreadsError,
   OrchestrationV2SearchThreadError,
@@ -211,17 +210,15 @@ import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
-import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
+import * as AcpSessions from "./provider/AcpSessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
-import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
-import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
+import { testDriversEnabled } from "./provider/testDrivers.ts";
 import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner.ts";
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
-import * as ManagedProviders from "./policy/managedProviders.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { invalidateSettingsSecrets } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
@@ -1888,10 +1885,7 @@ export const layerWsRpc = (
       const portDiscovery = yield* PortScanner.PortDiscovery;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
-      const acpRegistryCatalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
-      const acpRegistryRuntimeCoordinator =
-        yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
-      const acpRegistrySessions = yield* AcpRegistrySessions.AcpRegistrySessions;
+      const acpSessions = yield* AcpSessions.AcpSessions;
       const providerMaintenanceRunner = yield* ProviderMaintenanceRunner.ProviderMaintenanceRunner;
       const providerAuth = yield* ProviderAuthService.ProviderAuthService;
       const providerInstallation = yield* ProviderInstallation.ProviderInstallation;
@@ -1969,15 +1963,15 @@ export const layerWsRpc = (
           ? effect
           : Effect.fail(rpcAuthorizationError(requiredScope));
 
-      const listAcpRegistrySessions = Effect.fn("ws.acpRegistry.listSessions")(function* (
-        input: AcpRegistryListSessionsInput,
+      const listAcpSessions = Effect.fn("ws.acp.listSessions")(function* (
+        input: AcpListSessionsInput,
       ) {
-        const project = yield* acpRegistrySessions.project(input.projectId);
-        const { instance, manager } = yield* acpRegistrySessions.sessionManager(input.instanceId);
+        const project = yield* acpSessions.project(input.projectId);
+        const { instance, manager } = yield* acpSessions.sessionManager(input.instanceId);
         // Only a probed agent advertises listing, so a read never installs or first-starts one.
         const snapshot = yield* instance.snapshot.getSnapshot;
         if (snapshot.nativeSessions?.canList !== true) {
-          return yield* new AcpRegistryOperationError({
+          return yield* new AcpOperationError({
             reason: "session_list_unsupported",
             message: "The ACP agent does not advertise session listing.",
           });
@@ -1994,9 +1988,9 @@ export const layerWsRpc = (
               instanceId: input.instanceId,
               sessionId: session.sessionId,
             };
-            return acpRegistrySessions.findOwner(idInput).pipe(
+            return acpSessions.findOwner(idInput).pipe(
               Effect.flatMap((owner) => {
-                const threadId = owner ?? AcpRegistrySessions.importedThreadId(idInput);
+                const threadId = owner ?? AcpSessions.importedThreadId(idInput);
                 return threadManagement.getThreadShell(threadId).pipe(
                   Effect.map((thread) => ({
                     ...session,
@@ -2011,7 +2005,7 @@ export const layerWsRpc = (
                   })),
                   Effect.mapError(
                     (cause) =>
-                      new AcpRegistryOperationError({
+                      new AcpOperationError({
                         reason: "session_import_failed",
                         message: "Could not inspect existing imported ACP sessions.",
                         cause,
@@ -2026,18 +2020,18 @@ export const layerWsRpc = (
         return { ...listed, sessions };
       });
 
-      const deleteAcpRegistrySession = Effect.fn("ws.acpRegistry.deleteSession")(function* (
-        input: AcpRegistryDeleteSessionInput,
+      const deleteAcpSession = Effect.fn("ws.acp.deleteSession")(function* (
+        input: AcpDeleteSessionInput,
       ) {
-        return yield* acpRegistryRuntimeCoordinator.withSessionMutation(
+        return yield* acpSessions.withSessionMutation(
           Effect.gen(function* () {
-            const project = yield* acpRegistrySessions.project(input.projectId);
-            const { instance, manager } = yield* acpRegistrySessions.sessionManager(
+            const project = yield* acpSessions.project(input.projectId);
+            const { instance, manager } = yield* acpSessions.sessionManager(
               input.instanceId,
             );
             const snapshot = yield* instance.snapshot.getSnapshot;
             if (snapshot.nativeSessions?.canDelete !== true) {
-              return yield* new AcpRegistryOperationError({
+              return yield* new AcpOperationError({
                 reason: "session_delete_unsupported",
                 message: "The ACP agent does not advertise session deletion.",
               });
@@ -2048,12 +2042,11 @@ export const layerWsRpc = (
               sessionId: input.sessionId,
             };
             const threadId =
-              (yield* acpRegistrySessions.findOwner(idInput)) ??
-              AcpRegistrySessions.importedThreadId(idInput);
+              (yield* acpSessions.findOwner(idInput)) ?? AcpSessions.importedThreadId(idInput);
             const importedThread = yield* threadManagement.getThreadShell(threadId).pipe(
               Effect.mapError(
                 (cause) =>
-                  new AcpRegistryOperationError({
+                  new AcpOperationError({
                     reason: "session_delete_failed",
                     message: "Could not inspect the imported ACP session mapping.",
                     cause,
@@ -2061,7 +2054,7 @@ export const layerWsRpc = (
               ),
             );
             if (importedThread !== null) {
-              return yield* new AcpRegistryOperationError({
+              return yield* new AcpOperationError({
                 reason: "session_delete_failed",
                 message: "Delete the imported T3 thread before deleting its native ACP session.",
               });
@@ -2075,14 +2068,14 @@ export const layerWsRpc = (
         );
       });
 
-      const listAcpRegistryProviders = Effect.fn("ws.acpRegistry.listProviders")(function* (
-        input: AcpRegistryListProvidersInput,
+      const listAcpProviders = Effect.fn("ws.acp.listProviders")(function* (
+        input: AcpListProvidersInput,
       ) {
-        const project = yield* acpRegistrySessions.project(input.projectId);
-        const { instance, manager } = yield* acpRegistrySessions.sessionManager(input.instanceId);
+        const project = yield* acpSessions.project(input.projectId);
+        const { instance, manager } = yield* acpSessions.sessionManager(input.instanceId);
         const snapshot = yield* instance.snapshot.getSnapshot;
         if (snapshot.configurableProviders !== true) {
-          return yield* new AcpRegistryOperationError({
+          return yield* new AcpOperationError({
             reason: "providers_unsupported",
             message: "The ACP agent does not advertise provider configuration.",
           });
@@ -2090,13 +2083,13 @@ export const layerWsRpc = (
         return yield* manager.listProviders(project.workspaceRoot);
       });
 
-      const setAcpRegistryProvider = Effect.fn("ws.acpRegistry.setProvider")(function* (
-        input: AcpRegistrySetProviderInput,
+      const setAcpProvider = Effect.fn("ws.acp.setProvider")(function* (
+        input: AcpSetProviderInput,
       ) {
-        const project = yield* acpRegistrySessions.project(input.projectId);
-        const { manager } = yield* acpRegistrySessions.sessionManager(input.instanceId);
+        const project = yield* acpSessions.project(input.projectId);
+        const { manager } = yield* acpSessions.sessionManager(input.instanceId);
         if (input.headers !== undefined && Object.keys(input.headers).length > 32) {
-          return yield* new AcpRegistryOperationError({
+          return yield* new AcpOperationError({
             reason: "provider_configuration_failed",
             message: "ACP provider configuration accepts at most 32 headers.",
           });
@@ -2106,7 +2099,7 @@ export const layerWsRpc = (
           (candidate) => candidate.providerId === input.providerId,
         );
         if (provider === undefined || !provider.supported.includes(input.apiType)) {
-          return yield* new AcpRegistryOperationError({
+          return yield* new AcpOperationError({
             reason: "provider_configuration_failed",
             message: `Provider ${input.providerId} does not support ${input.apiType}.`,
           });
@@ -2114,7 +2107,7 @@ export const layerWsRpc = (
         yield* providerSessionManager.closeInstance(input.instanceId).pipe(
           Effect.mapError(
             (cause) =>
-              new AcpRegistryOperationError({
+              new AcpOperationError({
                 reason: "provider_configuration_failed",
                 message: "Could not stop live sessions before updating the ACP provider.",
                 cause,
@@ -2132,17 +2125,17 @@ export const layerWsRpc = (
         return { configured: true } as const;
       });
 
-      const disableAcpRegistryProvider = Effect.fn("ws.acpRegistry.disableProvider")(function* (
-        input: AcpRegistryDisableProviderInput,
+      const disableAcpProvider = Effect.fn("ws.acp.disableProvider")(function* (
+        input: AcpDisableProviderInput,
       ) {
-        const project = yield* acpRegistrySessions.project(input.projectId);
-        const { manager } = yield* acpRegistrySessions.sessionManager(input.instanceId);
+        const project = yield* acpSessions.project(input.projectId);
+        const { manager } = yield* acpSessions.sessionManager(input.instanceId);
         const listed = yield* manager.listProviders(project.workspaceRoot);
         const provider = listed.providers.find(
           (candidate) => candidate.providerId === input.providerId,
         );
         if (provider === undefined || provider.required) {
-          return yield* new AcpRegistryOperationError({
+          return yield* new AcpOperationError({
             reason: "provider_configuration_failed",
             message:
               provider === undefined
@@ -2153,7 +2146,7 @@ export const layerWsRpc = (
         yield* providerSessionManager.closeInstance(input.instanceId).pipe(
           Effect.mapError(
             (cause) =>
-              new AcpRegistryOperationError({
+              new AcpOperationError({
                 reason: "provider_configuration_failed",
                 message: "Could not stop live sessions before disabling the ACP provider.",
                 cause,
@@ -2292,6 +2285,7 @@ export const layerWsRpc = (
           secretProviderSettings: true,
           secretReferences: true,
           secretRequestReferences: true,
+          ...((yield* testDriversEnabled) ? { testDrivers: true } : {}),
           featureFlags: {
             secretProviders: featureFlags.secretProviders,
             tanstackSource: featureFlags.tanstackSource,
@@ -2938,84 +2932,44 @@ export const layerWsRpc = (
             workspaceSnapshotsOnDemand: false,
             deferOpenDiscovery: false,
           }),
-        [WS_METHODS.serverSearchAcpRegistry]: (input) =>
-          acpRegistryCatalog
-            .search(input)
-            .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError)),
-        [WS_METHODS.serverPrepareAcpRegistryAgent]: (input) =>
-          Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
-            Effect.andThen(
-              Effect.suspend(() => {
-                const blocked = ManagedProviders.disallowedDriverReason(
-                  serverSettings.managedPolicy,
-                  ProviderDriverKind.make("acpRegistry"),
-                );
-                return blocked === undefined
-                  ? acpRegistryCatalog
-                      .prepare(input)
-                      .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError))
-                  : Effect.fail(
-                      new AcpRegistryOperationError({ reason: "install_failed", message: blocked }),
-                    );
-              }),
-            ),
-          ),
-        [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: (input) =>
-          Effect.annotateCurrentSpan({ "acp_registry.agent_id": input.agentId }).pipe(
-            Effect.andThen(
-              acpRegistryCatalog
-                .uninstallManagedBinary(input)
-                .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError)),
-            ),
-          ),
-        [WS_METHODS.serverAcceptAcpRegistryUrlAuth]: (input) =>
-          Effect.annotateCurrentSpan({ "provider.instance_id": input.instanceId }).pipe(
-            Effect.andThen(
-              acpRegistryRuntimeCoordinator
-                .acceptUrlAuthentication(input)
-                .pipe(Effect.map((accepted) => ({ accepted }))),
-            ),
-          ),
-        [WS_METHODS.serverListAcpRegistrySessions]: (input) =>
+        [WS_METHODS.serverListAcpSessions]: (input) =>
           Effect.annotateCurrentSpan({
             "provider.instance_id": input.instanceId,
             "project.id": input.projectId,
-          }).pipe(Effect.andThen(listAcpRegistrySessions(input))),
-        [WS_METHODS.serverImportAcpRegistrySession]: (input) =>
+          }).pipe(Effect.andThen(listAcpSessions(input))),
+        [WS_METHODS.serverImportAcpSession]: (input) =>
           Effect.annotateCurrentSpan({
             "provider.instance_id": input.instanceId,
             "project.id": input.projectId,
-          }).pipe(Effect.andThen(acpRegistrySessions.importSession(input))),
-        [WS_METHODS.serverDeleteAcpRegistrySession]: (input) =>
+          }).pipe(Effect.andThen(acpSessions.importSession(input))),
+        [WS_METHODS.serverDeleteAcpSession]: (input) =>
           Effect.annotateCurrentSpan({
             "provider.instance_id": input.instanceId,
             "project.id": input.projectId,
-          }).pipe(Effect.andThen(deleteAcpRegistrySession(input))),
-        [WS_METHODS.serverListAcpRegistryProviders]: (input) =>
+          }).pipe(Effect.andThen(deleteAcpSession(input))),
+        [WS_METHODS.serverListAcpProviders]: (input) =>
           Effect.annotateCurrentSpan({
             "provider.instance_id": input.instanceId,
             "project.id": input.projectId,
-          }).pipe(Effect.andThen(listAcpRegistryProviders(input))),
-        [WS_METHODS.serverSetAcpRegistryProvider]: (input) =>
+          }).pipe(Effect.andThen(listAcpProviders(input))),
+        [WS_METHODS.serverSetAcpProvider]: (input) =>
           Effect.annotateCurrentSpan({
             "provider.instance_id": input.instanceId,
             "project.id": input.projectId,
-          }).pipe(Effect.andThen(setAcpRegistryProvider(input))),
-        [WS_METHODS.serverDisableAcpRegistryProvider]: (input) =>
+          }).pipe(Effect.andThen(setAcpProvider(input))),
+        [WS_METHODS.serverDisableAcpProvider]: (input) =>
           Effect.annotateCurrentSpan({
             "provider.instance_id": input.instanceId,
             "project.id": input.projectId,
-          }).pipe(Effect.andThen(disableAcpRegistryProvider(input))),
-        [WS_METHODS.serverLogoutAcpRegistry]: (input) =>
+          }).pipe(Effect.andThen(disableAcpProvider(input))),
+        [WS_METHODS.serverLogoutAcp]: (input) =>
           Effect.annotateCurrentSpan({ "provider.instance_id": input.instanceId }).pipe(
             Effect.andThen(
               Effect.gen(function* () {
-                const { instance, manager } = yield* acpRegistrySessions.sessionManager(
-                  input.instanceId,
-                );
+                const { instance, manager } = yield* acpSessions.sessionManager(input.instanceId);
                 const snapshot = yield* instance.snapshot.getSnapshot;
                 if (snapshot.auth.canLogout !== true) {
-                  return yield* new AcpRegistryOperationError({
+                  return yield* new AcpOperationError({
                     reason: "logout_unsupported",
                     message: "The ACP agent does not advertise logout.",
                   });
@@ -3024,7 +2978,7 @@ export const layerWsRpc = (
                   yield* providerAuth.logout(input).pipe(
                     Effect.mapError(
                       (cause) =>
-                        new AcpRegistryOperationError({
+                        new AcpOperationError({
                           reason: "logout_failed",
                           message: "Could not sign out of the ACP agent.",
                           cause,
@@ -3035,7 +2989,7 @@ export const layerWsRpc = (
                   yield* providerSessionManager.closeInstance(input.instanceId).pipe(
                     Effect.mapError(
                       (cause) =>
-                        new AcpRegistryOperationError({
+                        new AcpOperationError({
                           reason: "logout_failed",
                           message: "Could not stop live sessions before ACP logout.",
                           cause,
@@ -4381,7 +4335,7 @@ export const layer = Layer.unwrap(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.
               Layer.provide(DefectReporter.layer),
-              Layer.provide(AcpRegistrySessions.layer),
+              Layer.provide(AcpSessions.layer),
               Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
               // Installs outlive the connection that started them and lock across clients.
               Layer.provide(

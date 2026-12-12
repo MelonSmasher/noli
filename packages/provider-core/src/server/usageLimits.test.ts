@@ -33,29 +33,21 @@ describe("applyUsageLimitsUpdate", () => {
       },
     });
     expect(next).toBe(published);
-    const scoped = { checkedAt, windows: [{ ...weekly, modelIds: ["opencode/a"] }] };
-    const providerScoped = { checkedAt, windows: [{ ...weekly, providerIds: ["opencode"] }] };
-    expect(
-      applyUsageLimitsUpdate({
-        previous: providerScoped,
-        checkedAt,
-        update: { windows: [{ ...weekly, providerIds: ["console-custom"] }] },
-      })?.windows[0]?.providerIds,
-    ).toEqual(["console-custom"]);
+    const scoped = { checkedAt, windows: [{ ...weekly, modelIds: ["claude-a"] }] };
     expect(
       applyUsageLimitsUpdate({
         previous: scoped,
         checkedAt,
-        update: { windows: [{ ...weekly, modelIds: ["opencode/a"] }] },
+        update: { windows: [{ ...weekly, modelIds: ["claude-a"] }] },
       }),
     ).toBe(scoped);
     expect(
       applyUsageLimitsUpdate({
         previous: scoped,
         checkedAt,
-        update: { windows: [{ ...weekly, modelIds: ["opencode/b"] }] },
+        update: { windows: [{ ...weekly, modelIds: ["claude-b"] }] },
       })?.windows[0]?.modelIds,
-    ).toEqual(["opencode/b"]);
+    ).toEqual(["claude-b"]);
   });
 
   it("upserts by id and keeps the reset a percent-only update omits", () => {

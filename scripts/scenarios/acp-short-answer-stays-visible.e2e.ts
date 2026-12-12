@@ -60,11 +60,10 @@ test(
             operation: "upsert",
             instanceId,
             instance: {
-              driver: ProviderDriverKind.make("acpRegistry"),
+              driver: ProviderDriverKind.make("localAcp"),
               displayName: "Short answer fixture",
               enabled: true,
               config: {
-                source: "local",
                 commandPath: process.execPath,
                 commandArgs: [NodePath.join(project, "replay/dev-replay-agent.ts")],
               },

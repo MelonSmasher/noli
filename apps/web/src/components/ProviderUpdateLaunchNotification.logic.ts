@@ -93,7 +93,7 @@ function getProviderUpdatedTitle(
     : resolve(msg`${{ provider: providerName }} updated`);
 }
 
-// Only OpenCode reports an installed CLI apart from a running external server.
+// A provider whose running server outlives an update reports the installed CLI apart from it.
 export function getProviderRestartNotice(
   provider: Pick<ServerProvider, "version" | "installedVersion" | "updateState">,
 ): string | null {

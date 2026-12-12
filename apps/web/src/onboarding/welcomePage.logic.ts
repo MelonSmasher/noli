@@ -1,7 +1,6 @@
 import {
   isProviderAvailable,
   type ProviderInstanceConfig,
-  ProviderDriverKind,
   ProviderInstanceId,
   resolveProjectProviderInstanceEnabled,
   type ServerProvider,
@@ -18,7 +17,6 @@ type FoundState = keyof typeof FOUND_ORDER;
 
 const isFoundState = (state: string): state is FoundState => state in FOUND_ORDER;
 
-const ACP_REGISTRY_DRIVER = ProviderDriverKind.make("acpRegistry");
 // Dev servers register this free agent (see ProviderInstanceRegistryHydration.ts). It is always
 // ready, so it would tell a new machine it is set up; it waits under More agents instead.
 const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
@@ -38,8 +36,7 @@ export function welcomeAgentState(
   }
   const state = getOnboardingProviderState(provider);
   if (state === "ready" && provider.compatibilityAdvisory?.status === "broken") return "attention";
-  // An ACP agent that is not prepared reports the same fields as one still being checked.
-  return state === "checking" && provider.driver === ACP_REGISTRY_DRIVER ? "attention" : state;
+  return state;
 }
 
 /** Claude Code, Codex, and Antigravity head the Welcome page in this order, whatever their state. */
@@ -125,4 +122,3 @@ export function turnedOnInstance(instance: ProviderInstanceConfig): ProviderInst
 export function isBrokenVersion(provider: ServerProvider) {
   return provider.installed && provider.compatibilityAdvisory?.status === "broken";
 }
-

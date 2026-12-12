@@ -1,18 +1,13 @@
 import * as NetService from "@t3tools/shared/Net";
 import { assert, describe, it } from "@effect/vitest";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Queue from "effect/Queue";
-import * as TestClock from "effect/testing/TestClock";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
-import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
@@ -35,64 +30,6 @@ import type { DesktopBackendStartConfig } from "./DesktopBackendManager.ts";
 vi.mock("./DesktopBackendRecoveryProcess.ts", () => ({
   make: () => ({ track: async () => undefined }),
 }));
-
-// Models the spawner's release for a backend that ignores SIGTERM, without OS signals.
-const makeFakeBackendProcess = Effect.fn("test.makeFakeBackendProcess")(function* () {
-  const started = yield* Deferred.make<void>();
-  const exited = yield* Deferred.make<ChildProcessSpawner.ExitCode>();
-  const signals = yield* Queue.unbounded<"SIGTERM" | "SIGKILL">();
-  let running = false;
-  const killWait = Duration.seconds(1);
-  const exit = Effect.sync(() => {
-    running = false;
-  }).pipe(Effect.andThen(Deferred.succeed(exited, ChildProcessSpawner.ExitCode(0))), Effect.asVoid);
-  const layer = Layer.succeed(
-    ChildProcessSpawner.ChildProcessSpawner,
-    ChildProcessSpawner.make((command) =>
-      Effect.gen(function* () {
-        if (command._tag !== "StandardCommand") {
-          return yield* Effect.die("Expected a standard backend command");
-        }
-        const terminateGrace = Duration.fromInputUnsafe(command.options.forceKillAfter ?? 0);
-        running = true;
-        yield* Effect.addFinalizer(() =>
-          Effect.gen(function* () {
-            yield* Queue.offer(signals, "SIGTERM");
-            yield* Effect.sleep(terminateGrace);
-            yield* Queue.offer(signals, "SIGKILL");
-            yield* Effect.sleep(killWait);
-            yield* exit;
-          }),
-        );
-        yield* Deferred.succeed(started, undefined);
-        return ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(123),
-          stdout: Stream.empty,
-          stderr: Stream.empty,
-          all: Stream.empty,
-          stdin: Sink.drain,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-          exitCode: Deferred.await(exited),
-          exitStatus: Effect.map(Deferred.await(exited), (code) => ({
-            _tag: "Exited",
-            code,
-          })),
-          isRunning: Effect.sync(() => running),
-          kill: () => exit,
-          unref: Effect.succeed(Effect.void),
-        });
-      }),
-    ),
-  );
-  return {
-    layer,
-    started: Deferred.await(started),
-    signals,
-    isRunning: Effect.sync(() => running),
-    killWait,
-  };
-});
 
 const runningConfig = {
   executablePath: "/electron",
@@ -126,7 +63,6 @@ function layerPool(
     readonly spawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
     readonly httpClient?: HttpClient.HttpClient;
     readonly onReady?: Effect.Effect<void>;
-    readonly backend?: Effect.Success<ReturnType<typeof makeFakeBackendProcess>>;
   } = {},
 ): Layer.Layer<DesktopBackendPool.DesktopBackendPool> {
   return DesktopBackendPool.layer.pipe(
@@ -150,22 +86,14 @@ function layerPool(
         ),
         FileSystem.layerNoop(options.fileSystem ?? { exists: () => Effect.succeed(true) }),
         Path.layer,
-        options.backend?.layer ??
-          Layer.succeed(
-            ChildProcessSpawner.ChildProcessSpawner,
-            options.spawner ??
-              ChildProcessSpawner.make(() => Effect.die("unexpected child process spawn")),
-          ),
+        Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          options.spawner ??
+            ChildProcessSpawner.make(() => Effect.die("unexpected child process spawn")),
+        ),
         Layer.succeed(
           HttpClient.HttpClient,
-          options.httpClient ??
-            HttpClient.make((request) =>
-              options.backend === undefined
-                ? Effect.die("unexpected HTTP request")
-                : Effect.succeed(
-                    HttpClientResponse.fromWeb(request, new Response(null, { status: 200 })),
-                  ),
-            ),
+          options.httpClient ?? HttpClient.make(() => Effect.die("unexpected HTTP request")),
         ),
         Layer.succeed(DesktopObservability.DesktopBackendOutputLogFactory, {
           forInstance: () =>
@@ -183,10 +111,6 @@ function layerPool(
           encoded: Stream.empty,
           handleControlForSource: () => Effect.void,
           removeControlSource: () => Effect.void,
-          publishUpdateReport: () => Effect.void,
-          updateRequests: Stream.empty,
-          updateCommits: Stream.empty,
-          updateCancellations: Stream.empty,
         }),
         DesktopBrowserHost.layer,
         Layer.mock(NetService.NetService, {}),

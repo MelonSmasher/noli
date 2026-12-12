@@ -405,14 +405,14 @@ const probePortSkippingReserved = (
     }),
   );
 
-const defaultCheckPortAvailability: PortAvailabilityCheck<NetService.NetService> = (port) =>
-    Effect.gen(function* () {
-      const net = yield* NetService.NetService;
-      return yield* checkPortAvailabilityOnHosts(port, DEV_PORT_PROBE_HOSTS, (candidatePort, host) =>
-        probePortSkippingReserved(net, candidatePort, host),
-      );
-    });
-
+const defaultCheckPortAvailability: PortAvailabilityCheck<NetService.NetService> = Effect.fn(
+  "defaultCheckPortAvailability",
+)(function* (port) {
+  const net = yield* NetService.NetService;
+  return yield* checkPortAvailabilityOnHosts(port, DEV_PORT_PROBE_HOSTS, (candidatePort, host) =>
+    probePortSkippingReserved(net, candidatePort, host),
+  );
+});
 
 interface FindFirstAvailableOffsetInput<R = NetService.NetService> {
   readonly startOffset: number;

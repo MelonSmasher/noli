@@ -52,10 +52,10 @@ test(
     const settings = JSON.parse(originalSettings);
     await NodeFSP.writeFile(script, ACP);
     settings.providerInstances["compaction-agent"] = {
-      driver: "acpRegistry",
+      driver: "localAcp",
       displayName: "Compaction Agent",
       enabled: true,
-      config: { source: "local", commandPath: process.execPath, commandArgs: [script] },
+      config: { commandPath: process.execPath, commandArgs: [script] },
     };
     try {
       await NodeFSP.writeFile(settingsPath, JSON.stringify(settings));

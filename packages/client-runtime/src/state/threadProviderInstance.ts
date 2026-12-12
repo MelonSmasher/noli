@@ -58,11 +58,11 @@ export function createThreadRowProviderInstanceResolver(
   };
 }
 
-/** ACP registry agents share one fallback glyph, so a badge alone cannot tell instances apart. */
+/** Local ACP agents share one fallback glyph, so a badge alone cannot tell instances apart. */
 export function providerInstanceNameLabel(props: {
   readonly provider: string | null | undefined;
   readonly displayName: string;
   readonly showBadge: boolean;
 }): string | null {
-  return props.showBadge && props.provider === "acpRegistry" ? props.displayName : null;
+  return props.showBadge && props.provider === "localAcp" ? props.displayName : null;
 }
