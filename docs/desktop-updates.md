@@ -1,0 +1,66 @@
+# Desktop updates
+
+## Which builds update themselves?
+
+| Installation                                                                     | How to update                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Official Linux AppImage, x86-64                                                  | Choose **Update and relaunch** in **Software updates**. Run the outer AppImage file itself. The AppImage and its containing directory must both be writable by your user, and the directory must not be a sticky folder (such as `/tmp`) owned by someone else. Otherwise, use the release link and replace the file manually.                                                                                                                                                                                                                 |
+| macOS, Apple silicon                                                             | Choose **Update and relaunch** in **Software updates**. Run `Noli.app` from your Applications folder or any folder on a writable volume, not from the mounted disk image or from a quarantined download that macOS runs from a temporary copy. Your user must be able to write both `Noli.app` and its folder. If it can't, for example when an administrator installed Noli in `/Applications`, Noli refuses to install: move Noli to a folder you can write, or install the release yourself. Noli never asks for an administrator password. |
+| Linux Flatpak                                                                    | Update through Flatpak, not Noli.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| A machine whose managed policy turns updates off, or whose policy cannot be read | Noli does not check for updates. Your administrator provides new versions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Linux `.deb`, other systems, development and source builds                       | Link only. Use the package manager, install a release manually, or rebuild from source.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Headless and remote servers                                                      | Not covered by desktop self-updates. Keep updating them separately.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+Releases are built for two systems only: Linux on x86-64 (AppImage) and macOS on Apple silicon. An Intel Mac, Linux on ARM and Windows have no in-app updates.
+
+Install the first updater-capable release manually from [Noli Releases](https://github.com/MelonSmasher/noli/releases). A build without the updater cannot discover or install it for you.
+
+## What happens during an update?
+
+The desktop app checks [the latest stable GitHub release](https://api.github.com/repos/MelonSmasher/noli/releases/latest) 3 seconds after it starts, then every six hours, or when you check explicitly. After a failed check it waits 15 minutes, doubling each time up to six hours, and never less than GitHub asks for when it rate-limits the check. Checks are anonymous: no account, no proxy, no referer, only a `Noli/<version>` user agent. Redirects are followed at most three times and only to GitHub's own release hosts. Noli then reads `noli-updater.json` from that exact release tag. Drafts, prereleases and versions that are not newer than the running build are not offered. A release without the updater file, or without a package for this system, is offered as a link.
+
+Checks read only bounded metadata. Noli never downloads a package until you choose **Update and relaunch**. It then checks, before anything on disk is replaced:
+
+- that the offer has not changed since you clicked;
+- the package's release tag, file name, size and SHA-256 against the release;
+- the pinned updater signature, including the file name and version it was signed for;
+- the package type and architecture;
+- on macOS, after unpacking the bundle beside the installed one: that it contains only paths inside one `.app`, that `codesign --verify --deep --strict` accepts it, and that it is signed by the same team as the running app.
+
+Noli then asks the window to save unsent drafts and waits up to 10 seconds; if they can't be saved it stays open and installs nothing. It stops the servers it started for itself (its bundled local server), checks that the running app is still the file it started from, and records the attempt with a backup of the current app. On Linux it renames the new AppImage over the old one. On macOS it moves the current `Noli.app` aside, moves the new bundle into its place and then deletes the old one. Noli quits, and the new build starts once the old process has exited: an AppImage without the old AppImage runtime's environment or open files, a bundle with `open -n`.
+
+The new build reads the record of the attempt. It waits up to three minutes for its window to be ready and for its bundled server to report the new version. Then it deletes the backup and the record, and shows that the update finished. An update does not stop or replace a separately started server or any remote server. Machine connections, data and settings are kept.
+
+Noli downloads an in-app update itself, so the new version carries no download quarantine. Gatekeeper checks what you download in a browser, which is why the first manual install can still prompt you. In-app updates rely on the pinned updater signature and, on macOS, on the bundle's code signature.
+
+## Recovery
+
+If Noli opens and shows a recovery notice, read it before retrying. Dismiss it only after checking the installed version and completing any restoration. Dismissing it keeps the backup. Noli never retries a possibly interrupted install by itself, and it refuses new installs until the notice is dismissed.
+
+Each installed copy has an update journal, a private folder readable only by your user:
+
+- **AppImage:** a hidden folder beside the real AppImage file (not beside a launcher symlink, not in the data directory). For `/opt/apps/Noli.AppImage` it is `/opt/apps/.Noli.AppImage.noli-update/`.
+- **macOS:** `~/Library/Application Support/noli-v2/desktop-updates/<install key>/`, one folder per installed copy of `Noli.app`.
+
+Its `attempt.json` records the attempt id, both versions, the install path, the backup path and the phase (`handoff`, `confirming`, `interrupted`, `relaunch_failed` or `health_failed`). The backup is `<attempt id>/previous.AppImage` or `<attempt id>/previous.app`, a copy of the whole bundle.
+
+### Interrupted AppImage replacement
+
+If the new build never started, stop Noli before touching the AppImage. Keep a copy of the failed AppImage, copy `previous.AppImage` back to the original install location with its executable permission (`chmod u+x` if needed), then launch that outer AppImage. Keep the backup until you know recovery worked. If the new build reached startup or you cannot tell, follow the data steps below before running the previous build.
+
+### Interrupted macOS replacement
+
+If the new build never started, quit Noli first. If `Noli.app` is missing from its folder, a hidden `.Noli.app.noli-new-old-<attempt id>` folder beside it may still hold the previous app; either way `previous.app` in the journal is a complete copy. Move any failed `Noli.app` aside and copy `previous.app` back to the install path as `Noli.app` with `ditto`, which keeps its signature. Then open it.
+
+### Health check failed after relaunch
+
+**Do not run the old build against data the new build may have changed.** The bundled server keeps its data in the Noli home: `~/.noli`, or the folder in `NOLI_HOME` when you set it. Its database is `userdata/statev2.sqlite` there, with its `-wal` and `-shm` files, next to `settings.json`, `attachments/` and `secrets/`. The server migrates that database in place when a new build starts and makes **no copy before migrating**, so there is no automatic backup of the database to go back to.
+
+1. Quit Noli and make sure its bundled server has stopped. Keep it stopped throughout recovery.
+2. Copy the whole Noli home folder aside. Keep that copy whatever you do next.
+3. If you had copied the Noli home before updating, you can restore that copy in place of the current one. Otherwise, keep using the new version and ask for help rather than running the previous build against the migrated database.
+4. Restore the previous app as above only after the data matches it.
+
+### No app opens
+
+Do not delete the Noli home or the update journal. Stop any remaining Noli processes for this installation. In the journal, `attempt.json` records the install path, the previous version and the backup location. If there is no usable backup, download the matching prior package from [Noli Releases](https://github.com/MelonSmasher/noli/releases). Follow the data steps above if the new build may have started, then the replacement steps. If you cannot identify the last working package, keep the copied data and ask for help before trying another version.
