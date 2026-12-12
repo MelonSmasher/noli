@@ -402,6 +402,17 @@ const rehearse = async (requested: string) => {
 
   // Step 6, then a mechanical resolution that exists only to measure.
   const branch = `rehearsal/sync-${tag}`;
+  const clearRehearsal = () => {
+    if (NodeFS.existsSync(SYNC_TREE)) {
+      git(["reset", "-q", "--hard"], SYNC_TREE);
+      git(["checkout", "-q", "--detach"], SYNC_TREE);
+    }
+    if (gitSucceeds(["rev-parse", "-q", "--verify", `refs/heads/${branch}`])) {
+      git(["branch", "-q", "-D", branch]);
+    }
+  };
+  // A rehearsal branch is throwaway; one left by an interrupted run is cleared, not refused.
+  clearRehearsal();
   try {
     mergeIntoBranch(branch, renamedRef, tag, false);
     const conflicts = classifyConflicts();
@@ -476,13 +487,7 @@ const rehearse = async (requested: string) => {
     say(`report: ${reportPath}`);
     say(row);
   } finally {
-    if (NodeFS.existsSync(SYNC_TREE)) {
-      git(["reset", "-q", "--hard"], SYNC_TREE);
-      git(["checkout", "-q", "--detach"], SYNC_TREE);
-    }
-    if (gitSucceeds(["rev-parse", "-q", "--verify", `refs/heads/${branch}`])) {
-      git(["branch", "-q", "-D", branch]);
-    }
+    clearRehearsal();
   }
 };
 
