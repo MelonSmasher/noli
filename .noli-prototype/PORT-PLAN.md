@@ -245,7 +245,7 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 
 **Direction, set by the owner on 2026-12-11, revised 2026-12-12.** The fork offers a fixed list of qualified agent harnesses, and only as managed ones: Noli installs the client, owns its home and settings, and supplies its sign-in. The list is Claude Code, Codex and Antigravity, with OpenCode next as the harness for custom endpoints. Every other driver upstream ships is restored verbatim, so upstream merges stay clean, and kept unreachable by one fork-owned allowlist applied where drivers register (server `BUILT_IN_DRIVERS`, client `providerClients`). A driver upstream adds later is hidden until it is added to the allowlist. More harnesses join the list as Noli grows and qualifies them. OMP is not added.
 
-**Only what can be qualified ships.** The owner holds subscriptions for Claude Code, Codex and Antigravity. Those three are qualified against real accounts and shipped. A harness nobody can test against a real account is removed, not shipped untested.
+**Only what is qualified is offered.** The owner holds subscriptions for Claude Code, Codex and Antigravity; those are qualified against real accounts and offered, and OpenCode joins them as the custom-endpoint harness. A harness nobody has qualified stays in the code, unreachable, rather than shipping untested.
 
 **The test.** A harness is supported when all of these hold:
 
