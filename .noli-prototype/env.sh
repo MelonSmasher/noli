@@ -13,3 +13,7 @@ unset BUN_INSTALL BUN_INSTALL_CACHE_DIR
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
 # Promotions and upstream rehearsals take this lock in turn (promote.mjs, scripts/upstream-sync.ts).
 export NOLI_HEAVY_LOCK="$HOME/.cache/noli-t3-prototype/heavy.lock"
+# Go for Mesh Core work, installed under the cache (go.mod's version), never system-wide.
+export PATH="$HOME/.cache/noli-t3-prototype/tools/go/bin:$PATH"
+export GOPATH="$HOME/.cache/noli-t3-prototype/gopath"
+export GOTOOLCHAIN=local
