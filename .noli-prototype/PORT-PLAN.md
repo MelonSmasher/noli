@@ -16,6 +16,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   5. Noli's Antigravity sign-in work, on an unpushed branch, was read and folded into sections 5.4, 5.6, 6.1 and 15. It is now kept in this repository (`.noli-prototype/reference/antigravity/`).
   6. The owner answered the remaining decisions: stable releases only, seamless switching, no approvals, Noli identity only, mobile outside this repository. Sections 5.7, 6.3, 7, 10, 14 and 16 follow them.
   7. A review for what the plan misses added section 17.
+  8. The owner turned review gaps 1 to 6 into workstreams and decided voice: sections 5.4, 6.7 to 6.9, 8.4, 11.2 and 14.
 
 ## 1. The decisions this plan makes
 
@@ -68,23 +69,30 @@ What follows from this:
 | AC | Accounts and multi-account switching | L | MT, HS | 6.1 |
 | AR | Account replication | L | FJ, AC | 6.2 |
 | FB | Fallback routing | M | AC | 6.3 |
-| AE | Auto effort | S | B | 6.4 |
-| AM | Auto model selection | M | AC | 6.5 |
-| PW | Prewalk | M | FB (shares the handoff path) | 6.6 |
+| AE | Auto effort | S | JD | 6.4 |
+| AM | Auto model selection | M | AC, JD | 6.5 |
+| PW | Prewalk | M | FB (shares the handoff path); JD for the automatic kind | 6.6 |
 | FG | Forge on managed `gh` and `glab` | L | MT, AR | 7 |
-| RA | Radio | S | B | 11 |
+| RA | Radio | S | B | 11.1 |
+| VO | Voice input: local speech-to-text as in Noli; cloud engines optional | S | B | 11.2 |
+| UA | Upstream audit at every merge: removal gates and outbound capture | S | B | 14 |
+| HL | Headless and remote machines: server package, service, terminal enrolment, remote update | L | U | 8.4 |
+| VC | Ceiling on client versions for managed tools | S | MT | 5.4 |
+| CS | Credentials inside agent processes: threat model and environment scrubbing | M | AC | 6.8 |
+| JD | Judge calls: fast small completions | M | AC | 6.7 |
+| DL | Delegation across providers; review and council | M | FB | 6.9 |
 
 ## 4. Order of work
 
 | Milestone | Contents | Outcome |
 |---|---|---|
-| M0 | B (including the Noli identity change), HS (removal only), and spikes S1 to S4, S6 and S9 to S13 (section 15) | The prototype under Noli's identity, on upstream's latest stable release, with the unsupported drivers gone, CI green and the risky assumptions tested |
-| M1 | P, U | A signed, self-updating desktop app on Linux, macOS and Windows that pairs over Mesh |
-| M2 | MR, MT, FJ (policy domain only) | Paired machines share settings; tools install themselves |
-| M3 | AC, AR, HS (managed homes and settings) | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand |
-| M4 | FB, AE, AM, PW | Turns move to another account or model by themselves |
+| M0 | B (including the Noli identity change), UA, HS (removal only), and spikes S1 to S4, S6 and S9 to S15 (section 15) | The prototype under Noli's identity, on upstream's latest stable release, with the unsupported drivers gone, CI green, every merge audited and the risky assumptions tested |
+| M1 | P, U, HL | A signed, self-updating desktop app on Linux, macOS and Windows that pairs over Mesh. Headless servers install as a service and update on request |
+| M2 | MR, MT, VC, FJ (policy domain only) | Paired machines share settings; tools install themselves, never past a version the fork supports |
+| M3 | AC, AR, CS, HS (managed homes and settings) | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand |
+| M4 | JD first, then FB, AE, AM, PW, DL | Turns move to another account or model by themselves; review and council run across providers |
 | M5 | FG | `gh` and `glab` work on every paired machine with no local login |
-| Any time after M0 | RA | Radio. It touches nothing else and is a good first change |
+| Any time after M0 | RA, VO | Radio and voice. They touch nothing else; radio is a good first change |
 
 M1 comes before the feature work because every later milestone ships through the updater, and because Windows and macOS shape the IPC and signing choices.
 
@@ -177,6 +185,15 @@ One service that installs and updates the binaries the server depends on. It is 
 T3's maintenance code (`apps/server/src/provider/providerMaintenanceRunner.ts:58,70`, `packages/provider-core/src/server/maintenanceResolver.ts:134`, `ProviderLatestVersions.ts:21`) already checks and updates vendor CLIs, and reaches npm, `releases.openai.com` and `downloads.claude.ai` to do it. Make the managed service the installer, and make each driver resolve its binary from the active managed release. There is no user-set binary (section 5.6).
 
 Noli's Gateway notes say managed client upgrades must be coordinated across the fleet, because a credential written by a newer client may not load in an older one. Show version skew in Settings and offer "Update all machines".
+
+**A ceiling on client versions (workstream VC).** The managed service offers a client version only if the fork supports it.
+
+- T3's adapters follow each vendor client closely, and the fork takes only upstream's stable releases. Without a ceiling, a vendor's newest client can outrun the adapter the fork ships.
+- T3 already carries compatibility data per client version in its bundled model manifest (`apps/server/src/provider/ModelManifest.ts:89-99`, `packages/contracts/src/server.ts:220-229`). The fork reads only the bundled copy, so that data arrives with each app release.
+- The offer is the newest client version that this data marks compatible, and nothing newer.
+- The ceiling moves when an upstream stable release is merged and its clients are qualified (section 14).
+- For tools upstream has no data for (`gh`, `glab`, and any harness the manifest omits), the fork keeps its own table in the same form.
+- Noli does this for OMP with one hard ceiling (`noli:crates/noli-server/src/managed_omp.rs:28-32`).
 
 ### 5.5 Fleet journal (workstream FJ)
 
@@ -534,6 +551,63 @@ Port `noli:crates/noli-server/src/auto_model.rs` (461 lines) and the benchmark s
 
 **Difference to state in the UI:** in Noli the planner begins the change before handing off. In the fork it hands off when the plan is complete.
 
+### 6.7 Judge calls (workstream JD)
+
+**The problem.** Auto effort, auto model selection, automatic prewalk, thread titles, commit messages and transcript clean-up each need one small model call. Through a vendor client, T3 starts a new client process for every call, with a 180 s timeout (`apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377`). A judge that slow either delays every turn or always misses its deadline.
+
+**Design.**
+
+1. **Measure first** (spike S14): the time for one short classification on each harness, cold and with a session kept warm.
+2. **One judge service**, `apps/server/src/routing/Judge.ts`, in front of `TextGeneration`. Every caller gives a deadline. A late or failed answer returns "no opinion", and the caller proceeds with its default.
+3. **A warm session per harness.** Keep one idle client session alive for judging and close it after a quiet period. A session that grows history is replaced after a fixed number of calls.
+4. **A second source: a managed API key.** T3 can generate text through a plain model API (`openaiCompatible`, `anthropic`: `apps/server/src/textGeneration/textGeneratorDrivers.ts:266-269`). Give the judge an API-key account from the vault, replicated like any other account. The routing policy's `judge` role says which source leads.
+5. **Deadlines come from the measurement.** The fixed 4 s in section 6.4 is replaced by what S14 finds. The judge runs while the session for the turn is being opened, and its answer is used only if it is back by then.
+6. **Cost is visible.** Judge calls spend subscription allowance. Record them under their own purpose in usage.
+
+If a harness cannot answer fast enough by either route, its automatic features stay off and Settings says why.
+
+### 6.8 Credentials inside agent processes (workstream CS)
+
+**What changed.** In Noli the agent never saw a provider credential: a separate worker held it. In the fork the vendor client is the agent, so its shell and its tools can read what the client's home and environment hold.
+
+**What can be reached**, before spike S15 confirms it:
+
+| Client | Where the credential is | How long it lasts |
+|---|---|---|
+| Claude Code | `CLAUDE_CODE_OAUTH_TOKEN` in the client's environment | An access token; short |
+| Codex | `auth.json` in the account's shadow home | An access token; short |
+| Antigravity | The token file in the account's profile | 60 minutes |
+| Grok Build | `CURSOR_API_KEY` in the client's environment | A key; long |
+| Muse Code, Kiro, fx | Not known until spikes S11 to S13 | Not known |
+| `gh`, `glab` | The profile's config file | GitHub: long `[INFERENCE]`. GitLab: about two hours `[INFERENCE]` |
+
+**Rules.**
+
+- A session never holds a refresh token (section 6.1).
+- When a client accepts a credential by file or by environment, use the file. An environment variable is inherited by every process the agent starts.
+- When a client can keep its own environment away from the tools it runs, switch that on.
+- For a vendor whose sign-in mints a key, prefer one key per machine if the vendor allows it, so one machine can be cut off without signing the others out.
+- Write the result down where a user can read it: what an agent on each harness can reach, and for how long.
+
+**Spike S15** produces that table from the running clients. The threat model is written before accounts ship in M3.
+
+### 6.9 Delegation, review and council (workstream DL)
+
+**What is lost.** In Noli a thread's subagents could run on another provider, through roles. A vendor harness keeps its own subagents inside that vendor. With OpenCode and Pi removed, nothing in the fork can run a metered API key outside the seven vendors, an OpenAI-compatible endpoint, OpenRouter or a local model. Say so in the release notes.
+
+**What T3 gives in exchange.** Agents get tools that start work on any provider (`apps/server/src/mcp/toolkits/orchestrator/tools.ts:78-96,229`):
+
+- `delegate_task` starts a child agent from a task text alone, on a chosen provider and model, optionally in its own worktree.
+- `orchestrator_capabilities` lists the providers, models and options it accepts.
+- `create_threads` opens new top-level threads.
+
+**Design.**
+
+- The resolver of section 6.1 runs for delegated children too. A child gets account routing and the fallback of section 6.3.
+- The routing policy gains the roles `review` and `council-1` to `council-3`, each a provider and a model. As in Noli, council roles must be configured one by one, and an unconfigured one is not replaced by the default (`noli:crates/noli-server/src/model_roles.rs`).
+- A read-only agent tool returns the resolved roles, as Noli's `noli_model_roles` does, so an agent can hand a role to `delegate_task`.
+- Noli's review and council skills are rewritten for these tools. That is the part of section 12, items 3 and 4, this workstream covers.
+
 ## 7. Forge (workstream FG)
 
 **Direction.** Stop where Noli's forge and Tasks are today. Treat `gh` and `glab` the way section 6 treats Claude Code and Codex: a managed binary, a private profile per account, credentials in the vault, replicated over Mesh, one refresher.
@@ -650,9 +724,23 @@ Do them in Noli's order: Linux first, then Windows and macOS.
 
 Section 5.4. Noli shows them in the same **Software updates** surface as the app, one row per tool and per machine (`noli:app/src/lib/software-updates.svelte.ts:9-19`).
 
-### 8.4 Servers on other machines
+### 8.4 Headless and remote machines (workstream HL)
 
-Noli's updater does not cover headless or remote servers; they are reinstalled by hand. Base T3 could update them (`base:apps/server/src/cli/update.ts`, `base:apps/server/src/desktopUpdate/`). That is not a port and is not in M1. If it is wanted later, verify server archives with the same manifest and key. The version handshake of section 5.2 tells the user which side to update.
+**In Noli** the headless server is a normal install (`noli:README.md:46-58`): an archive per system with `serve`, `start`, `status` and `stop`; a script that installs a systemd user service without sudo; a `.deb`; and pairing from the terminal, with `mesh approve <request> --fleet-sync`. Its updater does not cover these machines; they are reinstalled by hand.
+
+**In the fork today** the server runs headless (`node apps/server/dist/bin.mjs serve`) and has the Mesh commands (`apps/server/src/cli/mesh.ts`). There is no package, no service and no update. Base T3's service and launcher went out with T3 Connect.
+
+**Why it cannot wait.** A client and a server must carry the same protocol number exactly (`packages/contracts/src/environment.ts:15`, `packages/contracts/src/environmentHttp.ts:114`). When a release changes it, every machine that cannot update itself becomes unreachable.
+
+**Design.**
+
+1. **Package.** One archive per system holding the server, its runtime and the Mesh helper. It is listed in `SHA256SUMS` and in the updater manifest, as a new kind of target beside the five desktop ones (section 8.1).
+2. **Service.** A systemd user unit on Linux, installed without sudo as Noli's script does. A launchd agent on macOS. On Windows the server refuses to run elevated, as Noli's does (`noli:crates/noli-server/src/elevation.rs`).
+3. **Enrolment from the terminal.** `mesh login`, `mesh status`, `mesh approve <request> --fleet-sync` (section 5.2).
+4. **Update.** `noli update` verifies the archive against the same signed manifest and key as the desktop app, keeps the previous install, restarts the service, and checks the server reports the new version. It keeps the journal and recovery rules of section 8.1.
+5. **Update from another machine.** A paired controller with full control can ask a server to update. Settings shows one button per machine and "Update all".
+6. **The update request must survive a protocol change.** Serve it on its own small Mesh route beside `/api/mesh/session`, outside the versioned protocol, so an older server can still be told to update.
+7. **When the numbers differ**, the client says which machine is behind and offers the update, never a bare connection error.
 
 ### 8.5 Signing and call-outs
 
@@ -718,7 +806,9 @@ Upstream T3 builds for both (`PLATFORM_CONFIG` at `scripts/build-desktop-artifac
 - Remove T3's account and relay code from the app, and its relay push notifications. Nothing replaces remote push in the first version.
 - Mesh Core's rules: one Go runtime and one node per process; a key protector and a state directory kept out of backups; Android reports its network before the first enable; suspend within 60 s of going to the background.
 
-## 11. Radio (workstream RA)
+## 11. Radio and voice
+
+### 11.1 Radio (workstream RA)
 
 An internet radio player in the sidebar, off by default. Noli adapted it from the hermes-agent desktop radio (MIT, Nous Research). Keep `noli:packages/presentation/src/radio/LICENSE` beside the code and list it in the licences panel.
 
@@ -734,6 +824,30 @@ An internet radio player in the sidebar, off by default. Noli adapted it from th
 - **Level meter.** Noli decodes the stream a second time in Rust only to draw levels, because a page cannot read samples from another origin's stream. `player.ts` runs without native samples (`nativeSamplesAvailable`). Ship without them; add a desktop sampler later if the meter matters.
 - **Network.** It connects to the stream hosts (Nightride FM, Radio Paradise, KEXP and others) and to MusicBrainz for artist lookups, only while in use. Add both to the list of things the fork reaches on user action.
 
+### 11.2 Voice input (workstream VO)
+
+**Decided by the owner.** Speech-to-text runs locally, as in Noli. T3 has a local engine, so the fork uses T3's. T3's cloud engines stay as an option.
+
+What follows was read from the code. Voice was not exercised in the prototype, which ran without a microphone.
+
+| | T3, in the fork | Noli |
+|---|---|---|
+| Engine | `transcribe-cpp` 0.4.1, shipped inside the app (`apps/server/package.json:82`, `scripts/build-desktop-artifact.ts:2476`) | The same engine, 0.3.0 |
+| Models | 59 pinned files from Handy's set: Parakeet, Whisper, Moonshine, Canary and others. Each has a Hugging Face revision, a size and a SHA-256 (`apps/server/src/speech/catalog.json`, `SpeechModelStore.ts:125-147,312`) | Two Parakeet models, pinned the same way. Both are in T3's catalog as the same files |
+| Default model | Parakeet Unified EN 0.6B, English only (`apps/server/src/speech/model.ts:29`) | Parakeet TDT 0.6B v3, 25 languages |
+| Where it runs | On the server of the environment the user picks in Voice settings; or Apple Speech on a Mac, on the device; or a cloud provider (`apps/web/src/speech/useEnvironmentSpeechInput.ts:117-150`) | Always on the device at the keyboard, even for a thread on another machine |
+| Cloud engines | OpenAI, xAI, OpenRouter and ElevenLabs, with the user's key (`packages/contracts/src/speech.ts:12`) | None |
+| Systems | macOS arm64 and x64, Windows x64, Linux x64 and arm64 with glibc (`apps/server/src/speech/platform.ts`) | The desktop app |
+
+**To make it behave like Noli:**
+
+- **This device by default.** Voice setup preselects the desktop's own server, so audio stays on the machine at the keyboard, including for a thread on another machine. Another machine or a cloud engine is a choice the user makes, never a default.
+- **Noli's default model**, Parakeet TDT v3.
+- **Model downloads** come from Hugging Face the first time a model is chosen, pinned and verified as they are now. Transcription itself needs no network. List Hugging Face among the destinations the fork reaches on user action.
+- **Transcript clean-up** (`apps/server/src/textGeneration/TranscriptionPostProcessing.ts`) is a small model call and goes through the judge service of section 6.7.
+
+**Read-aloud is a separate T3 feature with one problem.** Its engine library is downloaded at run time from a release of T3's own `audio.cpp` build (`packages/audio-cpp/src/runtime.ts:1-2,28`), pinned by SHA-256. Under section 5.7 it cannot come from there. Host the same pinned files in Noli's releases, or build them there. Until one of those is done, read-aloud is off. Speech-to-text does not depend on it.
+
 ## 12. What else in Noli is worth porting
 
 Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature comparison.
@@ -748,7 +862,7 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 | 6 | Mesh extras | QR pairing hint (needed by mobile), presence and device kinds, machine or fleet scope for settings | `crates/noli-mesh/src/pairing_hint.rs`, `mesh_presence.rs` (527 lines), `noli_preferences.rs` | Absent |
 | 7 | Context references between machines | Read a thread on another machine with authority the target issues, without a tunnel | `context_references.rs`, `context_resources.rs` | T3 has local thread references and thread handoff between linked environments. The fork does not serve the helper's context endpoint |
 | 8 | Linux packaging and the headless server | Flatpak, `.deb`, a server archive and a user service | `app/scripts/package-flatpak.ts`, `package-deb.ts`, `package-server.ts`, `headless-user-service.sh` | AppImage only |
-| 9 | Pinned dictation models | Speech models pinned by digest | `app/src-tauri/src/dictation-models.json` | T3 has dictation and downloads models from Hugging Face on demand |
+| 9 | Voice | Local speech-to-text as in Noli | `app/src-tauri/src/dictation.rs`, `dictation-models.json` | T3 already has it, on the same engine with pinned models. Scheduled as workstream VO (section 11.2) |
 | 10 | OS keychain for server secrets | Section 5.3 | `crates/noli-server/src/secrets.rs`, `crates/noli-platform/src/credentials.rs` | Files |
 | 11 | Provider marks | Marks for Claude, Codex, DeepSeek, Qwen, Mistral and custom endpoints, with each owner's recolouring limits recorded | `packages/presentation/src/brand/provider-marks.ts`, `brand/LICENSE` | T3 has its own provider icons |
 
@@ -781,7 +895,11 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
 - **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managed}`, `apps/web/src/{mesh,radio}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
 - **Own storage.** A separate SQLite file for fork tables (section 5.5).
 - **Contracts.** Prefer optional fields to new variants in shared schemas.
-- **At each stable release:** import the tag, run the script, merge, run the gates, release. Keep `git rerere` on.
+- **At each stable release:** import the tag, run the script, merge, run the audit below, raise the client ceilings (section 5.4), release. Keep `git rerere` on.
+- **Audit every merge (workstream UA).** Upstream adds telemetry events, relay dependencies and remote fetches continuously. A merge is not finished until three things pass in CI:
+  1. The removal and rename gates (`.noli-prototype/checks/gate.mjs`).
+  2. The identity check of section 5.7.
+  3. An outbound capture of a scripted session (`.noli-prototype/checks/outbound.mjs`), compared with a checked-in list of allowed destinations. A new destination fails the merge until it is removed, or added to the list on purpose.
 - **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`.
 
 ## 15. Spikes to run in M0
@@ -802,6 +920,8 @@ Each is small, and each can change a design above.
 | S11 | Muse Code: sign in inside a home Noli sets, take the credential out, and use it on a second machine | Sessions run on both; nothing in the OS keyring; nothing read from the user's home | Muse Code accounts are "This machine only" |
 | S12 | Kiro: the same, and switch off its background self-update | As S11, and the managed version stays the installed one | Kiro accounts are "This machine only"; version skew is shown, not prevented |
 | S13 | fx: the same with `FX_HOME`, once for `fx login codex` and once for `fx login grok` | As S11 for both backends | fx accounts are "This machine only" |
+| S14 | Judge speed: one short classification through each harness, cold and with a session kept warm | The warm call answers in time to set effort before a turn starts | A managed API key serves the judge, or that harness's automatic features stay off |
+| S15 | Credential reach: from inside a tool call on each harness, print the environment and try to read the credential | A table of what an agent can reach on each harness, and for how long | Nothing to fall back to: the table is the result, and section 6.8 is written from it |
 
 ## 16. Decisions
 
@@ -822,34 +942,37 @@ Each is small, and each can change a design above.
 | Forge writes | No approval |
 | Identity | Noli only, with credit only where required. Not to be asked again: when in doubt, it becomes Noli's |
 | Antigravity sign-in | Kept in this repository and adopted by the fork's driver (section 5.6) |
+| Review gaps 1 to 6 | Each is a workstream: JD, HL, VC, CS, DL and UA |
+| Voice | Local speech-to-text as in Noli, on T3's engine. T3's cloud engines stay as an option |
 
 **Assumed, not asked:**
 
 - The updater reuses Noli's existing signing key, and Windows ships unsigned as Noli does today (section 8.5).
 - Workspace packages take the scope `@noli/`, the home directory is `~/.noli` and the command is `noli` (section 5.7).
 - Antigravity's two Google Cloud sign-in methods are left out of the first version (section 5.6).
+- Voice defaults to Noli's model, Parakeet TDT v3. Read-aloud stays off until its engine library is hosted or built in Noli's own releases (section 11.2).
 
 ## 17. Gaps found on review
 
-A review of this plan against both codebases, made after the decisions above. None of these has a workstream yet.
+A review of this plan against both codebases, made after the decisions above.
 
-**These change a design above or need their own workstream:**
+**Gaps 1 to 6 are now workstreams**, by the owner's decision:
 
-| # | Gap | Evidence | What it needs |
+| # | Gap | Workstream | Section |
 |---|---|---|---|
-| 1 | **Small completions are slow.** Auto effort, auto model, auto-prewalk, titles and commit messages all need a quick model call. Through a vendor client, each call starts a new client process, with a 180 s timeout. The 4 s limit in section 6.4 would mostly be missed `[INFERENCE]`, and the feature would silently do nothing | `apps/server/src/textGeneration/ClaudeTextGeneration.ts:45,335-380`, `CodexTextGeneration.ts:41,341-377` | Measure it per harness first. Then keep one warm judging session per harness, or give the judge a managed API-key generator (`apps/server/src/textGeneration/textGeneratorDrivers.ts:266-269`) |
-| 2 | **Headless and remote machines have no install or update path.** Noli treats the headless server as a first-class install. Here, section 8.4 defers remote updates and nothing schedules a server package or a service. The client and server must also agree on one protocol number exactly, so a protocol change strands every machine that cannot update itself | `packages/contracts/src/environment.ts:15`, `environmentHttp.ts:114`; `noli:README.md`, "Headless server" | A workstream before M2: a server archive and service unit, enrolment from the terminal, and an update that a paired machine can trigger |
-| 3 | **No ceiling on client versions.** Managed tools offer the publisher's latest. T3's adapters follow each client closely, and this fork only takes upstream's stable releases, so a new client can outrun the adapter the fork ships | Section 5.4; T3 already carries per-version advisories (`packages/contracts/src/server.ts:220-229`) | Offer only client versions that the merged upstream release supports. Raise the ceiling when a release is merged and qualified |
-| 4 | **Credentials sit inside processes the agent controls.** In Noli the agent never saw a provider credential: a separate worker held it. Here the vendor client is the agent, and its shell can read its own home and environment. Access tokens are short-lived, but Grok Build's key and GitHub tokens are not | Sections 6.1 and 7 | A written threat model. Remove credentials from the environment a client passes to its tools wherever the client allows it. Never place a long-lived key where a short-lived one works |
-| 5 | **More is lost with the gateway than section 13 says.** With OpenCode and Pi removed, nothing can run a metered API key outside the seven vendors, an OpenAI-compatible endpoint, OpenRouter or a local model. A subagent on another provider inside one thread is also gone; T3's agent tools `delegate_task` and `create_threads` are the nearest replacement | `apps/server/src/provider/builtInDrivers.ts:31-42`; `apps/server/src/mcp/toolkits/orchestrator/` | Say so in the release notes. Build review and council on those two tools |
-| 6 | **Upstream is not re-audited at each merge.** Upstream adds telemetry events and relay dependencies continuously. The plan says to run the gates but does not make the outbound capture one of them | `.noli-prototype/checks/outbound.mjs`, `checks/gate.mjs` | Run the removal gates and the outbound capture on every stable merge, and fail the merge on a new destination |
+| 1 | Small model calls are slow through a vendor client | JD | 6.7 |
+| 2 | Headless and remote machines have no install or update path | HL | 8.4 |
+| 3 | No ceiling on client versions | VC | 5.4 |
+| 4 | Credentials sit inside processes the agent controls | CS | 6.8 |
+| 5 | More is lost with the gateway than section 13 says | DL | 6.9 |
+| 6 | Upstream is not re-audited at each merge | UA | 14 |
 
 **These are used today and are in no milestone:**
 
 | # | Gap | Where the plan leaves it |
 |---|---|---|
 | 7 | Thread references between machines | Section 12, item 7 |
-| 8 | Skill installation, the bundled skills, and the review and council roles | Section 12, items 3 and 4 |
+| 8 | Skill installation and the bundled skills. The review and council roles, and the two skills that use them, moved to workstream DL | Section 12, item 3 |
 | 9 | Usage and cost across the fleet | Section 12, item 5 |
 
 **The rest of T3 was never audited.** This plan lists what to port from Noli and which harness drivers to remove. It does not decide the rest of what the fork inherits:
