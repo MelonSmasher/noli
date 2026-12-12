@@ -25,6 +25,7 @@ import { msg, useGT } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useDictationRecordingSignal } from "~/radio/dictation";
 import { toastManager } from "../components/ui/toast";
 import { m } from "../i18n/messages";
 import {
@@ -235,6 +236,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     input.ownerKey,
   );
   const state = owns ? snapshot.state : IDLE_VOICE_STATE;
+  useDictationRecordingSignal(state.phase === "recording");
   // One microphone: another draft's recording leaves this editor without voice input until it ends.
   const busyElsewhere = !owns && voiceInputBlocksSubmission(snapshot.state);
 

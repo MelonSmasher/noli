@@ -35,6 +35,13 @@
       "noticeFile": "apps/web/src/components/files/office/LICENSE.opencode"
     },
     {
+      "name": "hermes-agent desktop radio",
+      "bundles": ["web"],
+      "license": "MIT",
+      "sourceUrl": "https://github.com/NousResearch/hermes-agent",
+      "noticeFile": "apps/web/src/radio/LICENSE.hermes-agent"
+    },
+    {
       "bundles": ["desktop", "web"],
       "license": "MIT",
       "name": "Ionic keyboard assist",

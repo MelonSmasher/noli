@@ -42,6 +42,7 @@ import { SidebarDesktopUpdateNotice } from "~/updates/SidebarDesktopUpdateNotice
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { RadioTool } from "~/radio/RadioTool";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -305,6 +306,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
         </>
       )}
+      <RadioTool />
       <SidebarThreadUndoNotice />
     </SidebarMenu>
   );

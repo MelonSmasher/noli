@@ -512,6 +512,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
   {
+    id: "radio",
+    title: msg("Radio"),
+    to: "/settings/general",
+    searchTerms: [msg("radio music stream station sidebar")],
+  },
+  {
     id: "project-order",
     title: msg("Project order"),
     to: "/settings/general",
