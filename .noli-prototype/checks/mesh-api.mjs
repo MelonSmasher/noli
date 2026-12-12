@@ -415,7 +415,13 @@ if (step === "helper-stop") {
   const pid = helperPid(side);
   const stoppedAt = Date.now();
   process.kill(pid, "SIGTERM");
+  // Ping as the client does (packages/client-runtime/src/rpc/session.ts: every 5 s). A flow the
+  // dead helper held then fails on the next write; without traffic it can stay half-open.
+  const pinger = setInterval(() => {
+    if (socket.readyState === WebSocket.OPEN) socket.send('{"_tag":"Ping"}');
+  }, 5000);
   const closedAt = await Promise.race([closed, sleep(30000).then(() => null)]);
+  clearInterval(pinger);
   assert(
     closedAt !== null,
     closedAt === null
