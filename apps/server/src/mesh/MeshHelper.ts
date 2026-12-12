@@ -33,8 +33,9 @@ const TAILSCALE_ENVIRONMENT = [
 ];
 
 /**
- * The pinned helper: the copy the desktop app ships, an explicit path, or the copy
- * `node mesh/stage-helper.ts` verified in a checkout. Never a system `tailscale`.
+ * The pinned helper: the copy the desktop app ships, an explicit path, the copy beside the
+ * packaged `noli` executable, or the copy `node mesh/stage-helper.ts` verified in a checkout.
+ * Never a system `tailscale`.
  */
 const resolveHelperBinary = Effect.fn("MeshHelper.resolveHelperBinary")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -42,6 +43,9 @@ const resolveHelperBinary = Effect.fn("MeshHelper.resolveHelperBinary")(function
   const candidates = [
     (yield* ServerConfig.ServerConfig).meshHelperPath,
     (yield* HostProcess.Environment).NOLI_MESH_BINARY,
+    (yield* HostProcess.IsExecutable)
+      ? NodePath.join(NodePath.dirname(yield* HostProcess.ExecutablePath), name)
+      : undefined,
     NodePath.resolve(import.meta.dirname, "../../../mesh/staged", name),
     NodePath.resolve(import.meta.dirname, "../../../../mesh/staged", name),
   ];

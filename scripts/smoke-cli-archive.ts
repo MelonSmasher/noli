@@ -41,15 +41,12 @@ const runExecutable = Effect.fn("runExecutable")(function* (
   executable: string,
   args: ReadonlyArray<string>,
   cwd: string,
+  // Isolate system Node and inherited launcher context from the archive smoke check.
+  env: Record<string, string> = { PATH: "", HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd },
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
-    ChildProcess.make(executable, args, {
-      cwd,
-      // Isolate system Node and inherited launcher context from the archive smoke check.
-      env: { PATH: "", HOME: cwd, USERPROFILE: cwd, TMPDIR: cwd, TEMP: cwd },
-      extendEnv: false,
-    }),
+    ChildProcess.make(executable, args, { cwd, env, extendEnv: false }),
   );
   const [stdout, stderr, exitCode] = yield* Effect.all(
     [collect(child.stdout), collect(child.stderr), child.exitCode.pipe(Effect.map(Number))],
@@ -97,18 +94,36 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   }
   const contentDir = path.join(scratch, root);
   const executable = path.join(contentDir, platform === "win32" ? "noli.exe" : "noli");
+  const meshHelper = path.join(contentDir, platform === "win32" ? "noli-mesh.exe" : "noli-mesh");
+  const installer = path.join(contentDir, "install.sh");
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [
     executable,
+    meshHelper,
+    path.join(contentDir, "LICENSE"),
+    path.join(contentDir, "NOTICE"),
+    path.join(contentDir, "mesh/LICENSE"),
+    path.join(contentDir, "mesh/notices"),
     path.join(contentDir, "client/index.html"),
     path.join(contentDir, "client/.vite/manifest.json"),
     ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
+    ...(platform === "win32" ? [] : [installer]),
   ]) {
     if (!(yield* fs.exists(required))) {
       return yield* new CliArchiveSmokeError({
         step: "checking the archive layout",
         detail: `missing ${path.relative(contentDir, required)}`,
       });
+    }
+  }
+  if (platform !== "win32") {
+    for (const required of [meshHelper, installer]) {
+      if (((yield* fs.stat(required)).mode & 0o111) === 0) {
+        return yield* new CliArchiveSmokeError({
+          step: "checking the archive layout",
+          detail: `${path.relative(contentDir, required)} is not executable`,
+        });
+      }
     }
   }
 
@@ -136,12 +151,38 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
+  const home = path.join(scratch, "home");
+  yield* fs.makeDirectory(home);
+  // install.sh lays out ~/.local in this temp HOME; the service step needs a user session.
+  const installedExecutable = path.join(home, ".local/bin/noli");
+  if (platform !== "win32") {
+    const install = yield* runExecutable("/bin/sh", [installer], contentDir, {
+      PATH: "/usr/bin:/bin",
+      HOME: home,
+      TMPDIR: scratch,
+      NOLI_INSTALL_SKIP_SERVICE: "1",
+    });
+    if (install.exitCode !== 0) {
+      return yield* new CliArchiveSmokeError({
+        step: "running install.sh",
+        detail: `exit ${String(install.exitCode)}\n${install.stdout}${install.stderr}`,
+      });
+    }
+    const installedVersion = yield* runExecutable(installedExecutable, ["--version"], home);
+    if (installedVersion.exitCode !== 0 || !installedVersion.stdout.includes(input.expectVersion)) {
+      return yield* new CliArchiveSmokeError({
+        step: "running --version through ~/.local/bin/noli",
+        detail: `exit ${String(installedVersion.exitCode)}\n${installedVersion.stdout}${installedVersion.stderr}`,
+      });
+    }
+  }
+  const served = platform === "win32" ? executable : installedExecutable;
+
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
-  const home = path.join(scratch, "home");
   const server = yield* spawner.spawn(
-    ChildProcess.make(executable, ["serve", "--port", String(port), "--no-browser"], {
-      cwd: contentDir,
+    ChildProcess.make(served, ["serve", "--port", String(port), "--no-browser"], {
+      cwd: home,
       env: {
         PATH: "",
         HOME: home,
@@ -153,8 +194,21 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
       extendEnv: false,
     }),
   );
+  let serverOutput = "";
   const output = yield* Effect.forkScoped(
-    Effect.all([collect(server.stdout), collect(server.stderr)]),
+    Effect.forEach(
+      [server.stdout, server.stderr],
+      (stream) =>
+        stream.pipe(
+          Stream.decodeText(),
+          Stream.runForEach((chunk) =>
+            Effect.sync(() => {
+              serverOutput += chunk;
+            }),
+          ),
+        ),
+      { concurrency: "unbounded" },
+    ),
   );
   const httpClient = yield* HttpClient.HttpClient;
   // Probes can hang during server initialization; bound each request.
@@ -163,30 +217,45 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     Effect.timeout(Duration.seconds(2)),
     Effect.orElseSucceed(() => false),
   );
-  const pollUntilReady = Effect.gen(function* () {
-    while (!(yield* probe)) {
-      yield* Effect.sleep(Duration.millis(250));
-    }
-    return true;
+  const pollUntil = Effect.fn("smokeCliArchive.pollUntil")(function* (
+    done: Effect.Effect<boolean>,
+    seconds: number,
+  ) {
+    return yield* Effect.gen(function* () {
+      while (!(yield* done)) {
+        yield* Effect.sleep(Duration.millis(250));
+      }
+      return true;
+    }).pipe(
+      Effect.timeout(Duration.seconds(seconds)),
+      Effect.orElseSucceed(() => false),
+    );
   });
-  const ready = yield* pollUntilReady.pipe(
-    Effect.timeout(Duration.seconds(30)),
-    Effect.orElseSucceed(() => false),
-  );
+  const ready = yield* pollUntil(probe, 30);
+  // The server finds the helper beside its own executable, as it will once installed.
+  const meshStarted =
+    ready &&
+    (yield* pollUntil(
+      Effect.sync(() => serverOutput.includes("Noli Mesh helper started")),
+      10,
+    ));
   yield* server.kill({ killSignal: "SIGTERM" }).pipe(Effect.ignore);
   yield* server.exitCode.pipe(Effect.timeout(Duration.seconds(10)), Effect.ignore);
-  const [stdout, stderr] = yield* Fiber.join(output).pipe(
-    Effect.timeout(Duration.seconds(5)),
-    Effect.orElseSucceed(() => ["", ""] as const),
-  );
+  yield* Fiber.join(output).pipe(Effect.timeout(Duration.seconds(5)), Effect.ignore);
   if (!ready) {
     return yield* new CliArchiveSmokeError({
-      step: "serving from the extracted archive",
-      detail: `no 200 from / within 30s\n${stdout}${stderr}`,
+      step: `serving from ${path.relative(scratch, served)}`,
+      detail: `no 200 from / within 30s\n${serverOutput}`,
+    });
+  }
+  if (!meshStarted) {
+    return yield* new CliArchiveSmokeError({
+      step: `starting the Mesh helper from ${path.relative(scratch, served)}`,
+      detail: `no "Noli Mesh helper started" within 10s\n${serverOutput}`,
     });
   }
   yield* Effect.log(
-    `[cli-smoke] ${root}: --version passed, and serve answered on ${String(port)}.`,
+    `[cli-smoke] ${root}: --version passed${platform === "win32" ? "" : ", install.sh installed it into a temp HOME"}, serve answered on ${String(port)} and started noli-mesh.`,
   );
 });
 

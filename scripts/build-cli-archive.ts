@@ -24,8 +24,10 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 import {
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
+  meshHelperExecutableName,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
+  stageMeshHelperResource,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
@@ -584,6 +586,39 @@ const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
   yield* Effect.log("[cli-archive] Signed noli.exe (Azure Trusted Signing).");
 });
 
+/**
+ * The pinned Mesh helper sits beside `noli`, where the packaged server looks for it; its licence
+ * and notices go in `mesh/`. `install.sh` copies this folder into `~/.local/lib/noli/<version>`.
+ */
+const stageHeadlessFiles = Effect.fn("stageHeadlessFiles")(function* (input: {
+  readonly repoRoot: string;
+  readonly contentDir: string;
+  readonly platform: BuildPlatform;
+  readonly arch: BuildArch;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  yield* stageMeshHelperResource({
+    stageResourcesDir: input.contentDir,
+    platform: input.platform,
+    arch: input.arch,
+    verbose: false,
+  });
+  const helperName = meshHelperExecutableName(input.platform);
+  yield* fs.rename(
+    path.join(input.contentDir, "mesh", helperName),
+    path.join(input.contentDir, helperName),
+  );
+  for (const file of ["LICENSE", "NOTICE"]) {
+    yield* fs.copyFile(path.join(input.repoRoot, file), path.join(input.contentDir, file));
+  }
+  if (input.platform !== "win") {
+    const installer = path.join(input.contentDir, "install.sh");
+    yield* fs.copyFile(path.join(input.repoRoot, "scripts/headless/install.sh"), installer);
+    yield* fs.chmod(installer, 0o755);
+  }
+});
+
 const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
@@ -646,6 +681,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     arch: input.arch,
     version: input.version,
   });
+  yield* stageHeadlessFiles({ repoRoot, contentDir, platform: input.platform, arch: input.arch });
 
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
@@ -715,8 +751,14 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 const command = Command.make(
   "build-cli-archive",
   {
-    platform: Flag.Literals("platform", BuildPlatform.literals),
-    arch: Flag.Literals("arch", BuildArch.literals),
+    platform: Flag.Literals("platform", BuildPlatform.literals).pipe(
+      Flag.withDescription("Noli ships linux (x64) and mac (arm64); win is unsupported."),
+    ),
+    arch: Flag.Literals("arch", BuildArch.literals).pipe(
+      Flag.withDescription(
+        "Noli ships x64 on linux and arm64 on mac; other arches are unsupported.",
+      ),
+    ),
     version: Flag.String("version").pipe(
       Flag.withDescription("Release version for the archive name."),
     ),
