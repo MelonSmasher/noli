@@ -18,7 +18,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
 
 ## 1. The decisions this plan makes
 
-Each is argued in the section named. Section 16 records what the owner has decided and what is still open.
+Each is argued in the section named. Section 16 records what the owner has decided and what this plan assumed without asking.
 
 1. **Routing moves from requests to turns** (section 2). Noli routes every model request through a gateway. T3 has no gateway: it runs each vendor's own agent. Accounts, fallback, effort, model choice and prewalk are therefore decided once per turn, in the orchestrator.
 2. **Rewrite in TypeScript inside the T3 server. Do not embed the Rust gateway** (section 2).
