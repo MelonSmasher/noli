@@ -20,6 +20,7 @@ import {
 
 import * as HostProcess from "@noli/shared/HostProcess";
 import { parseGitRemoteHost } from "@noli/source-control-core/shared/definition";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import {
   decodeGitLabMergeRequestJson,
@@ -55,7 +56,7 @@ export class GitLabCliUnavailableError extends Schema.TaggedError<GitLabCliUnava
   gitLabCliExecutionErrorContext,
 ) {
   get detail(): string {
-    return "GitLab CLI (`glab`) is required but not available on PATH.";
+    return ManagedCli.notInstalledDetail("glab");
   }
 
   override get message(): string {
@@ -522,7 +523,13 @@ export const hostOf = (value: string) =>
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const { process } = yield* SourceControlHost.SourceControlHost;
+  const sourceControlHost = yield* SourceControlHost.SourceControlHost;
+  // glab comes from its managed release; `PATH` is never asked.
+  const process = ManagedCli.managedProcess(
+    yield* ManagedCli.ManagedCli,
+    "glab",
+    sourceControlHost.process,
+  );
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* HostProcess.Environment;
   const defaultGitLabHost = defaultHost(environment);

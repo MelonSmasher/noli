@@ -1,4 +1,5 @@
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -14,8 +15,9 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const fallback = yield* HttpClient.HttpClient;
     const host = yield* SourceControlHost.SourceControlHost;
+    const process = ManagedCli.managedProcess(yield* ManagedCli.ManagedCli, "gh", host.process);
     const cwd = yield* HostProcess.WorkingDirectory;
-    const socketPath = yield* host.process
+    const socketPath = yield* process
       .run({
         operation: "GitHubHttpClient.config",
         command: "gh",

@@ -8,7 +8,10 @@ import {
 } from "@noli/source-control-core/server/discovery";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
-import { processOutput } from "@noli/source-control-testing/TestSourceControlHost";
+import {
+  layer as testSourceControlHost,
+  processOutput,
+} from "@noli/source-control-testing/TestSourceControlHost";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -130,4 +133,57 @@ self-hosted.example.test
     assert.strictEqual(verdict.provider?.kind, "gitlab");
     assert.strictEqual(verdict.settled, true);
   }),
+);
+
+it.effect("asks glab's managed release, never PATH, and reports none as not installed", () =>
+  Effect.gen(function* () {
+    const commands: Array<string> = [];
+    const discover = (release: string | null) =>
+      GitLabSourceControlProvider.makeDiscovery.pipe(
+        Effect.provide(
+          testSourceControlHost({
+            managedCli: () => release,
+            process: {
+              run: ({ command, args }) =>
+                Effect.sync(() => {
+                  commands.push(command);
+                  return args[0] === "--version"
+                    ? processOutput("glab 1.138.0\n")
+                    : processOutput("", { exitCode: ChildProcessSpawner.ExitCode(1) });
+                }),
+            },
+          }),
+        ),
+      );
+    const remoteUrl = "https://code.example.test/group/project.git";
+    const remote = parseGitRemoteHost(remoteUrl);
+    assert.ok(remote);
+
+    const missing = yield* discover(null);
+    assert.strictEqual(missing.type, "managed-cli");
+    if (missing.type !== "managed-cli") return;
+    const item = yield* missing.probe("/repo");
+    assert.strictEqual(item.status, "missing");
+    assert.include(item.installHint, "`glab` is not installed");
+    const claimed = yield* missing.refineUnknownRemote({
+      cwd: "/repo",
+      context: { provider: unknownRemoteProvider(remote), remoteName: "origin", remoteUrl },
+    });
+    assert.isNull(claimed);
+    assert.deepStrictEqual(commands, []);
+
+    const release = "/base/managed/glab/releases/1.138.0-id/files/bin/glab";
+    const installed = yield* discover(release);
+    if (installed.type !== "managed-cli") return;
+    const available = yield* installed.probe("/repo");
+    assert.strictEqual(available.status, "available");
+    assert.strictEqual(available.executable, "glab");
+    assert.isAbove(commands.length, 0);
+    assert.isTrue(commands.every((command) => command === release));
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(SpawnExecutableResolution, async (command) =>
+      command.startsWith("/") ? command : undefined,
+    ),
+  ),
 );

@@ -13,6 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 
+import * as ServerManagedCli from "./ServerManagedCli.ts";
 import * as ServerSourceControlHost from "./ServerSourceControlHost.ts";
 import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 
@@ -115,5 +116,6 @@ export const make = Effect.gen(function* () {
 
 export const layer = Layer.effect(SourceControlDrivers, make).pipe(
   Layer.provideMerge(ServerSourceControlHost.layer),
+  Layer.provideMerge(ServerManagedCli.layer),
   Layer.provideMerge(SourceControlRateLimit.layer),
 );

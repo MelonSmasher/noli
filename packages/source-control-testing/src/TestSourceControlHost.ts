@@ -8,6 +8,7 @@ import {
   VcsProcessSpawnError,
 } from "@noli/contracts";
 import { applyServerSettingsPatch } from "@noli/shared/serverSettings";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,7 +22,14 @@ export interface TestSourceControlHostOptions {
   readonly settings?: ServerSettings;
   readonly process?: Partial<SourceControlHost.SourceControlHost["Service"]["process"]>;
   readonly git?: Partial<SourceControlHost.SourceControlHost["Service"]["git"]>;
+  /** The managed executable of each host CLI; by default its bare name, so runs keep `command`. */
+  readonly managedCli?: (tool: ManagedCli.ManagedCliTool) => string | null;
 }
+
+export type TestSourceControlHostServices =
+  | SourceControlHost.SourceControlHost
+  | ManagedCli.ManagedCli
+  | TestSourceControlHostSettings;
 
 export class TestSourceControlHostSettings extends Context.Service<
   TestSourceControlHostSettings,
@@ -51,7 +59,7 @@ const failingGit: Git = {
 
 export const layer = (
   options: TestSourceControlHostOptions = {},
-): Layer.Layer<SourceControlHost.SourceControlHost | TestSourceControlHostSettings> =>
+): Layer.Layer<TestSourceControlHostServices> =>
   Layer.effectContext(
     Effect.gen(function* () {
       const settings = yield* Ref.make(options.settings ?? DEFAULT_SERVER_SETTINGS);
@@ -66,7 +74,9 @@ export const layer = (
         },
         git: { ...failingGit, ...options.git },
       });
+      const resolve = options.managedCli ?? ((tool: ManagedCli.ManagedCliTool) => tool);
       return Context.make(SourceControlHost.SourceControlHost, host).pipe(
+        Context.add(ManagedCli.ManagedCli, { resolve: (tool) => Effect.succeed(resolve(tool)) }),
         Context.add(TestSourceControlHostSettings, {
           update: (patch) => Effect.asVoid(update(patch)),
         }),
@@ -176,7 +186,7 @@ const runForReal = (
  */
 export const layerWithRealGit = (
   options: TestSourceControlHostOptions = {},
-): Layer.Layer<SourceControlHost.SourceControlHost | TestSourceControlHostSettings> =>
+): Layer.Layer<TestSourceControlHostServices> =>
   Layer.unwrap(
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;

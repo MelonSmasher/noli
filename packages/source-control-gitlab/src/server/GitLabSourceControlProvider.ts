@@ -10,6 +10,7 @@ import {
 
 import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabChangeRequestTemplate from "./gitLabChangeRequestTemplate.ts";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import * as SourceControlProvider from "@noli/source-control-core/server/SourceControlProvider";
 import {
@@ -18,8 +19,10 @@ import {
   matchFirst,
   parseCliHost,
   providerAuth,
+  refineUnknownRemoteProvider,
   type SourceControlAuthProbeInput,
   type SourceControlCliDiscoverySpec,
+  type SourceControlManagedCliDiscoverySpec,
   type SourceControlUnknownRemoteRefinementInput,
 } from "@noli/source-control-core/server/discovery";
 import { findAuthenticatedGitLabHost, parseGitLabAuthStatusHosts } from "./gitLabAuthStatus.ts";
@@ -180,9 +183,34 @@ export const discovery = {
   },
   parseAuth: parseGitLabAuth,
   refineUnknownRemote: refineUnknownGitLabRemote,
-  installHint:
-    "Install the GitLab command-line tool (`glab`) from https://gitlab.com/gitlab-org/cli or your package manager (for example `brew install glab`).",
+  installHint: ManagedCli.notInstalledDetail("glab"),
 } satisfies SourceControlCliDiscoverySpec;
+
+class GitLabRemoteUnanswered extends Schema.TaggedError<GitLabRemoteUnanswered>()(
+  "GitLabRemoteUnanswered",
+  {},
+) {}
+
+/** `discovery` run against glab's managed release, never a glab on `PATH`. */
+export const makeDiscovery = Effect.gen(function* () {
+  const managedCli = yield* ManagedCli.ManagedCli;
+  const sourceControlHost = yield* SourceControlHost.SourceControlHost;
+  const process = ManagedCli.managedProcess(managedCli, "glab", sourceControlHost.process);
+  return {
+    type: "managed-cli",
+    kind: discovery.kind,
+    label: discovery.label,
+    installHint: discovery.installHint,
+    probe: (cwd) =>
+      ManagedCli.probeManagedCli({ cli: managedCli, tool: "glab", spec: discovery, process, cwd }),
+    refineUnknownRemote: ({ cwd, context }) =>
+      refineUnknownRemoteProvider({ specs: [discovery], process, cwd, context }).pipe(
+        Effect.flatMap(({ provider, settled }) =>
+          settled ? Effect.succeed(provider) : Effect.fail(new GitLabRemoteUnanswered()),
+        ),
+      ),
+  } satisfies SourceControlManagedCliDiscoverySpec;
+});
 
 export const make = Effect.gen(function* () {
   const gitlab = yield* GitLabCli.GitLabCli;

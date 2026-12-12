@@ -9,7 +9,9 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
+import { SpawnExecutableResolution } from "@noli/shared/shell";
 
 import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
@@ -134,6 +136,7 @@ it.effect.each([
           }),
           Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
           FileSystem.layerNoop({}),
+          Layer.succeed(ManagedCli.ManagedCli, { resolve: (tool) => Effect.succeed(tool) }),
           Layer.effect(
             SourceControlHost.SourceControlHost,
             Effect.gen(function* () {
@@ -182,5 +185,54 @@ it.effect.each([
       authenticated ? Option.some("octocat") : Option.none(),
     );
     assert.include(Option.getOrThrow(item.auth.detail), scenario.detail);
+  }),
+);
+
+it.effect("probes gh from its managed release and reports none as not installed", () =>
+  Effect.gen(function* () {
+    const commands: Array<string> = [];
+    const probe = (release: string | null) =>
+      GitHubSourceControlProvider.makeDiscovery.pipe(
+        Effect.flatMap((discovery) =>
+          discovery.type === "managed-cli"
+            ? discovery.probe("/repo")
+            : Effect.die("expected a managed CLI"),
+        ),
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(GitHubRest.GitHubRest)({}),
+            Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
+            TestSourceControlHost.layer({
+              managedCli: () => release,
+              process: {
+                run: (input) =>
+                  Effect.sync(() => {
+                    commands.push(input.command);
+                    return TestSourceControlHost.processOutput("gh version 2.107.0\n");
+                  }),
+              },
+            }),
+            FileSystem.layerNoop({}),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {}),
+        // Only an absolute path resolves: a gh on PATH must not count.
+        Effect.provideService(SpawnExecutableResolution, async (command) =>
+          command.startsWith("/") ? command : undefined,
+        ),
+      );
+
+    const missing = yield* probe(null);
+    assert.strictEqual(missing.status, "missing");
+    assert.include(missing.installHint, "`gh` is not installed");
+    assert.deepStrictEqual(commands, []);
+
+    const release = "/base/managed/gh/releases/2.107.0-id/files/bin/gh";
+    const installed = yield* probe(release);
+    assert.strictEqual(installed.status, "available");
+    assert.strictEqual(installed.executable, "gh");
+    assert.deepStrictEqual(installed.version, Option.some("gh version 2.107.0"));
+    assert.isAbove(commands.length, 0);
+    assert.isTrue(commands.every((command) => command === release));
   }),
 );

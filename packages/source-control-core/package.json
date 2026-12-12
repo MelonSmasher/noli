@@ -43,6 +43,10 @@
       "types": "./src/server/IssueTrackerHost.ts",
       "import": "./src/server/IssueTrackerHost.ts"
     },
+    "./server/ManagedCli": {
+      "types": "./src/server/ManagedCli.ts",
+      "import": "./src/server/ManagedCli.ts"
+    },
     "./server/PullRequestProvider": {
       "types": "./src/server/PullRequestProvider.ts",
       "import": "./src/server/PullRequestProvider.ts"

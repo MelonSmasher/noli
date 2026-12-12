@@ -17,6 +17,7 @@ import type { SourceControlDefinition } from "../shared/definition.ts";
 
 import type { SourceControlProviderDiscoverySpec } from "./discovery.ts";
 import type { IssueTrackerApi } from "./IssueTracker.ts";
+import type * as ManagedCli from "./ManagedCli.ts";
 import type { PullRequestProviderApi } from "./PullRequestProvider.ts";
 import type * as SourceControlHost from "./SourceControlHost.ts";
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
@@ -78,6 +79,7 @@ export interface SourceControlDriverInstance {
 /** What the server gives every driver. A driver builds anything else it needs itself. */
 export type SourceControlDriverServices =
   | SourceControlHost.SourceControlHost
+  | ManagedCli.ManagedCli
   | SourceControlRateLimit.SourceControlRateLimit
   | HttpClient.HttpClient
   | FileSystem.FileSystem

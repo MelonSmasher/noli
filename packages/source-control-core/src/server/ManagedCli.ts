@@ -1,0 +1,102 @@
+import { type SourceControlProviderDiscoveryItem, VcsProcessSpawnError } from "@noli/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
+import type * as Scope from "effect/Scope";
+
+import {
+  probeSourceControlProvider,
+  providerAuth,
+  type SourceControlCliDiscoverySpec,
+} from "./discovery.ts";
+import type * as SourceControlHost from "./SourceControlHost.ts";
+
+/** Host CLIs the server installs itself (port plan 5.4). */
+export type ManagedCliTool = "gh" | "glab";
+
+/** Where a host CLI's executable comes from. The server answers it from its managed releases. */
+export class ManagedCli extends Context.Service<
+  ManagedCli,
+  {
+    /**
+     * The active managed release's executable, kept on disk until the scope closes. Null when no
+     * intact release is installed; the server's `PATH` is never asked.
+     */
+    readonly resolve: (tool: ManagedCliTool) => Effect.Effect<string | null, never, Scope.Scope>;
+  }
+>()("@noli/source-control-core/server/ManagedCli") {}
+
+/** The text a host shows for a tool with no managed release. */
+export const notInstalledDetail = (tool: ManagedCliTool) =>
+  `\`${tool}\` is not installed. Install it in Settings → About → Tools.`;
+
+/**
+ * `process` with each run of `tool` sent to its managed release. With none installed the run
+ * fails as a missing executable, the way a spawn of an absent program does.
+ */
+export const managedProcess = (
+  cli: ManagedCli["Service"],
+  tool: ManagedCliTool,
+  process: SourceControlHost.SourceControlHost["Service"]["process"],
+): SourceControlHost.SourceControlHost["Service"]["process"] => ({
+  run: (input) =>
+    input.command !== tool
+      ? process.run(input)
+      : cli.resolve(tool).pipe(
+          Effect.flatMap((executable) =>
+            executable === null
+              ? Effect.fail(
+                  new VcsProcessSpawnError({
+                    operation: input.operation,
+                    command: tool,
+                    cwd: input.cwd,
+                    argumentCount: input.args.length,
+                    cause: PlatformError.systemError({
+                      _tag: "NotFound",
+                      module: "ChildProcess",
+                      method: "spawn",
+                      description: notInstalledDetail(tool),
+                    }),
+                  }),
+                )
+              : process.run({ ...input, command: executable }),
+          ),
+          Effect.scoped,
+        ),
+});
+
+/**
+ * Probes `spec` against the tool's managed release, kept on disk for the probe. With none, the
+ * host is missing and nothing is spawned.
+ */
+export const probeManagedCli = Effect.fn("ManagedCli.probe")(function* (input: {
+  readonly cli: ManagedCli["Service"];
+  readonly tool: ManagedCliTool;
+  readonly spec: SourceControlCliDiscoverySpec;
+  readonly process: SourceControlHost.SourceControlHost["Service"]["process"];
+  readonly cwd: string;
+}) {
+  const executable = yield* input.cli.resolve(input.tool);
+  if (executable === null) {
+    return {
+      kind: input.spec.kind,
+      label: input.spec.label,
+      executable: input.spec.executable,
+      status: "missing",
+      version: Option.none(),
+      installHint: input.spec.installHint,
+      detail: Option.none(),
+      auth: providerAuth({ status: "unknown", detail: input.spec.installHint }),
+    } satisfies SourceControlProviderDiscoveryItem;
+  }
+  const item = yield* probeSourceControlProvider({
+    cwd: input.cwd,
+    process: input.process,
+    spec: { ...input.spec, executable },
+  });
+  return {
+    ...item,
+    executable: input.spec.executable,
+  } satisfies SourceControlProviderDiscoveryItem;
+}, Effect.scoped);

@@ -1,6 +1,7 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { ChevronDownIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { useState, type ReactNode } from "react";
 import type {
@@ -325,6 +326,15 @@ function DiscoveryItemRow({
             </p>
           </div>
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
+            {item.status === "missing" && (item.kind === "github" || item.kind === "gitlab") ? (
+              <Button
+                size="xs"
+                variant="outline"
+                render={<Link to="/settings/about" hash="managed-tools" />}
+              >
+                <T context="verb, installs a tool">Install</T>
+              </Button>
+            ) : null}
             {hasDetails ? (
               <Button
                 size="icon-xs"

@@ -2,17 +2,21 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import * as HostProcess from "@noli/shared/HostProcess";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 
 const SESSION_ADDRESS_PREFIX = "DBUS_SESSION_BUS_ADDRESS=";
 
 /**
+ * Runs gh from its managed release, never from `PATH`.
+ *
  * gh reads its keyring through godbus, which autolaunches a `dbus-launch` daemon that outlives gh
  * when no session bus is configured or discoverable. On WSL and headless hosts each lookup leaks one
  * until inotify runs out, so only then turn the bus off and let the keyring read fail.
  */
 export const makeGhProcess = Effect.gen(function* () {
-  const { process } = yield* SourceControlHost.SourceControlHost;
+  const host = yield* SourceControlHost.SourceControlHost;
+  const process = ManagedCli.managedProcess(yield* ManagedCli.ManagedCli, "gh", host.process);
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* HostProcess.Environment;
   const platform = yield* HostProcess.Platform;

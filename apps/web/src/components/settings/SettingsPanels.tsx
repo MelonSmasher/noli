@@ -31,6 +31,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { DesktopUpdatesSettingsSection } from "../../updates/DesktopUpdatesSettingsSection";
+import { ManagedToolsSettingsSection } from "../../updates/ManagedToolsSettingsSection";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
@@ -2157,6 +2158,7 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <DesktopUpdatesSettingsSection />
+      <ManagedToolsSettingsSection />
 
       <SettingsSection id="legal" title={gt`Legal`}>
         <SettingsRow

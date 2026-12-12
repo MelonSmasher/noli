@@ -62,12 +62,12 @@ import * as SourceControlProvider from "@noli/source-control-core/server/SourceC
 import {
   combinedAuthOutput,
   firstSafeAuthLine,
-  probeSourceControlProvider,
   providerAuth,
   type SourceControlAuthProbeInput,
   type SourceControlCliDiscoverySpec,
   type SourceControlManagedCliDiscoverySpec,
 } from "@noli/source-control-core/server/discovery";
+import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import {
   parseGitRemoteHost,
@@ -208,8 +208,7 @@ export const discovery = {
   versionArgs: ["--version"],
   authArgs: ["auth", "status", "--json", "hosts"],
   parseAuth: parseGitHubAuth,
-  installHint:
-    "Install the GitHub command-line tool (`gh`) via https://cli.github.com/ or your package manager (for example `brew install gh`).",
+  installHint: ManagedCli.notInstalledDetail("gh"),
 } satisfies SourceControlCliDiscoverySpec;
 
 const decodeViewer = Schema.decodeUnknownOption(
@@ -225,6 +224,7 @@ export const makeDiscovery = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const process = yield* makeGhProcess;
+  const managedCli = yield* ManagedCli.ManagedCli;
   const environment = yield* HostProcess.Environment;
   const appSignIn = yield* GitHubAppSignIn.GitHubAppSignIn;
   const offerAppSignIn = <A extends SourceControlProviderDiscoveryItem>(item: A): A =>
@@ -243,7 +243,9 @@ export const makeDiscovery = Effect.gen(function* () {
         GitHubClient.settings,
         current?.sourceControlHosts[GitHubClient.definition.kind],
       );
-      const cli = yield* probeSourceControlProvider({
+      const cli = yield* ManagedCli.probeManagedCli({
+        cli: managedCli,
+        tool: "gh",
         cwd,
         process: {
           run: (input) => process.run({ ...input, concurrency: GH_PROCESS_CONCURRENCY }),
@@ -404,7 +406,7 @@ function fromGitHubApiError(
   switch (error._tag) {
     case "GitHubCliMissingError":
       return failure(
-        "No GitHub credential on the server. Set GH_TOKEN, or install the GitHub CLI and run `gh auth login`.",
+        "No GitHub credential on the server. Set GH_TOKEN, or install `gh` in Settings → About → Tools and run `gh auth login`.",
         error,
         "missing-tool",
       );
