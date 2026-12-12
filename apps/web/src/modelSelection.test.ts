@@ -129,29 +129,19 @@ describe("instance-scoped model selection", () => {
 
   describe.each([
     {
-      driverName: "pi",
-      availableModel: "default",
-      missingModel: "anthropic/claude-sonnet-4",
+      driverName: "codex",
+      availableModel: "gpt-5.5",
+      missingModel: "gpt-6-preview",
     },
     {
-      driverName: "acpRegistry",
+      driverName: "localAcp",
       availableModel: "default",
       missingModel: "gateway/chosen-model",
-    },
-    {
-      driverName: "opencode",
-      availableModel: "opencode/big-pickle",
-      missingModel: "opencode/kimi-k3",
     },
     {
       driverName: "antigravity",
       availableModel: "gemini-3.1-pro",
       missingModel: "gemini-3.1-pro-high",
-    },
-    {
-      driverName: "cursor",
-      availableModel: "auto-smart",
-      missingModel: "claude-opus-5-5",
     },
   ])("$driverName catalog gaps", ({ driverName, availableModel, missingModel }) => {
     it("preserves a selected model when a catalog refresh no longer contains it", () => {
@@ -239,12 +229,12 @@ describe("instance-scoped model selection", () => {
     expect(state.selectedModel).toBe("gpt-6.2-sol");
   });
 
-  it("preserves an explicit draft OpenCode selection while the catalog is empty", () => {
-    const instanceId = ProviderInstanceId.make("opencode_work");
-    const driver = ProviderDriverKind.make("opencode");
-    const draftSelection = createModelSelection(instanceId, "openrouter/kimi-k3", [
-      { id: "variant", value: "max" },
-      { id: "agent", value: "build" },
+  it("preserves an explicit draft Codex selection while the catalog is empty", () => {
+    const instanceId = ProviderInstanceId.make("codex_work");
+    const driver = ProviderDriverKind.make("codex");
+    const draftSelection = createModelSelection(instanceId, "gpt-6-preview", [
+      { id: "reasoningEffort", value: "xhigh" },
+      { id: "fastMode", value: true },
     ]);
     const providers = [provider({ provider: driver, instanceId, models: [] })];
     const state = deriveEffectiveComposerModelState({
@@ -261,17 +251,17 @@ describe("instance-scoped model selection", () => {
       settings: settingsWithProviderInstances(),
     });
 
-    expect(state.selectedModel).toBe("openrouter/kimi-k3");
+    expect(state.selectedModel).toBe("gpt-6-preview");
     expect(state.modelOptions?.[instanceId]).toEqual(draftSelection.options);
   });
 
   it("preserves saved options through dispatch when the model is absent from the catalog", () => {
-    const instanceId = ProviderInstanceId.make("opencode");
-    const driver = ProviderDriverKind.make("opencode");
-    const providers = [provider({ provider: driver, instanceId, models: ["opencode/big-pickle"] })];
-    const saved = createModelSelection(instanceId, "opencode/kimi-k3", [
-      { id: "variant", value: "max" },
-      { id: "agent", value: "build" },
+    const instanceId = ProviderInstanceId.make("codex");
+    const driver = ProviderDriverKind.make("codex");
+    const providers = [provider({ provider: driver, instanceId, models: ["gpt-5.5"] })];
+    const saved = createModelSelection(instanceId, "gpt-6-preview", [
+      { id: "reasoningEffort", value: "xhigh" },
+      { id: "fastMode", value: true },
     ]);
     const state = deriveEffectiveComposerModelState({
       threadStarted: false,
@@ -406,15 +396,15 @@ describe("instance-scoped model selection", () => {
   });
 
   it("keeps the default instance's draft model off a custom instance of the same driver", () => {
-    const driver = ProviderDriverKind.make("opencode");
-    const defaultInstanceId = ProviderInstanceId.make("opencode");
-    const kimiInstanceId = ProviderInstanceId.make("kimi_api");
-    const kimiModel = "kimi-code-plan-global/k3.1-pro";
+    const driver = ProviderDriverKind.make("codex");
+    const defaultInstanceId = ProviderInstanceId.make("codex");
+    const kimiInstanceId = ProviderInstanceId.make("codex_lab");
+    const kimiModel = "gpt-6-lab";
     const providers = [
       provider({
         provider: driver,
         instanceId: defaultInstanceId,
-        models: ["opencode-go/kimi-k3.1-pro"],
+        models: ["gpt-5.5"],
       }),
       provider({ provider: driver, instanceId: kimiInstanceId, models: [kimiModel] }),
     ];
@@ -423,7 +413,7 @@ describe("instance-scoped model selection", () => {
       draft: {
         activeProvider: kimiInstanceId,
         modelSelectionByProvider: {
-          [defaultInstanceId]: createModelSelection(defaultInstanceId, "opencode-go/kimi-k3.1-pro"),
+          [defaultInstanceId]: createModelSelection(defaultInstanceId, "gpt-5.5"),
         },
       },
       providers,
@@ -510,7 +500,7 @@ describe("default model settings and new-thread composer parity", () => {
   it.each([
     ["hidden", "claudeAgent", "claude-opus-5", "claude-opus-5-5", "medium"],
     ["visible", "claudeAgent", "claude-opus-5", "claude-opus-5", "max"],
-    ["unavailable", "opencode", "openrouter/kimi-k3", "openrouter/kimi-k3", null],
+    ["unavailable", "codex", "gpt-6-preview", "gpt-6-preview", null],
   ] as const)(
     "resolves the %s default and its traits",
     (visibility, kind, model, expectedModel, effort) => {

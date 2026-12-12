@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import type { ProviderApprovalPushHooks, ProviderInstanceId, ThreadId } from "@noli/contracts";
 import type { HtmlRenderReference } from "@noli/shared/htmlRender";
-import { stableStringify } from "@noli/shared/relaySigning";
+import { stableStringify } from "@noli/shared/stableStringify";
 import { resolveNoliMcpToolId } from "@noli/shared/noliMcpToolPresentation";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

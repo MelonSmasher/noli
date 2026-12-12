@@ -39,36 +39,11 @@ const explicitHost = runnerHost && inheritedHost !== runnerHost ? undefined : in
 const host = runnerHost || explicitHost || "127.0.0.1";
 const configuredWsUrl = isSingleOriginDev ? undefined : process.env.VITE_WS_URL?.trim();
 const configuredHttpUrl = isSingleOriginDev ? undefined : process.env.VITE_HTTP_URL?.trim();
-const configuredRelayUrl = repoEnv.VITE_NOLI_RELAY_URL?.trim() || "";
-const configuredClerkPublishableKey = repoEnv.VITE_CLERK_PUBLISHABLE_KEY?.trim() || "";
-const configuredClerkJwtTemplate = repoEnv.VITE_CLERK_JWT_TEMPLATE?.trim() || "";
-const configuredClerkCliOAuthClientId = repoEnv.VITE_CLERK_CLI_OAUTH_CLIENT_ID?.trim() || "";
-const configuredRelayTracingUrl = repoEnv.VITE_RELAY_OTLP_TRACES_URL?.trim() || "";
-const configuredRelayTracingDataset = repoEnv.VITE_RELAY_OTLP_TRACES_DATASET?.trim() || "";
-const configuredRelayTracingToken = repoEnv.VITE_RELAY_OTLP_TRACES_TOKEN?.trim() || "";
-const configuredHostedAppChannel = process.env.VITE_HOSTED_APP_CHANNEL?.trim() || "";
 const configuredReleaseChannel =
   process.env.NOLI_BUILT_DEV === "1" ? "dev" : process.env.VITE_RELEASE_CHANNEL?.trim() || "";
-const configuredDesktopUpdateRepository =
-  process.env.NOLI_DESKTOP_UPDATE_REPOSITORY?.trim() ||
-  process.env.GITHUB_REPOSITORY?.trim() ||
-  "";
-const configuredHostedAppUrl = (() => {
-  const explicitHostedAppUrl = process.env.VITE_HOSTED_APP_URL?.trim();
-  if (explicitHostedAppUrl) {
-    return explicitHostedAppUrl;
-  }
-  if (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
-  }
-  if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
-  return undefined;
-})();
 const sourcemapEnv = process.env.NOLI_WEB_SOURCEMAP?.trim().toLowerCase();
 
-// `vp run dev --share --built` rebuilds on every change. The license manifest
+// `vp run dev --built` rebuilds on every change. The license manifest
 // is about 2 s of each build, and nothing in that mode reads it.
 const builtDev = process.env.NOLI_BUILT_DEV === "1";
 
@@ -377,7 +352,6 @@ function bootstrapTitlePlugin(): Plugin {
     },
     transformIndexHtml(html) {
       const stageLabel = resolveWebAppStageLabel({
-        hostedAppChannel: configuredHostedAppChannel,
         development,
       });
       const title = formatAppDisplayName({ baseName: "Noli", stageLabel });
@@ -385,13 +359,6 @@ function bootstrapTitlePlugin(): Plugin {
     },
   };
 }
-
-// Allow Tailnet hosts for sharing; Tailscale-controlled DNS prevents attacker rebinding.
-const configuredAllowedHosts = (process.env.NOLI_DEV_ALLOWED_HOSTS ?? "")
-  .split(",")
-  .map((entry) => entry.trim())
-  .filter((entry) => entry.length > 0);
-const allowedHosts = [".ts.net", ...configuredAllowedHosts];
 
 export default defineConfig(({ command, mode }) => {
   // `vp dev` and `--built` dev pair this client with a server run from source, which reports the
@@ -439,8 +406,6 @@ export default defineConfig(({ command, mode }) => {
     ],
     optimizeDeps: {
       include: [
-        "@clerk/clerk-js",
-        "@clerk/react/internal",
         "@pierre/diffs",
         "@pierre/diffs/edit",
         "@pierre/diffs/react",
@@ -455,22 +420,6 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),
       // Override .env URLs with empty values in single-origin dev so clients use window.location.origin.
       "import.meta.env.VITE_HTTP_URL": JSON.stringify(configuredHttpUrl ?? ""),
-      "import.meta.env.VITE_NOLI_RELAY_URL": JSON.stringify(configuredRelayUrl),
-      "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": JSON.stringify(configuredClerkPublishableKey),
-      "import.meta.env.VITE_CLERK_JWT_TEMPLATE": JSON.stringify(configuredClerkJwtTemplate),
-      "import.meta.env.VITE_CLERK_CLI_OAUTH_CLIENT_ID": JSON.stringify(
-        configuredClerkCliOAuthClientId,
-      ),
-      "import.meta.env.VITE_RELAY_OTLP_TRACES_URL": JSON.stringify(configuredRelayTracingUrl),
-      "import.meta.env.VITE_RELAY_OTLP_TRACES_DATASET": JSON.stringify(
-        configuredRelayTracingDataset,
-      ),
-      "import.meta.env.VITE_RELAY_OTLP_TRACES_TOKEN": JSON.stringify(configuredRelayTracingToken),
-      "import.meta.env.VITE_HOSTED_APP_URL": JSON.stringify(configuredHostedAppUrl ?? ""),
-      "import.meta.env.VITE_HOSTED_APP_CHANNEL": JSON.stringify(configuredHostedAppChannel),
-      "import.meta.env.NOLI_DESKTOP_UPDATE_REPOSITORY": JSON.stringify(
-        configuredDesktopUpdateRepository,
-      ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
     },
@@ -485,8 +434,7 @@ export default defineConfig(({ command, mode }) => {
       host,
       port,
       strictPort: true,
-      allowedHosts,
-      // Warm the module graph before first request to avoid serial import transforms over tailnet.
+      // Warm the module graph before the first request.
       // Bundled dev ignores this; warmBundledDevPlugin handles it there.
       warmup: {
         clientFiles: ["./src/main.tsx"],
@@ -501,8 +449,7 @@ export default defineConfig(({ command, mode }) => {
                 prefix,
                 {
                   target: devProxyTarget,
-                  // Keep the client's Host: OAuth metadata, cookie Origin checks and DPoP proofs
-                  // all compare against the URL the client used.
+                  // OAuth metadata and cookie origin checks use the client’s origin.
                   changeOrigin: false,
                   ...(prefix === "/ws" || prefix === "/api" ? { ws: true } : {}),
                 },
@@ -510,7 +457,7 @@ export default defineConfig(({ command, mode }) => {
             ),
           }
         : {}),
-      // Electron needs an explicit HMR host; elsewhere derive it from page origin for Tailscale/LAN.
+      // Electron needs an explicit HMR host.
       ...(explicitHost
         ? {
             hmr: {

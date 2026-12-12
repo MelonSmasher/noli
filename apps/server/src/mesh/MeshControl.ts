@@ -1,0 +1,221 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeNet from "node:net";
+
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+
+import * as MeshPaths from "./MeshPaths.ts";
+
+const MAX_MESSAGE_BYTES = 1 << 20;
+const CONTROL_TIMEOUT = "30 seconds";
+
+/** The helper is not running, or its socket did not answer. Local work is unaffected. */
+export class MeshHelperUnavailableError extends Schema.TaggedError<MeshHelperUnavailableError>()(
+  "MeshHelperUnavailableError",
+  { cause: Schema.optionalKey(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "The Noli Mesh helper is unavailable. Local projects are still available.";
+  }
+}
+
+/** The helper refused the request. `detail` is its own static application text. */
+export class MeshHelperRejectedError extends Schema.TaggedError<MeshHelperRejectedError>()(
+  "MeshHelperRejectedError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+export class MeshHelperProtocolError extends Schema.TaggedError<MeshHelperProtocolError>()(
+  "MeshHelperProtocolError",
+  { cause: Schema.optionalKey(Schema.Defect()) },
+) {
+  override get message(): string {
+    return "The Noli Mesh helper returned an invalid control response.";
+  }
+}
+
+export type MeshControlError =
+  | MeshHelperUnavailableError
+  | MeshHelperRejectedError
+  | MeshHelperProtocolError;
+
+const HelperPairing = Schema.Struct({
+  request_id: Schema.String,
+  peer_id: Schema.String,
+  instance_id: Schema.String,
+  name: Schema.String,
+  direction: Schema.Literals(["incoming", "outgoing"]),
+  code: Schema.String,
+  state: Schema.String,
+  expires_ms: Schema.Number,
+  error: Schema.NullOr(Schema.String),
+});
+
+/** The helper's control JSON (desktop_ipc contract 1). Unknown fields are ignored. */
+export const HelperStatus = Schema.Struct({
+  enabled: Schema.Boolean,
+  state: Schema.String,
+  auth_url: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+  instance_id: Schema.String,
+  name: Schema.String,
+  peers: Schema.Array(
+    Schema.Struct({
+      peer_id: Schema.String,
+      instance_id: Schema.String,
+      name: Schema.String,
+      online: Schema.Boolean,
+      paired: Schema.Boolean,
+    }),
+  ),
+  servers: Schema.Array(
+    Schema.Struct({ instance_id: Schema.String, peer_id: Schema.String, name: Schema.String }),
+  ),
+  controllers: Schema.Array(
+    Schema.Struct({
+      controller_id: Schema.String,
+      name: Schema.String,
+      created_ms: Schema.Number,
+    }),
+  ),
+  pairings: Schema.Array(HelperPairing),
+});
+export type HelperStatus = typeof HelperStatus.Type;
+
+export type HelperRequest =
+  | { readonly op: "status" | "login" | "disconnect" | "logout" | "discover" }
+  | { readonly op: "pair_start"; readonly peer_id: string }
+  | {
+      readonly op: "pair_confirm" | "pair_approve" | "pair_reject";
+      readonly request_id: string;
+    }
+  | { readonly op: "revoke"; readonly controller_id: string }
+  | { readonly op: "forget"; readonly instance_id: string };
+
+const ControlResponse = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown }),
+    Schema.Struct({ ok: Schema.Literal(false), error: Schema.String }),
+  ]),
+);
+const decodeControlResponse = Schema.decodeUnknownEffect(ControlResponse);
+const decodeStatus = Schema.decodeUnknownEffect(HelperStatus);
+const decodePairing = Schema.decodeUnknownEffect(HelperPairing);
+
+export class MeshControl extends Context.Service<
+  MeshControl,
+  {
+    readonly request: (request: HelperRequest) => Effect.Effect<unknown, MeshControlError>;
+    readonly status: Effect.Effect<HelperStatus, MeshControlError>;
+    /** Like `status`, after the helper applied `request` (login, discover). */
+    readonly statusAfter: (
+      request: HelperRequest,
+    ) => Effect.Effect<HelperStatus, MeshControlError>;
+    readonly startPairing: (
+      peerId: string,
+    ) => Effect.Effect<typeof HelperPairing.Type, MeshControlError>;
+    /**
+     * One authenticated stream to a paired server. The helper pins the server's key and enforces
+     * the grant; this never names a network address. The caller owns the paused socket.
+     */
+    readonly dial: (instanceId: string) => Effect.Effect<NodeNet.Socket, MeshControlError>;
+  }
+>()("noli/mesh/MeshControl") {}
+
+/**
+ * Sends one request line and reads the response line. Bytes after that line belong to the
+ * tunnel a dial opened, so they are pushed back for whoever takes the socket.
+ */
+const exchange = (controlPath: string, request: object, keepOpen: boolean) =>
+  Effect.callback<{ readonly line: string; readonly socket: NodeNet.Socket }, MeshControlError>(
+    (resume) => {
+      const socket = NodeNet.createConnection(controlPath);
+      let received = Buffer.alloc(0);
+      const fail = (cause: unknown) => {
+        socket.destroy();
+        resume(Effect.fail(new MeshHelperUnavailableError({ cause })));
+      };
+      const onData = (chunk: Buffer) => {
+        received = Buffer.concat([received, chunk]);
+        const newline = received.indexOf(0x0a);
+        if (newline < 0) {
+          if (received.length > MAX_MESSAGE_BYTES) {
+            socket.destroy();
+            resume(Effect.fail(new MeshHelperProtocolError({})));
+          }
+          return;
+        }
+        socket.off("data", onData);
+        socket.off("error", fail);
+        socket.off("close", fail);
+        socket.pause();
+        const rest = received.subarray(newline + 1);
+        if (rest.length > 0) socket.unshift(rest);
+        if (!keepOpen) socket.destroy();
+        resume(Effect.succeed({ line: received.subarray(0, newline).toString("utf8"), socket }));
+      };
+      socket.once("connect", () => socket.write(`${JSON.stringify(request)}\n`));
+      socket.on("data", onData);
+      socket.once("error", fail);
+      socket.once("close", fail);
+      return Effect.sync(() => socket.destroy());
+    },
+  );
+
+const make = Effect.gen(function* () {
+  const paths = yield* MeshPaths.MeshPaths;
+
+  const call = Effect.fn("MeshControl.call")(function* (request: object, keepOpen: boolean) {
+    const { line, socket } = yield* exchange(paths.controlPath, request, keepOpen).pipe(
+      Effect.timeoutOrElse({
+        duration: CONTROL_TIMEOUT,
+        orElse: () => Effect.fail(new MeshHelperUnavailableError({})),
+      }),
+    );
+    const response = yield* decodeControlResponse(line).pipe(
+      Effect.mapError((cause) => new MeshHelperProtocolError({ cause })),
+      Effect.tapError(() => Effect.sync(() => socket.destroy())),
+    );
+    if (!response.ok) {
+      socket.destroy();
+      return yield* new MeshHelperRejectedError({ detail: response.error.slice(0, 1024) });
+    }
+    return { value: response.value, socket };
+  });
+
+  const request: MeshControl["Service"]["request"] = (input) =>
+    call(input, false).pipe(Effect.map((response) => response.value));
+
+  const statusAfter: MeshControl["Service"]["statusAfter"] = (input) =>
+    request(input).pipe(
+      Effect.flatMap(decodeStatus),
+      Effect.catchTags({
+        SchemaError: (cause) => Effect.fail(new MeshHelperProtocolError({ cause })),
+      }),
+    );
+
+  return MeshControl.of({
+    request,
+    status: statusAfter({ op: "status" }),
+    statusAfter,
+    startPairing: Effect.fn("MeshControl.startPairing")(function* (peerId) {
+      return yield* request({ op: "pair_start", peer_id: peerId }).pipe(
+        Effect.flatMap(decodePairing),
+        Effect.catchTags({
+          SchemaError: (cause) => Effect.fail(new MeshHelperProtocolError({ cause })),
+        }),
+      );
+    }),
+    dial: Effect.fn("MeshControl.dial")(function* (instanceId) {
+      return (yield* call({ op: "dial", instance_id: instanceId }, true)).socket;
+    }),
+  });
+});
+
+export const layer = Layer.effect(MeshControl, make);

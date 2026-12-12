@@ -1341,10 +1341,10 @@ const program = Effect.gen(function* () {
             status: "completed",
             rawInput: { query: "FIXME" },
           },
-          // Grok backend searches: the query only arrives in the completed rawOutput.
+          // Backend searches: the query only arrives in the completed rawOutput.
           {
             sessionUpdate: "tool_call_update",
-            toolCallId: "grok-x-search",
+            toolCallId: "backend-x-search",
             title: "X search:",
             kind: "search",
             status: "in_progress",
@@ -1352,19 +1352,19 @@ const program = Effect.gen(function* () {
           },
           {
             sessionUpdate: "tool_call_update",
-            toolCallId: "grok-x-search",
+            toolCallId: "backend-x-search",
             title: "X search:",
             status: "completed",
             rawOutput: {
               call_id: "xs_call-1",
               input: '{"query":"conversation_id:42","limit":"10","mode":"Latest"}',
               name: "x_keyword_search",
-              id: "grok-x-search",
+              id: "backend-x-search",
             },
           },
           {
             sessionUpdate: "tool_call_update",
-            toolCallId: "grok-web-search",
+            toolCallId: "backend-web-search",
             title: "Web search:",
             kind: "search",
             status: "completed",
@@ -1379,13 +1379,13 @@ const program = Effect.gen(function* () {
                   { type: "url", url: "https://github.com/MelonSmasher/noli" },
                 ],
               },
-              id: "grok-web-search",
+              id: "backend-web-search",
               status: "completed",
             },
           },
           {
             sessionUpdate: "tool_call_update",
-            toolCallId: "grok-web-fetch",
+            toolCallId: "backend-web-fetch",
             title: "Fetch: https://noli.codes",
             kind: "fetch",
             status: "completed",

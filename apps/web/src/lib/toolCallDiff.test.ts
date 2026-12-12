@@ -164,8 +164,8 @@ describe("toolCallDiff", () => {
     expect(paths(windows)).toEqual(["src\\a.ts"]);
   });
 
-  it("keeps multi-file OpenCode patches whole but wraps a lone added file's Index: contents", () => {
-    // Captured from OpenCode 1.19.4 apply_patch.
+  it("keeps multi-file Index: patches whole but wraps a lone added file's Index: contents", () => {
+    // jsdiff's multi-file `Index:` form.
     const file = (path: string, hunk = "") =>
       `Index: ${path}\n${"=".repeat(67)}\n--- ${path}\n+++ ${path}\n${hunk}\n`;
     const added = file("/w/new.txt", "@@ -0,0 +1,1 @@\n+new\n");

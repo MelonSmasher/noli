@@ -335,32 +335,11 @@ const CI_VARIABLES = [
   "APPVEYOR",
 ] as const;
 
-/** CI runs are not installs, so telemetry is off there unless `NOLI_TELEMETRY_ENABLED` says otherwise. */
 export const isCiEnvironment = (env: Readonly<Record<string, string | undefined>>) =>
   CI_VARIABLES.some((name) => {
     const value = env[name]?.trim().toLowerCase();
     return value !== undefined && value !== "" && value !== "false" && value !== "0";
   });
-
-/** The cross-tool `DO_NOT_TRACK=1` convention turns off product analytics and relay tracing. */
-export const isDoNotTrackSet = (env: Readonly<Record<string, string | undefined>>) =>
-  NOLI_TRUE.includes(env.DO_NOT_TRACK?.trim().toLowerCase() ?? "");
-
-export const isRelayTracingEnabled = (env: Readonly<Record<string, string | undefined>>) =>
-  Config.all({
-    ...sdkFlags,
-    telemetry: flag("NOLI_TELEMETRY_ENABLED", NOLI_TRUE, NOLI_FALSE, String),
-  }).pipe(
-    Effect.map(
-      ({ telemetry, noli, spec }) =>
-        (telemetry.value ?? !isCiEnvironment(env)) &&
-        !isDoNotTrackSet(env) &&
-        !(noli.value ?? spec.value ?? false),
-    ),
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord(env))),
-    Effect.orDie,
-    Effect.runSync,
-  );
 
 export type SignalName = "traces" | "metrics" | "logs";
 

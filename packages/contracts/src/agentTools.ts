@@ -20,7 +20,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 /**
  * Lowercase letters, digits, `-` and `_`, starting with a letter: the subset
  * every provider accepts as a server key and tool prefix (Claude names tools
- * `mcp__<server>__<tool>`, OpenCode `<server>_<tool>`).
+ * `mcp__<server>__<tool>`).
  */
 const MCP_SERVER_NAME_PATTERN = /^[a-z][a-z0-9_-]*$/;
 const MCP_SERVER_NAME_MAX_CHARS = 48;
@@ -231,7 +231,7 @@ export class AgentToolsListError extends Schema.TaggedError<AgentToolsListError>
 
 /** Where an agent's own config names a server. */
 export const AgentMcpServerSource = Schema.Struct({
-  /** The agent, as the user knows it: "Claude", "Codex", "Grok Build". */
+  /** The agent, as the user knows it: "Claude", "Codex", "Antigravity". */
   agent: Schema.String,
   /** The provider driver that runs that agent, for its icon. */
   driver: ProviderDriverKind,

@@ -15,7 +15,6 @@ import {
   type OrchestrationV2ProviderThread,
 } from "@noli/contracts";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
-import * as AcpRegistryRuntimeCoordinator from "@noli/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -25,6 +24,7 @@ import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -98,12 +98,6 @@ function candidate(
   } satisfies AgentSessionScanner.AgentSessionRecentThread;
 }
 
-const PI_MODEL_SELECTION = { instanceId: ProviderInstanceId.make("pi"), model: "default" };
-
-// Pi threads are owned by their session file path, not the session UUID.
-const nativeId = ({ source }: ReturnType<typeof candidate>) =>
-  source.provider === "pi" ? source.filePath : source.providerSessionId;
-
 function importId(source: ReturnType<typeof candidate>) {
   return ThreadId.make(
     `import:${source.source.providerInstanceId}:${source.source.providerSessionId}`,
@@ -117,17 +111,16 @@ const seedOwner = Effect.fn(function* (
   const sink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const { providerInstanceId, providerSessionId, provider } = source.source;
-  const nativeThreadId = nativeId(source);
   const threadId = ThreadId.make(`owner:${providerInstanceId}:${providerSessionId}`);
   const driver = ProviderDriverKind.make(provider);
   const providerThread: OrchestrationV2ProviderThread = {
-    id: ids.derive.providerThread({ driver, nativeThreadId }),
+    id: ids.derive.providerThread({ driver, nativeThreadId: providerSessionId }),
     driver,
     providerInstanceId,
     providerSessionId: null,
     appThreadId: threadId,
     ownerNodeId: null,
-    nativeThreadRef: { driver, nativeId: nativeThreadId, strength: "strong" },
+    nativeThreadRef: { driver, nativeId: providerSessionId, strength: "strong" },
     nativeConversationHeadRef: null,
     status: "idle",
     firstRunOrdinal: 1,
@@ -300,12 +293,10 @@ it.effect(
         "claudeAgent",
       );
       const deleted = candidate(CODEX_MODEL_SELECTION, "deleted");
-      const ownedPi = candidate(PI_MODEL_SELECTION, "owned-pi", "pi");
       const owners = [
         yield* seedOwner(active),
         yield* seedOwner(archived, "archived"),
         yield* seedOwner(deleted, "deleted"),
-        yield* seedOwner(ownedPi),
       ];
       const before = yield* Effect.forEach(owners, (id) =>
         projections.getThreadRecords(id, ["providerThreads"]),
@@ -318,19 +309,16 @@ it.effect(
       const unowned = candidate(CODEX_MODEL_SELECTION, "unowned");
       unowned.thread.omittedMessageCount = 1;
       unowned.worktree = { path: "/workspace/project/.claude/worktrees/feat", branch: "feat" };
-      const unownedPi = candidate(PI_MODEL_SELECTION, "unowned-pi", "pi");
       const importer = yield* makeImporter([
         active,
         archived,
         deleted,
-        ownedPi,
         otherInstance,
         unowned,
-        unownedPi,
       ]);
 
-      expect(yield* importer.run).toEqual({ importedCount: 3, skippedCount: 0 });
-      for (const source of [active, archived, deleted, ownedPi]) {
+      expect(yield* importer.run).toEqual({ importedCount: 2, skippedCount: 0 });
+      for (const source of [active, archived, deleted]) {
         const threadId = importId(source);
         expect(yield* Effect.option(projections.getThread(threadId))).toEqual(Option.none());
         expect(yield* events.read({ threadId }).pipe(Stream.runCollect)).toEqual([]);
@@ -347,8 +335,8 @@ it.effect(
             "event" in stored ? [stored.event.threadId] : [],
           ),
         ),
-      ).toEqual(new Set([importId(otherInstance), importId(unowned), importId(unownedPi)]));
-      for (const source of [otherInstance, unowned, unownedPi]) {
+      ).toEqual(new Set([importId(otherInstance), importId(unowned)]));
+      for (const source of [otherInstance, unowned]) {
         const threadId = importId(source);
         const records = yield* projections.getThreadRecords(threadId, [
           "messages",
@@ -373,13 +361,15 @@ it.effect(
         expect(records.thread.worktreePath).toBe(source.worktree?.path ?? null);
         expect(records.thread.branch).toBe(source.worktree?.branch ?? null);
         expect(records.thread.activeProviderThreadId).toBe(records.providerThreads[0]?.id);
-        expect(records.providerThreads[0]?.nativeThreadRef?.nativeId).toBe(nativeId(source));
+        expect(records.providerThreads[0]?.nativeThreadRef?.nativeId).toBe(
+          source.source.providerSessionId,
+        );
         expect(Option.getOrThrow(yield* runtimes.getByThreadId({ threadId }))).toMatchObject({
           providerInstanceId: source.source.providerInstanceId,
           resumeCursor:
             source.source.provider === "claudeAgent"
               ? { threadId, resume: source.source.providerSessionId }
-              : { threadId: nativeId(source) },
+              : { threadId: source.source.providerSessionId },
           runtimePayload: {
             cwd: source.worktree?.path ?? "/workspace/project",
             importedTranscripts: [source.source],
@@ -723,7 +713,8 @@ it.effect(
 it.effect("releases the ACP import lock when a native session never answers", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const coordinator = yield* AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator;
+    // The permit AcpSessions serializes ACP imports and deletions with.
+    const sessionMutation = yield* Semaphore.make(1);
     const threadId = yield* seedOwner(candidate(CODEX_MODEL_SELECTION, "native-history-hang"));
     const opened = yield* Deferred.make<void>();
     let closed = false;
@@ -768,15 +759,15 @@ it.effect("releases the ACP import lock when a native session never answers", ()
         }),
     } as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
     const importer = yield* makeImporter([], Effect.void, () => Effect.succeed(adapter));
-    const importHistory = coordinator.withSessionMutation(
+    const importHistory = sessionMutation.withPermit(
       importer.importNativeHistory({ threadId, workspaceRoot: "/workspace/project" }),
     );
 
     const importing = yield* importHistory.pipe(Effect.flip, Effect.forkChild);
     yield* Deferred.await(opened);
     // Any other ACP import or delete waits for the same lock.
-    const next = yield* coordinator
-      .withSessionMutation(Effect.succeed("next"))
+    const next = yield* sessionMutation
+      .withPermit(Effect.succeed("next"))
       .pipe(Effect.forkChild);
     yield* TestClock.adjust("2 minutes");
 
@@ -792,7 +783,7 @@ it.effect("releases the ACP import lock when a native session never answers", ()
     );
   }).pipe(
     Effect.scoped,
-    Effect.provide(Layer.merge(persistence, AcpRegistryRuntimeCoordinator.layer)),
+    Effect.provide(persistence),
   ),
 );
 

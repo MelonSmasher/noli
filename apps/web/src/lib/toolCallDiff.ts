@@ -11,7 +11,7 @@ function toolCallPatch(item: Pick<FileChange, "diffStr" | "fileName" | "changes"
   let patch = item.diffStr;
   if (!patch) return patch;
   const change = item.changes?.[0];
-  // Multi-file `Index:` (OpenCode) and `diff --git` (Codex) patches are never raw file contents.
+  // Multi-file `Index:` (jsdiff) and `diff --git` (Codex) patches are never raw file contents.
   const multiFilePatch =
     (item.changes?.length ?? 0) > 1 &&
     (patch.startsWith("Index: ") || patch.startsWith("diff --git "));

@@ -9,7 +9,6 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   collectProviderUsageLimits,
-  displayLimitWindows,
   hubRoutes,
   instanceHubs,
   sortUsageWindows,
@@ -115,7 +114,7 @@ function hubPool(
     ],
   ]);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
-  return pools.length > 0 ? { kind: "pool", windows: pools.flatMap(displayLimitWindows) } : null;
+  return pools.length > 0 ? { kind: "pool", windows: pools.flatMap((pool) => pool.windows) } : null;
 }
 
 export function poolSources(window: LimitPoolWindow) {

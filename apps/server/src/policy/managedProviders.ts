@@ -15,14 +15,6 @@ import {
   type RuntimeMode,
   type ServerSettings,
 } from "@noli/contracts";
-import { acpRegistryClient } from "@noli/provider-acp-registry/client";
-import { cursorClient } from "@noli/provider-cursor/client";
-import { fxClient } from "@noli/provider-fx/client";
-import { kiroClient } from "@noli/provider-kiro/client";
-import { museClient } from "@noli/provider-muse/client";
-import { openCodeClient } from "@noli/provider-opencode/client";
-import { piClient } from "@noli/provider-pi/client";
-import type { ProviderClientDefinition } from "@noli/provider-core/client";
 
 interface KnownDriver {
   readonly label: string;
@@ -41,19 +33,9 @@ const known = (
     { label, configFields: new Set(Object.keys(settingsSchema.fields)), hasDefaultInstance },
   ] as const;
 
-const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
-  cursorClient,
-  fxClient,
-  kiroClient,
-  museClient,
-  openCodeClient,
-  piClient,
-  acpRegistryClient,
-];
-
 /**
  * Fields that make an instance launch without the settings a pin sets: managed Codex runs Noli's own
- * runtime against OpenAI, and a server URL points OpenCode at a server it does not start. A policy
+ * runtime against OpenAI. A policy
  * that owns a pin owns these too, holding each at the value given here, which clients still send
  * when they add an instance.
  */
@@ -62,7 +44,6 @@ const PIN_BYPASS_FIELDS: ReadonlyMap<
   Readonly<Record<string, unknown>>
 > = new Map<ProviderDriverKind, Readonly<Record<string, unknown>>>([
   [ProviderDriverKind.make("codex"), { setupMode: "existing" }],
-  [ProviderDriverKind.make("opencode"), { serverUrl: "" }],
 ]);
 
 /** Drivers this build knows, by the names users see; a policy naming any other is refused. */
@@ -70,9 +51,6 @@ const KNOWN_DRIVERS: ReadonlyMap<ProviderDriverKind, KnownDriver> = new Map([
   known("codex", "Codex", CodexSettings),
   known("claudeAgent", "Claude", ClaudeSettings),
   known("antigravity", "Antigravity", AntigravitySettings),
-  ...PACKAGED_CLIENTS.map((client) =>
-    known(client.driverKind, client.label, client.settingsSchema, client.hasDefaultInstance),
-  ),
 ]);
 
 /** Each driver a policy may name, with the label users see. */
@@ -87,15 +65,7 @@ type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];
  * has. Under a ceiling they are the administrator's: a wrapper binary, a skip-permissions flag, or
  * a config directory with allow rules each outrank Noli's mode, and no flag filter stops a wrapper.
  */
-const LAUNCH_CONFIG_FIELDS = [
-  "binaryPath",
-  "launchArgs",
-  "homePath",
-  "shadowHomePath",
-  "commandPath",
-  "commandArgs",
-  "serverUrl",
-] as const;
+const LAUNCH_CONFIG_FIELDS = ["binaryPath", "launchArgs", "homePath", "shadowHomePath"] as const;
 
 export type ProviderWriteVerdict =
   | { readonly _tag: "Allowed"; readonly settings: ServerSettings }
@@ -309,14 +279,12 @@ export function makeManagedProviders(
   // Windows reads a variable name without regard to case, so there a lock covers every spelling.
   const variableKey = (name: string) => (platform === "win32" ? name.toUpperCase() : name);
   for (const driver of limits.allowedDrivers ?? []) {
-    if (driver !== "grok" && !KNOWN_DRIVERS.has(driver)) {
+    if (!KNOWN_DRIVERS.has(driver)) {
       return { _tag: "Invalid", reason: `"${driver}" in allowedDrivers is not a known provider` };
     }
   }
   const pins = new Map<ProviderDriverKind, ManagedProviderInstance>();
   for (const [rawDriver, pin] of Object.entries(limits.instances ?? {})) {
-    // A policy from before the ACP driver was retired must still enforce its allowlist.
-    if (rawDriver === "grok") continue;
     const driver = ProviderDriverKind.make(rawDriver);
     const known = KNOWN_DRIVERS.get(driver);
     if (known === undefined) {

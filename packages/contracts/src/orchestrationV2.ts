@@ -9,11 +9,6 @@ import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import {
-  AgentFeedbackPreview,
-  AgentFeedbackRequestStatus,
-  AgentFeedbackTrace,
-} from "./agentFeedback.ts";
-import {
   GitRefName,
   CheckpointId,
   CheckpointRef,
@@ -22,8 +17,6 @@ import {
   ContextHandoffId,
   ContextTransferId,
   EventId,
-  GuestMessageId,
-  GuestShareId,
   IsoDateTime,
   MessageId,
   EnvironmentId,
@@ -2053,6 +2046,49 @@ const OrchestrationV2HandoffRequestFields = {
  * sends exactly `preview`, with `conversationTrace` as its trace if the user included the
  * conversation. Once answered, the card keeps only what was sent.
  */
+const AgentFeedbackKind = Schema.Literals([
+  "bug",
+  "confusing",
+  "missing_capability",
+  "wrong_docs",
+  "other",
+]);
+
+const AgentFeedbackTrace = Schema.Struct({
+  turns: Schema.Int,
+  textTurns: Schema.Int,
+  /** A cap dropped an entry or cut or dropped a message text. */
+  truncated: Schema.Boolean,
+  entries: Schema.Array(
+    Schema.Struct({
+      turn: Schema.Int,
+      type: Schema.Literals(["user", "assistant", "tool"]),
+      tool: Schema.optionalKey(Schema.String),
+      outcome: Schema.optionalKey(Schema.Literals(["ok", "error", "unfinished"])),
+      durationMs: Schema.optionalKey(Schema.Int),
+      /** A message's length in characters. */
+      length: Schema.optionalKey(Schema.Int),
+      text: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+
+const AgentFeedbackPreview = Schema.Struct({
+  kind: AgentFeedbackKind,
+  subject: Schema.String,
+  expected: Schema.String,
+  actual: Schema.String,
+  workaround: Schema.String,
+  trace: Schema.NullOr(AgentFeedbackTrace),
+});
+
+const AgentFeedbackRequestStatus = Schema.Literals([
+  "pending",
+  "sent",
+  "declined",
+  "cancelled",
+]);
+
 const OrchestrationV2FeedbackRequestFields = {
   type: Schema.Literal("feedback_request"),
   preview: AgentFeedbackPreview,
@@ -3691,17 +3727,6 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
   }),
   Schema.Struct({
-    type: Schema.Literal("thread.guest-share.close"),
-    commandId: CommandId,
-    threadId: ThreadId,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("thread.guest-message.dismiss"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    guestMessageId: GuestMessageId,
-  }),
-  Schema.Struct({
     type: Schema.Literal("thread.unarchive"),
     commandId: CommandId,
     threadId: ThreadId,
@@ -3941,8 +3966,6 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
     notification: Schema.optional(OrchestrationV2Notification),
-    /** Sends this pending guest message; the server uses the guest's text, not `text`. */
-    guestMessageId: Schema.optional(GuestMessageId),
     ...OrchestrationV2CreationFields,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
@@ -4186,31 +4209,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     value: Schema.Json,
   }),
-  // Guest share commands the server issues after checking Noli Connect and the guest token.
-  Schema.Struct({
-    type: Schema.Literal("thread.guest-share.open"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    shareId: GuestShareId,
-    host: TrimmedNonEmptyString,
-    expiresAt: IsoDateTime,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("thread.guest-share.redeem"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    shareId: GuestShareId,
-    guestName: TrimmedNonEmptyString,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("thread.guest-message.submit"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    shareId: GuestShareId,
-    guestMessageId: GuestMessageId,
-    text: Schema.String,
-    attachments: Schema.optional(Schema.Array(ChatAttachment)),
-  }),
   Schema.Struct({
     type: Schema.Literal("thread.workspace.move"),
     commandId: CommandId,
@@ -4421,18 +4419,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
-  }),
-  /** Internal so no client can mark a report sent without it being stored and sent. */
-  Schema.Struct({
-    type: Schema.Literal("feedback_request.record"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    runId: RunId,
-    nodeId: NodeId,
-    turnItemId: TurnItemId,
-    preview: AgentFeedbackPreview,
-    conversationTrace: Schema.optionalKey(AgentFeedbackTrace),
-    feedbackStatus: AgentFeedbackRequestStatus,
   }),
   /** Internal so no client can mark a move accepted without the move starting. */
   Schema.Struct({

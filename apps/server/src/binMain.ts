@@ -6,13 +6,12 @@ import { enableCliCompileCache } from "./cliCompileCache.ts";
 export async function runCliCommand() {
   const command = process.argv[2];
   if (process.argv.length === 3 && (command === "--version" || command === "-v")) {
-    // SSH setup probes the installed version; it needs neither the socket guards nor Effect.
     const { printCliVersion } = await import("./cliVersion.ts");
     printCliVersion();
     return;
   }
   // Install the socket guards before importing code that can open outbound connections.
-  // Fast paths such as the Cursor SDK worker never reach runCli, so they need these here too.
+  // Fast paths such as the ACP MCP bridge never reach runCli, so they need these here too.
   const { extendConnectionAttemptTimeout, ignoreMacosTypeOfServiceEinval } =
     await import("./outboundHttp.ts");
   ignoreMacosTypeOfServiceEinval();
@@ -44,12 +43,6 @@ export async function runCliCommand() {
     if (mode !== "discover" && mode !== "model") throw new Error("Unknown speech worker mode.");
     const { runNativeSpeechWorker } = await import("./speech/native.ts");
     await runNativeSpeechWorker(mode, process.argv[4]);
-  } else if (command === "__cursor-sdk-worker") {
-    const [NodeServices, { runCursorSdkWorker }] = await Promise.all([
-      import("@effect/platform-node/NodeServices"),
-      import("@noli/provider-cursor/server/worker"),
-    ]);
-    await runCursorSdkWorker(NodeServices.layer);
   } else {
     enableCliCompileCache();
     // Windows desktop launches without stdin; attach before reading, except on fast paths using pipes.

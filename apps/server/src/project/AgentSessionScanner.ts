@@ -40,9 +40,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
-import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
-import { piHome, resolvePiSessionsDir } from "@noli/provider-pi/server/usage";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
@@ -124,10 +122,6 @@ const CodexTurnMetadata = Schema.Struct({
 
 const TranscriptRecord = Schema.Struct({
   type: Schema.optional(Schema.String),
-  // Pi entries form a tree through id/parentId; session_info entries carry its name.
-  id: Schema.optional(Schema.String),
-  parentId: Schema.optional(Schema.NullOr(Schema.String)),
-  name: Schema.optional(Schema.String),
   timestamp: Schema.optional(Schema.String),
   cwd: Schema.optional(Schema.String),
   sessionId: Schema.optional(Schema.String),
@@ -162,13 +156,6 @@ const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const decodeCodexSettings = Schema.decodeUnknownOption(CodexSettings);
 const decodeTranscriptRecord = Schema.decodeUnknownOption(Schema.fromJsonString(TranscriptRecord));
 const decodeTranscriptValue = Schema.decodeUnknownOption(TranscriptRecord);
-const decodePiEntryLinks = Schema.decodeUnknownOption(
-  Schema.Struct({
-    type: TranscriptRecord.fields.type,
-    id: TranscriptRecord.fields.id,
-    parentId: TranscriptRecord.fields.parentId,
-  }),
-);
 const selectTranscriptPath = createTranscriptJsonSelector(TranscriptRecord);
 // Only the fields extractCwd reads, so a cwd record carrying a large image stays small in memory.
 const selectCwdPath = createTranscriptJsonSelector(
@@ -540,39 +527,6 @@ function deriveTitle(source: AgentSessionSource, text: string): string | undefin
   return title.trim() || undefined;
 }
 
-// Pi keeps abandoned branches in the file; its active branch runs from the last entry to the root.
-function activePiBranch(
-  records: ReadonlyArray<DecodedTranscriptRecord>,
-): ReadonlyArray<DecodedTranscriptRecord> {
-  const entries = records.filter((record) => record.type !== "session");
-  const leaf = entries.at(-1);
-  // Version 1 sessions predate the tree and are linear.
-  if (leaf?.id === undefined) return entries;
-  const byId = new Map(
-    entries.flatMap((entry) => (entry.id === undefined ? [] : [[entry.id, entry] as const])),
-  );
-  const branch: Array<DecodedTranscriptRecord> = [];
-  for (
-    let entry: DecodedTranscriptRecord | undefined = leaf;
-    entry !== undefined && branch.length < entries.length;
-    entry = entry.parentId ? byId.get(entry.parentId) : undefined
-  ) {
-    branch.push(entry);
-  }
-  return branch.toReversed();
-}
-
-function isPiConversationRecord(
-  record: DecodedTranscriptRecord,
-): record is DecodedTranscriptRecord & {
-  readonly message: typeof TranscriptMessage.Type & { readonly role: "user" | "assistant" };
-} {
-  return (
-    record.type === "message" &&
-    (record.message?.role === "user" || record.message?.role === "assistant")
-  );
-}
-
 export function parseAgentSessionTranscript(
   input: AgentSessionTranscriptMetadata & {
     readonly contents: string;
@@ -599,16 +553,8 @@ function parseAgentSessionRecords(
   // Claude filenames are session IDs. Codex rollout filenames include extra
   // timestamp text, so only transcript metadata can provide a resumable ID.
   let providerSessionId =
-    input.source === "codex"
-      ? ""
-      : input.source === "pi"
-        ? records.find((record) => record.type === "session")?.id?.trim() || input.fallbackSessionId
-        : (claudeFields.sessionId ?? input.fallbackSessionId);
-  // Pi titles a session by its latest session_info on any branch; an empty name clears it.
-  const title =
-    input.source === "pi"
-      ? records.findLast((record) => record.type === "session_info")?.name?.trim() || null
-      : (claudeFields.title ?? null);
+    input.source === "codex" ? "" : (claudeFields.sessionId ?? input.fallbackSessionId);
+  const title = claudeFields.title ?? null;
   let model = claudeFields.model ?? null;
   let derivedTitle: string | undefined;
   // Names a session whose only request was a bare command, such as `/review`.
@@ -709,20 +655,8 @@ function parseAgentSessionRecords(
   };
 
   let recordIndex = -1;
-  for (const record of input.source === "pi" ? activePiBranch(records) : records) {
+  for (const record of records) {
     recordIndex += 1;
-    if (input.source === "pi") {
-      if (!isPiConversationRecord(record)) continue;
-      const text = extractText(record.message.content);
-      if (text.length === 0) continue;
-      retainMessage({
-        role: record.message.role,
-        text,
-        createdAt: normalizeTimestamp(record.timestamp, fallbackTimestamp),
-        codexResponseUser: false,
-      });
-      continue;
-    }
     if (input.source === "claudeAgent") {
       if (isHiddenClaudeRecord(record)) continue;
       if (record.type !== "user" && record.type !== "assistant") continue;
@@ -849,8 +783,6 @@ function shouldRetainDecodedRecord(
   source: AgentSessionSource,
   record: DecodedTranscriptRecord,
 ): boolean {
-  // Any Pi entry can be a link on the active branch.
-  if (source === "pi") return true;
   if (source === "claudeAgent") {
     if (isHiddenClaudeRecord(record) || (record.type !== "user" && record.type !== "assistant")) {
       return false;
@@ -916,11 +848,6 @@ function extractCwd(parsed: unknown, source: AgentSessionSource): string | null 
   if (typeof parsed !== "object" || parsed === null) return null;
 
   const record = parsed as Record<string, unknown>;
-  if (source === "pi") {
-    return record.type === "session" && typeof record.cwd === "string"
-      ? record.cwd.trim() || null
-      : null;
-  }
   if (typeof record.cwd === "string" && record.cwd.trim().length > 0) {
     return record.cwd;
   }
@@ -1322,12 +1249,11 @@ export const make = Effect.gen(function* () {
               }
             };
             // Claude writes cwd before message, so a record with a large image need not be read to its end.
-            // Pi uses a small header, which must be complete before its cwd is trusted.
             let topLevelCwd: string | null = null;
             const createReader = () =>
               createTranscriptJsonReader(reserveSelected, selectCwdPath, {
                 onTopLevelString: (key, value) => {
-                  if (source !== "pi" && key === "cwd" && value.trim().length > 0) {
+                  if (key === "cwd" && value.trim().length > 0) {
                     topLevelCwd ??= value;
                   }
                 },
@@ -1465,15 +1391,9 @@ export const make = Effect.gen(function* () {
             const finishRecord = () => {
               reader.write(decoder.decode());
               const value = reader.finish();
-              if (source === "pi" && Option.isNone(cwd)) {
-                cwd = Option.fromNullOr(extractCwd(value, source) || null);
-              }
               const decoded = decodeTranscriptValue(value);
-              if (Option.isNone(decoded) && source === "pi") {
-                // Pi accepts messages this schema rejects, such as null content; keep their tree links.
-                records.push(...Option.toArray(decodePiEntryLinks(value)));
-              } else if (Option.isSome(decoded)) {
-                if (source !== "pi" && Option.isNone(cwd)) {
+              if (Option.isSome(decoded)) {
+                if (Option.isNone(cwd)) {
                   cwd = Option.fromNullOr(extractDecodedCwd(decoded.value));
                 }
                 if (source === "claudeAgent") {
@@ -1482,14 +1402,6 @@ export const make = Effect.gen(function* () {
                 if (shouldRetainDecodedRecord(source, decoded.value)) {
                   if (source === "claudeAgent") {
                     historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
-                  } else if (
-                    source === "pi" &&
-                    decoded.value.type === "message" &&
-                    !isPiConversationRecord(decoded.value)
-                  ) {
-                    // Tool output can dwarf the conversation; keep only the tree links.
-                    const { message: _message, ...links } = decoded.value;
-                    records.push(links);
                   } else {
                     records.push(decoded.value);
                     historyBytes += recordBytes;
@@ -1809,60 +1721,6 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  // Pi nests sessions in one directory per cwd, but a custom session directory holds them flat.
-  const discoverPiTranscripts = Effect.fn("AgentSessionScanner.discoverPiTranscripts")(function* (
-    sessionsDir: string,
-    providerInstanceId: ProviderInstanceId,
-    operationBudget: number,
-  ) {
-    let operationsRemaining = operationBudget;
-    let truncated = false;
-    const readDirectory = (directory: string) => {
-      if (operationsRemaining <= 0) {
-        truncated = true;
-        return Effect.succeed<ReadonlyArray<string>>([]);
-      }
-      operationsRemaining -= 1;
-      return listDirectory(directory);
-    };
-    const transcripts: Array<TranscriptCandidate> = [];
-    for (const entry of yield* readDirectory(sessionsDir)) {
-      if (operationsRemaining <= 0) {
-        truncated = true;
-        break;
-      }
-      const entryPath = path.join(sessionsDir, entry);
-      const filePaths = entry.endsWith(".jsonl")
-        ? [entryPath]
-        : (yield* readDirectory(entryPath))
-            .filter((nested) => nested.endsWith(".jsonl"))
-            .map((nested) => path.join(entryPath, nested));
-
-      for (const filePath of filePaths) {
-        if (operationsRemaining <= 0) {
-          truncated = true;
-          break;
-        }
-        operationsRemaining -= 1;
-        const stats = yield* statOption(filePath);
-        if (
-          Option.isSome(stats) &&
-          stats.value.type === "File" &&
-          Option.isSome(stats.value.mtime)
-        ) {
-          transcripts.push({
-            filePath,
-            mtimeMs: stats.value.mtime.value.getTime(),
-            providerInstanceId,
-            homePath: sessionsDir,
-            identity: transcriptIdentity(filePath, stats.value),
-          });
-        }
-      }
-    }
-    return { transcripts, truncated, operationsUsed: operationBudget - operationsRemaining };
-  });
-
   const groupTranscriptsByCwd = Effect.fn("AgentSessionScanner.groupTranscriptsByCwd")(function* (
     source: AgentSessionSource,
     transcripts: ReadonlyArray<TranscriptCandidate>,
@@ -1950,7 +1808,7 @@ export const make = Effect.gen(function* () {
     let truncated = false;
     let metadataTruncated = false;
 
-    for (const source of ["claudeAgent", "codex", "pi"] as const) {
+    for (const source of ["claudeAgent", "codex"] as const) {
       const instances: Array<{
         readonly instanceId: ProviderInstanceId;
         readonly config: ProviderInstanceConfig;
@@ -1988,17 +1846,7 @@ export const make = Effect.gen(function* () {
         };
 
         let homePath: string;
-        if (source === "pi") {
-          const environment = yield* mergeProviderInstanceEnvironment(
-            instance.environment,
-            hostEnvironment,
-          ).pipe(Effect.provideService(HostProcess.HomeDirectory, homeDir));
-          homePath = resolvePiSessionsDir(
-            environment,
-            piHome(environment, homeDir, platform),
-            path,
-          );
-        } else if (source === "claudeAgent") {
+        if (source === "claudeAgent") {
           const config = decodeClaudeSettings(instance.config ?? {});
           if (Option.isNone(config)) continue;
           homePath = resolveClaudeConfigDir(
@@ -2029,11 +1877,7 @@ export const make = Effect.gen(function* () {
 
       const transcriptCandidates: Array<TranscriptCandidate> = [];
       const discover =
-        source === "claudeAgent"
-          ? discoverClaudeTranscripts
-          : source === "codex"
-            ? discoverCodexTranscripts
-            : discoverPiTranscripts;
+        source === "claudeAgent" ? discoverClaudeTranscripts : discoverCodexTranscripts;
       const shares = splitOperationBudget(MAX_DISCOVERY_OPERATIONS_PER_SOURCE, homes.length);
       const discovered: Array<{
         readonly transcripts: ReadonlyArray<TranscriptCandidate>;

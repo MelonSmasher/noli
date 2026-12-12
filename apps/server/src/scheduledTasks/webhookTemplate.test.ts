@@ -56,7 +56,7 @@ describe("renderWebhookPrompt", () => {
     );
     const mentions = [...rendered.prompt.matchAll(SKILL_MENTION_PATTERN)].map((match) => match[2]);
     assert.deepEqual(mentions, ["review"]);
-    // Codex and Pi read `$name` after any character, digits included.
+    // Codex reads `$name` after any character, digits included.
     assert.notMatch(rendered.prompt.slice("$review".length), /\$[A-Za-z0-9_:-]/);
     assert.include(rendered.prompt, "costs $\u206020 and $\u2060123.");
   });

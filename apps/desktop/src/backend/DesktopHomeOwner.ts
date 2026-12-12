@@ -116,10 +116,10 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
       }
       return owner.serverVersion
         ? m(
-            msg`Another Noli server (for example \`noli serve\`, or one started over SSH) is using this Noli home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Noli app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Noli. You can also set a separate NOLI_HOME and pair with the running server.`,
+            msg`Another Noli server (for example \`noli serve\`) is using this Noli home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop that server, and reopen Noli. You can also set a separate NOLI_HOME.`,
           )
         : m(
-            msg`Another Noli server (for example \`noli serve\`, or one started over SSH) is using this Noli home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Noli app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Noli. You can also set a separate NOLI_HOME and pair with the running server.`,
+            msg`Another Noli server (for example \`noli serve\`) is using this Noli home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop that server, and reopen Noli. You can also set a separate NOLI_HOME.`,
           );
     },
   });

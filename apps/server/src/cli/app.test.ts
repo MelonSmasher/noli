@@ -17,7 +17,7 @@ import * as Layer from "effect/Layer";
 import { Command } from "effect/cli";
 import { describe, expect } from "vite-plus/test";
 
-import { makeCli } from "../binCli.ts";
+import { cli } from "../binCli.ts";
 
 // Node reads this variable itself, so the test must set the real process environment.
 const setProcessEnv = (name: string, value: string) => {
@@ -30,7 +30,7 @@ const setProcessEnv = (name: string, value: string) => {
 };
 
 const runCli = (args: ReadonlyArray<string>, env: Record<string, string> = {}) =>
-  Command.runWith(makeCli(), { version: "0.0.0" })(args).pipe(
+  Command.runWith(cli, { version: "0.0.0" })(args).pipe(
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,

@@ -136,22 +136,13 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
 
-  // The service launcher loads outside the embedded CLI; without NOLI_HOME it exits right away.
-  const launcher = yield* runExecutable(executable, ["__service-launcher"], contentDir);
-  if (launcher.exitCode !== 1 || !launcher.stderr.includes("NOLI_HOME is required")) {
-    return yield* new CliArchiveSmokeError({
-      step: "running __service-launcher",
-      detail: `exit ${String(launcher.exitCode)}\n${launcher.stdout}${launcher.stderr}`,
-    });
-  }
-
   const net = yield* NetService.NetService;
   const port = yield* net.findAvailablePort(47700);
   const home = path.join(scratch, "home");
   const server = yield* spawner.spawn(
     ChildProcess.make(
       executable,
-      ["serve", "--host", "127.0.0.1", "--port", String(port), "--no-browser"],
+      ["serve", "--port", String(port), "--no-browser"],
       {
         cwd: contentDir,
         env: {
@@ -161,9 +152,6 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
           TMPDIR: scratch,
           TEMP: scratch,
           NOLI_HOME: home,
-          // The archive has a release channel built in, so its events would
-          // look like a real new install.
-          NOLI_TELEMETRY_ENABLED: "false",
         },
         extendEnv: false,
       },
@@ -173,7 +161,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     Effect.all([collect(server.stdout), collect(server.stderr)]),
   );
   const httpClient = yield* HttpClient.HttpClient;
-  // Probes can hang during server initialization; bound each request as SSH readiness does.
+  // Probes can hang during server initialization; bound each request.
   const probe = httpClient.execute(HttpClientRequest.get(`http://127.0.0.1:${String(port)}/`)).pipe(
     Effect.map((response) => response.status === 200),
     Effect.timeout(Duration.seconds(2)),
@@ -202,7 +190,7 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     });
   }
   yield* Effect.log(
-    `[cli-smoke] ${root}: --version and __service-launcher passed, and serve answered on ${String(port)}.`,
+    `[cli-smoke] ${root}: --version passed, and serve answered on ${String(port)}.`, 
   );
 });
 

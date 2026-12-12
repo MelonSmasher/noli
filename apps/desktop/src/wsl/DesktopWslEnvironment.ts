@@ -12,11 +12,11 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HostProcess from "@noli/shared/HostProcess";
-import { buildRemoteNodeEnvScript } from "@noli/ssh/tunnel";
 import { satisfiesSemverRange } from "@noli/shared/semver";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
+import { buildRemoteNodeEnvScript } from "./nodeEnvironmentScript.ts";
 import { parseWslDistroList, type WslDistro } from "./wslPathParsing.ts";
 
 const PROCESS_TERMINATE_GRACE = Duration.seconds(1);
@@ -105,7 +105,6 @@ export class DesktopWslEnvironment extends Context.Service<
     ) => Effect.Effect<Option.Option<string>>;
     readonly getUserHome: (distro: string | null) => Effect.Effect<Option.Option<string>>;
     // Use the distro IP to avoid unreliable wslhost localhost forwarding.
-    readonly getDistroIp: (distro: string | null) => Effect.Effect<Option.Option<string>>;
     // A null noliHome means the distro's login shell has no absolute NOLI_HOME, so ~/.noli applies.
     readonly prepareRuntime: (
       distro: string | null,
@@ -175,7 +174,7 @@ const formatWslShellTransportFailureReason = (
 
 const buildWslNodeEnvPreamble = (
   nodeEngineRange?: string | null,
-): string => `${buildRemoteNodeEnvScript({ nodeEngineRange: nodeEngineRange ?? null })}
+): string => `${buildRemoteNodeEnvScript(nodeEngineRange)}
 ensure_remote_node_path || true
 `;
 
@@ -1048,40 +1047,6 @@ export const windowsToWslPathImpl = (
   );
 };
 
-const IPV4_PATTERN = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/;
-
-const getDistroIpImpl = (
-  distro: string | null,
-): Effect.Effect<Option.Option<string>, never, ChildProcessSpawner.ChildProcessSpawner> =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      // WSL2's first hostname -I address is reachable directly from Windows without wslhost forwarding.
-      const command = ChildProcess.make(
-        "wsl.exe",
-        [...buildDistroArgs(distro), "--", "sh", "-c", "hostname -I"],
-        {
-          stdin: "ignore",
-          stdout: "pipe",
-          stderr: "ignore",
-          killSignal: "SIGTERM",
-          forceKillAfter: PROCESS_TERMINATE_GRACE,
-        },
-      );
-      const handle = yield* spawner.spawn(command);
-      const stdoutBytes = yield* Stream.runCollect(handle.stdout);
-      const exitCode = yield* handle.exitCode;
-      if ((exitCode as unknown as number) !== 0) return Option.none<string>();
-      const raw = decodeUtf8(concatChunks(stdoutBytes)).trim();
-      const candidate = raw.split(/\s+/).find((part) => IPV4_PATTERN.test(part));
-      return candidate ? Option.some(candidate) : Option.none<string>();
-    }),
-  ).pipe(
-    Effect.timeoutOption(USER_HOME_TIMEOUT),
-    Effect.map(Option.flatten),
-    Effect.orElseSucceed(() => Option.none<string>()),
-  );
-
 const getUserHomeImpl = (
   distro: string | null,
 ): Effect.Effect<Option.Option<string>, never, ChildProcessSpawner.ChildProcessSpawner> =>
@@ -1191,7 +1156,6 @@ export interface DesktopWslEnvironmentTestStub {
   readonly distroListError?: DesktopWslDistroListError;
   readonly windowsToWslPath?: (distro: string | null, windowsPath: string) => Option.Option<string>;
   readonly getUserHome?: (distro: string | null) => Option.Option<string>;
-  readonly getDistroIp?: (distro: string | null) => Option.Option<string>;
   readonly prepareRuntime?: (
     distro: string | null,
     archive: WslRuntimeArchive,
@@ -1229,9 +1193,6 @@ export const layerTest = (stub: DesktopWslEnvironmentTestStub = {}) => {
       ),
       getUserHome: Effect.fn("DesktopWslEnvironment.getUserHome")(function (distro) {
         return Effect.succeed(stub.getUserHome?.(distro) ?? Option.none<string>());
-      }),
-      getDistroIp: Effect.fn("DesktopWslEnvironment.getDistroIp")(function (distro) {
-        return Effect.succeed(stub.getDistroIp?.(distro) ?? Option.none<string>());
       }),
       prepareRuntime: Effect.fn("DesktopWslEnvironment.prepareRuntime")(
         function (distro, archive, noliHome) {
@@ -1314,8 +1275,6 @@ export const layer = Layer.effect(
       return resolved;
     });
 
-    const getDistroIp = (distro: string | null) =>
-      provideSpawner(getDistroIpImpl(distro)).pipe(Effect.withSpan("desktop.wsl.getDistroIp"));
 
     const probeDistros = provideSpawner(probeWslDistros).pipe(
       Effect.withSpan("desktop.wsl.probeDistros"),
@@ -1333,7 +1292,6 @@ export const layer = Layer.effect(
       }),
       windowsToWslPath,
       getUserHome,
-      getDistroIp,
       prepareRuntime: Effect.fn("desktop.wsl.prepareRuntime")(function (distro, archive, noliHome) {
         return provideSpawner(
           prepareWslRuntimeImpl(distro, archive, noliHome, windowsToWslPath).pipe(

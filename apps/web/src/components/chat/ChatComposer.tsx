@@ -13,7 +13,6 @@ import {
   resolveRuntimeModeOptions,
   runtimeModeDenial,
 } from "./runtimeModeConfig";
-import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
@@ -293,7 +292,6 @@ import {
   resolveComposerDispatchMode,
   type ComposerDispatchMode,
 } from "@noli/client-runtime/state/composer-dispatch";
-import { parseCodexFeedbackCommand } from "@noli/client-runtime/state/threads";
 import {
   resolveProviderSkillsForCwd,
   resolveProviderSlashCommandsForCwd,
@@ -2960,22 +2958,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     composerReviewComments.length === 0 &&
     composerThreadContexts.length === 0 &&
     composerEnvironmentContexts.length === 0;
-  const codexFeedbackOffered = selectedProvider === "codex" && multipleModelSelections === null;
-  const commandRunsLocally = composerRunsDraftLocally({
+  const draftRunsLocally = composerRunsDraftLocally({
     text: prompt,
     commandText: composerSendState.trimmedPrompt,
     holdsOnlyText: holdsNoAttachedContext && replyTo === null,
     sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
     usageLimits: props.onUsageLimitsCommand !== undefined,
-    codexFeedback: codexFeedbackOffered,
     freshSession: props.onFreshSession !== undefined,
   });
-  // `/feedback` runs with a pending reply too, which then stays in the bar.
-  const feedbackRunsLocally =
-    codexFeedbackOffered &&
-    holdsNoAttachedContext &&
-    parseCodexFeedbackCommand(composerSendState.trimmedPrompt) !== null;
-  const draftRunsLocally = commandRunsLocally || feedbackRunsLocally;
   const replyBannerItems: readonly ComposerBannerStackItem[] = replyTo
     ? [
         {
@@ -3157,7 +3147,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const resolveFolderTarget = () =>
     folderDropTarget({
-      localEnvironmentDisabled: isLocalEnvironmentDisabled(),
       environmentId,
       primaryEnvironmentId,
       hostEnvironmentId: readHostEnvironmentId(),
@@ -3425,17 +3414,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
-  // A synchronous IPC read on desktop; the setting only changes with a restart, so read it once.
-  const [localEnvironmentDisabledAtMount] = useState(isLocalEnvironmentDisabled);
   const preparedConnection = usePreparedConnection(environmentId);
   const pickFolder = window.desktopBridge?.pickFolder;
   // The picker returns a path on this computer, so it is offered under the same rule as dropped
   // folders. It refuses to open while the local environment is off, even for a loopback server.
   const canPickLocalFolder =
     pickFolder !== undefined &&
-    !localEnvironmentDisabledAtMount &&
     folderDropTarget({
-      localEnvironmentDisabled: localEnvironmentDisabledAtMount,
       environmentId,
       primaryEnvironmentId,
       connection: Option.getOrNull(preparedConnection),
@@ -4504,9 +4489,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPaste={onComposerPasteStable}
                     placeholder={
                       isComposerApprovalState
-                        ? activePendingApproval?.supportsFeedback
-                          ? gt`Send feedback to decline this request`
-                          : gt`Send a message to decline and redirect the agent`
+                        ? gt`Send a message to decline and redirect the agent`
                         : activePendingProgress
                           ? isChoiceOnlyPendingQuestion
                             ? gt`Choose an option above`

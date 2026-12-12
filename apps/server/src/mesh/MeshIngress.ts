@@ -1,0 +1,154 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeFS from "node:fs";
+import type * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
+
+import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+import type { HttpServerRequest } from "effect/http";
+
+import * as MeshPaths from "./MeshPaths.ts";
+
+const PREFACE_LIMIT_BYTES = 1024;
+const PREFACE_TIMEOUT_MS = 3_000;
+
+/** A paired controller, named by the helper after it verified the controller's pinned key. */
+export interface MeshPeer {
+  /** SHA-256 of the controller's public key: 64 lowercase hex characters. */
+  readonly controllerId: string;
+}
+
+const MESH_SESSION_SUBJECT_PREFIX = "mesh:";
+
+/** The subject of the one session a server keeps for a paired controller. */
+export const meshSessionSubject = (peer: MeshPeer) =>
+  `${MESH_SESSION_SUBJECT_PREFIX}${peer.controllerId}`;
+
+/**
+ * Whether a session may be used on a connection. An ingress connection carries only the session
+ * issued to its own controller; that session is worthless anywhere else, loopback included.
+ */
+export const sessionAdmitted = (peer: Option.Option<MeshPeer>, subject: string) =>
+  Option.match(peer, {
+    onNone: () => !subject.startsWith(MESH_SESSION_SUBJECT_PREFIX),
+    onSome: (controller) => subject === meshSessionSubject(controller),
+  });
+
+const Preface = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    controller_id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+  }),
+);
+const decodePreface = Schema.decodeUnknownOption(Preface);
+
+export class MeshIngressBindError extends Schema.TaggedError<MeshIngressBindError>()(
+  "MeshIngressBindError",
+  { path: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "Could not open the Noli Mesh ingress socket.";
+  }
+}
+
+export class MeshIngress extends Context.Service<
+  MeshIngress,
+  {
+    /**
+     * The controller behind `request`, when its connection came through the helper's ingress.
+     * Nothing a client sends can set this: only the helper's preface on that socket does.
+     */
+    readonly peerOf: (request: HttpServerRequest.HttpServerRequest) => Option.Option<MeshPeer>;
+    /** Serves ingress connections with the server's own HTTP stack. Call once, before listening. */
+    readonly attach: (server: NodeHttp.Server) => void;
+    /** A controller's ingress connection closed: the helper ends them all when a grant is revoked. */
+    readonly disconnects: Stream.Stream<MeshPeer>;
+  }
+>()("noli/mesh/MeshIngress") {}
+
+const make = Effect.gen(function* () {
+  const paths = yield* MeshPaths.MeshPaths;
+  const peers = new WeakMap<NodeNet.Socket, MeshPeer>();
+  const disconnects = yield* PubSub.sliding<MeshPeer>(64);
+  const publish = Effect.runForkWith(yield* Effect.context<never>());
+  let httpServer: NodeHttp.Server | undefined;
+
+  const accept = (socket: NodeNet.Socket) => {
+    let received = Buffer.alloc(0);
+    // A connection that never sends its preface is not the helper.
+    socket.setTimeout(PREFACE_TIMEOUT_MS, () => socket.destroy());
+    const onData = (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk]);
+      const newline = received.indexOf(0x0a);
+      if (newline < 0) {
+        if (received.length > PREFACE_LIMIT_BYTES) socket.destroy();
+        return;
+      }
+      socket.setTimeout(0);
+      socket.off("data", onData);
+      const preface = decodePreface(received.subarray(0, newline).toString("utf8"));
+      if (Option.isNone(preface) || newline > PREFACE_LIMIT_BYTES || httpServer === undefined) {
+        socket.destroy();
+        return;
+      }
+      const peer: MeshPeer = { controllerId: preface.value.controller_id };
+      peers.set(socket, peer);
+      socket.once("close", () => publish(PubSub.publish(disconnects, peer)));
+      // Only the preface is consumed here: the bytes after it are already the controller's
+      // HTTP request and go back in front of the stream for the HTTP parser.
+      const rest = received.subarray(newline + 1);
+      if (rest.length > 0) socket.unshift(rest);
+      httpServer.emit("connection", socket);
+    };
+    socket.on("data", onData);
+    socket.once("error", () => socket.destroy());
+  };
+
+  yield* Effect.acquireRelease(
+    Effect.callback<NodeNet.Server, MeshIngressBindError>((resume) => {
+      // A socket file left by an unclean exit would make the bind fail.
+      NodeFS.rmSync(paths.ingressPath, { force: true });
+      const listener = NodeNet.createServer(accept);
+      listener.once("error", (cause) =>
+        resume(Effect.fail(new MeshIngressBindError({ path: paths.ingressPath, cause }))),
+      );
+      listener.listen(paths.ingressPath, () => {
+        // The directory is already owner-only; this keeps the socket itself owner-only too.
+        NodeFS.chmodSync(paths.ingressPath, 0o600);
+        resume(Effect.succeed(listener));
+      });
+    }),
+    (listener) =>
+      Effect.sync(() => {
+        listener.close();
+        NodeFS.rmSync(paths.ingressPath, { force: true });
+      }),
+  );
+
+  return MeshIngress.of({
+    peerOf: (request) =>
+      Option.fromNullishOr(peers.get(NodeHttpServerRequest.toIncomingMessage(request).socket)),
+    attach: (server) => {
+      httpServer = server;
+    },
+    disconnects: Stream.fromPubSub(disconnects),
+  });
+});
+
+export const layer = Layer.effect(MeshIngress, make);
+
+/** For a process that is not the server: no connection of its own comes through the ingress. */
+export const layerNone = Layer.succeed(
+  MeshIngress,
+  MeshIngress.of({
+    peerOf: () => Option.none(),
+    attach: () => {},
+    disconnects: Stream.never,
+  }),
+);

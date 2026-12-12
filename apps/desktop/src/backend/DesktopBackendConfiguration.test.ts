@@ -23,7 +23,6 @@ import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
-import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
@@ -43,21 +42,6 @@ const layerBackendConfiguration = (prepared = true) =>
     Layer.provide(layerShellEnvironment(prepared)),
     Layer.provide(DesktopState.layer),
   );
-
-const layerServerExposure = Layer.succeed(DesktopServerExposure.DesktopServerExposure, {
-  getState: Effect.die("unexpected getState"),
-  backendConfig: Effect.succeed({
-    port: 4888,
-    bindHost: "0.0.0.0",
-    httpBaseUrl: new URL("http://127.0.0.1:4888"),
-    tailscaleServeEnabled: true,
-    tailscaleServePort: 8443,
-  }),
-  configureFromSettings: () => Effect.die("unexpected configureFromSettings"),
-  setMode: () => Effect.die("unexpected setMode"),
-  setTailscaleServeEnabled: () => Effect.die("unexpected setTailscaleServeEnabled"),
-  getAdvertisedEndpoints: Effect.succeed([]),
-} satisfies DesktopServerExposure.DesktopServerExposure["Service"]);
 
 function layerEnvironment(
   baseDir: string,
@@ -125,7 +109,6 @@ const withHarness = <A, E, R>(
     return yield* effect.pipe(
       Effect.provide(
         layerBackendConfiguration(prepared).pipe(
-          Layer.provideMerge(layerServerExposure),
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(DesktopWslEnvironment.layerTest()),
           Layer.provideMerge(DesktopWslServerTree.layerTest()),
@@ -203,7 +186,6 @@ const withPackagedWslHarness = <A, E, R>(
     return yield* effect(context).pipe(
       Effect.provide(
         layerBackendConfiguration().pipe(
-          Layer.provideMerge(layerServerExposure),
           Layer.provideMerge(DesktopAppSettings.layerTest()),
           Layer.provideMerge(layerServerTree),
           Layer.provideMerge(
@@ -211,7 +193,6 @@ const withPackagedWslHarness = <A, E, R>(
               isAvailable: true,
               distros: [{ name: "Ubuntu", isDefault: true, version: 2 }],
               windowsToWslPath: () => Option.some(mountedAppRoot),
-              getDistroIp: () => Option.some("172.27.0.99"),
               ...input.wsl(context),
             }),
           ),
@@ -255,10 +236,7 @@ describe("DesktopBackendConfiguration", () => {
         assert.equal(first.bootstrap.mode, "desktop");
         assert.equal(first.bootstrap.noBrowser, true);
         assert.equal(first.bootstrap.port, 4888);
-        assert.equal(first.bootstrap.host, "0.0.0.0");
         assert.equal(first.bootstrap.noliHome, environment.baseDir);
-        assert.equal(first.bootstrap.tailscaleServeEnabled, true);
-        assert.equal(first.bootstrap.tailscaleServePort, 8443);
         assert.match(first.bootstrap.desktopBootstrapSecret ?? "", /^[0-9a-f]{64}$/i);
         assert.equal(
           second.bootstrap.desktopBootstrapSecret,
@@ -297,7 +275,6 @@ describe("DesktopBackendConfiguration", () => {
       }).pipe(
         Effect.provide(
           layerBackendConfiguration().pipe(
-            Layer.provideMerge(layerServerExposure),
             Layer.provideMerge(DesktopAppSettings.layerTest()),
             Layer.provideMerge(DesktopWslServerTree.layerTest()),
             Layer.provideMerge(
@@ -320,10 +297,6 @@ describe("DesktopBackendConfiguration", () => {
                     noliHome: null,
                   };
                 },
-                getDistroIp: (distro) => {
-                  observedDistros.push(distro);
-                  return Option.some("172.27.0.99");
-                },
               }),
             ),
             Layer.provideMerge(
@@ -339,7 +312,7 @@ describe("DesktopBackendConfiguration", () => {
 
       assert.equal(config.runningDistro, "Ubuntu");
       assert.deepEqual(config.args.slice(0, 5), ["-d", "Ubuntu", "--cd", "~", "--exec"]);
-      assert.deepEqual(observedDistros, ["Ubuntu", "Ubuntu", "Ubuntu"]);
+      assert.deepEqual(observedDistros, ["Ubuntu", "Ubuntu"]);
       assert.isTrue(Option.isNone(config.preflightFailure));
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
@@ -568,14 +541,12 @@ describe("DesktopBackendConfiguration", () => {
       }).pipe(
         Effect.provide(
           layerBackendConfiguration().pipe(
-            Layer.provideMerge(layerServerExposure),
             Layer.provideMerge(DesktopAppSettings.layerTest()),
             Layer.provideMerge(DesktopWslServerTree.layerTest()),
             Layer.provideMerge(
               DesktopWslEnvironment.layerTest({
                 isAvailable: true,
                 windowsToWslPath: () => Option.some("/mnt/c/repo/apps/server/src/index.ts"),
-                getDistroIp: () => Option.some("172.27.0.99"),
               }),
             ),
             Layer.provideMerge(layerEnvironment(baseDir, { platform: "win32" })),
@@ -602,11 +573,8 @@ describe("DesktopBackendConfiguration", () => {
 
         assert.equal(config.executablePath, "wsl.exe");
         assert.equal(config.bootstrap.port, 5050);
-        assert.equal(config.bootstrap.host, "0.0.0.0");
-        assert.equal(config.bootstrap.tailscaleServeEnabled, false);
         assert.notProperty(config.bootstrap, "desktopTelemetryFd");
         assert.notProperty(config.bootstrap, "resourceMonitorPath");
-        assert.equal(config.httpBaseUrl.href, "http://172.27.0.99:5050/");
         assert.equal(config.env.OPENAI_API_KEY, "openai-key");
         assert.equal(config.env.ANTHROPIC_API_KEY, "anthropic-key");
         assert.equal(config.env.NOLI_OTLP_PROTOCOL, "http/protobuf");
@@ -617,14 +585,12 @@ describe("DesktopBackendConfiguration", () => {
       }).pipe(
         Effect.provide(
           layerBackendConfiguration().pipe(
-            Layer.provideMerge(layerServerExposure),
             Layer.provideMerge(DesktopAppSettings.layerTest()),
             Layer.provideMerge(DesktopWslServerTree.layerTest()),
             Layer.provideMerge(
               DesktopWslEnvironment.layerTest({
                 isAvailable: true,
                 windowsToWslPath: () => Option.some("/mnt/c/repo/apps/server/src/index.ts"),
-                getDistroIp: () => Option.some("172.27.0.99"),
               }),
             ),
             Layer.provideMerge(layerEnvironment(baseDir, { platform: "win32" })),
@@ -645,7 +611,6 @@ describe("DesktopBackendConfiguration", () => {
     // oxlint-disable-next-line noli/no-manual-effect-runtime-in-tests -- This test intentionally replicates the sync IPC handler's runSync path to catch a regression to async-only resolution; it.effect would mask it.
     const runtime = ManagedRuntime.make(
       layerBackendConfiguration().pipe(
-        Layer.provideMerge(layerServerExposure),
         Layer.provideMerge(DesktopAppSettings.layerTest()),
         Layer.provideMerge(DesktopWslServerTree.layerTest()),
         Layer.provideMerge(DesktopWslEnvironment.layer),

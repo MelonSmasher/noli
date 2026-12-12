@@ -7,7 +7,6 @@ export {
   submitServerAuthCredential,
   takePairingTokenFromUrl,
   type ServerClientSessionRecord,
-  type ServerPairingLinkRecord,
   __resetServerAuthBootstrapForTests,
 } from "./auth";
 

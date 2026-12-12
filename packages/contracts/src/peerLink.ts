@@ -43,11 +43,11 @@ export const PeerLinkName = Schema.Struct({
 export type PeerLinkName = typeof PeerLinkName.Type;
 
 export const PeerLinkCreateInput = Schema.Struct({
-  /** Where the peer answers: an https, Tailscale, LAN or loopback base URL. */
+  /** Where the peer answers: a base URL. */
   url: TrimmedNonEmptyString,
   /** More addresses for the same peer, tried after `url`. */
   alternateUrls: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  /** A pairing code from the peer (`noli pair` there, or its Connections settings). */
+  /** An MCP approval code from the peer. */
   pairingCode: TrimmedNonEmptyString,
   access: AuthMcpClientAccess,
   /**
@@ -169,10 +169,6 @@ export class PeerLinkThreadReadError extends Schema.TaggedError<PeerLinkThreadRe
   },
 ) {}
 
-/** A client of this environment asks to pair with one it links to, without typing a code. */
-export const PeerLinkClientPairingInput = Schema.Struct({ environmentId: EnvironmentId });
-export type PeerLinkClientPairingInput = typeof PeerLinkClientPairingInput.Type;
-
 /**
  * A client of this environment asks it for a pairing code from one it links to, to link another
  * environment there with: the linked one mints it, so the user fetches none.
@@ -190,54 +186,6 @@ const peerLinkClientPairingTarget = {
   /** The addresses this environment reaches the linked one at; the client tries them itself. */
   urls: Schema.Array(TrimmedNonEmptyString),
 };
-
-/**
- * A one-time pairing credential from the linked environment, or why this link cannot get one, in
- * which case the user pairs there with a code of their own.
- */
-export const PeerLinkClientPairingResult = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("credential"),
-    ...peerLinkClientPairingTarget,
-    credential: TrimmedNonEmptyString,
-    expiresAt: Schema.DateTimeUtc,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("unsupported"),
-    ...peerLinkClientPairingTarget,
-    reason: Schema.Literals([
-      /** The link is below full access, so it may not hand out a client's access. */
-      "link_access",
-      /** The linked environment runs a version from before this. */
-      "version",
-      /** The linked environment refused: the beta is off there, or its policy forbids pairing. */
-      "refused",
-      /** This environment could not reach the linked one; the client still might. */
-      "unreachable",
-    ]),
-  }),
-]);
-export type PeerLinkClientPairingResult = typeof PeerLinkClientPairingResult.Type;
-
-/** What a linking environment asks of the linked one, over the link, for one of its clients. */
-export const PeerLinkClientPairingRequest = Schema.Struct({
-  /** The client's scopes on the linking environment. The credential never carries more. */
-  scopes: Schema.Array(AuthEnvironmentScope),
-  /** The client's name there, shown in Connections here. */
-  clientLabel: TrimmedNonEmptyString,
-  /**
-   * Set when the pairing is for a link from another environment, not for the client itself: the
-   * credential is then a link pairing code at this access, and `scopes` is not used.
-   */
-  link: Schema.optionalKey(Schema.Struct({ access: AuthMcpClientAccess })),
-});
-export type PeerLinkClientPairingRequest = typeof PeerLinkClientPairingRequest.Type;
-
-export const PeerLinkClientPairingCredential = Schema.Struct({
-  credential: TrimmedNonEmptyString,
-  expiresAt: Schema.DateTimeUtc,
-});
-export type PeerLinkClientPairingCredential = typeof PeerLinkClientPairingCredential.Type;
 
 /**
  * The user's answer to an agent asking to link an environment. The pairing

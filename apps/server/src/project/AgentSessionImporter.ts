@@ -252,9 +252,6 @@ const make = Effect.gen(function* () {
             });
           }
           const driver = ProviderDriverKind.make(thread.source);
-          // Pi resumes by session file path; its session UUID only names the thread.
-          const nativeThreadId =
-            thread.source === "pi" ? source.filePath : thread.providerSessionId;
           const persistRuntime = runtimes.upsert(
             {
               threadId,
@@ -267,7 +264,7 @@ const make = Effect.gen(function* () {
               resumeCursor:
                 thread.source === "claudeAgent"
                   ? { threadId, resume: thread.providerSessionId }
-                  : { threadId: nativeThreadId },
+                  : { threadId: thread.providerSessionId },
               runtimePayload: { cwd: outcome.worktree?.path ?? project.workspaceRoot },
             },
             { onConflict: "ignore" },
@@ -338,7 +335,7 @@ const make = Effect.gen(function* () {
           const providerThreadId = idAllocator.derive.providerThread({
             driver,
             providerInstanceId: thread.providerInstanceId,
-            nativeThreadId,
+            nativeThreadId: thread.providerSessionId,
           });
           const createdAt = dateTime(thread.createdAt);
           const updatedAt = dateTime(thread.updatedAt);
@@ -387,7 +384,7 @@ const make = Effect.gen(function* () {
             ownerNodeId: null,
             nativeThreadRef: {
               driver,
-              nativeId: nativeThreadId,
+              nativeId: thread.providerSessionId,
               strength: "strong",
             },
             nativeConversationHeadRef: null,

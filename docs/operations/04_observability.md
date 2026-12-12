@@ -1,6 +1,6 @@
 # Observability
 
-Server observability has three outputs: pretty stdout logs (not persisted locally, except SSH-managed launches at `~/.noli/ssh-launch/<state>/server.log`), a local NDJSON trace file (always on), and optional OTLP export (traces, metrics, logs).
+Server observability has three outputs: pretty stdout logs (not persisted locally), a local NDJSON trace file (always on), and optional OTLP export (traces, metrics, logs).
 
 ## Local traces and event-loop stalls
 
@@ -41,7 +41,7 @@ vp run dev
 
 ## OTLP configuration and kill switches
 
-- **Endpoints:** `NOLI_OTLP_{TRACES,METRICS,LOGS}_URL` outrank standard `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_ENDPOINT` and `OTEL_EXPORTER_OTLP_ENDPOINT`. `NOLI_OTLP_HEADERS` / `NOLI_OTLP_PROTOCOL` (`http/json` default) apply only to `NOLI_OTLP_*` endpoints; `OTEL_EXPORTER_OTLP_*` endpoints read `OTEL_EXPORTER_OTLP_*` headers/protocol (`http/protobuf` default). See [user telemetry](../user/telemetry.md#export-diagnostics-to-your-own-receiver) for Settings precedence.
+- **Endpoints:** `NOLI_OTLP_{TRACES,METRICS,LOGS}_URL` outrank standard `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_ENDPOINT` and `OTEL_EXPORTER_OTLP_ENDPOINT`. `NOLI_OTLP_HEADERS` / `NOLI_OTLP_PROTOCOL` (`http/json` default) apply only to `NOLI_OTLP_*` endpoints; `OTEL_EXPORTER_OTLP_*` endpoints read `OTEL_EXPORTER_OTLP_*` headers/protocol (`http/protobuf` default).
 - **Service names are fixed:** `noli-server` (backend), `noli-desktop` (Electron main, traces/logs only), and `noli-web` (UI). `OTEL_SERVICE_NAME` is ignored—distinguish installs with `OTEL_RESOURCE_ATTRIBUTES` (e.g. `deployment.environment.name=staging`).
 - **Kill switches:** `NOLI_OTEL_SDK_DISABLED` (outranks `OTEL_SDK_DISABLED`, accepts standard boolean spellings; `OTEL_SDK_DISABLED` only accepts `true`) disables all OTLP export in server and desktop while keeping local traces and stdout intact. `OTEL_{TRACES,METRICS,LOGS}_EXPORTER=none` disables a single signal unless overridden by `NOLI_OTLP_*_URL`.
 - **Trace tuning:** `NOLI_TRACE_FILE`, `NOLI_TRACE_MAX_BYTES`, `NOLI_TRACE_MAX_FILES`, `NOLI_TRACE_MIN_LEVEL`, `NOLI_TRACE_TIMING_ENABLED`.

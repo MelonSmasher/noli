@@ -58,12 +58,9 @@ const devServerInput = {
   browser: undefined,
   autoBootstrapProjectFromCwd: undefined,
   logWebSocketEvents: undefined,
-  host: undefined,
   port: 13_773,
   devUrl: undefined,
   dryRun: false,
-  share: false,
-  built: false,
   runArgs: ["--inspect", "secret-token-value"],
 } as const;
 
@@ -83,38 +80,12 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             browser: undefined,
             autoBootstrapProjectFromCwd: undefined,
             logWebSocketEvents: undefined,
-            host: undefined,
             port: undefined,
             devUrl: undefined,
           });
           assert.equal(env.NOLI_DEV_WEB_HOST, "127.0.0.1");
           assert.equal(env.VITE_DEV_SERVER_URL, "http://127.0.0.1:5733");
         }),
-    );
-
-    it.effect("turns product analytics off unless the developer opts in", () =>
-      Effect.gen(function* () {
-        const input = {
-          mode: "dev",
-          serverOffset: 0,
-          webOffset: 0,
-          noliHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        } as const;
-        const byDefault = yield* createDevRunnerEnv({ ...input, baseEnv: {} });
-        const optedIn = yield* createDevRunnerEnv({
-          ...input,
-          baseEnv: { NOLI_TELEMETRY_ENABLED: "true" },
-        });
-
-        assert.equal(byDefault.NOLI_TELEMETRY_ENABLED, "false");
-        assert.equal(optedIn.NOLI_TELEMETRY_ENABLED, "true");
-      }),
     );
 
     it.effect.each(["dev"] as const)("leaves the client backend URLs unset in %s mode", (mode) =>
@@ -131,7 +102,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
           browser: undefined,
           autoBootstrapProjectFromCwd: undefined,
           logWebSocketEvents: undefined,
-          host: undefined,
           port: undefined,
           devUrl: undefined,
         });
@@ -144,28 +114,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         // Vite binds this even when a HOST from .env would point it elsewhere.
         assert.equal(env.NOLI_DEV_WEB_HOST, "127.0.0.1");
         assert.equal(env.NOLI_SINGLE_ORIGIN_DEV, "1");
-      }),
-    );
-
-    it.effect("drops an inherited NOLI_HOST and NOLI_LAN from a parent Noli server", () =>
-      Effect.gen(function* () {
-        const env = yield* createDevRunnerEnv({
-          mode: "dev",
-          baseEnv: { NOLI_PORT: "3773", NOLI_HOST: "0.0.0.0", NOLI_LAN: "true" },
-          serverOffset: 0,
-          webOffset: 0,
-          noliHome: undefined,
-          browser: undefined,
-          autoBootstrapProjectFromCwd: undefined,
-          logWebSocketEvents: undefined,
-          host: undefined,
-          port: undefined,
-          devUrl: undefined,
-        });
-
-        assert.equal(env.NOLI_PORT, "13773");
-        assert.equal(env.NOLI_HOST, undefined);
-        assert.equal(env.NOLI_LAN, undefined);
       }),
     );
   });
@@ -201,7 +149,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
             browser: undefined,
             autoBootstrapProjectFromCwd: undefined,
             logWebSocketEvents: undefined,
-            host: undefined,
             port: undefined,
             devUrl: undefined,
           }).pipe(
@@ -221,101 +168,6 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         assert.equal(yield* homeFor("/home/dev/.noli/"), undefined);
       }),
     );
-
-    // A shared origin means a remote browser, where unbundled dev's
-    // per-module waterfall pays a tailnet round trip per import level. The
-    // runner defaults bundled dev on for the spawned stack, but only
-    // defaults: an explicit NOLI_BUNDLED_DEV (even "0") must pass through.
-    describe("--share spawn wiring", () => {
-      const shareSpawned = (input: {
-        readonly ambientBundledDev?: string | undefined;
-        readonly built?: boolean;
-        readonly host?: string;
-      }) =>
-        Effect.gen(function* () {
-          let captured: Record<string, string | undefined> | undefined;
-          let vpArgs: ReadonlyArray<string> = [];
-          const tailscaleCalls: Array<ReadonlyArray<string>> = [];
-          const spawnerLayer = Layer.succeed(
-            ChildProcessSpawner.ChildProcessSpawner,
-            ChildProcessSpawner.make((command) => {
-              const spawned = command as unknown as {
-                readonly command: string;
-                readonly args: ReadonlyArray<string>;
-                readonly options?: { readonly env?: Record<string, string | undefined> };
-              };
-              if (spawned.command === "vp") {
-                captured = spawned.options?.env;
-                vpArgs = spawned.args;
-                return Effect.succeed(mockProcess(0));
-              }
-              tailscaleCalls.push(spawned.args);
-              return Effect.succeed(
-                ChildProcessSpawner.makeHandle({
-                  pid: ChildProcessSpawner.ProcessId(2),
-                  exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-                  exitStatus: Effect.succeed({
-                    _tag: "Exited",
-                    code: ChildProcessSpawner.ExitCode(0),
-                  }),
-                  isRunning: Effect.succeed(false),
-                  kill: () => Effect.void,
-                  unref: Effect.succeed(Effect.void),
-                  stdin: Sink.drain,
-                  stdout: spawned.args.includes("status")
-                    ? Stream.make(
-                        new TextEncoder().encode(
-                          JSON.stringify({ Self: { DNSName: "host.example.ts.net." } }),
-                        ),
-                      )
-                    : Stream.empty,
-                  stderr: Stream.empty,
-                  all: Stream.empty,
-                  getInputFd: () => Sink.drain,
-                  getOutputFd: () => Stream.empty,
-                }),
-              );
-            }),
-          );
-
-          yield* runDevRunnerWithInput({
-            ...devServerInput,
-            mode: "dev",
-            port: undefined,
-            share: true,
-            built: input.built ?? false,
-            host: input.host,
-          }).pipe(
-            Effect.provide(Layer.mergeAll(emptyConfigLayer, netServiceLayer, spawnerLayer)),
-            Effect.provideService(HostProcess.Platform, "linux"),
-            Effect.provideService(
-              HostProcess.Environment,
-              input.ambientBundledDev === undefined
-                ? {}
-                : { NOLI_BUNDLED_DEV: input.ambientBundledDev },
-            ),
-          );
-
-          return { env: captured, vpArgs, tailscaleCalls };
-        });
-
-      it.effect("--built --host :: targets the IPv6 loopback a v6-only wildcard answers on", () =>
-        Effect.gen(function* () {
-          const { env, tailscaleCalls } = yield* shareSpawned({ built: true, host: "::" });
-          const serve = tailscaleCalls.find((args) => args.includes("--bg"));
-          assert.equal(serve?.at(-1), `http://[::1]:${env?.NOLI_PORT}`);
-        }),
-      );
-
-      // The server binds 127.0.0.1 for `localhost`; the name could reach another account's ::1.
-      it.effect("--built --host localhost targets the backend's numeric loopback", () =>
-        Effect.gen(function* () {
-          const { env, tailscaleCalls } = yield* shareSpawned({ built: true, host: "localhost" });
-          const serve = tailscaleCalls.find((args) => args.includes("--bg"));
-          assert.equal(serve?.at(-1), `http://127.0.0.1:${env?.NOLI_PORT}`);
-        }),
-      );
-    });
 
     describe("noli home precedence", () => {
       const makeWorktree = Effect.acquireRelease(

@@ -14,18 +14,16 @@ const NOTE_MAX_CHARS = 500;
 const SUMMARY_LINE = /^(?:Found \d+ (?:match|file)|No (?:files|matches) found)/i;
 const NOTE_LINE = /^\(.*\)$/;
 const FILE_HEADING = /^File: (.+)$/;
-// OpenCode and Gemini put a space after the colon; ripgrep's `--heading` lines start right after it.
-const NUMBERED_LINE = /^\s*(?:(?:Line |L)(\d+): ?|(\d+):)(.*)$/;
+// Gemini puts a space after the colon; ripgrep's `--heading` lines start right after it.
+const NUMBERED_LINE = /^\s*(?:L(\d+): ?|(\d+):)(.*)$/;
 const CONTEXT_LINE = /^\s*\d+-/;
 const PATH_LINE_TEXT = /^(\S.*?):(\d+):(.*)$/;
-const COLON_HEADING = /^(\S.*):$/;
-const OPENCODE_NUMBERED_LINE = /^\s+Line \d+:/;
 const RIPGREP_NUMBERED_LINE = /^\d+:/;
 
 /**
  * Grep tool text as one result per matched line, from ripgrep's `path:line:text` and `--heading`
- * forms, OpenCode's `path:` / `Line N: text`, and Gemini's `File: path` / `LN: text`. Returns
- * undefined unless every line fits, so listings, errors, and prose stay as the provider wrote them.
+ * forms and Gemini's `File: path` / `LN: text`. Returns undefined unless every line fits, so
+ * listings, errors, and prose stay as the provider wrote them.
  * Parenthesized notes such as truncation warnings stay, as one line-less result on `root`.
  */
 export function parseGrepOutput(
@@ -40,7 +38,7 @@ export function parseGrepOutput(
   for (const [index, line] of lines.entries()) {
     const trimmed = line.trim();
     if (!trimmed) {
-      // ripgrep separates file groups with a blank line. OpenCode also uses blanks within a group.
+      // ripgrep separates file groups with a blank line.
       if (ripgrepFormat === "heading") file = undefined;
       continue;
     }
@@ -60,10 +58,7 @@ export function parseGrepOutput(
     // ripgrep context lines (`N-text`) can't be told apart from a file named like one.
     if (file !== undefined && CONTEXT_LINE.test(line)) return undefined;
     const nextLine = lines[index + 1] ?? "";
-    // `dir/a:12:b.txt:` is both an inline match and an OpenCode heading; an indented `Line N:` next decides.
-    const colonHeading = COLON_HEADING.exec(line.trimEnd());
-    const inline =
-      colonHeading && OPENCODE_NUMBERED_LINE.test(nextLine) ? null : PATH_LINE_TEXT.exec(line);
+    const inline = PATH_LINE_TEXT.exec(line);
     if (ripgrepFormat !== "inline" && RIPGREP_NUMBERED_LINE.test(nextLine)) {
       // Two inline rows can also look like a bare heading and its numbered match.
       if (
@@ -80,11 +75,6 @@ export function parseGrepOutput(
     if (inline) {
       ripgrepFormat = "inline";
       matches.push({ fileName: inline[1] ?? "", line: Number(inline[2]), text: inline[3] ?? "" });
-      continue;
-    }
-    if (colonHeading) {
-      file = colonHeading[1];
-      ripgrepFormat = undefined;
       continue;
     }
     if (NOTE_LINE.test(trimmed)) {

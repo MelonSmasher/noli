@@ -8,7 +8,6 @@ import * as Schema from "effect/Schema";
 
 import { DpopPublicJwk as DpopPublicJwkSchema, normalizeDpopHtu } from "./dpopCommon.ts";
 import type { DpopPublicJwk as DpopPublicJwkType } from "./dpopCommon.ts";
-import { stableStringify } from "./relaySigning.ts";
 
 const DPOP_TYP = "dpop+jwt";
 const DPOP_ALG = "ES256";
@@ -86,7 +85,7 @@ function decodeBase64UrlDpopJwtPayload(value: string) {
 }
 
 function dpopThumbprintInput(jwk: DpopPublicJwkType): string {
-  return stableStringify({
+  return JSON.stringify({
     crv: jwk.crv,
     kty: jwk.kty,
     x: jwk.x,

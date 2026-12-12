@@ -518,7 +518,7 @@ function parseNoliMcpToolName(value: string): string | null {
   const prefixed = /^(?:mcp[-_]{1,2})?noli[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
   const candidate = prefixed?.groups?.tool ?? label;
   if (Object.hasOwn(NOLI_MCP_TOOLS, candidate)) return candidate;
-  // OpenCode 2 thread prefixes can contain underscores; choose the longest known tool-name suffix.
+  // Thread-scoped server prefixes can contain underscores; choose the longest known tool-name suffix.
   if (!/^noli-code-/i.test(label)) return null;
   let longest: string | null = null;
   for (const tool of Object.keys(NOLI_MCP_TOOLS)) {

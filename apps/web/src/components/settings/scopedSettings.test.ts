@@ -115,7 +115,7 @@ describe("scoped settings targets", () => {
     expect(selected.connectedEnvironments).toEqual([]);
     expect(selected.environment).toBeNull();
     expect(
-      planScopedSettingsPatch(scope, environments, { enableProviderUpdateChecks: false }),
+      planScopedSettingsPatch(scope, environments, { reviewGuidesEnabled: true }),
     ).toMatchObject({
       serverWrites: [],
       unavailableReason: "Connect Offline to save this setting.",
@@ -136,7 +136,7 @@ describe("scoped settings targets", () => {
     ]);
     expect(scopedSettingsSource(targets, ["defaultAutoPull"])).toBe("mixed");
     expect(scopedSettingsSource([targets[0]!], ["defaultAutoPull"])).toBe("project");
-    expect(scopedSettingsSource(targets, ["enableProviderUpdateChecks"])).toBe("environment");
+    expect(scopedSettingsSource(targets, ["reviewGuidesEnabled"])).toBe("environment");
     expect(scopedSettingsAreMixed(targets, ["defaultAutoPull"])).toBe(true);
   });
 });
@@ -195,7 +195,7 @@ describe("scoped settings writes", () => {
     const persistServer = vi.fn().mockResolvedValue({ _tag: "Success" });
     const persistClient = vi.fn();
     await persistScopedSettingsPatch(
-      planScopedSettingsPatch(all, environments, { enableProviderUpdateChecks: false }),
+      planScopedSettingsPatch(all, environments, { reviewGuidesEnabled: true }),
       persistServer,
       persistClient,
     );
@@ -257,7 +257,7 @@ describe("scoped settings writes", () => {
     await persistScopedSettingsPatch(
       planScopedSettingsPatch(named, environments, {
         diffIgnoreWhitespace: false,
-        enableProviderUpdateChecks: false,
+        reviewGuidesEnabled: true,
       }),
       persistServer,
       persistClient,
@@ -265,7 +265,7 @@ describe("scoped settings writes", () => {
     expect(persistClient).toHaveBeenCalledExactlyOnceWith({ diffIgnoreWhitespace: false });
     expect(persistServer).toHaveBeenCalledExactlyOnceWith({
       environmentId: server.environmentId,
-      input: { patch: { enableProviderUpdateChecks: false } },
+      input: { patch: { reviewGuidesEnabled: true } },
     });
   });
 
@@ -389,7 +389,7 @@ describe("scoped settings writes", () => {
 
   it("refuses environment-wide keys at project scope", () => {
     expect(
-      planScopedSettingsPatch(project, environments, { enableProviderUpdateChecks: false }),
+      planScopedSettingsPatch(project, environments, { reviewGuidesEnabled: true }),
     ).toMatchObject({
       serverWrites: [],
       unavailableReason: "This setting is environment-wide and cannot be overridden by a project.",

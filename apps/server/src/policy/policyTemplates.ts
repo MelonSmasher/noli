@@ -76,7 +76,7 @@ const policies = (): ReadonlyArray<Policy> => [
   {
     id: "Clients",
     title: "Allowed clients",
-    help: "What may connect to Noli on this machine.\n\nWithout Remote, Noli only listens on this machine, does not create pairing links, signs out devices that paired earlier, and turns Noli Connect off. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
+    help: "What may connect to Noli on this machine.\n\nWithout Remote, Noli Mesh stays off: no other machine can pair with this one or reach it. Check at least one client.\n\nDisabled or Not Configured: no restriction.",
     elements: [
       {
         kind: "checkbox",
@@ -96,16 +96,10 @@ const policies = (): ReadonlyArray<Policy> => [
         kind: "checkbox",
         list: "Clients",
         name: "remote",
-        label: "Remote: phones, other computers, app.noli.codes",
+        label: "Remote: other machines paired over Noli Mesh",
         defaultChecked: false,
       },
     ],
-  },
-  {
-    id: "Connect",
-    title: "Allow Noli Connect",
-    help: "Disabled turns Noli Connect off and unlinks this machine. Other remote access still follows Allowed clients.\n\nEnabled or Not Configured leaves Noli Connect available.",
-    toggle: "Connect",
   },
   {
     id: "WebhookTasks",
@@ -132,12 +126,6 @@ const policies = (): ReadonlyArray<Policy> => [
     toggle: "WorktreeLayoutCommands",
   },
   {
-    id: "Telemetry",
-    title: "Allow usage data",
-    help: "Disabled stops Noli from sending product usage data and relay connection traces. Enabled cannot turn them on for a user who turned them off.",
-    toggle: "Telemetry",
-  },
-  {
     id: "AllowedDrivers",
     title: "Allowed providers",
     help: "Only the checked providers may run. Threads on other providers stay, marked unavailable.\n\nDisabled or Not Configured: no restriction.",
@@ -148,30 +136,6 @@ const policies = (): ReadonlyArray<Policy> => [
       label,
       defaultChecked: driver === "codex" || driver === "claudeAgent",
     })),
-  },
-  {
-    id: "Updates",
-    title: "Updates",
-    help: "Off stops Noli from checking for updates, for machines that receive Noli through device management.\n\nA feed URL makes the desktop app update from your own mirror of the release feed instead of GitHub; it must be https. Unchecking nightly makes the nightly channel unavailable.\n\nDisabled or Not Configured: no restriction.",
-    elements: [
-      {
-        kind: "enum",
-        name: "UpdatesMode",
-        label: "Updates",
-        items: [
-          { value: "auto", label: "Automatic" },
-          { value: "off", label: "Off" },
-        ],
-        defaultItem: 0,
-      },
-      { kind: "text", name: "UpdatesFeedUrl", label: "Feed URL (optional)" },
-      {
-        kind: "checkbox",
-        name: "AllowNightly",
-        label: "Allow the nightly channel",
-        defaultChecked: true,
-      },
-    ],
   },
   {
     id: "Settings",

@@ -462,7 +462,7 @@ it.effect("tells the agent to link again once the peer revokes the link or it ex
 );
 
 it.effect(
-  "refuses to link itself, plain http off this machine and the tailnet, or a peer that cannot hold a linked agent to its limits",
+  "refuses to link itself, or a peer that cannot hold a linked agent to its limits",
   () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -481,25 +481,6 @@ it.effect(
           .link({ url: b.url, pairingCode: pairing.credential, access: "auto" })
           .pipe(Effect.flip);
         expect(unfenced.reason).toBe("incompatible");
-
-        // Plain http to a LAN address would carry the code and token in clear.
-        const lan = yield* a.links
-          .link({
-            url: "http://192.168.1.20:3773",
-            pairingCode: pairing.credential,
-            access: "auto",
-          })
-          .pipe(Effect.flip);
-        expect(lan.message).toContain("plain http");
-        const lanAlternate = yield* a.links
-          .link({
-            url: b.url,
-            alternateUrls: ["http://192.168.1.20:3773"],
-            pairingCode: pairing.credential,
-            access: "auto",
-          })
-          .pipe(Effect.flip);
-        expect(lanAlternate.message).toContain("plain http");
 
         yield* Ref.set(b.descriptor, laptop);
         const self = yield* a.links

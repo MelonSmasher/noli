@@ -111,7 +111,7 @@ describe("thread execution presentation", () => {
     );
     const session = (lastError: string) => ({
       id: ProviderSessionId.make("failed-session"),
-      driver: ProviderDriverKind.make("pi"),
+      driver: ProviderDriverKind.make("antigravity"),
       providerInstanceId: v2Projection.thread.providerInstanceId,
       status: "error" as const,
       cwd: "/repo",

@@ -51,3 +51,13 @@ node_modules/
 .pnpm-store/
 
 /packages/ssh/.ssh-launcher-test-*/
+
+# Verified Noli Mesh helper cache (node mesh/stage-helper.ts).
+/mesh/staged/
+
+# Prototype harness: per-environment state (keys, databases), captures and logs stay local.
+/.noli-prototype/envs/
+/.noli-prototype/evidence/
+/.noli-prototype/tc/
+/.noli-prototype/*.local.md
+/.noli-prototype/spike-*.mjs

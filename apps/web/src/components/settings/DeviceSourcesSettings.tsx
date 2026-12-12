@@ -15,7 +15,6 @@ import {
   type EnvironmentId,
   type ServerSettingsPatch,
   type SimlockDeviceHostConfig,
-  type SshDeviceHostConfig,
 } from "@noli/contracts";
 import { ChevronDownIcon, MoreVertical, PlusIcon } from "lucide-react";
 
@@ -32,12 +31,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { incompleteListings } from "../device/DeviceSetup";
-import { DeviceHostEditor } from "./DeviceHostEditor";
-import {
-  updateDeviceHosts,
-  groupDeviceHosts,
-  type DeviceHostGroup,
-} from "./deviceHostsSettings.logic";
 import { EasDeviceHostEditor } from "./EasDeviceHostEditor";
 import {
   easSessionLimits,
@@ -55,7 +48,6 @@ import {
   updateSimlockDeviceHosts,
   type SimlockTokenEntry,
 } from "./simlockDeviceHostsSettings.logic";
-import { useHostConnectionChecks } from "./useHostConnectionChecks";
 
 const deviceHostStatesAtom = environmentAtomList("web-device-host-states", (environmentId) =>
   deviceEnvironment.state({ environmentId, input: {} }),
@@ -93,7 +85,7 @@ interface SourceRow {
   readonly description: ReactNode;
   readonly environments: ReadonlyArray<SourceEnvironment>;
   /**
-   * One machine or account every environment reaches the same way (an SSH host, Expo, a Simlock
+   * An account every environment reaches the same way (Expo or a Simlock
    * pool), so its platforms are the same for all of them. Local simulators differ per machine.
    */
   readonly shared: boolean;
@@ -101,13 +93,6 @@ interface SourceRow {
 }
 
 type Editing =
-  | {
-      readonly kind: "ssh";
-      readonly host: SshDeviceHostConfig;
-      readonly original: SshDeviceHostConfig | null;
-      /** Limits the save to these environments, for a host that differs between them. */
-      readonly only?: ReadonlySet<EnvironmentId>;
-    }
   | {
       readonly kind: "eas";
       readonly host: EasDeviceHostConfig;
@@ -172,12 +157,6 @@ export function DeviceSourcesSettings(props: {
   const [busy, setBusy] = useState(false);
   const label = (environment: (typeof environments)[number]) =>
     settingsScopeEnvironmentLabel(environment, environments);
-  const targets = environments.map((environment) => ({
-    environmentId: environment.environmentId,
-    label: label(environment),
-    connected: environment.connection.phase === "connected",
-  }));
-  const { testConnection } = useHostConnectionChecks(targets);
   const ids = connectedEnvironments.map((environment) => environment.environmentId);
   const results = useAtomValue(deviceHostStatesAtom(environmentIdsKey(ids)));
   const members = connectedEnvironments.map((environment, index) => {
@@ -230,42 +209,6 @@ export function DeviceSourcesSettings(props: {
     if (failed.length === 0) return true;
     toastManager.add({ type: "error", title: failedTitle, description: failed.join("\n") });
     return false;
-  };
-
-  const saveSsh = async (
-    host: SshDeviceHostConfig,
-    remove: boolean,
-    original = host,
-    only?: ReadonlySet<EnvironmentId>,
-  ) => {
-    try {
-      const saved = await write(
-        members
-          .filter((member) => !only || only.has(member.environmentId))
-          .map((member) => ({
-            environmentId: member.environmentId,
-            patch: {
-              deviceHosts: updateDeviceHosts(
-                member.settings?.deviceHosts ?? [],
-                host,
-                remove,
-                original,
-              ),
-            },
-          })),
-        remove ? gt`Device host not removed everywhere` : gt`Device host not saved everywhere`,
-      );
-      if (saved) setEditing(null);
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: gt`Device host not saved`,
-        description:
-          error instanceof Error
-            ? (thrownErrorMessage(error, resolveNow) ?? error.message)
-            : String(error),
-      });
-    }
   };
 
   const saveEas = async (
@@ -321,43 +264,6 @@ export function DeviceSourcesSettings(props: {
         })),
       gt`Simlock host not removed everywhere`,
     );
-
-  const [testingHosts, setTestingHosts] = useState<ReadonlySet<string>>(new Set());
-  const testSsh = async ({ host, members }: DeviceHostGroup) => {
-    const check = testConnection(host);
-    if (!check) return;
-    // Every member's id, so the row that remains after an environment drops out stays pending.
-    const ids = members.map((member) => member.host.id);
-    setTestingHosts((current) => new Set([...current, ...ids]));
-    const checked = await check.finally(() =>
-      setTestingHosts((current) => {
-        const next = new Set(current);
-        for (const id of ids) next.delete(id);
-        return next;
-      }),
-    );
-    const failed = targets.filter((target) => checked[target.environmentId]?.status === "failed");
-    toastManager.add({
-      type: failed.length ? "error" : "success",
-      title: failed.length
-        ? gt`${plural(
-            { count: failed.length },
-            {
-              one: part`${{ host: host.label }}: ${{ count: failed.length }} of ${{ total: targets.length }} environments failed`,
-              other: part`${{ host: host.label }}: ${{ count: failed.length }} of ${{ total: targets.length }} environments failed`,
-            },
-          )}`
-        : gt`${{ host: host.label }}: connection checks passed`,
-      description: failed.length
-        ? failed
-            .map((target) => {
-              const result = checked[target.environmentId];
-              return `${target.label}: ${result?.status === "failed" ? result.error : gt({ context: "connection check result" })`failed`}`;
-            })
-            .join("\n")
-        : gt`Connected or already available locally on each selected environment.`,
-    });
-  };
 
   const retry = (environmentId: EnvironmentId, hostId: string) =>
     void list({ environmentId, input: { retryHostId: hostId } });
@@ -423,70 +329,6 @@ export function DeviceSourcesSettings(props: {
       };
     }),
   });
-
-  const grouped = groupDeviceHosts(
-    members.map((member) => ({
-      environmentId: member.environmentId,
-      label: member.label,
-      hosts: member.settings?.deviceHosts ?? [],
-    })),
-  );
-  const sshGroups =
-    grouped ??
-    // Hosts that cannot be matched across environments stay one row per environment.
-    members.flatMap((member) =>
-      (member.settings?.deviceHosts ?? []).map((host) => ({
-        host,
-        members: [{ environmentId: member.environmentId, label: member.label, host }],
-      })),
-    );
-  for (const group of sshGroups) {
-    const host = group.host;
-    const holders = new Set(group.members.map((member) => member.environmentId));
-    const testing = group.members.some((member) => testingHosts.has(member.host.id));
-    rows.push({
-      key: `ssh:${host.id}:${group.members.map((member) => member.environmentId).join(",")}`,
-      shared: true,
-      title: host.label,
-      kind: "SSH",
-      description: host.target,
-      environments: active.map((member) => {
-        const held = group.members.find(
-          (candidate) => candidate.environmentId === member.environmentId,
-        );
-        if (!held)
-          return { environmentId: member.environmentId, label: member.label, added: false };
-        const status = testing
-          ? ({ tone: "pending", label: gt`Testing connection` } as const)
-          : hostStatus(member.state, held.host.id, m);
-        return {
-          environmentId: member.environmentId,
-          label: member.label,
-          added: true,
-          platforms: hostPlatforms(member.state, held.host.id),
-          status:
-            status?.tone === "error" && member.state?.supportsHostRetry
-              ? {
-                  ...status,
-                  label: gt`Can't connect`,
-                  action: {
-                    label: gt`Retry`,
-                    run: () => retry(member.environmentId, held.host.id),
-                  },
-                }
-              : status,
-        };
-      }),
-      actions: rowActions(
-        () =>
-          setEditing({ kind: "ssh", host, original: host, ...(grouped ? {} : { only: holders }) }),
-        () => void saveSsh(host, true, host, holders),
-        <MenuItem onClick={() => void testSsh(group)}>
-          <T>Test connection</T>
-        </MenuItem>,
-      ),
-    });
-  }
 
   if (props.supportsEas) {
     const easHosts = new Map<string, EasDeviceHostConfig>();
@@ -574,17 +416,6 @@ export function DeviceSourcesSettings(props: {
         <ChevronDownIcon className="size-3.5" />
       </MenuTrigger>
       <MenuPopup align="end">
-        <MenuItem
-          onClick={() =>
-            setEditing({
-              kind: "ssh",
-              host: { kind: "ssh", id: randomUUID(), label: "", target: "" },
-              original: null,
-            })
-          }
-        >
-          <T>Machine over SSH</T>
-        </MenuItem>
         {props.supportsEas ? (
           <MenuItem
             onClick={() =>
@@ -618,17 +449,7 @@ export function DeviceSourcesSettings(props: {
       {rows.map((row) => (
         <DeviceSourceRow key={row.key} row={row} />
       ))}
-      {editing?.kind === "ssh" ? (
-        <DeviceHostEditor
-          key={editing.host.id}
-          host={editing.host}
-          isNew={editing.original === null}
-          targets={targets}
-          busy={busy}
-          onSave={(host) => void saveSsh(host, false, editing.original ?? host, editing.only)}
-          onClose={() => setEditing(null)}
-        />
-      ) : editing?.kind === "eas" ? (
+      {editing?.kind === "eas" ? (
         <EasDeviceHostEditor
           key={editing.host.id}
           environmentId={editing.environmentId}

@@ -10,7 +10,7 @@ describe("provider auth state", () => {
     const method = { id: "browser", name: "Browser", description: null, type: "agent" };
     expect(
       decodeState({
-        instanceId: "cursor",
+        instanceId: "antigravity",
         phase: "waiting",
         flowId: null,
         authorizationUrl: null,
@@ -21,7 +21,7 @@ describe("provider auth state", () => {
         credentialOwner: "keychain",
       }),
     ).toEqual({
-      instanceId: "cursor",
+      instanceId: "antigravity",
       phase: "waiting",
       flowId: null,
       authorizationUrl: null,
@@ -33,7 +33,7 @@ describe("provider auth state", () => {
 
   it("refuses sign-in URLs that are not web pages", () => {
     const state = {
-      instanceId: "cursor",
+      instanceId: "antigravity",
       phase: "waiting",
       flowId: "flow",
       authorizationUrl: null,
@@ -55,7 +55,7 @@ describe("provider auth state", () => {
     ).toEqual(state);
     expect(() => decodeState({ ...state, authorizationUrl: script })).toThrow();
     expect(
-      decodeState({ ...state, authorizationUrl: "https://cursor.com/login" }).authorizationUrl,
-    ).toBe("https://cursor.com/login");
+      decodeState({ ...state, authorizationUrl: "https://example.com/login" }).authorizationUrl,
+    ).toBe("https://example.com/login");
   });
 });

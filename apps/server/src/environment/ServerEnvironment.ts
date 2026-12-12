@@ -8,7 +8,6 @@ import * as HostProcess from "@noli/shared/HostProcess";
 import { MAX_SOCKET_ACK_WINDOW } from "@noli/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -18,12 +17,6 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import { resolveServerInstallation } from "../cli/invocation.ts";
-import { readAlwaysOn } from "../cloud/alwaysOn.ts";
-import { readAgentActivityPublishingActive } from "../cloud/config.ts";
-import { resolveServerSelfUpdateCapability } from "../cloud/selfUpdate.ts";
-import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -192,7 +185,6 @@ const makeIdentity = Effect.gen(function* () {
 export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
   const identity = yield* ServerEnvironmentIdentity;
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
@@ -208,18 +200,6 @@ export const make = Effect.gen(function* () {
     { concurrency: "unbounded" },
   ).pipe(Effect.forkScoped);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
-  const launcher = yield* resolveServiceLauncherMode();
-  const serverSelfUpdate = resolveServerSelfUpdateCapability({
-    desktopManaged: serverConfig.mode === "desktop",
-    launcherManaged: launcher.managed,
-  });
-  const serverInstallation = serverSelfUpdate === null ? yield* resolveServerInstallation : null;
-  // The desktop reports whether it can install updates; requests travel over its control fd.
-  const desktopAppUpdate =
-    serverSelfUpdate === "desktop-managed" &&
-    serverConfig.desktopAppUpdate === true &&
-    serverConfig.desktopTelemetryControlFd !== undefined;
-
   const databaseMigration = databaseMigrationHead(serverConfig.dbPath);
   const baseDescriptor: Omit<ExecutionEnvironmentDescriptor, "label" | "platform"> = {
     environmentId,
@@ -230,7 +210,6 @@ export const make = Effect.gen(function* () {
       repositoryIdentity: true,
       connectionProbe: true,
       attachmentUploads: true,
-      accessTokenRenewal: true,
       questionAttachments: true,
       fileAttachments: { maxUploadBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES },
       pullRequests: true,
@@ -264,7 +243,6 @@ export const make = Effect.gen(function* () {
       environmentThemes: true,
       usageLimitSources: true,
       providerWorkspaceSnapshotsOnDemand: true,
-      modelCatalogRefresh: true,
       usagePriceOverrides: true,
       usageModelAliases: true,
       threadPinning: true,
@@ -294,70 +272,21 @@ export const make = Effect.gen(function* () {
       oneTimeSchedules: true,
       freshContext: true,
       scheduledTaskThreadModes: true,
-      npmReleaseLookup: true,
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),
       cloudVoiceTranscription: true,
-      ...(serverSelfUpdate === null ? {} : { serverSelfUpdate }),
-      ...(serverInstallation === null ? {} : { serverInstallation }),
-      ...(serverSelfUpdate === "boot-service" || desktopAppUpdate
-        ? { serverSelfUpdateProgress: true }
-        : {}),
-      ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
-      ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
       peerLinks: true,
       mcpModeLimitHeader: true,
       linkFence: true,
       linkThreadStream: true,
-      linkClientPairing: true,
-      linkPairingForLink: true,
       threadImport: true,
       mcpApprovalCodes: true,
-      peerLinkPairingCodes: true,
-      mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
-      agentFeedback: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };
-
-  // Publishing opt-in, relay links and uptime change at runtime (also from the `noli connect` CLI),
-  // so they are read per request. The descriptor is the clients' liveness probe: when file I/O
-  // stalls, answer with the last values read and keep one shared read in flight instead of hanging.
-  const scope = yield* Effect.scope;
-  const readRuntimeFields = Effect.all({
-    agentActivityPublishing: readAgentActivityPublishingActive(secrets),
-    alwaysOn: readAlwaysOn(secrets),
-  });
-  type RuntimeFields = Effect.Success<typeof readRuntimeFields>;
-  let lastRuntimeFields: RuntimeFields = { agentActivityPublishing: false, alwaysOn: undefined };
-  let pendingRead: Deferred.Deferred<RuntimeFields> | undefined;
-  const startRead = Effect.suspend(() => {
-    if (pendingRead !== undefined) return Effect.succeed(pendingRead);
-    const read = Deferred.makeUnsafe<RuntimeFields>();
-    pendingRead = read;
-    return readRuntimeFields.pipe(
-      Effect.tap((fields) =>
-        Effect.sync(() => {
-          lastRuntimeFields = fields;
-        }),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          pendingRead = undefined;
-        }),
-      ),
-      Deferred.into(read),
-      Effect.forkIn(scope),
-      Effect.as(read),
-    );
-  }).pipe(Effect.uninterruptible);
-  const runtimeFields = startRead.pipe(
-    Effect.flatMap((read) => Deferred.await(read).pipe(Effect.timeoutOption("1 second"))),
-    Effect.map(Option.getOrElse(() => lastRuntimeFields)),
-  );
 
   // A settings `environmentName` renames this environment live; empty uses the machine's name.
   // Settings are cached in memory, but a reload can wait on disk, so a stall keeps the last name.
@@ -375,10 +304,10 @@ export const make = Effect.gen(function* () {
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
-          concurrency: "unbounded",
-        });
+      const [{ label: machineLabel, machine }, name] = yield* Effect.all(
+        [Fiber.join(hostMetadataFiber), environmentName],
+        { concurrency: "unbounded" },
+      );
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -387,8 +316,6 @@ export const make = Effect.gen(function* () {
           arch: platformArch(hostArchitecture),
           ...(machine === null ? {} : { machine }),
         },
-        ...(alwaysOn === undefined ? {} : { alwaysOn }),
-        capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
       };
     }),
   });

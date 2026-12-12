@@ -6,7 +6,7 @@ The three Icon Composer projects are the source of truth for full application ic
 - `nightly/app-icon.icon`
 - `prod/app-icon.icon`
 
-Each project uses `text.svg` for the Noli mark and `background.svg` when the background is a vector layer. Additional layers use semantic names that describe their role and placement.
+The three projects carry the same Noli artwork (Noli has no channel variants): `text.svg` holds the Noli mark from the Noli repository's `assets/brand/noli-mark-evergruv-dark.svg`, on a solid `#1D2021` fill set in `icon.json`. The tracked PNG and ICO files were rendered from the Noli repository's `app/src-tauri/icons/icon.svg` and `app/static` icons until an Icon Composer export replaces them.
 
 Run `vp run icons:export` from the repository root to regenerate the tracked iOS, Linux, Windows, and web assets. The development web exports are also copied to `apps/web/public` for the browser favicon, web app manifest icons, and splash screen. Run `vp run icons:check` to verify that the generated assets and public copies match their sources without changing files.
 
@@ -48,18 +48,3 @@ Verify every result is 1024×1024 and has the classic macOS safe area: an 824×8
 ```
 
 Do not edit the generated PNG or ICO files directly.
-
-## Android launcher artwork
-
-Android masks the central 72dp of a 108dp adaptive canvas, so the Icon Composer exports cannot be
-used directly: their rounded-square silhouette gets framed again and the wordmark is cropped. The
-Android artwork is instead rendered from the same Icon Composer SVG sources by
-`vp run icons:export:android`:
-
-- `apps/mobile/assets/android-icon-foreground.png` and `android-icon-mark.png`: the shared
-  transparent wordmark, sized to stay inside the safe zone for both the adaptive foreground and
-  Android's monochrome themed icon
-- `apps/mobile/assets/android-icon-background-dev.png` and `-nightly.png`: full-bleed variant
-  artwork (blueprint grid and annotations; night sky and clouds). Production uses a solid color.
-
-Rerun the export after changing a layer SVG.

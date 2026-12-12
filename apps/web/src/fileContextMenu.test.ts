@@ -7,7 +7,6 @@ import type { RemoteOpenResolution } from "./remoteOpen";
 const state = vi.hoisted(() => ({
   remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
   openInEditor: vi.fn(async () => ({ _tag: "Success" })),
-  openRemoteEditorUrl: vi.fn(async (_url: string) => true),
 }));
 
 vi.mock("@effect/atom-react", () => ({
@@ -31,8 +30,6 @@ vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.openInE
 vi.mock(import("./remoteOpen"), async (original) => ({
   ...(await original()),
   useRemoteOpenResolution: () => state.remoteOpen,
-  useRemoteCapableEditors: () => ["vscode"],
-  openRemoteEditorUrl: state.openRemoteEditorUrl,
 }));
 
 const BASE_TARGET = {
@@ -54,32 +51,6 @@ describe("useFileContextMenu", () => {
     await menu.activate("open", BASE_TARGET);
     await menu.activate("editor:vscode", BASE_TARGET);
     expect(state.openInEditor).not.toHaveBeenCalled();
-  });
-
-  it("opens files over SSH remote links instead of on the server host", async () => {
-    state.remoteOpen = {
-      state: { mode: "remote-links", host: { kind: "ssh-alias", host: "box", username: "me" } },
-      isResolved: true,
-    };
-    state.openInEditor.mockClear();
-    state.openRemoteEditorUrl.mockClear();
-    const menu = useFileContextMenu(BASE_TARGET.environmentId);
-
-    expect(menu.buildItems(BASE_TARGET)).toEqual([
-      {
-        id: "open-with",
-        label: "Open with",
-        children: [{ id: "editor:vscode", label: "VS Code" }],
-      },
-    ]);
-    await menu.activate("open", BASE_TARGET);
-    await menu.activate("editor:vscode", BASE_TARGET);
-    await menu.activate("editor:vscode", { ...BASE_TARGET, filePath: "src", isDirectory: true });
-    expect(state.openInEditor).not.toHaveBeenCalled();
-    expect(state.openRemoteEditorUrl.mock.calls).toEqual([
-      ["vscode://vscode-remote/ssh-remote+me%40box/workspace/project/src/index.ts:1:1"],
-      ["vscode://vscode-remote/ssh-remote+me%40box/workspace/project/src?windowId=_blank"],
-    ]);
   });
 
   it("opens files on the server host when remote open is local-exec", async () => {

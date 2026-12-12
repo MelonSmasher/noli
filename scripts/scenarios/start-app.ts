@@ -114,7 +114,6 @@ export const start = Effect.fn("startApp.start")(function* (input: {
 });
 
 const startApp = Effect.fn("startApp")(function* (input: {
-  readonly surface: "web" | "mobile";
   readonly home: string;
   readonly ports: ReadonlyArray<string>;
 }) {
@@ -142,7 +141,6 @@ const startApp = Effect.fn("startApp")(function* (input: {
     ...args,
   ];
 
-  if (input.surface === "web") {
     // e2e opens the app at this host, so the web server is told to bind exactly it. Left to its
     // default, `localhost`, it binds ::1 alone on machines that resolve the name to IPv6 first.
     const [host = "", webPort = ""] = input.ports;
@@ -170,7 +168,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
     const web = yield* start({
       cwd: checkout,
       command: node,
-      args: devRunner("dev:web", [...ports, "--", "--host", host]),
+      args: devRunner("dev:web", ports),
       env: webEnv,
       onLine: Console.log,
     });
@@ -193,54 +191,15 @@ const startApp = Effect.fn("startApp")(function* (input: {
       }),
     );
     return yield* Effect.raceAll([server.exitCode, web.exitCode, boundElsewhere]);
-  }
-
-  // The device is another machine: the server listens on every interface, and Metro serves the
-  // dev client its JavaScript. Tests mint their own pairing links, so the startup one is dropped.
-  const [serverPort = "", metroPort = "", host = ""] = input.ports;
-  const server = yield* start({
-    cwd: checkout,
-    command: node,
-    args: devRunner("dev:server", ["--host", "0.0.0.0", "--port", serverPort]),
-    env,
-    onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
-  });
-  yield* net.hasListenerOnHost(Number(serverPort), "127.0.0.1").pipe(
-    Effect.filterOrFail(
-      (listening) => listening,
-      () => new ScenarioError({ message: "The server is not listening yet." }),
-    ),
-    Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 600 }),
-  );
-  const metro = yield* start({
-    cwd: path.join(checkout, "apps/mobile"),
-    command: "npx",
-    args: ["expo", "start", "--dev-client", "--scheme", "noli-dev", "--lan", "--port", metroPort],
-    env: {
-      ...env,
-      APP_VARIANT: "development",
-      CI: "1",
-      // Lazily fetched chunks sometimes arrive broken on pool devices.
-      EXPO_NO_METRO_LAZY: "1",
-      REACT_NATIVE_PACKAGER_HOSTNAME: host,
-    },
-    onLine: Console.log,
-  });
-  return yield* Effect.raceFirst(server.exitCode, metro.exitCode);
 });
 
 const command = Command.make(
   "start-app",
   {
-    surface: Argument.Literals("surface", ["web", "mobile"]).pipe(
-      Argument.withDescription(
-        "web: server and Vite. mobile: server on every interface and Metro.",
-      ),
-    ),
     home: Argument.String("noli-home").pipe(Argument.withDescription("Noli home to recreate.")),
     ports: Argument.String("port").pipe(
       Argument.withDescription(
-        "web: <host> <web-port>. mobile: <server-port> <metro-port> <host>.",
+        "Web address: <host> <web-port>.",
       ),
       Argument.variadic(),
     ),

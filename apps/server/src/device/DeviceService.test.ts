@@ -6,8 +6,6 @@ import {
   LOCAL_DEVICE_HOST_ID,
   ThreadId,
   type DeviceSummary,
-  type ServerSettings as Settings,
-  type SshDeviceHostConfig,
 } from "@noli/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -17,16 +15,13 @@ import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
-import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
-import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -143,7 +138,7 @@ const fixture = Effect.fn("fixture")(function* (
     | DeviceHost.DeviceHostError
     | DeviceHost.AgentDeviceStartError,
   inspectError = false,
-  installTool?: Parameters<typeof DeviceService.makeWithHosts>[3],
+  installTool?: Parameters<typeof DeviceService.makeWithHosts>[2],
   options: {
     readonly endsDevices?: boolean;
     readonly routesStreams?: boolean;
@@ -168,7 +163,7 @@ const fixture = Effect.fn("fixture")(function* (
   let shutDown = false;
   const connection = {
     online: true,
-    kind: "local" as "local" | "ssh",
+    kind: "local" as const,
     failShutdown: false,
     shutdownDelay: undefined as Duration.Input | undefined,
     adbDevices: undefined as { code: number; stdout: string; stderr: string } | undefined,
@@ -376,7 +371,6 @@ const fixture = Effect.fn("fixture")(function* (
   };
   const service = yield* DeviceService.makeWithHosts(
     new Map([[host.id, host]]),
-    undefined,
     () => Effect.succeed("/host.json"),
     installTool,
   ).pipe(
@@ -822,7 +816,6 @@ it.effect.each(["shutdown", "close"] as const)(
         new Map([[host.id, host]]),
         undefined,
         undefined,
-        undefined,
         {
           bind: ({ session }) =>
             Effect.gen(function* () {
@@ -1090,7 +1083,7 @@ it.effect.each([LOCAL_DEVICE_HOST_ID])(
         label: "Test device host",
         summary: Effect.succeed({
           id: hostId,
-          kind: hostId === LOCAL_DEVICE_HOST_ID ? "local" : "ssh",
+          kind: "local",
           label: "Test device host",
           platforms: [{ platform: "android", available: true }],
           hubInstalled: true,
@@ -1170,122 +1163,6 @@ it.effect(
     }),
 );
 
-it.effect("reconciles SSH host settings without publishing no-op changes", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-device-reconcile-" });
-    const settings = yield* ServerSettings.ServerSettingsService;
-    // Each change is acknowledged after reconciliation consumed it, so no-ops are observable.
-    const changes = yield* Queue.unbounded<{ value: Settings; done: Deferred.Deferred<void> }>();
-    const removedFiles: string[] = [];
-    const localHost: DeviceHost.DeviceHost["Service"] = {
-      id: LOCAL_DEVICE_HOST_ID,
-      label: "This machine",
-      summary: Effect.succeed({
-        id: LOCAL_DEVICE_HOST_ID,
-        label: "Local",
-        kind: "local",
-        platforms: [],
-        hubInstalled: false,
-        agentDeviceInstalled: false,
-      }),
-      platformAvailability: (platform) => Effect.succeed({ platform, available: false }),
-      current: Effect.succeed(null),
-      ensureReady: () => Effect.die("Unexpected device launch"),
-      ensureAgentReady: () => Effect.die("Unexpected agent launch"),
-      stop: Effect.void,
-      stopAgent: Effect.void,
-    };
-    const service = yield* DeviceService.make.pipe(
-      Effect.provideService(DeviceHost.DeviceHost, localHost),
-      Effect.provideService(ServerSettings.ServerSettingsService, {
-        ...settings,
-        subscribeChanges: Effect.succeed(
-          Stream.fromQueue(changes).pipe(
-            Stream.flatMap(({ value, done }) =>
-              Stream.make(value).pipe(
-                Stream.concat(
-                  Stream.fromEffect(Deferred.succeed(done, undefined)).pipe(Stream.drain),
-                ),
-              ),
-            ),
-          ),
-        ),
-      }),
-      Effect.provideService(
-        FileSystem.FileSystem,
-        FileSystem.makeNoop({
-          remove: (file) => Effect.sync(() => void removedFiles.push(file)),
-        }),
-      ),
-      Effect.provideService(ProcessRunner.ProcessRunner, {
-        run: () => Effect.die("Unexpected helper launch"),
-      }),
-      Effect.provideService(
-        HttpClient.HttpClient,
-        HttpClient.make(() => Effect.die("Unexpected HTTP request")),
-      ),
-      Effect.provideService(
-        ChildProcessSpawner.ChildProcessSpawner,
-        ChildProcessSpawner.make(() =>
-          Effect.succeed(
-            ChildProcessSpawner.makeHandle({
-              pid: ChildProcessSpawner.ProcessId(123),
-              stdout: Stream.make(new TextEncoder().encode("hostname 192.0.2.1\nport 22\n")),
-              stderr: Stream.empty,
-              all: Stream.empty,
-              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-              exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
-              isRunning: Effect.succeed(false),
-              kill: () => Effect.void,
-              stdin: Sink.drain,
-              getInputFd: () => Sink.drain,
-              getOutputFd: () => Stream.empty,
-              unref: Effect.succeed(Effect.void),
-            }),
-          ),
-        ),
-      ),
-      Effect.provide(Layer.mergeAll(ServerConfig.layerTest(baseDir, baseDir), NetService.layer)),
-    );
-    const update = Effect.fnUntraced(function* (deviceHosts: ReadonlyArray<SshDeviceHostConfig>) {
-      const value = yield* settings.updateSettings({ deviceHosts: [...deviceHosts] });
-      const done = yield* Deferred.make<void>();
-      yield* Queue.offer(changes, { value, done });
-      yield* Deferred.await(done);
-      return yield* service.state;
-    });
-
-    const initial = yield* service.state;
-    expect(yield* update([])).toEqual(initial);
-
-    const host: SshDeviceHostConfig = {
-      kind: "ssh",
-      id: "remote",
-      label: "Remote",
-      target: "remote-fixture",
-    };
-    const added = yield* update([host]);
-    expect(added.hosts.map((entry) => entry.id)).toEqual([LOCAL_DEVICE_HOST_ID, host.id]);
-    expect(yield* update([{ ...host }])).toEqual(added);
-
-    yield* service.setHostStatus(host.id, { status: "failed", detail: "stale" });
-    const removed = yield* update([]);
-    expect(removed.hosts.map((entry) => entry.id)).toEqual([LOCAL_DEVICE_HOST_ID]);
-    expect(removed.hostStatuses[host.id]).toBeUndefined();
-    expect(removedFiles).toHaveLength(1);
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      Layer.mergeAll(
-        ServerSettings.layerTest(),
-        layerSecretResolver,
-        NodeServices.layer,
-        NodeCrypto.layer,
-      ),
-    ),
-  ),
-);
 
 it.effect.each(["exit"] as const)("a failed tool update reports a safe %s failure", (failure) =>
   Effect.gen(function* () {
@@ -1535,7 +1412,7 @@ describe("locating a device id across hosts", () => {
       ...host,
       summary: Effect.succeed({
         ...host,
-        kind: host.id === LOCAL_DEVICE_HOST_ID ? "local" : "ssh",
+        kind: "local",
         platforms: [
           { platform: "ios", available: true },
           { platform: "android", available: true },

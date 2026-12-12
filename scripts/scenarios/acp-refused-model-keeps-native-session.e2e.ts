@@ -74,10 +74,10 @@ test(
     const settings = JSON.parse(originalSettings);
     await NodeFSP.writeFile(script, ACP);
     settings.providerInstances["refusing-agent"] = {
-      driver: "acpRegistry",
+      driver: "localAcp",
       displayName: "Refusing Agent",
       enabled: true,
-      config: { source: "local", commandPath: process.execPath, commandArgs: [script, onlineFlag] },
+      config: { commandPath: process.execPath, commandArgs: [script, onlineFlag] },
     };
     try {
       await NodeFSP.writeFile(settingsPath, JSON.stringify(settings));

@@ -330,12 +330,6 @@ const measureLifecycleSubscriptionsOnConnect = Effect.fn(
       payload: {
         at: "2026-06-20T00:00:00.000Z",
         environment: BASE_SERVER_CONFIG.environment,
-        updateOutcome: {
-          id: "update-1",
-          fromVersion: "0.0.1",
-          targetVersion: "0.0.2",
-          status: "committed",
-        },
       },
     },
     {
@@ -365,23 +359,16 @@ const measureLifecycleSubscriptionsOnConnect = Effect.fn(
   });
 
   const welcomeAtom = serverAtoms.welcome({ environmentId: ENV_ID, input: {} });
-  const updateOutcomeAtom = serverAtoms.updateOutcome({ environmentId: ENV_ID, input: {} });
   const migrationAtom = serverAtoms.legacyThreadMigration({ environmentId: ENV_ID, input: {} });
 
-  const unmounts = [
-    registry.mount(welcomeAtom),
-    registry.mount(updateOutcomeAtom),
-    registry.mount(migrationAtom),
-  ];
+  const unmounts = [registry.mount(welcomeAtom), registry.mount(migrationAtom)];
   yield* Effect.addFinalizer(() => Effect.sync(() => unmounts.forEach((unmount) => unmount())));
 
-  const [welcome, outcome, migration] = yield* Effect.all([
+  const [welcome, migration] = yield* Effect.all([
     readStreamAtomValue(registry, welcomeAtom),
-    readStreamAtomValue(registry, updateOutcomeAtom),
     readStreamAtomValue(registry, migrationAtom),
   ]);
   expect(welcome?.projectName).toBe("wire-efficiency");
-  expect(outcome.id).toBe("update-1");
   expect(migration.status).toBe("complete");
 
   return lifecycleSubscriptions;

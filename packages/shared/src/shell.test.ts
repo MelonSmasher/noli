@@ -386,8 +386,8 @@ describe("gitForWindowsBash", () => {
   });
 });
 
-// Byte for byte what `npm install -g opencode-ai` writes as `opencode.cmd`.
-const NPM_OPENCODE_SHIM = [
+// Byte for byte what `npm install -g` writes as `<bin>.cmd` for a package that ships a native binary.
+const NPM_NATIVE_SHIM = [
   "@ECHO off",
   "GOTO start",
   ":find_dp0",
@@ -396,32 +396,29 @@ const NPM_OPENCODE_SHIM = [
   ":start",
   "SETLOCAL",
   "CALL :find_dp0",
-  '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*',
+  '"%dp0%\\node_modules\\example-cli\\bin\\example.exe"   %*',
   "",
 ].join("\r\n");
 
 describe("npmShimExecutable", () => {
-  const shimPath = "C:\\Users\\me\\AppData\\Roaming\\npm\\opencode.cmd";
+  const shimPath = "C:\\Users\\me\\AppData\\Roaming\\npm\\example.cmd";
   const executable =
-    "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\opencode-ai\\bin\\opencode.exe";
+    "C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\example-cli\\bin\\example.exe";
   const exists = (filePath: string) => filePath === executable;
 
   it("finds the executable npm's shim runs", () => {
-    expect(npmShimExecutable(shimPath, () => NPM_OPENCODE_SHIM, exists)).toBe(executable);
-    expect(
-      npmShimExecutable(shimPath.replace(".cmd", ".CMD"), () => NPM_OPENCODE_SHIM, exists),
-    ).toBe(executable);
+    expect(npmShimExecutable(shimPath, () => NPM_NATIVE_SHIM, exists)).toBe(executable);
+    expect(npmShimExecutable(shimPath.replace(".cmd", ".CMD"), () => NPM_NATIVE_SHIM, exists)).toBe(
+      executable,
+    );
   });
 
   it("keeps a shim that does more than run the executable", () => {
-    const withSetting = NPM_OPENCODE_SHIM.replace(
-      "SETLOCAL",
-      "SETLOCAL\r\nSET OPENCODE_CONFIG=C:\\x",
-    );
+    const withSetting = NPM_NATIVE_SHIM.replace("SETLOCAL", "SETLOCAL\r\nSET EXAMPLE_CONFIG=C:\\x");
     expect(npmShimExecutable(shimPath, () => withSetting, exists)).toBeUndefined();
-    const nodeScript = NPM_OPENCODE_SHIM.replace(
-      '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*',
-      '"%_prog%"  "%dp0%\\node_modules\\opencode-ai\\bin\\opencode.js" %*',
+    const nodeScript = NPM_NATIVE_SHIM.replace(
+      '"%dp0%\\node_modules\\example-cli\\bin\\example.exe"   %*',
+      '"%_prog%"  "%dp0%\\node_modules\\example-cli\\bin\\example.js" %*',
     );
     expect(
       npmShimExecutable(

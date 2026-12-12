@@ -19,17 +19,6 @@ const ConfiguredDeviceHostId = DeviceHostId.check(
   Schema.makeFilter((id) => id !== "local" || "The local host id is reserved."),
 );
 
-export const SshDeviceHostConfig = Schema.Struct({
-  // Hosts saved before Expo hosts existed carry no kind.
-  kind: Schema.Literal("ssh").pipe(Schema.withDecodingDefaultKey(Effect.succeed("ssh" as const))),
-  id: ConfiguredDeviceHostId,
-  label: TrimmedNonEmptyString,
-  target: TrimmedNonEmptyString.check(Schema.isPattern(/^[^\s-][^\s]*$/)),
-  identityFile: Schema.optional(TrimmedNonEmptyString),
-  port: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
-});
-export type SshDeviceHostConfig = typeof SshDeviceHostConfig.Type;
-
 /**
  * Cloud simulators from Expo Simulators. Sessions bill the Expo account until
  * they stop, so every one is bounded. The Expo credential is not stored here.
@@ -97,7 +86,7 @@ export const SimlockDeviceHostConfig = Schema.Struct({
 });
 export type SimlockDeviceHostConfig = typeof SimlockDeviceHostConfig.Type;
 
-export type DeviceHostConfig = SshDeviceHostConfig | EasDeviceHostConfig | SimlockDeviceHostConfig;
+export type DeviceHostConfig = EasDeviceHostConfig | SimlockDeviceHostConfig;
 
 const uniqueHostIds = Schema.makeFilter(
   (hosts: ReadonlyArray<{ readonly id: string }>) =>
@@ -105,13 +94,6 @@ const uniqueHostIds = Schema.makeFilter(
     "Device host ids must be unique.",
 );
 
-export const SshDeviceHostConfigs = Schema.Array(SshDeviceHostConfig).check(uniqueHostIds);
-
-/**
- * Kept apart from the SSH hosts in settings: servers and clients from before
- * Expo hosts decode `deviceHosts` as SSH hosts and would reject the whole file
- * or snapshot over one Expo entry.
- */
 export const EasDeviceHostConfigs = Schema.Array(EasDeviceHostConfig).check(uniqueHostIds);
 
 /** Kept apart from the other host lists for the same reason as Expo hosts. */
@@ -214,7 +196,7 @@ const deviceHostSummaryFields = {
 };
 const MachineDeviceHostSummary = Schema.Struct({
   ...deviceHostSummaryFields,
-  kind: Schema.Literals(["local", "ssh"]),
+  kind: Schema.Literals(["local"]),
 });
 const EasDeviceHostSummary = Schema.Struct({
   ...deviceHostSummaryFields,
@@ -284,7 +266,6 @@ const deviceServiceStateFields = {
 
 /**
  * Expo host summaries travel as `easHosts`: clients from before Expo hosts
- * decode `hosts` with a `local | ssh` kind and would reject the whole state.
  * Decoded, every host is in `hosts`.
  */
 const DeviceServiceStateWire = Schema.Struct({
@@ -313,7 +294,7 @@ export const DeviceServiceState = DeviceServiceStateWire.pipe(
         ...state,
         hosts: state.hosts.filter(
           (host): host is typeof MachineDeviceHostSummary.Type =>
-            host.kind === "local" || host.kind === "ssh",
+            host.kind === "local",
         ),
         easHosts: state.hosts.filter(
           (host): host is typeof EasDeviceHostSummary.Type => host.kind === "eas",

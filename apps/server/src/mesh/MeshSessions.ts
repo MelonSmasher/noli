@@ -1,0 +1,143 @@
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@noli/contracts";
+import type { AuthSessionId } from "@noli/contracts";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+
+import * as SessionStore from "../auth/SessionStore.ts";
+import * as MeshControl from "./MeshControl.ts";
+import * as MeshIngress from "./MeshIngress.ts";
+
+// Who may reach this server is decided by Mesh grants on this machine, never by a remote session.
+const MESH_CONTROLLER_SCOPES = AuthStandardClientScopes.filter(
+  (scope) => scope !== AuthAccessWriteScope,
+);
+
+export class MeshSessionError extends Schema.TaggedError<MeshSessionError>()("MeshSessionError", {
+  reason: Schema.Literals(["not_granted", "helper_unavailable", "issue_failed"]),
+  cause: Schema.optionalKey(Schema.Defect()),
+}) {
+  override get message(): string {
+    return this.reason === "not_granted"
+      ? "This device holds no Mesh grant on this server."
+      : "Could not open a session for the paired device.";
+  }
+}
+
+export class MeshSessions extends Context.Service<
+  MeshSessions,
+  {
+    /**
+     * The session this server keeps for a paired controller, issued on first use. The Mesh
+     * pairing is the only pairing: the controller never presents a code of its own.
+     */
+    readonly tokenFor: (peer: MeshIngress.MeshPeer) => Effect.Effect<string, MeshSessionError>;
+    /** Ends a controller's session now. Its grant is the caller's business. */
+    readonly end: (controllerId: string) => Effect.Effect<void>;
+  }
+>()("noli/mesh/MeshSessions") {}
+
+const make = Effect.gen(function* () {
+  const sessions = yield* SessionStore.SessionStore;
+  const control = yield* MeshControl.MeshControl;
+  const ingress = yield* MeshIngress.MeshIngress;
+  const held = new Map<string, { readonly sessionId: AuthSessionId; readonly token: string }>();
+  const lock = yield* Semaphore.make(1);
+
+  const end: MeshSessions["Service"]["end"] = (controllerId) =>
+    Effect.suspend(() => {
+      const session = held.get(controllerId);
+      if (session === undefined) return Effect.void;
+      // Forgotten first, so the removal this causes is not mistaken for a revocation by the user.
+      held.delete(controllerId);
+      return sessions.revoke(session.sessionId).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Could not end a Mesh controller session", { cause }),
+        ),
+        Effect.asVoid,
+      );
+    });
+
+  const tokenFor: MeshSessions["Service"]["tokenFor"] = Effect.fn("MeshSessions.tokenFor")(
+    function* (peer) {
+      const { controllerId } = peer;
+      const current = held.get(controllerId);
+      if (
+        current !== undefined &&
+        (yield* sessions.verify(current.token).pipe(Effect.isSuccess))
+      ) {
+        return current.token;
+      }
+      // The helper only hands in granted controllers; the name for the session list comes from
+      // the same grant, and a grant that vanished meanwhile gets no session.
+      const status = yield* control.status.pipe(
+        Effect.mapError((cause) => new MeshSessionError({ reason: "helper_unavailable", cause })),
+      );
+      const grant = status.controllers.find((entry) => entry.controller_id === controllerId);
+      if (grant === undefined) return yield* new MeshSessionError({ reason: "not_granted" });
+      held.delete(controllerId);
+      const issued = yield* sessions
+        .issue({
+          subject: MeshIngress.meshSessionSubject(peer),
+          method: "bearer-access-token",
+          scopes: MESH_CONTROLLER_SCOPES,
+          client: { label: `${grant.name.trim() || "Paired device"} (Mesh)`, deviceType: "desktop" },
+          // One row per controller, also across restarts of this server.
+          replaceActiveForSubjectAndMethod: true,
+        })
+        .pipe(Effect.mapError((cause) => new MeshSessionError({ reason: "issue_failed", cause })));
+      held.set(controllerId, { sessionId: issued.sessionId, token: issued.token });
+      return issued.token;
+    },
+    (effect) => lock.withPermits(1)(effect),
+  );
+
+  // Revoking in Mesh ends the session: the helper closes that controller's connections, and the
+  // grant is then missing from its status.
+  yield* ingress.disconnects.pipe(
+    Stream.debounce("250 millis"),
+    Stream.runForEach(() =>
+      control.status.pipe(
+        Effect.flatMap((status) => {
+          const granted = new Set(status.controllers.map((entry) => entry.controller_id));
+          return Effect.forEach(
+            [...held.keys()].filter((controllerId) => !granted.has(controllerId)),
+            end,
+            { discard: true },
+          );
+        }),
+        Effect.ignore,
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
+  // Revoking the session in this app's own session list ends the Mesh grant too. Otherwise the
+  // controller would simply be issued a new session on its next connection.
+  yield* sessions.streamChanges.pipe(
+    Stream.runForEach((change) => {
+      if (change.type !== "clientRemoved") return Effect.void;
+      const entry = [...held].find(([, session]) => session.sessionId === change.sessionId);
+      if (entry === undefined) return Effect.void;
+      const [controllerId, session] = entry;
+      held.delete(controllerId);
+      // A session that merely expired is issued again on the next connection.
+      return sessions.verify(session.token).pipe(
+        Effect.catchTags({ SessionTokenExpiredError: () => Effect.void }),
+        Effect.matchEffect({
+          onSuccess: () => Effect.void,
+          onFailure: () => control.request({ op: "revoke", controller_id: controllerId }),
+        }),
+        Effect.ignore,
+      );
+    }),
+    Effect.forkScoped,
+  );
+
+  return MeshSessions.of({ tokenFor, end });
+});
+
+export const layer = Layer.effect(MeshSessions, make);

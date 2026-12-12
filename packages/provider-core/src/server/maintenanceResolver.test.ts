@@ -307,7 +307,7 @@ it.layer(
     enrichProviderSnapshotWithVersionAdvisory(
       { ...installedPackageToolProvider, installedVersion: "1.1.0" },
       manualPackageTool,
-      { enableProviderUpdateChecks: false },
+      { lookupLatest: false },
     ).pipe(
       Effect.provide(ProviderLatestVersions.layer),
       Effect.provideService(
@@ -369,7 +369,7 @@ it.layer(
           yield* enrichProviderSnapshotWithVersionAdvisory(
             installedPackageToolProvider,
             capabilities,
-            { enableProviderUpdateChecks: false },
+            { lookupLatest: false },
           );
           expect(probes).toBe(0);
           const snapshot = yield* enrichProviderSnapshotWithVersionAdvisory(
@@ -1246,9 +1246,9 @@ it.layer(
             ),
           ),
         );
-        const advise = (enableProviderUpdateChecks: boolean) =>
+        const advise = (lookupLatest: boolean) =>
           enrichProviderSnapshotWithVersionAdvisory(installedPackageToolProvider, capabilities, {
-            enableProviderUpdateChecks,
+            lookupLatest,
           });
 
         expect((yield* advise(false)).versionAdvisory).toMatchObject({

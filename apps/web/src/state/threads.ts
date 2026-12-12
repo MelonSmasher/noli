@@ -91,7 +91,7 @@ function isDetailDone<E>(result: AsyncResult.AsyncResult<EnvironmentThreadState,
 /**
  * Keep-alive only targets desktop-managed local backends (primary and local WSL):
  * local loopback streams preserve instant thread switches without burning wire
- * bandwidth on remote, relay, or SSH-tunnel environments.
+ * bandwidth on remote environments.
  */
 export function localKeepAliveEnvironmentIds(
   catalog: EnvironmentCatalogState,

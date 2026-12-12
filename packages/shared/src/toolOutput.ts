@@ -258,17 +258,11 @@ export function compactDynamicToolOutput(
   return Object.keys(output).length === 0 ? undefined : output;
 }
 
-// OpenCode 2 Code Mode reports a script's nested Noli tool calls as one item with the script's result.
-const OPENCODE_CODE_MODE_TOOL_NAME = "execute";
-
 export function htmlRenderFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): HtmlRenderReference | undefined {
-  if (
-    item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
-    resolveNoliMcpToolId(item.toolName) !== HTML_RENDER_TOOL_NAME
-  ) {
+  if (resolveNoliMcpToolId(item.toolName) !== HTML_RENDER_TOOL_NAME) {
     return undefined;
   }
   const output = compactDynamicToolOutput(item.output);
@@ -280,10 +274,7 @@ export function sentMessageFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): string | undefined {
-  if (
-    item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
-    resolveNoliMcpToolId(item.toolName) !== SEND_TO_USER_TOOL_NAME
-  ) {
+  if (resolveNoliMcpToolId(item.toolName) !== SEND_TO_USER_TOOL_NAME) {
     return undefined;
   }
   const output = compactDynamicToolOutput(item.output);

@@ -11,14 +11,9 @@ import {
 } from "../../themePalette";
 import { ThemeImportDialog } from "./ThemeImportDialog";
 
-const searchOpenVsxThemes = vi.hoisted(() => vi.fn());
 
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 vi.mock("../../hooks/useEnvironmentTheme", () => ({ useEnvironmentThemeDefinitions: () => [] }));
-vi.mock("../../openVsxThemes", () => ({
-  searchOpenVsxThemes,
-  importOpenVsxThemeExtension: vi.fn(),
-}));
 
 function isolateThemes() {
   const previous = localStorage.getItem(CUSTOM_THEMES_STORAGE_KEY);

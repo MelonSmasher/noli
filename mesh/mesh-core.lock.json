@@ -1,0 +1,1493 @@
+{
+  "registry": "https://github.com/MelonSmasher/noli-mesh-core/releases/download/v0.1.0",
+  "manifest_sha256": "b974d3447dbe1c830d9dca757326499aba81134126d651c254705682d3c7317c",
+  "artifacts": [
+    {
+      "archive": {
+        "filename": "noli-mesh-darwin-arm64.tar.gz",
+        "sha256": "039637e80d22ec33cdbaf16f9d3b2bbd229489648eb069fe2c610186773c2a8f",
+        "size": 16651321
+      },
+      "build": {
+        "binary_settings": {
+          "-buildmode": "exe",
+          "-compiler": "gc",
+          "-trimpath": "true",
+          "CGO_ENABLED": "1",
+          "GOARCH": "arm64",
+          "GOARM64": "v8.0",
+          "GOOS": "darwin"
+        },
+        "c_compiler": "clang",
+        "c_compiler_version": "Apple clang version 17.0.0 (clang-1700.0.13.5)",
+        "cgo_enabled": "1",
+        "cgo_flags": {
+          "cgo_cflags": "-O2 -g",
+          "cgo_cppflags": "",
+          "cgo_cxxflags": "-O2 -g",
+          "cgo_ldflags": "-O2 -g"
+        },
+        "command_flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false",
+          "-ldflags",
+          "-X main.version=0.1.0"
+        ],
+        "go_experiment": "",
+        "go_flags": "",
+        "go_version": "go1.27.1",
+        "goarch": "arm64",
+        "goos": "darwin"
+      },
+      "contracts": {
+        "desktop_ipc": 1,
+        "mesh_wire": 1,
+        "mobile_c_abi": null,
+        "state": 1
+      },
+      "executable": {
+        "filename": "noli-mesh",
+        "sha256": "7436523c7484807c0fd87b65008d56d58dd1dc9b0a7efaeb25c7670625c32fd6",
+        "size": 31039666
+      },
+      "license": {
+        "filename": "LICENSE",
+        "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
+        "size": 1095
+      },
+      "minimum": "13.0",
+      "notices": [
+        {
+          "filename": "notices/GO-LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/MODULES.txt",
+          "sha256": "a7c2237fdc827b95c2cb58eab9c0b28d2038e415d0f71761190f9666a5f71d96",
+          "size": 2064
+        },
+        {
+          "filename": "notices/filippo.io__edwards25519@v1.2.0/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__coder__websocket@v1.8.14/LICENSE.txt",
+          "sha256": "cc0975a5f6305145bdd7b41ce9479632fdac3870e6ac4281f28017f18c767c4e",
+          "size": 720
+        },
+        {
+          "filename": "notices/github.com__creachadair__msync@v0.8.1/LICENSE",
+          "sha256": "1d45f7789b678c742a045d7a6923c2762f667dc2523b9b4c01fe240d24c83083",
+          "size": 1421
+        },
+        {
+          "filename": "notices/github.com__creack__pty@v1.1.24/LICENSE",
+          "sha256": "a2a1cea59d9c2d71908082f516f86bb560abf857646ecf69d70c121ead14aef4",
+          "size": 1056
+        },
+        {
+          "filename": "notices/github.com__fxamacker__cbor__v2@v2.9.0/LICENSE",
+          "sha256": "78cad457d5ea7318230f3d969d4cdf29cef45524a1fc8ca3a97646da1ad7a841",
+          "size": 1076
+        },
+        {
+          "filename": "notices/github.com__gaissmai__bart@v0.26.1/LICENSE",
+          "sha256": "12d27746d111da33969df0ecaa9b799e22c42db7d0b6a5164f383ec934233a41",
+          "size": 1072
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/AUTHORS",
+          "sha256": "5aa3167c44245f0b12b27195d85c6a8c8e067cfdd511059daa4d7b3c5b232129",
+          "size": 174
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/LICENSE",
+          "sha256": "14a34c4db2d21bf9cf80d028b802cd22fed9bf597a6c2db7ce30ee6ffd04967a",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__golang__groupcache@v0.0.0-20241129210726-2c02b8208cf8/LICENSE",
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "size": 10273
+        },
+        {
+          "filename": "notices/github.com__google__btree@v1.1.3/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__hdevalence__ed25519consensus@v0.2.0/LICENSE",
+          "sha256": "789be8b214a1871d8d1a5ab157f8f4ad74cd889087762bd5cced07ed589b6bc7",
+          "size": 1537
+        },
+        {
+          "filename": "notices/github.com__huin__goupnp@v1.3.0/LICENSE",
+          "sha256": "440688406aeb546bad566031c8a01531a01a683166f7010380fcc0f68d830311",
+          "size": 1321
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/LICENSE",
+          "sha256": "0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf",
+          "size": 16733
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/internal/snapref/LICENSE",
+          "sha256": "f69f157b0be75da373605dbc8bbf142e8924ee82d8f44f11bcaf351335bf98cf",
+          "size": 1486
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/zstd/internal/xxhash/LICENSE.txt",
+          "sha256": "f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c",
+          "size": 1068
+        },
+        {
+          "filename": "notices/github.com__kr__fs@v0.1.0/LICENSE",
+          "sha256": "dd26a7abddd02e2d0aba97805b31f248ef7835d9e10da289b22e3b8ab78b324d",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__mitchellh__go-ps@v1.0.0/LICENSE.md",
+          "sha256": "3c377fad2e5ae1d7081c7c2f16da867a87cca1d1f5f1aa7ed0b8a16bb553142a",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__pires__go-proxyproto@v0.8.1/LICENSE",
+          "sha256": "666f1951be1d543e744818d232bb311a4a310fd1d344288642c796fca39af3c7",
+          "size": 11341
+        },
+        {
+          "filename": "notices/github.com__pkg__sftp@v1.13.11/LICENSE",
+          "sha256": "f5b5087b8e596d015cfea7db26527fe67a196c18ca37415c288dd2534ff74c37",
+          "size": 1289
+        },
+        {
+          "filename": "notices/github.com__tailscale__certstore@v0.1.1-0.20260409135935-3638fb84b77d/LICENSE.md",
+          "sha256": "e4a0c3d87230b78d441e4666fba1ab95211fd1e9be76bf445d664685ae0a9e48",
+          "size": 1067
+        },
+        {
+          "filename": "notices/github.com__tailscale__hujson@v0.0.0-20260302212456-ecc657c15afd/LICENSE",
+          "sha256": "a125b6c2721809b6c2a8761771932611833008ed8697d752b3e35d36e4bbd83e",
+          "size": 1478
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/AUTHORS",
+          "sha256": "81d284fb6b7880f5954de296cbaf53a66a082d15d46b7fd7ce464ddc69104a8f",
+          "size": 14
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/LICENSE",
+          "sha256": "8e0db394107481655ef6a46baace86aaead5fc9b4c5ce83b9fa16037e891d03c",
+          "size": 1522
+        },
+        {
+          "filename": "notices/github.com__tailscale__web-client-prebuilt@v0.0.0-20250124233751-d4cd19a26976/LICENSE",
+          "sha256": "d1ee1c7947d4b2c1963ea214d5324f1d4c89f2f1d0f0224889b4dfb868dad725",
+          "size": 1510
+        },
+        {
+          "filename": "notices/github.com__tailscale__wireguard-go@v0.0.0-20260715223240-2e01ba5b00f0/LICENSE",
+          "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195",
+          "size": 1023
+        },
+        {
+          "filename": "notices/github.com__x448__float16@v0.8.4/LICENSE",
+          "sha256": "a555f1194fdac34da70fb416968f7e2217b02352c26c1eac2fa45fcb4290ae8d",
+          "size": 1102
+        },
+        {
+          "filename": "notices/go4.org__mem@v0.0.0-20240501181205-ae6ca9944745/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/AUTHORS",
+          "sha256": "7868b053d41a7d213354d2c0417ca82c3a045d7cf5f9c2e3bb749b3882c52136",
+          "size": 120
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/LICENSE",
+          "sha256": "1bfc4f32f4ec8ca8fce54bd2d97784f003786753a69a78ca74ffae1574037fb9",
+          "size": 1487
+        },
+        {
+          "filename": "notices/golang.org__x__crypto@v0.54.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__exp@v0.0.0-20260410095643-746e56fc9e2f/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__net@v0.56.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__oauth2@v0.36.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sync@v0.22.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sys@v0.47.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__term@v0.45.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__text@v0.40.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__time@v0.15.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/AUTHORS",
+          "sha256": "16818597d03ff1b20e9a5e6eeedb3108acde75ec30c3edba534892b1a66b1e71",
+          "size": 365
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/LICENSE",
+          "sha256": "0fbab5c58efbdf6d31e8085214f2dd821659c03d73cff3ed2b08e98826ea1cd9",
+          "size": 14110
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/LICENSE",
+          "sha256": "a7ca6186a7963a0a60740f6047760eecd7a0234e8c38bd7e1e0bbcb324bda45b",
+          "size": 1515
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/license_test.go",
+          "sha256": "375975145ef64a22c9ce6310333ef920f43cdaa39feb23dc7609dfdcfe008eb6",
+          "size": 2717
+        }
+      ],
+      "sbom": {
+        "filename": "sbom.spdx.json",
+        "sha256": "6c1bc4a2c356dcf682a16efeec9a97b40ea4b33e895a48bd7b705a1e5e480140",
+        "size": 213258
+      },
+      "schema_version": 1,
+      "source_commit": "2824b040e55b635b8f9944b277ed7ccd5fa494e4",
+      "tag": "v0.1.0",
+      "target": "darwin-arm64",
+      "version": "0.1.0"
+    },
+    {
+      "archive": {
+        "filename": "noli-mesh-darwin-amd64.tar.gz",
+        "sha256": "df83ba8055c4847cd6341e82652c887093094721defd44f5e2134a3f797d325b",
+        "size": 17826769
+      },
+      "build": {
+        "binary_settings": {
+          "-buildmode": "exe",
+          "-compiler": "gc",
+          "-trimpath": "true",
+          "CGO_ENABLED": "1",
+          "GOAMD64": "v1",
+          "GOARCH": "amd64",
+          "GOOS": "darwin"
+        },
+        "c_compiler": "clang",
+        "c_compiler_version": "Apple clang version 17.0.0 (clang-1700.0.13.5)",
+        "cgo_enabled": "1",
+        "cgo_flags": {
+          "cgo_cflags": "-O2 -g",
+          "cgo_cppflags": "",
+          "cgo_cxxflags": "-O2 -g",
+          "cgo_ldflags": "-O2 -g"
+        },
+        "command_flags": [
+          "-mod=readonly",
+          "-modfile=build/go-floor/go.mod",
+          "-trimpath",
+          "-buildvcs=false",
+          "-ldflags",
+          "-X main.version=0.1.0"
+        ],
+        "go_experiment": "",
+        "go_flags": "",
+        "go_version": "go1.26.9",
+        "goarch": "amd64",
+        "goos": "darwin"
+      },
+      "contracts": {
+        "desktop_ipc": 1,
+        "mesh_wire": 1,
+        "mobile_c_abi": null,
+        "state": 1
+      },
+      "executable": {
+        "filename": "noli-mesh",
+        "sha256": "67827ed109dc1a1fde6f5683390e7c697e472ffae6a52770a86bf26ae2173240",
+        "size": 33653704
+      },
+      "license": {
+        "filename": "LICENSE",
+        "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
+        "size": 1095
+      },
+      "minimum": "12.0",
+      "notices": [
+        {
+          "filename": "notices/GO-LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/MODULES.txt",
+          "sha256": "a7c2237fdc827b95c2cb58eab9c0b28d2038e415d0f71761190f9666a5f71d96",
+          "size": 2064
+        },
+        {
+          "filename": "notices/filippo.io__edwards25519@v1.2.0/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__coder__websocket@v1.8.14/LICENSE.txt",
+          "sha256": "cc0975a5f6305145bdd7b41ce9479632fdac3870e6ac4281f28017f18c767c4e",
+          "size": 720
+        },
+        {
+          "filename": "notices/github.com__creachadair__msync@v0.8.1/LICENSE",
+          "sha256": "1d45f7789b678c742a045d7a6923c2762f667dc2523b9b4c01fe240d24c83083",
+          "size": 1421
+        },
+        {
+          "filename": "notices/github.com__creack__pty@v1.1.24/LICENSE",
+          "sha256": "a2a1cea59d9c2d71908082f516f86bb560abf857646ecf69d70c121ead14aef4",
+          "size": 1056
+        },
+        {
+          "filename": "notices/github.com__fxamacker__cbor__v2@v2.9.0/LICENSE",
+          "sha256": "78cad457d5ea7318230f3d969d4cdf29cef45524a1fc8ca3a97646da1ad7a841",
+          "size": 1076
+        },
+        {
+          "filename": "notices/github.com__gaissmai__bart@v0.26.1/LICENSE",
+          "sha256": "12d27746d111da33969df0ecaa9b799e22c42db7d0b6a5164f383ec934233a41",
+          "size": 1072
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/AUTHORS",
+          "sha256": "5aa3167c44245f0b12b27195d85c6a8c8e067cfdd511059daa4d7b3c5b232129",
+          "size": 174
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/LICENSE",
+          "sha256": "14a34c4db2d21bf9cf80d028b802cd22fed9bf597a6c2db7ce30ee6ffd04967a",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__golang__groupcache@v0.0.0-20241129210726-2c02b8208cf8/LICENSE",
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "size": 10273
+        },
+        {
+          "filename": "notices/github.com__google__btree@v1.1.3/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__hdevalence__ed25519consensus@v0.2.0/LICENSE",
+          "sha256": "789be8b214a1871d8d1a5ab157f8f4ad74cd889087762bd5cced07ed589b6bc7",
+          "size": 1537
+        },
+        {
+          "filename": "notices/github.com__huin__goupnp@v1.3.0/LICENSE",
+          "sha256": "440688406aeb546bad566031c8a01531a01a683166f7010380fcc0f68d830311",
+          "size": 1321
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/LICENSE",
+          "sha256": "0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf",
+          "size": 16733
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/internal/snapref/LICENSE",
+          "sha256": "f69f157b0be75da373605dbc8bbf142e8924ee82d8f44f11bcaf351335bf98cf",
+          "size": 1486
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/zstd/internal/xxhash/LICENSE.txt",
+          "sha256": "f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c",
+          "size": 1068
+        },
+        {
+          "filename": "notices/github.com__kr__fs@v0.1.0/LICENSE",
+          "sha256": "dd26a7abddd02e2d0aba97805b31f248ef7835d9e10da289b22e3b8ab78b324d",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__mitchellh__go-ps@v1.0.0/LICENSE.md",
+          "sha256": "3c377fad2e5ae1d7081c7c2f16da867a87cca1d1f5f1aa7ed0b8a16bb553142a",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__pires__go-proxyproto@v0.8.1/LICENSE",
+          "sha256": "666f1951be1d543e744818d232bb311a4a310fd1d344288642c796fca39af3c7",
+          "size": 11341
+        },
+        {
+          "filename": "notices/github.com__pkg__sftp@v1.13.11/LICENSE",
+          "sha256": "f5b5087b8e596d015cfea7db26527fe67a196c18ca37415c288dd2534ff74c37",
+          "size": 1289
+        },
+        {
+          "filename": "notices/github.com__tailscale__certstore@v0.1.1-0.20260409135935-3638fb84b77d/LICENSE.md",
+          "sha256": "e4a0c3d87230b78d441e4666fba1ab95211fd1e9be76bf445d664685ae0a9e48",
+          "size": 1067
+        },
+        {
+          "filename": "notices/github.com__tailscale__hujson@v0.0.0-20260302212456-ecc657c15afd/LICENSE",
+          "sha256": "a125b6c2721809b6c2a8761771932611833008ed8697d752b3e35d36e4bbd83e",
+          "size": 1478
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/AUTHORS",
+          "sha256": "81d284fb6b7880f5954de296cbaf53a66a082d15d46b7fd7ce464ddc69104a8f",
+          "size": 14
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/LICENSE",
+          "sha256": "8e0db394107481655ef6a46baace86aaead5fc9b4c5ce83b9fa16037e891d03c",
+          "size": 1522
+        },
+        {
+          "filename": "notices/github.com__tailscale__web-client-prebuilt@v0.0.0-20250124233751-d4cd19a26976/LICENSE",
+          "sha256": "d1ee1c7947d4b2c1963ea214d5324f1d4c89f2f1d0f0224889b4dfb868dad725",
+          "size": 1510
+        },
+        {
+          "filename": "notices/github.com__tailscale__wireguard-go@v0.0.0-20260715223240-2e01ba5b00f0/LICENSE",
+          "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195",
+          "size": 1023
+        },
+        {
+          "filename": "notices/github.com__x448__float16@v0.8.4/LICENSE",
+          "sha256": "a555f1194fdac34da70fb416968f7e2217b02352c26c1eac2fa45fcb4290ae8d",
+          "size": 1102
+        },
+        {
+          "filename": "notices/go4.org__mem@v0.0.0-20240501181205-ae6ca9944745/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/AUTHORS",
+          "sha256": "7868b053d41a7d213354d2c0417ca82c3a045d7cf5f9c2e3bb749b3882c52136",
+          "size": 120
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/LICENSE",
+          "sha256": "1bfc4f32f4ec8ca8fce54bd2d97784f003786753a69a78ca74ffae1574037fb9",
+          "size": 1487
+        },
+        {
+          "filename": "notices/golang.org__x__crypto@v0.54.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__exp@v0.0.0-20260410095643-746e56fc9e2f/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__net@v0.56.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__oauth2@v0.36.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sync@v0.22.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sys@v0.47.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__term@v0.45.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__text@v0.40.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__time@v0.15.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/AUTHORS",
+          "sha256": "16818597d03ff1b20e9a5e6eeedb3108acde75ec30c3edba534892b1a66b1e71",
+          "size": 365
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/LICENSE",
+          "sha256": "0fbab5c58efbdf6d31e8085214f2dd821659c03d73cff3ed2b08e98826ea1cd9",
+          "size": 14110
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/LICENSE",
+          "sha256": "a7ca6186a7963a0a60740f6047760eecd7a0234e8c38bd7e1e0bbcb324bda45b",
+          "size": 1515
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/license_test.go",
+          "sha256": "375975145ef64a22c9ce6310333ef920f43cdaa39feb23dc7609dfdcfe008eb6",
+          "size": 2717
+        }
+      ],
+      "sbom": {
+        "filename": "sbom.spdx.json",
+        "sha256": "60ac47da637a62bc33f1113c8f0f2df69a3b7bcd0d5e3418745374b11f099d30",
+        "size": 213292
+      },
+      "schema_version": 1,
+      "source_commit": "2824b040e55b635b8f9944b277ed7ccd5fa494e4",
+      "tag": "v0.1.0",
+      "target": "darwin-amd64",
+      "version": "0.1.0"
+    },
+    {
+      "archive": {
+        "filename": "noli-mesh-linux-amd64.tar.gz",
+        "sha256": "4b8e8e01ac00efe2122979428b1167608b8fee9de2f566951be1aba97ecfe728",
+        "size": 17548375
+      },
+      "build": {
+        "binary_settings": {
+          "-buildmode": "exe",
+          "-compiler": "gc",
+          "-trimpath": "true",
+          "CGO_ENABLED": "1",
+          "GOAMD64": "v1",
+          "GOARCH": "amd64",
+          "GOOS": "linux"
+        },
+        "c_compiler": "gcc",
+        "c_compiler_version": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+        "cgo_enabled": "1",
+        "cgo_flags": {
+          "cgo_cflags": "-O2 -g",
+          "cgo_cppflags": "",
+          "cgo_cxxflags": "-O2 -g",
+          "cgo_ldflags": "-O2 -g"
+        },
+        "command_flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false",
+          "-ldflags",
+          "-X main.version=0.1.0"
+        ],
+        "go_experiment": "",
+        "go_flags": "",
+        "go_version": "go1.27.1",
+        "goarch": "amd64",
+        "goos": "linux"
+      },
+      "contracts": {
+        "desktop_ipc": 1,
+        "mesh_wire": 1,
+        "mobile_c_abi": null,
+        "state": 1
+      },
+      "executable": {
+        "filename": "noli-mesh",
+        "sha256": "59fe75fc970f3a805158d547f0a8ee46353c6fcc23cb15b0fcf11a35be2a8b1c",
+        "size": 33161655
+      },
+      "license": {
+        "filename": "LICENSE",
+        "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
+        "size": 1095
+      },
+      "notices": [
+        {
+          "filename": "notices/GO-LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/MODULES.txt",
+          "sha256": "d96cc2aaa529a246a95369dec2e0418d66a98f5cc369c164ddc7189c747ae650",
+          "size": 2270
+        },
+        {
+          "filename": "notices/filippo.io__edwards25519@v1.2.0/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__coder__websocket@v1.8.14/LICENSE.txt",
+          "sha256": "cc0975a5f6305145bdd7b41ce9479632fdac3870e6ac4281f28017f18c767c4e",
+          "size": 720
+        },
+        {
+          "filename": "notices/github.com__creachadair__msync@v0.8.1/LICENSE",
+          "sha256": "1d45f7789b678c742a045d7a6923c2762f667dc2523b9b4c01fe240d24c83083",
+          "size": 1421
+        },
+        {
+          "filename": "notices/github.com__creack__pty@v1.1.24/LICENSE",
+          "sha256": "a2a1cea59d9c2d71908082f516f86bb560abf857646ecf69d70c121ead14aef4",
+          "size": 1056
+        },
+        {
+          "filename": "notices/github.com__fxamacker__cbor__v2@v2.9.0/LICENSE",
+          "sha256": "78cad457d5ea7318230f3d969d4cdf29cef45524a1fc8ca3a97646da1ad7a841",
+          "size": 1076
+        },
+        {
+          "filename": "notices/github.com__gaissmai__bart@v0.26.1/LICENSE",
+          "sha256": "12d27746d111da33969df0ecaa9b799e22c42db7d0b6a5164f383ec934233a41",
+          "size": 1072
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/AUTHORS",
+          "sha256": "5aa3167c44245f0b12b27195d85c6a8c8e067cfdd511059daa4d7b3c5b232129",
+          "size": 174
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/LICENSE",
+          "sha256": "14a34c4db2d21bf9cf80d028b802cd22fed9bf597a6c2db7ce30ee6ffd04967a",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__godbus__dbus__v5@v5.2.2/LICENSE",
+          "sha256": "e4646a82a976369d7ae8f6ed5c11d35dc0af18433a8ccc24c85b459ad8b95128",
+          "size": 1328
+        },
+        {
+          "filename": "notices/github.com__golang__groupcache@v0.0.0-20241129210726-2c02b8208cf8/LICENSE",
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "size": 10273
+        },
+        {
+          "filename": "notices/github.com__google__btree@v1.1.3/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__hdevalence__ed25519consensus@v0.2.0/LICENSE",
+          "sha256": "789be8b214a1871d8d1a5ab157f8f4ad74cd889087762bd5cced07ed589b6bc7",
+          "size": 1537
+        },
+        {
+          "filename": "notices/github.com__huin__goupnp@v1.3.0/LICENSE",
+          "sha256": "440688406aeb546bad566031c8a01531a01a683166f7010380fcc0f68d830311",
+          "size": 1321
+        },
+        {
+          "filename": "notices/github.com__jsimonetti__rtnetlink@v1.4.1/LICENSE.md",
+          "sha256": "1f61baf667aacf74c2d17abcfc0ba6e9267265460a508629307c08020dcae39c",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/LICENSE",
+          "sha256": "0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf",
+          "size": 16733
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/internal/snapref/LICENSE",
+          "sha256": "f69f157b0be75da373605dbc8bbf142e8924ee82d8f44f11bcaf351335bf98cf",
+          "size": 1486
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/zstd/internal/xxhash/LICENSE.txt",
+          "sha256": "f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c",
+          "size": 1068
+        },
+        {
+          "filename": "notices/github.com__kr__fs@v0.1.0/LICENSE",
+          "sha256": "dd26a7abddd02e2d0aba97805b31f248ef7835d9e10da289b22e3b8ab78b324d",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__mdlayher__netlink@v1.7.3-0.20250113171957-fbb4dce95f42/LICENSE.md",
+          "sha256": "fc7c6fc520ba7d8bded1f601c13ed3918709b13e8b45c37820fdeddaecc9992a",
+          "size": 1075
+        },
+        {
+          "filename": "notices/github.com__mdlayher__socket@v0.5.0/LICENSE.md",
+          "sha256": "7ac20f598f63dfd35c7c6c3844073af0bebfa436cfe58b91af9ac17cd727ea42",
+          "size": 1070
+        },
+        {
+          "filename": "notices/github.com__mitchellh__go-ps@v1.0.0/LICENSE.md",
+          "sha256": "3c377fad2e5ae1d7081c7c2f16da867a87cca1d1f5f1aa7ed0b8a16bb553142a",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__pires__go-proxyproto@v0.8.1/LICENSE",
+          "sha256": "666f1951be1d543e744818d232bb311a4a310fd1d344288642c796fca39af3c7",
+          "size": 11341
+        },
+        {
+          "filename": "notices/github.com__pkg__sftp@v1.13.11/LICENSE",
+          "sha256": "f5b5087b8e596d015cfea7db26527fe67a196c18ca37415c288dd2534ff74c37",
+          "size": 1289
+        },
+        {
+          "filename": "notices/github.com__safchain__ethtool@v0.3.0/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__tailscale__hujson@v0.0.0-20260302212456-ecc657c15afd/LICENSE",
+          "sha256": "a125b6c2721809b6c2a8761771932611833008ed8697d752b3e35d36e4bbd83e",
+          "size": 1478
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/AUTHORS",
+          "sha256": "81d284fb6b7880f5954de296cbaf53a66a082d15d46b7fd7ce464ddc69104a8f",
+          "size": 14
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/LICENSE",
+          "sha256": "8e0db394107481655ef6a46baace86aaead5fc9b4c5ce83b9fa16037e891d03c",
+          "size": 1522
+        },
+        {
+          "filename": "notices/github.com__tailscale__web-client-prebuilt@v0.0.0-20250124233751-d4cd19a26976/LICENSE",
+          "sha256": "d1ee1c7947d4b2c1963ea214d5324f1d4c89f2f1d0f0224889b4dfb868dad725",
+          "size": 1510
+        },
+        {
+          "filename": "notices/github.com__tailscale__wireguard-go@v0.0.0-20260715223240-2e01ba5b00f0/LICENSE",
+          "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195",
+          "size": 1023
+        },
+        {
+          "filename": "notices/github.com__x448__float16@v0.8.4/LICENSE",
+          "sha256": "a555f1194fdac34da70fb416968f7e2217b02352c26c1eac2fa45fcb4290ae8d",
+          "size": 1102
+        },
+        {
+          "filename": "notices/go4.org__mem@v0.0.0-20240501181205-ae6ca9944745/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/AUTHORS",
+          "sha256": "7868b053d41a7d213354d2c0417ca82c3a045d7cf5f9c2e3bb749b3882c52136",
+          "size": 120
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/LICENSE",
+          "sha256": "1bfc4f32f4ec8ca8fce54bd2d97784f003786753a69a78ca74ffae1574037fb9",
+          "size": 1487
+        },
+        {
+          "filename": "notices/golang.org__x__crypto@v0.54.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__exp@v0.0.0-20260410095643-746e56fc9e2f/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__net@v0.56.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__oauth2@v0.36.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sync@v0.22.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sys@v0.47.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__term@v0.45.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__text@v0.40.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__time@v0.15.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/AUTHORS",
+          "sha256": "16818597d03ff1b20e9a5e6eeedb3108acde75ec30c3edba534892b1a66b1e71",
+          "size": 365
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/LICENSE",
+          "sha256": "0fbab5c58efbdf6d31e8085214f2dd821659c03d73cff3ed2b08e98826ea1cd9",
+          "size": 14110
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/LICENSE",
+          "sha256": "a7ca6186a7963a0a60740f6047760eecd7a0234e8c38bd7e1e0bbcb324bda45b",
+          "size": 1515
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/license_test.go",
+          "sha256": "375975145ef64a22c9ce6310333ef920f43cdaa39feb23dc7609dfdcfe008eb6",
+          "size": 2717
+        }
+      ],
+      "sbom": {
+        "filename": "sbom.spdx.json",
+        "sha256": "c0d0b1f6a64f0296117280d1908d1ca6d9ab48b6dd92566e620ae7379bcb4066",
+        "size": 226475
+      },
+      "schema_version": 1,
+      "source_commit": "2824b040e55b635b8f9944b277ed7ccd5fa494e4",
+      "tag": "v0.1.0",
+      "target": "linux-amd64",
+      "version": "0.1.0"
+    },
+    {
+      "archive": {
+        "filename": "noli-mesh-linux-arm64.tar.gz",
+        "sha256": "c187665cd94fa00a74d4050b85df3db37aebdd1e37f2e4c74d57aece28e1f32b",
+        "size": 16166505
+      },
+      "build": {
+        "binary_settings": {
+          "-buildmode": "exe",
+          "-compiler": "gc",
+          "-trimpath": "true",
+          "CGO_ENABLED": "1",
+          "GOARCH": "arm64",
+          "GOARM64": "v8.0",
+          "GOOS": "linux"
+        },
+        "c_compiler": "gcc",
+        "c_compiler_version": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+        "cgo_enabled": "1",
+        "cgo_flags": {
+          "cgo_cflags": "-O2 -g",
+          "cgo_cppflags": "",
+          "cgo_cxxflags": "-O2 -g",
+          "cgo_ldflags": "-O2 -g"
+        },
+        "command_flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false",
+          "-ldflags",
+          "-X main.version=0.1.0"
+        ],
+        "go_experiment": "",
+        "go_flags": "",
+        "go_version": "go1.27.1",
+        "goarch": "arm64",
+        "goos": "linux"
+      },
+      "contracts": {
+        "desktop_ipc": 1,
+        "mesh_wire": 1,
+        "mobile_c_abi": null,
+        "state": 1
+      },
+      "executable": {
+        "filename": "noli-mesh",
+        "sha256": "23e3c17d28b61b00cf50eb11a7e9248d128c60d06f8f55dba039a517027621f5",
+        "size": 30991988
+      },
+      "license": {
+        "filename": "LICENSE",
+        "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
+        "size": 1095
+      },
+      "notices": [
+        {
+          "filename": "notices/GO-LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/MODULES.txt",
+          "sha256": "d96cc2aaa529a246a95369dec2e0418d66a98f5cc369c164ddc7189c747ae650",
+          "size": 2270
+        },
+        {
+          "filename": "notices/filippo.io__edwards25519@v1.2.0/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__coder__websocket@v1.8.14/LICENSE.txt",
+          "sha256": "cc0975a5f6305145bdd7b41ce9479632fdac3870e6ac4281f28017f18c767c4e",
+          "size": 720
+        },
+        {
+          "filename": "notices/github.com__creachadair__msync@v0.8.1/LICENSE",
+          "sha256": "1d45f7789b678c742a045d7a6923c2762f667dc2523b9b4c01fe240d24c83083",
+          "size": 1421
+        },
+        {
+          "filename": "notices/github.com__creack__pty@v1.1.24/LICENSE",
+          "sha256": "a2a1cea59d9c2d71908082f516f86bb560abf857646ecf69d70c121ead14aef4",
+          "size": 1056
+        },
+        {
+          "filename": "notices/github.com__fxamacker__cbor__v2@v2.9.0/LICENSE",
+          "sha256": "78cad457d5ea7318230f3d969d4cdf29cef45524a1fc8ca3a97646da1ad7a841",
+          "size": 1076
+        },
+        {
+          "filename": "notices/github.com__gaissmai__bart@v0.26.1/LICENSE",
+          "sha256": "12d27746d111da33969df0ecaa9b799e22c42db7d0b6a5164f383ec934233a41",
+          "size": 1072
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/AUTHORS",
+          "sha256": "5aa3167c44245f0b12b27195d85c6a8c8e067cfdd511059daa4d7b3c5b232129",
+          "size": 174
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/LICENSE",
+          "sha256": "14a34c4db2d21bf9cf80d028b802cd22fed9bf597a6c2db7ce30ee6ffd04967a",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__godbus__dbus__v5@v5.2.2/LICENSE",
+          "sha256": "e4646a82a976369d7ae8f6ed5c11d35dc0af18433a8ccc24c85b459ad8b95128",
+          "size": 1328
+        },
+        {
+          "filename": "notices/github.com__golang__groupcache@v0.0.0-20241129210726-2c02b8208cf8/LICENSE",
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "size": 10273
+        },
+        {
+          "filename": "notices/github.com__google__btree@v1.1.3/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__hdevalence__ed25519consensus@v0.2.0/LICENSE",
+          "sha256": "789be8b214a1871d8d1a5ab157f8f4ad74cd889087762bd5cced07ed589b6bc7",
+          "size": 1537
+        },
+        {
+          "filename": "notices/github.com__huin__goupnp@v1.3.0/LICENSE",
+          "sha256": "440688406aeb546bad566031c8a01531a01a683166f7010380fcc0f68d830311",
+          "size": 1321
+        },
+        {
+          "filename": "notices/github.com__jsimonetti__rtnetlink@v1.4.1/LICENSE.md",
+          "sha256": "1f61baf667aacf74c2d17abcfc0ba6e9267265460a508629307c08020dcae39c",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/LICENSE",
+          "sha256": "0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf",
+          "size": 16733
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/internal/snapref/LICENSE",
+          "sha256": "f69f157b0be75da373605dbc8bbf142e8924ee82d8f44f11bcaf351335bf98cf",
+          "size": 1486
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/zstd/internal/xxhash/LICENSE.txt",
+          "sha256": "f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c",
+          "size": 1068
+        },
+        {
+          "filename": "notices/github.com__kr__fs@v0.1.0/LICENSE",
+          "sha256": "dd26a7abddd02e2d0aba97805b31f248ef7835d9e10da289b22e3b8ab78b324d",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__mdlayher__netlink@v1.7.3-0.20250113171957-fbb4dce95f42/LICENSE.md",
+          "sha256": "fc7c6fc520ba7d8bded1f601c13ed3918709b13e8b45c37820fdeddaecc9992a",
+          "size": 1075
+        },
+        {
+          "filename": "notices/github.com__mdlayher__socket@v0.5.0/LICENSE.md",
+          "sha256": "7ac20f598f63dfd35c7c6c3844073af0bebfa436cfe58b91af9ac17cd727ea42",
+          "size": 1070
+        },
+        {
+          "filename": "notices/github.com__mitchellh__go-ps@v1.0.0/LICENSE.md",
+          "sha256": "3c377fad2e5ae1d7081c7c2f16da867a87cca1d1f5f1aa7ed0b8a16bb553142a",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__pires__go-proxyproto@v0.8.1/LICENSE",
+          "sha256": "666f1951be1d543e744818d232bb311a4a310fd1d344288642c796fca39af3c7",
+          "size": 11341
+        },
+        {
+          "filename": "notices/github.com__pkg__sftp@v1.13.11/LICENSE",
+          "sha256": "f5b5087b8e596d015cfea7db26527fe67a196c18ca37415c288dd2534ff74c37",
+          "size": 1289
+        },
+        {
+          "filename": "notices/github.com__safchain__ethtool@v0.3.0/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__tailscale__hujson@v0.0.0-20260302212456-ecc657c15afd/LICENSE",
+          "sha256": "a125b6c2721809b6c2a8761771932611833008ed8697d752b3e35d36e4bbd83e",
+          "size": 1478
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/AUTHORS",
+          "sha256": "81d284fb6b7880f5954de296cbaf53a66a082d15d46b7fd7ce464ddc69104a8f",
+          "size": 14
+        },
+        {
+          "filename": "notices/github.com__tailscale__peercred@v0.0.0-20250107143737-35a0c7bd7edc/LICENSE",
+          "sha256": "8e0db394107481655ef6a46baace86aaead5fc9b4c5ce83b9fa16037e891d03c",
+          "size": 1522
+        },
+        {
+          "filename": "notices/github.com__tailscale__web-client-prebuilt@v0.0.0-20250124233751-d4cd19a26976/LICENSE",
+          "sha256": "d1ee1c7947d4b2c1963ea214d5324f1d4c89f2f1d0f0224889b4dfb868dad725",
+          "size": 1510
+        },
+        {
+          "filename": "notices/github.com__tailscale__wireguard-go@v0.0.0-20260715223240-2e01ba5b00f0/LICENSE",
+          "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195",
+          "size": 1023
+        },
+        {
+          "filename": "notices/github.com__x448__float16@v0.8.4/LICENSE",
+          "sha256": "a555f1194fdac34da70fb416968f7e2217b02352c26c1eac2fa45fcb4290ae8d",
+          "size": 1102
+        },
+        {
+          "filename": "notices/go4.org__mem@v0.0.0-20240501181205-ae6ca9944745/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/AUTHORS",
+          "sha256": "7868b053d41a7d213354d2c0417ca82c3a045d7cf5f9c2e3bb749b3882c52136",
+          "size": 120
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/LICENSE",
+          "sha256": "1bfc4f32f4ec8ca8fce54bd2d97784f003786753a69a78ca74ffae1574037fb9",
+          "size": 1487
+        },
+        {
+          "filename": "notices/golang.org__x__crypto@v0.54.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__exp@v0.0.0-20260410095643-746e56fc9e2f/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__net@v0.56.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__oauth2@v0.36.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sync@v0.22.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sys@v0.47.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__term@v0.45.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__text@v0.40.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__time@v0.15.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/AUTHORS",
+          "sha256": "16818597d03ff1b20e9a5e6eeedb3108acde75ec30c3edba534892b1a66b1e71",
+          "size": 365
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/LICENSE",
+          "sha256": "0fbab5c58efbdf6d31e8085214f2dd821659c03d73cff3ed2b08e98826ea1cd9",
+          "size": 14110
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/LICENSE",
+          "sha256": "a7ca6186a7963a0a60740f6047760eecd7a0234e8c38bd7e1e0bbcb324bda45b",
+          "size": 1515
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/license_test.go",
+          "sha256": "375975145ef64a22c9ce6310333ef920f43cdaa39feb23dc7609dfdcfe008eb6",
+          "size": 2717
+        }
+      ],
+      "sbom": {
+        "filename": "sbom.spdx.json",
+        "sha256": "3a775874fed7c248ac02a0a420e571c03eae62cf780bae1814b51ec26bad02e6",
+        "size": 226477
+      },
+      "schema_version": 1,
+      "source_commit": "2824b040e55b635b8f9944b277ed7ccd5fa494e4",
+      "tag": "v0.1.0",
+      "target": "linux-arm64",
+      "version": "0.1.0"
+    },
+    {
+      "archive": {
+        "filename": "noli-mesh-windows-amd64.tar.gz",
+        "sha256": "d379b167125d03b536850e1494d2a2602cef3301e8274d777eb75d34f41d0328",
+        "size": 17036083
+      },
+      "build": {
+        "binary_settings": {
+          "-buildmode": "exe",
+          "-compiler": "gc",
+          "-trimpath": "true",
+          "CGO_ENABLED": "0",
+          "GOAMD64": "v1",
+          "GOARCH": "amd64",
+          "GOOS": "windows"
+        },
+        "cgo_enabled": "0",
+        "cgo_flags": {
+          "cgo_cflags": "-O2 -g",
+          "cgo_cppflags": "",
+          "cgo_cxxflags": "-O2 -g",
+          "cgo_ldflags": "-O2 -g"
+        },
+        "command_flags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-buildvcs=false",
+          "-ldflags",
+          "-X main.version=0.1.0"
+        ],
+        "go_experiment": "",
+        "go_flags": "",
+        "go_version": "go1.27.1",
+        "goarch": "amd64",
+        "goos": "windows"
+      },
+      "contracts": {
+        "desktop_ipc": 1,
+        "mesh_wire": 1,
+        "mobile_c_abi": null,
+        "state": 1
+      },
+      "executable": {
+        "filename": "noli-mesh.exe",
+        "sha256": "513a55acbfbb73b7a3ccb2f9e59feabffcbe512e49ec4a221add4645c801b832",
+        "size": 32394752
+      },
+      "license": {
+        "filename": "LICENSE",
+        "sha256": "a94ed9edbf66782593dfa4c8defe7cd4516f4d25688bde37860d19b515672360",
+        "size": 1095
+      },
+      "minimum": "10.0",
+      "notices": [
+        {
+          "filename": "notices/GO-LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/MODULES.txt",
+          "sha256": "ab4c498fea7ab36838d266569712fa0c8764f8d72584278f4ffba25e515bf0fc",
+          "size": 2225
+        },
+        {
+          "filename": "notices/filippo.io__edwards25519@v1.2.0/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__alexbrainman__sspi@v0.0.0-20231016080023-1a75b4708caa/LICENSE",
+          "sha256": "dd26a7abddd02e2d0aba97805b31f248ef7835d9e10da289b22e3b8ab78b324d",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__coder__websocket@v1.8.14/LICENSE.txt",
+          "sha256": "cc0975a5f6305145bdd7b41ce9479632fdac3870e6ac4281f28017f18c767c4e",
+          "size": 720
+        },
+        {
+          "filename": "notices/github.com__creachadair__msync@v0.8.1/LICENSE",
+          "sha256": "1d45f7789b678c742a045d7a6923c2762f667dc2523b9b4c01fe240d24c83083",
+          "size": 1421
+        },
+        {
+          "filename": "notices/github.com__dblohm7__wingoes@v0.0.0-20240119213807-a09d6be7affa/LICENSE",
+          "sha256": "d92e8b4d5e41d2effe12a1df45143765c2256bb915553a4515a16ffd9603c06a",
+          "size": 1522
+        },
+        {
+          "filename": "notices/github.com__fxamacker__cbor__v2@v2.9.0/LICENSE",
+          "sha256": "78cad457d5ea7318230f3d969d4cdf29cef45524a1fc8ca3a97646da1ad7a841",
+          "size": 1076
+        },
+        {
+          "filename": "notices/github.com__gaissmai__bart@v0.26.1/LICENSE",
+          "sha256": "12d27746d111da33969df0ecaa9b799e22c42db7d0b6a5164f383ec934233a41",
+          "size": 1072
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/AUTHORS",
+          "sha256": "5aa3167c44245f0b12b27195d85c6a8c8e067cfdd511059daa4d7b3c5b232129",
+          "size": 174
+        },
+        {
+          "filename": "notices/github.com__go-json-experiment__json@v0.0.0-20260214004413-d219187c3433/LICENSE",
+          "sha256": "14a34c4db2d21bf9cf80d028b802cd22fed9bf597a6c2db7ce30ee6ffd04967a",
+          "size": 1479
+        },
+        {
+          "filename": "notices/github.com__golang__groupcache@v0.0.0-20241129210726-2c02b8208cf8/LICENSE",
+          "sha256": "73ba74dfaa520b49a401b5d21459a8523a146f3b7518a833eea5efa85130bf68",
+          "size": 10273
+        },
+        {
+          "filename": "notices/github.com__google__btree@v1.1.3/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "size": 11358
+        },
+        {
+          "filename": "notices/github.com__hdevalence__ed25519consensus@v0.2.0/LICENSE",
+          "sha256": "789be8b214a1871d8d1a5ab157f8f4ad74cd889087762bd5cced07ed589b6bc7",
+          "size": 1537
+        },
+        {
+          "filename": "notices/github.com__huin__goupnp@v1.3.0/LICENSE",
+          "sha256": "440688406aeb546bad566031c8a01531a01a683166f7010380fcc0f68d830311",
+          "size": 1321
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/LICENSE",
+          "sha256": "0d9e582ee4bff57bf1189c9e514e6da7ce277f9cd3bc2d488b22fbb39a6d87cf",
+          "size": 16733
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/internal/snapref/LICENSE",
+          "sha256": "f69f157b0be75da373605dbc8bbf142e8924ee82d8f44f11bcaf351335bf98cf",
+          "size": 1486
+        },
+        {
+          "filename": "notices/github.com__klauspost__compress@v1.19.1/zstd/internal/xxhash/LICENSE.txt",
+          "sha256": "f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c",
+          "size": 1068
+        },
+        {
+          "filename": "notices/github.com__mitchellh__go-ps@v1.0.0/LICENSE.md",
+          "sha256": "3c377fad2e5ae1d7081c7c2f16da867a87cca1d1f5f1aa7ed0b8a16bb553142a",
+          "size": 1085
+        },
+        {
+          "filename": "notices/github.com__pires__go-proxyproto@v0.8.1/LICENSE",
+          "sha256": "666f1951be1d543e744818d232bb311a4a310fd1d344288642c796fca39af3c7",
+          "size": 11341
+        },
+        {
+          "filename": "notices/github.com__tailscale__certstore@v0.1.1-0.20260409135935-3638fb84b77d/LICENSE.md",
+          "sha256": "e4a0c3d87230b78d441e4666fba1ab95211fd1e9be76bf445d664685ae0a9e48",
+          "size": 1067
+        },
+        {
+          "filename": "notices/github.com__tailscale__go-winio@v0.0.0-20231025203758-c4f33415bf55/LICENSE",
+          "sha256": "cf248820bf1178370bb4f1670a59f8748d46bc96d0f64080cd631511c6046409",
+          "size": 1077
+        },
+        {
+          "filename": "notices/github.com__tailscale__hujson@v0.0.0-20260302212456-ecc657c15afd/LICENSE",
+          "sha256": "a125b6c2721809b6c2a8761771932611833008ed8697d752b3e35d36e4bbd83e",
+          "size": 1478
+        },
+        {
+          "filename": "notices/github.com__tailscale__web-client-prebuilt@v0.0.0-20250124233751-d4cd19a26976/LICENSE",
+          "sha256": "d1ee1c7947d4b2c1963ea214d5324f1d4c89f2f1d0f0224889b4dfb868dad725",
+          "size": 1510
+        },
+        {
+          "filename": "notices/github.com__tailscale__wireguard-go@v0.0.0-20260715223240-2e01ba5b00f0/LICENSE",
+          "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195",
+          "size": 1023
+        },
+        {
+          "filename": "notices/github.com__x448__float16@v0.8.4/LICENSE",
+          "sha256": "a555f1194fdac34da70fb416968f7e2217b02352c26c1eac2fa45fcb4290ae8d",
+          "size": 1102
+        },
+        {
+          "filename": "notices/go4.org__mem@v0.0.0-20240501181205-ae6ca9944745/LICENSE",
+          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+          "size": 11358
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/AUTHORS",
+          "sha256": "7868b053d41a7d213354d2c0417ca82c3a045d7cf5f9c2e3bb749b3882c52136",
+          "size": 120
+        },
+        {
+          "filename": "notices/go4.org__netipx@v0.0.0-20231129151722-fdeea329fbba/LICENSE",
+          "sha256": "1bfc4f32f4ec8ca8fce54bd2d97784f003786753a69a78ca74ffae1574037fb9",
+          "size": 1487
+        },
+        {
+          "filename": "notices/golang.org__x__crypto@v0.54.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__exp@v0.0.0-20260410095643-746e56fc9e2f/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__net@v0.56.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__oauth2@v0.36.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sync@v0.22.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__sys@v0.47.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__term@v0.45.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__text@v0.40.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.org__x__time@v0.15.0/LICENSE",
+          "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+          "size": 1453
+        },
+        {
+          "filename": "notices/golang.zx2c4.com__wintun@v0.0.0-20230126152724-0fa3db229ce2/LICENSE",
+          "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195",
+          "size": 1023
+        },
+        {
+          "filename": "notices/golang.zx2c4.com__wireguard__windows@v0.5.3/COPYING",
+          "sha256": "76ab82fe34e6ad03d064b0fdf4ba892e28fc20f740aeda49b5ac8d58c727a20f",
+          "size": 1084
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/AUTHORS",
+          "sha256": "16818597d03ff1b20e9a5e6eeedb3108acde75ec30c3edba534892b1a66b1e71",
+          "size": 365
+        },
+        {
+          "filename": "notices/gvisor.dev__gvisor@v0.0.0-20260224225140-573d5e7127a8/LICENSE",
+          "sha256": "0fbab5c58efbdf6d31e8085214f2dd821659c03d73cff3ed2b08e98826ea1cd9",
+          "size": 14110
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/LICENSE",
+          "sha256": "a7ca6186a7963a0a60740f6047760eecd7a0234e8c38bd7e1e0bbcb324bda45b",
+          "size": 1515
+        },
+        {
+          "filename": "notices/tailscale.com@v1.102.5/license_test.go",
+          "sha256": "375975145ef64a22c9ce6310333ef920f43cdaa39feb23dc7609dfdcfe008eb6",
+          "size": 2717
+        }
+      ],
+      "sbom": {
+        "filename": "sbom.spdx.json",
+        "sha256": "d4a9c51f9ef159076a57d558c898e776909d07c8a73449683ec48f6ad5c26fb2",
+        "size": 214200
+      },
+      "schema_version": 1,
+      "source_commit": "2824b040e55b635b8f9944b277ed7ccd5fa494e4",
+      "tag": "v0.1.0",
+      "target": "windows-amd64",
+      "version": "0.1.0"
+    }
+  ],
+  "contracts": {
+    "desktop_ipc": 1,
+    "mesh_wire": 1,
+    "mobile_c_abi": 1,
+    "state": 1
+  },
+  "schema_version": 1,
+  "source_commit": "2824b040e55b635b8f9944b277ed7ccd5fa494e4",
+  "tag": "v0.1.0",
+  "version": "0.1.0"
+}

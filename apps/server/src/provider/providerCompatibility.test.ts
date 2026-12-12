@@ -35,53 +35,54 @@ const provider: ServerProvider = {
 };
 
 describe("provider compatibility", () => {
-  it("keeps releases before V2 on the OpenCode 1 policy they shipped with", () => {
-    // Older builds fetch main's manifest; their V1 orchestrator cannot drive OpenCode 2.
-    const opencode = ProviderDriverKind.make("opencode");
+  it("keeps older releases on the Antigravity policy they shipped with", () => {
+    // Older builds fetch main's manifest and pick the policy their release range names.
+    const antigravity = ProviderDriverKind.make("antigravity");
     for (const [version, expected] of [
-      ["1.14.19", "supported"],
-      ["2.0.18", "broken"],
-      ["1.14.18", "broken"],
-    ] as const) {
-      const advisory = resolveProviderCompatibility(
-        ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-        opencode,
-        version,
-        "0.0.45",
-      );
-      assert.strictEqual(advisory?.status, expected, `OpenCode ${version} on 0.0.45`);
-      assert.strictEqual(advisory?.recommendedVersion, "1.14.19");
-    }
-    // The current policy rates a prerelease or build by its base version.
-    for (const [version, expected] of [
-      ["1.13.0-beta.1", "broken"],
-      ["1.13.0+abc123", "broken"],
-      ["2.1.0-rc.1", "supported"],
+      ["1.4.5", "supported"],
+      ["1.5.22", "unknown"],
     ] as const) {
       assert.strictEqual(
         resolveProviderCompatibility(
           ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-          opencode,
+          antigravity,
+          version,
+          "0.1.9",
+        )?.status,
+        expected,
+        `Antigravity ${version} on 0.1.9`,
+      );
+    }
+    // The current policy rates a prerelease by its base version.
+    for (const [version, expected] of [
+      ["1.5.0-rc.1", "broken"],
+      ["1.5.22-beta.1", "supported"],
+      ["agy_acp_server_1.5.22", "supported"],
+    ] as const) {
+      assert.strictEqual(
+        resolveProviderCompatibility(
+          ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
+          antigravity,
           version,
         )?.status,
         expected,
-        `OpenCode ${version}`,
+        `Antigravity ${version}`,
       );
     }
     assert.isUndefined(
       resolveProviderCompatibility(
         ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-        ProviderDriverKind.make("pi"),
+        ProviderDriverKind.make("otherAgent"),
         "1.0.0",
         "0.0.45",
       ),
     );
   });
 
-  it("compares Cursor build dates without treating semver prereleases as stable", () => {
-    const cursor = ProviderDriverKind.make("cursor");
-    const cursorPolicy: ProviderCompatibilityPolicy = {
-      driver: cursor,
+  it("compares build dates without treating semver prereleases as stable", () => {
+    const datedCli = ProviderDriverKind.make("datedCli");
+    const datedPolicy: ProviderCompatibilityPolicy = {
+      driver: datedCli,
       noliRange: policy.noliRange,
       versionPattern: "^(\\d{4}\\.\\d{2}\\.\\d{2})-[a-f0-9]+$",
       ranges: [
@@ -97,7 +98,7 @@ describe("provider compatibility", () => {
       ["2026.05.09-beta.1", "unknown"],
     ] as const) {
       assert.strictEqual(
-        resolveProviderCompatibility([cursorPolicy], cursor, version)?.status,
+        resolveProviderCompatibility([datedPolicy], datedCli, version)?.status,
         expected,
       );
     }

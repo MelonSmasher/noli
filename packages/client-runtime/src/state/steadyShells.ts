@@ -435,15 +435,12 @@ export function stepSteadyShells(
  */
 function activeConnection(connection: SupervisorConnectionState, alwaysOn: boolean): boolean {
   if (connection === AVAILABLE_CONNECTION_STATE) return alwaysOn;
-  if (connection.lastFailure?.reason === "approval-pending") return false;
   return connection.phase === "connected" || (connection.phase === "connecting" && alwaysOn);
 }
 
-/** When a retry that waits out its delay connects again. Not for a host that must approve it. */
+/** When a retry that waits out its delay connects again. */
 function retryingAt(connection: SupervisorConnectionState): number | null {
-  return connection.phase === "backoff" && connection.lastFailure?.reason !== "approval-pending"
-    ? connection.retryAt
-    : null;
+  return connection.phase === "backoff" ? connection.retryAt : null;
 }
 
 /**

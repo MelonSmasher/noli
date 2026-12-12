@@ -107,7 +107,6 @@ interface HarnessOptions {
   readonly nativeVersion?: string;
   readonly nativeManifest?: (manifest: { version: string; url: string; sha512: string }) => unknown;
   readonly beforeManifest?: Effect.Effect<void>;
-  readonly updateChecksEnabled?: Effect.Effect<boolean>;
 }
 
 const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
@@ -165,9 +164,6 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
   const installation = yield* AntigravityInstallation.makeAntigravityInstallation({
     baseDir,
     ...(options.native ? {} : { releaseAsset: asset }),
-    ...(options.updateChecksEnabled === undefined
-      ? {}
-      : { updateChecksEnabled: options.updateChecksEnabled }),
     ...(options.useDefaultValidation
       ? {}
       : {
@@ -186,10 +182,6 @@ const makeHarness = Effect.fn("test.makeAntigravityInstallation")(function* (
     Effect.provideService(HostProcess.Environment, { PATH: options.path ?? "" }),
     Effect.provideService(ModelManifest.ModelManifest, {
       current: options.manifest ?? Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      forceRefresh: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshOnDemand: Effect.succeed(ModelManifest.BUNDLED_MODEL_MANIFEST),
-      refreshInBackground: Effect.void,
     }),
     Effect.provideService(
       HttpClient.HttpClient,
@@ -397,36 +389,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
       }),
   );
 
-  it.effect.each([true, false])(
-    "respects background update checks (%s) while allowing explicit installation",
-    (enabled) =>
-      Effect.gen(function* () {
-        const { installation, requests } = yield* makeHarness({
-          native: true,
-          archive: Buffer.from(serverContents),
-          platform: "win32",
-          updateChecksEnabled: Effect.succeed(enabled),
-        });
-        yield* installation.checkForUpdate;
-        if (enabled) {
-          yield* installation.changes.pipe(
-            Stream.filter((value) => value.version === "1.5.7"),
-            Stream.runHead,
-          );
-          yield* installation.state;
-          expect(requests).toHaveLength(1);
-          yield* installation.checkForUpdate;
-          expect(requests).toHaveLength(1);
-          yield* installation.invalidateUpdateCheck;
-          yield* installation.checkForUpdate;
-          expect(requests).toHaveLength(2);
-        } else {
-          yield* installation.changes.pipe(Stream.runHead);
-          expect(requests).toEqual([]);
-        }
-        yield* installation.start;
-        expect((yield* terminalState(installation)).phase).toBe("succeeded");
-      }),
+  it.effect("only queries the release channel on explicit installation", () =>
+    Effect.gen(function* () {
+      const { installation, requests } = yield* makeHarness({
+        native: true,
+        archive: Buffer.from(serverContents),
+        platform: "win32",
+      });
+      expect(requests).toEqual([]);
+      yield* installation.start;
+      expect((yield* terminalState(installation)).phase).toBe("succeeded");
+    }),
   );
 
   it.effect("keeps withdrawn native releases from activating or launching", () =>
@@ -496,7 +469,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
         platform: "win32",
         manifest,
       });
-      yield* recovery.installation.checkForUpdate;
+      yield* recovery.installation.fetchChannelVersion;
       expect(yield* recovery.installation.state).toMatchObject({
         installedVersion: "1.5.7",
         version: "1.5.6",

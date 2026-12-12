@@ -8,7 +8,6 @@ import {
 const packagedPolicy: MainWindowRequestHeaderPolicy = {
   desktopOrigin: "noli://app",
   mainWebContentsId: 42,
-  clerkFrontendApiHostname: "clerk.noli.codes",
   isDevelopment: false,
 };
 
@@ -53,21 +52,6 @@ describe("RemoteRequestHeaders", () => {
     assert.deepEqual(headers, {
       Upgrade: "websocket",
     });
-  });
-
-  it("preserves headers for Clerk frontend API requests", () => {
-    for (const url of ["https://clerk.noli.codes/v1/client", "https://CLERK.Noli.CODES./v1/client"]) {
-      const headers = stripDesktopOriginHeaders(packagedPolicy, {
-        url,
-        webContentsId: 42,
-        frame: { parent: null },
-        requestHeaders: {
-          Origin: "noli://app",
-          "Sec-Fetch-Site": "cross-site",
-        },
-      });
-      assert.isUndefined(headers);
-    }
   });
 
   it("never touches sandboxed iframes (Origin: null), subframes, or other webContents", () => {

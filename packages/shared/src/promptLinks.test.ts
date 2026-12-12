@@ -1,18 +1,13 @@
-import { EnvironmentId, ThreadId } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildNewThreadLink,
   parseNewThreadLink,
   parseThreadLinkPrompt,
-  promptLinkAppPath,
-  promptLinkDeepLink,
   promptLinkRepositoryName,
   type PromptLinkSourceControl,
   sanitizeLinkedPrompt,
   withoutPromptLinkParams,
 } from "./promptLinks.ts";
-import { hostedThreadLink } from "./threadLinks.ts";
 
 describe("sanitizeLinkedPrompt", () => {
   it("removes characters a reader cannot see and counts them", () => {
@@ -107,74 +102,5 @@ describe("thread links", () => {
     });
     expect(parseThreadLinkPrompt("?panel=diff")).toEqual({ ok: true, value: null });
     expect(withoutPromptLinkParams("?prompt=x&panel=diff")).toBe("?panel=diff");
-  });
-});
-
-describe("link round trips", () => {
-  it("builds a link that parses back to the same prompt", () => {
-    const link = buildNewThreadLink({
-      prompt: "Swear count & rating?",
-      repository: {
-        host: "bitbucket.org",
-        path: "MelonSmasher/noli",
-        url: "https://bitbucket.org/MelonSmasher/noli",
-      },
-      provider: "claudeAgent",
-      model: "opus",
-    });
-    const path = promptLinkAppPath(link);
-    expect(path).toBe(new URL(link).pathname + new URL(link).search);
-    expect(new URL(link).searchParams.get("repo")).toBe("https://bitbucket.org/MelonSmasher/noli");
-    const parsed = parseNewThreadLink(new URL(link).search, {
-      ...noSourceControl,
-      repository: (url) => ({ host: "bitbucket.org", path: "MelonSmasher/noli", url }),
-    });
-    expect(parsed.ok && parsed.value.kind === "new" && parsed.value.prompt.text).toBe(
-      "Swear count & rating?",
-    );
-  });
-
-  it("opens a copied thread link in the app at that thread", () => {
-    const link = hostedThreadLink({
-      environmentId: EnvironmentId.make("env-1"),
-      threadId: ThreadId.make("mcp:1"),
-    });
-    const path = promptLinkAppPath(link);
-    expect(path).toBe("/env-1/mcp%3A1");
-    const deepLink = promptLinkDeepLink(path!);
-    expect(deepLink).toBe("noli://threads/env-1/mcp%3A1");
-    expect(promptLinkAppPath(deepLink)).toBe(path);
-  });
-
-  it("maps app scheme and hosted links to in-app paths, and nothing else", () => {
-    expect(promptLinkAppPath("noli://new?prompt=hi")).toBe("/new?prompt=hi");
-    expect(promptLinkAppPath("noli-dev://threads/env-1/thread-1")).toBe("/env-1/thread-1");
-    expect(promptLinkAppPath("https://app.noli.codes/env-1/thread-1?prompt=go")).toBe(
-      "/env-1/thread-1?prompt=go",
-    );
-    expect(promptLinkAppPath("https://app.noli.codes/threads/env-1/thread-1")).toBe(
-      "/env-1/thread-1",
-    );
-    expect(promptLinkAppPath("https://app.noli.codes/threads/env-1/thread-1?prompt=go")).toBe(
-      "/env-1/thread-1?prompt=go",
-    );
-    // The web app's own thread route, reloaded, is no link.
-    expect(promptLinkAppPath("https://app.noli.codes/env-1/thread-1")).toBeNull();
-    expect(promptLinkAppPath("https://app.noli.codes/threads/env-1")).toBeNull();
-    expect(promptLinkAppPath("https://app.noli.codes/settings/general")).toBeNull();
-    expect(promptLinkAppPath("https://evil.test/new?prompt=hi")).toBeNull();
-    expect(promptLinkAppPath("noli://app/index.html")).toBeNull();
-  });
-
-  it("maps links in browsers without URL.canParse, such as Safari before 17", () => {
-    const canParse = URL.canParse;
-    Reflect.deleteProperty(URL, "canParse");
-    try {
-      expect(promptLinkAppPath("https://app.noli.codes/new?prompt=hi")).toBe("/new?prompt=hi");
-      expect(promptLinkAppPath("https://app.noli.codes/")).toBeNull();
-      expect(promptLinkAppPath("not a url")).toBeNull();
-    } finally {
-      URL.canParse = canParse;
-    }
   });
 });

@@ -69,8 +69,7 @@ function PullRequestHostMedia({
   };
   const assetUrl = useAssetUrlState(environmentId, resource);
   const refreshAssetUrl = useAssetUrlRefresh(environmentId, resource);
-  const src =
-    assetUrl._tag === "Success" ? assetUrl.url : assetUrl._tag === "Failure" ? fetchUrl : null;
+  const src = assetUrl._tag === "Success" ? assetUrl.url : null;
   const [kind, setKind] = useState<"image" | "video" | null>(null);
   const detected = useAtomValue(
     pullRequestMediaKind(
@@ -219,14 +218,7 @@ function PullRequestBodySegmentView({
     );
   }
   return (
-    <MediaVideoPlayer
-      key={`${segment.id}:${segment.url}`}
-      src={segment.url}
-      originalUrl={segment.url}
-      label={segment.label ?? gt`Pull request video`}
-      className="w-full"
-      videoClassName="rounded-lg border border-border/60"
-    />
+    <PullRequestAttachmentLink attachmentUrl={segment.url} sourceControlHostLabel={undefined} label={segment.label} />
   );
 }
 

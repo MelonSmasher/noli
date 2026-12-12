@@ -600,7 +600,7 @@ describe("MessagesTimeline work rows", () => {
 
   it("shows the absolute path once in an expanded missing-file error", async () => {
     setup();
-    const relativePath = "opencode/missing.txt";
+    const relativePath = "notes/missing.txt";
     const path = `/worktrees/feature/${relativePath}`;
     const fields = {
       id: "read-missing",
@@ -633,27 +633,10 @@ describe("MessagesTimeline work rows", () => {
 
   it.each([
     {
-      provider: "Cursor SDK",
+      provider: "content and size object",
       path: "/repo/config.json",
       content: '{\n\n  "enabled": true\n}',
       output: { content: '{\n\n  "enabled": true\n}', totalLines: 4, fileSize: 22 },
-    },
-    {
-      provider: "Grok ACP",
-      path: "/repo/README.md",
-      content: "# todo_list",
-      // From the archived Grok 1.0.41 todo_list recording, with the workspace path resolved.
-      output: {
-        type: "ReadFile",
-        FileContent: {
-          content: "1→# todo_list\n",
-          content_concise: "1→# todo_list\n",
-          absolute_path: "/repo/README.md",
-          offset: null,
-          raw_output: "# todo_list\n",
-          total_lines: 2,
-        },
-      },
     },
   ])(
     "opens a whole-file $provider read without a gutter or range",

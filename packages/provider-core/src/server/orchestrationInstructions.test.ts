@@ -9,7 +9,7 @@ import {
 } from "./orchestrationInstructions.ts";
 
 describe("Noli device instructions", () => {
-  it("reach OpenCode and Cursor only when the session holds device access", () => {
+  it("reach the session only when it holds device access", () => {
     assert.include(noliOrchestrationSystemPrompt(true, true), NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(noliOrchestrationSystemPrompt(true, false), "## Noli devices");
     assert.isUndefined(noliOrchestrationSystemPrompt(false, true));

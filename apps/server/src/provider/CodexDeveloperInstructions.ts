@@ -1,4 +1,3 @@
-import type { AgentFeedbackMode } from "@noli/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@noli/provider-core/server/runtimeInstructions";
 
@@ -32,7 +31,6 @@ const toolInstructions = (tools: NoliToolAvailability): string =>
     .join("\n\n");
 
 export interface CodexRuntimeInfo {
-  readonly agentFeedback?: AgentFeedbackMode;
   readonly model: string;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;

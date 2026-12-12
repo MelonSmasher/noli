@@ -1762,7 +1762,6 @@ function FilePreviewPanelContent({
               availableEditors={availableEditors}
               enableShortcut={openInShortcutEnabled}
               openInCwd={absolutePath}
-              openInCwdIsFile={file.isFile}
               compact
               fileManagerAction={fileManagerAction}
             />

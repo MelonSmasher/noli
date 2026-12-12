@@ -7,6 +7,18 @@
       "types": "./src/fakeCli.ts",
       "import": "./src/fakeCli.ts"
     },
+    "./localAcp/client": {
+      "types": "./src/localAcp/client.ts",
+      "import": "./src/localAcp/client.ts"
+    },
+    "./localAcp/server": {
+      "types": "./src/localAcp/server.ts",
+      "import": "./src/localAcp/server.ts"
+    },
+    "./localAcp/settings": {
+      "types": "./src/localAcp/settings.ts",
+      "import": "./src/localAcp/settings.ts"
+    },
     "./replayGate": {
       "types": "./src/replayGate.ts",
       "import": "./src/replayGate.ts"
@@ -31,9 +43,11 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@noli/contracts": "workspace:*",
+    "@noli/provider-acp": "workspace:*",
     "@noli/provider-core": "workspace:*",
     "@noli/shared": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "effect-acp": "workspace:*"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

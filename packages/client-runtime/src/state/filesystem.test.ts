@@ -51,7 +51,7 @@ describe("filesystem read access", () => {
       resolveFilesystemReadAccess({
         isCatalogReady: true,
         connection: { phase: "connected", error: null },
-        session: { authenticated: true, scopes: [AuthOrchestrationReadScope], auth: {} },
+        session: { authenticated: true, scopes: [AuthOrchestrationReadScope] },
         sessionError: null,
       }),
     ).toEqual({ canReadFiles: true, isPending: false, error: null });

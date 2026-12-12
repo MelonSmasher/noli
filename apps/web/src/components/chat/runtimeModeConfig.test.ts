@@ -8,11 +8,11 @@ import {
 
 describe("draftSupportedRuntimeModes", () => {
   const supervisedOnly = {
-    instanceId: "fx",
+    instanceId: "supervised",
     supportedRuntimeModes: ["approval-required"],
   } as const;
   const noAuto = {
-    instanceId: "muse",
+    instanceId: "no-auto",
     supportedRuntimeModes: ["approval-required", "full-access"],
   } as const;
   const everyMode = { instanceId: "codex" };

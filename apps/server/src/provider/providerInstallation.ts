@@ -70,7 +70,6 @@ interface InstallRoute {
   readonly start: Effect.Effect<ProviderInstallState, InstallationError>;
   readonly cancel: (operationId: string) => Effect.Effect<ProviderInstallState, InstallationError>;
   readonly changes: Stream.Stream<ProviderInstallState>;
-  readonly checkForUpdate: Effect.Effect<void>;
   readonly remove:
     | ((
         protectedPaths: ReadonlyArray<string>,
@@ -110,14 +109,12 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     readonly start: Effect.Effect<ProviderInstallState, E>;
     readonly cancel: (operationId: string) => Effect.Effect<ProviderInstallState, E>;
     readonly changes: Stream.Stream<ProviderInstallState>;
-    readonly checkForUpdate: Effect.Effect<void>;
     readonly state: Effect.Effect<ProviderInstallState>;
     readonly remove: (protectedPaths?: ReadonlyArray<string>) => Effect.Effect<void, E>;
   }): InstallRoute => ({
     start: installation.start,
     cancel: installation.cancel,
     changes: installation.changes,
-    checkForUpdate: installation.checkForUpdate,
     remove: (protectedPaths) =>
       installation.remove(protectedPaths).pipe(Effect.andThen(installation.state)),
   });
@@ -126,7 +123,6 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     start: vendorInstallation.start({ driver, env }),
     cancel: (operationId) => vendorInstallation.cancel(driver, operationId),
     changes: vendorInstallation.changes(driver),
-    checkForUpdate: Effect.void,
     remove: undefined,
   });
 
@@ -333,21 +329,9 @@ const make = Effect.fn("makeProviderInstallation")(function* () {
     return yield* route.cancel(input.operationId).pipe(Effect.mapError(failure(input.instanceId)));
   });
 
-  // Watching an installation is when its owner can act on an update, so the
-  // lookup runs then, in the background, unless update checks are off.
   const subscribe = (input: ProviderSetupInput) =>
     Stream.unwrap(
       requireRoute(input.instanceId, "observe-install").pipe(
-        Effect.tap(({ route }) =>
-          settings.getSettings.pipe(
-            Effect.flatMap((current) =>
-              current.enableProviderUpdateChecks
-                ? Effect.forkDetach(route.checkForUpdate)
-                : Effect.void,
-            ),
-            Effect.ignore,
-          ),
-        ),
         Effect.map(({ route }) => route.changes),
       ),
     );
