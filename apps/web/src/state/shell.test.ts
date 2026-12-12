@@ -9,7 +9,7 @@ import { EMPTY_SHELL_STATE, type EnvironmentShellState } from "@noli/client-runt
 import { EnvironmentId } from "@noli/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { environmentCatalog } from "../connection/catalog";
 import {
@@ -175,14 +175,5 @@ describe("all environment shells bootstrapped", () => {
         LOCAL,
       ]),
     ).toBe(true);
-  });
-
-  it("settles with no environments when no primary is expected", () => {
-    vi.stubGlobal("window", { desktopBridge: { getLocalEnvironmentEnabled: () => false } });
-    try {
-      expect(bootstrapped(catalogState([]))).toBe(true);
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 });

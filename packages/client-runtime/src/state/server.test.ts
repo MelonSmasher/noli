@@ -1,4 +1,5 @@
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderInstanceId,
   UsageDay,
@@ -1516,6 +1517,7 @@ describe("derived server query triggers", () => {
               instanceId: ProviderInstanceId.make("codex"),
               enabled: true,
               checkedAt: "2026-01-01T00:00:00.000Z",
+              models: [],
               skills: [],
               workspaceSnapshots: [
                 {
@@ -1527,14 +1529,7 @@ describe("derived server query triggers", () => {
               ],
             },
           ],
-          settings: {
-            defaultAutoPull: false,
-            disabledSkills: [],
-            mcpServers: {},
-            projectSettingsOverrides: {},
-            mcpGatewayEnabled: false,
-            secretProviders: [],
-          },
+          settings: DEFAULT_SERVER_SETTINGS,
         } as unknown as ServerConfig;
         const configAtom = Atom.make<ServerConfig | null>(baseConfig).pipe(Atom.keepAlive);
         const atoms = createServerEnvironmentAtoms(runtime, {

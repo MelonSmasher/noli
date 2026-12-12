@@ -79,7 +79,6 @@ describe("policy field registry", () => {
       "textGenerators",
       "observability",
       "enableAgentBrowserAccess",
-      "linkedEnvironmentsEnabled",
       "environmentName",
       "usagePriceOverrides",
     ]) {

@@ -202,7 +202,7 @@ import {
 
 it("paints the block and the repeated word being read aloud, and clears them on stop", async () => {
   const markdown =
-    "Status amber complete.\n\nStatus cedar complete.\n\n- The cat saw the **cat** nap.\n  - nested cat\n\nThen:\n\n1. The server starts.\n\n   The server stops.\n\n- Check the logs.\n  > Check the docs.\n\nSources:\n\n- See https://github.com/melonsmasher/noli\n  - Nested child one\n  - More on GitHub\n- > Quoted alpha words.";
+    "Status amber complete.\n\nStatus cedar complete.\n\n- The cat saw the **cat** nap.\n  - nested cat\n\nThen:\n\n1. The server starts.\n\n   The server stops.\n\n- Check the logs.\n  > Check the docs.\n\nSources:\n\n- See https://github.com/acme/widget\n  - Nested child one\n  - More on GitHub\n- > Quoted alpha words.";
   await using _screen = await render(
     <div ref={readAloudHighlightRoot("reply")}>
       <ChatMarkdown cwd={undefined} text={markdown} />
@@ -253,10 +253,11 @@ it("paints the block and the repeated word being read aloud, and clears them on 
     [...(CSS.highlights.get("noli-read-aloud-word") ?? [])][0]?.startContainer.textContent,
   ).toBe("Check the docs.");
   // A link spoken by name shows no "on" or "GitHub"; the sublist under it must not take them.
+  // Cues are found by text, so the address must not hold "on" itself (as "melonsmasher" does).
   const on = spoken.indexOf("on GitHub");
   await act(() => readAloudWords.emit({ start: on, end: on + 2 }));
   expect(painted("noli-read-aloud-block").map((block) => block.trim())).toEqual([
-    "See https://github.com/melonsmasher/noli",
+    "See https://github.com/acme/widget",
   ]);
   expect(painted("noli-read-aloud-word")).toEqual([]);
   // An item that starts with a quote shows no words of its own; the quote's are found.
@@ -628,23 +629,23 @@ describe("ChatMarkdown code block language", () => {
 });
 
 describe("ChatMarkdown favicon privacy", () => {
-  it("suppresses private link images while preserving public links across updates", async () => {
+  // Noli fetches no third-party favicon: every link shows a local icon, public or private.
+  it("shows a local icon and loads no image for any link across updates", async () => {
     setup();
     const markdown = (url: string) => <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />;
     await using screen = await render(markdown("https://example.com"));
     const { container, rerender } = screen;
-    expect([...container.querySelectorAll("img")].map((image) => image.src)).toEqual([
-      "https://www.google.com/s2/favicons?domain=example.com&sz=32",
-    ]);
-    for (const url of ["http://192.168.1.10:8080", "http://localhost:3000", "http://home.arpa"]) {
+    for (const url of [
+      "https://example.com",
+      "http://192.168.1.10:8080",
+      "http://localhost:3000",
+      "http://home.arpa",
+      "https://github.com/melonsmasher/noli/pull/1",
+    ]) {
       await rerender(markdown(url));
       expect(container.querySelectorAll("img")).toHaveLength(0);
+      expect(container.querySelector("a svg")).not.toBeNull();
     }
-    await rerender(markdown("https://example.com"));
-    expect(container.querySelectorAll("img")).toHaveLength(1);
-    await rerender(markdown("https://github.com/melonsmasher/noli/pull/1"));
-    expect(container.querySelectorAll("img")).toHaveLength(0);
-    expect(container.querySelector("a svg")).not.toBeNull();
   });
 });
 

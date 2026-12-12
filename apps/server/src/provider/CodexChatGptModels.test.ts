@@ -84,6 +84,7 @@ it.effect(
           label: "Reasoning",
           type: "select",
           options: [
+            { id: "auto", label: "Auto", description: "Picks a level for each new task" },
             { id: "low", label: "Low", isDefault: true },
             { id: "high", label: "High" },
           ],

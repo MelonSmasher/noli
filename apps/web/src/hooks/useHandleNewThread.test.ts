@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { EnvironmentId, ProjectId, RuntimeMode } from "@noli/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type EnvironmentId,
+  type ProjectId,
+  type RuntimeMode,
+} from "@noli/contracts";
 
 const testState = vi.hoisted(() => {
   type ProjectFile = { readonly defaultThreadEnvMode?: "local" | "worktree" } | null;
@@ -152,12 +157,13 @@ const testServerConfigs = () =>
       "environment-primary",
       {
         settings: {
+          ...DEFAULT_SERVER_SETTINGS,
           ...testState.targetSettings,
           newWorktreesStartFromOrigin: !testState.targetSettings.newWorktreesStartFromOrigin,
         },
       },
     ],
-    ["environment-ssh", { settings: testState.targetSettings }],
+    ["environment-ssh", { settings: { ...DEFAULT_SERVER_SETTINGS, ...testState.targetSettings } }],
   ]);
 
 vi.mock("../rpc/atomRegistry", () => ({
@@ -181,9 +187,9 @@ vi.mock("@noli/client-runtime/environment", () => ({
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
-vi.mock("@noli/contracts", () => ({
+vi.mock("@noli/contracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@noli/contracts")>()),
   DEFAULT_RUNTIME_MODE: "default",
-  DEFAULT_SERVER_SETTINGS: {},
 }));
 vi.mock("@noli/shared/projectSettings", () => ({
   resolveProjectSettings: (
