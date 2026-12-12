@@ -22,7 +22,6 @@ const MAIN = path.dirname(
 );
 const HOME = os.homedir();
 const proto = path.join(HOME, ".cache/noli-t3-prototype");
-const RUN_TESTS = path.join(proto, "promotion/run-tests.sh");
 const STEPS = [
   "install",
   "format",
@@ -339,7 +338,7 @@ const STEP_RUNNERS = {
     // run-tests.sh appends to summary.txt in this same directory; start it empty.
     const summaryFile = path.join(OUT, "summary.txt");
     fs.rmSync(summaryFile, { force: true });
-    const code = await run(log, "bash", [RUN_TESTS, TREE]);
+    const code = await run(log, "bash", [path.join(TREE, ".noli-prototype/run-tests.sh"), TREE]);
     const lines = fs.existsSync(summaryFile)
       ? fs.readFileSync(summaryFile, "utf8").split("\n")
       : [];
