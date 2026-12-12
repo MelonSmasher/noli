@@ -185,6 +185,7 @@ import * as FleetDatabase from "./fleet/FleetDatabase.ts";
 import * as FleetIdentity from "./fleet/FleetIdentity.ts";
 import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
+import * as FleetSecrets from "./fleet/FleetSecrets.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
@@ -266,6 +267,7 @@ const layerPtyAdapter = NodePtyAdapter.layer;
 const layerFleetPolicy = FleetPolicy.layer.pipe(
   Layer.provideMerge(FleetJournal.layer),
   Layer.provideMerge(FleetDatabase.layer),
+  Layer.provideMerge(FleetSecrets.layer),
   Layer.provideMerge(FleetIdentity.layer),
   Layer.provide(ServerSecretStore.layer),
 );
