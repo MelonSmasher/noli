@@ -136,7 +136,6 @@ export type ProviderUsageReader<Config, R> =
       ) => Effect.Effect<
         ReadonlyArray<{
           readonly dir: string;
-          readonly fileName?: string;
           readonly refreshing?: true;
         }>,
         never,

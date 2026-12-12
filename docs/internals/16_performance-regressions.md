@@ -24,7 +24,7 @@ seed. A benchmark imports shared code from `core`, never from another benchmark.
 Payload budgets are enforced in
 [`transferBudgetV2.integration.test.ts`](../../apps/server/integration/transferBudgetV2.integration.test.ts)
 (whose opt-in objects are typed `Required` against contracts so new client opt-ins must be tested)
-and reported on PRs by `TransferBudgetReport.integration.ts`. Broad bidirectional (RX + TX) wire
+and formatted by `TransferBudgetReport.integration.ts`. Broad bidirectional (RX + TX) wire
 transfer across real HTTP, SSE, and WebSocket handlers (in both `remote` compressed and
 `uncompressed` modes) is enforced in
 [`wireTransferBenchmark.integration.test.ts`](../../apps/server/integration/wireTransferBenchmark.integration.test.ts),

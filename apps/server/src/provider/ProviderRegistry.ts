@@ -125,11 +125,6 @@ export class ProviderRegistry extends Context.Service<
     }) => Effect.Effect<void>;
 
     /**
-     * For an opened model picker: refetch a model manifest older than a few
-     * minutes. When it changed, recheck latest CLI versions and probe providers.
-     */
-
-    /**
      * Refresh usage limits without login-shell PATH, maintenance, or full health probes.
      * `fresh` marks a user's refresh; see `ManagedServerProvider.refreshUsage`.
      */

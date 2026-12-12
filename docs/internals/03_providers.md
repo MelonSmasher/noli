@@ -11,9 +11,8 @@ clients read declared capabilities, never provider names.
 - **Route by provider instance, not driver kind.** Session state, catalogs, and credentials belong
   to a provider instance so two accounts on the same driver cannot share mutable state. Strip
   ambient credentials the instance did not configure.
-- **Strict ACP compliance for non-first-party agents.** Generic
-  ACP Registry and local ACP commands follow the ACP specification
-  strictly—never deviate from the spec or add agent-id checks, vendor extensions, or
+- **Strict ACP compliance for non-first-party agents.** The generic ACP adapter follows the ACP
+  specification strictly—never deviate from the spec or add agent-id checks, vendor extensions, or
   driver-specific workarounds in the shared ACP adapter for non-first-party agents. If an upstream
   ACP agent deviates from or lacks part of the spec, let orchestration degrade through capabilities
   rather than special-casing it here. Dedicated ACP flavors (over `packages/provider-acp`) are
@@ -76,12 +75,11 @@ and permission claims match what the protocol can enforce.
 
 ## Model manifest
 
-The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables
-offline startup while remote fetches from `main` update metadata between releases. A bundled
-manifest outranks the cached remote copy by `updatedAt`, so **bump `updatedAt` on every edit**.
-Declare broken-version minimums in the manifest policy rather than as driver constants. Test catalog
-and adapter semantics with synthetic model names so adding a model never requires duplicating config
-in tests.
+The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) is the only
+model metadata source; nothing fetches a newer copy, so a model or policy change ships with a
+release. Declare broken-version minimums in the manifest policy rather than as driver constants.
+Test catalog and adapter semantics with synthetic model names so adding a model never requires
+duplicating config in tests.
 
 ## Cross-provider traps and testing
 

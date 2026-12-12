@@ -12,36 +12,20 @@ const INERT = [
   /^LICENSE$/,
 ];
 
-// Shared test setup and vendored mobile dependencies affect every package.
+// Shared test setup affects every package.
 const RUNS_EVERYTHING = [
   /^packages\/shared\/src\/(HostProcess|testing\/(longTempDir|providerEnv|gitEnv|gitRepositoryEnv))\.ts$/,
-  /^apps\/mobile\/deps\//,
 ];
 
 // Includes cross-package reads absent from package.json dependencies.
 const EXTRA_OWNERS = [
   // Vite configs and tsconfigs of these apps import scripts/lib directly.
-  [/^scripts\/lib\//, ["@noli/desktop", "@noli/mobile", "@noli/web", "noli"]],
+  [/^scripts\/lib\//, ["@noli/desktop", "@noli/web", "noli"]],
   // scripts/build-desktop-artifact.ts reads the GNOME extension manifest.
   [/^apps\/desktop\/gnome-extension\//, ["@noli/scripts"]],
   [/^native\/browser-secret\//, ["@noli/desktop"]],
   [/^native\/kde-snap-shot\//, ["@noli/desktop"]],
-  [/^native\/libghostty-vt\//, ["@noli/web", "@noli/mobile-nitro"]],
-  // apps/server/src/cloud/ConnectReachability.test.ts checks the guide's headings.
-  [/^docs\/user\/noli-connect-troubleshooting\.md$/, ["noli"]],
-  // apps/mobile-nitro imports/bundles/symlinks shared catalogs, assets, browser streams, and native sources from apps/mobile.
-  [/^apps\/mobile\/gt\.config\.json$/, ["@noli/mobile-nitro"]],
-  [/^apps\/mobile\/src\/i18n\/translations\//, ["@noli/mobile-nitro"]],
-  [/^apps\/mobile\/assets\//, ["@noli/mobile-nitro"]],
-  [
-    /^apps\/mobile\/src\/features\/(browser\/preview-stream|devices\/device-stream)\.browser\.ts$/,
-    ["@noli/mobile-nitro"],
-  ],
-  [/^apps\/mobile\/modules\/(noli-highlights|noli-terminal)\//, ["@noli/mobile-nitro"]],
-  [
-    /^apps\/mobile\/modules\/noli-preview-tunnel\/ios\/NoliSocksListener\.swift$/,
-    ["@noli/mobile-nitro"],
-  ],
+  [/^native\/libghostty-vt\//, ["@noli/web"]],
 ];
 const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 
@@ -49,14 +33,10 @@ const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 const TEST_ONLY_DEPS = {
   // Evals import the server's source to test its real model-facing text.
   "@noli/evals": ["noli"],
-  "@noli/provider-pi": ["@noli/client-runtime"],
-  "@noli/scripts": ["@noli/desktop", "@noli/mobile", "@noli/web", "noli", "@noli/provider-cursor"],
+  "@noli/scripts": ["@noli/desktop", "@noli/web", "noli"],
 };
 // The server bundles the web build without importing it.
 const BUILD_ONLY_DEPS = { noli: ["@noli/web"] };
-
-const MOBILE_NATIVE =
-  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
 
 // Startup, migration, settlement, and sidebar paths that decide whether an upgraded user's
 // threads show after launch. Build runs scripts/smoke-desktop-app.ts for them, so they do not
@@ -192,7 +172,6 @@ function decide(files, packages, full) {
       test_server: has("noli"),
       rust: everything || rust,
       release_smoke: scriptsChanged,
-      mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
   };
 }

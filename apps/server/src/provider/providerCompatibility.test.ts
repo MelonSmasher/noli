@@ -36,7 +36,6 @@ const provider: ServerProvider = {
 
 describe("provider compatibility", () => {
   it("keeps older releases on the Antigravity policy they shipped with", () => {
-    // Older builds fetch main's manifest and pick the policy their release range names.
     const antigravity = ProviderDriverKind.make("antigravity");
     for (const [version, expected] of [
       ["1.4.5", "supported"],
