@@ -7,9 +7,12 @@ vi.mock("../hooks/useSettings", () => ({ getClientSettings: () => settings }));
 import { prepareReadAloudMath } from "./readAloudMath";
 
 it("reads rendered formulas the way screen readers say them, and TeX when math shows as text", async () => {
+  // The engine's own loader fetches its rules from jsDelivr over XHR; read-aloud must use the bundled ones.
+  const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, "open");
   const markdown =
     "The loss is $x^2 + y^2$ over $n$ samples.\n\n$$\n\\frac{a}{b}\n$$\n\nPrices stay $5 and $10.";
   const speakMath = await prepareReadAloudMath(markdown);
+  expect(xhrOpen).not.toHaveBeenCalled();
   expect(readAloudText(markdown, true, { math: speakMath })).toBe(
     "The loss is x squared plus y squared over n samples.\na over b.\nPrices stay $5 and $10.",
   );
