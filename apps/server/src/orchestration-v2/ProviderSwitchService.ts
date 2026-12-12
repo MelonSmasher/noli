@@ -64,10 +64,12 @@ export const layer: Layer.Layer<
     return ProviderSwitchServiceV2.of({
       plan: Effect.fn("ProviderSwitchService.plan")(
         function* ({ projection, targetModelSelection }) {
-          const current = {
-            ...projection.thread.modelSelection,
-            instanceId: threadRunInstanceId(projection.thread),
-          };
+          // An "any account" pick runs on the thread's last account; an instance registered
+          // under a driver's id is itself.
+          const picked = projection.thread.modelSelection;
+          const current = Option.isSome(yield* Effect.option(adapters.get(picked.instanceId)))
+            ? picked
+            : { ...picked, instanceId: threadRunInstanceId(projection.thread) };
           const instanceChanged = current.instanceId !== targetModelSelection.instanceId;
           const getMetadata = (instanceId: typeof current.instanceId) =>
             adapters.getMetadata !== undefined
