@@ -54,12 +54,17 @@ If the new build never started, quit Noli first. If `Noli.app` is missing from i
 
 ### Health check failed after relaunch
 
-**Do not run the old build against data the new build may have changed.** The bundled server keeps its data in the Noli home: `~/.noli`, or the folder in `NOLI_HOME` when you set it. Its database is `userdata/statev2.sqlite` there, with its `-wal` and `-shm` files, next to `settings.json`, `attachments/` and `secrets/`. The server migrates that database in place when a new build starts and makes **no copy before migrating**, so there is no automatic backup of the database to go back to.
+**Do not run the old build against data the new build may have changed.** The bundled server keeps its data in the Noli home: `~/.noli`, or the folder in `NOLI_HOME` when you set it. Its database is `userdata/statev2.sqlite` there, with its `-wal` and `-shm` files, next to `settings.json`, `attachments/` and `secrets/`. The server migrates that database in place when a new build starts.
+
+Before it migrates an existing database, the server writes a copy beside it: `userdata/statev2.sqlite.pre-migration-v<number>`, where the number is the last migration the previous build had applied. The copy holds the data exactly as the previous build left it. Only the newest copy is kept; each migrating update replaces the one before. If the server cannot write the copy, for example because the disk is full, it does not migrate and does not start. An update that changes no database schema writes no copy, and the previous build can use the database as it is.
 
 1. Quit Noli and make sure its bundled server has stopped. Keep it stopped throughout recovery.
 2. Copy the whole Noli home folder aside. Keep that copy whatever you do next.
-3. If you had copied the Noli home before updating, you can restore that copy in place of the current one. Otherwise, keep using the new version and ask for help rather than running the previous build against the migrated database.
-4. Restore the previous app as above only after the data matches it.
+3. In `userdata/`, move `statev2.sqlite`, `statev2.sqlite-wal` and `statev2.sqlite-shm` out of the folder.
+4. Copy the newest `statev2.sqlite.pre-migration-v<number>` to `statev2.sqlite` in the same folder. Copy it, don't move it, so the backup stays until you know recovery worked. Anything done in the new build after it started is not in the copy.
+5. Restore the previous app as above.
+
+If there is no `pre-migration` copy and the update changed the schema, the previous build wrote no backup. Restore a copy of the Noli home you made before updating, if you have one. Otherwise, keep using the new version and ask for help rather than running the previous build against the migrated database.
 
 ### No app opens
 
