@@ -36,7 +36,7 @@ A failed run leaves at most a draft. Delete the draft before running it again.
 
 ## Dry run
 
-Push any commit to `next/release-dry-run`, for example `git push noli HEAD:next/release-dry-run`. The whole pipeline runs at the package version with a throwaway minisign key generated in the job, outside `release-signing`. Signed payloads, the manifest, `SHA256SUMS`, the throwaway public key and the qualification report are left as workflow artifacts. No release step runs. The macOS build is signed when the Apple secrets exist.
+Push any commit to `next/release-dry-run`, for example `git push noli HEAD:next/release-dry-run`. The whole pipeline runs at the package version with a throwaway minisign key generated in the job, outside `release-signing`. The release files (`release-assets-dry-run`), the throwaway public key and the qualification reports are left as workflow artifacts. No release step runs. The macOS build is signed when the Apple secrets exist.
 
 ## Rotating the updater key
 

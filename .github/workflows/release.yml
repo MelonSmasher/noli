@@ -163,7 +163,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: payloads-linux-x64
-          path: ${{ runner.temp }}/out/*
+          path: |
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_amd64.AppImage
+            ${{ runner.temp }}/out/noli-${{ needs.version.outputs.version }}-linux-x64.tar.gz
           if-no-files-found: error
           compression-level: 0
 
@@ -342,7 +344,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: payloads-macos-arm64
-          path: ${{ runner.temp }}/out/*
+          path: |
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_aarch64.dmg
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_aarch64.app.tar.gz
+            ${{ runner.temp }}/out/noli-${{ needs.version.outputs.version }}-darwin-arm64.tar.gz
           if-no-files-found: error
           compression-level: 0
       - name: Delete the signing keychain
@@ -351,6 +356,8 @@ jobs:
           if [[ -f "$RUNNER_TEMP/noli-signing.keychain-db" ]]; then security delete-keychain "$RUNNER_TEMP/noli-signing.keychain-db"; fi
           rm -f "$RUNNER_TEMP/noli.provisionprofile"
 
+  # Release files live in $RUNNER_TEMP/release, never in the checkout: the repository tracks its
+  # own assets/ directory. Every job names the files from one list and refuses anything else.
   sign-release:
     name: Sign and build the manifest
     needs: [version, linux, macos]
@@ -375,12 +382,41 @@ jobs:
           cache: pnpm
       - &install
         run: pnpm install --frozen-lockfile
+      - &list-release-files
+        name: List the release files
+        run: |
+          payloads=("Noli_${VERSION}_amd64.AppImage" "Noli_${VERSION}_aarch64.dmg" "Noli_${VERSION}_aarch64.app.tar.gz"
+            "noli-${VERSION}-linux-x64.tar.gz" "noli-${VERSION}-darwin-arm64.tar.gz")
+          # The updater payloads; the dmg is a first-install download only.
+          signed=("Noli_${VERSION}_amd64.AppImage" "Noli_${VERSION}_aarch64.app.tar.gz"
+            "noli-${VERSION}-linux-x64.tar.gz" "noli-${VERSION}-darwin-arm64.tar.gz")
+          printf '%s\n' "${payloads[@]}" > "$RUNNER_TEMP/payloads.list"
+          printf '%s\n' "${signed[@]}" > "$RUNNER_TEMP/signed.list"
+          { printf '%s\n' "${payloads[@]}"; printf '%s.sig\n' "${signed[@]}"; echo noli-updater.json; } \
+            | LC_ALL=C sort > "$RUNNER_TEMP/release.list"
       - &download-payloads
         uses: actions/download-artifact@v4
         with:
           pattern: payloads-*
-          path: assets
+          path: ${{ runner.temp }}/payloads
           merge-multiple: true
+      - &collect-payloads
+        name: Collect exactly the listed payloads
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          while IFS= read -r name; do
+            if [[ ! -f "$RUNNER_TEMP/payloads/$name" || -L "$RUNNER_TEMP/payloads/$name" ]]; then
+              echo "Missing payload $name" >&2
+              exit 1
+            fi
+            mv -- "$RUNNER_TEMP/payloads/$name" "$RUNNER_TEMP/release/"
+          done < "$RUNNER_TEMP/payloads.list"
+          leftover=$(find "$RUNNER_TEMP/payloads" -mindepth 1)
+          if [[ -n "$leftover" ]]; then
+            echo "Unexpected entries in the payload artifacts:" >&2
+            echo "$leftover" >&2
+            exit 1
+          fi
       - name: Sign the updater payloads with the release key
         env:
           # The names Noli's release used, so the environment's secrets carry over unchanged.
@@ -388,18 +424,27 @@ jobs:
           UPDATER_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           : "${UPDATER_SIGNING_PRIVATE_KEY:?Set TAURI_SIGNING_PRIVATE_KEY in the release-signing environment}"
-          node scripts/sign-update-payload.ts sign --version "$VERSION" \
-            "assets/Noli_${VERSION}_amd64.AppImage" "assets/Noli_${VERSION}_aarch64.app.tar.gz" \
-            "assets/noli-$VERSION-linux-x64.tar.gz" "assets/noli-$VERSION-darwin-arm64.tar.gz"
-      - name: Build the manifest and SHA256SUMS
+          mapfile -t signed < "$RUNNER_TEMP/signed.list"
+          node scripts/sign-update-payload.ts sign --version "$VERSION" "${signed[@]/#/$RUNNER_TEMP/release/}"
+      - name: Build the manifest
         run: |
-          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets assets \
-            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out assets/noli-updater.json
-          (cd assets && sha256sum -- * > SHA256SUMS)
+          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets "$RUNNER_TEMP/release" \
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --out "$RUNNER_TEMP/release/noli-updater.json"
+      - &checksums
+        name: Write SHA256SUMS over exactly the listed files
+        run: |
+          cd "$RUNNER_TEMP/release"
+          diff "$RUNNER_TEMP/release.list" <(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | LC_ALL=C sort)
+          mapfile -t files < "$RUNNER_TEMP/release.list"
+          for name in "${files[@]}"; do
+            if [[ ! -f "$name" || -L "$name" ]]; then echo "$name is not a regular file" >&2; exit 1; fi
+          done
+          sha256sum -- "${files[@]}" > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets
-          path: assets/*
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
           compression-level: 0
 
@@ -417,47 +462,50 @@ jobs:
       - *pnpm
       - *node
       - *install
+      - *list-release-files
       - *download-payloads
+      - *collect-payloads
       - name: Sign the updater payloads with a throwaway key
         run: |
           key_dir="$RUNNER_TEMP/throwaway-key"
           mkdir -m 700 "$key_dir"
-          mkdir dry-run
+          mkdir "$RUNNER_TEMP/dry-run"
           UPDATER_SIGNING_PRIVATE_KEY_PASSWORD=$(openssl rand -hex 16)
           export UPDATER_SIGNING_PRIVATE_KEY_PASSWORD
           node scripts/sign-update-payload.ts generate \
-            --secret-key-out "$key_dir/updater.key" --public-key-out dry-run/updater-dry-run.pub
+            --secret-key-out "$key_dir/updater.key" --public-key-out "$RUNNER_TEMP/dry-run/updater-dry-run.pub"
+          mapfile -t signed < "$RUNNER_TEMP/signed.list"
           UPDATER_SIGNING_PRIVATE_KEY=$(cat "$key_dir/updater.key") node scripts/sign-update-payload.ts sign \
-            --version "$VERSION" \
-            "assets/Noli_${VERSION}_amd64.AppImage" "assets/Noli_${VERSION}_aarch64.app.tar.gz" \
-            "assets/noli-$VERSION-linux-x64.tar.gz" "assets/noli-$VERSION-darwin-arm64.tar.gz"
+            --version "$VERSION" "${signed[@]/#/$RUNNER_TEMP/release/}"
           rm -rf "$key_dir"
-      - name: Build and verify the manifest and SHA256SUMS
+      - name: Build the manifest
         run: |
-          public_key=$(cat dry-run/updater-dry-run.pub)
-          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets assets \
-            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --public-key "$public_key" \
-            --out assets/noli-updater.json
-          (cd assets && sha256sum -- * > SHA256SUMS && sha256sum --check --strict SHA256SUMS)
-          node scripts/update-manifest.ts verify --manifest assets/noli-updater.json --assets assets \
-            --tag "$TAG" --public-key "$public_key"
+          node scripts/update-manifest.ts build --version "$VERSION" --tag "$TAG" --assets "$RUNNER_TEMP/release" \
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --public-key "$(cat "$RUNNER_TEMP/dry-run/updater-dry-run.pub")" \
+            --out "$RUNNER_TEMP/release/noli-updater.json"
+      - *checksums
+      - name: Verify the manifest
+        run: |
+          node scripts/update-manifest.ts verify --manifest "$RUNNER_TEMP/release/noli-updater.json" \
+            --assets "$RUNNER_TEMP/release" --tag "$TAG" --public-key "$(cat "$RUNNER_TEMP/dry-run/updater-dry-run.pub")"
       - &download-qualification
         uses: actions/download-artifact@v4
         with:
           pattern: update-qualification-*
-          path: qualification
+          path: ${{ runner.temp }}/qualification
       - name: Match the desktop payloads to their qualification reports
         run: &match-qualification |
-          python3 - "$ASSETS" <<'PY'
+          python3 - "$ASSETS" "$RUNNER_TEMP/qualification" <<'PY'
           import hashlib, json, pathlib, sys
-          assets = pathlib.Path(sys.argv[1])
+          assets, reports = map(pathlib.Path, sys.argv[1:3])
           manifest = json.loads((assets / 'noli-updater.json').read_bytes())
           qualified = [t for t in manifest['platforms'] if t.endswith(('-appimage', '-app'))]
           if not qualified:
               raise SystemExit('The manifest has no desktop payload to match')
           for target in qualified:
               entry = manifest['platforms'][target]
-              report = json.loads(pathlib.Path(f'qualification/update-qualification-{target}/update-qualification.json').read_bytes())
+              report = json.loads((reports / f'update-qualification-{target}' / 'update-qualification.json').read_bytes())
               with (assets / entry['name']).open('rb') as f:
                   digest = hashlib.file_digest(f, 'sha256').hexdigest()
               seen = {key: report.get(key) for key in ('target', 'asset', 'sha256', 'result')}
@@ -466,15 +514,18 @@ jobs:
               print(f'{entry["name"]} ({digest}) passed qualification')
           PY
         env:
-          ASSETS: assets
+          ASSETS: ${{ runner.temp }}/release
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets-dry-run
-          path: |
-            assets/
-            dry-run/
+          path: ${{ runner.temp }}/release/
           if-no-files-found: error
           compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-dry-run-public-key
+          path: ${{ runner.temp }}/dry-run/updater-dry-run.pub
+          if-no-files-found: error
 
   publish:
     name: Publish the release
@@ -496,13 +547,21 @@ jobs:
       - *pnpm
       - *node
       - *install
+      - *list-release-files
       - uses: actions/download-artifact@v4
         with:
           name: release-assets
-          path: assets
+          path: ${{ runner.temp }}/release
       - *download-qualification
-      - name: Create the draft and upload the assets
+      - name: Create the draft and upload exactly the listed files
         run: |
+          { cat "$RUNNER_TEMP/release.list"; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/publish.list"
+          cd "$RUNNER_TEMP/release"
+          diff "$RUNNER_TEMP/publish.list" <(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | LC_ALL=C sort)
+          mapfile -t files < "$RUNNER_TEMP/publish.list"
+          for name in "${files[@]}"; do
+            if [[ ! -f "$name" || -L "$name" ]]; then echo "$name is not a regular file" >&2; exit 1; fi
+          done
           # Only a genuine 404 permits creation; any other answer fails closed.
           status=$(curl --silent --show-error --output "$RUNNER_TEMP/release.json" --write-out '%{http_code}' \
             --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' \
@@ -514,19 +573,20 @@ jobs:
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --latest=false --verify-tag \
             --title "$TAG" --notes-from-tag
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" assets/*
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" -- "${files[@]}"
       - name: Verify the draft's assets as downloaded
         run: |
-          mkdir draft
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir draft
-          diff <(cd assets && ls -A | sort) <(cd draft && ls -A | sort)
-          cmp assets/SHA256SUMS draft/SHA256SUMS
-          (cd draft && sha256sum --check --strict SHA256SUMS)
-          node scripts/update-manifest.ts verify --manifest draft/noli-updater.json --assets draft --tag "$TAG"
+          draft="$RUNNER_TEMP/draft"
+          mkdir "$draft"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$draft"
+          diff "$RUNNER_TEMP/publish.list" <(cd "$draft" && find . -mindepth 1 -maxdepth 1 -printf '%P\n' | LC_ALL=C sort)
+          cmp "$RUNNER_TEMP/release/SHA256SUMS" "$draft/SHA256SUMS"
+          (cd "$draft" && sha256sum --check --strict SHA256SUMS)
+          node scripts/update-manifest.ts verify --manifest "$draft/noli-updater.json" --assets "$draft" --tag "$TAG"
       - name: Match the desktop payloads to their qualification reports
         run: *match-qualification
         env:
-          ASSETS: draft
+          ASSETS: ${{ runner.temp }}/draft
       - name: Publish, marking it latest only when it is newer
         run: |
           status=$(curl --silent --show-error --output "$RUNNER_TEMP/latest.json" --write-out '%{http_code}' \
