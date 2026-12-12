@@ -13,6 +13,7 @@ import {
   meshServedProtocolVersions,
   meshUpdateRunning,
   selectMeshProtocolVersion,
+  FLEET_REPLICA_PATH,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -59,15 +60,31 @@ const LINK_SIGN_IN_PATHS: Record<string, true> = {
   "/oauth/mcp/revoke": true,
 };
 
+/** Fleet replication answers only a controller this server granted `control_fleet_sync`. */
+const fleetSyncGranted = (controllerId: string) =>
+  Effect.flatMap(MeshControl.MeshControl, (control) => control.status).pipe(
+    Effect.map((status) =>
+      status.controllers.some(
+        (grant) => grant.controller_id === controllerId && grant.role === "control_fleet_sync",
+      ),
+    ),
+    Effect.orElseSucceed(() => false),
+  );
+
 export const layerIngressGate = HttpRouter.middleware(
   (httpEffect) =>
     Effect.flatMap(MeshIngress.MeshIngress, (ingress) =>
-      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-        Option.isNone(ingress.peerOf(request)) ||
-        controllerMayRequest(request.url.split("?", 1)[0] ?? "")
-          ? httpEffect
-          : Effect.succeed(notFound),
-      ),
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+        const peer = ingress.peerOf(request);
+        if (Option.isNone(peer)) return httpEffect;
+        const path = request.url.split("?", 1)[0] ?? "";
+        if (path === FLEET_REPLICA_PATH) {
+          return Effect.flatMap(fleetSyncGranted(peer.value.controllerId), (granted) =>
+            granted ? httpEffect : Effect.succeed(notFound),
+          );
+        }
+        return controllerMayRequest(path) ? httpEffect : Effect.succeed(notFound);
+      }),
     ),
   { global: true },
 );

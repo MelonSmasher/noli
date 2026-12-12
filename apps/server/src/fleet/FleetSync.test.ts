@@ -1,0 +1,254 @@
+import { assert, it } from "@effect/vitest";
+import {
+  FLEET_DEFAULT_GROUP,
+  type FleetDesiredValue,
+  type FleetReplicaRequest,
+  type FleetReplicaResponse,
+} from "@noli/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+
+import * as FleetDatabase from "./FleetDatabase.ts";
+import * as FleetIdentity from "./FleetIdentity.ts";
+import * as FleetJournal from "./FleetJournal.ts";
+import * as FleetPeers from "./FleetPeers.ts";
+import * as FleetPolicy from "./FleetPolicy.ts";
+import * as FleetSync from "./FleetSync.ts";
+import * as FleetTransport from "./FleetTransport.ts";
+import { fleetPrivateKeyFromSeed, fleetPublicKeyBytes } from "./fleetSignature.ts";
+
+const seedOf = (byte: number) => new Uint8Array(32).fill(byte);
+const keyOf = (byte: number) =>
+  Buffer.from(fleetPublicKeyBytes(fleetPrivateKeyFromSeed(seedOf(byte)))).toString("base64");
+const set = (value: unknown) => ({ mode: "set", value }) as FleetDesiredValue;
+
+const layerFleet = (seed: Uint8Array) =>
+  FleetPeers.layer.pipe(
+    Layer.provideMerge(FleetPolicy.layer),
+    Layer.provideMerge(FleetJournal.layer),
+    Layer.provideMerge(FleetDatabase.layerMemory),
+    Layer.provideMerge(FleetIdentity.layerFromSeed(seed)),
+  );
+
+it.effect("pins a peer's first key and refuses a changed one until it is approved", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const first = yield* peers.admit("server.x", { publicKey: keyOf(5), group: null });
+    assert.deepEqual(first, { _tag: "Admitted", group: FLEET_DEFAULT_GROUP });
+    assert.strictEqual((yield* peers.members(["server.x"])).size, 1);
+
+    const changed = yield* peers.admit("server.x", { publicKey: keyOf(6), group: null });
+    assert.deepEqual(changed, { _tag: "Refused", refusal: "key_changed" });
+    assert.isTrue((yield* peers.pins).get("server.x")?.keyChanged);
+    assert.strictEqual((yield* peers.members(["server.x"])).size, 0);
+
+    assert.isTrue(yield* peers.approveKey("server.x"));
+    const approved = yield* peers.admit("server.x", { publicKey: keyOf(6), group: null });
+    assert.strictEqual(approved._tag, "Admitted");
+    assert.isFalse((yield* peers.pins).get("server.x")?.keyChanged);
+
+    const own = yield* peers.admit("server.self", { publicKey: keyOf(1), group: null });
+    assert.deepEqual(own, { _tag: "Refused", refusal: "invalid" });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("adopts the local group, else the peer's, and refuses two different groups", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const policy = yield* FleetPolicy.FleetPolicy;
+    assert.deepEqual(yield* peers.admit("server.a", { publicKey: keyOf(5), group: "g-remote" }), {
+      _tag: "Admitted",
+      group: "g-remote",
+    });
+    yield* policy.join({ group: "g-local", members: new Map() });
+    assert.strictEqual((yield* peers.bootstrap).group, "g-local");
+    assert.deepEqual(yield* peers.admit("server.b", { publicKey: keyOf(6), group: "g-other" }), {
+      _tag: "Refused",
+      refusal: "group_mismatch",
+    });
+    assert.deepEqual(yield* peers.admit("server.c", { publicKey: keyOf(7), group: null }), {
+      _tag: "Admitted",
+      group: "g-local",
+    });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+interface Machine {
+  readonly sync: FleetSync.FleetSync["Service"];
+  readonly policy: FleetPolicy.FleetPolicy["Service"];
+  readonly identity: FleetIdentity.FleetIdentity["Service"];
+}
+
+const CONTROLLER_A = "a".repeat(64);
+const INSTANCE_B = "instance-b";
+
+interface FakeLink {
+  readonly peers: SubscriptionRef.SubscriptionRef<FleetTransport.FleetTransportPeers>;
+  target: FleetSync.FleetSync["Service"] | undefined;
+  readonly posted: Array<FleetReplicaRequest>;
+  intercept: ((frame: FleetReplicaRequest) => FleetReplicaResponse | undefined) | undefined;
+}
+
+const fakeTransport = (link: FakeLink) =>
+  Layer.succeed(
+    FleetTransport.FleetTransport,
+    FleetTransport.FleetTransport.of({
+      peers: SubscriptionRef.get(link.peers),
+      peerChanges: SubscriptionRef.changes(link.peers),
+      post: (_instanceId, frame) =>
+        Effect.suspend(() => {
+          link.posted.push(frame);
+          const intercepted = link.intercept?.(frame);
+          if (intercepted !== undefined) return Effect.succeed(intercepted);
+          return link.target === undefined
+            ? Effect.fail(new FleetTransport.FleetTransportError({ reason: "unreachable" }))
+            : link.target.serve(FleetSync.controllerTransport(CONTROLLER_A), frame);
+        }),
+    }),
+  );
+
+const makeLink = (peers: FleetTransport.FleetTransportPeers) =>
+  Effect.gen(function* () {
+    const link: FakeLink = {
+      peers: yield* SubscriptionRef.make(peers),
+      target: undefined,
+      posted: [],
+      intercept: undefined,
+    };
+    return link;
+  });
+
+const start = (seed: Uint8Array, link: FakeLink) =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(
+      FleetSync.layerWorker.pipe(
+        Layer.provideMerge(layerFleet(seed)),
+        Layer.provide(fakeTransport(link)),
+      ),
+    );
+    return yield* Effect.gen(function* () {
+      const machine: Machine = {
+        sync: yield* FleetSync.FleetSync,
+        policy: yield* FleetPolicy.FleetPolicy,
+        identity: yield* FleetIdentity.FleetIdentity,
+      };
+      return machine;
+    }).pipe(Effect.provide(context));
+  });
+
+// Every exchange ends by publishing status, so a condition is rechecked after each one.
+const until = <E>(machine: Machine, check: Effect.Effect<boolean, E>) =>
+  machine.sync.statusChanges.pipe(
+    Stream.mapEffect(() => check),
+    Stream.filter((done) => done),
+    Stream.runHead,
+  );
+
+const shows = (machine: Machine, field: string, desired: FleetDesiredValue) =>
+  machine.policy.snapshot.pipe(
+    Effect.map((snapshot) => JSON.stringify(snapshot.fleet.get(field)) === JSON.stringify(desired)),
+  );
+
+/** A dials B: B lists A as a fleet-sync controller, A lists B as a server. */
+const pair = (linked: boolean) =>
+  Effect.gen(function* () {
+    const toA = yield* makeLink({
+      servers: [],
+      controllers: linked ? [{ controllerId: CONTROLLER_A, name: "A" }] : [],
+    });
+    const b = yield* start(seedOf(2), toA);
+    const fromA = yield* makeLink({
+      servers: linked ? [{ instanceId: INSTANCE_B, name: "B" }] : [],
+      controllers: [],
+    });
+    fromA.target = b.sync;
+    const a = yield* start(seedOf(1), fromA);
+    const link = Effect.gen(function* () {
+      yield* SubscriptionRef.set(toA.peers, {
+        servers: [],
+        controllers: [{ controllerId: CONTROLLER_A, name: "A" }],
+      });
+      yield* SubscriptionRef.set(fromA.peers, {
+        servers: [{ instanceId: INSTANCE_B, name: "B" }],
+        controllers: [],
+      });
+    });
+    return { a, b, fromA, link };
+  });
+
+const syncedWithB = (a: Machine) =>
+  until(
+    a,
+    a.sync.status.pipe(
+      Effect.map((status) =>
+        status.peers.some(
+          (peer) =>
+            peer.transport === FleetSync.serverTransport(INSTANCE_B) &&
+            peer.problem === null &&
+            peer.lastExchangeMs !== null,
+        ),
+      ),
+    ),
+  );
+
+it.effect("two machines converge on policy edits both ways over one dialled direction", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b } = yield* pair(true);
+      yield* syncedWithB(a);
+      assert.strictEqual((yield* a.sync.status).group, FLEET_DEFAULT_GROUP);
+
+      // The worker wakes on the append alone: nothing here asks it to sync.
+      yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("from-a"), scope: "fleet" });
+      yield* until(b, shows(b, "/branchNamePrefix", set("from-a")));
+
+      // B cannot dial A; A's long poll on B carries B's change back.
+      yield* b.policy.edit({ field: "/reviewGuidesEnabled", desired: set(true), scope: "fleet" });
+      yield* until(a, shows(a, "/reviewGuidesEnabled", set(true)));
+    }),
+  ),
+);
+
+it.effect("two solo journals joining keep a disagreement visible on both machines", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, link } = yield* pair(false);
+      yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("alpha"), scope: "fleet" });
+      yield* b.policy.edit({ field: "/branchNamePrefix", desired: set("beta"), scope: "fleet" });
+      yield* link;
+      const conflicted = (machine: Machine) =>
+        machine.policy.conflicts.pipe(
+          Effect.map(
+            (conflicts) =>
+              conflicts.length === 1 &&
+              conflicts[0]?.field === "/branchNamePrefix" &&
+              conflicts[0].candidates.length === 2,
+          ),
+        );
+      yield* until(a, conflicted(a));
+      yield* until(b, conflicted(b));
+      assert.isUndefined((yield* a.policy.snapshot).fleet.get("/branchNamePrefix"));
+    }),
+  ),
+);
+
+it.effect("a failed capability probe fails closed", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, fromA, link } = yield* pair(false);
+      fromA.intercept = (frame) =>
+        "policy_capabilities" in frame ? { refused: "invalid" } : undefined;
+      yield* link;
+      yield* until(
+        a,
+        a.sync.status.pipe(
+          Effect.map((status) => status.peers.some((peer) => peer.problem === "probe_failed")),
+        ),
+      );
+      assert.isFalse(fromA.posted.some((frame) => "envelope" in frame || "watch" in frame));
+      assert.strictEqual((yield* a.policy.authority).members.size, 0);
+    }),
+  ),
+);

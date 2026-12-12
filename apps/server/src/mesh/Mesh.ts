@@ -16,6 +16,7 @@ import {
   selectMeshProtocolVersion,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -101,7 +102,13 @@ const SESSION_REQUEST_BODY = Schema.encodeSync(Schema.fromJsonString(MeshSession
  * One request to a paired server over a dialled stream. The stream itself is the credential:
  * the server's helper verified this device's pinned key before bridging it.
  */
-const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: string, body?: string) =>
+const meshRequest = (
+  socket: NodeNet.Socket,
+  method: "GET" | "POST",
+  path: string,
+  body?: string,
+  limitBytes = MESH_RESPONSE_LIMIT_BYTES,
+) =>
   Effect.callback<{ readonly status: number; readonly body: string }, MeshError>((resume) => {
     const request = NodeHttp.request(
       {
@@ -117,10 +124,12 @@ const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: strin
       },
       (response) => {
         let body = "";
+        let bytes = 0;
         response.setEncoding("utf8");
         response.on("data", (chunk: string) => {
           body += chunk;
-          if (body.length > MESH_RESPONSE_LIMIT_BYTES) request.destroy();
+          bytes += Buffer.byteLength(chunk);
+          if (bytes > limitBytes) request.destroy();
         });
         response.once("end", () =>
           resume(Effect.succeed({ status: response.statusCode ?? 0, body })),
@@ -146,6 +155,11 @@ const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: strin
     });
   });
 
+export interface MeshRequestLimits {
+  readonly responseBytes: number;
+  readonly timeout: Duration.Input;
+}
+
 export class Mesh extends Context.Service<
   Mesh,
   {
@@ -168,6 +182,13 @@ export class Mesh extends Context.Service<
     readonly statusChanges: Stream.Stream<MeshStatus>;
     /** The status once its sequence differs from `afterSeq`, or the same one after 25 s. */
     readonly waitStatus: (afterSeq: number) => Effect.Effect<MeshStatusUpdate>;
+    /** One POST to a paired server's ingress API, with its own response and time bounds. */
+    readonly post: (
+      instanceId: string,
+      path: string,
+      body: string,
+      limits: MeshRequestLimits,
+    ) => Effect.Effect<{ readonly status: number; readonly body: string }, MeshError>;
   }
 >()("noli/mesh/Mesh") {}
 
@@ -278,13 +299,22 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const exchange = (instanceId: string, method: "GET" | "POST", path: string, body?: string) =>
+  const exchange = (
+    instanceId: string,
+    method: "GET" | "POST",
+    path: string,
+    body?: string,
+    limits: MeshRequestLimits = {
+      responseBytes: MESH_RESPONSE_LIMIT_BYTES,
+      timeout: MESH_REQUEST_TIMEOUT,
+    },
+  ) =>
     control.dial(instanceId).pipe(
       Effect.mapError(MeshControl.toMeshError),
       Effect.flatMap((socket) =>
-        meshRequest(socket, method, path, body).pipe(
+        meshRequest(socket, method, path, body, limits.responseBytes).pipe(
           Effect.timeoutOrElse({
-            duration: MESH_REQUEST_TIMEOUT,
+            duration: limits.timeout,
             orElse: () =>
               Effect.fail(
                 new MeshError({
@@ -408,6 +438,9 @@ const make = Effect.gen(function* () {
       return yield* status;
     }),
     openRoute,
+    post: Effect.fn("Mesh.post")(function* (instanceId, path, body, limits) {
+      return yield* exchange(instanceId, "POST", path, body, limits);
+    }),
     updateStatus: Effect.fn("Mesh.updateStatus")(function* (instanceId) {
       return yield* update(instanceId, "GET");
     }),

@@ -1,0 +1,102 @@
+import {
+  FLEET_REPLICA_MAX_BODY_BYTES,
+  FLEET_REPLICA_PATH,
+  FleetReplicaRequest,
+  type FleetReplicaResponse,
+  type MeshStatus,
+  decodeFleetReplicaResponseJson,
+} from "@noli/contracts";
+import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import * as Mesh from "../mesh/Mesh.ts";
+
+export interface FleetTransportPeers {
+  /** Servers this machine paired with and dials. */
+  readonly servers: ReadonlyArray<{ readonly instanceId: string; readonly name: string }>;
+  /** Controllers that dial this machine and hold `control_fleet_sync` here. */
+  readonly controllers: ReadonlyArray<{ readonly controllerId: string; readonly name: string }>;
+}
+
+export class FleetTransportError extends Schema.TaggedError<FleetTransportError>()(
+  "FleetTransportError",
+  {
+    reason: Schema.Literals(["not_allowed", "unreachable", "invalid"]),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.reason === "not_allowed"
+      ? "The paired server does not sync its fleet with this machine."
+      : this.reason === "unreachable"
+        ? "The paired server could not be reached."
+        : "The paired server answered with an invalid replication frame.";
+  }
+}
+
+/** Where fleet replication meets Mesh: who the peers are, and one request to a server. */
+export class FleetTransport extends Context.Service<
+  FleetTransport,
+  {
+    readonly peers: Effect.Effect<FleetTransportPeers>;
+    readonly peerChanges: Stream.Stream<FleetTransportPeers>;
+    readonly post: (
+      instanceId: string,
+      frame: FleetReplicaRequest,
+      timeout: Duration.Input,
+    ) => Effect.Effect<FleetReplicaResponse, FleetTransportError>;
+  }
+>()("noli/fleet/FleetTransport") {}
+
+const toPeers = (status: MeshStatus): FleetTransportPeers => ({
+  servers: status.servers.map((server) => ({ instanceId: server.instanceId, name: server.name })),
+  controllers: status.controllers
+    .filter((controller) => controller.role === "control_fleet_sync")
+    .map((controller) => ({ controllerId: controller.controllerId, name: controller.name })),
+});
+
+const samePeers = (a: FleetTransportPeers, b: FleetTransportPeers) =>
+  a.servers.length === b.servers.length &&
+  a.controllers.length === b.controllers.length &&
+  a.servers.every((server, index) => server.instanceId === b.servers[index]?.instanceId) &&
+  a.controllers.every(
+    (controller, index) => controller.controllerId === b.controllers[index]?.controllerId,
+  );
+
+const encodeRequest = Schema.encodeSync(Schema.fromJsonString(FleetReplicaRequest));
+
+export const layerMesh = Layer.effect(
+  FleetTransport,
+  Effect.gen(function* () {
+    const mesh = yield* Mesh.Mesh;
+    return FleetTransport.of({
+      peers: mesh.status.pipe(Effect.map(toPeers)),
+      peerChanges: mesh.statusChanges.pipe(Stream.map(toPeers), Stream.changesWith(samePeers)),
+      post: Effect.fn("FleetTransport.post")(function* (instanceId, frame, timeout) {
+        const response = yield* mesh
+          .post(instanceId, FLEET_REPLICA_PATH, encodeRequest(frame), {
+            responseBytes: FLEET_REPLICA_MAX_BODY_BYTES,
+            timeout,
+          })
+          .pipe(
+            Effect.mapError((cause) => new FleetTransportError({ reason: "unreachable", cause })),
+          );
+        // The ingress gate answers 404 to a controller without `control_fleet_sync`.
+        if (response.status === 404 || response.status === 403) {
+          return yield* new FleetTransportError({ reason: "not_allowed" });
+        }
+        const decoded =
+          response.status === 200 ? decodeFleetReplicaResponseJson(response.body) : undefined;
+        if (decoded === undefined || Exit.isFailure(decoded)) {
+          return yield* new FleetTransportError({ reason: "invalid" });
+        }
+        return decoded.value;
+      }),
+    });
+  }),
+);

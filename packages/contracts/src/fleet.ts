@@ -259,3 +259,90 @@ const closed = { onExcessProperty: "error" } as const;
 export const decodeFleetOperation = Schema.decodeUnknownExit(FleetOperation, closed);
 export const decodeFleetEnvelope = Schema.decodeUnknownExit(FleetEnvelope, closed);
 export const decodeFleetPolicyValue = Schema.decodeUnknownExit(FleetPolicyValue, closed);
+
+/** The ingress-only route a paired server answers for a controller holding `control_fleet_sync`. */
+export const FLEET_REPLICA_PATH = "/api/mesh/replica";
+/** The group two machines adopt when neither belongs to one yet. */
+export const FLEET_DEFAULT_GROUP = "fleet.paired.v1";
+/** One page per active domain plus room for the frame around it, checked before decoding. */
+export const FLEET_REPLICA_MAX_BODY_BYTES =
+  (FLEET_ACTIVE_DOMAINS.length + 1) * FLEET_MAX_PAGE_BYTES;
+
+/** A machine's raw Ed25519 fleet key in standard base64, and the group it belongs to, if any. */
+export const FleetBootstrap = Schema.Struct({
+  publicKey: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{43}=$/)),
+  group: Schema.NullOr(FleetIdentifier),
+});
+export type FleetBootstrap = typeof FleetBootstrap.Type;
+
+const FleetWatch = Schema.Struct({
+  revision: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_SEQ })),
+});
+
+/** One frame per request; the single key names it. */
+export const FleetReplicaRequest = Schema.Union([
+  Schema.Struct({ bootstrap: FleetBootstrap }),
+  Schema.Struct({ policy_capabilities: Schema.Literal(1) }),
+  Schema.Struct({ envelope: FleetEnvelope }),
+  /** Answered once the server's journal changed past `revision`, or unchanged after a while. */
+  Schema.Struct({ watch: FleetWatch }),
+]);
+export type FleetReplicaRequest = typeof FleetReplicaRequest.Type;
+
+export const FleetRefusal = Schema.Literals([
+  "not_member",
+  "key_changed",
+  "group_mismatch",
+  "invalid",
+  "recovering",
+]);
+export type FleetRefusal = typeof FleetRefusal.Type;
+
+export const FleetReplicaResponse = Schema.Union([
+  Schema.Struct({ bootstrap: FleetBootstrap }),
+  /** Policy fields this server writes only once every member accepts them; none in version 1. */
+  Schema.Struct({ policy_capabilities: Schema.Literal(1), gated: Schema.Array(Schema.String) }),
+  Schema.Struct({ envelope: FleetEnvelope }),
+  Schema.Struct({ watch: FleetWatch }),
+  Schema.Struct({ refused: FleetRefusal }),
+]);
+export type FleetReplicaResponse = typeof FleetReplicaResponse.Type;
+
+export const decodeFleetReplicaRequestJson = Schema.decodeUnknownExit(
+  Schema.fromJsonString(FleetReplicaRequest),
+  closed,
+);
+export const decodeFleetReplicaResponseJson = Schema.decodeUnknownExit(
+  Schema.fromJsonString(FleetReplicaResponse),
+  closed,
+);
+
+/** Why a peer is not replicating, beyond the server's own refusals. */
+export const FleetPeerProblem = Schema.Literals([
+  ...FleetRefusal.literals,
+  "not_allowed",
+  "probe_failed",
+  "unreachable",
+]);
+export type FleetPeerProblem = typeof FleetPeerProblem.Type;
+
+export const FleetPeerStatus = Schema.Struct({
+  /** `server.<instanceId>` for a server this machine dials, `controller.<id>` for one that dials it. */
+  transport: Schema.String,
+  direction: Schema.Literals(["server", "controller"]),
+  name: Schema.String,
+  /** The peer's fleet author once its key is pinned. */
+  author: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(FleetPeerProblem),
+  lastExchangeMs: Schema.NullOr(Schema.Number),
+});
+export type FleetPeerStatus = typeof FleetPeerStatus.Type;
+
+export const FleetSyncStatus = Schema.Struct({
+  /** Null while this machine has never joined a fleet. */
+  group: Schema.NullOr(Schema.String),
+  /** This machine lost its journal and signs nothing until peers return its history. */
+  recovering: Schema.Boolean,
+  peers: Schema.Array(FleetPeerStatus),
+});
+export type FleetSyncStatus = typeof FleetSyncStatus.Type;
