@@ -76,7 +76,10 @@ export const layer = (
       });
       const resolve = options.managedCli ?? ((tool: ManagedCli.ManagedCliTool) => tool);
       return Context.make(SourceControlHost.SourceControlHost, host).pipe(
-        Context.add(ManagedCli.ManagedCli, { resolve: (tool) => Effect.succeed(resolve(tool)) }),
+        Context.add(ManagedCli.ManagedCli, {
+          resolve: (tool) => Effect.succeed(resolve(tool)),
+          environment: (_tool, input) => Effect.succeed(input.env ?? {}),
+        }),
         Context.add(TestSourceControlHostSettings, {
           update: (patch) => Effect.asVoid(update(patch)),
         }),

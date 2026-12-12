@@ -136,7 +136,10 @@ it.effect.each([
           }),
           Layer.mock(GitHubAppSignIn.GitHubAppSignIn)({ enabled: false }),
           FileSystem.layerNoop({}),
-          Layer.succeed(ManagedCli.ManagedCli, { resolve: (tool) => Effect.succeed(tool) }),
+          Layer.succeed(ManagedCli.ManagedCli, {
+            resolve: (tool) => Effect.succeed(tool),
+            environment: (_tool, input) => Effect.succeed(input.env ?? {}),
+          }),
           Layer.effect(
             SourceControlHost.SourceControlHost,
             Effect.gen(function* () {

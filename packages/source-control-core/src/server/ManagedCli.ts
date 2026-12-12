@@ -15,7 +15,11 @@ import type * as SourceControlHost from "./SourceControlHost.ts";
 /** Host CLIs the server installs itself (port plan 5.4). */
 export type ManagedCliTool = "gh" | "glab";
 
-/** Where a host CLI's executable comes from. The server answers it from its managed releases. */
+/**
+ * Where a host CLI's executable comes from, and the environment each run of it gets. The server
+ * answers both: the executable from its managed releases, the environment from the forge profile
+ * the run is bound to, if any.
+ */
 export class ManagedCli extends Context.Service<
   ManagedCli,
   {
@@ -24,6 +28,14 @@ export class ManagedCli extends Context.Service<
      * intact release is installed; the server's `PATH` is never asked.
      */
     readonly resolve: (tool: ManagedCliTool) => Effect.Effect<string | null, never, Scope.Scope>;
+    /**
+     * The `env` a run of `tool` is spawned with in place of the run's own: its forge profile's, or
+     * this machine's own login with the client's update checks and telemetry off.
+     */
+    readonly environment: (
+      tool: ManagedCliTool,
+      input: SourceControlHost.SourceControlProcessInput,
+    ) => Effect.Effect<NodeJS.ProcessEnv>;
   }
 >()("@noli/source-control-core/server/ManagedCli") {}
 
@@ -32,8 +44,9 @@ export const notInstalledDetail = (tool: ManagedCliTool) =>
   `\`${tool}\` is not installed. Install it in Settings → About → Tools.`;
 
 /**
- * `process` with each run of `tool` sent to its managed release. With none installed the run
- * fails as a missing executable, the way a spawn of an absent program does.
+ * `process` with each run of `tool` sent to its managed release, in the environment `cli` builds
+ * for it. With none installed the run fails as a missing executable, the way a spawn of an absent
+ * program does.
  */
 export const managedProcess = (
   cli: ManagedCli["Service"],
@@ -60,7 +73,11 @@ export const managedProcess = (
                     }),
                   }),
                 )
-              : process.run({ ...input, command: executable }),
+              : cli
+                  .environment(tool, input)
+                  .pipe(
+                    Effect.flatMap((env) => process.run({ ...input, command: executable, env })),
+                  ),
           ),
           Effect.scoped,
         ),
@@ -92,7 +109,14 @@ export const probeManagedCli = Effect.fn("ManagedCli.probe")(function* (input: {
   }
   const item = yield* probeSourceControlProvider({
     cwd: input.cwd,
-    process: input.process,
+    process: {
+      run: (run) =>
+        run.command === executable
+          ? input.cli
+              .environment(input.tool, run)
+              .pipe(Effect.flatMap((env) => input.process.run({ ...run, env })))
+          : input.process.run(run),
+    },
     spec: { ...input.spec, executable },
   });
   return {
