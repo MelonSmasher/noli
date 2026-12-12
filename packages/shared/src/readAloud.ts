@@ -45,6 +45,15 @@ export interface ReadAloudSpeech {
    * emoji and key glyphs, and the opening mark of a file's path, where its added words sit.
    */
   readonly named: ReadonlyArray<{ readonly start: number; readonly end: number }>;
+  /**
+   * Markdown ranges of bare addresses read as other words, such as "noli on GitHub", with the
+   * address a renderer shows. No cue can find those words in it.
+   */
+  readonly addresses: ReadonlyArray<{
+    readonly start: number;
+    readonly end: number;
+    readonly label: string;
+  }>;
 }
 
 type Run = { text: string; sources: number[] };
@@ -306,6 +315,7 @@ export function readAloudSpeech(
   const blocks: ReadAloudBlock[] = [];
   const formulas: Array<{ start: number; end: number }> = [];
   const named: Array<{ start: number; end: number }> = [];
+  const addresses: Array<{ start: number; end: number; label: string }> = [];
   // The formula's words, noting where it is when they replace what the reply shows.
   const formula = (tex: string, node: Positioned) => {
     const spoken = speakMath?.(tex);
@@ -403,7 +413,15 @@ export function readAloudSpeech(
       if (file) return sayFile(file, node);
       const bare =
         WEB_URL.test(node.url) && [label, `http://${label}`, `https://${label}`].includes(node.url);
-      if (bare) return padded(spread(spokenUrl(node.url), node));
+      if (bare) {
+        const said = spokenUrl(node.url);
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        // Words the address does not show, such as "on GitHub", must not cue text inside it.
+        if (!label.includes(said) && start !== undefined && end !== undefined)
+          addresses.push({ start, end, label });
+        return padded(spread(said, node));
+      }
     }
     if ("children" in node) return concat(node.children.map(inline));
     if (node.type === "text" || node.type === "inlineCode") {
@@ -435,7 +453,7 @@ export function readAloudSpeech(
   used.runSync(tree, { value: markdown });
   remarkGithubAlerts()(tree);
   block(tree);
-  return { text, sources, blocks, formulas, named };
+  return { text, sources, blocks, formulas, named, addresses };
 }
 
 export function readAloudText(markdown: string, skipCodeBlocks: boolean, words?: ReadAloudWords) {
@@ -534,16 +552,48 @@ export function readAloudPosition(
   if (!block) return null;
   // A rendered formula or a named symbol is no text a renderer can search, so cues leave it out.
   const hidden = [...speech.formulas, ...speech.named];
+  const addressAt = (index: number) => {
+    const source = speech.sources[index] ?? ADDED;
+    return source === ADDED
+      ? undefined
+      : speech.addresses.find((range) => source >= range.start && source < range.end);
+  };
   const shownAt = (index: number) => {
     const source = speech.sources[index] ?? ADDED;
     return source !== ADDED && !hidden.some((range) => source >= range.start && source < range.end);
   };
+  // An address counts as the label it shows, so words after it are counted as a renderer sees them.
   const shown = (start: number, end: number) => {
     let result = "";
-    for (let index = start; index < end; index++) if (shownAt(index)) result += speech.text[index];
+    let address: ReturnType<typeof addressAt>;
+    for (let index = start; index < end; index++) {
+      const at = addressAt(index);
+      if (at && at !== address) result += at.label;
+      address = at;
+      if (!at && shownAt(index)) result += speech.text[index];
+    }
     return result;
   };
-  const cue = (start: number, end: number) => {
+  const addressIn = (start: number, end: number) => {
+    for (let index = start; index < end; index++) {
+      const at = addressAt(index);
+      if (at) return at;
+    }
+    return undefined;
+  };
+  // A word said for an address has no cue of its own: the renderer cannot find it in what it shows.
+  // As a block's end, the address is found by the label it shows, counted from where it starts.
+  const cue = (start: number, end: number, asBlockEnd = false) => {
+    const address = addressIn(start, end);
+    if (address) {
+      if (!asBlockEnd) return null;
+      let from = start;
+      while (from > block.spokenStart && addressAt(from - 1) === address) from--;
+      return {
+        text: address.label,
+        occurrence: occurrences(shown(block.spokenStart, from), address.label),
+      };
+    }
     const text = shown(start, end);
     return text
       ? { text, occurrence: occurrences(shown(block.spokenStart, start), text) }
@@ -554,9 +604,9 @@ export function readAloudPosition(
   const spoken = speech.text.slice(block.spokenStart, block.spokenEnd);
   const cues = [...spoken.replace(/(?:\s[,.;:!?…]+)+$/, "").matchAll(/\S+/g)]
     .map((word) =>
-      cue(block.spokenStart + word.index, block.spokenStart + word.index + word[0].length),
+      cue(block.spokenStart + word.index, block.spokenStart + word.index + word[0].length, true),
     )
-    .filter((entry) => entry !== undefined);
+    .filter((entry) => entry !== undefined && entry !== null);
   const wordSources = speech.sources
     .slice(spokenStart, spokenEnd)
     .filter((source) => source !== ADDED);
