@@ -30,13 +30,9 @@ const decodeSettings = Schema.decodeSync(CodexSettings);
 const decodeCommand = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Array(Schema.String)])),
 );
-it.live.each(
-  (["managed", "local"] as const).flatMap((source) =>
-    (["primary", "additional"] as const).map((account) => ({ source, account })),
-  ),
-)(
-  "$source Codex $account account shares home state without routing owned tokens through ambient CLI overrides",
-  ({ source, account }) =>
+it.live.each((["primary", "additional"] as const).map((account) => ({ account })))(
+  "managed Codex $account account shares home state without routing owned tokens through ambient CLI overrides",
+  ({ account }) =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make(
         account === "primary" ? "codex" : "codex-personal",
@@ -61,27 +57,14 @@ it.live.each(
         create: () => Effect.die("unused"),
         getOrCreateRandom: () => Effect.die("unused"),
       });
-      let leases = 0;
       const executable = {
-        executablePath:
-          source === "managed" ? "/isolated/tools/codex/0.156.1/bin/codex" : "/user/bin/codex",
-        managedVersionDirectory: source === "managed" ? "/isolated/tools/codex/0.156.1" : null,
-        source,
+        executablePath: "/isolated/managed/codex/current/bin/codex",
         version: "0.156.1",
       };
+      // The runtime only checks that a release is active; each session leases its own.
       const layerInstaller = Layer.mock(CodexInstallation.CodexInstallation)({
-        managedDirectory: "/isolated/tools/codex",
         resolve: () => Effect.succeed(executable),
-        acquire: () =>
-          Effect.gen(function* () {
-            leases++;
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                leases--;
-              }),
-            );
-            return executable;
-          }),
+        acquire: () => Effect.die("A runtime check must not lease the release."),
       });
       yield* Effect.gen(function* () {
         const store = yield* ProviderCredentialStore.make("codex-chatgpt", instanceId);
@@ -115,7 +98,11 @@ it.live.each(
         });
         yield* Effect.gen(function* () {
           const effective = yield* runtime.resolve;
-          assert.strictEqual(leases, 1);
+          // Codex's own updater stays off: Settings → Tools installs every release.
+          assert.include(
+            codexAppServerArgs(effective.config.launchArgs),
+            "check_for_update_on_startup=false",
+          );
           assert.strictEqual(effective.config.binaryPath, executable.executablePath);
           assert.notStrictEqual(effective.config.homePath, ambient.CODEX_HOME);
           assert.equal(runtime.homeLayout.sharedHomePath, sharedHome);
@@ -156,7 +143,7 @@ it.live.each(
           assert.isBelow(refreshIntervalMs, TOKEN_RENEWAL_MARGIN_MS);
           // regression: #16132 Codex fetches each token through this helper, so a running
           // session picks up renewals instead of keeping the token it launched with.
-          if (source === "managed" && account === "primary") {
+          if (account === "primary") {
             const commandMatch = /auth=\{command=(.*),args=(\[.*\]),timeout_ms=/u.exec(provider);
             assert.isNotNull(commandMatch);
             const [command, helperArgs] = decodeCommand(
@@ -221,7 +208,6 @@ it.live.each(
           }
           assert.strictEqual(ambient.CODEX_HOME, "/user/.codex");
         }).pipe(Effect.scoped);
-        assert.strictEqual(leases, 0);
         yield* runtime.auth.controller.logout(Effect.void);
         assert.equal(
           yield* fs.readFileString(path.join(sharedHome, "auth.json")),

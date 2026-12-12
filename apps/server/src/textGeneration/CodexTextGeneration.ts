@@ -8,11 +8,11 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
-  type CodexSettings,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   type ServerProvider,
   TextGenerationError,
 } from "@noli/contracts";
+import type { CodexRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import { resolveSpawnCommand } from "@noli/shared/shell";
 import { compareSemverVersions, parseSemver } from "@noli/shared/semver";
 
@@ -90,7 +90,7 @@ const codexThreadSourceArgs = (
     : [];
 };
 export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
-  codexConfig: CodexSettings,
+  codexConfig: CodexRuntimeSettings,
   environment?: NodeJS.ProcessEnv,
   getSnapshot: Effect.Effect<CodexTextGenerationSnapshot> = Effect.succeed({
     models: [],
@@ -315,7 +315,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
-      const binary = effectiveConfig.binaryPath || "codex";
+      // The managed release through `current`: a managed runtime's config names no binary.
+      const binary = codexConfig.binaryPath;
       const env = {
         ...codexAppServerEnvironment(effectiveEnvironment),
         ...(effectiveConfig.homePath

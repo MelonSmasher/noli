@@ -31,6 +31,7 @@ import type {
   ServerProviderModel,
   ServerProviderSkill,
 } from "@noli/contracts";
+import type { CodexRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import { PREFERRED_DEFAULT_CODEX_MODELS, ServerSettingsError } from "@noli/contracts";
 
 import { codexModelFamily, createModelCapabilities } from "@noli/shared/model";
@@ -970,7 +971,7 @@ export const makeCodexSkillsProbe = Effect.fn("makeCodexSkillsProbe")(function* 
 
 export const probeCodexUsageLimits = Effect.fn("probeCodexUsageLimits")(function* (input: {
   readonly helper: Effect.Success<ReturnType<typeof makeCodexAppServerHelper>>;
-  readonly codexSettings: CodexSettings;
+  readonly codexSettings: CodexRuntimeSettings;
   readonly environment?: NodeJS.ProcessEnv;
 }) {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -1175,7 +1176,7 @@ function accountProbeStatus(
 }
 
 export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(function* (
-  codexSettings: CodexSettings,
+  codexSettings: CodexRuntimeSettings,
   probe: (input: {
     readonly probeTimeoutMs: number;
     readonly binaryPath: string;
@@ -1262,10 +1263,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         auth: { status: "unknown" },
         message: installed
           ? `Codex app-server provider probe failed: ${error.message}.`
-          : `Could not start Codex CLI (\`${codexSettings.binaryPath}\`). Check Settings → Providers → Codex → Binary path on the server.` +
-            (codexSettings.binaryPath === "codex"
-              ? " Installing ChatGPT or Codex desktop may not add codex to PATH."
-              : " Make sure the configured executable exists and can be run."),
+          : "Could not start the installed Codex. Reinstall it in Settings → Tools.",
       },
     });
   }

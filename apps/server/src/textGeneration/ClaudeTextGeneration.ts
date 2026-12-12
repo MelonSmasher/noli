@@ -8,7 +8,8 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type ClaudeSettings, TextGenerationError } from "@noli/contracts";
+import { TextGenerationError } from "@noli/contracts";
+import type { ClaudeRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import { imageMimeTypeFromBytes } from "@noli/shared/image";
 import { resolveSpawnCommand } from "@noli/shared/shell";
 import { deepMerge } from "@noli/shared/Struct";
@@ -126,7 +127,7 @@ function claudeErrorResult(stdout: string): string | undefined {
 }
 
 export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(function* (
-  claudeSettings: ClaudeSettings,
+  claudeSettings: ClaudeRuntimeSettings,
   environment?: NodeJS.ProcessEnv,
   modelCatalog: Effect.Effect<ClaudeModelCatalog> = Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG),
   routeModelCatalog: (
@@ -333,7 +334,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
       const spawnCommand = yield* resolveSpawnCommand(
-        claudeSettings.binaryPath || "claude",
+        claudeSettings.binaryPath,
         [
           "-p",
           ...(streamJson

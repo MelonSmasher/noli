@@ -4,10 +4,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import {
-  mergeProviderInstanceEnvironment,
-  withVendorCliInstallPath,
-} from "@noli/provider-core/server/instanceEnvironment";
+  CLAUDE_MANAGED_ENVIRONMENT,
+  type ClaudeRuntimeSettings,
+} from "../../managedTools/managedExecutable.ts";
 import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import * as HostProcess from "@noli/shared/HostProcess";
 
@@ -83,9 +84,11 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (Noli itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
-  const environment = yield* withVendorCliInstallPath(
-    yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment),
-  );
+  // Claude's own updater and retries stay off: Settings → Tools updates it, Noli moves turns on.
+  const environment: NodeJS.ProcessEnv = {
+    ...(yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment)),
+    ...CLAUDE_MANAGED_ENVIRONMENT,
+  };
   // A turned-off Claude never runs, so its settings stay unread.
   if (!config.enabled) return environment;
   const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, undefined, environment))
@@ -169,7 +172,7 @@ export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationG
 
 export const makeClaudeCapabilitiesCacheKey = Effect.fn("makeClaudeCapabilitiesCacheKey")(
   function* (
-    config: Pick<ClaudeSettings, "binaryPath" | "homePath">,
+    config: Pick<ClaudeRuntimeSettings, "binaryPath" | "homePath">,
     cwd?: string,
     environment?: NodeJS.ProcessEnv,
   ): Effect.fn.Return<string, never, Path.Path> {

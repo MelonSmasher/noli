@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../../config.ts";
+import { layerManagedToolsTest } from "../../managedTools/managedExecutable.testkit.ts";
 import {
   isWindowsClaudeLauncherShimPath,
   resolveClaudeSdkExecutablePath,
@@ -1066,6 +1067,7 @@ function layerClaudeProviderAdapterRegistryReplay(
         NodeServices.layer,
         NodeCrypto.layer,
         layerServerConfig,
+        layerManagedToolsTest(),
       ),
     ),
   );

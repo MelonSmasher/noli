@@ -170,6 +170,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -180,8 +181,14 @@ import { snapshotMcpApp } from "../../mcpApps/McpAppSnapshot.ts";
 import {
   claudeProgramReader,
   claudeProgramWasReplaced,
-  resolveClaudeSdkExecutablePath,
 } from "../../provider/Drivers/ClaudeExecutable.ts";
+import {
+  acquireManagedExecutable,
+  type ClaudeRuntimeSettings,
+  currentExecutablePath,
+  type ManagedToolNotInstalledError,
+} from "../../managedTools/managedExecutable.ts";
+import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import {
   hasClaudeSkillMention,
@@ -2699,7 +2706,7 @@ export function makeClaudeQueryOptions(input: {
   /** The thread's other folders: listed in the system prompt and granted as directories. */
   readonly workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"];
   readonly attachmentsDir?: string;
-  readonly settings?: ClaudeSettings;
+  readonly settings?: ClaudeRuntimeSettings;
   readonly promptSuggestions?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
@@ -6468,7 +6475,7 @@ function claudeProposedPlan(input: unknown): string | null {
 
 export interface ClaudeAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
-  readonly settings: ClaudeSettings;
+  readonly settings: ClaudeRuntimeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
   readonly environment: NodeJS.ProcessEnv;
   readonly attachmentsDir: string;
@@ -6499,6 +6506,8 @@ export interface ClaudeAdapterV2Options {
     ) => Effect.Effect<void>;
   };
   readonly installationGate?: ProviderInstallationGate.ProviderInstallationGate["Service"];
+  /** Keeps the managed release on disk for the session's life; fails when none is installed. */
+  readonly leaseExecutable?: Effect.Effect<unknown, ManagedToolNotInstalledError, Scope.Scope>;
 }
 
 export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
@@ -6771,6 +6780,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
+        if (adapterOptions.leaseExecutable !== undefined) {
+          yield* adapterOptions.leaseExecutable.pipe(
+            Effect.mapError(
+              (cause) =>
+                new ProviderAdapter.ProviderAdapterOpenSessionError({
+                  driver: CLAUDE_PROVIDER,
+                  providerSessionId: input.providerSessionId,
+                  cause,
+                }),
+            ),
+          );
+        }
         const now = yield* DateTime.now;
         const session = providerSession({
           providerSessionId: input.providerSessionId,
@@ -17022,7 +17043,8 @@ export type ClaudeAdapterV2DriverEnv =
   | McpProviderSessions.McpProviderSessions
   | Path.Path
   | ProviderInstallationGate.ProviderInstallationGate
-  | ServerConfig.ServerConfig;
+  | ServerConfig.ServerConfig
+  | ManagedToolStore.ManagedToolStore;
 
 export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
   function* (
@@ -17048,13 +17070,14 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     const claudeEnvironment = yield* makeClaudeEnvironment(config, baseEnvironment);
     const path = yield* Path.Path;
     const random = yield* SecureRandom.SecureRandom;
-    const binaryPath = yield* resolveClaudeSdkExecutablePath(
-      expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
-      claudeEnvironment,
-    );
+    const store = yield* ManagedToolStore.ManagedToolStore;
     return yield* makeClaudeAdapterV2({
       instanceId,
-      settings: { ...config, enabled, binaryPath },
+      // `current` follows the active release; each session also leases the release it starts on.
+      settings: { ...config, enabled, binaryPath: currentExecutablePath(store, "claude-code") },
+      leaseExecutable: acquireManagedExecutable("claude-code").pipe(
+        Effect.provideService(ManagedToolStore.ManagedToolStore, store),
+      ),
       environment: claudeEnvironment,
       attachmentsDir: serverConfig.attachmentsDir,
       fileSystem,

@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -20,6 +21,7 @@ import { ServerSettingsService } from "../serverSettings.ts";
 import { digestFromHex } from "./managedToolFetch.ts";
 import * as ManagedTools from "./ManagedTools.ts";
 import * as ManagedToolStore from "./ManagedToolStore.ts";
+import { ManagedToolsStateRef } from "./managedExecutable.ts";
 import { makeOffer } from "./offer.ts";
 import { DEFAULT_ENDPOINTS, type ManagedToolRelease } from "./sources/common.ts";
 import { BUNDLED_TOOL_COMPATIBILITY } from "./toolCompatibility.ts";
@@ -128,6 +130,8 @@ const fakeStore = (harness: Harness) =>
           return target;
         }),
       lease: () => Effect.die("unused"),
+      currentDirectory: (tool) => `/managed/${tool}/current`,
+      syncCurrent: () => Effect.void,
     }),
   );
 
@@ -161,10 +165,17 @@ const layerFor = (harness: Harness, settings: { readonly managedToolChecks: bool
     }),
   ).pipe(
     Layer.provide(fakeStore(harness)),
+    Layer.provide(
+      Layer.effect(
+        ManagedToolsStateRef,
+        SubscriptionRef.make<ManagedToolsState>({ automaticChecks: true, tools: [] }),
+      ),
+    ),
     Layer.provide(ProviderInstallationGate.layer),
     Layer.provide(
       Layer.mock(ProviderRegistry.ProviderRegistry)({
         getProviders: Effect.succeed([codexProvider]),
+        refresh: () => Effect.succeed([codexProvider]),
       }),
     ),
     Layer.provide(ServerSettingsService.layerTest(settings)),

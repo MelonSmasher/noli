@@ -52,7 +52,8 @@ import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import { checkpointWorkspace } from "@noli/provider-testing/replayWorkspace";
 
 const sessionId = "automatic-delivery-session";
-const settings = Schema.decodeSync(ClaudeSettings)({});
+// The fake SDK never runs the executable the driver would pass.
+const settings = { ...Schema.decodeSync(ClaudeSettings)({}), binaryPath: "claude" };
 const decodeScheduledTask = Schema.decodeEffect(ScheduledTaskUpsertInput);
 const refusal =
   "The user doesn't want to take this action right now. STOP what you are doing and wait for the user to tell you how to proceed.";

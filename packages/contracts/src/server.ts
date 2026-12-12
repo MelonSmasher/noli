@@ -1447,26 +1447,6 @@ export const ServerProviderUpdatedPayload = Schema.Struct({
 });
 export type ServerProviderUpdatedPayload = typeof ServerProviderUpdatedPayload.Type;
 
-export const ServerProviderUpdateInput = Schema.Struct({
-  provider: ProviderDriverKind,
-  targetVersion: Schema.optionalKey(TrimmedNonEmptyString),
-  instanceId: Schema.optionalKey(ProviderInstanceId),
-});
-export type ServerProviderUpdateInput = typeof ServerProviderUpdateInput.Type;
-
-export class ServerProviderUpdateError extends Schema.TaggedError<ServerProviderUpdateError>()(
-  "ServerProviderUpdateError",
-  {
-    provider: ProviderDriverKind,
-    reason: TrimmedNonEmptyString,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Provider update failed for ${this.provider}: ${this.reason}`;
-  }
-}
-
 export const DatabaseMigrationProgress = Schema.Struct({
   current: Schema.Int.check(Schema.isGreaterThan(0)),
   total: Schema.Int.check(Schema.isGreaterThan(0)),

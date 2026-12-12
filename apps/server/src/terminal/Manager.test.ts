@@ -2061,6 +2061,7 @@ it.layer(
             deriveProviderInstanceConfigMap,
             serverSettings,
             path,
+            baseDir: "/noli-base",
             rawProviderInstanceId,
             env,
           }),
@@ -2122,6 +2123,7 @@ it.layer(
       variable: "CODEX_HOME",
       config: { homePath: "/configured/codex" },
       expectedHome: "/configured/codex",
+      managedBin: "/noli-base/managed/codex/current/bin",
     },
     {
       name: "Claude home",
@@ -2129,33 +2131,41 @@ it.layer(
       variable: "CLAUDE_CONFIG_DIR",
       config: { homePath: "/configured/claude" },
       expectedHome: "/configured/claude",
+      managedBin: "/noli-base/managed/claude-code/current/package",
     },
-  ])("prefers $name over the instance environment", ({ driver, variable, config, expectedHome }) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const serverSettings = yield* ServerSettings.ServerSettingsService;
-      const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
-        deriveProviderInstanceConfigMap,
-        serverSettings,
-        path,
-        rawProviderInstanceId: "configured_home",
-        env: undefined,
-      });
+  ])(
+    "prefers $name over the instance environment, with the managed CLI first on PATH",
+    ({ driver, variable, config, expectedHome, managedBin }) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const serverSettings = yield* ServerSettings.ServerSettingsService;
+        const environment = yield* TerminalManager.resolveProviderInstanceTerminalEnvironment({
+          deriveProviderInstanceConfigMap,
+          serverSettings,
+          path,
+          baseDir: "/noli-base",
+          rawProviderInstanceId: "configured_home",
+          env: undefined,
+        });
 
-      expect(environment.env[variable]).toBe(path.resolve(expectedHome));
-    }).pipe(
-      Effect.provide(
-        ServerSettings.layerTest({
-          providerInstances: {
-            [ProviderInstanceId.make("configured_home")]: {
-              driver: ProviderDriverKind.make(driver),
-              environment: [{ name: variable, value: "~/.environment-account", sensitive: false }],
-              config,
+        expect(environment.env[variable]).toBe(path.resolve(expectedHome));
+        // A sign-in terminal runs the CLI Settings → Tools installed, not another copy on PATH.
+        expect(environment.env.PATH?.startsWith(`${managedBin}:`)).toBe(true);
+      }).pipe(
+        Effect.provide(
+          ServerSettings.layerTest({
+            providerInstances: {
+              [ProviderInstanceId.make("configured_home")]: {
+                driver: ProviderDriverKind.make(driver),
+                environment: [
+                  { name: variable, value: "~/.environment-account", sensitive: false },
+                ],
+                config,
+              },
             },
-          },
-        }),
+          }),
+        ),
       ),
-    ),
   );
 
   it.effect(

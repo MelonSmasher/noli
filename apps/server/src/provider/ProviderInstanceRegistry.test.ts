@@ -46,6 +46,7 @@ import * as ModelManifest from "./ModelManifest.ts";
 import * as ResetCreditCoordinator from "./resetCreditCoordinator.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import { makeProviderInstanceRegistry } from "./ProviderInstanceRegistry.ts";
+import { layerManagedToolsTest } from "../managedTools/managedExecutable.testkit.ts";
 import { ProviderDriverError } from "./Errors.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderOrchestrationAdapterInfrastructure from "./ProviderOrchestrationAdapterInfrastructure.ts";
@@ -64,7 +65,7 @@ const layerTestHttpClient = Layer.succeed(
   ),
 );
 
-// The mock CLIs from makeTildeProviderFixtures are scripts Windows cannot execute.
+// The mock CLIs from makeManagedProviderFixtures are scripts Windows cannot execute.
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 
 const TEST_EPOCH = DateTime.makeUnsafe("1970-01-01T00:00:00.000Z");
@@ -97,7 +98,6 @@ const layerBackgroundPolicyAlwaysRun = Layer.mock(BackgroundPolicy.BackgroundPol
 
 const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
   enabled: false,
-  binaryPath: "codex",
   homePath: "",
   shadowHomePath: "",
   launchArgs: "",
@@ -107,7 +107,6 @@ const makeCodexConfig = (overrides: Partial<CodexSettings>): CodexSettings => ({
 
 const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings => ({
   enabled: false,
-  binaryPath: "claude",
   homePath: "",
   customModels: [],
   launchArgs: "",
@@ -116,34 +115,33 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   ...overrides,
 });
 
-const makeTildeProviderFixtures = Effect.fn(
-  "ProviderInstanceRegistry.test.makeTildeProviderFixtures",
+/** Mock Codex and Claude CLIs laid out as their active managed releases. */
+const makeManagedProviderFixtures = Effect.fn(
+  "ProviderInstanceRegistry.test.makeManagedProviderFixtures",
 )(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const homePath = yield* HostProcess.HomeDirectory;
   const fixtureDir = yield* fileSystem.makeTempDirectoryScoped({
-    directory: homePath,
-    prefix: ".noli-provider-path-test-",
+    prefix: "noli-provider-managed-test-",
   });
-  yield* fileSystem.writeFileString(
-    path.join(fixtureDir, "package.json"),
-    JSON.stringify({ type: "commonjs" }),
-  );
-  const codexPath = path.join(fixtureDir, "codex");
-  const claudePath = path.join(fixtureDir, "claude.mjs");
+  const codexDir = path.join(fixtureDir, "codex", "current", "bin");
+  const claudeDir = path.join(fixtureDir, "claude-code", "current", "package");
+  const codexPath = path.join(codexDir, "codex");
+  const claudePath = path.join(claudeDir, "claude");
   const claudeHomePath = path.join(fixtureDir, "claude-home");
   const codexScriptPath = path.join(fixtureDir, "codex-script.json");
   const codexFixtureDir = path.join(import.meta.dirname, "testFixtures");
+  yield* fileSystem.makeDirectory(codexDir, { recursive: true });
+  yield* fileSystem.makeDirectory(claudeDir, { recursive: true });
 
   yield* fileSystem.copyFile(path.join(codexFixtureDir, "codexCollabMockPeer.sh"), codexPath);
   yield* fileSystem.copyFile(
     path.join(codexFixtureDir, "codexCollabMockPeer.mjs"),
-    path.join(fixtureDir, "codexCollabMockPeer.mjs"),
+    path.join(codexDir, "codexCollabMockPeer.mjs"),
   );
   yield* fileSystem.copyFile(
     path.join(codexFixtureDir, "codexMultiAgentWire.json"),
-    path.join(fixtureDir, "codexMultiAgentWire.json"),
+    path.join(codexDir, "codexMultiAgentWire.json"),
   );
   yield* fileSystem.writeFileString(
     codexScriptPath,
@@ -151,6 +149,11 @@ const makeTildeProviderFixtures = Effect.fn(
   );
   yield* fileSystem.chmod(codexPath, 0o755);
 
+  // The managed executable has no extension, so its package marks it as a module.
+  yield* fileSystem.writeFileString(
+    path.join(claudeDir, "package.json"),
+    JSON.stringify({ type: "module" }),
+  );
   yield* fileSystem.copyFile(
     yield* path.fromFileUrl(
       new URL("./testing/ProviderInstanceRegistryLive.fixture.mjs", import.meta.url),
@@ -160,10 +163,8 @@ const makeTildeProviderFixtures = Effect.fn(
   yield* fileSystem.chmod(claudePath, 0o755);
   yield* fileSystem.makeDirectory(claudeHomePath);
 
-  const asTildePath = (filePath: string) => `~/${path.relative(homePath, filePath)}`;
   return {
-    codexBinaryPath: asTildePath(codexPath),
-    claudeBinaryPath: asTildePath(claudePath),
+    managedTools: layerManagedToolsTest({ root: fixtureDir }),
     claudeHomePath,
     codexScriptPath,
   };
@@ -181,9 +182,10 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provideMerge(
       Layer.mock(CodexInstallation.CodexInstallation)({
-        managedDirectory: "unused-managed-installation",
+        compatibility: () => Effect.undefined,
       }),
     ),
+    Layer.provideMerge(layerManagedToolsTest()),
     Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
     Layer.provideMerge(Layer.mock(SecretResolver.SecretResolver)({})),
     Layer.provideMerge(
@@ -245,7 +247,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
                 closes++;
               }),
             );
-            if (input.config.binaryPath === "creation-failure") {
+            if (input.config.launchArgs === "creation-failure") {
               return yield* new ProviderDriverError({
                 driver: CodexDriver.driverKind,
                 instanceId: input.instanceId,
@@ -280,7 +282,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
                 ...entry,
                 config: makeCodexConfig({
                   homePath,
-                  binaryPath: scenario === "creation failure" ? "creation-failure" : "unused-codex",
+                  launchArgs: scenario === "creation failure" ? "creation-failure" : "",
                   customModels: [`revision-${index}`],
                 }),
               },
@@ -379,14 +381,14 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("runs Codex and Claude readiness probes from configured tilde paths", () =>
+  it.live("runs Codex and Claude readiness probes from their managed releases", () =>
     Effect.gen(function* () {
       if (yield* HostProcess.isWindows) return;
 
-      const fixtures = yield* makeTildeProviderFixtures();
+      const fixtures = yield* makeManagedProviderFixtures();
 
-      const codexId = ProviderInstanceId.make("codex_tilde");
-      const claudeId = ProviderInstanceId.make("claude_tilde");
+      const codexId = ProviderInstanceId.make("codex_managed");
+      const claudeId = ProviderInstanceId.make("claude_managed");
       const configMap: ProviderInstanceConfigMap = {
         [codexId]: {
           driver: ProviderDriverKind.make("codex"),
@@ -398,14 +400,13 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
               sensitive: false,
             },
           ],
-          config: makeCodexConfig({ enabled: true, binaryPath: fixtures.codexBinaryPath }),
+          config: makeCodexConfig({ enabled: true }),
         },
         [claudeId]: {
           driver: ProviderDriverKind.make("claudeAgent"),
           enabled: true,
           config: makeClaudeConfig({
             enabled: true,
-            binaryPath: fixtures.claudeBinaryPath,
             homePath: fixtures.claudeHomePath,
           }),
         },
@@ -414,7 +415,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const { registry } = yield* makeProviderInstanceRegistry<CodexDriverEnv | ClaudeDriverEnv>({
         drivers: [CodexDriver, ClaudeDriver],
         configMap,
-      });
+      }).pipe(Effect.provide(fixtures.managedTools));
       const codex = yield* registry.getInstance(codexId);
       const claude = yield* registry.getInstance(claudeId);
       expect(codex).toBeDefined();
@@ -437,7 +438,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Effect.gen(function* () {
       if (yield* HostProcess.isWindows) return;
 
-      const fixtures = yield* makeTildeProviderFixtures();
+      const fixtures = yield* makeManagedProviderFixtures();
       const claudeId = ProviderInstanceId.make("claude_settings_unsupported");
       const { registry } = yield* makeProviderInstanceRegistry<ClaudeDriverEnv>({
         drivers: [ClaudeDriver],
@@ -450,12 +451,11 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
             ],
             config: makeClaudeConfig({
               enabled: true,
-              binaryPath: fixtures.claudeBinaryPath,
               homePath: fixtures.claudeHomePath,
             }),
           },
         },
-      });
+      }).pipe(Effect.provide(fixtures.managedTools));
       const claude = yield* registry.getInstance(claudeId);
 
       const snapshot = yield* claude!.snapshot.refresh;
@@ -477,7 +477,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Effect.gen(function* () {
       if (yield* HostProcess.isWindows) return;
 
-      const fixtures = yield* makeTildeProviderFixtures();
+      const fixtures = yield* makeManagedProviderFixtures();
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const accountConfigPath = path.join(fixtures.claudeHomePath, ".claude.json");
@@ -531,12 +531,11 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
             usageAccess: "allowed",
             config: makeClaudeConfig({
               enabled: true,
-              binaryPath: fixtures.claudeBinaryPath,
               homePath: fixtures.claudeHomePath,
             }),
           },
         },
-      });
+      }).pipe(Effect.provide(fixtures.managedTools));
       const claude = yield* registry.getInstance(claudeId);
       expect(claude).toBeDefined();
 
@@ -616,7 +615,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const fixtures = yield* makeTildeProviderFixtures();
+      const fixtures = yield* makeManagedProviderFixtures();
       const marker = path.join(fixtures.claudeHomePath, "redeemed");
       let usageReads = 0;
       yield* fs.writeFileString(
@@ -662,14 +661,16 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         ],
         config: makeClaudeConfig({
           enabled: true,
-          binaryPath: fixtures.claudeBinaryPath,
           homePath: fixtures.claudeHomePath,
         }),
       };
       const { registry, mutator } = yield* makeProviderInstanceRegistry({
         drivers: [ClaudeDriver],
         configMap: { [instanceId]: entry },
-      }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+      }).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+        Effect.provide(fixtures.managedTools),
+      );
       return { registry, mutator, instanceId, entry, usageReads: () => usageReads };
     });
 
@@ -736,7 +737,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
   ) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const fixtures = yield* makeTildeProviderFixtures();
+    const fixtures = yield* makeManagedProviderFixtures();
     const recovered = path.join(fixtures.claudeHomePath, "recovered");
     const probeLog = path.join(fixtures.claudeHomePath, "probes.log");
     const instanceId = ProviderInstanceId.make("claude_cache");
@@ -763,12 +764,11 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           ],
           config: makeClaudeConfig({
             enabled: true,
-            binaryPath: fixtures.claudeBinaryPath,
             homePath: fixtures.claudeHomePath,
           }),
         },
       },
-    });
+    }).pipe(Effect.provide(fixtures.managedTools));
     const instance = yield* registry.getInstance(instanceId);
     expect(instance).toBeDefined();
     return {

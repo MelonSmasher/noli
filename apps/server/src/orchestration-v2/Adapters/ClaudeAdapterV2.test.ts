@@ -44,7 +44,6 @@ import {
   OrchestrationV2ProviderThread,
   ProjectId,
   ProviderInstanceId,
-  type ResolvedProviderInstanceEnvironment,
   ProviderDriverKind,
   ProviderSessionId,
   ProviderTurnId,
@@ -77,7 +76,6 @@ import { Tool } from "effect/ai";
 import { formatClaudeResumeCompactionQuestion } from "@noli/shared/claudeCompaction";
 import { backgroundWorkHoldsCompletion } from "@noli/shared/orchestrationV2PendingBackgroundWork";
 import * as HostProcess from "@noli/shared/HostProcess";
-import { SpawnExecutableResolution } from "@noli/shared/shell";
 
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { attachmentRelativePath } from "../../attachmentStore.ts";
@@ -95,7 +93,12 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import { WorktreeToolkit } from "../../mcp/toolkits/worktree/tools.ts";
 import { ThreadToolkit } from "../../mcp/toolkits/thread/tools.ts";
 import { OrchestratorToolkit } from "../../mcp/toolkits/orchestrator/tools.ts";
-import { ClaudeExecutableFileCheck } from "../../provider/Drivers/ClaudeExecutable.ts";
+import {
+  type ClaudeRuntimeSettings,
+  isManagedToolNotInstalledError,
+} from "../../managedTools/managedExecutable.ts";
+import { layerManagedToolsTest } from "../../managedTools/managedExecutable.testkit.ts";
+import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   type ClaudeModelCatalog,
@@ -125,11 +128,15 @@ beforeEach(() => {
   });
 });
 
-const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
-const AUTO_COMPACT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({
-  autoCompactWindow: "300000",
+// The driver passes the active managed release's `current` executable.
+const decodeClaudeSettingsSchema = Schema.decodeSync(ClaudeSettings);
+const decodeClaudeSettings = (input: Partial<ClaudeSettings>): ClaudeRuntimeSettings => ({
+  ...decodeClaudeSettingsSchema(input),
+  binaryPath: "claude",
 });
-const ALIAS_CUSTOM_MODEL_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({
+const DEFAULT_CLAUDE_SETTINGS = decodeClaudeSettings({});
+const AUTO_COMPACT_CLAUDE_SETTINGS = decodeClaudeSettings({ autoCompactWindow: "300000" });
+const ALIAS_CUSTOM_MODEL_CLAUDE_SETTINGS = decodeClaudeSettings({
   customModels: ["haiku", "sonnet"],
 });
 const CLAUDE_TEST_MODEL_SELECTION = {
@@ -1572,18 +1579,15 @@ describe("ClaudeAdapterV2 MCP elicitation acceptance", () => {
 });
 
 const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(function* (
-  binaryPath: string,
-  environment: ResolvedProviderInstanceEnvironment = [],
+  executablePaths: Array<string | undefined>,
 ) {
-  const executablePaths: Array<string | undefined> = [];
-  const taskToolEnvironment: Array<string | undefined> = [];
   const adapter = yield* ClaudeAdapterV2.createClaudeAdapterV2(
     {
       instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
       displayName: undefined,
-      environment,
+      environment: [],
       enabled: true,
-      config: { ...DEFAULT_CLAUDE_SETTINGS, binaryPath },
+      config: DEFAULT_CLAUDE_SETTINGS,
     },
     {},
   ).pipe(
@@ -1597,7 +1601,6 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       open: (input) =>
         Effect.sync(() => {
           executablePaths.push(input.options.pathToClaudeCodeExecutable);
-          taskToolEnvironment.push(input.options.env?.CLAUDE_CODE_ENABLE_TODO_TOOLS);
           return {
             messages: Stream.never,
             offer: () => Effect.void,
@@ -1646,34 +1649,50 @@ const captureSdkExecutablePaths = Effect.fn("captureSdkExecutablePaths")(functio
       attachments: [],
     }),
   );
-  return { executablePaths, taskToolEnvironment };
 });
 
-describe("ClaudeAdapterV2 executable path", () => {
-  it.effect("follows a bare claude on Windows to the npm package executable", () =>
+describe("ClaudeAdapterV2 managed executable", () => {
+  const layerAdapter = Layer.mergeAll(
+    IdAllocator.layer,
+    McpProviderSessions.layer,
+    ProviderInstallationGate.layer,
+    NodeServices.layer,
+    NodeCrypto.layer,
+  );
+
+  it.effect("runs the active release through its current executable", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const npmDir = "C:\\Users\\dev\\AppData\\Roaming\\npm";
-        const packageExe = `${npmDir}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
-        const { executablePaths } = yield* captureSdkExecutablePaths("claude").pipe(
-          Effect.provideService(HostProcess.Platform, "win32"),
-          Effect.provideService(SpawnExecutableResolution, () => `${npmDir}\\claude.cmd`),
-          Effect.provideService(ClaudeExecutableFileCheck, (filePath) => filePath === packageExe),
+        const executablePaths: Array<string | undefined> = [];
+        yield* captureSdkExecutablePaths(executablePaths).pipe(
+          Effect.provide(layerManagedToolsTest({ root: "/managed" })),
         );
-
-        assert.deepEqual(executablePaths, [packageExe]);
+        assert.deepEqual(executablePaths, ["/managed/claude-code/current/package/claude"]);
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          ProviderInstallationGate.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(layerAdapter)),
+  );
+
+  it.effect("refuses to start a session without an active release", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const executablePaths: Array<string | undefined> = [];
+        const error = yield* captureSdkExecutablePaths(executablePaths).pipe(
+          Effect.provide(
+            Layer.mock(ManagedToolStore.ManagedToolStore)({
+              currentDirectory: (tool) => `/managed/${tool}/current`,
+              lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),
+            }),
+          ),
+          Effect.flip,
+        );
+        assert.equal(error._tag, "ProviderAdapterOpenSessionError");
+        assert.isTrue(
+          error._tag === "ProviderAdapterOpenSessionError" &&
+            isManagedToolNotInstalledError(error.cause),
+        );
+        assert.deepEqual(executablePaths, []);
+      }),
+    ).pipe(Effect.provide(layerAdapter)),
   );
 });
 
@@ -3412,7 +3431,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
     readonly subagentLaunchToolUseId?: string;
     readonly subagentModel?: string;
     readonly nativeSessionId?: string;
-    readonly settings?: ClaudeSettings;
+    readonly settings?: ClaudeRuntimeSettings;
     readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
     readonly freshQueueOnReopen?: boolean;
     readonly forkSession?: ClaudeAdapterV2.ClaudeAgentSdkQueryRunnerShape["forkSession"];

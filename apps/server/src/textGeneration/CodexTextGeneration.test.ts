@@ -219,11 +219,13 @@ function withFakeCodexEnv<A, E, R>(
     const fs = yield* FileSystem.FileSystem;
     const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "noli-codex-text-" });
     const codexPath = yield* makeFakeCodexBinary(tempDir, input);
-    const config = decodeCodexSettings({
+    const config = {
+      ...decodeCodexSettings({
+        launchArgs: input.launchArgs,
+        customModels: input.customModels,
+      }),
       binaryPath: codexPath,
-      launchArgs: input.launchArgs,
-      customModels: input.customModels,
-    });
+    };
     const textGeneration = yield* makeCodexTextGeneration(
       config,
       input.environment === undefined ? undefined : { ...process.env, ...input.environment },

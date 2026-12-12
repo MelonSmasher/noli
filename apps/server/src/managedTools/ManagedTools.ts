@@ -11,6 +11,7 @@ import {
   type ManagedToolsInstallInput,
   type ManagedToolsState,
   type ManagedToolStatus,
+  ProviderDriverKind,
   type ProviderInstanceId,
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
@@ -33,6 +34,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
+import { ManagedToolsStateRef } from "./managedExecutable.ts";
 import * as ManagedToolStore from "./ManagedToolStore.ts";
 import { admitOffer, installOffer } from "./offer.ts";
 import { antigravitySource } from "./sources/antigravity.ts";
@@ -89,6 +91,11 @@ export class ManagedTools extends Context.Service<
   }
 >()("noli/managedTools/ManagedTools") {}
 
+const layerStateRef = Layer.effect(
+  ManagedToolsStateRef,
+  SubscriptionRef.make<ManagedToolsState>({ automaticChecks: true, tools: [] }),
+);
+
 interface OperationOutcome {
   readonly state: ManagedToolOperation["state"];
   readonly version: string | null;
@@ -131,9 +138,10 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
     Effect.map((current) => current.managedToolChecks),
     Effect.orElseSucceed(() => true),
   );
-  const state = yield* SubscriptionRef.make<ManagedToolsState>({
+  const state = yield* ManagedToolsStateRef;
+  yield* SubscriptionRef.set(state, {
     automaticChecks: initialSettings,
-    tools: options.sources.map((source) => ({
+    tools: options.sources.map((source): ManagedToolStatus => ({
       tool: source.tool,
       label: source.label,
       supported: source.supports(host),
@@ -276,6 +284,14 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
     // A client that sees the outcome also sees the installed releases it produced, and may
     // start the next operation at once.
     yield* refreshInstalled(tool);
+    // Drivers run `current`, so their status only needs a fresh probe, never a rebuild.
+    if (Exit.isSuccess(exit) && exit.value.state === "succeeded") {
+      yield* Effect.forEach(
+        TOOL_DRIVERS[tool],
+        (driver) => providers.refresh(ProviderDriverKind.make(driver)),
+        { discard: true },
+      ).pipe(Effect.forkIn(scope));
+    }
     yield* Effect.sync(() => {
       running.delete(tool);
       busy.delete(tool);
@@ -449,10 +465,16 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
     return yield* SubscriptionRef.get(state);
   });
 
-  // Installed state is read in the background: hashing a large executable is slow.
-  yield* Effect.forEach(options.sources, (source) => refreshInstalled(source.tool), {
-    discard: true,
-  }).pipe(Effect.forkIn(scope));
+  // Installed state is read in the background: hashing a large executable is slow. `current`
+  // is realigned first, in case a crash fell between the record and the link.
+  yield* Effect.forEach(
+    options.sources,
+    (source) =>
+      store
+        .syncCurrent(source.tool)
+        .pipe(Effect.ignore({ log: true }), Effect.andThen(refreshInstalled(source.tool))),
+    { discard: true },
+  ).pipe(Effect.forkIn(scope));
 
   yield* settings.streamChanges.pipe(
     Stream.runForEach((current) =>
@@ -491,6 +513,7 @@ export const DEFAULT_MANAGED_TOOLS_OPTIONS: ManagedToolsOptions = {
   compatibility: BUNDLED_TOOL_COMPATIBILITY,
 };
 
-export const layer = Layer.effect(ManagedTools, make(DEFAULT_MANAGED_TOOLS_OPTIONS)).pipe(
-  Layer.provide(ManagedToolStore.layer),
-);
+/** The store and the shared state: provided below the provider drivers, which lease from them. */
+export const layerShared = Layer.mergeAll(ManagedToolStore.layer, layerStateRef);
+
+export const layer = Layer.effect(ManagedTools, make(DEFAULT_MANAGED_TOOLS_OPTIONS));

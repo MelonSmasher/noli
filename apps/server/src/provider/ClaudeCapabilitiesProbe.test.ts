@@ -46,7 +46,7 @@ it.effect("keeps the machine's slash commands while a workspace probe fails", ()
     const fileSystem = yield* FileSystem.FileSystem;
     const workspace = yield* fileSystem.makeTempDirectoryScoped();
     const snapshot = yield* probeClaudeWorkspaceSnapshot(
-      yield* decodeClaudeSettings({ binaryPath: "claude" }),
+      { ...(yield* decodeClaudeSettings({})), binaryPath: "claude" },
       {
         skills: [],
         slashCommands: [{ name: "compact" }, { name: "code-review" }],
@@ -86,7 +86,7 @@ it.effect("keeps slash commands whose argument hint Claude Code sends as an arra
     const fileSystem = yield* FileSystem.FileSystem;
     const workspace = yield* fileSystem.makeTempDirectoryScoped();
     const snapshot = yield* probeClaudeWorkspaceSnapshot(
-      yield* decodeClaudeSettings({ binaryPath: "claude" }),
+      { ...(yield* decodeClaudeSettings({})), binaryPath: "claude" },
       { skills: [], slashCommands: [] } as unknown as ServerProvider,
       workspace,
       { PATH: hostPath, HOME: workspace },

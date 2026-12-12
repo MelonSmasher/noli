@@ -106,7 +106,8 @@ function withFakeClaudeEnv<A, E, R>(
       PATH: `${binDir}${pathDelimiter}${hostEnv.PATH ?? ""}`,
     };
 
-    const config = decodeClaudeSettings(input.claudeConfig ?? {});
+    // `claude` resolves to the fake CLI on this environment's PATH.
+    const config = { ...decodeClaudeSettings(input.claudeConfig ?? {}), binaryPath: "claude" };
     const textGeneration = yield* makeClaudeTextGeneration(
       config,
       environment,

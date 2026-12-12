@@ -18,8 +18,9 @@ export type ManagedPolicySetting = typeof ManagedPolicySetting.Type;
 
 /**
  * Fields an administrator pins on every instance of one driver, merged over the user's instance
- * when settings are read. `binaryPath` and `launchArgs` land in the driver's `config`, so a driver
- * without that config field rejects the policy. `locked: false` fills only what the user left empty.
+ * when settings are read. `launchArgs` lands in the driver's `config`, so a driver without that
+ * config field rejects the policy. `locked: false` fills only what the user left empty. There is no
+ * binary to pin: every driver runs its managed tool.
  */
 export const ManagedProviderInstance = Schema.Struct({
   locked: Schema.Boolean,
@@ -28,7 +29,6 @@ export const ManagedProviderInstance = Schema.Struct({
       Schema.Struct({ name: ProviderInstanceEnvironmentVariableName, value: Schema.String }),
     ),
   ),
-  binaryPath: Schema.optionalKey(TrimmedNonEmptyString),
   launchArgs: Schema.optionalKey(CliArgsString.check(isNonBlank)),
 });
 export type ManagedProviderInstance = typeof ManagedProviderInstance.Type;
@@ -107,7 +107,7 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
       allowedDrivers: Schema.optionalKey(Schema.NonEmptyArray(ProviderDriverKind)),
       /**
        * Per driver, the instance fields users cannot change, as dot paths into the instance
-       * envelope: `config.binaryPath`, `config.launchArgs`, `environment.<NAME>`. A bare
+       * envelope: `config.launchArgs`, `environment.<NAME>`. A bare
        * `environment` means every variable, as under `maxRuntimeMode`, where each driver's
        * launch configuration belongs to the administrator.
        */

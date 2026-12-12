@@ -1289,27 +1289,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:provider:auth-logout",
       tag: WS_METHODS.providerAuthLogout,
     }),
-    providerInstallState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:provider:install-state",
-      tag: WS_METHODS.providerInstallSubscribe,
-      idleTtlMs: 0,
-    }),
-    startProviderInstall: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:provider:install-start",
-      tag: WS_METHODS.providerInstallStart,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
-      },
-    }),
-    cancelProviderInstall: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:provider:install-cancel",
-      tag: WS_METHODS.providerInstallCancel,
-    }),
-    removeProviderInstallation: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:provider:install-remove",
-      tag: WS_METHODS.providerInstallRemove,
-    }),
     managedToolsState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:managed-tools:state",
       tag: WS_METHODS.managedToolsState,
@@ -1598,10 +1577,6 @@ export function createServerEnvironmentAtoms<R, E>(
             input.limitsOnly ?? false,
           ]),
       },
-    }),
-    updateProvider: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:update-provider",
-      tag: WS_METHODS.serverUpdateProvider,
     }),
     upsertKeybinding: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:upsert-keybinding",

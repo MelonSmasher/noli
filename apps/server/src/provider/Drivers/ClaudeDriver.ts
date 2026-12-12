@@ -17,10 +17,8 @@ import { ChildProcessSpawner } from "effect/process";
 import { makeUnavailableUsageLimits } from "@noli/provider-core/server/usageLimits";
 
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
-import * as ProviderLatestVersions from "@noli/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import {
   createClaudeAdapterV2,
@@ -55,7 +53,16 @@ import {
   type ProviderInstance,
 } from "@noli/provider-core/server/driver";
 import { withInstanceIdentity } from "@noli/provider-core/server/instanceIdentity";
-import { enrichProviderSnapshotWithVersionAdvisory } from "@noli/provider-core/server/maintenanceResolver";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@noli/provider-core/server/maintenanceResolver";
+import {
+  type ClaudeRuntimeSettings,
+  currentExecutablePath,
+  type ManagedToolNotInstalledError,
+  ManagedToolsStateRef,
+  notInstalledMessage,
+  resolveManagedExecutable,
+} from "../../managedTools/managedExecutable.ts";
+import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
@@ -70,7 +77,6 @@ import {
 } from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
-import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -90,7 +96,8 @@ export type ClaudeDriverEnv =
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
   | HttpClient.HttpClient
-  | ProviderLatestVersions.ProviderLatestVersions
+  | ManagedToolStore.ManagedToolStore
+  | ManagedToolsStateRef
   | ModelCatalog.ModelCatalog
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
@@ -117,12 +124,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const host = yield* ProviderHost.ProviderHost;
     // The server cwd is $HOME in packaged desktop builds, and `claude`
     // wrappers that scope themselves to their cwd refuse to run there.
     const { stateDir } = yield* ServerConfig.ServerConfig;
     const httpClient = yield* HttpClient.HttpClient;
-    const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
+    const store = yield* ManagedToolStore.ManagedToolStore;
+    const stateRef = yield* ManagedToolsStateRef;
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const catalogService = yield* ModelCatalog.ModelCatalog;
     const modelCatalog = catalogService
@@ -138,21 +145,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       instanceId,
     });
     const homeDirectory = yield* HostProcess.HomeDirectory;
-    const effectiveConfig = {
+    const effectiveConfig: ClaudeRuntimeSettings = {
       ...config,
       enabled,
-      binaryPath: expandHomePath(config.binaryPath, homeDirectory),
-    } satisfies ClaudeSettings;
-    const resolveMaintenance = yield* makeClaudeMaintenanceResolution({
-      binaryPath: effectiveConfig.binaryPath,
-      env: processEnv,
-      npmCacheDir: path.join(host.paths.providerStatusCacheDir, "npm"),
-    }).pipe(
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-    );
+      binaryPath: currentExecutablePath(store, "claude-code"),
+    };
+    const resolveMaintenance = () =>
+      Effect.succeed(
+        makeManualOnlyProviderMaintenanceCapabilities({ provider: DRIVER_KIND, packageName: null }),
+      );
     const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig, processEnv);
     const configDir = yield* resolveClaudeHomePath(effectiveConfig, processEnv);
     const accountConfigPath = yield* ClaudeResetCredits.claudeAccountConfigPath(
@@ -167,11 +168,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       continuationGroupKey,
     });
-    // The vendor install script puts `claude` where the default binary path finds it.
-    const canInstall = ["", "claude"].includes(config.binaryPath.trim());
+    // Settings → Tools installs Claude Code; there is no binary to set here.
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
-      setup: { canAuthenticate: true, canInstall },
+      setup: { canAuthenticate: true, canInstall: true },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -302,7 +302,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.map((result) => result.capabilities),
     );
 
-    const checkProvider = modelCatalog.pipe(
+    const probeProvider = modelCatalog.pipe(
       Effect.flatMap((catalog) =>
         checkClaudeProviderStatus(
           effectiveConfig,
@@ -336,6 +336,26 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
+    );
+    // Without an active managed release there is nothing to probe: the status names the offer.
+    const notInstalledProvider = Effect.fn("ClaudeDriver.notInstalledProvider")(function* (
+      error: ManagedToolNotInstalledError,
+    ) {
+      const draft = yield* makePendingClaudeProvider(effectiveConfig, yield* modelCatalog);
+      const message = yield* notInstalledMessage(error).pipe(
+        Effect.provideService(ManagedToolsStateRef, stateRef),
+      );
+      return stampIdentity({
+        ...draft,
+        installed: false,
+        version: null,
+        status: "error" as const,
+        message,
+      });
+    });
+    const checkProvider = resolveManagedExecutable("claude-code").pipe(
+      Effect.provideService(ManagedToolStore.ManagedToolStore, store),
+      Effect.matchEffect({ onSuccess: () => probeProvider, onFailure: notInstalledProvider }),
     );
 
     let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
@@ -404,7 +424,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
-    const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<ClaudeSettings>>({
+    const snapshot = yield* makeManagedServerProvider<
+      ProviderSnapshotSettings<ClaudeRuntimeSettings>
+    >({
       resolveMaintenance,
       getSettings: snapshotSettings.getSettings,
       streamSettings: snapshotSettings.streamSettings,
@@ -417,21 +439,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       checkProvider,
       checkUsageLimits,
       invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
-      awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ snapshot, publishSnapshot }) =>
-        resolveMaintenance().pipe(
-          Effect.flatMap((maintenanceCapabilities) =>
-            enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenanceCapabilities),
-          ),
-          Effect.flatMap((enrichedSnapshot) =>
-            modelCatalog.pipe(
-              Effect.map((catalog) =>
-                scopeClaudeUpgradeMessageToChannel(catalog, enrichedSnapshot),
-              ),
-            ),
-          ),
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
+        modelCatalog.pipe(
+          Effect.map((catalog) => scopeClaudeUpgradeMessageToChannel(catalog, snapshot)),
           Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
         ),
     }).pipe(

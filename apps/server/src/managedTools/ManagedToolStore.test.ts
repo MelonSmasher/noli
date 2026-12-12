@@ -170,9 +170,11 @@ const withStore = <A, E>(use: (f: Fixture, tools: Store) => Effect.Effect<A, E>)
 
 const readActive = (root: string) => NodeFS.readFileSync(NodePath.join(root, "active.json"));
 const releasesOf = (root: string) => NodeFS.readdirSync(NodePath.join(root, "releases")).toSorted();
-/** Anything at the tool root besides its releases and selection: staging, locks, temp files. */
+/** Anything at the tool root besides its releases, selection and `current` link: staging, locks, temp files. */
 const leftovers = (root: string) =>
-  NodeFS.readdirSync(root).filter((name) => name !== "releases" && name !== "active.json");
+  NodeFS.readdirSync(root).filter(
+    (name) => name !== "releases" && name !== "active.json" && name !== "current",
+  );
 const executableOf = (root: string, release: ManagedToolStore.ManagedToolProvenance) =>
   NodePath.join(root, "releases", release.release, "files", ...release.executable.split("/"));
 

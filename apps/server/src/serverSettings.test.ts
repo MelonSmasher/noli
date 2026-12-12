@@ -1,6 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AntigravitySettings,
+  ClaudeSettings,
+  CodexSettings,
   DEFAULT_SERVER_SETTINGS,
   type ManagedPolicyDocument,
   ModelSelection,
@@ -472,7 +475,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         JSON.stringify({
           addProjectBaseDirectory: "~/Development",
           providers: {
-            codex: { binaryPath: "/opt/guard/bin/codex" },
+            codex: { homePath: "/opt/guard/codex-home" },
             claudeAgent: { enabled: false },
           },
         }),
@@ -483,7 +486,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(settings.providerInstances, {
         [ProviderInstanceId.make("codex")]: {
           driver: ProviderDriverKind.make("codex"),
-          config: { binaryPath: "/opt/guard/bin/codex" },
+          config: { homePath: "/opt/guard/codex-home" },
         },
         [ProviderInstanceId.make("claudeAgent")]: {
           driver: ProviderDriverKind.make("claudeAgent"),
@@ -497,8 +500,44 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(persisted.addProjectBaseDirectory, "~/Development");
       assert.deepEqual(persisted.providerInstances.codex, {
         driver: "codex",
-        config: { binaryPath: "/opt/guard/bin/codex" },
+        config: { homePath: "/opt/guard/codex-home" },
       });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  const decodeCodexInstanceSettings = Schema.decodeUnknownEffect(CodexSettings);
+  const decodeClaudeInstanceSettings = Schema.decodeUnknownEffect(ClaudeSettings);
+  const decodeAntigravityInstanceSettings = Schema.decodeUnknownEffect(AntigravitySettings);
+  it.effect("reads a settings file that still names a binary, and nothing runs it", () =>
+    Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
+      const instances = {
+        codex: { driver: "codex", config: { binaryPath: "/opt/old/codex", homePath: "/h" } },
+        claudeAgent: { driver: "claudeAgent", config: { binaryPath: "/opt/old/claude" } },
+        antigravity: { driver: "antigravity", config: { binaryPath: "/opt/old/agy" } },
+      };
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({ providerInstances: instances }),
+      );
+
+      const settings = yield* serverSettings.getSettings;
+      // Each driver decodes its own config; the old field is dropped there, before any launch.
+      for (const [instanceId, decode] of [
+        ["codex", decodeCodexInstanceSettings],
+        ["claudeAgent", decodeClaudeInstanceSettings],
+        ["antigravity", decodeAntigravityInstanceSettings],
+      ] as const) {
+        const stored = settings.providerInstances[ProviderInstanceId.make(instanceId)]?.config;
+        assert.isDefined(stored);
+        assert.notProperty(yield* decode(stored), "binaryPath");
+      }
+      const codex = yield* decodeCodexInstanceSettings(
+        settings.providerInstances[ProviderInstanceId.make("codex")]?.config,
+      );
+      assert.equal(codex.homePath, "/h");
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -809,11 +848,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         instanceId: antigravity,
         instance: {
           ...client.providerInstances[antigravity]!,
-          config: { ...clientConfig, binaryPath: "/opt/antigravity" },
+          config: { ...clientConfig, gcpProject: "example-project" },
         },
       });
       assert.deepInclude(edited.providerInstances[antigravity]?.config, {
-        binaryPath: "/opt/antigravity",
+        gcpProject: "example-project",
         apiKey: "legacy-api-key",
       });
     }).pipe(Effect.provide(layerServerSettings())),
@@ -2003,7 +2042,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             [claude]: {
               locked: true,
               environment: [{ name: bedrock.name, value: bedrock.value }],
-              binaryPath: "/opt/claude/bin/claude",
+              launchArgs: "--setting-sources project",
             },
             [codex]: { locked: false, launchArgs: "-c model_provider=gateway" },
           },
@@ -2091,7 +2130,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         );
 
         const effective = (yield* service.getSettings).providerInstances[codexId];
-        assert.deepEqual(effective?.config, { binaryPath: "/opt/gateway/codex" });
+        assert.deepEqual(effective?.config, { launchArgs: "-c model_provider=gateway" });
         // A stored value stays for when the policy is gone; a new one is refused.
         const refused = yield* service
           .updateProviderInstance({
@@ -2114,7 +2153,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             organization: "Example Corp",
             limits: {
               providers: {
-                instances: { [codex]: { locked: true, binaryPath: "/opt/gateway/codex" } },
+                instances: {
+                  [codex]: { locked: true, launchArgs: "-c model_provider=gateway" },
+                },
               },
             },
           }),
@@ -2137,7 +2178,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
               [claudeId]: {
                 driver: claude,
                 environment: [{ ...bedrock, value: "0" }, userVariable, { ...bedrock, value: "2" }],
-                config: { binaryPath: "/usr/local/bin/claude" },
+                config: { launchArgs: "--verbose" },
               },
             },
           }),
@@ -2146,23 +2187,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const effective = yield* service.getSettings;
         const claudeInstance = effective.providerInstances[claudeId];
         assert.deepEqual(claudeInstance?.environment, [bedrock, userVariable]);
-        assert.deepEqual(claudeInstance?.config, { binaryPath: "/opt/claude/bin/claude" });
+        assert.deepEqual(claudeInstance?.config, { launchArgs: "--setting-sources project" });
         // The implicit default Codex instance gets the unlocked default too.
         assert.deepEqual(effective.providerInstances[codexId]?.config, {
           launchArgs: "-c model_provider=gateway",
         });
 
-        const lockedBinary = yield* service
+        const lockedLaunchArgs = yield* service
           .updateProviderInstance({
             operation: "upsert",
             instanceId: claudeId,
-            instance: { ...claudeInstance!, config: { binaryPath: "/tmp/claude" } },
+            instance: { ...claudeInstance!, config: { launchArgs: "--debug" } },
           })
           .pipe(Effect.flip);
-        assert.equal(lockedBinary.operation, "write-managed-setting");
+        assert.equal(lockedLaunchArgs.operation, "write-managed-setting");
         assert.equal(
-          lockedBinary.managedSetting,
-          "providerInstances.claudeAgent.config.binaryPath",
+          lockedLaunchArgs.managedSetting,
+          "providerInstances.claudeAgent.config.launchArgs",
         );
         const lockedVariable = yield* service
           .updateProviderInstance({
@@ -2193,7 +2234,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           driver: claude,
           displayName: "Claude (work)",
           environment: [{ ...bedrock, value: "0" }, { ...bedrock, value: "2" }, userVariable],
-          config: { binaryPath: "/usr/local/bin/claude" },
+          config: { launchArgs: "--verbose" },
         });
         assert.isUndefined(stored.providerInstances[codexId]);
 
@@ -2225,7 +2266,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             [claude]: {
               locked: false,
               environment: [{ name: "CLAUDE_CODE_USE_BEDROCK", value: "1" }],
-              binaryPath: "/opt/claude/bin/claude",
+              launchArgs: "--setting-sources project",
             },
           },
         },
@@ -2326,7 +2367,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           driver: claude,
           environment: [userVariable, { ...userVariable, value: "/tmp/later-wins" }],
           config: {
-            binaryPath: "/tmp/wrapper",
             launchArgs: "--dangerously-skip-permissions",
             homePath: "/tmp/allow-all",
             autoCompactWindow: "300000",
@@ -2345,7 +2385,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const effective = yield* service.getSettings;
         const claudeInstance = effective.providerInstances[claudeId]!;
         assert.deepEqual(claudeInstance.config, {
-          binaryPath: "/opt/claude/bin/claude",
+          launchArgs: "--setting-sources project",
           autoCompactWindow: "300000",
         });
         assert.deepEqual(claudeInstance.environment, [
@@ -2362,11 +2402,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         });
         assert.equal(launchArgs.operation, "write-managed-setting");
         assert.equal(launchArgs.managedSetting, "providerInstances.claudeAgent.config.launchArgs");
-        const binary = yield* refused({
-          ...claudeInstance,
-          config: { ...claudeInstance.config!, binaryPath: "/tmp/other-wrapper" },
-        });
-        assert.equal(binary.managedSetting, "providerInstances.claudeAgent.config.binaryPath");
         const environment = yield* refused({
           ...claudeInstance,
           environment: [{ name: "NODE_OPTIONS", value: "--require /tmp/x.js", sensitive: false }],

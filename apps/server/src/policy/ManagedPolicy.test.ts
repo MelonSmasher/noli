@@ -180,7 +180,6 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
       assert.deepEqual(limits, { maxRuntimeMode: "auto-accept-edits" });
       // Under a ceiling, each driver's launch configuration is the administrator's.
       assert.deepEqual(providers?.lockedInstanceFields?.[ProviderDriverKind.make("claudeAgent")], [
-        "config.binaryPath",
         "config.launchArgs",
         "config.homePath",
         "environment",
@@ -344,7 +343,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
                 claudeAgent: {
                   locked: true,
                   environment: [{ name: "CLAUDE_CODE_USE_BEDROCK", value: "1" }],
-                  binaryPath: "/opt/claude/bin/claude",
+                  launchArgs: "--setting-sources project",
                 },
                 codex: { locked: false, launchArgs: "-c model_provider=gateway" },
               },
@@ -356,7 +355,7 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
         providers: {
           allowedDrivers: ["claudeAgent", "codex"],
           lockedInstanceFields: {
-            claudeAgent: ["config.binaryPath", "environment.CLAUDE_CODE_USE_BEDROCK"],
+            claudeAgent: ["config.launchArgs", "environment.CLAUDE_CODE_USE_BEDROCK"],
           },
         },
       });

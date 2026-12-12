@@ -7,6 +7,7 @@ import {
   type ServerProviderSlashCommand,
   type ServerProviderResetCredits,
 } from "@noli/contracts";
+import type { ClaudeRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -480,7 +481,7 @@ class ClaudeCapabilitiesProbeSdkError extends Schema.TaggedError<ClaudeCapabilit
 
 /** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
 const probeClaudeCapabilities = (
-  claudeSettings: ClaudeSettings,
+  claudeSettings: ClaudeRuntimeSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
   includeStatus: boolean | "usageOnly" = true,
@@ -615,7 +616,7 @@ const probeClaudeCapabilities = (
 type ClaudeCapabilitiesProbeError = Effect.Error<ReturnType<typeof probeClaudeCapabilities>>;
 
 const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
-  claudeSettings: ClaudeSettings,
+  claudeSettings: ClaudeRuntimeSettings,
   args: ReadonlyArray<string>,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
@@ -633,7 +634,7 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
 });
 
 export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnapshot")(function* (
-  claudeSettings: ClaudeSettings,
+  claudeSettings: ClaudeRuntimeSettings,
   machineSnapshot: ServerProvider,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
@@ -666,9 +667,9 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
 });
 
 export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(function* (
-  claudeSettings: ClaudeSettings,
+  claudeSettings: ClaudeRuntimeSettings,
   resolveCapabilities?: (
-    claudeSettings: ClaudeSettings,
+    claudeSettings: ClaudeRuntimeSettings,
   ) => Effect.Effect<ClaudeCapabilitiesProbe | undefined, ClaudeCapabilitiesProbeError>,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
@@ -921,7 +922,7 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 
 export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingClaudeProvider")(
   function* (
-    claudeSettings: ClaudeSettings,
+    claudeSettings: ClaudeRuntimeSettings,
     modelCatalog: ClaudeModelCatalog = BUNDLED_CLAUDE_MODEL_CATALOG,
   ): Effect.fn.Return<ServerProviderDraft> {
     const checkedAt = yield* nowIso;

@@ -78,10 +78,12 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
 import {
-  mergeProviderInstanceEnvironment,
-  withVendorCliInstallPath,
-} from "@noli/provider-core/server/instanceEnvironment";
+  MANAGED_PROVIDER_EXECUTABLES,
+  type ManagedProviderTool,
+} from "../managedTools/managedExecutable.ts";
+import { currentToolDirectory } from "../managedTools/ManagedToolStore.ts";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { makeClaudeEnvironment } from "../provider/Drivers/ClaudeHome.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
@@ -1989,12 +1991,20 @@ interface ProviderInstanceTerminalEnvironment {
   readonly unset: ReadonlyArray<string>;
 }
 
+const TERMINAL_MANAGED_TOOLS: Partial<Record<string, ManagedProviderTool>> = {
+  codex: "codex",
+  claudeAgent: "claude-code",
+  antigravity: "antigravity",
+};
+
 export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   "terminal.resolveProviderInstanceTerminalEnvironment",
 )(function* (input: {
   readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
   readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
   readonly path: Path.Path;
+  /** The server's base directory, which holds the managed tools. */
+  readonly baseDir: string;
   readonly rawProviderInstanceId: string;
   readonly env: Record<string, string> | undefined;
 }) {
@@ -2008,11 +2018,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   }
 
   let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
-  let vendorCli = instance.driver === "antigravity";
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {
-      vendorCli = config.value.setupMode !== "managed";
       const layout = yield* resolveCodexHomeLayout(config.value).pipe(
         Effect.provideService(Path.Path, input.path),
       );
@@ -2020,7 +2028,6 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
         resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
     }
   } else if (instance.driver === "claudeAgent") {
-    vendorCli = true;
     const config = decodeClaudeSettings(instance.config ?? {});
     if (Option.isSome(config)) {
       resolved = yield* makeClaudeEnvironment(config.value, resolved).pipe(
@@ -2028,19 +2035,28 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
       );
     }
   }
-  if (vendorCli) {
-    // A sign-in terminal must find a CLI Set up just installed; Anthropic's installer leaves PATH
-    // alone. The terminal overlays this env on the host's, so start from the host PATH.
+  const tool = TERMINAL_MANAGED_TOOLS[instance.driver];
+  if (tool !== undefined) {
+    // A sign-in terminal runs the CLI Settings → Tools installed, ahead of any other copy on PATH.
+    // The terminal overlays this env on the host's, so start from the host PATH.
     const windows = (yield* HostProcess.Platform) === "win32";
     const isPath = (name: string) => (windows ? name.toUpperCase() === "PATH" : name === "PATH");
     const hostEnvironment = yield* HostProcess.Environment;
-    const hostPath = Object.entries(hostEnvironment).filter(([name]) => isPath(name));
-    const hasPath = Object.keys(resolved).some(isPath);
-    // Install folders follow the env Set up installed with (host plus instance), not the request's.
-    resolved = yield* withVendorCliInstallPath(
-      hasPath ? resolved : { ...Object.fromEntries(hostPath), ...resolved },
-      yield* mergeProviderInstanceEnvironment(instance.environment, hostEnvironment),
+    const pathKey =
+      Object.keys(resolved).findLast(isPath) ??
+      Object.keys(hostEnvironment).findLast(isPath) ??
+      "PATH";
+    const current = resolved[pathKey] ?? hostEnvironment[pathKey];
+    const directory = input.path.dirname(
+      input.path.join(
+        currentToolDirectory(input.baseDir, tool),
+        MANAGED_PROVIDER_EXECUTABLES[tool],
+      ),
     );
+    resolved = {
+      ...resolved,
+      [pathKey]: current ? `${directory}${windows ? ";" : ":"}${current}` : directory,
+    };
   }
 
   return {
@@ -2057,7 +2073,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
-  const { terminalLogsDir } = yield* ServerConfig.ServerConfig;
+  const { terminalLogsDir, baseDir } = yield* ServerConfig.ServerConfig;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
@@ -2070,6 +2086,7 @@ export const make = Effect.fn("TerminalManager.make")(function* (
       deriveProviderInstanceConfigMap: deriveConfigMap,
       serverSettings,
       path,
+      baseDir,
       rawProviderInstanceId,
       env,
     }),

@@ -8,21 +8,18 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
+import { HttpClient } from "effect/http";
 
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
-import * as ProviderLatestVersions from "@noli/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
-import { expandHomePath } from "@noli/provider-core/server/pathExpansion";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import {
   createCodexAdapterV2,
@@ -48,17 +45,18 @@ import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
 import { applyCodexModelCatalog } from "../codexModelCatalog.ts";
 import type { ProviderDriver, ProviderInstance } from "@noli/provider-core/server/driver";
 import { withInstanceIdentity } from "@noli/provider-core/server/instanceIdentity";
+import { mergeProviderInstanceEnvironment } from "@noli/provider-core/server/instanceEnvironment";
+import { makeManualOnlyProviderMaintenanceCapabilities } from "@noli/provider-core/server/maintenanceResolver";
 import {
-  mergeProviderInstanceEnvironment,
-  withVendorCliInstallPath,
-} from "@noli/provider-core/server/instanceEnvironment";
-import {
-  enrichProviderSnapshotWithVersionAdvisory,
-  makeCachedProviderMaintenanceResolution,
-  makePackageManagedProviderMaintenanceResolver,
-  resolveProviderMaintenanceCapabilitiesEffect,
-  type ProviderMaintenanceCapabilities,
-} from "@noli/provider-core/server/maintenanceResolver";
+  CODEX_UPDATER_OFF_ARGS,
+  type CodexRuntimeSettings,
+  currentExecutablePath,
+  type ManagedToolNotInstalledError,
+  ManagedToolsStateRef,
+  notInstalledMessage,
+  resolveManagedExecutable,
+} from "../../managedTools/managedExecutable.ts";
+import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import {
   haveProviderSnapshotSettingsChanged,
   makeProviderSnapshotSettingsSource,
@@ -81,77 +79,17 @@ import * as HostProcess from "@noli/shared/HostProcess";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("codex");
-const CODEX_STANDALONE_HOME_PATTERN = /^(.*)\/packages\/standalone\//is;
-
-function codexStandaloneHome(commandPath: string): string | null {
-  // Slash replacement preserves indices; Unicode lowercasing can change the path length.
-  const match = CODEX_STANDALONE_HOME_PATTERN.exec(commandPath.replaceAll("\\", "/"));
-  if (!match) {
-    return null;
-  }
-  const home = match[1]!;
-  // Keep root separators: `C:` is drive-relative, and an empty home is not `/`.
-  const isRoot = home === "" || /^[a-z]:$/i.test(home);
-  return commandPath.slice(0, home.length + (isRoot ? 1 : 0));
-}
-
-// Standalone updates locate their install through CODEX_HOME. Account and auth-overlay
-// homes can share an executable, so only the updater uses the executable's owning home.
-function makeCodexMaintenanceResolver(sharedHomePath: string) {
-  return makePackageManagedProviderMaintenanceResolver({
-    provider: DRIVER_KIND,
-    npmPackageName: "@openai/codex",
-    mise: { tool: "codex" },
-    nativeUpdate: {
-      args: ["update"],
-      isCommandPath: (commandPath) => codexStandaloneHome(commandPath) !== null,
-      requiresCommandPath: true,
-      env: (context) => ({
-        CODEX_HOME:
-          codexStandaloneHome(context.realCommandPath) ??
-          codexStandaloneHome(context.resolvedCommandPath) ??
-          sharedHomePath,
-      }),
-    },
-  });
-}
-
-// `codex update` installs this channel's release, which can lag npm's latest tag.
-const CODEX_NATIVE_CHANNEL = "https://releases.openai.com/codex/channels/latest";
-const CodexNativeRelease = Schema.Struct({ tag_name: Schema.String });
-
-function withCodexNativeLatestVersion(
-  capabilities: ProviderMaintenanceCapabilities,
-  http: HttpClient.HttpClient,
-): ProviderMaintenanceCapabilities {
-  if (capabilities.update?.lockKey !== `${DRIVER_KIND}-native`) return capabilities;
-  return {
-    ...capabilities,
-    latestVersion: null,
-    latestVersionCacheKey: CODEX_NATIVE_CHANNEL,
-    lookupLatestVersion: http.get(CODEX_NATIVE_CHANNEL).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.flatMap((response) => response.json),
-      Effect.flatMap(Schema.decodeUnknownEffect(CodexNativeRelease)),
-      Effect.map((release) => /^rust-v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1] ?? null),
-      Effect.timeoutOption("4 seconds"),
-      Effect.map(Option.getOrNull),
-      Effect.orElseSucceed(() => null),
-    ),
-  };
-}
 
 export type CodexDriverEnv =
   | CodexAdapterV2DriverEnv
   | ProviderHost.ProviderHost
   | ChildProcessSpawner.ChildProcessSpawner
+  | HttpClient.HttpClient
   | ResetCreditCoordinator.ResetCreditCoordinator
   | Digest.Digest
   | SecureRandom.SecureRandom
   | Signature.Signature
   | FileSystem.FileSystem
-  | HttpClient.HttpClient
-  | ProviderLatestVersions.ProviderLatestVersions
   | ModelCatalog.ModelCatalog
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
@@ -159,7 +97,9 @@ export type CodexDriverEnv =
   | ServerSecretStore.ServerSecretStore
   | ServerEnvironment.ServerEnvironmentIdentity
   | CodexInstallation.CodexInstallation
-  | CodexManagedTokenBroker.CodexManagedTokenBroker;
+  | CodexManagedTokenBroker.CodexManagedTokenBroker
+  | ManagedToolStore.ManagedToolStore
+  | ManagedToolsStateRef;
 
 export const CodexDriver: ProviderDriver<
   CodexSettings,
@@ -195,14 +135,14 @@ export const CodexDriver: ProviderDriver<
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const fileSystem = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
-    const host = yield* ProviderHost.ProviderHost;
-    const httpClient = yield* HttpClient.HttpClient;
-    const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const installation = yield* CodexInstallation.CodexInstallation;
+    const store = yield* ManagedToolStore.ManagedToolStore;
+    const stateRef = yield* ManagedToolsStateRef;
     const modelCatalog = yield* ModelCatalog.ModelCatalog;
     const currentCatalog = modelCatalog.current(DRIVER_KIND);
-    const processEnv = yield* withVendorCliInstallPath(
-      yield* mergeProviderInstanceEnvironment(environment, yield* HostProcess.Environment),
+    const processEnv = yield* mergeProviderInstanceEnvironment(
+      environment,
+      yield* HostProcess.Environment,
     );
     const environmentHome = processEnv.CODEX_HOME;
     const homeConfig =
@@ -220,11 +160,8 @@ export const CodexDriver: ProviderDriver<
     });
     const stampIdentity: typeof stampInstance = (draft) => ({
       ...stampInstance(draft),
-      // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
-      setup: {
-        canAuthenticate: true,
-        canInstall: ["", "codex"].includes(config.binaryPath.trim()),
-      },
+      // Settings → Tools installs Codex; there is no binary to set here.
+      setup: { canAuthenticate: true, canInstall: true },
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.mapError(
@@ -237,30 +174,16 @@ export const CodexDriver: ProviderDriver<
           }),
       ),
     );
-    const effectiveConfig = {
+    const effectiveConfig: CodexRuntimeSettings = {
       ...config,
       enabled,
-      binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
+      binaryPath: currentExecutablePath(store, "codex"),
       homePath: homeLayout.effectiveHomePath ?? "",
-      launchArgs: codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs),
-    } satisfies CodexSettings;
-    const resolveInstallation = yield* makeCachedProviderMaintenanceResolution(
-      resolveProviderMaintenanceCapabilitiesEffect(
-        makeCodexMaintenanceResolver(homeLayout.sharedHomePath),
-        {
-          binaryPath: effectiveConfig.binaryPath,
-          env: processEnv,
-          npmCacheDir: pathService.join(host.paths.providerStatusCacheDir, "npm"),
-        },
-      ).pipe(
-        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, pathService),
-      ),
-    );
-    const resolveMaintenance: typeof resolveInstallation = (options) =>
-      resolveInstallation(options).pipe(
-        Effect.map((capabilities) => withCodexNativeLatestVersion(capabilities, httpClient)),
+      launchArgs: `${CODEX_UPDATER_OFF_ARGS} ${codexHomeLaunchArgs(pathService, homeLayout, config.launchArgs)}`,
+    };
+    const resolveMaintenance = () =>
+      Effect.succeed(
+        makeManualOnlyProviderMaintenanceCapabilities({ provider: DRIVER_KIND, packageName: null }),
       );
 
     const orchestrationAdapter = yield* createCodexAdapterV2(
@@ -291,12 +214,32 @@ export const CodexDriver: ProviderDriver<
       ),
     );
 
-    const checkProvider = Effect.zipWith(
+    const probe = Effect.zipWith(
       checkCodexProviderStatus(effectiveConfig, undefined, processEnv),
       currentCatalog,
       (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
       { concurrent: true },
-    ).pipe(
+    );
+    // Without an active managed release there is nothing to probe: the status names the offer.
+    const notInstalledProvider = Effect.fn("CodexDriver.notInstalledProvider")(function* (
+      error: ManagedToolNotInstalledError,
+    ) {
+      const draft = yield* makePendingCodexProvider(effectiveConfig);
+      const catalog = yield* currentCatalog;
+      const message = yield* notInstalledMessage(error).pipe(
+        Effect.provideService(ManagedToolsStateRef, stateRef),
+      );
+      return stampIdentity({
+        ...applyCodexModelCatalog(draft, catalog),
+        installed: false,
+        version: null,
+        status: "error" as const,
+        message,
+      });
+    });
+    const checkProvider = resolveManagedExecutable("codex").pipe(
+      Effect.provideService(ManagedToolStore.ManagedToolStore, store),
+      Effect.matchEffect({ onSuccess: () => probe, onFailure: notInstalledProvider }),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, pathService),
@@ -323,16 +266,6 @@ export const CodexDriver: ProviderDriver<
         ),
       checkProvider,
       checkUsageLimits,
-      awaitEnrichmentOnRefresh: true,
-      enrichSnapshot: ({ snapshot, publishSnapshot }) =>
-        resolveMaintenance().pipe(
-          Effect.flatMap((maintenanceCapabilities) =>
-            enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenanceCapabilities),
-          ),
-          Effect.provideService(HttpClient.HttpClient, httpClient),
-          Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, latestVersions),
-          Effect.flatMap((enrichedSnapshot) => publishSnapshot(enrichedSnapshot)),
-        ),
     }).pipe(
       Effect.mapError(
         (cause) =>

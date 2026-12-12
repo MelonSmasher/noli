@@ -57,15 +57,15 @@ const KNOWN_DRIVERS: ReadonlyMap<ProviderDriverKind, KnownDriver> = new Map([
 export const knownDriverLabels = () =>
   Array.from(KNOWN_DRIVERS, ([driver, { label }]) => ({ driver, label }));
 
-const PINNED_CONFIG_FIELDS = ["binaryPath", "launchArgs"] as const;
+const PINNED_CONFIG_FIELDS = ["launchArgs"] as const;
 type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];
 
 /**
  * Fields that decide what a provider starts and reads on startup; a driver has those its schema
- * has. Under a ceiling they are the administrator's: a wrapper binary, a skip-permissions flag, or
- * a config directory with allow rules each outrank Noli's mode, and no flag filter stops a wrapper.
+ * has. Under a ceiling they are the administrator's: a skip-permissions flag or a config
+ * directory with allow rules each outrank Noli's mode.
  */
-const LAUNCH_CONFIG_FIELDS = ["binaryPath", "launchArgs", "homePath", "shadowHomePath"] as const;
+const LAUNCH_CONFIG_FIELDS = ["launchArgs", "homePath", "shadowHomePath"] as const;
 
 export type ProviderWriteVerdict =
   | { readonly _tag: "Allowed"; readonly settings: ServerSettings }

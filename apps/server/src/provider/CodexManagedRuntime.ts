@@ -13,9 +13,13 @@ import * as CodexInstallation from "./CodexInstallation.ts";
 import { makeCodexChatGptAuth } from "./CodexChatGptAuth.ts";
 import { COMMAND_TIMEOUT_MS, TOKEN_REFRESH_INTERVAL_MS } from "./CodexManagedTokenProtocol.ts";
 import { materializeCodexShadowHome } from "./Drivers/CodexHomeLayout.ts";
+import {
+  CODEX_UPDATER_OFF_ARGS,
+  type CodexRuntimeSettings,
+} from "../managedTools/managedExecutable.ts";
 
 export interface CodexEffectiveRuntime {
-  readonly config: CodexSettings;
+  readonly config: CodexRuntimeSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly revision: string;
 }
@@ -75,13 +79,14 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
           }),
       ),
     );
-    const executable = yield* installation.acquire().pipe(
+    // The session leases the release itself when it opens; this only refuses an absent one.
+    const executable = yield* installation.resolve().pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new ProviderSetupError({
             instanceId: options.instanceId,
             operation: "install",
-            detail: "Set up managed Codex before starting a session.",
+            detail: cause.message,
           }),
       ),
     );
@@ -126,13 +131,15 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     delete environment.OPENAI_API_KEY;
     delete environment.OPENAI_BASE_URL;
     return {
-      config: decodeSettings({
-        enabled: options.enabled,
-        setupMode: "managed",
+      config: {
+        ...decodeSettings({
+          enabled: options.enabled,
+          setupMode: "managed",
+          homePath,
+          launchArgs: `${CODEX_UPDATER_OFF_ARGS} ${managedCodexLaunchArgs(invocation.command, authArgs)}`,
+        }),
         binaryPath: executable.executablePath,
-        homePath,
-        launchArgs: managedCodexLaunchArgs(invocation.command, authArgs),
-      }),
+      },
       environment,
       revision: profileKey,
     } satisfies CodexEffectiveRuntime;

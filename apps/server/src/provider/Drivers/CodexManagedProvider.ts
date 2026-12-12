@@ -30,6 +30,8 @@ import {
 import { codexContinuationIdentity } from "./CodexHomeLayout.ts";
 import { withInstanceIdentity } from "@noli/provider-core/server/instanceIdentity";
 import { HttpClient } from "effect/http";
+import { currentExecutablePath } from "../../managedTools/managedExecutable.ts";
+import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 const DRIVER = ProviderDriverKind.make("codex");
 
 export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(function* (
@@ -41,6 +43,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const host = yield* ProviderHost.ProviderHost;
+  const store = yield* ManagedToolStore.ManagedToolStore;
   const runtime = yield* makeCodexManagedRuntime({
     instanceId,
     enabled,
@@ -260,7 +263,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     ),
   );
   const nativeGeneration = yield* makeCodexTextGeneration(
-    config,
+    { ...config, binaryPath: currentExecutablePath(store, "codex") },
     undefined,
     snapshot.getSnapshot,
     resolveRuntime,
@@ -317,13 +320,16 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
                   ),
                 ),
               onSuccess: (effective) =>
-                probeCodexSkillsForCwd({
-                  binaryPath: effective.config.binaryPath,
-                  homePath: effective.config.homePath,
-                  launchArgs: effective.config.launchArgs,
-                  cwd,
-                  environment: effective.environment,
-                }).pipe(
+                runtime.installation.acquire().pipe(
+                  Effect.flatMap((executable) =>
+                    probeCodexSkillsForCwd({
+                      binaryPath: executable.executablePath,
+                      homePath: effective.config.homePath,
+                      launchArgs: effective.config.launchArgs,
+                      cwd,
+                      environment: effective.environment,
+                    }),
+                  ),
                   Effect.flatMap((skills) =>
                     snapshot.getSnapshot.pipe(Effect.map((draft) => ({ ...draft, skills }))),
                   ),

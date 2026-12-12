@@ -295,6 +295,13 @@ export class ManagedToolStore extends Context.Service<
       ManagedToolStoreError | ManagedToolMissingError | ManagedToolDamagedError,
       Scope.Scope
     >;
+    /**
+     * `<base>/managed/<tool>/current`, which always names the active release's `files/`: a path
+     * that stays valid across updates for callers that hold a string. Pins nothing; `lease` does.
+     */
+    readonly currentDirectory: (tool: string) => string;
+    /** Points `current` at the active release again, as after a crash between the two writes. */
+    readonly syncCurrent: (tool: string) => Effect.Effect<void, ManagedToolStoreError>;
   }
 >()("noli/managedTools/ManagedToolStore") {}
 
@@ -406,12 +413,18 @@ const sameStamp = (a: Stamp, b: Stamp) =>
   a.ctimeMs === b.ctimeMs &&
   a.mode === b.mode;
 
+const managedToolsDirectory = (baseDir: string) => NodePath.join(baseDir, "managed");
+
+/** `<base>/managed/<tool>/current`, which follows the active release; usable without the store. */
+export const currentToolDirectory = (baseDir: string, tool: string) =>
+  NodePath.join(managedToolsDirectory(baseDir), tool, "current");
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = yield* HostProcess.Platform;
-  const managedDir = NodePath.join(config.baseDir, "managed");
+  const managedDir = managedToolsDirectory(config.baseDir);
   const leases = new Map<string, number>();
   // Executable path -> the stamp it had when its bytes last matched; bounded, oldest out first.
   const verified = new Map<string, { readonly sha256: string; readonly stamp: Stamp }>();
@@ -541,6 +554,25 @@ const make = Effect.gen(function* () {
       throw error;
     }
     await syncDir(root);
+    await linkCurrent(tool, record.active.release);
+  }
+
+  /** Replaces the `current` link in one rename; it is the store's own pointer, never a trust input. */
+  async function linkCurrent(tool: string, release: string | null): Promise<void> {
+    const root = toolRoot(tool);
+    const target = NodePath.join(root, "current");
+    if (release === null) {
+      await NodeFSP.rm(target, { force: true });
+      return;
+    }
+    const temp = NodePath.join(root, `.current-${NodeCrypto.randomUUID()}`);
+    await NodeFSP.symlink(NodePath.join("releases", release, "files"), temp);
+    try {
+      await NodeFSP.rename(temp, target);
+    } catch (error) {
+      await NodeFSP.rm(temp, { force: true });
+      throw error;
+    }
   }
 
   async function prepareRoot(tool: string): Promise<void> {
@@ -603,7 +635,8 @@ const make = Effect.gen(function* () {
       if (
         entry.name.startsWith(".preparing-") ||
         entry.name.startsWith(".active-") ||
-        entry.name.startsWith(".lock-")
+        entry.name.startsWith(".lock-") ||
+        entry.name.startsWith(".current-")
       ) {
         await NodeFSP.rm(NodePath.join(root, entry.name), {
           recursive: entry.isDirectory(),
@@ -876,7 +909,23 @@ const make = Effect.gen(function* () {
     },
   );
 
-  return ManagedToolStore.of({ inspect, install, rollback, lease });
+  const syncCurrent: ManagedToolStore["Service"]["syncCurrent"] = Effect.fn(
+    "ManagedToolStore.syncCurrent",
+  )(function* (tool) {
+    yield* checkTool(tool);
+    if (!(yield* attempt(tool, "read", () => isRealDirectory(toolRoot(tool))))) return;
+    const record = yield* attempt(tool, "read", () => readRecord(tool));
+    yield* attempt(tool, "publish", () => linkCurrent(tool, record?.active.release ?? null));
+  });
+
+  return ManagedToolStore.of({
+    inspect,
+    install,
+    rollback,
+    lease,
+    currentDirectory: (tool) => currentToolDirectory(config.baseDir, tool),
+    syncCurrent,
+  });
 });
 
 export const layer = Layer.effect(ManagedToolStore, make);
