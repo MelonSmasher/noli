@@ -89,6 +89,10 @@ async function keychainSnapshot() {
 }
 const keychainBefore = process.platform === "darwin" ? await keychainSnapshot() : null;
 
+// A renewal below replaces each record's `previous`, and the two tokens of one account can expire
+// minutes apart; keep the replaced tokens from before it, so (c2) still finds the expired one.
+const replacedBefore = [];
+for (const label of ["a", "b"]) replacedBefore.push((await readVault("claude", label))?.previous);
 const fresh = {};
 for (const label of ["a", "b"]) {
   const result = await ensureFresh("claude", label, { force: args["force-refresh"] === true });
@@ -248,18 +252,18 @@ if (anyAccount) {
       timedOut: bad.timedOut,
     }),
   );
-  const expired = [fresh.a, fresh.b].find(
-    (record) => record?.previous?.expiresAt && record.previous.expiresAt < Date.now(),
+  const expired = [...replacedBefore, fresh.a?.previous, fresh.b?.previous].find(
+    (previous) => previous?.expiresAt && previous.expiresAt < Date.now(),
   );
   if (expired) {
-    const auth = claudeAccessEnv({ data: expired.previous.data });
+    const auth = claudeAccessEnv({ data: expired.data });
     const old = await turn("expired token", auth, "Reply with OK only.");
     criteria.push(
       criterion("(c2) an expired token fails cleanly", cleanFailure(old), {
         exitCode: old.exitCode,
         errorClass: old.errorClass,
         ms: old.ms,
-        expiredAt: new Date(expired.previous.expiresAt).toISOString(),
+        expiredAt: new Date(expired.expiresAt).toISOString(),
       }),
     );
   } else {
