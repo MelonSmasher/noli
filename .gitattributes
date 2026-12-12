@@ -8,3 +8,6 @@ packages/source-control-github/schema/** linguist-generated
 packages/issue-tracker-linear/schema/** linguist-generated
 apps/server/schema/** linguist-generated
 **/*.graphql.ts linguist-generated
+# Noli source kept byte-for-byte for the port, and the git bundle that restores its branch.
+.noli-prototype/reference/** -text linguist-vendored
+*.bundle binary

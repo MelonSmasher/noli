@@ -187,6 +187,8 @@ export default defineConfig({
       "packages/source-control-github/schema/**",
       "apps/server/schema/**",
       "*.icon/**",
+      // Byte-for-byte copies of Noli source kept for the port; reformatting would change them.
+      ".noli-prototype/reference/**",
     ],
     sortPackageJson: {},
     overrides: [
@@ -211,6 +213,7 @@ export default defineConfig({
       "**/*.graphql.ts",
       "packages/source-control-github/schema/**",
       "apps/server/schema/**",
+      ".noli-prototype/reference/**",
     ],
     plugins: ["eslint", "oxc", "react", "unicorn", "typescript"],
     jsPlugins: ["./oxlint-plugin-t3code/index.ts", "@shadcn/lint"],

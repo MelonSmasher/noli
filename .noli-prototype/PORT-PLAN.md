@@ -13,7 +13,8 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   2. The owner set the harness direction: a short list of managed harnesses, and no OMP. Section 5.6 is new.
   3. Mesh SSH moved from "not ported" to the port list (sections 5.2 and 12).
   4. The owner answered six of the open decisions. Section 16 records them, and sections 5.2, 5.5, 5.6 and 8 follow them.
-  5. Noli's Antigravity sign-in work, on an unpushed branch, was read and folded into sections 5.4, 5.6, 6.1 and 15.
+  5. Noli's Antigravity sign-in work, on an unpushed branch, was read and folded into sections 5.4, 5.6, 6.1 and 15. It is now kept in this repository (`.noli-prototype/reference/antigravity/`).
+  6. The owner answered the remaining decisions: stable releases only, seamless switching, no approvals, Noli identity only, mobile outside this repository. Sections 5.7, 6.3, 7, 10, 14 and 16 follow them.
 
 ## 1. The decisions this plan makes
 
@@ -26,10 +27,12 @@ Each is argued in the section named. Section 16 records what the owner has decid
 5. **Fleet replication is a new protocol in the fork.** It keeps Noli's design and does not interoperate with Noli 0.1.x servers. Existing installs are replaced by clean installs (section 5.5).
 6. **Forge: keep T3's source-control packages, and make `gh` and `glab` managed tools** with private config directories and replicated credentials. Noli's forge crate and Tasks are not ported (section 7).
 7. **Auto-update: port Noli's desktop updater to Electron**, with its release feed, signed manifest, install journal and health check. T3's `electron-updater` flow is not restored (section 8).
-8. **Mobile: T3's `apps/mobile`, with the Mesh runtime module taken from noli-mobile** (section 10).
-9. **Prewalk becomes a plan-then-implement handoff at a turn boundary** (section 6.6).
-10. **Replay the prototype onto current upstream before anything else** (section 14).
-11. **New code goes in new directories**, with thin seams in upstream files (section 14).
+8. **Prewalk becomes a plan-then-implement handoff at a turn boundary** (section 6.6).
+9. **Stay on upstream's stable releases.** The prototype is already on the latest one, v0.1.15. Merge each later stable release; never `main` or a nightly (section 14).
+10. **Noli identity only.** No T3 name, mark, identifier, path or host in the product. Credit appears only where it is required (section 5.7).
+11. **Keep work moving.** When a provider runs out, the request continues on the next one with a quiet notice, not an error and a halt (section 6.3). Forge writes ask for no approval (section 7).
+12. **New code goes in new directories**, with thin seams in upstream files (section 14).
+13. **Mobile is built outside this repository**, on T3's mobile app (section 10).
 
 ## 2. The structural difference
 
@@ -54,7 +57,7 @@ What follows from this:
 
 | Id | Workstream | Size | Needs | Section |
 |---|---|---|---|---|
-| B | Base: replay on upstream, CI, tests, branding, rules | L | | 5.1, 14 |
+| B | Base: Noli identity, CI, tests, rules | L | | 5.1, 5.7, 14 |
 | HS | Harness set: remove unsupported drivers; managed homes, settings and sign-in for seven harnesses | L | B | 5.6 |
 | P | macOS and Windows | L | B | 9 |
 | U | Auto-update: Noli's updater on Electron, release signing and qualification, managed tools | L | B, P (signing) | 8 |
@@ -68,20 +71,18 @@ What follows from this:
 | AM | Auto model selection | M | AC | 6.5 |
 | PW | Prewalk | M | FB (shares the handoff path) | 6.6 |
 | FG | Forge on managed `gh` and `glab` | L | MT, AR | 7 |
-| MO | Mobile | XL | MR, P (macOS build host) | 10 |
 | RA | Radio | S | B | 11 |
 
 ## 4. Order of work
 
 | Milestone | Contents | Outcome |
 |---|---|---|
-| M0 | B, HS (removal only), and spikes S1 to S4 and S9 to S13 (section 15) | The prototype on current upstream with the unsupported drivers gone, CI green and the risky assumptions tested |
+| M0 | B (including the Noli identity change), HS (removal only), and spikes S1 to S4, S6 and S9 to S13 (section 15) | The prototype under Noli's identity, on upstream's latest stable release, with the unsupported drivers gone, CI green and the risky assumptions tested |
 | M1 | P, U | A signed, self-updating desktop app on Linux, macOS and Windows that pairs over Mesh |
 | M2 | MR, MT, FJ (policy domain only) | Paired machines share settings; tools install themselves |
 | M3 | AC, AR, HS (managed homes and settings) | Sign in once, in Noli; every paired machine can use the account; harness settings live in Noli; switch accounts by hand |
 | M4 | FB, AE, AM, PW | Turns move to another account or model by themselves |
 | M5 | FG | `gh` and `glab` work on every paired machine with no local login |
-| M6 | MO | Phone app |
 | Any time after M0 | RA | Radio. It touches nothing else and is a good first change |
 
 M1 comes before the feature work because every later milestone ships through the updater, and because Windows and macOS shape the IPC and signing choices.
@@ -92,7 +93,7 @@ M1 comes before the feature work because every later milestone ships through the
 
 These are in REPORT.md and must be closed before the fork is more than a prototype:
 
-- 608 standalone "T3" mentions remain. The wordmark component and the `assets/` icons are still T3's. `TRADEMARK.md` requires the fork's own branding.
+- The product still carries T3's identity in its source. The build-time rename covers only what the user reads. Section 5.7 replaces it.
 - Tests for removed features do not typecheck: server 374 errors, client-runtime 330, shared 20, desktop 17, contracts 14, web about 10. No test suite has been run.
 - `scripts/build-desktop-artifact.ts` has 7 type errors and does not ship the Mesh helper.
 - All of `.github/workflows/` was removed.
@@ -240,7 +241,7 @@ Replication of state between paired machines. Port the design of `noli:crates/no
 
 Noli's `staging` reaches subscriptions only through Claude Code and Codex (`noli:docs/gateway/inventory.md:8-11`); its Gemini and xAI support is metered API keys. Antigravity is the exception described next. For Grok Build, Muse Code, Kiro and fx, Noli has no sign-in code to port, and that work starts from T3's drivers.
 
-**Antigravity sign-in already exists in Noli.** It is on branch `noli/a188f49abd4f`, commit `c04397e`: 12 commits on top of `staging`, never pushed. `agy:` below means a path at that commit. The work added Antigravity to Noli's gateway as a third official client; the thread that did it stopped when this fork was chosen.
+**Antigravity sign-in already exists in Noli.** It is on branch `noli/a188f49abd4f`, commit `c04397e`: 12 commits on top of `staging`, never pushed. `agy:` below means a path at that commit. The work added Antigravity to Noli's gateway as a third official client; the thread that did it stopped when this fork was chosen. The files that matter are copied into this repository, with a bundle that restores the whole branch: `.noli-prototype/reference/antigravity/`, described by its `SOURCE.md`.
 
 | Piece | How it works | Source |
 |---|---|---|
@@ -276,7 +277,18 @@ What the fork should take from it:
 - **These are client internals, not documented interfaces:** the token file's path and format and the `AGY_CLI_*` switches. Pin the client version and fail closed when a release changes them.
 - **Terms.** Noli's notes record that Google's terms restrict this use, and that the owner accepted that for their own accounts, which is not Google's permission (`agy:docs/gateway/inventory.md:283-287`). That carries over unchanged.
 
-The branch exists only in the owner's local Noli repository. Push it before the port starts, or this section's sources cannot be read.
+**How the fork adopts it.** The copied worker is plain JavaScript on Node built-ins, and its 24 tests pass from the reference directory. Port its sign-in half into the account service of section 6.1 and carry its four sign-in tests along.
+
+| Step | Change in the fork | Taken from |
+|---|---|---|
+| Profile | `antigravityEnvironment` (`apps/server/src/provider/antigravityAuthSupport.ts:200-240`): a private `HOME`, the ambient Google variables removed, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`. Drop the SSH pretence. Drop `GEMINI_HOME` if spike S9 shows the client's ACP server reads the same token file | `nativeEnv`, lines 185-198 |
+| Sign-in | `codeLogin` (`apps/server/src/provider/Drivers/AntigravityDriver.ts:819-860`) runs `login --no-browser`. T3's screen for the Google link and the pasted code stays | `login`, `loginInput`, lines 1163-1226 |
+| After sign-in | Run the quota read and show Google's verification link if it asks for one. Read the token file into the vault, then delete it from the sign-in profile | `usage`, `credentials`, lines 676-699 and 1255-1260 |
+| Launch | Write the token file, without its refresh token, into the session's profile | `importCredentials`, lines 1261-1275 |
+| Refresh | The lease holder keeps its own profile: mark the token expired, run the quota read, confirm the access token changed | `refresh`, lines 1227-1254 |
+| Quota | Map the four groups onto T3's usage windows (`apps/server/src/provider/Drivers/AntigravityUsage.ts`) | `quotaGroups`, lines 485-493 |
+
+T3's driver also offers an API key and two Google Cloud sign-ins for this client (`packages/contracts/src/settings.ts:909-952`). The API key becomes an API-key account. The two Cloud methods are left out of the first version.
 
 **What "managed" changes in the fork.**
 
@@ -297,6 +309,49 @@ The branch exists only in the owner's local Noli repository. Push it before the 
 - Threads on a removed driver stay readable. T3 already does this for its retired Grok integration (`apps/server/src/provider/ProviderInstanceRegistry.ts:313-314`).
 - The prototype's end-to-end check uses a local ACP test agent through the registry driver. Move it to a test-only driver (`packages/provider-testing`) before the registry goes.
 - Each removed package turns later upstream edits to it into deletion conflicts. The deletion script of section 14 absorbs them.
+
+### 5.7 Noli identity (workstream B)
+
+**Decided by the owner.** There is no T3 identity anywhere in the product, and credit appears only where it is required. Where a naming choice comes up, it becomes Noli's without asking.
+
+**What is there today**, in tracked files outside `docs/` and tests. The counts include `apps/mobile` and `apps/mobile-nitro`, which leave this repository (section 10).
+
+| Identity | Hits | Files | Becomes |
+|---|---|---|---|
+| Product name "T3 Code" | 4,251 | 539 | Noli |
+| Package scope `@t3tools/` | 9,422 | 3,501 | `@noli/` |
+| Environment prefix `T3CODE_` | 464 | 120 | `NOLI_` |
+| Home directory `~/.t3` | 148 | 49 | `~/.noli` |
+| `x-t3-` headers and `t3_` identifiers | 1,218 | 186 | `x-noli-`, `noli_` |
+| Names with a `t3-` prefix | 1,598 | 526 | `noli-` |
+| Hosts `t3.codes`, `t3.gg`, `t3tools.com` | 132 | 75 | Removed, or Noli's |
+| `/.well-known/t3/` | 19 | 16 | `/.well-known/noli/` |
+| URL scheme `t3code://` | 7 | 7 | `noli://` |
+| Wordmark and mark components | 20 | 11 | Noli's mark |
+| Desktop app id `com.t3tools.t3code` | | `scripts/build-desktop-artifact.ts:60` | `codes.noli` |
+| CLI command `t3` | | | `noli` |
+
+**How.** One script, `scripts/rebrand.ts`, driven by one mapping table: content replacements, path renames, and a list of files to delete (T3's `assets/`, the wordmark component, `TRADEMARK.md`). The same input tree must always give the same output tree. It replaces the build-time rename (`scripts/lib/product-name.ts`), which is deleted.
+
+**Why a script and not a one-time edit.** A hand-made rename across 3,501 files would conflict with every upstream release. Section 14 runs the script on each upstream release before merging it, so the rename never meets itself in a merge.
+
+**What the rename forces:**
+
+- Translations are keyed by a hash of the English text, so every renamed string gets a new key. Regenerate all locales in the same change.
+- `apps/desktop/src/app/DesktopUserData.ts` and `DesktopLegacyLocalStorage.ts` migrate a T3 user's data, which is why the build-time rename skipped them. There are no T3 installs to migrate. Delete that code.
+- `~/.noli` and `codes.noli` are what Noli 0.1.x uses. The owner clean-installs, so nothing is migrated. The app must still refuse to start on a data directory written by Noli 0.1.x and say so; it must not open or overwrite it.
+- Agents see the name too: the MCP server and its tool descriptions name the product.
+- The lint plugin `oxlint-plugin-t3code` and its `t3code/` rule names are renamed with everything else.
+
+**Credit that stays, because it is required:**
+
+- `LICENSE` keeps T3 Tools' copyright line and the MIT text, with Noli's copyright line added. The MIT licence requires that notice in every copy.
+- The licences panel and the third-party notices list T3 Code under MIT with the same notice.
+- `README` and a `NOTICE` file carry one factual sentence: Noli is based on the MIT-licensed source of T3 Code, is unofficial, and is not affiliated with T3 Tools, Inc. T3's trademark policy allows that plain-text statement and requires the word "unofficial" wherever its name appears.
+
+Nothing else names T3: not the UI, the installers, the CLI, package names, protocol names or the documentation.
+
+**A check that keeps it so.** CI searches the source and the built app for T3 identity and fails on anything outside those three places.
 
 ## 6. Provider accounts and routing
 
@@ -398,9 +453,20 @@ Roles in the fork: `default` (threads), `title` and `commit` (today's `textGener
    - the next model in the chain on the same driver: `switch_model_in_session` or `restart_and_resume`;
    - the next model on another driver: `create_with_handoff`, which replays a budgeted transcript (`apps/server/src/orchestration-v2/ContextHandoffService.ts:511`).
 2. Dispatch a continuation that names the failed run. Generalise `usageLimitContinuationOfRunId`; the guard near `Orchestrator.ts:7790` refuses a continuation on a different selection `[INFERENCE]`.
-3. Record the reason on the new run and show a read-only timeline row.
+3. Record the reason on the new run and show one quiet, read-only timeline row (below).
 
 `ProviderSwitchService.plan` (`ProviderSwitchService.ts:64`) and `decideProviderSessionTransition` (`ProviderSessionTransitionPolicy.ts:32`) already choose between those transitions.
+
+**Keep work moving.** This is the owner's first priority for routing. A provider that runs out must not stop a thread.
+
+- The turn that hit the limit ends as moved, not as failed. There is no error banner, no red state and nothing to click.
+- One compact row says what happened and what happens next, for example "Claude (work) reached its limit. Continuing on Codex." It shows the reset time and takes no input.
+- The continuation starts by itself as a new turn on the next provider and picks the request up where it stopped.
+- The thread stays "working" in the sidebar across the switch. The composer shows the new provider and account.
+- No error notification is sent for a turn that was moved.
+- An error appears only when nothing can serve: every account and every fallback is spent or refused. The thread then says when the earliest one resets and resumes by itself at that time, which T3 already does (`UsageLimitRecoveryWorker`).
+
+T3 today ends such a turn as failed, with class `usage_limit`, and shows it as an error. That presentation is the part that changes: a moved turn does not set the thread's last error (`apps/server/src/orchestration-v2/ProjectionStore.ts:2510,6055`).
 
 **Limits.**
 
@@ -408,8 +474,8 @@ Roles in the fork: `default` (threads), `title` and `commit` (today's `textGener
 - Skip a fallback that cannot serve: all its accounts refuse, or it cannot be routed. The failure that triggered the fallback stays the reported one (`noli:crates/noli-gateway/src/exec/engine.rs:326-335`).
 - No fallback on `validation_error`, with one exception to carry over. Anthropic answers an API key that has no credit with HTTP 400 `invalid_request_error`. Noli treats that as quota exhausted and moves to another account (`noli:crates/noli-gateway/src/exec/error.rs:103-118`). Classify it as `usage_limit` in the Claude adapter.
 - No fallback on `permission_error` that is not an auth failure.
-- A cross-driver handoff is refused while the thread has live background work (`Orchestrator.ts:9024-9042`). Then wait, or stay.
-- If nothing is eligible, T3's wait-for-reset behaviour applies unchanged.
+- A cross-driver handoff is refused while the thread has live background work (`Orchestrator.ts:9024-9042`). Wait for that work, then move, without asking. The quiet row says it is waiting.
+- If nothing is eligible, T3's wait-for-reset behaviour applies, as described above.
 - Switch back: at the next user turn the resolver returns to the primary once its cooldown has passed, unless `switchBack` is `never`.
 
 In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the gateway; OMP implements them. The fork implements them itself.
@@ -514,7 +580,7 @@ One thing Noli does do for the CLIs: it points managed agent sessions at the use
 - Releases and tags, attestations, variables, boards, work items and CI-log consent.
 - Tasks: admission, manual Start, schedules, watchers, dispatcher, coordinator, snapshots. T3's workflows are the replacement.
 
-If write approval is wanted later, it belongs in `McpToolAccess.writesWithCapability` with the prompt in the message dock. It would not cover an agent running `gh` in a shell.
+**No approval prompts.** Decided by the owner: forge writes are frictionless, as in T3. No gate is added to the write tools.
 
 ## 8. Auto-update (workstream U)
 
@@ -630,34 +696,26 @@ Upstream T3 builds for both (`PLATFORM_CONFIG` at `scripts/build-desktop-artifac
 
 **CI.** Restore the base workflows with a matrix like Noli's (`noli:.github/workflows/desktop-artifacts.yml`: macOS arm64 and x86_64, Linux amd64 and arm64, Windows x86_64). On each, run the prototype's checks against the packaged app: `.noli-prototype/checks/mesh-api.mjs` pair, route, revoke and helper-stop.
 
-## 10. Mobile (workstream MO)
+## 10. Mobile (outside this repository)
 
-**What exists.**
+**Decided by the owner.** The phone app will be based on T3's mobile app, and it is not built in this repository.
 
-- `apps/mobile` (Expo 58, React Native 0.88.1, 1,994 files) and `apps/mobile-nitro` (a UI trial, 1,035 files). Both are outside the workspace and still import relay modules the fork deleted. Pairing is by link, QR code or T3 Connect; pushes go through the relay.
-- noli-mobile (Expo 58.0.22, React Native 0.88.1): about 130k lines of app code on Noli's protocol, and native modules `noli-runtime`, `noli-terminal`, `noli-radio`, `noli-vault`, `noli-qr-scanner`, `noli-voice` and others.
-- Mesh Core's phone mode: a controller-only node behind a C interface (`mesh-core:bindings/c/noli_mesh.h`), shipped as an iOS xcframework (iOS 17 or later) and an Android AAR (API 26 or later).
+**In this repository:**
 
-**Decision.** Use `apps/mobile` as the app. It already speaks the fork's protocol through `packages/client-runtime`. noli-mobile's app code speaks Noli's protocol through the Rust `noli-client-mobile`, which cannot talk to a T3 server. Take from noli-mobile the Mesh half of `modules/noli-runtime`, the QR scanner, and the brand assets. Both apps are on the same Expo and React Native versions. Leave `apps/mobile-nitro` out of the workspace and untouched.
+- `apps/mobile` (1,994 files) and `apps/mobile-nitro` (1,035 files) are outside the workspace and import modules the fork deleted. Once the mobile repository has taken its copy, they go on the deletion list of section 14.
+- The Mesh session route stays stable for the phone: `POST /api/mesh/session` (`apps/server/src/mesh/Mesh.ts:94-127`).
+- `packages/client-runtime` and `packages/contracts` must be usable from the mobile repository at each release.
+- The desktop shows the QR pairing hint (section 12, item 6).
+- Phones get the pairing role without a shell (section 5.2).
 
-**Pieces.**
+**Notes kept for that work**, from reading both codebases:
 
-1. **Mesh node module.** From `noli-mobile:modules/noli-runtime`: `ios/{MeshCore,MeshRuntime,MeshRuntime+Node,MeshRuntime+Lifecycle,KeyProtector}.swift`, `android/.../{NoliMeshRuntime,NoliMeshNative,KeystoreKeyProtector,NetworkReporter}.kt`, `android/src/main/cpp/noli_runtime_jni.c` and `mesh-core.lock.json`. Leave out the Rust client parts (`ClientFacade.kt`, `MeshRuntime+Client.swift`, `RustFutures.swift`, `client-mobile.lock.json`).
-2. **Loopback forwarder in native code.** `noli_mesh_dial` returns a socket descriptor and binds no port (`noli_mesh.h:389`). The module listens on `127.0.0.1` and dials once per accepted connection: a port of `apps/server/src/mesh/MeshForward.ts:41-64`. `apps/mobile/modules/t3-preview-tunnel` has the same kind of listener (`ios/T3SocksListener.swift`), including a restart on the same port after iOS suspends it.
-3. **Session.** `POST /api/mesh/session` over one dialled stream, as `apps/server/src/mesh/Mesh.ts:94-127` does.
-4. **Registration.** Emit a `BearerConnectionRegistration` with connection id `mesh:<instanceId>`, as the web client does (`apps/web/src/connection/platform.ts:269-292`). `BearerConnectionProfile` accepts only loopback URLs (`packages/client-runtime/src/connection/catalog.ts:18,28`), which the forwarder satisfies. `packages/client-runtime` needs no change; cleartext loopback is already allowed on both systems.
-5. **Pairing screens.** Discover, start, show the emoji, confirm within 120 s. The QR hint only preselects a machine. Its decoder is `noli:packages/contracts/src/pairing-hint.ts` (118 lines, plain TypeScript); the encoder is `noli:crates/noli-mesh/src/pairing_hint.rs`, which the desktop side needs (section 12, item 6).
-6. **Remove.** Clerk and relay code in `apps/mobile/src/connection/platform.ts:71-171`, relay push registration (`features/agent-awareness/remoteRegistration.ts:15-21`), and link pairing through the deleted `ConnectionOnboarding.registerPairing`. Add the app to the workspace.
-
-**Rules from Mesh Core.**
-
-- One Go runtime and one open node per process. Do not link `libtailscale` or a second Go library.
-- The node needs a key protector (Keychain or Android Keystore) and a state directory excluded from backup.
-- Android must report its network before the first enable and on every change. iOS reports an empty object on each path change.
-- On background, suspend within 60 s; every open connection then ends. On foreground, resume and re-open.
-- Every call except three may block. Keep them off the UI and JavaScript threads.
-
-**Not in the first version.** Remote push notifications: they went through T3's relay, and noli-mobile has none either. Forge sign-in on the phone, which Noli also refuses. Radio on the phone: `noli-mobile:modules/noli-radio` can follow.
+- The phone is a Mesh controller only. Mesh Core ships that mode as an iOS xcframework (iOS 17 or later) and an Android AAR (API 26 or later), behind a C interface (`mesh-core:bindings/c/noli_mesh.h`).
+- Take the Mesh half of `noli-mobile:modules/noli-runtime`, and leave its Rust client parts. noli-mobile's app code speaks Noli's old protocol and cannot talk to this server.
+- `noli_mesh_dial` returns a socket and binds no port. The native module needs a loopback listener that dials once per connection: a port of `apps/server/src/mesh/MeshForward.ts:41-64`. T3's mobile app has the same kind of listener in its preview-tunnel module.
+- With that listener, `packages/client-runtime` needs no change: register the paired machine as a bearer connection on a loopback URL, as the web client does (`apps/web/src/connection/platform.ts:269-292`).
+- Remove T3's account and relay code from the app, and its relay push notifications. Nothing replaces remote push in the first version.
+- Mesh Core's rules: one Go runtime and one node per process; a key protector and a state directory kept out of backups; Android reports its network before the first enable; suspend within 60 s of going to the background.
 
 ## 11. Radio (workstream RA)
 
@@ -708,16 +766,22 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 
 ## 14. Upstream sync
 
-The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial merge of upstream `main` at `be97dbc7`, 1,206 commits later, conflicted in 314 paths: 225 were upstream edits to files the fork deleted, and 89 were content conflicts with 180 hunks.
+The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial merge of upstream `main` at `be97dbc7`, 1,206 commits later, conflicted in 314 paths: 225 were upstream edits to files the fork deleted, and 89 were content conflicts with 180 hunks. That is the cost a careless merge pays, and the reason for the rules below.
 
-- **Replay first.** Each week adds divergence, and this plan edits the files upstream changes most. Do it in M0, before any feature.
-- **Script the deletions.** The 225 delete conflicts resolve the same way every time. Keep a list of removed paths and a script that re-applies it after each merge.
+- **Follow stable releases only.** Decided by the owner. Upstream's latest stable release is v0.1.15, published 2026-12-08, and it is the prototype's base. There is nothing to replay today. Upstream `main` and its nightlies (several a day, now at `v0.1.16-nightly`) are never merged. The first merge is v0.1.16 when it is released.
+- **Rename upstream, then merge.** Keep three branches:
+  1. `upstream/stable`: upstream's stable tags, untouched.
+  2. `upstream/noli`: one commit per stable tag. Its tree is `scripts/rebrand.ts` (section 5.7) applied to that tag, and its parent is the previous such commit.
+  3. The fork's own branch, which merges `upstream/noli`.
+
+  The merge base is then the previous renamed release, so the rename never conflicts with itself. Only real overlaps between upstream's changes and the fork's are left.
+- **Starting point.** The first `upstream/noli` commit is the script applied to v0.1.15. The fork's first commit on top of it is the script applied to the prototype's tree.
+- **Script the deletions.** The 225 delete conflicts resolve the same way every time. Keep one list of removed paths, including the removed drivers (section 5.6) and the mobile apps (section 10), and a script that re-applies it after each merge.
 - **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managed}`, `apps/web/src/{mesh,radio}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
 - **Own storage.** A separate SQLite file for fork tables (section 5.5).
-- **Rename at build time**, as now (`scripts/lib/product-name.ts`). Upstream spells "T3 Code" 773 times in 321 files.
 - **Contracts.** Prefer optional fields to new variants in shared schemas.
-- **Cadence.** Merge on a schedule with `git rerere` on. If it stops paying, declare a hard fork and rename identifiers once.
-- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. Decide whether the fork's branch follows the same flow.
+- **At each stable release:** import the tag, run the script, merge, run the gates, release. Keep `git rerere` on.
+- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`.
 
 ## 15. Spikes to run in M0
 
@@ -730,8 +794,7 @@ Each is small, and each can change a design above.
 | S3 | Windows: Node serves the ingress pipe and creates its key file | The helper accepts both | A small native addon, or the helper serves ingress |
 | S4 | `gh` and `glab` in private profiles written from the vault | No keyring or D-Bus use; the access-only profile works; the refresh profile rotates the GitLab token | GitLab accounts are tokens only |
 | S5 | Claude Agent SDK: change model inside a running turn | The model changes without a restart | Prewalk stays at the turn boundary |
-| S6 | Replay the prototype on upstream `main` | The gates in `checks/gate.mjs` and the Mesh checks pass | Stay on v0.1.15 and accept a hard fork |
-| S7 | Phone: the loopback forwarder across suspend and resume | Connections recover without a new pairing | A custom socket transport in `packages/client-runtime` |
+| S6 | The rebrand script: apply it to v0.1.15 and to the prototype's tree, then rehearse one merge with it against the newest nightly | The gates in `checks/gate.mjs` and the Mesh checks pass on the renamed tree; the rehearsal conflicts only where the fork changed the same code | Fix the mapping table; widen the deletion list |
 | S8 | Updater against a loopback feed, as Noli qualifies it: an older packaged build updates to a newer one on each of the three systems, helper inside | Each installs, relaunches and passes the health check; the helper still runs; an interrupted install shows the recovery notice | Per-system fixes before M1 closes; `electron-updater` for macOS only |
 | S9 | Antigravity, the two things Noli's real-account run did not cover: write an exported token file into a fresh profile on a second machine; and rewrite the access token in a profile while its client is running a turn | Sessions run on the second machine with nothing in the OS keyring; the running client picks up the new token, or fails in a way the server can resume from | Renew only between turns and resume natively; if the second machine fails, Antigravity accounts are "This machine only" |
 | S10 | Grok Build: a managed `CURSOR_CONFIG_DIR` with the account key in `CURSOR_API_KEY` | Sessions run with nothing read from the user's own config; the key works on a second machine | Grok Build accounts are "This machine only" |
@@ -751,13 +814,16 @@ Each is small, and each can change a design above.
 | Mesh Core | May change, on a dedicated branch |
 | Releases | Published to `MelonSmasher/noli` |
 | Existing installs and fleets | Clean installs. No importer and no in-place migration |
+| Base | Upstream's latest stable release. The prototype is already on it (v0.1.15) |
+| Upstream | Merge at each stable release |
+| Account switching | Per turn, and seamless: a quiet notice and an automatic continuation on the next provider, never an error and a halt. Keeping work moving comes first |
+| Mobile | Based on T3's mobile app, outside this repository |
+| Forge writes | No approval |
+| Identity | Noli only, with credit only where required. Not to be asked again: when in doubt, it becomes Noli's |
+| Antigravity sign-in | Kept in this repository and adopted by the fork's driver (section 5.6) |
 
-**Still open:**
+**Assumed, not asked:**
 
-1. **Base.** Replay onto upstream `main` now (recommended), or stay on v0.1.15?
-2. **Upstream.** Keep merging, or declare a hard fork after M1?
-3. **Routing grain.** Accept turn-level switching (planned), or pay for the gateway sidecar?
-4. **Mobile.** T3's app with noli-mobile's Mesh module (recommended), or keep noli-mobile's UI and rewrite its data layer?
-5. **Forge writes.** No approval, as in T3 (planned), or an approval gate on the write tools?
-6. **Identifiers.** Keep `t3`, `~/.t3` and `T3CODE_*`, or rename once after a hard fork?
-7. **Updater key and Windows signing.** Planned: reuse Noli's updater key and ship Windows unsigned, as Noli does today. Say if either should differ.
+- The updater reuses Noli's existing signing key, and Windows ships unsigned as Noli does today (section 8.5).
+- Workspace packages take the scope `@noli/`, the home directory is `~/.noli` and the command is `noli` (section 5.7).
+- Antigravity's two Google Cloud sign-in methods are left out of the first version (section 5.6).
