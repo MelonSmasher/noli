@@ -11,7 +11,6 @@ import {
   type ManagedToolsInstallInput,
   type ManagedToolsState,
   type ManagedToolStatus,
-  ProviderDriverKind,
   type ProviderInstanceId,
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
@@ -284,13 +283,17 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
     // A client that sees the outcome also sees the installed releases it produced, and may
     // start the next operation at once.
     yield* refreshInstalled(tool);
-    // Drivers run `current`, so their status only needs a fresh probe, never a rebuild.
+    // Drivers run `current`, so their status only needs a fresh probe, never a rebuild. Every
+    // instance of the tool's drivers needs one: account instances are never the driver's default.
     if (Exit.isSuccess(exit) && exit.value.state === "succeeded") {
-      yield* Effect.forEach(
-        TOOL_DRIVERS[tool],
-        (driver) => providers.refresh(ProviderDriverKind.make(driver)),
-        { discard: true },
-      ).pipe(Effect.forkIn(scope));
+      yield* instancesOf(tool).pipe(
+        Effect.flatMap((instances) =>
+          Effect.forEach(instances, (instanceId) => providers.refreshInstance(instanceId), {
+            discard: true,
+          }),
+        ),
+        Effect.forkIn(scope),
+      );
     }
     yield* Effect.sync(() => {
       running.delete(tool);

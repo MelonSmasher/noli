@@ -16,6 +16,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { digestFromHex } from "./managedToolFetch.ts";
@@ -87,6 +88,8 @@ interface Harness {
   installs: number;
   active: ManagedToolStore.ManagedToolProvenance | null;
   previous: ManagedToolStore.ManagedToolProvenance | null;
+  /** The first provider probe anything asked for. */
+  firstProbe: Deferred.Deferred<string>;
 }
 
 /** A store that records the swap instead of touching disk, keeping its phase order. */
@@ -141,8 +144,28 @@ const makeHarness = (initial: Partial<Harness> = {}): Harness => ({
   installs: 0,
   active: null,
   previous: null,
+  firstProbe: Deferred.makeUnsafe<string>(),
   ...initial,
 });
+
+const probingRegistry = (harness: Harness) =>
+  Layer.effect(
+    ProviderRegistry.ProviderRegistry,
+    Effect.gen(function* () {
+      const registry = yield* ProviderRegistry.ProviderRegistry;
+      return {
+        ...registry,
+        refresh: (driver?: ProviderDriverKind) =>
+          Deferred.succeed(harness.firstProbe, `default instance of ${driver}`).pipe(
+            Effect.andThen(registry.refresh(driver)),
+          ),
+        refreshInstance: (instanceId: ProviderInstanceId) =>
+          Deferred.succeed(harness.firstProbe, `instance ${instanceId}`).pipe(
+            Effect.andThen(registry.refreshInstance(instanceId)),
+          ),
+      };
+    }),
+  ).pipe(Layer.provide(ProviderRegistryMock.layer([codexProvider])));
 
 const layerFor = (harness: Harness, settings: { readonly managedToolChecks: boolean }) =>
   Layer.effect(
@@ -172,7 +195,7 @@ const layerFor = (harness: Harness, settings: { readonly managedToolChecks: bool
       ),
     ),
     Layer.provide(ProviderInstallationGate.layer),
-    Layer.provide(ProviderRegistryMock.layer([codexProvider])),
+    Layer.provide(probingRegistry(harness)),
     Layer.provide(ServerSettingsService.layerTest(settings)),
   );
 
@@ -321,6 +344,21 @@ describe("ManagedTools", () => {
       expect(rolledBack.operation?.state).toBe("succeeded");
       expect(rolledBack.active?.version).toBe("0.177.0");
       expect(rolledBack.previous?.version).toBe("0.177.3");
+    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: false })));
+  });
+
+  it.effect("a finished install re-probes every instance that runs the tool", () => {
+    const harness = makeHarness({
+      published: release("0.177.3"),
+      active: provenance("0.177.0"),
+    });
+    return Effect.gen(function* () {
+      const tools = yield* ManagedTools.ManagedTools;
+      yield* tools.check("codex");
+      const offer = codexOf((yield* awaitState(tools, offered))!).offer!;
+      yield* tools.install({ tool: "codex", offerId: offer.id });
+      // Account and named instances are never the driver's default instance.
+      expect(yield* Deferred.await(harness.firstProbe)).toBe(`instance ${INSTANCE}`);
     }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: false })));
   });
 
