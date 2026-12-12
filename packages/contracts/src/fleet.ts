@@ -1,0 +1,261 @@
+import * as Schema from "effect/Schema";
+
+/** Signed into every operation; a different tag can never verify, so there is no interop with other replicas. */
+const FLEET_REPLICA_TAG = "noli.fleet.replica.v1";
+export const FLEET_PROTOCOL = 1;
+export const FLEET_MAX_AUTHORS = 1024;
+export const FLEET_MAX_PAGE_OPS = 256;
+export const FLEET_MAX_PAGE_BYTES = 1024 * 1024;
+const MAX_KEY_BYTES = 1024;
+/** Sequences stay exact in JavaScript numbers and in SQLite integers. */
+const MAX_SEQ = Number.MAX_SAFE_INTEGER;
+/** Deep nesting would overflow the recursive canonical encoder; settings never come close. */
+const MAX_JSON_DEPTH = 64;
+
+/** Only `fleet.policy` replicates in this version; the others are reserved wire names. */
+const FLEET_DOMAINS = [
+  "fleet.policy",
+  "fleet.accounts",
+  "fleet.secrets",
+  "fleet.usage",
+  "fleet.skills",
+] as const;
+export const FleetDomain = Schema.Literals(FLEET_DOMAINS);
+export type FleetDomain = typeof FleetDomain.Type;
+export const FLEET_POLICY_DOMAIN: FleetDomain = "fleet.policy";
+export const FLEET_ACTIVE_DOMAINS: ReadonlyArray<FleetDomain> = [FLEET_POLICY_DOMAIN];
+
+const isFleetDomainName = (value: string): value is FleetDomain =>
+  (FLEET_DOMAINS as ReadonlyArray<string>).includes(value);
+
+const utf8 = new TextEncoder();
+const utf8ByteLength = (value: string): number => utf8.encode(value).byteLength;
+
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9._-]{1,256}$/;
+
+const FleetIdentifier = Schema.String.check(
+  Schema.isPattern(IDENTIFIER_PATTERN, { expected: "a fleet identifier" }),
+);
+const FleetSeq = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_SEQ }));
+const FleetDomainKey = Schema.String.check(
+  Schema.makeFilter((value: string) => isFleetDomainName(value), { expected: "a fleet domain" }),
+);
+
+export const FleetFrontier = Schema.Record(FleetIdentifier, FleetSeq).check(
+  Schema.isMaxProperties(FLEET_MAX_AUTHORS),
+);
+export type FleetFrontier = typeof FleetFrontier.Type;
+export const FleetDomainFrontiers = Schema.Record(FleetDomainKey, FleetFrontier);
+export type FleetDomainFrontiers = { readonly [Domain in FleetDomain]?: FleetFrontier };
+export const FleetDomainAuthors = Schema.Record(
+  FleetDomainKey,
+  Schema.Array(FleetIdentifier).check(Schema.isMaxLength(FLEET_MAX_AUTHORS), Schema.isUnique()),
+);
+export type FleetDomainAuthors = { readonly [Domain in FleetDomain]?: ReadonlyArray<string> };
+
+/** Thrown for a value canonical JSON cannot represent; signing and sizing both refuse it. */
+export class FleetCanonicalJsonError extends Schema.TaggedError<FleetCanonicalJsonError>()(
+  "FleetCanonicalJsonError",
+  { reason: Schema.String },
+) {}
+
+// UTF-8 byte order equals code point order; JavaScript's default sort compares UTF-16 units.
+const compareCodePoints = (left: string, right: string): number => {
+  let leftIndex = 0;
+  let rightIndex = 0;
+  while (leftIndex < left.length && rightIndex < right.length) {
+    const a = left.codePointAt(leftIndex)!;
+    const b = right.codePointAt(rightIndex)!;
+    if (a !== b) return a - b;
+    leftIndex += a > 0xffff ? 2 : 1;
+    rightIndex += b > 0xffff ? 2 : 1;
+  }
+  return left.length - leftIndex - (right.length - rightIndex);
+};
+
+const LONE_SURROGATE = /\p{Surrogate}/u;
+
+const encodeCanonical = (value: unknown, depth: number): string => {
+  if (depth > MAX_JSON_DEPTH) {
+    throw new FleetCanonicalJsonError({ reason: "JSON nesting is too deep." });
+  }
+  if (value === null) return "null";
+  switch (typeof value) {
+    case "boolean":
+      return value ? "true" : "false";
+    case "number":
+      if (!Number.isSafeInteger(value)) {
+        throw new FleetCanonicalJsonError({ reason: "Only safe integers are allowed." });
+      }
+      return Object.is(value, -0) ? "0" : String(value);
+    case "string":
+      if (LONE_SURROGATE.test(value)) {
+        throw new FleetCanonicalJsonError({ reason: "Strings must be valid Unicode." });
+      }
+      return JSON.stringify(value);
+    case "object": {
+      if (Array.isArray(value)) {
+        return `[${value.map((item) => encodeCanonical(item, depth + 1)).join(",")}]`;
+      }
+      const prototype = Object.getPrototypeOf(value);
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new FleetCanonicalJsonError({ reason: "Only plain objects are allowed." });
+      }
+      const record = value as Record<string, unknown>;
+      const keys = Object.keys(record).sort(compareCodePoints);
+      return `{${keys
+        .map((key) => {
+          if (record[key] === undefined) {
+            throw new FleetCanonicalJsonError({ reason: "Undefined is not a JSON value." });
+          }
+          return `${encodeCanonical(key, depth + 1)}:${encodeCanonical(record[key], depth + 1)}`;
+        })
+        .join(",")}}`;
+    }
+    default:
+      throw new FleetCanonicalJsonError({ reason: `${typeof value} is not a JSON value.` });
+  }
+};
+
+/**
+ * The one encoding every signed or sized fleet value uses: object keys sorted by UTF-8 bytes at
+ * every depth, safe integers only, no whitespace. Throws `FleetCanonicalJsonError` otherwise.
+ */
+export const canonicalJson = (value: unknown): string => encodeCanonical(value, 0);
+
+const isCanonicalJsonValue = (value: unknown): boolean => {
+  try {
+    canonicalJson(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const CanonicalJson = Schema.Json.check(
+  Schema.makeFilter((value) => isCanonicalJsonValue(value), {
+    expected: "JSON with safe integers only",
+  }),
+);
+
+export const FleetOpId = Schema.Struct({ author: FleetIdentifier, seq: FleetSeq });
+export type FleetOpId = typeof FleetOpId.Type;
+
+/** Standard base64 with padding of a 64-byte Ed25519 signature. */
+const FleetSignature = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{86}==$/));
+
+const FleetKey = Schema.String.check(
+  Schema.makeFilter((value: string) => value.length > 0 && utf8ByteLength(value) <= MAX_KEY_BYTES, {
+    expected: `a key of 1 to ${MAX_KEY_BYTES} bytes`,
+  }),
+);
+
+const UnsignedFields = {
+  id: FleetOpId,
+  group: FleetIdentifier,
+  domain: FleetDomain,
+  key: FleetKey,
+  payload: CanonicalJson,
+  context: FleetFrontier,
+};
+
+// An author's own context entry names its previous operation, so it is always below its own seq.
+const ownContextBelowSeq = Schema.makeFilter(
+  (op: { readonly id: FleetOpId; readonly context: FleetFrontier }) =>
+    (op.context[op.id.author] ?? 0) < op.id.seq,
+  { expected: "a context entry for its own author below its sequence" },
+);
+
+export const FleetUnsignedOperation = Schema.Struct(UnsignedFields).check(ownContextBelowSeq);
+export type FleetUnsignedOperation = typeof FleetUnsignedOperation.Type;
+
+export const FleetOperation = Schema.Struct({
+  ...UnsignedFields,
+  signature: FleetSignature,
+}).check(ownContextBelowSeq);
+export type FleetOperation = typeof FleetOperation.Type;
+
+/** The exact bytes an operation's signature covers: the 7-element tagged tuple, canonically encoded. */
+export const fleetSignableBytes = (op: FleetUnsignedOperation): Uint8Array =>
+  utf8.encode(
+    canonicalJson([
+      FLEET_REPLICA_TAG,
+      { author: op.id.author, seq: op.id.seq },
+      op.group,
+      op.domain,
+      op.key,
+      op.payload,
+      op.context,
+    ]),
+  );
+
+export const fleetEncodedLength = (op: FleetOperation): number => utf8ByteLength(canonicalJson(op));
+
+/** Per domain, a page holds at most 256 operations and 1 MiB as a JSON array. */
+export const fleetPageWithinLimits = (operations: ReadonlyArray<FleetOperation>): boolean => {
+  const sizes = new Map<FleetDomain, { count: number; bytes: number }>();
+  for (const op of operations) {
+    const size = sizes.get(op.domain) ?? { count: 0, bytes: 2 };
+    size.bytes += fleetEncodedLength(op) + (size.count > 0 ? 1 : 0);
+    size.count += 1;
+    if (size.count > FLEET_MAX_PAGE_OPS || size.bytes > FLEET_MAX_PAGE_BYTES) return false;
+    sizes.set(op.domain, size);
+  }
+  return true;
+};
+
+export const FleetEnvelope = Schema.Struct({
+  protocol: Schema.Literal(FLEET_PROTOCOL),
+  group: FleetIdentifier,
+  sender: FleetIdentifier,
+  frontier: FleetDomainFrontiers,
+  /** Original authors the sender accepts per offered domain; authenticated by the transport. */
+  authors: FleetDomainAuthors,
+  operations: Schema.Array(FleetOperation),
+  more: Schema.Boolean,
+}).check(
+  Schema.makeFilter(
+    (envelope) => {
+      const offered = Object.keys(envelope.frontier).sort();
+      const authors = Object.keys(envelope.authors).sort();
+      return offered.length === authors.length && offered.every((key, i) => key === authors[i]);
+    },
+    { expected: "the same domains in frontier and authors" },
+  ),
+  Schema.makeFilter((envelope) => fleetPageWithinLimits(envelope.operations), {
+    expected: `at most ${FLEET_MAX_PAGE_OPS} operations and ${FLEET_MAX_PAGE_BYTES} bytes per domain`,
+  }),
+);
+export type FleetEnvelope = typeof FleetEnvelope.Type;
+
+const PROFILE_PATTERN = /^(?:fleet|machine:[A-Za-z0-9._-]{1,256})$/;
+/** `fleet`, or `machine:<author>` for a value one machine applies. */
+const FleetPolicyProfile = Schema.String.check(Schema.isPattern(PROFILE_PATTERN));
+export const isFleetPolicyProfile = (value: string): boolean => PROFILE_PATTERN.test(value);
+
+export const FleetDesiredValue = Schema.Union([
+  Schema.Struct({ mode: Schema.Literal("set"), value: CanonicalJson }),
+  Schema.Struct({ mode: Schema.Literal("default") }),
+  Schema.Struct({ mode: Schema.Literal("inherit") }),
+]);
+export type FleetDesiredValue = typeof FleetDesiredValue.Type;
+
+export const FleetPolicyValue = Schema.Struct({
+  profile: FleetPolicyProfile,
+  desired: FleetDesiredValue,
+});
+export type FleetPolicyValue = typeof FleetPolicyValue.Type;
+
+/** Concurrent heads for one field; they stay until a user picks one, never resolved by last writer. */
+export const FleetPolicyConflict = Schema.Struct({
+  profile: FleetPolicyProfile,
+  field: Schema.String,
+  candidates: Schema.Array(FleetOperation),
+});
+export type FleetPolicyConflict = typeof FleetPolicyConflict.Type;
+
+// Version 1 codecs refuse unknown properties at every depth.
+const closed = { onExcessProperty: "error" } as const;
+export const decodeFleetOperation = Schema.decodeUnknownExit(FleetOperation, closed);
+export const decodeFleetEnvelope = Schema.decodeUnknownExit(FleetEnvelope, closed);
+export const decodeFleetPolicyValue = Schema.decodeUnknownExit(FleetPolicyValue, closed);

@@ -1,0 +1,57 @@
+import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Migrator from "effect/sql/Migrator";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerConfig from "../config.ts";
+import Migration0001 from "./Migrations/001_FleetJournal.ts";
+
+/**
+ * The fleet journal's own SQLite file with its own `fleet_migrations` ledger, so fork migrations
+ * never share numbering with upstream's. Writes take `sql.withTransaction`; pure reads go through
+ * `NodeSqliteClient.readOnly` to the reader pool.
+ */
+export class FleetDatabase extends Context.Service<
+  FleetDatabase,
+  { readonly sql: SqlClient.SqlClient }
+>()("noli/fleet/FleetDatabase") {}
+
+const migrate = Migrator.make({})({
+  loader: Migrator.fromRecord({ "1_FleetJournal": Migration0001 }),
+  table: "fleet_migrations",
+});
+
+const setup = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`PRAGMA busy_timeout = 5000;`;
+  yield* sql`PRAGMA foreign_keys = ON;`;
+  yield* sql`PRAGMA journal_mode = WAL;`;
+  yield* sql`PRAGMA synchronous = NORMAL;`;
+  yield* migrate;
+  return FleetDatabase.of({ sql });
+}).pipe(Effect.withSpan("FleetDatabase.setup"));
+
+const layerFromClient = (client: NodeSqliteClient.SqliteClientConfig) =>
+  Layer.effect(FleetDatabase, setup).pipe(Layer.provide(NodeSqliteClient.layer(client)));
+
+export const layer = Layer.unwrap(
+  Effect.gen(function* () {
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    yield* fs.makeDirectory(stateDir, { recursive: true });
+    const filename = path.join(stateDir, "fleet.sqlite");
+    return layerFromClient({
+      filename,
+      readerWorker: true,
+      writerWorker: true,
+      spanAttributes: { "db.name": "fleet.sqlite", "service.name": "noli-server" },
+    });
+  }),
+);
+
+export const layerMemory = layerFromClient({ filename: ":memory:" });
