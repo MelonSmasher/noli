@@ -21,8 +21,8 @@
   },
   {
     "file": "apps/server/src/server.ts",
-    "symbol": "Mesh.layer, MeshControl.layer, MeshForward.layer, MeshHelper.layer, MeshHttp.layerRoutes, MeshHttp.layerIngressGate, MeshIngress.layer, MeshIngress.MeshIngress, MeshPaths.layer, MeshSessions.layer",
-    "purpose": "Wire Noli Mesh into the server: helper, control socket, ingress attached to the HTTP server, routes and the ingress gate"
+    "symbol": "NoliServerLayers.layerFleetPolicy, NoliServerLayers.layerMeshTransport, NoliServerLayers.provideRouting, NoliServerLayers.layerServices, NoliServerLayers.provideFleetAndMesh, NoliServerLayers.provideAccountsAndForge, NoliServerLayers.provideManagedToolStore, NoliServerLayers.layerHeadlessUpdate, NoliServerLayers.layerRoutes, NoliServerLayers.layerMeshHelper, MeshHttp.layerIngressGate, MeshIngress.MeshIngress, ForgeAgentReach.layer",
+    "purpose": "Provide Noli's Mesh, Fleet, Accounts, Forge, ManagedTools and routing layers from apps/server/src/noliServerLayers.ts, each hook at its place in the provide order; attach the Mesh ingress to the HTTP server and gate routes on it"
   },
   {
     "file": "apps/server/src/auth/EnvironmentAuth.ts",
@@ -33,6 +33,11 @@
     "file": "apps/server/src/ws.ts",
     "symbol": "testDriversEnabled",
     "purpose": "Advertise the test drivers in the server config when enabled"
+  },
+  {
+    "file": "apps/server/src/ws.ts",
+    "symbol": "makeNoliWsHandlers",
+    "purpose": "Spread the Mesh, Fleet, Accounts, forge and ManagedTools RPC handlers from apps/server/src/noliWsHandlers.ts into the WebSocket handler object"
   },
   {
     "file": "apps/server/src/provider/ProviderInstanceRegistryHydration.ts",
@@ -88,5 +93,40 @@
     "file": "apps/server/src/peer/PeerLinks.testkit.ts",
     "symbol": "MeshIngress.layerNone",
     "purpose": "Test layer: provide the ingress without Mesh"
+  },
+  {
+    "file": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+    "symbol": "claudeFailureReason, ClaudeLaunch.ReadClaudeLaunchAccess, ClaudeLaunch.withReadableClaudeLaunchAccess, ClaudeLaunch.claudeCredentialChanged",
+    "purpose": "Classify Claude failures into routing cooldown reasons (Adapters/claudeFailureReason.ts); read the account's launch access for skill discovery and replace a session whose sign-in changed (Adapters/claudeLaunchAccess.ts)"
+  },
+  {
+    "file": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+    "symbol": "codexReasonField, codexCredentialChangedField",
+    "purpose": "Classify Codex failures into routing cooldown reasons from the forwarded HTTP status, code and text (Adapters/codexFailureReason.ts); restart the app-server when the account's sign-in changed (Adapters/codexLaunchCredential.ts)"
+  },
+  {
+    "file": "apps/server/src/orchestration-v2/runtimeLayer.ts",
+    "symbol": "layerRoutingLeaves, layerRoutingWorkers",
+    "purpose": "Provide text generation with the account resolver, the judge, AutoEffort and AutoModel as leaves, and the cooldown feed, fallback and prewalk workers in production, from orchestration-v2/routingLayer.ts"
+  },
+  {
+    "file": "packages/client-runtime/src/state/server.ts",
+    "symbol": "autoEffortProvidersAtom",
+    "purpose": "Build providersValueAtom from rawProvidersAtom and settingsValueAtom, dropping the Auto effort choice for harnesses with auto effort off (state/autoEffortProviders.ts)"
+  },
+  {
+    "file": "apps/server/src/terminal/Manager.ts",
+    "symbol": "ManagedTerminalEnvironmentInput, makeManagedTerminalEnvironmentInput, managedTerminalEnvironment",
+    "purpose": "Give a provider terminal its instance's Noli-owned home, the account's Claude access token and the managed CLI first on PATH (terminal/managedTerminalEnvironment.ts)"
+  },
+  {
+    "file": "apps/server/src/terminal/Manager.ts",
+    "symbol": "ForgeAgentReach.ForgeAgentReach, forgeReach.environment",
+    "purpose": "Add the forge reach environment for the terminal's cwd to every spawned shell"
+  },
+  {
+    "file": "vite.config.ts",
+    "symbol": "NOLI_ROOT_TEST_EXCLUDE, NOLI_FMT_IGNORE_PATTERNS, NOLI_LINT_IGNORE_PATTERNS",
+    "purpose": "Spread Noli's own test exclude and fmt/lint ignores in from vite.noli.ts. Trade: upstream's globs for removed paths (apps/mobile, apps/marketing, apps/docs, infra/task-cache, scripts/npm-launcher) are kept although they match nothing, to shrink the diff; blocks naming lint rules Noli deleted stay removed"
   }
 ]

@@ -41,9 +41,6 @@ import {
   type TerminalSummary,
   type TerminalWriteInput,
   ProviderInstanceId,
-  accountIdOfInstance,
-  type AccountId,
-  type AccountRecord,
 } from "@noli/contracts";
 import { makeKeyedCoalescingWorker } from "@noli/shared/KeyedCoalescingWorker";
 import * as KeyedLock from "@noli/shared/KeyedLock";
@@ -80,24 +77,11 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import {
-  MANAGED_PROVIDER_EXECUTABLES,
-  type ManagedProviderTool,
-} from "../managedTools/managedExecutable.ts";
-import { currentToolDirectory } from "../managedTools/ManagedToolStore.ts";
-import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
-import { claudeManagedHome } from "../provider/managedHomes.ts";
-import {
-  claudeLaunchAccess,
-  decodeClaudeCredential,
-  withClaudeLaunchAccess,
-} from "../provider/Drivers/ClaudeHome.ts";
-import {
-  CLAUDE_CREDENTIAL_NAMESPACE,
-  readAccountCredential,
-} from "../provider/ProviderCredentialStore.ts";
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+  type ManagedTerminalEnvironmentInput,
+  makeManagedTerminalEnvironmentInput,
+  managedTerminalEnvironment,
+} from "./managedTerminalEnvironment.ts";
 import type { deriveProviderInstanceConfigMap } from "../provider/ProviderInstanceRegistryHydration.ts";
-import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { increment, terminalSessionsTotal } from "../observability/Metrics.ts";
 import { expandHomeVariable } from "@noli/provider-core/server/pathExpansion";
@@ -2040,30 +2024,17 @@ interface ProviderInstanceTerminalEnvironment {
   readonly env: Record<string, string>;
 }
 
-const TERMINAL_MANAGED_TOOLS: Partial<Record<string, ManagedProviderTool>> = {
-  codex: "codex",
-  claudeAgent: "claude-code",
-  antigravity: "antigravity",
-};
-
 export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   "terminal.resolveProviderInstanceTerminalEnvironment",
-)(function* (input: {
-  readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
-  readonly accounts: ReadonlyArray<AccountRecord>;
-  readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
-  readonly path: Path.Path;
-  /** The server's base directory, which holds the managed tools. */
-  readonly baseDir: string;
-  /** The server's state directory, which holds the homes Noli owns for each harness. */
-  readonly stateDir: string;
-  readonly rawProviderInstanceId: string;
-  readonly env: Record<string, string> | undefined;
-  /** The account's Claude sign-in record from the vault, if it has one. */
-  readonly readClaudeCredential: (
-    accountId: AccountId,
-  ) => Effect.Effect<Option.Option<Uint8Array>, ServerSecretStore.SecretStoreError>;
-}) {
+)(function* (
+  input: {
+    readonly deriveProviderInstanceConfigMap: typeof deriveProviderInstanceConfigMap;
+    readonly serverSettings: ServerSettings.ServerSettingsService["Service"];
+    readonly path: Path.Path;
+    readonly rawProviderInstanceId: string;
+    readonly env: Record<string, string> | undefined;
+  } & ManagedTerminalEnvironmentInput,
+) {
   const providerInstanceId = ProviderInstanceId.make(input.rawProviderInstanceId);
   const settings = yield* input.serverSettings.getSettings.pipe(
     Effect.mapError((cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause })),
@@ -2075,59 +2046,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  // A provider terminal runs in the home the instance runs in, which is Noli's own, with the
-  // same sign-in a session gets: Codex's home holds only its access-only auth.json (a `codex login`
-  // there is moved into the vault by the driver's next check), and Claude gets the access token.
-  let resolved: NodeJS.ProcessEnv = { ...input.env };
-  if (instance.driver === "codex") {
-    const layout = yield* resolveCodexHomeLayout(input.stateDir, providerInstanceId).pipe(
-      Effect.provideService(Path.Path, input.path),
-    );
-    resolved = { ...resolved, CODEX_HOME: layout.effectiveHomePath };
-  } else if (instance.driver === "claudeAgent") {
-    const accountId = accountIdOfInstance(providerInstanceId);
-    const signsIn = input.accounts.some(
-      (account) => account.id === accountId && account.kind === "claude",
-    );
-    const stored =
-      accountId === undefined || !signsIn
-        ? Option.none<Uint8Array>()
-        : yield* input
-            .readClaudeCredential(accountId)
-            .pipe(
-              Effect.mapError(
-                (cause) => new TerminalProviderEnvironmentError({ providerInstanceId, cause }),
-              ),
-            );
-    const credential = Option.isSome(stored) ? decodeClaudeCredential(stored.value) : undefined;
-    resolved = withClaudeLaunchAccess(
-      { ...resolved, CLAUDE_CONFIG_DIR: claudeManagedHome(input.path, input.stateDir) },
-      credential === undefined ? undefined : claudeLaunchAccess(credential),
-    );
-  }
-  const tool = TERMINAL_MANAGED_TOOLS[instance.driver];
-  if (tool !== undefined) {
-    // A sign-in terminal runs the CLI Settings → Tools installed, ahead of any other copy on PATH.
-    // The terminal overlays this env on the host's, so start from the host PATH.
-    const windows = (yield* HostProcess.Platform) === "win32";
-    const isPath = (name: string) => (windows ? name.toUpperCase() === "PATH" : name === "PATH");
-    const hostEnvironment = yield* HostProcess.Environment;
-    const pathKey =
-      Object.keys(resolved).findLast(isPath) ??
-      Object.keys(hostEnvironment).findLast(isPath) ??
-      "PATH";
-    const current = resolved[pathKey] ?? hostEnvironment[pathKey];
-    const directory = input.path.dirname(
-      input.path.join(
-        currentToolDirectory(input.baseDir, tool),
-        MANAGED_PROVIDER_EXECUTABLES[tool],
-      ),
-    );
-    resolved = {
-      ...resolved,
-      [pathKey]: current ? `${directory}${windows ? ";" : ":"}${current}` : directory,
-    };
-  }
+  const resolved = yield* managedTerminalEnvironment(input, providerInstanceId, instance.driver);
 
   return {
     env: Object.fromEntries(
@@ -2140,30 +2059,23 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
 export const make = Effect.fn("TerminalManager.make")(function* (
   deriveConfigMap: typeof deriveProviderInstanceConfigMap,
 ) {
-  const { terminalLogsDir, baseDir, stateDir } = yield* ServerConfig.ServerConfig;
+  const { terminalLogsDir } = yield* ServerConfig.ServerConfig;
   const ptyAdapter = yield* PtyAdapter.PtyAdapter;
   const portDiscovery = yield* PortScanner.PortDiscovery;
   const nativeTelemetry = yield* NativeTelemetryClient.NativeTelemetryClient;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
-  const accountStore = yield* AccountStore.AccountStore;
-  const secrets = yield* ServerSecretStore.ServerSecretStore;
+  const managedEnvironmentInput = yield* makeManagedTerminalEnvironmentInput();
   const resolveProviderInstanceEnvironment = Effect.fn(
     "terminal.resolveProviderInstanceEnvironment",
   )(function* (rawProviderInstanceId: string, env: Record<string, string> | undefined) {
     return yield* resolveProviderInstanceTerminalEnvironment({
+      ...(yield* managedEnvironmentInput),
       deriveProviderInstanceConfigMap: deriveConfigMap,
-      accounts: yield* accountStore.list,
       serverSettings,
       path,
-      baseDir,
-      stateDir,
       rawProviderInstanceId,
       env,
-      readClaudeCredential: (accountId) =>
-        readAccountCredential(accountId, CLAUDE_CREDENTIAL_NAMESPACE).pipe(
-          Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
-        ),
     });
   });
   return yield* makeWithOptions({

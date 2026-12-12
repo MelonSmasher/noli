@@ -42,19 +42,9 @@ import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as ManagedLimits from "./policy/managedLimits.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
-import * as Mesh from "./mesh/Mesh.ts";
-import * as MeshControl from "./mesh/MeshControl.ts";
-import * as MeshForward from "./mesh/MeshForward.ts";
-import * as MeshHelper from "./mesh/MeshHelper.ts";
 import * as MeshHttp from "./mesh/http.ts";
-import * as FleetHttp from "./fleet/http.ts";
 import * as MeshIngress from "./mesh/MeshIngress.ts";
-import * as MeshPaths from "./mesh/MeshPaths.ts";
-import * as MeshSessions from "./mesh/MeshSessions.ts";
-import * as MeshSsh from "./mesh/MeshSsh.ts";
-import * as UserService from "./service/UserService.ts";
-import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
-import * as ManagedTools from "./managedTools/ManagedTools.ts";
+import * as NoliServerLayers from "./noliServerLayers.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -182,26 +172,7 @@ import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as AuthHttp from "./auth/http.ts";
 import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
-import * as FleetDatabase from "./fleet/FleetDatabase.ts";
-import * as FleetIdentity from "./fleet/FleetIdentity.ts";
-import * as FleetJournal from "./fleet/FleetJournal.ts";
-import * as FleetPolicy from "./fleet/FleetPolicy.ts";
-import * as FleetSecrets from "./fleet/FleetSecrets.ts";
-import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
-import * as FleetSync from "./fleet/FleetSync.ts";
-import * as HarnessCredentialMaterializer from "./fleet/harnessCredentialMaterializer.ts";
-import * as FleetAccounts from "./fleet/FleetAccounts.ts";
-import * as AccountRefresher from "./accounts/AccountRefresher.ts";
-import * as AccountSignIn from "./accounts/AccountSignIn.ts";
-import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
-import * as ForgeGitCredentials from "./forge/ForgeGitCredentials.ts";
-import * as ForgeProfiles from "./forge/ForgeProfiles.ts";
 import * as ForgeAgentReach from "./provider/ForgeAgentReach.ts";
-import * as AgentInstructions from "./provider/AgentInstructions.ts";
-import * as BundledSkills from "./provider/BundledSkills.ts";
-import * as AccountStore from "./accounts/AccountStore.ts";
-import * as AccountResolver from "./routing/AccountResolver.ts";
-import * as CodexTokenSharingRetirement from "./provider/CodexTokenSharingRetirement.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
 import * as McpOAuthHttp from "./auth/mcpOAuthHttp.ts";
@@ -278,26 +249,9 @@ const layerProviderEventLoggers = Layer.effect(
 
 const layerPtyAdapter = NodePtyAdapter.layer;
 
-// The fleet journal keeps its own SQLite file; settings show its replicated values.
-const layerFleetPolicy = FleetPolicy.layer.pipe(
-  Layer.provideMerge(FleetJournal.layer),
-  Layer.provideMerge(FleetDatabase.layer),
-  Layer.provideMerge(FleetSecrets.layer),
-  Layer.provideMerge(FleetIdentity.layer),
-  Layer.provide(ServerSecretStore.layer),
-);
-
-// Account records share the journal and its membership; the account store lays them over its file.
-// Their credentials travel sealed beside them, for the replica worker and the account store alike.
-const layerFleetAccounts = FleetSecretSync.layer.pipe(
-  Layer.provideMerge(FleetAccounts.layer),
-  Layer.provideMerge(layerFleetPolicy),
-  Layer.provide(ServerSecretStore.layer),
-);
-
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
-  Layer.provideMerge(layerFleetPolicy),
+  Layer.provideMerge(NoliServerLayers.layerFleetPolicy),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
@@ -350,11 +304,6 @@ const layerResourceDiagnostics = Layer.mergeAll(
 const layerSpawner = SpawnWorker.layerServer.pipe(Layer.provide(NodeServices.layer));
 const layerFileSystem = AsarSafeFileSystem.layer.pipe(Layer.provide(NodeServices.layer));
 
-// One helper per home: its control socket, and the ingress it hands paired controllers to.
-const layerMeshTransport = Layer.mergeAll(MeshControl.layer, MeshIngress.layer).pipe(
-  Layer.provideMerge(MeshPaths.layer),
-);
-
 const layerHttpServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -390,7 +339,7 @@ const layerHttpServer = Layer.unwrap(
     ).pipe(Layer.merge(layerSpawner), Layer.merge(layerFileSystem));
   }),
 ).pipe(
-  Layer.provide(layerMeshTransport),
+  Layer.provide(NoliServerLayers.layerMeshTransport),
   Layer.provide(ManagedPolicy.layer),
   // NodeHttpServer.layer also outputs NodeServices, whose spawner would shadow the wrapped one.
   (layer) => ProcessLauncher.layerServer.pipe(Layer.provideMerge(layer)),
@@ -465,7 +414,7 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provideMerge(
     TextGeneration.layer.pipe(
       Layer.provide(layerSourceControlProviderRegistry),
-      Layer.provide(AccountResolver.layer),
+      NoliServerLayers.provideRouting,
     ),
   ),
 );
@@ -582,16 +531,7 @@ const layerAuth = EnvironmentAuth.layer.pipe(
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
-  Layer.provide(layerMeshTransport),
-);
-
-// Above the auth layer in every pipe: a controller's session is issued by the same session store.
-// Peer links reach paired servers through the same forward ports.
-const layerMesh = Mesh.layer.pipe(
-  Layer.provideMerge(MeshSsh.layer),
-  Layer.provideMerge(MeshSessions.layer),
-  Layer.provideMerge(MeshForward.layer),
-  Layer.provideMerge(layerMeshTransport),
+  Layer.provide(NoliServerLayers.layerMeshTransport),
 );
 
 const layerTaskFolders = TaskFolders.layer.pipe(
@@ -706,15 +646,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     }),
   ).pipe(Layer.provide(OrchestrationMilestones.layer), Layer.provide(ProjectionStoreV2.layer)),
   ProviderUsageLimitsIngestion.layer,
-  ManagedTools.layer,
-  AccountSignIn.layer,
-  CodexTokenSharingRetirement.layer,
-  // Writes renewed sign-ins through the provider host, so the account's generation follows.
-  AccountRefresher.layer.pipe(Layer.provide(ProviderHostLive.layer)),
-  ForgeAccounts.layer,
-  HarnessCredentialMaterializer.layer.pipe(Layer.provide(ProviderHostLive.layer)),
-  AgentInstructions.layer,
-  BundledSkills.layer,
+  NoliServerLayers.layerServices,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(
@@ -776,28 +708,12 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(Layer.mergeAll(NativeAppIconResolver.layer, layerProjectFaviconResolver)),
   Layer.provideMerge(layerRepositoryIdentityResolver),
   Layer.provideMerge(layerServerEnvironment),
-  // The replica route asks for the worker per request, and builds it over these accounts, so
-  // both live in the server's context.
-  Layer.provideMerge(FleetSync.layer.pipe(Layer.provideMerge(layerFleetAccounts))),
-  Layer.provideMerge(layerMesh),
+  NoliServerLayers.provideFleetAndMesh,
   Layer.provideMerge(layerAuth),
   Layer.provideMerge(Layer.merge(AssetSigner.layer, WorkspacePreviewRevisions.layer)),
-  // Accounts project to provider instances and terminals, and remove their vault entries.
-  Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(layerFleetAccounts))),
-  // Above forge reach and the drivers, which bind through it, and built before them, so the
-  // project lookup is in place when the binder reads it. The server's own git calls get the
-  // bound accounts' credential helpers.
-  Layer.provideMerge(
-    ForgeGitCredentials.layerServerGitCredentials.pipe(
-      Layer.provideMerge(ForgeProfiles.layer),
-      Layer.provideMerge(ForgeProfiles.layerProjectLookup.pipe(Layer.provide(ProjectStore.layer))),
-      Layer.provide(Layer.merge(layerServerSettings, layerPersistence)),
-    ),
-  ),
+  NoliServerLayers.provideAccountsAndForge(Layer.merge(layerServerSettings, layerPersistence)),
   Layer.provideMerge(ServerSecretStore.layer),
-  // The managed-tool store and its shared state: drivers, terminals, source control and the
-  // managed-tools service all lease from the one store.
-  Layer.provideMerge(ManagedTools.layerShared),
+  NoliServerLayers.provideManagedToolStore,
 );
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
@@ -810,8 +726,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
   Layer.provideMerge(layerExternalLauncher),
   Layer.provideMerge(ServerLifecycleEvents.layer),
-  // A paired controller's `/api/mesh/update`, which starts the update it asks for.
-  Layer.provideMerge(HeadlessUpdate.layer().pipe(Layer.provide(UserService.layer))),
+  Layer.provideMerge(NoliServerLayers.layerHeadlessUpdate),
   // GitVcsDriver.layer is memoized and some of its build sites live outside this file, so the
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
@@ -845,8 +760,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     LinkThreadHttp.layer,
-    MeshHttp.layerRoutes,
-    FleetHttp.layer,
+    NoliServerLayers.layerRoutes,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1021,7 +935,7 @@ const layerMakeServer = Layer.unwrap(
       layerDesktopReadySignal,
       layerRuntimeState,
       HeapSnapshot.layer,
-      MeshHelper.layer.pipe(Layer.provide(MeshPaths.layer)),
+      NoliServerLayers.layerMeshHelper,
     );
 
     return layerServerApplication.pipe(

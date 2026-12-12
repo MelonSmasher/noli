@@ -3,6 +3,11 @@ import { defineConfig } from "vite-plus";
 import * as NodeURL from "node:url";
 import { cliTestFiles } from "./scripts/lib/cli-test-files.ts";
 import legacyMockSoupAllowlist from "./oxlint-plugin-noli/legacy-mock-soup-allowlist.json" with { type: "json" };
+import {
+  NOLI_FMT_IGNORE_PATTERNS,
+  NOLI_LINT_IGNORE_PATTERNS,
+  NOLI_ROOT_TEST_EXCLUDE,
+} from "./vite.noli.ts";
 
 const TEST_EXCLUDE = [
   "**/.repos/**",
@@ -312,7 +317,7 @@ export default defineConfig({
                       name: "root",
                       exclude: [
                         ...TEST_EXCLUDE,
-                        "evals/**",
+                        ...NOLI_ROOT_TEST_EXCLUDE,
                         ...TEST_CONFIG_PACKAGES.map((dir) => `${dir}/**`),
                         "native/kde-snap-shot/**",
                       ],
@@ -331,8 +336,10 @@ export default defineConfig({
   fmt: {
     ignorePatterns: [
       ".repos/**",
+      "infra/task-cache/vendor/**",
       // Macroscope requires one glob per line; Markdown formatting corrupts it.
       ".macroscope/ignore.md",
+      ".alchemy",
       "dist",
       "dist-electron",
       "node_modules",
@@ -342,9 +349,17 @@ export default defineConfig({
       "**/*.graphql.ts",
       "packages/source-control-github/schema/**",
       "apps/server/schema/**",
+      "apps/mobile/android/**",
+      "apps/mobile/ios/**",
+      "apps/mobile/uniwind-types.d.ts",
+      // Vendored and generated C.
+      "apps/mobile/modules/noli-highlights/Vendor/**",
+      "apps/mobile/modules/noli-highlights/cpp/generated/**",
+      "apps/mobile/modules/noli-highlights/nitrogen/generated/**",
+      "apps/mobile-nitro/Modules/NoliHighlights/lexer/Vendor/**",
+      "apps/mobile-nitro/Modules/NoliHighlights/lexer/generated/**",
       "*.icon/**",
-      // Byte-for-byte copies of Noli source kept for the port; reformatting would change them.
-      ".noli-prototype/reference/**",
+      ...NOLI_FMT_IGNORE_PATTERNS,
     ],
     sortPackageJson: {},
     overrides: [
@@ -360,6 +375,7 @@ export default defineConfig({
     ignorePatterns: [
       ".repos",
       ".repos/**",
+      "infra/task-cache/vendor/**",
       "dist",
       "dist-electron",
       "node_modules",
@@ -369,8 +385,12 @@ export default defineConfig({
       "**/*.graphql.ts",
       "packages/source-control-github/schema/**",
       "apps/server/schema/**",
-      // The port harness: spikes and checks run by hand or at promotion, not product code.
-      ".noli-prototype/**",
+      "apps/mobile/android/**",
+      "apps/mobile/ios/**",
+      "apps/mobile/uniwind-types.d.ts",
+      // These re-export nitrogen output, which exists only after a native prepare.
+      "apps/mobile-nitro/Modules/**/*.nitro.ts",
+      ...NOLI_LINT_IGNORE_PATTERNS,
     ],
     plugins: [
       "eslint",
@@ -510,13 +530,13 @@ export default defineConfig({
         rules: { "effecttsgo/global-json-in-effect": "off" },
       },
       {
-        // Plain JavaScript is outside the Effect tsconfig.
-        files: ["**/*.{js,cjs,mjs,jsx}"],
+        // Plain JavaScript and the two Astro/docs apps are outside the Effect tsconfig.
+        files: ["**/*.{js,cjs,mjs,jsx}", "apps/marketing/**", "apps/docs/**"],
         rules: Object.fromEntries(Object.keys(EFFECT_RULES).map((rule) => [rule, "off" as const])),
       },
       {
         // The clients have no Effect platform layer to supply these.
-        files: ["apps/web/**"],
+        files: ["apps/web/**", "apps/mobile/**", "apps/mobile-nitro/**"],
         rules: {
           "effecttsgo/global-console": "off",
           "effecttsgo/global-date": "off",
@@ -524,6 +544,15 @@ export default defineConfig({
           "effecttsgo/global-random": "off",
           "effecttsgo/global-timers": "off",
         },
+      },
+      {
+        files: [
+          "apps/mobile/scripts/*.{ts,mts}",
+          "apps/mobile/fingerprint.config.js",
+          "apps/mobile/**/*.test.{ts,tsx}",
+          "apps/mobile/**/*.test-support.ts",
+        ],
+        rules: { "effecttsgo/node-builtin-import": "off" },
       },
       {
         // Ban vi.mock / vi.doMock / Layer.mock in all new tests and story helpers; ratchet down the legacy allowlist as suites migrate to Story / scenarios.
@@ -535,7 +564,7 @@ export default defineConfig({
         rules: { "noli/no-mock-soup-in-tests": "error" },
       },
       {
-        files: ["apps/web/src/**", "apps/desktop/src/**"],
+        files: ["apps/web/src/**", "apps/mobile/src/**", "apps/desktop/src/**"],
         // Users still pick their own project icon from the full Lucide set.
         excludeFiles: ["apps/web/src/projectIconOptions.ts"],
         rules: { "noli/no-sparkles-icon": "error" },
@@ -553,7 +582,7 @@ export default defineConfig({
         rules: { "noli/no-dom-test-environment": "error" },
       },
       {
-        files: ["packages/client-runtime/src/state/**", "apps/{web,desktop}/src/**"],
+        files: ["packages/client-runtime/src/state/**", "apps/{web,mobile,desktop}/src/**"],
         rules: { "noli/no-rpc-permission-bypass": ["error", { allowRawClientAccess: false }] },
       },
       {
@@ -571,10 +600,15 @@ export default defineConfig({
       {
         files: [
           "apps/web/src/components/settings/AuthorizedClientsSettings.tsx",
+          "apps/mobile/src/features/updates/app-updates.ts",
           "apps/web/src/components/device/DevicePhoneViewport.tsx",
           "apps/web/src/components/device/DeviceDuoViewport.tsx",
         ],
         rules: { "noli/no-rpc-permission-bypass": ["error", { allowRawClientAccess: true }] },
+      },
+      {
+        files: ["packages/client-runtime/src/connection/outdatedHostUpdate.ts"],
+        rules: { "noli/no-rpc-permission-bypass": "off" },
       },
       {
         files: [
@@ -586,6 +620,14 @@ export default defineConfig({
       {
         files: ["packages/shared/src/HostProcess.ts"],
         rules: { "noli/no-global-process-runtime": "off" },
+      },
+      {
+        // The `noli` npm launcher is published as plain, dependency-free Node.
+        files: ["scripts/npm-launcher/**"],
+        rules: {
+          "noli/no-global-process-runtime": "off",
+          "noli/namespace-node-imports": "off",
+        },
       },
       {
         files: ["apps/server/src/mcp/McpHttpServer.ts"],
@@ -705,6 +747,8 @@ export default defineConfig({
           "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
           "**/testkit/**",
           "**/_generated/**",
+          // Real user quotes stay verbatim.
+          "apps/marketing/src/lib/tweets.ts",
         ],
         rules: { "noli/no-em-dash-copy": "error" },
       },
@@ -763,12 +807,18 @@ export default defineConfig({
       // Registered always so a disable comment for intentional English counts as used.
       // `vp run i18n:untranslated` counts what it flags.
       {
-        files: ["apps/web/src/**", "packages/client-runtime/src/**"],
+        files: [
+          "apps/web/src/**",
+          "apps/mobile/src/**",
+          "apps/mobile-nitro/src/**",
+          "packages/client-runtime/src/**",
+        ],
         excludeFiles: [
           "**/*.{test,spec,story,bench}.{ts,tsx}",
           "**/{test,testkit,testing,fixtures}/**",
           "**/*.test-fixtures.ts",
           "**/{test-fixtures,*TestFixtures}.ts",
+          "apps/mobile/src/features/development/**",
           "packages/client-runtime/src/rpc/**",
         ],
         rules: { "noli/no-untranslated-copy": "error" },
@@ -800,6 +850,7 @@ export default defineConfig({
       {
         // ESNext types allow APIs absent from Hermes; restrict shared client code, exempting Node tests.
         files: [
+          "apps/mobile/src/**",
           "packages/client-runtime/src/**",
           "packages/contracts/src/**",
           "packages/shared/src/**",
@@ -808,12 +859,17 @@ export default defineConfig({
         rules: { "noli/no-hermes-unsupported-apis": "error" },
       },
       {
-        files: ["apps/web/src/**", "packages/*/src/**"],
+        // Directives hide bailouts from mobile's compiler-coverage check; retain hooks until its allowlist is empty.
+        files: ["apps/mobile/src/**/*.{ts,tsx}"],
+        rules: { "noli/no-manual-memo": ["error", { allowMemoHooks: true }] },
+      },
+      {
+        files: ["apps/web/src/**", "apps/mobile/src/**", "packages/*/src/**"],
         rules: { "noli/no-unreasoned-state-sync": "error" },
       },
       {
         // React Compiler caches use* functions only if they call a hook.
-        files: ["apps/web/src/**/*.{ts,tsx}"],
+        files: ["apps/web/src/**/*.{ts,tsx}", "apps/mobile/src/**/*.{ts,tsx}"],
         excludeFiles: ["**/*.{test,story}.{ts,tsx}"],
         rules: { "noli/no-hookless-use-function": "error" },
       },

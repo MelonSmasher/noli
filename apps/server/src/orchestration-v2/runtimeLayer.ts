@@ -1,15 +1,7 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
-import * as FallbackWorker from "./FallbackWorker.ts";
-import * as PrewalkWorker from "./PrewalkWorker.ts";
+import { layerRoutingLeaves, layerRoutingWorkers } from "./routingLayer.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
-import * as AccountCooldownFeed from "../routing/AccountCooldownFeed.ts";
-import * as AccountResolver from "../routing/AccountResolver.ts";
-import * as AutoEffort from "../routing/AutoEffort.ts";
-import * as AutoModel from "../routing/AutoModel.ts";
-import * as Benchmarks from "../routing/benchmarks.ts";
-import * as Judge from "../routing/Judge.ts";
-import * as JudgeUsage from "../usage/JudgeUsage.ts";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
@@ -20,7 +12,6 @@ import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
 import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
-import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
@@ -113,26 +104,6 @@ const layerStores = Layer.mergeAll(
 // The server provides this same layer to thread subscriptions; memoized, they share one registry.
 export const layerEventSink = EventSink.layerFromStores.pipe(
   Layer.provide(Layer.mergeAll(layerStores, ProjectionStore.layer, ThreadViewers.layer)),
-);
-// One resolver for the whole graph: text generation, the judge, the orchestrator and the
-// cooldown feed share its cooldowns. Layers memoize by reference.
-const layerTextGenerationProvided = TextGeneration.layer.pipe(
-  Layer.provide(ProviderInstallationGate.layer),
-  Layer.provide(AccountResolver.layer),
-);
-// The judge asks through text generation; both route "any account" with the shared resolver.
-const layerJudgeProvided = Judge.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(layerTextGenerationProvided, AccountResolver.layer, JudgeUsage.layer),
-  ),
-);
-const layerAutoEffortProvided = AutoEffort.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(layerJudgeProvided, layerEventSink, IdAllocator.layer, ProjectionStore.layer),
-  ),
-);
-const layerAutoModelProvided = AutoModel.layer.pipe(
-  Layer.provide(Layer.mergeAll(layerJudgeProvided, Benchmarks.layer, ProjectionStore.layer)),
 );
 const layerProjectionMaintenanceProvided = ProjectionMaintenance.layer.pipe(
   Layer.provide(layerStores),
@@ -438,10 +409,7 @@ const layerLeaves = Layer.mergeAll(
   layerRuntimePolicyProvided,
   ProjectionStore.layer,
   CommandOutputHub.layer.pipe(Layer.provide(Layer.merge(layerEventSink, ProjectionStore.layer))),
-  layerTextGenerationProvided,
-  AccountResolver.layer,
-  layerAutoEffortProvided,
-  layerAutoModelProvided,
+  layerRoutingLeaves(layerEventSink),
   // Terminal launch restores through it, so turn start still runs setup.
   layerThreadWorktreeRestore,
 );
@@ -463,13 +431,7 @@ export const layerProduction = Layer.mergeAll(
   UsageLimitRecoveryWorker.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
   ),
-  AccountCooldownFeed.layer.pipe(Layer.provide(layerOrchestratorProvided)),
-  FallbackWorker.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
-  ),
-  PrewalkWorker.layer.pipe(
-    Layer.provide(Layer.merge(layerThreadManagementProvided, layerOrchestratorProvided)),
-  ),
+  layerRoutingWorkers(layerOrchestratorProvided, layerThreadManagementProvided),
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),

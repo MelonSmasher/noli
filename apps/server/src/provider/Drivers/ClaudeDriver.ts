@@ -22,11 +22,11 @@ import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import {
-  ClaudeSignInUnreadableError,
   createClaudeAdapterV2,
   resolveClaudeModeAvailability,
   type ClaudeAdapterV2DriverEnv,
 } from "../../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeSignInUnreadableError } from "../../orchestration-v2/Adapters/claudeLaunchAccess.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { claudeUsageReader } from "./claudeUsage.ts";
 import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "../claudeUsageLimits.ts";

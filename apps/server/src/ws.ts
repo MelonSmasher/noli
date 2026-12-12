@@ -1,7 +1,5 @@
 import {
   AgentToolsListError,
-  FleetRpcError,
-  AccountsRpcError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@noli/contracts";
@@ -15,13 +13,7 @@ import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
-import * as Mesh from "./mesh/Mesh.ts";
-import * as FleetSync from "./fleet/FleetSync.ts";
-import * as AccountStore from "./accounts/AccountStore.ts";
-import { accountsViewChanges } from "./accounts/accountsView.ts";
-import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
-import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
-import * as ManagedTools from "./managedTools/ManagedTools.ts";
+import { makeNoliWsHandlers } from "./noliWsHandlers.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
@@ -1911,12 +1903,6 @@ export const layerWsRpc = (
       const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
       const storageCleanup = yield* StorageCleanup.StorageCleanup;
       const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
-      const mesh = yield* Mesh.Mesh;
-      const fleetSync = yield* FleetSync.FleetSync;
-      const accountStore = yield* AccountStore.AccountStore;
-      const fleetSecretSync = yield* FleetSecretSync;
-      const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
-      const managedTools = yield* ManagedTools.ManagedTools;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const secretResolver = yield* SecretResolver.SecretResolver;
       const peerLinks = yield* PeerLinks.PeerLinks;
@@ -3229,57 +3215,7 @@ export const layerWsRpc = (
         [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
         [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
         [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
-        [WS_METHODS.meshUpdateStatus]: ({ instanceId }) => mesh.updateStatus(instanceId),
-        [WS_METHODS.meshRequestUpdate]: ({ instanceId }) => mesh.requestUpdate(instanceId),
-        [WS_METHODS.fleetSetGrant]: (input) => fleetSync.setGrant(input),
-        [WS_METHODS.fleetResolveConflict]: (input) => fleetSync.resolveConflict(input),
-        [WS_METHODS.fleetApproveKey]: ({ transport }) => fleetSync.approveKey(transport),
-        [WS_METHODS.fleetSetScope]: (input) =>
-          serverSettings.getSettings.pipe(
-            Effect.tapError((cause) =>
-              Effect.logWarning("Could not read settings for a fleet scope change", { cause }),
-            ),
-            Effect.mapError(() => new FleetRpcError({ reason: "storage" })),
-            Effect.flatMap((shown) => fleetSync.setScope(input, shown)),
-          ),
-        [WS_METHODS.accountsAdd]: (input) =>
-          accountStore.add(input).pipe(
-            Effect.catchTags({
-              AccountStorePersistError: () =>
-                Effect.fail(new AccountsRpcError({ reason: "storage" })),
-            }),
-          ),
-        [WS_METHODS.accountsUpdate]: (input) =>
-          accountStore.update(input).pipe(
-            Effect.catchTags({
-              AccountNotFoundError: () =>
-                Effect.fail(new AccountsRpcError({ reason: "not_found" })),
-              AccountStorePersistError: () =>
-                Effect.fail(new AccountsRpcError({ reason: "storage" })),
-            }),
-          ),
-        [WS_METHODS.accountsRemove]: ({ id }) =>
-          forgeAccounts.cancelSignIn(id).pipe(
-            Effect.andThen(accountStore.remove(id)),
-            Effect.catchTags({
-              AccountNotFoundError: () =>
-                Effect.fail(new AccountsRpcError({ reason: "not_found" })),
-              AccountStorePersistError: () =>
-                Effect.fail(new AccountsRpcError({ reason: "storage" })),
-            }),
-          ),
-        [WS_METHODS.accountsSignInStart]: ({ id }) => forgeAccounts.startSignIn(id),
-        [WS_METHODS.accountsSignInWait]: ({ id }) => forgeAccounts.waitForSignIn(id),
-        [WS_METHODS.accountsSignInCancel]: ({ id }) => forgeAccounts.cancelSignIn(id),
-        [WS_METHODS.accountsSignInWithToken]: ({ id, token }) =>
-          forgeAccounts.signInWithToken(id, token),
-        [WS_METHODS.accountsForgeActing]: (input) => forgeAccounts.acting(input),
-        [WS_METHODS.managedToolsState]: () => managedTools.state,
-        [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
-        [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
-        [WS_METHODS.managedToolsRollback]: ({ tool }) => managedTools.rollback(tool),
-        [WS_METHODS.managedToolsCancel]: ({ tool }) =>
-          managedTools.cancel(tool).pipe(Effect.as({})),
+        ...(yield* makeNoliWsHandlers),
         [WS_METHODS.peerLinksList]: (_input) =>
           peerLinks.list.pipe(Effect.map((links) => ({ links }))),
         [WS_METHODS.peerLinksNames]: (_input) =>
@@ -4271,15 +4207,6 @@ export const layerWsRpc = (
               return Stream.concat(rpcInitialItems(snapshotEvents), liveEvents);
             }),
           ),
-        [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
-        [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
-        [WS_METHODS.accountsList]: (_input) =>
-          accountsViewChanges({
-            accounts: accountStore.changes,
-            fleetStatus: fleetSync.statusChanges,
-            secretChanges: fleetSecretSync.changes,
-            refreshRight: fleetSecretSync.refreshRight,
-          }),
         [WS_METHODS.subscribeAuthAccess]: (_input) =>
           Stream.unwrap(
             Effect.gen(function* () {

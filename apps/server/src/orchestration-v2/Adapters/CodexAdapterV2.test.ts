@@ -77,6 +77,7 @@ import { resolveProviderCompatibility } from "../../provider/providerCompatibili
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
+import { codexFailureReason } from "./codexFailureReason.ts";
 
 const layerAdapterTest = Layer.mergeAll(
   IdAllocator.layer,
@@ -13240,43 +13241,27 @@ describe("CodexAdapterV2 post-settle continuation", () => {
 });
 
 describe("Codex failure reasons", () => {
-  const reason = CodexAdapterV2.codexFailureReason;
+  const reason = codexFailureReason;
 
   it("maps Codex's error codes", () => {
-    assert.equal(
-      reason("serverOverloaded", "serverOverloaded", "Selected model is at capacity."),
-      "overloaded",
-    );
-    assert.equal(
-      reason("usageLimitExceeded", "usageLimitExceeded", "You've hit your usage limit."),
-      "usage_limit",
-    );
-    assert.equal(
-      reason("rateLimitExceeded", "rateLimitExceeded", "Rate limit reached."),
-      "rate_limited",
-    );
-    assert.equal(reason("unauthorized", "unauthorized", "Your session expired."), "auth");
-    assert.equal(reason("badRequest", "badRequest", "Invalid request."), "validation");
+    assert.equal(reason(null, "serverOverloaded", "Selected model is at capacity."), "overloaded");
+    assert.equal(reason(null, "usageLimitExceeded", "You've hit your usage limit."), "usage_limit");
+    assert.equal(reason(null, "rateLimitExceeded", "Rate limit reached."), "rate_limited");
+    assert.equal(reason(null, "unauthorized", "Your session expired."), "auth");
+    assert.equal(reason(null, "badRequest", "Invalid request."), "validation");
     assert.equal(
       reason(
-        "modelNotFound",
+        null,
         "modelNotFound",
         "The 'gpt-5-codex' model is not supported when using Codex with a ChatGPT account.",
       ),
       "not_found",
     );
-    assert.equal(reason("other", "other", "Something went wrong."), undefined);
+    assert.equal(reason(null, "other", "Something went wrong."), undefined);
   });
 
   it("reads the forwarded HTTP status of a transport failure or exhausted retry", () => {
-    assert.equal(
-      reason(
-        { responseStreamDisconnected: { httpStatusCode: null } },
-        "responseStreamDisconnected",
-        "stream closed",
-      ),
-      "transient",
-    );
+    assert.equal(reason(null, "responseStreamDisconnected", "stream closed"), "transient");
     for (const [status, expected] of [
       [429, "rate_limited"],
       [401, "auth"],
@@ -13287,11 +13272,7 @@ describe("Codex failure reasons", () => {
       [400, "validation"],
     ] as const) {
       assert.equal(
-        reason(
-          { responseTooManyFailedAttempts: { httpStatusCode: status } },
-          "responseTooManyFailedAttempts",
-          "exceeded retry limit",
-        ),
+        reason(status, "responseTooManyFailedAttempts", "exceeded retry limit"),
         expected,
       );
     }
@@ -13301,16 +13282,16 @@ describe("Codex failure reasons", () => {
     // A 429 whose body says the quota is spent is a usage limit, not a request rate.
     assert.equal(
       reason(
-        { responseTooManyFailedAttempts: { httpStatusCode: 429 } },
+        429,
         "responseTooManyFailedAttempts",
         'exceeded retry limit, last status: 429 Too Many Requests, body: {"error":{"code":"insufficient_quota"}}',
       ),
       "usage_limit",
     );
-    assert.equal(reason("other", "other", '{"error":{"code":"model_not_found"}}'), "not_found");
-    assert.equal(reason("other", "other", '{"error":{"code":"invalid_api_key"}}'), "auth");
+    assert.equal(reason(null, "other", '{"error":{"code":"model_not_found"}}'), "not_found");
+    assert.equal(reason(null, "other", '{"error":{"code":"invalid_api_key"}}'), "auth");
     assert.equal(
-      reason("other", "other", '{"error":{"code":"context_length_exceeded"}}'),
+      reason(null, "other", '{"error":{"code":"context_length_exceeded"}}'),
       "validation",
     );
   });
@@ -13318,7 +13299,7 @@ describe("Codex failure reasons", () => {
   it("reads Codex's signed-out reply as an auth failure", () => {
     // An access-only auth.json whose refresh token was removed, or none at all (spike S2).
     assert.equal(reason(null, null, "Not logged in"), "auth");
-    assert.equal(reason("other", "other", "Not logged in"), "auth");
-    assert.equal(reason(undefined, undefined, "account/read: unauthenticated"), "auth");
+    assert.equal(reason(null, "other", "Not logged in"), "auth");
+    assert.equal(reason(null, undefined, "account/read: unauthenticated"), "auth");
   });
 });

@@ -9,6 +9,8 @@ import {
 import { historyResponseItems } from "@noli/provider-core/server/handoffBudget";
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
+import { codexReasonField } from "./codexFailureReason.ts";
+import { codexCredentialChangedField } from "./codexLaunchCredential.ts";
 import {
   mcpToolPresentation,
   type McpToolPresentation,
@@ -78,7 +80,6 @@ import type {
   OrchestrationV2PlanArtifact,
   OrchestrationV2ProviderCapabilities,
   OrchestrationV2ProviderFailure,
-  OrchestrationV2ProviderFailureReason,
   OrchestrationV2ProviderRetry,
   OrchestrationV2ProviderSession,
   OrchestrationV2ProviderThread,
@@ -1514,93 +1515,6 @@ function codexTerminalErrorNeedsEvidence(
     code === "other" ||
     (code === "responseTooManyFailedAttempts" && codexExhaustionHttpStatus(errorInfo) === null)
   );
-}
-
-const CODEX_REASON_BY_ERROR_CODE: Partial<Record<string, OrchestrationV2ProviderFailureReason>> = {
-  usageLimitExceeded: "usage_limit",
-  rateLimitExceeded: "rate_limited",
-  serverOverloaded: "overloaded",
-  internalServerError: "transient",
-  unauthorized: "auth",
-  badRequest: "validation",
-  contextWindowExceeded: "validation",
-  modelNotFound: "not_found",
-  misalignmentPolicyViolation: "refused_prompt",
-  httpConnectionFailed: "transient",
-  responseStreamConnectionFailed: "transient",
-  responseStreamDisconnected: "transient",
-};
-
-/** OpenAI error codes inside the failure text, as Noli's `provider/openai/errors.rs` reads them. */
-const CODEX_TEXT_REASONS: ReadonlyArray<
-  readonly [ReadonlyArray<string>, OrchestrationV2ProviderFailureReason]
-> = [
-  [
-    [
-      "insufficient_quota",
-      "usage_limit_reached",
-      "usage_not_included",
-      "billing_hard_limit_reached",
-    ],
-    "usage_limit",
-  ],
-  [["context_length_exceeded", "context_window_exceeded", "context_too_large"], "validation"],
-  // The last two are Codex's own words when its auth.json holds no usable sign-in (spike S2).
-  [
-    [
-      "invalid_api_key",
-      "token_revoked",
-      "account_deactivated",
-      "token_expired",
-      "not logged in",
-      "unauthenticated",
-    ],
-    "auth",
-  ],
-  [["model_not_found"], "not_found"],
-];
-
-function codexHttpStatusReason(status: number): OrchestrationV2ProviderFailureReason {
-  if (status === 401) return "auth";
-  if (status === 403) return "forbidden";
-  if (status === 404) return "not_found";
-  if (status === 429) return "rate_limited";
-  if (status === 503) return "overloaded";
-  if (status === 408 || status >= 500) return "transient";
-  return status >= 400 ? "validation" : "transient";
-}
-
-/**
- * Classifies a Codex failure into the router's cooldown reasons: OpenAI's codes in the text first,
- * then Codex's error code, then the HTTP status it forwarded. Undefined leaves the class's default.
- */
-export function codexFailureReason(
-  errorInfo: CodexErrorInfo | null | undefined,
-  code: string | null | undefined,
-  text: string | undefined,
-): OrchestrationV2ProviderFailureReason | undefined {
-  const lowered = text?.toLowerCase() ?? "";
-  const textReason = CODEX_TEXT_REASONS.find(([codes]) =>
-    codes.some((entry) => lowered.includes(entry)),
-  )?.[1];
-  if (textReason !== undefined) return textReason;
-  const status = codexErrorHttpStatus(errorInfo);
-  const codeReason = code == null ? undefined : CODEX_REASON_BY_ERROR_CODE[code];
-  // A transport variant that carries a status reports what the server answered.
-  if (codeReason !== undefined && !(codeReason === "transient" && status !== null)) {
-    return codeReason;
-  }
-  return status === null ? undefined : codexHttpStatusReason(status);
-}
-
-/** The `reason` field for `makeProviderFailure`, omitted when Codex's failure names none. */
-function codexReasonField(
-  errorInfo: CodexErrorInfo | null | undefined,
-  code: string | null | undefined,
-  text: string | undefined,
-): { readonly reason?: OrchestrationV2ProviderFailureReason } {
-  const reason = codexFailureReason(errorInfo, code, text);
-  return reason === undefined ? {} : { reason };
 }
 
 /**
@@ -6337,7 +6251,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       notificationCode,
                     ),
                     ...codexReasonField(
-                      payload.error.codexErrorInfo,
+                      codexErrorHttpStatus(payload.error.codexErrorInfo),
                       notificationCode,
                       `${payload.error.message}\n${payload.error.additionalDetails ?? ""}`,
                     ),
@@ -6380,7 +6294,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     ? "transport_error"
                     : "provider_error",
                 ...codexReasonField(
-                  payload.error.codexErrorInfo,
+                  codexErrorHttpStatus(payload.error.codexErrorInfo),
                   code,
                   `${payload.error.message}\n${payload.error.additionalDetails ?? ""}`,
                 ),
@@ -7628,7 +7542,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                         code: failureCode,
                         class: failureClass,
                         ...codexReasonField(
-                          input.failureErrorInfo,
+                          codexErrorHttpStatus(input.failureErrorInfo),
                           failureCode,
                           input.failureMessage,
                         ),
@@ -9531,20 +9445,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           normalizeThreadLoadModelSelection: normalizeCodexThreadLoadModelSelection,
           // Exec sessions, background terminals and subagents all live in the app-server process.
           backgroundTasksEndWithProcess: true,
-          ...(adapterOptions.launchCredential === undefined
-            ? {}
-            : {
-                // Codex keeps the token it launched with, so a new sign-in or refresh needs a new
-                // app-server; the session manager restarts this one at the next idle turn boundary.
-                credentialChanged: adapterOptions.launchCredential.pipe(
-                  Effect.map((current) => current !== launchedCredential),
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("Could not read the Codex account's sign-in.", cause).pipe(
-                      Effect.as(false),
-                    ),
-                  ),
-                ),
-              }),
+          ...codexCredentialChangedField(adapterOptions.launchCredential, launchedCredential),
           // Idle release can beat delayed subagent resumes: Codex reports them completed between turns with no resume-expected signal.
           hasPendingBackgroundWork: Effect.gen(function* () {
             for (const items of (yield* Ref.get(runningCommandItemsByTurn)).values()) {
