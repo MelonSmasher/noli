@@ -717,8 +717,14 @@ export const SEQUENCE_SAFE_RULES: ReadonlyArray<ContentRule> = [
 /** A file counts its tees when bare `t2` appears in it. */
 export const SEQUENCE_MARKER = /(?<![A-Za-z0-9_$./\\-])t2(?![A-Za-z0-9_.-])/;
 
-/** Text no rule rewrites: the version suffix of a vendored, patched package (`0.2.2-t3.4`). */
-export const PROTECTED_TEXT: ReadonlyArray<RegExp> = [/\d+\.\d+\.\d+-t3\.\d+/g];
+/**
+ * Text no rule rewrites: the version suffix of a vendored, patched package (`0.2.2-t3.4`), and the
+ * host import compiled into the vendored `ghostty-write-pty.wasm`, which its loader must name exactly.
+ */
+export const PROTECTED_TEXT: ReadonlyArray<RegExp> = [
+  /\d+\.\d+\.\d+-t3\.\d+/g,
+  /(?<![A-Za-z0-9_])t3_write_pty(?![A-Za-z0-9_])/g,
+];
 
 /**
  * Encoded data (base64, signatures, integrity hashes) is never rewritten. A candidate run is data

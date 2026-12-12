@@ -50,6 +50,11 @@ describe("rebrandText", () => {
     assert.strictEqual(rebrandText(spec, "apps/web/package.json"), spec);
   });
 
+  it("keeps the host import name compiled into the vendored PTY trampoline", () => {
+    const loader = "env: { t3_write_pty: (terminal: number) => terminal },";
+    assert.strictEqual(rebrandText(loader, "apps/web/src/terminal/ghostty/runtime.ts"), loader);
+  });
+
   it("keeps a t1, t2, t3 sequence but still renames product names beside it", () => {
     const input = 'const t2 = 2; const t3 = 3; run("t3 serve"); path(".t3/userdata");';
     assert.strictEqual(
