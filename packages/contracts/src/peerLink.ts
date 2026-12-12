@@ -3,6 +3,18 @@ import * as Schema from "effect/Schema";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./baseSchemas.ts";
 
+const MESH_PEER_LINK_URL = /^mesh:\/\/([0-9a-f]{64})$/;
+
+/**
+ * A link address that names a paired server by its Mesh instance id instead of a port. The
+ * linking environment opens its own Mesh route to that server each time it uses the link, because
+ * the local port changes whenever its server restarts.
+ */
+export const meshPeerLinkUrl = (instanceId: string) => `mesh://${instanceId}`;
+
+/** The Mesh instance id a link address names, or null for an ordinary http(s) address. */
+export const meshPeerLinkInstanceId = (url: string) => MESH_PEER_LINK_URL.exec(url)?.[1] ?? null;
+
 /**
  * A link from this environment to another one (the peer). This environment
  * signed in to the peer's `/mcp` as an outside agent, with a pairing code from
@@ -12,7 +24,7 @@ import { EnvironmentId, ThreadId, TrimmedNonEmptyString, TurnItemId } from "./ba
 export const PeerLink = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
-  /** Addresses the peer was linked at, tried in order. */
+  /** Addresses the peer was linked at, tried in order; `mesh://<instance>` names a paired server. */
   urls: Schema.Array(TrimmedNonEmptyString),
   access: AuthMcpClientAccess,
   linkedAt: Schema.DateTimeUtc,

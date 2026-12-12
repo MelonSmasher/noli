@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema";
 
+import { ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
+
 /** A Noli application the Mesh helper found on the tailnet. */
 export const MeshPeer = Schema.Struct({
   peerId: Schema.String,
@@ -18,11 +20,20 @@ export const MeshPairedServer = Schema.Struct({
 });
 export type MeshPairedServer = typeof MeshPairedServer.Type;
 
+/**
+ * What a host lets a controller do, chosen when it approves the pairing. Fleet sync is offered
+ * only for a requester this machine discovered as a server (`meshOffersFleetSync`).
+ */
+export const MeshControllerRole = Schema.Literals(["control", "control_fleet_sync"]);
+export type MeshControllerRole = typeof MeshControllerRole.Type;
+
 /** A device that may control this server: an incoming grant. */
 export const MeshController = Schema.Struct({
   controllerId: Schema.String,
   name: Schema.String,
   createdMs: Schema.Number,
+  /** The helper's own role text: a newer helper may report a role this build does not know. */
+  role: Schema.String,
 });
 export type MeshController = typeof MeshController.Type;
 
@@ -57,13 +68,28 @@ export const MeshStatus = Schema.Struct({
 });
 export type MeshStatus = typeof MeshStatus.Type;
 
+/**
+ * Whether approving `pairing` may grant fleet sync: only an incoming request from a machine this
+ * one discovered, which makes it a server. A phone only dials out, so discovery never finds it.
+ */
+export const meshOffersFleetSync = (
+  status: { readonly peers: ReadonlyArray<Pick<MeshPeer, "instanceId">> },
+  pairing: Pick<MeshPairing, "direction" | "instanceId">,
+) =>
+  pairing.direction === "incoming" &&
+  status.peers.some((peer) => peer.instanceId === pairing.instanceId);
+
 export const MeshCommand = Schema.Union([
   Schema.TaggedStruct("connect", {}),
   Schema.TaggedStruct("disconnect", {}),
   Schema.TaggedStruct("discover", {}),
   Schema.TaggedStruct("startPairing", { peerId: Schema.String }),
   Schema.TaggedStruct("confirmPairing", { requestId: Schema.String }),
-  Schema.TaggedStruct("approvePairing", { requestId: Schema.String }),
+  Schema.TaggedStruct("approvePairing", {
+    requestId: Schema.String,
+    /** Omitted means `control`. */
+    role: Schema.optionalKey(MeshControllerRole),
+  }),
   Schema.TaggedStruct("rejectPairing", { requestId: Schema.String }),
   Schema.TaggedStruct("revokeController", { controllerId: Schema.String }),
   Schema.TaggedStruct("forgetServer", { instanceId: Schema.String }),
@@ -73,21 +99,86 @@ export type MeshCommand = typeof MeshCommand.Type;
 export const MeshOpenRouteInput = Schema.Struct({ instanceId: Schema.String });
 export type MeshOpenRouteInput = typeof MeshOpenRouteInput.Type;
 
+/** Which side must update before two machines share a protocol version. */
+export const MeshUpdateRequired = Schema.Literals([
+  "client_update_required",
+  "server_update_required",
+]);
+export type MeshUpdateRequired = typeof MeshUpdateRequired.Type;
+
+/** The protocol versions a build speaks: the orchestration protocol its clients and server use. */
+export const MeshProtocolRange = Schema.Struct({ min: Schema.Number, max: Schema.Number });
+export type MeshProtocolRange = typeof MeshProtocolRange.Type;
+
+export const MESH_PROTOCOL_RANGE: MeshProtocolRange = {
+  min: ORCHESTRATION_PROTOCOL_VERSION,
+  max: ORCHESTRATION_PROTOCOL_VERSION,
+};
+
+/** Every version this build serves, oldest first. */
+export const meshServedProtocolVersions = (range: MeshProtocolRange = MESH_PROTOCOL_RANGE) =>
+  Array.from({ length: range.max - range.min + 1 }, (_, index) => range.min + index);
+
+/**
+ * The newest version both sides speak, or which side must update. A server that lists versions
+ * both older and newer than ours but none inside skipped versions every release keeps, so the
+ * server updates; only a server whose every version is newer than ours makes this side update.
+ */
+export const selectMeshProtocolVersion = (
+  server: ReadonlyArray<number>,
+  ours: MeshProtocolRange,
+): number | MeshUpdateRequired => {
+  const shared = server.filter((version) => version >= ours.min && version <= ours.max);
+  if (shared.length > 0) return Math.max(...shared);
+  return server.length > 0 && server.every((version) => version > ours.max)
+    ? "client_update_required"
+    : "server_update_required";
+};
+
+/** What a controller sends on `POST /api/mesh/session`. An older controller sends no body. */
+export const MeshSessionRequest = Schema.Struct({
+  protocol: MeshProtocolRange,
+  clientVersion: Schema.String,
+});
+export type MeshSessionRequest = typeof MeshSessionRequest.Type;
+
+/**
+ * What a server answers a paired controller on `POST /api/mesh/session`. The versions are
+ * optional so a controller still reads an older server's grant.
+ */
+export const MeshSessionGrant = Schema.Struct({
+  bearerToken: Schema.String,
+  protocolVersions: Schema.optionalKey(Schema.Array(Schema.Number)),
+  serverVersion: Schema.optionalKey(Schema.String),
+});
+export type MeshSessionGrant = typeof MeshSessionGrant.Type;
+
+/** A server's 409 on `POST /api/mesh/session`: the two builds share no protocol version. */
+export const MeshSessionRefusal = Schema.Struct({
+  code: MeshUpdateRequired,
+  protocolVersions: Schema.Array(Schema.Number),
+  serverVersion: Schema.String,
+});
+export type MeshSessionRefusal = typeof MeshSessionRefusal.Type;
+
 /**
  * How a client on this machine reaches a paired server: a loopback listener bridged through the
- * helper, and the session the server keeps for this device's Mesh identity.
+ * helper, and the session the server keeps for this device's Mesh identity, or which side must
+ * update first. Updating is still possible then: `/api/mesh/update` is unversioned.
  */
 export const MeshRoute = Schema.Struct({
   instanceId: Schema.String,
   httpBaseUrl: Schema.String,
   wsBaseUrl: Schema.String,
-  bearerToken: Schema.String,
+  session: Schema.Union([
+    Schema.TaggedStruct("granted", { bearerToken: Schema.String }),
+    Schema.TaggedStruct("updateRequired", {
+      code: MeshUpdateRequired,
+      serverVersion: Schema.String,
+    }),
+  ]),
 });
 export type MeshRoute = typeof MeshRoute.Type;
-
-/** What a server answers a paired controller on `POST /api/mesh/session`. */
-export const MeshSessionGrant = Schema.Struct({ bearerToken: Schema.String });
-export type MeshSessionGrant = typeof MeshSessionGrant.Type;
 
 /** Names one paired server, as this device knows it. */
 export const MeshServerInput = Schema.Struct({ instanceId: Schema.String });
@@ -126,7 +217,8 @@ export const meshUpdateRunning = (status: MeshUpdateStatus) =>
   status.attempt !== undefined && !Object.hasOwn(FINAL_UPDATE_PHASES, status.attempt.phase);
 
 export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
-  reason: Schema.Literals(["unavailable", "rejected", "protocol", "not_local"]),
+  /** `denied`: the paired server no longer holds a grant for this device; only pairing again helps. */
+  reason: Schema.Literals(["unavailable", "rejected", "denied", "protocol", "not_local"]),
   /** For `rejected`, the helper's own static application text; safe to show. */
   detail: Schema.String,
 }) {

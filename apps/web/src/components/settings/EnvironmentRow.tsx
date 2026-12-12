@@ -1,3 +1,4 @@
+import { isMeshConnectionTarget } from "@noli/client-runtime/connection";
 import type { EnvironmentMachineKind } from "@noli/contracts";
 import { msg, useMessages } from "gt-react";
 import type { ReactNode } from "react";
@@ -5,7 +6,6 @@ import type { ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import type { EnvironmentPresentation } from "~/state/environments";
 import { isDesktopLocalConnectionTarget } from "~/connection/desktopLocal";
-import { isMeshConnectionTarget } from "~/mesh/connection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { m, type MessageResolver } from "../../i18n/messages";
 

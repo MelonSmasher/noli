@@ -1,3 +1,4 @@
+import { meshOffersFleetSync } from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
@@ -66,6 +67,13 @@ const formatStatus = (status: MeshControl.HelperStatus) =>
       status.pairings.flatMap((pairing) => [
         `${pairing.request_id}  ${pairing.direction === "incoming" ? "from" : "to"} ${pairing.name}  ${pairing.state}`,
         ...(pairing.code === "" ? [] : [`  ${comparisonLine(pairing.code)}`]),
+        ...(pairing.state === "pending" &&
+        meshOffersFleetSync(
+          { peers: status.peers.map((peer) => ({ instanceId: peer.instance_id })) },
+          { direction: pairing.direction, instanceId: pairing.instance_id },
+        )
+          ? ["  A server on your tailnet: `mesh approve --fleet-sync` also lets it sync."]
+          : []),
       ]),
     ),
     ...section(
@@ -74,7 +82,10 @@ const formatStatus = (status: MeshControl.HelperStatus) =>
     ),
     ...section(
       "Devices that can use this machine",
-      status.controllers.map((controller) => `${controller.name}  ${controller.controller_id}`),
+      status.controllers.map(
+        (controller) =>
+          `${controller.name}  ${controller.controller_id}  ${controller.role.replaceAll("_", " ")}`,
+      ),
     ),
     ...section(
       "On your tailnet, not paired",
@@ -107,11 +118,7 @@ const requestIdArgument = Argument.String("request-id").pipe(
   Argument.withDescription("The pairing request's id, from `mesh status`."),
 );
 
-const decisionCommand = (
-  name: string,
-  description: string,
-  op: "pair_confirm" | "pair_approve" | "pair_reject",
-) =>
+const decisionCommand = (name: string, description: string, op: "pair_confirm" | "pair_reject") =>
   Command.make(name, { ...authLocationFlags, requestId: requestIdArgument }).pipe(
     Command.withDescription(description),
     Command.withHandler((flags) =>
@@ -120,6 +127,28 @@ const decisionCommand = (
       ).pipe(Effect.flatMap((status) => printStatus(status, false))),
     ),
   );
+
+const approveCommand = Command.make("approve", {
+  ...authLocationFlags,
+  requestId: requestIdArgument,
+  fleetSync: Flag.Boolean("fleet-sync").pipe(
+    Flag.withDescription(
+      "Also let it sync with this machine. Only for a server this machine found with `mesh discover`, never a phone.",
+    ),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription("Let the requesting device use this machine. Only when the emoji match."),
+  Command.withHandler((flags) =>
+    runWithHelper(flags, (control) =>
+      MeshControl.approvePairing(
+        control,
+        flags.requestId,
+        flags.fleetSync ? "control_fleet_sync" : "control",
+      ).pipe(Effect.andThen(control.status)),
+    ).pipe(Effect.flatMap((status) => printStatus(status, false))),
+  ),
+);
 
 const pairCommand = Command.make("pair", {
   ...authLocationFlags,
@@ -211,11 +240,7 @@ export const meshCommand = Command.make("mesh").pipe(
     statusCommand("disconnect", "Turn Noli Mesh off on this machine.", { op: "disconnect" }),
     statusCommand("discover", "Look for your other machines on the tailnet.", { op: "discover" }),
     pairCommand,
-    decisionCommand(
-      "approve",
-      "Let the requesting device use this machine. Only when the emoji match.",
-      "pair_approve",
-    ),
+    approveCommand,
     decisionCommand("confirm", "Finish a pairing this machine started.", "pair_confirm"),
     decisionCommand("reject", "Reject or cancel a pairing request.", "pair_reject"),
     revokeCommand,

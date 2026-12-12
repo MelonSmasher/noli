@@ -537,9 +537,10 @@ const layerAuth = EnvironmentAuth.layer.pipe(
 );
 
 // Above the auth layer in every pipe: a controller's session is issued by the same session store.
+// Peer links reach paired servers through the same forward ports.
 const layerMesh = Mesh.layer.pipe(
   Layer.provideMerge(MeshSessions.layer),
-  Layer.provide(MeshForward.layer),
+  Layer.provideMerge(MeshForward.layer),
   Layer.provideMerge(layerMeshTransport),
 );
 

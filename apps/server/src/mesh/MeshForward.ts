@@ -43,7 +43,13 @@ const make = Effect.gen(function* () {
     runFork(
       control.dial(instanceId).pipe(
         Effect.match({
-          onFailure: () => void client.destroy(),
+          // Said in HTTP, so whoever opened the port reads why instead of a reset connection.
+          onFailure: (error) =>
+            error._tag === "MeshHelperDeniedError"
+              ? void client.end(
+                  `HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${Buffer.byteLength(error.message)}\r\nconnection: close\r\n\r\n${error.message}`,
+                )
+              : void client.destroy(),
           onSuccess: (upstream) => {
             upstream.once("error", () => upstream.destroy());
             upstream.once("close", () => client.destroy());

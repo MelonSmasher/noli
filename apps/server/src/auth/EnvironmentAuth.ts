@@ -1377,7 +1377,13 @@ export const make = Effect.gen(function* () {
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
     return sessions.verify(token).pipe(
       mapSessionVerificationErrors,
-      Effect.flatMap(admitOn(request)),
+      Effect.filterOrFail(
+        (session) => MeshIngress.mcpSessionAdmitted(meshIngress.peerOf(request), session),
+        () =>
+          new ServerAuthInvalidCredentialError({
+            diagnostic: "This session is not accepted on this connection.",
+          }),
+      ),
       Effect.flatMap(
         Effect.fnUntraced(function* (session) {
           if (session.subject !== MCP_CLIENT_SUBJECT || session.method !== "bearer-access-token") {

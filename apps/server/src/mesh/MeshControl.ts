@@ -6,6 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { type MeshControllerRole, meshOffersFleetSync } from "@noli/contracts";
+
 import * as MeshPaths from "./MeshPaths.ts";
 
 const MAX_MESSAGE_BYTES = 1 << 20;
@@ -40,9 +42,26 @@ export class MeshHelperProtocolError extends Schema.TaggedError<MeshHelperProtoc
   }
 }
 
+/**
+ * The paired server answered but holds no grant for this device: it revoked it or never approved
+ * it. Retrying cannot help; only pairing again can.
+ */
+export class MeshHelperDeniedError extends Schema.TaggedError<MeshHelperDeniedError>()(
+  "MeshHelperDeniedError",
+  {},
+) {
+  override get message(): string {
+    return "That server no longer lets this device in. Pair with it again.";
+  }
+}
+
+/** The helper's text for Mesh Core's `ErrDenied`; the control protocol has no error codes. */
+const HELPER_DENIED_TEXT = "the paired server refused this device; pair with it again";
+
 export type MeshControlError =
   | MeshHelperUnavailableError
   | MeshHelperRejectedError
+  | MeshHelperDeniedError
   | MeshHelperProtocolError;
 
 const HelperPairing = Schema.Struct({
@@ -82,6 +101,10 @@ export const HelperStatus = Schema.Struct({
       controller_id: Schema.String,
       name: Schema.String,
       created_ms: Schema.Number,
+      /** Changes whenever the controller pairs again, even with the same key. */
+      generation: Schema.String,
+      request_id: Schema.String,
+      role: Schema.String,
     }),
   ),
   pairings: Schema.Array(HelperPairing),
@@ -92,9 +115,10 @@ export type HelperRequest =
   | { readonly op: "status" | "login" | "disconnect" | "logout" | "discover" }
   | { readonly op: "pair_start"; readonly peer_id: string }
   | {
-      readonly op: "pair_confirm" | "pair_approve" | "pair_reject";
+      readonly op: "pair_confirm" | "pair_reject";
       readonly request_id: string;
     }
+  | { readonly op: "pair_approve"; readonly request_id: string; readonly role: MeshControllerRole }
   | { readonly op: "revoke"; readonly controller_id: string }
   | { readonly op: "forget"; readonly instance_id: string };
 
@@ -182,6 +206,7 @@ const make = Effect.gen(function* () {
     );
     if (!response.ok) {
       socket.destroy();
+      if (response.error === HELPER_DENIED_TEXT) return yield* new MeshHelperDeniedError({});
       return yield* new MeshHelperRejectedError({ detail: response.error.slice(0, 1024) });
     }
     return { value: response.value, socket };
@@ -217,3 +242,32 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(MeshControl, make);
+
+/**
+ * Approves an incoming pairing. Fleet sync is granted only to a requester this machine discovered
+ * on the tailnet, which makes it a server: a phone never listens, so it is never discovered.
+ */
+export const approvePairing = Effect.fn("MeshControl.approvePairing")(function* (
+  control: MeshControl["Service"],
+  requestId: string,
+  role: MeshControllerRole = "control",
+) {
+  if (role === "control_fleet_sync") {
+    const status = yield* control.status;
+    const pairing = status.pairings.find((entry) => entry.request_id === requestId);
+    const peers = status.peers.map((peer) => ({ instanceId: peer.instance_id }));
+    if (
+      pairing === undefined ||
+      !meshOffersFleetSync(
+        { peers },
+        { direction: pairing.direction, instanceId: pairing.instance_id },
+      )
+    ) {
+      return yield* new MeshHelperRejectedError({
+        detail:
+          "Fleet sync is only for a server this machine found on the tailnet. Approve without fleet sync.",
+      });
+    }
+  }
+  return yield* control.request({ op: "pair_approve", request_id: requestId, role });
+});

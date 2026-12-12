@@ -5,9 +5,9 @@ import * as Schema from "effect/Schema";
 
 import {
   BearerConnectionTarget,
+  ConnectionVersionSkew,
   PrimaryConnectionTarget,
   type ConnectionTarget,
-  type ConnectionVersionSkew,
 } from "./model.ts";
 
 const ConnectionProfileBase = {
@@ -84,6 +84,16 @@ export class BearerConnectionRegistration extends Schema.TaggedClass<BearerConne
     target: BearerConnectionTarget,
     profile: BearerConnectionProfile,
     credential: ConnectionCredential,
+    /**
+     * The platform's own verdict that this server cannot be used yet, as when a paired server
+     * refused a Mesh session for a protocol mismatch. The entry starts paused with it.
+     */
+    unsupported: Schema.optionalKey(
+      Schema.Struct({
+        reason: Schema.String,
+        versionSkew: Schema.optionalKey(ConnectionVersionSkew),
+      }),
+    ),
   },
 ) {}
 
@@ -117,6 +127,14 @@ export function connectionRegistrationCatalogEntry(
         target: registration.target,
         profile: Option.some(registration.profile),
         enabled: true,
+        ...(registration.unsupported === undefined
+          ? {}
+          : {
+              unsupportedReason: registration.unsupported.reason,
+              ...(registration.unsupported.versionSkew === undefined
+                ? {}
+                : { versionSkew: registration.unsupported.versionSkew }),
+            }),
       };
   }
 }

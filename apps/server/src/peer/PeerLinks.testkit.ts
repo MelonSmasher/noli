@@ -35,6 +35,7 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as MeshForward from "../mesh/MeshForward.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
 
 class PeerTestApi extends HttpApi.make("environment")
@@ -187,6 +188,8 @@ export const layerLinkingEnvironment = <E = never>(
     E | Layer.Error<typeof Sqlite.layerMemory>
   > = Sqlite.layerMemory,
   settings = ServerSettings.layerTest({ linkedEnvironmentsEnabled: true }),
+  /** This machine's Mesh forward ports; only `mesh://` links reach it. */
+  meshForward: Layer.Layer<MeshForward.MeshForward> = Layer.mock(MeshForward.MeshForward)({}),
 ) =>
   PeerMcpClient.layer.pipe(
     Layer.provideMerge(PeerLinks.layer),
@@ -194,6 +197,7 @@ export const layerLinkingEnvironment = <E = never>(
     Layer.provideMerge(database),
     Layer.provideMerge(secrets),
     Layer.provide(FetchHttpClient.layer),
+    Layer.provide(meshForward),
     // Peers here are served on 127.0.0.1, so only `localhost` stands for this machine.
     Layer.provide(Layer.succeed(PeerLinks.LoopbackHost, (host) => host === "localhost")),
     // Services that act for this environment, such as delegation, name it too.

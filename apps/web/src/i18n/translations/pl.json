@@ -21752,5 +21752,8 @@
   "2eb499c63d2792a1": "Zaktualizuj",
   "2db632124d3dac19": "Sparowane serwery",
   "500714a5493d315e": "Zaktualizuj każdy sparowany serwer, dla którego jest nowsze Noli.",
-  "4b615738deb70c94": "Zaktualizuj wszystkie"
+  "4b615738deb70c94": "Zaktualizuj wszystkie",
+  "0884cb572e2ae0e6": "Ten serwer nie wpuszcza już tego urządzenia. Sparuj je ponownie.",
+  "62a5f73f44c2e074": "Zgadzają się, zatwierdź z synchronizacją floty",
+  "27b930ff9efeba86": "Może korzystać z tego komputera i synchronizować się z nim."
 }

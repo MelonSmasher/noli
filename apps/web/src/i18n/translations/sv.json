@@ -20143,5 +20143,8 @@
   "2eb499c63d2792a1": "Uppdatera",
   "2db632124d3dac19": "Parkopplade servrar",
   "500714a5493d315e": "Uppdatera varje parkopplad server som har en nyare Noli.",
-  "4b615738deb70c94": "Uppdatera alla"
+  "4b615738deb70c94": "Uppdatera alla",
+  "0884cb572e2ae0e6": "Den servern släpper inte längre in den här enheten. Parkoppla den igen.",
+  "62a5f73f44c2e074": "De stämmer, godkänn med flottsynkronisering",
+  "27b930ff9efeba86": "Den kan använda den här datorn och synkronisera med den."
 }

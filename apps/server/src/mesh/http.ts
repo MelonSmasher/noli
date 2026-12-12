@@ -6,13 +6,19 @@ import {
   MeshCommand,
   MeshOpenRouteInput,
   type MeshSessionGrant,
+  type MeshSessionRefusal,
+  MeshSessionRequest,
+  meshServedProtocolVersions,
   meshUpdateRunning,
+  selectMeshProtocolVersion,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+import packageJson from "../../package.json" with { type: "json" };
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
@@ -26,18 +32,28 @@ const notFound = HttpServerResponse.empty({ status: 404 });
 
 /**
  * What a paired controller may ask of this server: the session bootstrap, the descriptor, the
- * sockets, and the API behind its session. Sign-in pages, credential exchange, session
- * management, MCP OAuth, webhooks and the web app itself belong to people at this machine.
+ * sockets, the API behind its session, and the `/mcp` sign-in a linked environment makes with a
+ * pairing code from here. Sign-in pages, session management, webhooks and the web app belong to
+ * people at this machine.
  */
 const controllerMayRequest = (path: string) =>
   path === "/ws" ||
   path.startsWith("/ws/") ||
   path === "/.well-known/noli/environment" ||
+  Object.hasOwn(LINK_SIGN_IN_PATHS, path) ||
   (path.startsWith("/api/") &&
     !path.startsWith("/api/hooks/") &&
     (!path.startsWith("/api/auth/") ||
       path === "/api/auth/session" ||
       path.startsWith("/api/auth/websocket-ticket")));
+
+const LINK_SIGN_IN_PATHS: Record<string, true> = {
+  "/mcp": true,
+  "/oauth/mcp/register": true,
+  "/oauth/mcp/decision": true,
+  "/oauth/mcp/token": true,
+  "/oauth/mcp/revoke": true,
+};
 
 export const layerIngressGate = HttpRouter.middleware(
   (httpEffect) =>
@@ -52,23 +68,48 @@ export const layerIngressGate = HttpRouter.middleware(
   { global: true },
 );
 
+const decodeSessionRequest = Schema.decodeUnknownEffect(MeshSessionRequest);
+
 /**
  * The paired controller's side of "no second code": its helper-authenticated stream asks for the
  * session this server keeps for it. Nothing reaches this handler except through the ingress.
+ * A controller that shares no protocol version with this server gets no session, only which side
+ * must update; an older controller names no versions and is left to the descriptor check.
  */
-const layerSessionRoute = HttpRouter.add(
+export const layerSessionRoute = HttpRouter.add(
   "POST",
   Mesh.MESH_SESSION_PATH,
   Effect.gen(function* () {
     const ingress = yield* MeshIngress.MeshIngress;
     const sessions = yield* MeshSessions.MeshSessions;
-    const peer = ingress.peerOf(yield* HttpServerRequest.HttpServerRequest);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const peer = ingress.peerOf(request);
     if (Option.isNone(peer)) return notFound;
+    const protocolVersions = meshServedProtocolVersions();
+    const asked = yield* request.json.pipe(Effect.flatMap(decodeSessionRequest), Effect.option);
+    if (Option.isSome(asked)) {
+      const selected = selectMeshProtocolVersion(protocolVersions, asked.value.protocol);
+      if (typeof selected === "string") {
+        return HttpServerResponse.jsonUnsafe(
+          {
+            code: selected,
+            protocolVersions,
+            serverVersion: packageJson.version,
+          } satisfies MeshSessionRefusal,
+          { status: 409, headers: NO_STORE },
+        );
+      }
+    }
     return yield* sessions.tokenFor(peer.value).pipe(
       Effect.map((bearerToken) =>
-        HttpServerResponse.jsonUnsafe({ bearerToken } satisfies MeshSessionGrant, {
-          headers: NO_STORE,
-        }),
+        HttpServerResponse.jsonUnsafe(
+          {
+            bearerToken,
+            protocolVersions,
+            serverVersion: packageJson.version,
+          } satisfies MeshSessionGrant,
+          { headers: NO_STORE },
+        ),
       ),
       Effect.catch((error) =>
         Effect.logWarning("Refused a Mesh controller session", { reason: error.reason }).pipe(

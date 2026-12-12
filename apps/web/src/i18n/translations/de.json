@@ -20279,5 +20279,8 @@
   "2eb499c63d2792a1": "Aktualisieren",
   "2db632124d3dac19": "Gekoppelte Server",
   "500714a5493d315e": "Jeden gekoppelten Server aktualisieren, für den es ein neueres Noli gibt.",
-  "4b615738deb70c94": "Alle aktualisieren"
+  "4b615738deb70c94": "Alle aktualisieren",
+  "0884cb572e2ae0e6": "Dieser Server lässt dieses Gerät nicht mehr zu. Koppeln Sie es erneut.",
+  "62a5f73f44c2e074": "Stimmen überein, mit Flottensynchronisierung genehmigen",
+  "27b930ff9efeba86": "Er kann diesen Rechner nutzen und sich mit ihm synchronisieren."
 }

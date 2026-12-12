@@ -5,6 +5,7 @@ import {
   type MeshCommand,
   type MeshPairedServer,
   type MeshPairing,
+  meshOffersFleetSync,
 } from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Cause from "effect/Cause";
@@ -295,6 +296,16 @@ export function MeshSettings() {
                 ? action(gt`They match, approve`, {
                     _tag: "approvePairing",
                     requestId: pairing.requestId,
+                    role: "control",
+                  })
+                : null}
+              {pairing.direction === "incoming" &&
+              pairing.state === "pending" &&
+              meshOffersFleetSync(status, pairing)
+                ? action(gt`They match, approve with fleet sync`, {
+                    _tag: "approvePairing",
+                    requestId: pairing.requestId,
+                    role: "control_fleet_sync",
                   })
                 : null}
               {pairing.direction === "outgoing" && pairing.state === "approved"
@@ -324,7 +335,11 @@ export function MeshSettings() {
         <SettingsRow
           key={controller.controllerId}
           title={controller.name}
-          description={gt`It can use this machine.`}
+          description={
+            controller.role === "control_fleet_sync"
+              ? gt`It can use this machine and sync with it.`
+              : gt`It can use this machine.`
+          }
           control={action(
             gt`Revoke`,
             { _tag: "revokeController", controllerId: controller.controllerId },

@@ -20331,5 +20331,8 @@
   "2eb499c63d2792a1": "Mettre à jour",
   "2db632124d3dac19": "Serveurs appairés",
   "500714a5493d315e": "Mettre à jour chaque serveur appairé pour lequel un Noli plus récent existe.",
-  "4b615738deb70c94": "Tout mettre à jour"
+  "4b615738deb70c94": "Tout mettre à jour",
+  "0884cb572e2ae0e6": "Ce serveur n’accepte plus cet appareil. Appairez-le à nouveau.",
+  "62a5f73f44c2e074": "Ils correspondent, approuver avec la synchronisation de flotte",
+  "27b930ff9efeba86": "Elle peut utiliser cette machine et se synchroniser avec elle."
 }

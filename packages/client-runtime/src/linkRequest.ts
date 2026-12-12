@@ -3,6 +3,7 @@ import {
   type AuthMcpClientAccess,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  meshPeerLinkUrl,
   type OrchestrationV2TurnItem,
   type PeerLinkRequestAnswerInput,
   type PeerLinkName,
@@ -12,6 +13,7 @@ import {
 } from "@noli/contracts";
 import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
 
+import { meshInstanceId } from "./connection/mesh.ts";
 import type { EnvironmentPresentation } from "./connection/presentation.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "./connection/routes.ts";
 import { mFallback, msg } from "gt-i18n";
@@ -85,10 +87,9 @@ export interface LinkableMachine {
   /** Whether the thread's environment already has a link to it. */
   readonly linked: boolean;
   /**
-   * Where the client knows it answers, most preferred first: the addresses it
-   * reports, then its saved routes, then its Noli Connect address. The server
-   * keeps only those that answer as this machine. Empty for a machine reached
-   * only over SSH or loopback, which name this client's device.
+   * Where the client knows it answers, most preferred first: reported addresses, saved routes,
+   * its Noli Connect address, or `mesh://<instance>` for a paired server, which the linking
+   * server reaches through its own pairing. Empty for a machine reached only over SSH or loopback.
    */
   readonly urls: ReadonlyArray<string>;
 }
@@ -123,9 +124,12 @@ export function linkableMachines(input: {
       connected: environment.connection.phase === "connected",
       connectOnly: false,
       linked: linkedIds.has(environment.environmentId),
-      urls: connectionRoutes(environment.entry)
-        .flatMap((route) => routeHttpBaseUrl(route) ?? [])
-        .filter((url) => !isLoopbackUrl(url)),
+      urls: connectionRoutes(environment.entry).flatMap((route) => {
+        const instanceId = meshInstanceId(route.target);
+        if (instanceId !== null) return [meshPeerLinkUrl(instanceId)];
+        const url = routeHttpBaseUrl(route);
+        return url === null || isLoopbackUrl(url) ? [] : [url];
+      }),
     }));
 }
 

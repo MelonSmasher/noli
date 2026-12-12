@@ -13,6 +13,8 @@ import {
   ConnectionTransientError,
   Connectivity,
   mapRemoteEnvironmentError,
+  meshConnectionId,
+  meshUpdateRequiredError,
   type PlatformConnectionRegistration,
   PrimaryConnectionRegistration,
   PrimaryConnectionTarget,
@@ -56,7 +58,6 @@ import {
 import * as ConnectionStorage from "./storage";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 import * as MeshApi from "../mesh/api";
-import { meshConnectionId } from "../mesh/connection";
 import { clientPresentationMetadata } from "./clientMetadata";
 import { m } from "../i18n/messages";
 
@@ -266,15 +267,29 @@ const loadSecondaryConnectionRegistration = Effect.fn(
   };
 });
 
+/**
+ * A paired server that shares no protocol version with this build answers with no session; it
+ * is still registered, paused with the same version skew a descriptor mismatch shows, so its
+ * remote update stays one click away.
+ */
 const loadMeshConnectionRegistration = Effect.fn(
   "web.connectionPlatform.loadMeshConnectionRegistration",
-)(function* (server: MeshPairedServer) {
+)(function* (server: MeshPairedServer, cached: BearerConnectionRegistration | undefined) {
   const route = yield* MeshApi.openRoute(server.instanceId);
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: route.httpBaseUrl,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
   const connectionId = meshConnectionId(server.instanceId);
   const label = descriptor.label || server.name;
+  const session = route.session;
+  const refusal =
+    session._tag === "granted"
+      ? undefined
+      : meshUpdateRequiredError({
+          code: session.code,
+          serverLabel: label,
+          serverVersion: session.serverVersion || descriptor.serverVersion,
+        });
   return new BearerConnectionRegistration({
     target: new BearerConnectionTarget({
       environmentId: descriptor.environmentId,
@@ -288,7 +303,19 @@ const loadMeshConnectionRegistration = Effect.fn(
       httpBaseUrl: route.httpBaseUrl,
       wsBaseUrl: route.wsBaseUrl,
     }),
-    credential: new BearerConnectionCredential({ token: route.bearerToken }),
+    // A refused route carries no session; a paused entry never uses its credential.
+    credential:
+      session._tag === "granted"
+        ? new BearerConnectionCredential({ token: session.bearerToken })
+        : (cached?.credential ?? new BearerConnectionCredential({ token: "" })),
+    ...(refusal === undefined
+      ? {}
+      : {
+          unsupported: {
+            reason: refusal.message,
+            ...(refusal.versionSkew === undefined ? {} : { versionSkew: refusal.versionSkew }),
+          },
+        }),
   });
 });
 
@@ -320,7 +347,7 @@ const refreshMeshRoutes = Effect.fn("web.connectionPlatform.refreshMeshRoutes")(
       if (cached !== undefined && nowEpochMs < cached.refreshAtEpochMs) {
         return Effect.succeed([server.instanceId, cached] as const);
       }
-      return loadMeshConnectionRegistration(server).pipe(
+      return loadMeshConnectionRegistration(server, cached?.registration).pipe(
         Effect.option,
         Effect.map((built) => {
           const registration = Option.getOrUndefined(built) ?? cached?.registration;

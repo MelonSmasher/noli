@@ -5,16 +5,21 @@ import type * as NodeNet from "node:net";
 import {
   type MeshCommand,
   MeshError,
+  MESH_PROTOCOL_RANGE,
   type MeshRoute,
   MeshSessionGrant,
+  MeshSessionRefusal,
+  MeshSessionRequest,
   type MeshStatus,
   MeshUpdateStatus,
+  selectMeshProtocolVersion,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import packageJson from "../../package.json" with { type: "json" };
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
 import * as MeshSessions from "./MeshSessions.ts";
@@ -62,6 +67,7 @@ const toStatus = (status: MeshControl.HelperStatus): MeshStatus => ({
     controllerId: controller.controller_id,
     name: controller.name,
     createdMs: controller.created_ms,
+    role: controller.role,
   })),
   pairings: status.pairings.map((pairing) => ({
     requestId: pairing.request_id,
@@ -81,27 +87,40 @@ const toMeshError = (error: MeshControl.MeshControlError) =>
     reason:
       error._tag === "MeshHelperRejectedError"
         ? "rejected"
-        : error._tag === "MeshHelperUnavailableError"
-          ? "unavailable"
-          : "protocol",
+        : error._tag === "MeshHelperDeniedError"
+          ? "denied"
+          : error._tag === "MeshHelperUnavailableError"
+            ? "unavailable"
+            : "protocol",
     detail: error.message,
   });
 
 const decodeSessionGrant = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionGrant));
+const decodeSessionRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshSessionRefusal));
 const decodeUpdateStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(MeshUpdateStatus));
+// What this build speaks, sent to every paired server it opens a session on.
+const SESSION_REQUEST_BODY = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest))({
+  protocol: MESH_PROTOCOL_RANGE,
+  clientVersion: packageJson.version,
+});
 
 /**
  * One request to a paired server over a dialled stream. The stream itself is the credential:
  * the server's helper verified this device's pinned key before bridging it.
  */
-const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: string) =>
+const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: string, body?: string) =>
   Effect.callback<{ readonly status: number; readonly body: string }, MeshError>((resume) => {
     const request = NodeHttp.request(
       {
         createConnection: () => socket,
         method,
         path,
-        headers: { host: "mesh.invalid", "content-length": "0", connection: "close" },
+        headers: {
+          host: "mesh.invalid",
+          "content-length": String(Buffer.byteLength(body ?? "")),
+          ...(body === undefined ? {} : { "content-type": "application/json" }),
+          connection: "close",
+        },
       },
       (response) => {
         let body = "";
@@ -125,7 +144,7 @@ const meshRequest = (socket: NodeNet.Socket, method: "GET" | "POST", path: strin
         ),
       ),
     );
-    request.end();
+    request.end(body);
     // The dial hands the socket over paused.
     socket.resume();
     return Effect.sync(() => {
@@ -140,7 +159,10 @@ export class Mesh extends Context.Service<
     /** Never fails: a missing helper is a status, because local work does not depend on it. */
     readonly status: Effect.Effect<MeshStatus>;
     readonly run: (command: MeshCommand) => Effect.Effect<MeshStatus, MeshError>;
-    /** A loopback route to a paired server and the session that server keeps for this device. */
+    /**
+     * A loopback route to a paired server and the session that server keeps for this device, or
+     * which side must update when the two share no protocol version.
+     */
     readonly openRoute: (instanceId: string) => Effect.Effect<MeshRoute, MeshError>;
     /** Whether a paired server can update itself, and how its update is going. */
     readonly updateStatus: (instanceId: string) => Effect.Effect<MeshUpdateStatus, MeshError>;
@@ -172,7 +194,7 @@ const make = Effect.gen(function* () {
       case "confirmPairing":
         return control.request({ op: "pair_confirm", request_id: command.requestId });
       case "approvePairing":
-        return control.request({ op: "pair_approve", request_id: command.requestId });
+        return MeshControl.approvePairing(control, command.requestId, command.role);
       case "rejectPairing":
         return control.request({ op: "pair_reject", request_id: command.requestId });
       case "revokeController":
@@ -186,11 +208,11 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const exchange = (instanceId: string, method: "GET" | "POST", path: string) =>
+  const exchange = (instanceId: string, method: "GET" | "POST", path: string, body?: string) =>
     control.dial(instanceId).pipe(
       Effect.mapError(toMeshError),
       Effect.flatMap((socket) =>
-        meshRequest(socket, method, path).pipe(
+        meshRequest(socket, method, path, body).pipe(
           Effect.timeoutOrElse({
             duration: MESH_REQUEST_TIMEOUT,
             orElse: () =>
@@ -215,7 +237,33 @@ const make = Effect.gen(function* () {
             (error) => new MeshError({ reason: "unavailable", detail: error.message }),
           ),
         );
-      const response = yield* exchange(instanceId, "POST", MESH_SESSION_PATH);
+      const response = yield* exchange(instanceId, "POST", MESH_SESSION_PATH, SESSION_REQUEST_BODY);
+      const route = {
+        instanceId,
+        httpBaseUrl: `http://127.0.0.1:${port}`,
+        wsBaseUrl: `ws://127.0.0.1:${port}`,
+      };
+      const invalid = Effect.fail(
+        new MeshError({
+          reason: "protocol",
+          detail: "The paired server answered with an invalid session.",
+        }),
+      );
+      // The server shares no protocol version with this build. No session, but a route: its
+      // unversioned update route still answers, so it can be told to update.
+      if (response.status === 409) {
+        const refusal = yield* decodeSessionRefusal(response.body).pipe(
+          Effect.catchTags({ SchemaError: () => invalid }),
+        );
+        return {
+          ...route,
+          session: {
+            _tag: "updateRequired",
+            code: refusal.code,
+            serverVersion: refusal.serverVersion,
+          },
+        } satisfies MeshRoute;
+      }
       if (response.status !== 200) {
         return yield* new MeshError({
           reason: "protocol",
@@ -223,22 +271,28 @@ const make = Effect.gen(function* () {
         });
       }
       const grant = yield* decodeSessionGrant(response.body).pipe(
-        Effect.catchTags({
-          SchemaError: () =>
-            Effect.fail(
-              new MeshError({
-                reason: "protocol",
-                detail: "The paired server answered with an invalid session.",
-              }),
-            ),
-        }),
+        Effect.catchTags({ SchemaError: () => invalid }),
       );
+      // An older server lists no versions and checked nothing; the descriptor's protocol version
+      // still decides when the client connects.
+      const selected =
+        grant.protocolVersions === undefined
+          ? undefined
+          : selectMeshProtocolVersion(grant.protocolVersions, MESH_PROTOCOL_RANGE);
+      if (typeof selected === "string") {
+        return {
+          ...route,
+          session: {
+            _tag: "updateRequired",
+            code: selected,
+            serverVersion: grant.serverVersion ?? "",
+          },
+        } satisfies MeshRoute;
+      }
       return {
-        instanceId,
-        httpBaseUrl: `http://127.0.0.1:${port}`,
-        wsBaseUrl: `ws://127.0.0.1:${port}`,
-        bearerToken: grant.bearerToken,
-      };
+        ...route,
+        session: { _tag: "granted", bearerToken: grant.bearerToken },
+      } satisfies MeshRoute;
     },
   );
 

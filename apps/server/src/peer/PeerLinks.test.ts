@@ -1,5 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off
+import * as NodeNet from "node:net";
+
 import { NodeHttpServer } from "@effect/platform-node";
-import { type ExecutionEnvironmentDescriptor, OrchestratorMcpFailure } from "@noli/contracts";
+import {
+  type ExecutionEnvironmentDescriptor,
+  meshPeerLinkUrl,
+  OrchestratorMcpFailure,
+} from "@noli/contracts";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -26,6 +33,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
+import * as MeshForward from "../mesh/MeshForward.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
@@ -539,4 +547,67 @@ it.effect(
         ).toMatchObject({ urls: [b.url] });
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+/** Another loopback port onto `port`, as a paired server's forward port after a restart. */
+const relayTo = (port: number) =>
+  Effect.acquireRelease(
+    Effect.callback<NodeNet.Server>((resume) => {
+      const relay = NodeNet.createServer((client) => {
+        const upstream = NodeNet.connect(port, "127.0.0.1");
+        client.once("error", () => upstream.destroy());
+        upstream.once("error", () => client.destroy());
+        client.pipe(upstream);
+        upstream.pipe(client);
+      });
+      relay.listen(0, "127.0.0.1", () => resume(Effect.succeed(relay)));
+    }),
+    (relay) => Effect.sync(() => relay.close()),
+  ).pipe(Effect.map((relay) => (relay.address() as NodeNet.AddressInfo).port));
+
+it.effect("keeps a paired server's Mesh instance and reaches it at its current port", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const b = yield* serveB(box);
+      const instanceId = "c".repeat(64);
+      // This machine's forward port for the paired server; it changes whenever the server restarts.
+      const forwardPort = yield* Ref.make(Number(new URL(b.url).port));
+      const context = yield* layerLinkingEnvironment(
+        laptop,
+        undefined,
+        undefined,
+        undefined,
+        Layer.mock(MeshForward.MeshForward)({
+          portFor: (asked) =>
+            asked === instanceId ? Ref.get(forwardPort) : Effect.die("not a paired server"),
+        }),
+      ).pipe(Layer.build);
+      const links = Context.get(context, PeerLinks.PeerLinks);
+      const peer = Context.get(context, PeerMcpClient.PeerMcpClient);
+
+      const pairing = yield* b.auth.issuePairingCredential();
+      const linked = yield* links.link({
+        url: meshPeerLinkUrl(instanceId),
+        expectedEnvironmentId: box.environmentId,
+        pairingCode: pairing.credential,
+        access: "auto",
+      });
+      expect(linked.urls).toEqual([meshPeerLinkUrl(instanceId)]);
+
+      const moved = yield* relayTo(Number(new URL(b.url).port));
+      yield* Ref.set(forwardPort, moved);
+      expect((yield* links.resolve(box.environmentId)).url).toBe(`http://127.0.0.1:${moved}`);
+      const answered = yield* peer.call({
+        environmentId: box.environmentId,
+        tool: "probe",
+        arguments: {},
+        limits: { runtimeMode: "full-access", interactionMode: "default" },
+        success: Probe,
+      });
+      expect(answered.caller).toBe("Noli · Laptop");
+      expect(Option.getOrUndefined(yield* links.get(box.environmentId))?.urls).toEqual([
+        meshPeerLinkUrl(instanceId),
+      ]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

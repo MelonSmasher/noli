@@ -2,17 +2,26 @@ import {
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
+  type MeshUpdateRequired,
 } from "@noli/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  connectionRegistrationCatalogEntry,
+} from "./catalog.ts";
+import {
   appendOrchestrationProtocol,
+  meshUpdateRequiredError,
   orchestrationProtocolCompatibilityError,
 } from "./compatibility.ts";
 import {
   AVAILABLE_CONNECTION_STATE,
+  BearerConnectionTarget,
   ConnectionBlockedError,
   PrimaryConnectionTarget,
 } from "./model.ts";
@@ -111,5 +120,60 @@ describe("orchestration protocol compatibility", () => {
       traceId: null,
     });
     expect(connection && connectionStatusText(connection)).toBe("Client not supported");
+  });
+});
+
+describe("a paired server's Mesh version refusal", () => {
+  const target = new BearerConnectionTarget({
+    environmentId: EnvironmentId.make("environment-remote"),
+    label: "Build Mac",
+    connectionId: "mesh:remote",
+  });
+  const registration = (code: MeshUpdateRequired) => {
+    const refusal = meshUpdateRequiredError({
+      code,
+      serverLabel: "Build Mac",
+      serverVersion: "9.0.0",
+    });
+    return new BearerConnectionRegistration({
+      target,
+      profile: new BearerConnectionProfile({
+        connectionId: target.connectionId,
+        environmentId: target.environmentId,
+        label: target.label,
+        httpBaseUrl: "http://127.0.0.1:4001/",
+        wsBaseUrl: "ws://127.0.0.1:4001/",
+      }),
+      credential: new BearerConnectionCredential({ token: "" }),
+      unsupported: {
+        reason: refusal.message,
+        ...(refusal.versionSkew === undefined ? {} : { versionSkew: refusal.versionSkew }),
+      },
+    });
+  };
+
+  it("pauses the server with the same version skew as a descriptor mismatch", () => {
+    const serverBehind = presentUnsupportedEntry(
+      connectionRegistrationCatalogEntry(registration("server_update_required")),
+    );
+    expect(serverBehind).toEqual({
+      phase: "unsupported",
+      error:
+        "Build Mac runs an older Noli (9.0.0). Update Noli on Build Mac; on a headless machine, run noli update there.",
+      traceId: null,
+      versionSkew: { behind: "server", serverLabel: "Build Mac", serverVersion: "9.0.0" },
+    });
+
+    const clientBehind = presentUnsupportedEntry(
+      connectionRegistrationCatalogEntry(registration("client_update_required")),
+    );
+    expect(clientBehind?.versionSkew).toEqual({
+      behind: "client",
+      serverLabel: "Build Mac",
+      serverVersion: "9.0.0",
+    });
+    expect(clientBehind?.error).toBe(
+      "This app is older than Build Mac. Update this app to connect.",
+    );
   });
 });

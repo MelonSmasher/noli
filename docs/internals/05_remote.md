@@ -43,6 +43,10 @@ side lists and revokes it in Sharing & access like any other session, and owns i
 - **Clients read linked threads as standard thread streams.**
   [`PeerThreadRelay`](../../apps/server/src/peer/PeerThreadRelay.ts) proxies the same stream format
   read-only so there is no second transcript schema to maintain.
+- **A link to a paired server names its Mesh instance (`mesh://<instance>`), not a port.** The
+  linking server resolves its own Mesh forward port on every use, since that port changes on
+  restart. Over the Mesh ingress the receiving server admits the link's MCP session besides the
+  controller's own Mesh session, and opens only `/mcp` and the OAuth steps a link's sign-in takes.
 
 ## Desktop previews tunnel loopback
 
@@ -63,4 +67,7 @@ through `/api/preview/tunnel` on the environment's own origin:
 ## Remote servers outlive clients
 
 Remote servers outlive client releases. Clients negotiate features via advertised capabilities
-rather than assuming version parity.
+rather than assuming version parity. A Mesh controller sends its protocol range with
+`POST /api/mesh/session`; with no version in common the server issues no session and answers
+`client_update_required` or `server_update_required`, which the client shows as version skew.
+`/api/mesh/update` stays unversioned so the side that is behind can still be updated.

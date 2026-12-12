@@ -1,5 +1,5 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import type { ConnectionTarget } from "@noli/client-runtime/connection";
+import { type ConnectionTarget, meshInstanceId } from "@noli/client-runtime/connection";
 import {
   type EnvironmentId,
   MeshError,
@@ -12,7 +12,6 @@ import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useContext, useState } from "react";
 
-import { meshInstanceId } from "~/mesh/connection";
 import { meshRequestUpdate, meshServerUpdateAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -71,8 +70,12 @@ export function MeshServerUpdateText({ result }: { readonly result: MeshServerUp
   const gt = useGT();
   if (AsyncResult.isFailure(result)) {
     const error = Cause.squash(result.cause);
+    if (!isMeshError(error)) return null;
+    if (error.reason === "denied") {
+      return gt`That server no longer lets this device in. Pair with it again.`;
+    }
     // An offline machine is common and shows as offline elsewhere.
-    return isMeshError(error) && error.reason !== "unavailable" ? error.message : null;
+    return error.reason !== "unavailable" ? error.message : null;
   }
   if (!AsyncResult.isSuccess(result)) return null;
   const status = result.value;

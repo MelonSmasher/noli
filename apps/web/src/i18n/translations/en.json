@@ -20068,5 +20068,8 @@
   "2eb499c63d2792a1": "Update",
   "2db632124d3dac19": "Paired servers",
   "500714a5493d315e": "Update every paired server that has a newer Noli.",
-  "4b615738deb70c94": "Update all"
+  "4b615738deb70c94": "Update all",
+  "0884cb572e2ae0e6": "That server no longer lets this device in. Pair with it again.",
+  "62a5f73f44c2e074": "They match, approve with fleet sync",
+  "27b930ff9efeba86": "It can use this machine and sync with it."
 }

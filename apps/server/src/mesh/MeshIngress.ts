@@ -40,6 +40,16 @@ export const sessionAdmitted = (peer: Option.Option<MeshPeer>, subject: string) 
     onSome: (controller) => subject === meshSessionSubject(controller),
   });
 
+/**
+ * Whether an MCP client session may be used on a connection. Over the ingress the only one is a
+ * linked environment's: a person here approved that link with a pairing code, and the Mesh only
+ * carries it. Its environment reaches `/mcp` through its own Mesh route to this machine.
+ */
+export const mcpSessionAdmitted = (
+  peer: Option.Option<MeshPeer>,
+  session: { readonly subject: string; readonly peerLink?: true },
+) => (Option.isSome(peer) ? session.peerLink === true : sessionAdmitted(peer, session.subject));
+
 const Preface = Schema.fromJsonString(
   Schema.Struct({
     version: Schema.Literal(1),
@@ -69,12 +79,15 @@ export class MeshIngress extends Context.Service<
     readonly attach: (server: NodeHttp.Server) => void;
     /** A controller's ingress connection closed: the helper ends them all when a grant is revoked. */
     readonly disconnects: Stream.Stream<MeshPeer>;
+    /** Closes every live ingress connection of a controller now, as when its grant goes. */
+    readonly closeController: (controllerId: string) => Effect.Effect<void>;
   }
 >()("noli/mesh/MeshIngress") {}
 
 const make = Effect.gen(function* () {
   const paths = yield* MeshPaths.MeshPaths;
   const peers = new WeakMap<NodeNet.Socket, MeshPeer>();
+  const live = new Map<string, Set<NodeNet.Socket>>();
   const disconnects = yield* PubSub.sliding<MeshPeer>(64);
   const publish = Effect.runForkWith(yield* Effect.context<never>());
   let httpServer: NodeHttp.Server | undefined;
@@ -99,7 +112,15 @@ const make = Effect.gen(function* () {
       }
       const peer: MeshPeer = { controllerId: preface.value.controller_id };
       peers.set(socket, peer);
-      socket.once("close", () => publish(PubSub.publish(disconnects, peer)));
+      const sockets = live.get(peer.controllerId) ?? new Set();
+      live.set(peer.controllerId, sockets.add(socket));
+      socket.once("close", () => {
+        sockets.delete(socket);
+        if (sockets.size === 0 && live.get(peer.controllerId) === sockets) {
+          live.delete(peer.controllerId);
+        }
+        publish(PubSub.publish(disconnects, peer));
+      });
       // Only the preface is consumed here: the bytes after it are already the controller's
       // HTTP request and go back in front of the stream for the HTTP parser.
       const rest = received.subarray(newline + 1);
@@ -138,6 +159,11 @@ const make = Effect.gen(function* () {
       httpServer = server;
     },
     disconnects: Stream.fromPubSub(disconnects),
+    closeController: Effect.fn("MeshIngress.closeController")((controllerId: string) =>
+      Effect.sync(() => {
+        for (const socket of live.get(controllerId) ?? []) socket.destroy();
+      }),
+    ),
   });
 });
 
@@ -150,5 +176,6 @@ export const layerNone = Layer.succeed(
     peerOf: () => Option.none(),
     attach: () => {},
     disconnects: Stream.never,
+    closeController: Effect.fn("MeshIngress.closeController")(function* () {}),
   }),
 );

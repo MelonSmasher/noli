@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { MESH_PROTOCOL_RANGE } from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,6 +14,7 @@ import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as MeshHttp from "./http.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshIngress from "./MeshIngress.ts";
+import * as MeshSessions from "./MeshSessions.ts";
 
 const GRANTED = "a".repeat(64);
 const STRANGER = "b".repeat(64);
@@ -28,7 +30,16 @@ const helperStatus: MeshControl.HelperStatus = {
   name: "server",
   peers: [],
   servers: [],
-  controllers: [{ controller_id: GRANTED, name: "Laptop", created_ms: 0 }],
+  controllers: [
+    {
+      controller_id: GRANTED,
+      name: "Laptop",
+      created_ms: 0,
+      generation: "c".repeat(64),
+      request_id: "d".repeat(64),
+      role: "control",
+    },
+  ],
   pairings: [],
 };
 
@@ -50,6 +61,7 @@ const layerServices = Layer.mergeAll(
     attach: () => {},
   }),
   Layer.mock(MeshControl.MeshControl)({ status: Effect.succeed(helperStatus) }),
+  Layer.mock(MeshSessions.MeshSessions)({ tokenFor: () => Effect.succeed("session-token") }),
   HeadlessUpdate.layer().pipe(
     Layer.provide(Layer.mock(UserService.UserService)({})),
     Layer.provide(Layer.mock(ProcessRunner.ProcessRunner)({})),
@@ -68,9 +80,12 @@ const updateRequest = (method: "GET" | "POST", controllerId?: string) =>
 const withHandler = <A>(use: (handler: (request: Request) => Promise<Response>) => Promise<A>) =>
   Effect.acquireUseRelease(
     Effect.sync(() =>
-      HttpRouter.toWebHandler(MeshHttp.layerUpdateRoutes.pipe(Layer.provideMerge(layerServices)), {
-        disableLogger: true,
-      }),
+      HttpRouter.toWebHandler(
+        Layer.mergeAll(MeshHttp.layerUpdateRoutes, MeshHttp.layerSessionRoute).pipe(
+          Layer.provideMerge(layerServices),
+        ),
+        { disableLogger: true },
+      ),
     ),
     ({ handler }) => Effect.promise(() => use((request) => handler(request))),
     ({ dispose }) => Effect.promise(dispose),
@@ -96,6 +111,52 @@ describe("/api/mesh/update", () => {
       const refused = await handler(updateRequest("POST", GRANTED));
       expect(refused.status).toBe(409);
       expect(await refused.json()).toEqual(body);
+    }),
+  );
+});
+
+const sessionRequest = (protocol?: { readonly min: number; readonly max: number }) =>
+  new Request("http://mesh.invalid/api/mesh/session", {
+    method: "POST",
+    headers: { [PEER_HEADER]: GRANTED, "content-type": "application/json" },
+    ...(protocol === undefined
+      ? {}
+      : { body: JSON.stringify({ protocol, clientVersion: "9.9.9" }) }),
+  });
+
+describe("/api/mesh/session", () => {
+  const served = MESH_PROTOCOL_RANGE.max;
+
+  it.live("opens a session for a controller that speaks this server's protocol", () =>
+    withHandler(async (handler) => {
+      const granted = await handler(sessionRequest({ min: served, max: served }));
+      expect(granted.status).toBe(200);
+      expect(await granted.json()).toMatchObject({
+        bearerToken: "session-token",
+        protocolVersions: [served],
+      });
+      // An older controller names no versions; the descriptor check is left to decide.
+      expect((await handler(sessionRequest())).status).toBe(200);
+    }),
+  );
+
+  it.live("refuses a newer controller with server_update_required, and no session", () =>
+    withHandler(async (handler) => {
+      const refused = await handler(sessionRequest({ min: served + 1, max: served + 2 }));
+      expect(refused.status).toBe(409);
+      const body = await refused.json();
+      expect(body).toMatchObject({ code: "server_update_required", protocolVersions: [served] });
+      expect(body).not.toHaveProperty("bearerToken");
+    }),
+  );
+
+  it.live("refuses an older controller with client_update_required, and no session", () =>
+    withHandler(async (handler) => {
+      const refused = await handler(sessionRequest({ min: served - 2, max: served - 1 }));
+      expect(refused.status).toBe(409);
+      const body = await refused.json();
+      expect(body).toMatchObject({ code: "client_update_required", protocolVersions: [served] });
+      expect(body).not.toHaveProperty("bearerToken");
     }),
   );
 });

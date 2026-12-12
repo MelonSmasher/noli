@@ -22,6 +22,9 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { resolveServerEnvironmentLabel } from "../environment/ServerEnvironmentLabel.ts";
+import * as MeshControl from "../mesh/MeshControl.ts";
+import * as MeshForward from "../mesh/MeshForward.ts";
+import * as MeshPaths from "../mesh/MeshPaths.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -72,6 +75,10 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
               ),
             ),
           ),
+        ),
+        // A `mesh://` link goes through this machine's Mesh helper, as the server's does.
+        Layer.provide(
+          MeshForward.layer.pipe(Layer.provide(MeshControl.layer), Layer.provide(MeshPaths.layer)),
         ),
         Layer.provide(ServerConfig.layer(config)),
         Layer.provide(

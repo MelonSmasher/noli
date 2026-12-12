@@ -1,4 +1,4 @@
-import type { ConnectionTarget } from "@noli/client-runtime/connection";
+import type { ConnectionTarget } from "./model.ts";
 
 const MESH_CONNECTION_ID_PREFIX = "mesh:";
 

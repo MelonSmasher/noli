@@ -20259,5 +20259,8 @@
   "2eb499c63d2792a1": "Actualizar",
   "2db632124d3dac19": "Servidores emparejados",
   "500714a5493d315e": "Actualiza todos los servidores emparejados que tengan un Noli más reciente.",
-  "4b615738deb70c94": "Actualizar todos"
+  "4b615738deb70c94": "Actualizar todos",
+  "0884cb572e2ae0e6": "Ese servidor ya no admite este dispositivo. Vuelve a emparejarlo.",
+  "62a5f73f44c2e074": "Coinciden, aprobar con sincronización de flota",
+  "27b930ff9efeba86": "Puede usar esta máquina y sincronizarse con ella."
 }

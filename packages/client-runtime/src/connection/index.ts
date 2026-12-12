@@ -18,4 +18,8 @@ export { EnvironmentNotRegisteredError, PlatformEnvironmentRemovalError } from "
 export * as EnvironmentSupervisor from "./supervisor.ts";
 export * as Wakeups from "./wakeups.ts";
 
-export { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
+export {
+  meshUpdateRequiredError,
+  orchestrationProtocolCompatibilityError,
+} from "./compatibility.ts";
+export { isMeshConnectionTarget, meshConnectionId, meshInstanceId } from "./mesh.ts";

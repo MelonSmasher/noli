@@ -35,7 +35,7 @@ export class MeshSessions extends Context.Service<
      * pairing is the only pairing: the controller never presents a code of its own.
      */
     readonly tokenFor: (peer: MeshIngress.MeshPeer) => Effect.Effect<string, MeshSessionError>;
-    /** Ends a controller's session now. Its grant is the caller's business. */
+    /** Ends a controller's session and closes its live connections now. Its grant is the caller's business. */
     readonly end: (controllerId: string) => Effect.Effect<void>;
   }
 >()("noli/mesh/MeshSessions") {}
@@ -44,30 +44,36 @@ const make = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const control = yield* MeshControl.MeshControl;
   const ingress = yield* MeshIngress.MeshIngress;
-  const held = new Map<string, { readonly sessionId: AuthSessionId; readonly token: string }>();
+  // Keyed by controller, and valid only for the grant generation it was issued under: a device
+  // that pairs again, even with the same key, never gets the earlier grant's token.
+  const held = new Map<
+    string,
+    { readonly generation: string; readonly sessionId: AuthSessionId; readonly token: string }
+  >();
   const lock = yield* Semaphore.make(1);
 
   const end: MeshSessions["Service"]["end"] = (controllerId) =>
     Effect.suspend(() => {
       const session = held.get(controllerId);
-      if (session === undefined) return Effect.void;
       // Forgotten first, so the removal this causes is not mistaken for a revocation by the user.
       held.delete(controllerId);
-      return sessions.revoke(session.sessionId).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Could not end a Mesh controller session", { cause }),
+      return ingress.closeController(controllerId).pipe(
+        Effect.andThen(
+          session === undefined
+            ? Effect.void
+            : sessions.revoke(session.sessionId).pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not end a Mesh controller session", { cause }),
+                ),
+                Effect.asVoid,
+              ),
         ),
-        Effect.asVoid,
       );
     });
 
   const tokenFor: MeshSessions["Service"]["tokenFor"] = Effect.fn("MeshSessions.tokenFor")(
     function* (peer) {
       const { controllerId } = peer;
-      const current = held.get(controllerId);
-      if (current !== undefined && (yield* sessions.verify(current.token).pipe(Effect.isSuccess))) {
-        return current.token;
-      }
       // The helper only hands in granted controllers; the name for the session list comes from
       // the same grant, and a grant that vanished meanwhile gets no session.
       const status = yield* control.status.pipe(
@@ -75,6 +81,14 @@ const make = Effect.gen(function* () {
       );
       const grant = status.controllers.find((entry) => entry.controller_id === controllerId);
       if (grant === undefined) return yield* new MeshSessionError({ reason: "not_granted" });
+      const current = held.get(controllerId);
+      if (
+        current !== undefined &&
+        current.generation === grant.generation &&
+        (yield* sessions.verify(current.token).pipe(Effect.isSuccess))
+      ) {
+        return current.token;
+      }
       held.delete(controllerId);
       const issued = yield* sessions
         .issue({
@@ -89,22 +103,30 @@ const make = Effect.gen(function* () {
           replaceActiveForSubjectAndMethod: true,
         })
         .pipe(Effect.mapError((cause) => new MeshSessionError({ reason: "issue_failed", cause })));
-      held.set(controllerId, { sessionId: issued.sessionId, token: issued.token });
+      held.set(controllerId, {
+        generation: grant.generation,
+        sessionId: issued.sessionId,
+        token: issued.token,
+      });
       return issued.token;
     },
     (effect) => lock.withPermits(1)(effect),
   );
 
   // Revoking in Mesh ends the session: the helper closes that controller's connections, and the
-  // grant is then missing from its status.
+  // grant is then missing from its status, or back under a new generation after pairing again.
   yield* ingress.disconnects.pipe(
     Stream.debounce("250 millis"),
     Stream.runForEach(() =>
       control.status.pipe(
         Effect.flatMap((status) => {
-          const granted = new Set(status.controllers.map((entry) => entry.controller_id));
+          const granted = new Set(
+            status.controllers.map((entry) => `${entry.controller_id}:${entry.generation}`),
+          );
           return Effect.forEach(
-            [...held.keys()].filter((controllerId) => !granted.has(controllerId)),
+            [...held].flatMap(([controllerId, session]) =>
+              granted.has(`${controllerId}:${session.generation}`) ? [] : [controllerId],
+            ),
             end,
             { discard: true },
           );
@@ -129,7 +151,10 @@ const make = Effect.gen(function* () {
         Effect.catchTags({ SessionTokenExpiredError: () => Effect.void }),
         Effect.matchEffect({
           onSuccess: () => Effect.void,
-          onFailure: () => control.request({ op: "revoke", controller_id: controllerId }),
+          onFailure: () =>
+            control
+              .request({ op: "revoke", controller_id: controllerId })
+              .pipe(Effect.andThen(ingress.closeController(controllerId))),
         }),
         Effect.ignore,
       );
