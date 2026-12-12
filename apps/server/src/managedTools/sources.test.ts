@@ -18,7 +18,7 @@ import * as Layer from "effect/Layer";
 import * as ServerConfig from "../config.ts";
 import type { ProviderCompatibilityPolicy } from "../provider/providerCompatibility.ts";
 import * as ManagedToolStore from "./ManagedToolStore.ts";
-import { antigravitySource } from "./sources/antigravity.ts";
+import { antigravitySource, CEILING_PIN } from "./sources/antigravity.ts";
 import { claudeCodeSource } from "./sources/claudeCode.ts";
 import { codexSource } from "./sources/codex.ts";
 import {
@@ -419,13 +419,49 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
     }),
   );
 
-  it.live("Antigravity has no offer while its only published version is above the ceiling", () =>
+  it.live("Antigravity offers its pinned ceiling build while the manifest is ahead", () =>
     Effect.gen(function* () {
       const p = yield* Effect.promise(publisher);
-      publishAntigravity(p, "1.6.0");
-      expect(yield* antigravitySource.check(p.context(LINUX))).toBe(null);
-      publishAntigravity(p, "1.5.29");
-      expect((yield* antigravitySource.check(p.context(LINUX)))?.offer.version).toBe("1.5.29");
+      publishAntigravity(p, "1.5.30");
+      for (const [host, target] of [
+        [LINUX, "linux-x64"],
+        [MAC, "darwin-arm64"],
+      ] as const) {
+        const pinned = (yield* antigravitySource.check(p.context(host)))!;
+        expect(pinned.offer.version).toBe("1.5.29");
+        expect(pinned.plan.url).toBe(
+          `${p.endpoints.antigravityPayloads}${CEILING_PIN.payloads[target].path}`,
+        );
+        expect(pinned.plan.digest.algorithm).toBe("sha512");
+        expect(Buffer.from(pinned.plan.digest.value).toString("hex")).toBe(
+          CEILING_PIN.payloads[target].sha512,
+        );
+      }
+
+      // At or below the ceiling, the manifest's own build is the offer.
+      for (const version of ["1.5.29", "1.5.28"]) {
+        publishAntigravity(p, version);
+        const release = (yield* antigravitySource.check(p.context(LINUX)))!;
+        expect(release.offer.version).toBe(version);
+        expect(release.plan.url).toBe(
+          `${p.endpoints.antigravityPayloads}${version}-1234/linux-x64/cli_linux_x64.tar.gz`,
+        );
+      }
+
+      // A pin left behind when the ceiling moved is not offered.
+      publishAntigravity(p, "1.5.30");
+      const lowered = makeToolCompatibility(
+        [
+          ...TOOL_COMPATIBILITY.filter((policy) => policy.driver !== "antigravity"),
+          {
+            driver: "antigravity",
+            noliRange: ">=0.0.0",
+            ranges: [{ range: "<=1.5.28", status: "supported" }],
+          },
+        ],
+        undefined,
+      );
+      expect(yield* antigravitySource.check(p.context(LINUX, lowered))).toBe(null);
     }),
   );
 
