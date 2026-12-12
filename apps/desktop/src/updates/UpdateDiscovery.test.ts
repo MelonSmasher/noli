@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These adapter tests serve a loopback feed to check headers, redirects and limits.
+// oxlint-disable effecttsgo/node-builtin-import -- These adapter tests serve a loopback feed to check headers, redirects and limits.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 

@@ -5,3 +5,4 @@ One row per upstream stable release Noli took (UPSTREAM.md section 10). `scripts
 | Tag     | Published  | Merged     | Commits | Conflicted paths | Upstream files Noli edits | Kept | Dropped | Adapted | Protocol change |
 | ------- | ---------- | ---------- | ------- | ---------------- | ------------------------- | ---- | ------- | ------- | --------------- |
 | v0.1.15 | 2026-12-08 | 2026-12-11 | base    | n/a              | 777                       | n/a  | n/a     | n/a     | n/a             |
+| v0.1.16 | 2026-12-12 | 2026-12-12 | 1360    | 230              | 935                       | 38   | 18      | 6       | unchanged (2)   |

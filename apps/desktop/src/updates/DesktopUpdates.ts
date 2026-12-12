@@ -601,6 +601,9 @@ export const layer = Layer.effect(
           });
         }
         yield* appSettings.setUpdateChecksEnabled(enabled).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("Could not save the automatic update checks setting", { cause }),
+          ),
           Effect.mapError(
             () =>
               new DesktopUpdatesError({

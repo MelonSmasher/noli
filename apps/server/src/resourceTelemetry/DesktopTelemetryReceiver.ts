@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- writes to a raw file descriptor and edits Node's default TLS CA list; neither has an Effect service
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
@@ -183,6 +183,10 @@ export class DesktopTelemetryReceiver extends Context.Service<
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     /** Tells the desktop parent that the server accepts requests, so it can skip readiness polling. */
     readonly announceServerReady: Effect.Effect<void, DesktopTelemetryControlError>;
+    /** False when no desktop app hosts this server, so nothing was asked to reveal the item. */
+    readonly revealItemInFolder: (
+      path: string,
+    ) => Effect.Effect<boolean, DesktopTelemetryControlError>;
   }
 >()("noli/resourceTelemetry/DesktopTelemetryReceiver") {}
 
@@ -708,6 +712,11 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
     announceServerReady: sendControlMessage({ version: 1, type: "serverReady" }).pipe(
       Effect.withSpan("DesktopTelemetryReceiver.announceServerReady"),
     ),
+    revealItemInFolder: Effect.fn("DesktopTelemetryReceiver.revealItemInFolder")(function* (path) {
+      if (config.desktopTelemetryControlFd === undefined) return false;
+      yield* sendControlMessage({ version: 1, type: "revealItemInFolder", path });
+      return true;
+    }),
   });
 });
 
@@ -752,6 +761,9 @@ export const layerTest = (
         return Effect.void;
       }),
       announceServerReady: Effect.void,
+      revealItemInFolder: Effect.fn("DesktopTelemetryReceiver.revealItemInFolder")(function () {
+        return Effect.succeed(false);
+      }),
       ...overrides,
     }),
   );

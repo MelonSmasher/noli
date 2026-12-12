@@ -110,6 +110,10 @@ function McpServerForm({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const taken = new Set([...names].filter((name) => mode.kind !== "edit" || name !== mode.name));
+  // Another client or an agent can remove the server while this is open, and saving would add it
+  // back. Once gone it stays gone, so a replacement with the same name is never overwritten.
+  const [removed, setRemoved] = useState(false);
+  if (!removed && mode.kind === "edit" && !names.has(mode.name)) setRemoved(true);
   const problem = attempted ? draftProblem(draft, taken) : undefined;
 
   const update = (patch: Partial<McpServerDraft>) =>
@@ -123,7 +127,7 @@ function McpServerForm({
 
   const submit = async () => {
     setAttempted(true);
-    if (draftProblem(draft, taken) !== undefined) return;
+    if (removed || draftProblem(draft, taken) !== undefined) return;
     const name = draft.name.trim();
     const config = configOf(draft, mode.kind === "edit" ? mode.config : undefined);
     setSaving(true);
@@ -381,6 +385,11 @@ function McpServerForm({
               ) : null}
             </div>
           ) : null}
+          {removed ? (
+            <p role="alert" className="text-sm text-destructive-foreground">
+              <T>This MCP server no longer exists.</T>
+            </p>
+          ) : null}
           {failure !== null ? (
             <p role="alert" className="text-sm text-destructive-foreground">
               {failure}
@@ -392,7 +401,7 @@ function McpServerForm({
         <Button variant="outline" onClick={onClose}>
           <T>Cancel</T>
         </Button>
-        <Button type="submit" form={formId} disabled={saving} aria-busy={saving}>
+        <Button type="submit" form={formId} disabled={saving || removed} aria-busy={saving}>
           {mode.kind === "edit" ? <T>Save</T> : <T>Add server</T>}
         </Button>
       </DialogFooter>

@@ -211,10 +211,21 @@ describe("layerSettingsWatcher", () => {
         rebuild: () => Effect.void,
         applySecret: () => Effect.succeed([]),
       });
-      const accounts = Layer.mock(AccountStore.AccountStore)({
-        list: Effect.succeed([]),
-        changes: Stream.empty,
-      });
+      // No accounts, and none change: the watcher reads only the list and its changes.
+      const unreached = () => Effect.die("the settings watcher never edits accounts");
+      const accounts = Layer.succeed(
+        AccountStore.AccountStore,
+        AccountStore.AccountStore.of({
+          list: Effect.succeed([]),
+          changes: Stream.empty,
+          add: unreached,
+          update: unreached,
+          remove: unreached,
+          reportSignIn: unreached,
+          noteCredentialReplaced: unreached,
+          apiKey: unreached,
+        }),
+      );
       yield* Layer.build(
         layerSettingsWatcher(Stream.fromQueue(changes), initial).pipe(
           Layer.provide(Layer.merge(mutator, accounts)),

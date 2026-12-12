@@ -35,7 +35,7 @@ const account = (n: number, overrides: Partial<AccountRecord> = {}): AccountReco
   ...overrides,
 });
 
-const provider = (n: number, windows: ServerProvider["usageLimits"] = undefined) =>
+const provider = (n: number, windows?: ServerProvider["usageLimits"]) =>
   ({
     instanceId: accountInstanceId(id(n)),
     driver: codex,

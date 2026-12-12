@@ -17,7 +17,7 @@ import type {
   PreparedConnection,
 } from "./model.ts";
 import { ConnectionTransientError } from "./model.ts";
-import { isHostCredentialRefusal } from "./errors.ts";
+import { isHostCredentialRefusal, mapRemoteEnvironmentError } from "./errors.ts";
 import * as ConnectionResolver from "./resolver.ts";
 import {
   connectionRouteId,
@@ -26,6 +26,7 @@ import {
   routeHttpBaseUrl,
   usableRoutes,
 } from "./routes.ts";
+import { issueRemoteWebSocketTicket } from "../authorization/remote.ts";
 import * as RpcSession from "../rpc/session.ts";
 import { fetchRemoteEnvironmentDescriptor } from "../environment/descriptor.ts";
 
@@ -105,7 +106,7 @@ export const connectOverRoutes = Effect.fn("ConnectionDriver.connectOverRoutes")
     const routeScope = yield* Scope.fork(attemptScope);
     const result = yield* connectRoute(route).pipe(
       Scope.provide(routeScope),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(routeScope, exit))),
+      Effect.onError((cause) => Scope.close(routeScope, Exit.failCause(cause))),
       Effect.result,
     );
     if (result._tag === "Failure") {
@@ -247,6 +248,33 @@ export const make = Effect.gen(function* () {
       }),
     );
 
+  const probeDirectBearerHandshakeFailure = (
+    prepared: PreparedConnection,
+    bearerToken: string,
+    transportError: ConnectionAttemptError,
+  ) =>
+    // Direct-header WebSockets skip /api/auth/websocket-ticket on the happy path, so
+    // an HTTP 401/403 upgrade rejection surfaces as a generic transport error until probed.
+    issueRemoteWebSocketTicket({
+      httpBaseUrl: prepared.httpBaseUrl,
+      bearerToken,
+      use: "rpc",
+      timeoutMs: ROUTE_CHECK_TIMEOUT_MS,
+    }).pipe(
+      Effect.mapError((error) => mapRemoteEnvironmentError(error, "direct")),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+      Effect.matchEffect({
+        onSuccess: () => Effect.fail(transportError),
+        onFailure: (mapped) =>
+          Effect.fail(
+            mapped._tag === "ConnectionBlockedError" &&
+              (mapped.reason === "authentication" || mapped.reason === "permission")
+              ? mapped
+              : transportError,
+          ),
+      }),
+    );
+
   const connect = Effect.fn("ConnectionDriver.connect")(function* (
     entry: ConnectionCatalogEntry,
     reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
@@ -264,10 +292,26 @@ export const make = Effect.gen(function* () {
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
-        yield* reportProgress({ stage: "opening", prepared });
-        const session = yield* sessions.connect(prepared);
-        yield* reportProgress({ stage: "synchronizing", prepared, session });
-        yield* session.ready;
+        const directBearerToken =
+          prepared.socketHeaders !== undefined && prepared.httpAuthorization?._tag === "Bearer"
+            ? prepared.httpAuthorization.token
+            : undefined;
+        const session = yield* Effect.gen(function* () {
+          yield* reportProgress({ stage: "opening", prepared });
+          const opened = yield* sessions.connect(prepared);
+          yield* reportProgress({ stage: "synchronizing", prepared, session: opened });
+          yield* opened.ready;
+          return opened;
+        }).pipe(
+          Effect.catchIf(
+            (error) =>
+              directBearerToken !== undefined &&
+              error._tag === "ConnectionTransientError" &&
+              error.reason === "transport",
+            (transportError) =>
+              probeDirectBearerHandshakeFailure(prepared, directBearerToken!, transportError),
+          ),
+        );
         return { prepared, session } satisfies RouteConnection;
       }),
       routeOrder,

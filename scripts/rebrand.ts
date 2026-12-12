@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A build-time script that rewrites a source tree.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A build-time script that rewrites a source tree.
 // Gives a T3 Code tree Noli's identity (`node scripts/rebrand.ts <git work tree>`), driven by
 // scripts/lib/rebrand-table.ts: removes the paths the fork drops, renames text and paths, and
 // re-keys the translation catalogs. The same input tree always gives the same output tree.

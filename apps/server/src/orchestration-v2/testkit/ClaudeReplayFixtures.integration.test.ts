@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -39,7 +40,9 @@ function readClaudeTranscriptFixture(path: string) {
 }
 
 function runClaudeReplayFixture(input: ReplayFixtureCase) {
-  return runReplayFixture({ ...input, harness: ClaudeOrchestratorReplayHarness });
+  return runReplayFixture({ ...input, harness: ClaudeOrchestratorReplayHarness }).pipe(
+    Effect.provide(NodeCrypto.layerSecureRandom),
+  );
 }
 
 describe("Claude Agent SDK replay fixtures", () => {
@@ -113,7 +116,7 @@ describe("Claude Agent SDK replay fixtures", () => {
         provideDeterministicTestRuntime,
         Effect.scoped,
       );
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layerSecureRandom)),
   );
 
   const afterRootFixture = findReplayFixture("claude_background_subagent_after_root");

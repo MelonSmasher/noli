@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These tests serve releases from a loopback HTTP server and inspect and damage the installed files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- These tests serve releases from a loopback HTTP server and inspect and damage the installed files on disk.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

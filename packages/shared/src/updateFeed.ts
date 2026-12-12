@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The feed needs exact control of proxies, redirects, headers and byte limits that only node:http exposes.
-// @effect-diagnostics globalTimers:off globalDate:off -- Socket deadlines and rate-limit arithmetic run in node:http callbacks outside Effect fibers.
+// oxlint-disable effecttsgo/node-builtin-import -- The feed needs exact control of proxies, redirects, headers and byte limits that only node:http exposes.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- Socket deadlines and rate-limit arithmetic run in node:http callbacks outside Effect fibers.
 /**
  * Qualification feed: `NOLI_UPDATE_QUALIFICATION_API`, `_WEB` and `_PUBKEY` take effect only with
  * `NOLI_UPDATE_QUALIFICATION=1`, which replaces Noli's `qualification` build feature (the fork has

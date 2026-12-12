@@ -303,6 +303,7 @@ const layerAutoModel = (input: {
               }),
           }),
         ),
+        // oxlint-disable-next-line noli/no-mock-soup-in-tests -- AutoModel reads only getThreadRecords of the 41-method projection store; seeding SQLite with runs would test projection writes, not the model choice.
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getThreadRecords: (() =>
             Effect.succeed({

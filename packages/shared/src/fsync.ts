@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- fsync needs a file handle; effect/FileSystem exposes none for folders.
+// oxlint-disable effecttsgo/node-builtin-import -- fsync needs a file handle; effect/FileSystem exposes none for folders.
 import * as NodeFSP from "node:fs/promises";
 
 /** Persists a folder's entries, after a rename or create inside it. */

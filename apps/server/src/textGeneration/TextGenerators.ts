@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
-import { FetchHttpClient, HttpClient } from "effect/http";
+import { HttpClient } from "effect/http";
 
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
@@ -92,8 +92,11 @@ export const make = Effect.gen(function* () {
   const readConfig = Effect.fn("TextGenerators.readConfig")(function* (id: ProviderInstanceId) {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError(
-        () =>
-          new TextGeneratorRequestError({ detail: "Couldn't read this environment's settings." }),
+        (cause) =>
+          new TextGeneratorRequestError({
+            detail: "Couldn't read this environment's settings.",
+            cause,
+          }),
       ),
     );
     return textGeneratorForSelection(settings, id);
@@ -246,5 +249,5 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(TextGenerators, make).pipe(
-  Layer.provide([SecretResolverLayer.layer, FetchHttpClient.layer]),
+  Layer.provide(SecretResolverLayer.layer),
 );

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Downloads stream from node:http through node:crypto into a file handle, so the digest is checked before the file is kept.
+// oxlint-disable effecttsgo/node-builtin-import -- Downloads stream from node:http through node:crypto into a file handle, so the digest is checked before the file is kept.
 /**
  * Managed-tool downloads, ported from Noli's `provider_cli_updates.rs` and `release_http.rs`.
  * npm and other direct sources follow no redirect, so the final URL is always the one asked for;

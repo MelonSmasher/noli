@@ -173,6 +173,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
     );
     return 1;
   }).pipe(
+    // oxlint-disable-next-line noli/no-unbounded-retry -- polls until the web server binds somewhere; raced against the server and web exit codes below
     Effect.retry({
       schedule: Schedule.spaced("1 second"),
       while: (error) => error._tag === "ScenarioError",

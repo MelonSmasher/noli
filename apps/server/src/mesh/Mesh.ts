@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the loopback status request needs node:http with a Unix socket path.
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";
 

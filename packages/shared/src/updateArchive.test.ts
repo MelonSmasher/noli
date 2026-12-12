@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These tests write real `.tar.gz` fixtures and inspect the unpacked files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- These tests write real `.tar.gz` fixtures and inspect the unpacked files on disk.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

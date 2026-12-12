@@ -7,12 +7,13 @@ import {
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as MeshHttp from "../mesh/http.ts";
 import * as MeshControl from "../mesh/MeshControl.ts";
-import * as MeshIngress from "../mesh/MeshIngress.ts";
+import * as MeshControlTestkit from "../mesh/MeshControl.testkit.ts";
+import * as MeshIngressTestkit from "../mesh/MeshIngress.testkit.ts";
 import * as MeshSessions from "../mesh/MeshSessions.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import * as FleetHttp from "./http.ts";
@@ -47,22 +48,29 @@ const helperStatus: MeshControl.HelperStatus = {
 
 const served: Array<{ readonly transport: string; readonly frame: FleetReplicaRequest }> = [];
 
+const unreached = (name: string) => () => Effect.die(`${name} is not reached by these tests`);
+
 const layerServices = Layer.mergeAll(
-  Layer.mock(MeshIngress.MeshIngress)({
-    peerOf: (request) =>
-      Option.map(Option.fromNullishOr(request.headers[PEER_HEADER]), (controllerId) => ({
-        controllerId,
-      })),
-    attach: () => {},
-  }),
-  Layer.mock(MeshControl.MeshControl)({ status: Effect.succeed(helperStatus) }),
-  Layer.mock(FleetSync.FleetSync)({
-    serve: (transport, frame) =>
-      Effect.sync(() => {
-        served.push({ transport, frame });
-        return { policy_capabilities: 1 as const, gated: [] };
-      }),
-  }),
+  MeshIngressTestkit.layerHeader(PEER_HEADER),
+  MeshControlTestkit.layer(Effect.succeed(helperStatus)),
+  Layer.succeed(
+    FleetSync.FleetSync,
+    FleetSync.FleetSync.of({
+      serve: (transport, frame) =>
+        Effect.sync(() => {
+          served.push({ transport, frame });
+          return { policy_capabilities: 1 as const, gated: [] };
+        }),
+      status: unreached("status")(),
+      statusChanges: Stream.never,
+      view: Stream.never,
+      approveKey: unreached("approveKey"),
+      setGrant: unreached("setGrant"),
+      resolveConflict: unreached("resolveConflict"),
+      setScope: unreached("setScope"),
+      syncNow: unreached("syncNow")(),
+    }),
+  ),
 );
 
 const withHandler = <A>(use: (handler: (request: Request) => Promise<Response>) => Promise<A>) =>

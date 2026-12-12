@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A maintainer script that reads git history.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A maintainer script that reads git history.
 // Writes the release report of .noli-prototype/UPSTREAM.md section 10 for an upstream range:
 // `node scripts/upstream-report.ts <from> <to> [--out <file>] [--merge-conflicts <file>]`.
 // Reads upstream's commit titles and paths, so it uses upstream's names.

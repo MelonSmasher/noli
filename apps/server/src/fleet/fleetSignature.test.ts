@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - checks the RFC 8032 vector against node:crypto directly.
+// oxlint-disable effecttsgo/node-builtin-import -- checks the RFC 8032 vector against node:crypto directly.
 import { assert, it } from "@effect/vitest";
 import type { FleetOperation, FleetUnsignedOperation } from "@noli/contracts";
 import * as NodeCrypto from "node:crypto";

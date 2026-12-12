@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Release tooling: minisign with node:crypto Ed25519 and scrypt.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Release tooling: minisign with node:crypto Ed25519 and scrypt.
 /**
  * Signs updater payloads with the release minisign key, as `tauri signer sign` did for Noli. The
  * key is Tauri's format: base64 of a minisign secret-key file, encrypted with scrypt. Each

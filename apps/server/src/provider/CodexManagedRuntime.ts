@@ -83,6 +83,7 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
             instanceId: options.instanceId,
             operation: "install",
             detail: cause.message,
+            cause,
           }),
       ),
     );
@@ -109,11 +110,12 @@ export const makeCodexManagedRuntime = Effect.fn("makeCodexManagedRuntime")(func
     );
     yield* fs.makeDirectory(homePath, { recursive: true }).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new ProviderSetupError({
             instanceId: options.instanceId,
             operation: "runtime",
             detail: "Could not prepare the managed Codex runtime.",
+            cause,
           }),
       ),
     );

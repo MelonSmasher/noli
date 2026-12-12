@@ -1,8 +1,19 @@
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isSharedAddressSpaceHost,
+  isTailnetHost,
+} from "@noli/shared/hostClassification";
 import * as Option from "effect/Option";
 import { mFallback, msg, type M } from "gt-i18n";
 
 import type { ConnectionCatalogEntry, ConnectionRoute } from "./catalog.ts";
-import { BearerConnectionTarget, PrimaryConnectionTarget, type ConnectionTarget } from "./model.ts";
+import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+  type ConnectionTarget,
+  type PreparedConnection,
+} from "./model.ts";
 
 export type ConnectionRouteKind = "loopback";
 
@@ -138,4 +149,32 @@ export function routesAfterRemoving(routes: ReadonlyArray<ConnectionRoute>, remo
 
 export function canRemoveRoute(routes: ReadonlyArray<ConnectionRoute>, route: ConnectionRoute) {
   return routesAfterRemoving(routes, connectionRouteId(route.target)).length > 0;
+}
+
+function directAddressKind(hostname: string, tailscale = false) {
+  if (isLocalLoopbackHost(hostname)) return "loopback";
+  if (tailscale || isTailnetHost(hostname)) return "tailnet";
+  if (isSharedAddressSpaceHost(hostname)) return "vpn";
+  return isPrivateNetworkHost(hostname) ? "lan" : "public";
+}
+
+/**
+ * Whether uploads reach the server with no relay, tunnel, or forward between. Only then may a
+ * file pass the usual size cap, and the server checks the same from its side.
+ *
+ * `tailscalePeer` is the server's word that this socket's peer has a Tailscale address. A name
+ * alone cannot show that: a short MagicDNS name such as `desk` can also resolve on the LAN.
+ */
+export function isDirectUploadConnection(
+  connection: Pick<PreparedConnection, "target" | "httpBaseUrl"> | null,
+  tailscalePeer = false,
+): boolean {
+  const tag = connection?.target._tag;
+  if (tag !== "PrimaryConnectionTarget" && tag !== "BearerConnectionTarget") return false;
+  try {
+    const kind = directAddressKind(new URL(connection!.httpBaseUrl).hostname, tailscalePeer);
+    return kind === "loopback" || kind === "tailnet" || kind === "vpn";
+  } catch {
+    return false;
+  }
 }

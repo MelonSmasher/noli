@@ -21,7 +21,6 @@ export function StandalonePageHeader({
   return (
     <>
       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-        {/* oxlint-disable-next-line noli/no-untranslated-copy -- product wordmark */}
         <span className="text-lg font-medium tracking-tight text-foreground">Noli</span>
         {context ? <span className="text-sm">{context}</span> : null}
       </div>

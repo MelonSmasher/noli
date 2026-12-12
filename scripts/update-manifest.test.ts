@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Builds signed payload fixtures on disk with node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds signed payload fixtures on disk with node:crypto.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

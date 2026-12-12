@@ -1,8 +1,16 @@
 import type { ProviderInteractionMode } from "@noli/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+// In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle Noli, so
+// only Codex carries this line.
+const THEME_ROUTING = `- A user who asks by name to restyle Noli itself means the app they run: \`noli_theme_read\`, then \`noli_theme_set\`. One who says they are working on Noli's source, or on a project's own styles, wants a file edit.
+`;
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const noliOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
+export const noliOrchestrationSections = (
+  nativeSubagents = true,
+  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+): ReadonlyArray<string> => [
   `## Noli orchestration
 
 Ordinary coding tasks need no Noli tools.
@@ -19,11 +27,11 @@ Ordinary coding tasks need no Noli tools.
   `- \`noli_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
 - Given a thread id, \`noli_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`noli_thread_organize\`.
 - Another machine: \`noli_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to Noli tools. Continuing this thread there: \`noli_thread_handoff\`, not a delegate.
-- Unlinked ("delegate this to my vps"): \`noli_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
+- Unlinked ("delegate this to my vps"): \`noli_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for Noli's agents: \`noli_mcp_server_update\`, never settings.json.
-- Noli tools may load late. Try the name once before you call it absent.`,
+${themeRouting ? THEME_ROUTING : ""}- Noli tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
@@ -80,6 +88,7 @@ export interface NoliAcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasNoliMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
@@ -95,6 +104,7 @@ export function noliAcpPromptWithInstructions(input: {
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasNoliMcp === input.state.hasNoliMcp &&
     input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    input.previousState.hasBrowserTools === input.state.hasBrowserTools &&
     input.previousState.toolExposure === input.state.toolExposure
   ) {
     return input.prompt;
@@ -105,7 +115,7 @@ export function noliAcpPromptWithInstructions(input: {
       : NOLI_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
     ...(input.state.hasNoliMcp
       ? [
-          NOLI_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
+          ...(input.state.hasBrowserTools ? [NOLI_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
           ...(input.state.hasDeviceTools ? [NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
           NOLI_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           ...(input.state.toolExposure === "deferred-proxy"
@@ -118,10 +128,10 @@ export function noliAcpPromptWithInstructions(input: {
   return `<noli_code_instructions>\n${instructions.join("\n\n")}\n</noli_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean) =>
-  hasDeviceTools
-    ? `${NOLI_CODE_ORCHESTRATION_INSTRUCTIONS}\n${NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : NOLI_CODE_ORCHESTRATION_INSTRUCTIONS;
+const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
+  NOLI_CODE_ORCHESTRATION_INSTRUCTIONS +
+  (hasBrowserTools ? `\n${NOLI_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
+  (hasDeviceTools ? `\n${NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
 function prependNoliOrchestrationInstructions(prompt: string, instructions: string): string {
   return `<noli_code_orchestration_instructions>${instructions.trim()}</noli_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -132,19 +142,26 @@ export function noliOrchestrationPrompt(input: {
   readonly prompt: string;
   readonly hasNoliMcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasBrowserTools: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly browserInstructionsDelivered: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
   if (!input.hasNoliMcp) return input.prompt;
   const instructions = [
-    !input.orchestrationDelivered
-      ? orchestrationInstructions(input.hasDeviceTools)
-      : input.hasDeviceTools && !input.deviceInstructionsDelivered
-        ? NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS
-        : undefined,
+    ...(input.orchestrationDelivered
+      ? [
+          input.hasBrowserTools && !input.browserInstructionsDelivered
+            ? NOLI_CODE_BROWSER_TOOL_INSTRUCTIONS
+            : undefined,
+          input.hasDeviceTools && !input.deviceInstructionsDelivered
+            ? NOLI_CODE_DEVICE_TOOL_INSTRUCTIONS
+            : undefined,
+        ]
+      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -155,6 +172,7 @@ export function noliOrchestrationPrompt(input: {
 export function noliOrchestrationSystemPrompt(
   hasNoliMcp: boolean,
   hasDeviceTools: boolean,
+  hasBrowserTools: boolean,
 ): string | undefined {
-  return hasNoliMcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasNoliMcp ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) : undefined;
 }

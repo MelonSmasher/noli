@@ -11,6 +11,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
@@ -135,6 +136,7 @@ export const CodexDriver: ProviderDriver<
     const resetCreditCoordinator = yield* ResetCreditCoordinator.ResetCreditCoordinator;
     const fileSystem = yield* FileSystem.FileSystem;
     const pathService = yield* Path.Path;
+    const providerScope = yield* Scope.Scope;
     const installation = yield* CodexInstallation.CodexInstallation;
     const store = yield* ManagedToolStore.ManagedToolStore;
     const stateRef = yield* ManagedToolsStateRef;
@@ -236,7 +238,9 @@ export const CodexDriver: ProviderDriver<
     );
 
     const probe = Effect.zipWith(
-      checkCodexProviderStatus(effectiveConfig, undefined, processEnv),
+      checkCodexProviderStatus(effectiveConfig, undefined, processEnv).pipe(
+        Effect.provideService(Scope.Scope, providerScope),
+      ),
       currentCatalog,
       (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
       { concurrent: true },
@@ -458,6 +462,7 @@ export const CodexDriver: ProviderDriver<
       auth,
       orchestrationAdapter,
       textGeneration,
+      investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),
 };

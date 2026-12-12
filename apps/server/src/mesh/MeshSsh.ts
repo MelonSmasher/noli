@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- a random marker id from node:crypto; Effect has no UUID helper here.
 import * as NodeCrypto from "node:crypto";
 
 import { MeshError, type MeshSshStatus } from "@noli/contracts";

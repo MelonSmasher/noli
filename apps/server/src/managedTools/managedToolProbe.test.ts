@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These tests write real executables and check the environment they see.
+// oxlint-disable effecttsgo/node-builtin-import -- These tests write real executables and check the environment they see.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

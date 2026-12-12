@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These tests stage a home, a signed release feed on loopback and real version executables on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- These tests stage a home, a signed release feed on loopback and real version executables on disk.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";

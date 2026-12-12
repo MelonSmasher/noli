@@ -3,7 +3,6 @@ import { MESH_PROTOCOL_RANGE } from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 
@@ -13,7 +12,8 @@ import * as UserService from "../service/UserService.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as MeshHttp from "./http.ts";
 import * as MeshControl from "./MeshControl.ts";
-import * as MeshIngress from "./MeshIngress.ts";
+import * as MeshControlTestkit from "./MeshControl.testkit.ts";
+import * as MeshIngressTestkit from "./MeshIngress.testkit.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 
 const GRANTED = "a".repeat(64);
@@ -52,19 +52,32 @@ const layerDesktopConfig = Layer.effect(
   }),
 ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "noli-mesh-http-test-" })));
 
+const unreached = (name: string) => Effect.die(`${name} is not reached by these tests`);
+
 const layerServices = Layer.mergeAll(
-  Layer.mock(MeshIngress.MeshIngress)({
-    peerOf: (request) =>
-      Option.map(Option.fromNullishOr(request.headers[PEER_HEADER]), (controllerId) => ({
-        controllerId,
-      })),
-    attach: () => {},
-  }),
-  Layer.mock(MeshControl.MeshControl)({ status: Effect.succeed(helperStatus) }),
-  Layer.mock(MeshSessions.MeshSessions)({ tokenFor: () => Effect.succeed("session-token") }),
+  MeshIngressTestkit.layerHeader(PEER_HEADER),
+  MeshControlTestkit.layer(Effect.succeed(helperStatus)),
+  Layer.succeed(
+    MeshSessions.MeshSessions,
+    MeshSessions.MeshSessions.of({
+      tokenFor: () => Effect.succeed("session-token"),
+      end: () => Effect.void,
+    }),
+  ),
   HeadlessUpdate.layer().pipe(
-    Layer.provide(Layer.mock(UserService.UserService)({})),
-    Layer.provide(Layer.mock(ProcessRunner.ProcessRunner)({})),
+    // A desktop server never installs or restarts a user service.
+    Layer.provide(
+      Layer.succeed(
+        UserService.UserService,
+        UserService.UserService.of({
+          install: unreached("install"),
+          uninstall: unreached("uninstall"),
+          status: unreached("status"),
+          restart: unreached("restart"),
+        }),
+      ),
+    ),
+    Layer.provide(ProcessRunner.layer),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(layerDesktopConfig),
     Layer.provide(NodeServices.layer),

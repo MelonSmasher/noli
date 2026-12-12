@@ -51,8 +51,8 @@ jobs:
       - run: pnpm exec playwright install chromium
         working-directory: apps/web
       - run: pnpm exec vp fmt --check
-      - run: pnpm exec vp lint --report-unused-disable-directives
-      - run: pnpm exec vp run -r --cache typecheck
+      - run: pnpm exec effect-tsgo vp lint --report-unused-disable-directives
+      - run: node .noli-prototype/checks/typecheck.mjs
       - run: pnpm exec vp run -r --cache test
       - run: pnpm exec vp run build
       - run: node scripts/check-identity.ts --built

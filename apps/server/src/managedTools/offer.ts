@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The offer id is Noli's SHA-256 field hash; node:crypto computes it.
+// oxlint-disable effecttsgo/node-builtin-import -- The offer id is Noli's SHA-256 field hash; node:crypto computes it.
 /**
  * Offers for managed tools, ported from Noli's `provider_cli_updates.rs`: an install names the
  * exact offer the user saw, and a recheck that finds anything else installs nothing.

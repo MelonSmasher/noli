@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - runs before any layer: pre-ready Electron setup already writes into the home.
+// oxlint-disable effecttsgo/node-builtin-import -- runs before any layer: pre-ready Electron setup already writes into the home.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Signs minisign fixtures with node:crypto Ed25519.
+// oxlint-disable effecttsgo/node-builtin-import -- Signs minisign fixtures with node:crypto Ed25519.
 import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "@effect/vitest";

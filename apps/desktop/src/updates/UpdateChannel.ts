@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Install detection needs lstat, access(2) and realpath at the adapter boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Install detection needs lstat, access(2) and realpath at the adapter boundary.
 /**
  * How this build was installed, and so how it can update: itself, through a release link, or not
  * at all because something else manages it. A port of Noli's `desktop_update/channel.rs`.

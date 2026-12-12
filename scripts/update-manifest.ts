@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - Streams release payloads through node:fs file handles.
+// oxlint-disable effecttsgo/node-builtin-import -- Streams release payloads through node:fs file handles.
 /**
  * Builds and verifies `noli-updater.json` for a release: a port of Noli's `noli-update-manifest`
  * CLI. `--targets` defaults to the targets the fork ships instead of all of them.

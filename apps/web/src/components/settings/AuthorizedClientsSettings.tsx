@@ -1,5 +1,5 @@
-import type { AuthEnvironmentScope } from "@noli/contracts";
-import { T, useGT, useMessages, plural, part } from "gt-react";
+import type { AuthClientMetadata, AuthEnvironmentScope } from "@noli/contracts";
+import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { memo } from "react";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useNowSecond } from "../../hooks/useNowSecond";
@@ -37,7 +37,7 @@ function AccessScopeSummary({
           <button
             type="button"
             aria-label={gt`${{ label }}: show ${{ scopes: scopeCountLabel }}`}
-            className="cursor-help underline decoration-border underline-offset-2 outline-hidden hover:text-foreground focus-visible:text-foreground"
+            className="cursor-help underline decoration-border underline-offset-2 focus-visible:outline-hidden hover:text-foreground focus-visible:text-foreground"
           />
         }
       >
@@ -63,6 +63,16 @@ function AccessScopeSummary({
     </Popover>
   );
 }
+
+const DEVICE_TYPE_LABELS: Record<
+  Exclude<AuthClientMetadata["deviceType"], "unknown">,
+  string | Msg
+> = {
+  desktop: msg({ context: "kind of device a signed-in client runs on" })`Desktop`,
+  mobile: msg({ context: "kind of device a signed-in client runs on" })`Mobile`,
+  tablet: msg({ context: "kind of device a signed-in client runs on" })`Tablet`,
+  bot: msg({ context: "kind of device a signed-in client runs on" })`Bot`,
+};
 
 type ConnectedClientListRowProps = {
   clientSession: ServerClientSessionRecord;
@@ -90,10 +100,9 @@ export const ConnectedClientListRow = memo(function ConnectedClientListRow({
     : lastConnectedAt
       ? gt`Last connected at ${{ time: formatAccessTimestamp(lastConnectedAt, timestampFormat) }}`
       : gt`Not connected yet.`;
+  const { deviceType } = clientSession.client;
   const deviceInfoBits = [
-    clientSession.client.deviceType !== "unknown"
-      ? clientSession.client.deviceType[0]?.toUpperCase() + clientSession.client.deviceType.slice(1)
-      : null,
+    deviceType !== "unknown" ? m(DEVICE_TYPE_LABELS[deviceType]) : null,
     clientSession.client.os ?? null,
     clientSession.client.browser ?? null,
     clientSession.client.ipAddress ?? null,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the real POSIX installer against a temporary HOME.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the real POSIX installer against a temporary HOME.
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";

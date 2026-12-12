@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the SSH proxy pipes raw node:net sockets and checks absolute paths.
 import * as NodePath from "node:path";
 import type * as NodeNet from "node:net";
 

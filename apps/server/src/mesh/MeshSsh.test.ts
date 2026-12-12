@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the tests stage real SSH config files in a temp home.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as MeshControl from "./MeshControl.ts";
+import * as MeshControlTestkit from "./MeshControl.testkit.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 import * as MeshSsh from "./MeshSsh.ts";
 import { parseSshProxyArgs, sshProxyArgs } from "./sshProxy.ts";
@@ -74,19 +75,21 @@ const withSsh = <A, E>(
       const layer = MeshSsh.layer.pipe(
         Layer.provide(
           Layer.mergeAll(
-            Layer.mock(MeshControl.MeshControl)({
-              status: Effect.sync(() => helperStatus(fixture)),
-              sshInfo: (instanceId) => {
-                const key = fixture.keys.get(instanceId);
-                return key === undefined
-                  ? Effect.fail(
-                      MeshControl.helperRefusal(
-                        "the paired server does not allow SSH for this device",
-                      ),
-                    )
-                  : Effect.succeed(key);
+            MeshControlTestkit.layer(
+              Effect.sync(() => helperStatus(fixture)),
+              {
+                sshInfo: (instanceId) => {
+                  const key = fixture.keys.get(instanceId);
+                  return key === undefined
+                    ? Effect.fail(
+                        MeshControl.helperRefusal(
+                          "the paired server does not allow SSH for this device",
+                        ),
+                      )
+                    : Effect.succeed(key);
+                },
               },
-            }),
+            ),
             Layer.succeed(
               MeshPaths.MeshPaths,
               MeshPaths.MeshPaths.of({ stateDir: home, controlPath: CONTROL, ingressPath: "" }),

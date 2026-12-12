@@ -354,10 +354,12 @@ const STEP_RUNNERS = {
     return { ok: online === 0, details: { offline: false, exit: online } };
   },
   format: (log) => runAll(log, [["fmt", "pnpm", ["exec", "vp", "fmt", "--check"]]]),
+  // Upstream's lint config loads the Effect rules plugin, which only `effect-tsgo vp` provides.
   lint: (log) =>
-    runAll(log, [["lint", "pnpm", ["exec", "vp", "lint", "--report-unused-disable-directives"]]]),
-  typecheck: (log) =>
-    runAll(log, [["typecheck", "pnpm", ["exec", "vp", "run", "-r", "--cache", "typecheck"]]]),
+    runAll(log, [
+      ["lint", "pnpm", ["exec", "effect-tsgo", "vp", "lint", "--report-unused-disable-directives"]],
+    ]),
+  typecheck: (log) => runAll(log, [["typecheck", node, [".noli-prototype/checks/typecheck.mjs"]]]),
   async tests(log) {
     // run-tests.sh appends to summary.txt in this same directory; start it empty.
     const summaryFile = path.join(OUT, "summary.txt");

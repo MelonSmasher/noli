@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- resolves the bundled helper path synchronously, before any layer runs.
 import * as NodePath from "node:path";
 
 import { managedCapabilityDenial } from "@noli/contracts";

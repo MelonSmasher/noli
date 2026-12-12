@@ -36,15 +36,18 @@ const layerJudge = (
           TextGenerationOperations.fromRunner("FakeJudge", runner),
         ),
         // "Any Codex account" is this one account; every other selection passes through.
-        Layer.mock(AccountResolver.AccountResolver)({
-          resolve: ({ selection }) =>
-            Effect.succeed({
-              selection:
-                selection.instanceId === "codex"
-                  ? { ...selection, instanceId: codexAccount }
-                  : selection,
-            }),
-        }),
+        Layer.succeed(
+          AccountResolver.AccountResolver,
+          AccountResolver.AccountResolver.of({
+            resolve: ({ selection }) =>
+              Effect.succeed({
+                selection:
+                  selection.instanceId === "codex"
+                    ? { ...selection, instanceId: codexAccount }
+                    : selection,
+              }),
+          }),
+        ),
         NodeServices.layer,
       ),
     ),

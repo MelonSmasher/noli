@@ -5,6 +5,7 @@ import {
   mcpClientScopes,
   AuthGrantScope,
   EnvironmentAuthInvalidError,
+  type EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthInvalidReason,
   EnvironmentHttpApi,
   EnvironmentInternalError,
@@ -21,6 +22,7 @@ import {
 import type { AuthEnvironmentScope, DpopFailureReason } from "@noli/contracts";
 import { parseOAuthScope } from "@noli/shared/oauthScope";
 import { causeErrorTag } from "@noli/shared/observability";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -75,8 +77,9 @@ export const annotateEnvironmentRequest =
     const url = requestUrl(request);
     const traceId = yield* currentEnvironmentTraceId;
 
+    // A client that drops the connection interrupts the request; that is not a failure.
     yield* Effect.addFinalizer((exit) =>
-      exit._tag === "Failure"
+      exit._tag === "Failure" && !Cause.hasInterruptsOnly(exit.cause)
         ? Effect.logWarning("environment api request failed", {
             endpoint,
             traceId,
@@ -96,6 +99,7 @@ export const annotateEnvironmentRequest =
 export function failEnvironmentAuthInvalid(
   reason: EnvironmentAuthInvalidReason,
   dpopFailureReason?: DpopFailureReason,
+  credentialFailureReason?: EnvironmentAuthCredentialFailureReason,
 ) {
   return currentEnvironmentTraceId.pipe(
     Effect.flatMap((traceId) =>
@@ -103,6 +107,7 @@ export function failEnvironmentAuthInvalid(
         new EnvironmentAuthInvalidError({
           code: "auth_invalid",
           reason,
+          ...(credentialFailureReason === undefined ? {} : { credentialFailureReason }),
           ...(dpopFailureReason === undefined ? {} : { dpopFailureReason }),
           traceId,
         }),
@@ -172,6 +177,7 @@ export const authenticateMediaRequest =
             return yield* failEnvironmentAuthInvalid(
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
+              EnvironmentAuth.serverAuthCredentialFailureReason(error),
             );
           }
           return yield* failEnvironmentInternal("internal_error", error);
@@ -237,6 +243,7 @@ export const layerAuthenticatedAuth = Layer.effect(
             failEnvironmentAuthInvalid(
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
+              EnvironmentAuth.serverAuthCredentialFailureReason(error),
             ),
           ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
@@ -265,7 +272,7 @@ export const layer = HttpApiBuilder.group(
         "session",
         Effect.fn("environment.auth.session")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
             return yield* serverAuth.getSessionState(request);
           },
@@ -278,7 +285,7 @@ export const layer = HttpApiBuilder.group(
         "browserSession",
         Effect.fn("environment.auth.browserSession")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
@@ -319,6 +326,7 @@ export const layer = HttpApiBuilder.group(
             failEnvironmentAuthInvalid(
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
+              EnvironmentAuth.serverAuthCredentialFailureReason(error),
             ),
           ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
@@ -330,7 +338,7 @@ export const layer = HttpApiBuilder.group(
         "token",
         Effect.fn("environment.auth.token")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
             const requestedScopes =
               args.payload.scope === undefined
@@ -339,24 +347,25 @@ export const layer = HttpApiBuilder.group(
             if (requestedScopes === null || requestedScopes?.length === 0) {
               return yield* failEnvironmentInvalidRequest("invalid_scope");
             }
-            // Bootstrap exchanges leave the proof unrecorded because its key is not always trusted.
-            const proof = args.headers.dpop
-              ? yield* checkRequestDpopProof({ request }).pipe(
-                  Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
-                    appendDpopChallengeHeader.pipe(
-                      Effect.andThen(
-                        failEnvironmentAuthInvalid(
-                          "invalid_credential",
-                          EnvironmentAuth.serverAuthDpopFailureReason(error),
+            // Only renewable pairing-link exchanges record the proof; other bootstrap keys are not always trusted.
+            const proof =
+              args.headers.dpop !== undefined
+                ? yield* checkRequestDpopProof({ request }).pipe(
+                    Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
+                      appendDpopChallengeHeader.pipe(
+                        Effect.andThen(
+                          failEnvironmentAuthInvalid(
+                            "invalid_credential",
+                            EnvironmentAuth.serverAuthDpopFailureReason(error),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
-                    failEnvironmentInternal("access_token_issuance_failed", error),
-                  ),
-                )
-              : undefined;
+                    Effect.catchIf(EnvironmentAuth.isServerAuthInternalError, (error) =>
+                      failEnvironmentInternal("access_token_issuance_failed", error),
+                    ),
+                  )
+                : undefined;
             yield* appendCredentialResponseHeaders;
             if (args.payload.subject_token_type === AuthAccessTokenType) {
               if (requestedScopes !== undefined) {
@@ -385,13 +394,16 @@ export const layer = HttpApiBuilder.group(
                   ...(args.payload.client_os ? { os: args.payload.client_os } : {}),
                 },
               }),
-              proof ? { proofKeyThumbprint: proof.thumbprint } : undefined,
+              proof
+                ? { proofKeyThumbprint: proof.thumbprint, consumeProof: proof.consume }
+                : undefined,
             );
           },
           Effect.catchIf(EnvironmentAuth.isServerAuthCredentialError, (error) =>
             failEnvironmentAuthInvalid(
               EnvironmentAuth.serverAuthCredentialReason(error),
               EnvironmentAuth.serverAuthDpopFailureReason(error),
+              EnvironmentAuth.serverAuthCredentialFailureReason(error),
             ),
           ),
           Effect.catchIf(EnvironmentAuth.isServerAuthInvalidRequestError, (error) =>
@@ -406,7 +418,7 @@ export const layer = HttpApiBuilder.group(
         "webSocketTicket",
         Effect.fn("environment.auth.webSocketTicket")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const session = yield* EnvironmentAuthenticatedPrincipal;
             yield* appendCredentialResponseHeaders;
             return yield* serverAuth.issueWebSocketTicket(session);
@@ -420,7 +432,7 @@ export const layer = HttpApiBuilder.group(
         "webSocketTicketFor",
         Effect.fn("environment.auth.webSocketTicketFor")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const session = yield* EnvironmentAuthenticatedPrincipal;
             yield* appendCredentialResponseHeaders;
             return yield* serverAuth.issueWebSocketTicket(session, { use: args.params.use });
@@ -434,7 +446,7 @@ export const layer = HttpApiBuilder.group(
         "pairingCredential",
         Effect.fn("environment.auth.pairingCredential")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             for (const scope of mcpClientScopes(args.payload.access)) {
               if (!session.scopes.has(scope)) return yield* failEnvironmentScopeRequired(scope);
@@ -451,7 +463,7 @@ export const layer = HttpApiBuilder.group(
         "revokeClient",
         Effect.fn("environment.auth.revokeClient")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             const revoked = yield* serverAuth.revokeClientSession(
               session.sessionId,
@@ -472,7 +484,7 @@ export const layer = HttpApiBuilder.group(
         "revokeOtherClients",
         Effect.fn("environment.auth.revokeOtherClients")(
           function* (args) {
-            yield* annotateEnvironmentRequest(args.endpoint.name);
+            yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const session = yield* requireEnvironmentScope(AuthAccessWriteScope);
             const revokedCount = yield* serverAuth.revokeOtherClientSessions(session.sessionId);
             return { revokedCount };

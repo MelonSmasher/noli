@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Ed25519 and SHA-256 come from node:crypto in the desktop main process and release scripts.
+// oxlint-disable effecttsgo/node-builtin-import -- Ed25519 and SHA-256 come from node:crypto in the desktop main process and release scripts.
 /**
  * Release discovery and payload verification for desktop and headless updates: a port of Noli's
  * `crates/noli-update-manifest`. Every refusal throws `UpdateManifestError`.

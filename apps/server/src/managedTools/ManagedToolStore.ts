@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Releases need lstat, no-follow opens, hard-link admission, fsync and atomic renames at the adapter boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Releases need lstat, no-follow opens, hard-link admission, fsync and atomic renames at the adapter boundary.
 /**
  * `<base>/managed/<tool>/{releases/<version>-<uuid>/, active.json, install.lock}`, ported from
  * Noli's `provider_cli_updates.rs` and `retention.rs`. `active.json` is trusted only while each

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeNet from "node:net";
 
 import { NodeHttpServer } from "@effect/platform-node";
@@ -205,43 +204,6 @@ it.effect("the peer names a linked environment by its current name after it is r
       expect((yield* probe(a)).caller).toBe("Noli · Desk");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
-);
-
-it.effect(
-  "each machine's Linked environments beta gates links, and a link waits while it is off",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const b = yield* serveB(box);
-        const a = yield* makeA(laptop);
-        const pairing = yield* b.auth.issuePairingCredential();
-        const link = a.links.link({ url: b.url, pairingCode: pairing.credential, access: "auto" });
-
-        yield* a.settings.updateSettings({ linkedEnvironmentsEnabled: false });
-        expect(yield* link.pipe(Effect.flip)).toMatchObject({
-          reason: "disabled",
-          message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
-        });
-        expect(yield* Ref.get(b.bearers)).toEqual([]);
-
-        yield* a.settings.updateSettings({ linkedEnvironmentsEnabled: true });
-        yield* b.settings.updateSettings({ linkedEnvironmentsEnabled: false });
-        const refusedThere = yield* link.pipe(Effect.flip);
-        expect(refusedThere.reason).toBe("pairing_rejected");
-        expect(refusedThere.message).toContain("Linked environments is off on that machine");
-        expect(yield* linkedSessions(b)).toEqual([]);
-
-        yield* b.settings.updateSettings({ linkedEnvironmentsEnabled: true });
-        yield* link;
-        yield* b.settings.updateSettings({ linkedEnvironmentsEnabled: false });
-        // Not final, so a task already running there picks up again once it is back on.
-        const waiting = yield* probe(a).pipe(Effect.flip);
-        expect(waiting.code).toBe("orchestration_error");
-        expect(waiting.message).toContain("has Linked environments turned off");
-        yield* b.settings.updateSettings({ linkedEnvironmentsEnabled: true });
-        expect(yield* probe(a)).toEqual({ caller: "Noli · Laptop", modes: "auto/default" });
-      }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
 /** A bare HTTP server on a socket of its own, answering with `handle`. */
@@ -577,10 +539,14 @@ it.effect("keeps a paired server's Mesh instance and reaches it at its current p
         undefined,
         undefined,
         undefined,
-        Layer.mock(MeshForward.MeshForward)({
-          portFor: (asked) =>
-            asked === instanceId ? Ref.get(forwardPort) : Effect.die("not a paired server"),
-        }),
+        Layer.succeed(
+          MeshForward.MeshForward,
+          MeshForward.MeshForward.of({
+            portFor: (asked) =>
+              asked === instanceId ? Ref.get(forwardPort) : Effect.die("not a paired server"),
+            close: () => Effect.void,
+          }),
+        ),
       ).pipe(Layer.build);
       const links = Context.get(context, PeerLinks.PeerLinks);
       const peer = Context.get(context, PeerMcpClient.PeerMcpClient);

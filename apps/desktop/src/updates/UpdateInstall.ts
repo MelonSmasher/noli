@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Replacing the running app needs fsync, renames, codesign and a detached relaunch at the adapter boundary.
-// @effect-diagnostics globalDate:off -- Progress throttling and journal timestamps run in promise code at the adapter boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Replacing the running app needs fsync, renames, codesign and a detached relaunch at the adapter boundary.
+// oxlint-disable effecttsgo/global-date -- Progress throttling and journal timestamps run in promise code at the adapter boundary.
 /**
  * Download, verification, replacement and relaunch. A port of Noli's `desktop_update/install.rs`
  * with the work `tauri-plugin-updater` did for Noli written out: an AppImage is renamed over in

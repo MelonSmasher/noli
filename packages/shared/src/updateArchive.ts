@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unpacking a gzip tar stream needs node:zlib and file descriptors at the adapter boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Unpacking a gzip tar stream needs node:zlib and file descriptors at the adapter boundary.
 /**
  * Unpacks an update `.tar.gz` below one accepted top-level folder: no absolute paths, no `..`,
  * no links leaving that folder, no writes through links. Strict mode (managed tools) refuses all

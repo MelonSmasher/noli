@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reconciliation reads and writes a real journal in a temp dir.
+// oxlint-disable effecttsgo/node-builtin-import -- Reconciliation reads and writes a real journal in a temp dir.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -17,6 +17,7 @@ import * as Stream from "effect/Stream";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
+import * as MeshControlTestkit from "./MeshControl.testkit.ts";
 import * as MeshForward from "./MeshForward.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
@@ -61,6 +62,29 @@ const helperStatus: MeshControl.HelperStatus = {
   pairings: [pairing("from-server", SERVER), pairing("from-phone", PHONE)],
 };
 
+const unreached = (name: string) => () => Effect.die(`${name} is not reached by these tests`);
+
+/** Mesh's forwards, sessions and SSH aliases, which these tests never reach. */
+const layerUnreached = Layer.mergeAll(
+  Layer.succeed(
+    MeshForward.MeshForward,
+    MeshForward.MeshForward.of({ portFor: unreached("portFor"), close: () => Effect.void }),
+  ),
+  Layer.succeed(
+    MeshSessions.MeshSessions,
+    MeshSessions.MeshSessions.of({ tokenFor: unreached("tokenFor"), end: () => Effect.void }),
+  ),
+  Layer.succeed(
+    MeshSsh.MeshSsh,
+    MeshSsh.MeshSsh.of({
+      status: unreached("status")(),
+      refresh: unreached("refresh")(),
+      aliasFor: unreached("aliasFor"),
+      prune: Effect.void,
+    }),
+  ),
+);
+
 const withMesh = <A, E>(
   use: (
     mesh: Mesh.Mesh["Service"],
@@ -73,15 +97,12 @@ const withMesh = <A, E>(
       Effect.provide(
         Mesh.layer.pipe(
           Layer.provide(
-            Layer.mergeAll(
-              Layer.mock(MeshControl.MeshControl)({
-                status: Effect.succeed(helperStatus),
+            Layer.merge(
+              MeshControlTestkit.layer(Effect.succeed(helperStatus), {
                 request: (request) =>
                   Ref.update(sent, (all) => [...all, request]).pipe(Effect.as(null)),
               }),
-              Layer.mock(MeshForward.MeshForward)({}),
-              Layer.mock(MeshSessions.MeshSessions)({}),
-              Layer.mock(MeshSsh.MeshSsh)({ prune: Effect.void }),
+              layerUnreached,
             ),
           ),
         ),
@@ -151,8 +172,8 @@ describe("Mesh status push", () => {
       const stopped = yield* Deferred.make<void>();
       const layer = Mesh.layer.pipe(
         Layer.provide(
-          Layer.mergeAll(
-            Layer.mock(MeshControl.MeshControl)({
+          Layer.merge(
+            MeshControlTestkit.layer(Effect.succeed(helperStatus), {
               statusWait: (afterSeq) =>
                 Ref.update(asked, (all) => [...all, afterSeq]).pipe(
                   Effect.andThen(
@@ -165,9 +186,7 @@ describe("Mesh status push", () => {
                   ),
                 ),
             }),
-            Layer.mock(MeshForward.MeshForward)({}),
-            Layer.mock(MeshSessions.MeshSessions)({}),
-            Layer.mock(MeshSsh.MeshSsh)({}),
+            layerUnreached,
           ),
         ),
       );

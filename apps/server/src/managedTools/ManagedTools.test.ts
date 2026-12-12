@@ -16,7 +16,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { digestFromHex } from "./managedToolFetch.ts";
 import * as ManagedTools from "./ManagedTools.ts";
@@ -172,12 +172,7 @@ const layerFor = (harness: Harness, settings: { readonly managedToolChecks: bool
       ),
     ),
     Layer.provide(ProviderInstallationGate.layer),
-    Layer.provide(
-      Layer.mock(ProviderRegistry.ProviderRegistry)({
-        getProviders: Effect.succeed([codexProvider]),
-        refresh: () => Effect.succeed([codexProvider]),
-      }),
-    ),
+    Layer.provide(ProviderRegistryMock.layer([codexProvider])),
     Layer.provide(ServerSettingsService.layerTest(settings)),
   );
 

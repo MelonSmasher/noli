@@ -7,6 +7,7 @@ import { editorLabelForPlatform } from "../../editorLabels";
 import { isOpenFavoriteEditorShortcut } from "../../keybindings";
 import { m } from "../../i18n/messages";
 import { announce } from "../../lib/announce";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { openInEditorOverMesh } from "../../mesh/editor";
 import { useOpenInEditors, useRemoteOpenState } from "../../remoteOpen";
 import { registerCommands } from "../../shortcuts/dispatcher";
@@ -54,6 +55,8 @@ export function useOpenFavoriteEditorShortcut({
   const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
   const remote = useRemoteOpenState(environmentId);
   const [preferredEditor] = usePreferredEditor(useOpenInEditors(remote, availableEditors));
+  // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
+  const view = useOwnerWindow();
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
   useEffect(() => {
@@ -81,15 +84,17 @@ export function useOpenFavoriteEditorShortcut({
               input: {
                 cwd: openInCwd,
                 editor: preferredEditor,
+                position: {},
               },
             }).then((result) => result._tag === "Success");
       void opened.then((success) => {
         if (success) announce(m(msg`Opened in ${{ editor: label }}`));
       });
     };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    view.addEventListener("keydown", handler);
+    return () => view.removeEventListener("keydown", handler);
   }, [
+    view,
     enabled,
     environmentId,
     keybindings,

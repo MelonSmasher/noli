@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off
 import * as NodeNet from "node:net";
 
 import * as Context from "effect/Context";

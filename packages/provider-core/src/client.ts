@@ -35,6 +35,8 @@ export interface ProviderClientDefinition {
   readonly badgeLabel?: string;
   /** `false` lists the provider under Add provider's "Show more" instead of up front. */
   readonly featured?: boolean;
+  /** `true` when a command sharing a skill's name runs natively, so composers offer it over the skill. */
+  readonly nativeCommandsShadowSkills?: boolean;
 }
 
 export function defineProviderClient<const Definition extends ProviderClientDefinition>(

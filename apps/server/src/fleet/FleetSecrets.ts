@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - X25519, HKDF and ChaCha20-Poly1305 come from node:crypto; Effect has none of them.
+// oxlint-disable effecttsgo/node-builtin-import -- X25519, HKDF and ChaCha20-Poly1305 come from node:crypto; Effect has none of them.
 import * as NodeCrypto from "node:crypto";
 
 import type * as Brand from "effect/Brand";

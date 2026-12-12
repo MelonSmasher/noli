@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The journal needs flock, fsync, link and atomic renames at the adapter boundary.
-// @effect-diagnostics globalDate:off -- Journal timestamps are wall-clock records read by the next process.
+// oxlint-disable effecttsgo/node-builtin-import -- The journal needs flock, fsync, link and atomic renames at the adapter boundary.
+// oxlint-disable effecttsgo/global-date -- Journal timestamps are wall-clock records read by the next process.
 /**
  * Install-path ownership and the durable handoff record. A port of Noli's
  * `desktop_update/journal.rs`: same folder layout, phases and `attempt.json` fields, so its

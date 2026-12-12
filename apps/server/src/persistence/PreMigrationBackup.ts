@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- `runMigrations` runs under callers that provide only SqlClient; requiring FileSystem and Path would reach all of them for three file operations.
+// oxlint-disable effecttsgo/node-builtin-import -- `runMigrations` runs under callers that provide only SqlClient; requiring FileSystem and Path would reach all of them for three file operations.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
@@ -50,17 +50,18 @@ export const backupBeforeMigrating = Effect.fn("PreMigrationBackup.backupBeforeM
     const directory = NodePath.dirname(databasePath);
     const prefix = `${NodePath.basename(databasePath)}${backupInfix}`;
     const keep = NodePath.basename(backupPath);
-    yield* Effect.tryPromise({
-      try: async () => {
-        const names = await NodeFSP.readdir(directory);
-        await Promise.all(
-          names
-            .filter((name) => name.startsWith(prefix) && name !== keep)
-            .map((name) => NodeFSP.rm(NodePath.join(directory, name), { force: true })),
-        );
-      },
-      catch: backupFailed,
-    }).pipe(
+    yield* Effect.tryPromise({ try: () => NodeFSP.readdir(directory), catch: backupFailed }).pipe(
+      Effect.flatMap((names) =>
+        Effect.forEach(
+          names.filter((name) => name.startsWith(prefix) && name !== keep),
+          (name) =>
+            Effect.tryPromise({
+              try: () => NodeFSP.rm(NodePath.join(directory, name), { force: true }),
+              catch: backupFailed,
+            }),
+          { concurrency: "unbounded", discard: true },
+        ),
+      ),
       // The new backup is in place; an old copy left behind costs disk, not data.
       Effect.catch(() =>
         Effect.logWarning("Could not remove older pre-migration backups").pipe(

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- These tests serve every publisher from one loopback HTTP server and build real archives.
+// oxlint-disable effecttsgo/node-builtin-import -- These tests serve every publisher from one loopback HTTP server and build real archives.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

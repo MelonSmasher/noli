@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- the ingress is a node:net Unix socket handed to the node:http server.
 import * as NodeFS from "node:fs";
 import type * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";

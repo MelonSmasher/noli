@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A build-time check over the source tree and the built app.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A build-time check over the source tree and the built app.
 // Fails when T3 Code's identity appears in the product outside the required credit (port plan,
 // section 5.7). A source file names T3 when scripts/rebrand.ts would still change it; `--built`
 // also scans the built server, web and desktop bundles.

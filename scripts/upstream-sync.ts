@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalDate:off globalFetch:off - A maintainer script that drives git, pnpm and the promotion.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-fetch -- A maintainer script that drives git, pnpm and the promotion.
 // Takes an upstream stable release (.noli-prototype/UPSTREAM.md section 3, steps 2 to 6):
 // `node scripts/upstream-sync.ts <vX.Y.Z> [--no-promote] [--promote-anyway]`, or rehearses a
 // nightly on throwaway refs: `node scripts/upstream-sync.ts --rehearse [<nightly tag>|latest]`.

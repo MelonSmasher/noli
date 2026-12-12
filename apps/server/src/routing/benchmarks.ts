@@ -3,7 +3,7 @@
  * document ships: the publisher states no terms allowing redistribution, so `layer` has no
  * snapshot until the owner decides, and Auto then uses the default selection.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Ed25519 verification has no Effect API.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Ed25519 verification has no Effect API.
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";

@@ -8,9 +8,6 @@
       "import": "./src/registry.ts"
     }
   },
-  "scripts": {
-    "typecheck": "effect-tsgo tsrs --noEmit"
-  },
   "dependencies": {
     "@noli/secret-provider-core": "workspace:*",
     "@noli/secret-provider-onepassword": "workspace:*"

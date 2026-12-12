@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalTimers:off globalDate:off globalFetch:off extendsNativeError:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-timers, effecttsgo/global-date, effecttsgo/global-fetch, effecttsgo/extends-native-error -- A release qualification script that drives the built app from Node.
 // Qualifies a desktop release (port plan 8.1): an older package finds a signed offer on a loopback
 // feed, a real click on "Update and relaunch" installs it, and the new build relaunches with the
 // unsent draft intact. Linux needs xvfb-run, dbus-run-session, xdotool and ss; without FUSE,

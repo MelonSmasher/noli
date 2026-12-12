@@ -59,9 +59,7 @@ const layer = AccountResolver.layer.pipe(
         providers,
       ),
       ServerSettings.layerTest({}),
-      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-        getInstance: () => Effect.undefined,
-      }),
+      ProviderInstanceRegistry.layerEmpty,
     ),
   ),
 );

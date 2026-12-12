@@ -1,6 +1,7 @@
 // Stages the pinned Noli Mesh Core helper. Ported from Noli's app/scripts/mesh-build.ts:
 // the lock file is the trust root, every byte is verified before it is written, and a
 // corrupt cache is an error, never a reason to fetch something else or build from source.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-fetch -- A standalone build script with no Effect runtime: it verifies and writes files, downloads from the registry and prints the staged path.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -93,7 +94,7 @@ async function pinnedArtifact(target: string): Promise<MeshArtifact> {
     artifact.sbom.filename !== "sbom.spdx.json" ||
     !Array.isArray(artifact.notices) ||
     artifact.notices.length === 0 ||
-    artifact.notices.some((file) => !file.filename.startsWith("notices/"))
+    artifact.notices.some((file: PinnedFile) => !file.filename.startsWith("notices/"))
   ) {
     throw new Error("Invalid Mesh Core artifact inventory");
   }
@@ -309,17 +310,15 @@ function archiveFiles(archive: Buffer, artifact: MeshArtifact): Map<string, Buff
 }
 
 function hostTarget(): string {
-  const target = (
-    {
-      "darwin/arm64": "darwin-arm64",
-      "darwin/x64": "darwin-amd64",
-      "linux/x64": "linux-amd64",
-      "linux/arm64": "linux-arm64",
-      "win32/x64": "windows-amd64",
-    } as Record<string, string>
-  )
+  const targets: Record<string, string> = {
+    "darwin/arm64": "darwin-arm64",
+    "darwin/x64": "darwin-amd64",
+    "linux/x64": "linux-amd64",
+    "linux/arm64": "linux-arm64",
+    "win32/x64": "windows-amd64",
+  };
   // oxlint-disable-next-line noli/no-global-process-runtime -- Standalone build script has no Effect runtime.
-  [`${process.platform}/${process.arch}`];
+  const target = targets[`${process.platform}/${process.arch}`];
   if (!target) {
     // oxlint-disable-next-line noli/no-global-process-runtime -- Standalone build script has no Effect runtime.
     throw new Error(`Unsupported Mesh Core package target: ${process.platform}/${process.arch}`);

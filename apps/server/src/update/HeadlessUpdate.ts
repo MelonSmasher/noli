@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The payload streams from node:http into a file handle while it is verified.
+// oxlint-disable effecttsgo/node-builtin-import -- The payload streams from node:http into a file handle while it is verified.
 /**
  * `noli update` for a headless install (port plan, section 8.4). A failure after the `current`
  * swap is recorded, never rolled back by itself: the new build may already have migrated the

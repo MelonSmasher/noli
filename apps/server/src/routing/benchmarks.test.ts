@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the test signs its own synthetic document.
+// oxlint-disable effecttsgo/node-builtin-import -- the test signs its own synthetic document.
 import * as NodeCrypto from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";

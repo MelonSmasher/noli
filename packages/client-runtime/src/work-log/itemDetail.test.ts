@@ -108,10 +108,7 @@ describe("fileReadExcerpt", () => {
 
   const body = "  const rows = [\n\n\t];";
   it.each([
-    {
-      name: "content and size object",
-      output: { content: body + "\n", totalLines: 4, fileSize: 22 },
-    },
+    { name: "Cursor SDK", output: { content: body + "\n", totalLines: 4, fileSize: 22 } },
     {
       name: "Claude structured",
       output: {
@@ -124,9 +121,9 @@ describe("fileReadExcerpt", () => {
       output: "1:   const rows = [\n2:\n3: \t];",
       input: { Path: path, path },
     },
-    { name: "plain text", output: body },
+    { name: "Pi plain text", output: body },
     {
-      name: "ACP file envelope",
+      name: "Kiro's ACP file envelope",
       output: {
         message:
           '<file name="' +
@@ -136,9 +133,9 @@ describe("fileReadExcerpt", () => {
           "\n</content>\n</file>",
       },
     },
-    { name: "read_file tool output", output: body, toolName: "read_file" },
+    { name: "Muse tool output", output: body, toolName: "read_file" },
     {
-      name: "numbered ACP path text",
+      name: "fx numbered ACP text",
       output: [
         {
           type: "content",
@@ -152,7 +149,7 @@ describe("fileReadExcerpt", () => {
     },
     { name: "generic ACP raw output", output: { content: body } },
     {
-      name: "Read file header text",
+      name: "OpenCode 2",
       output: [
         {
           type: "text",
@@ -170,17 +167,42 @@ describe("fileReadExcerpt", () => {
     ).toEqual({ path, startLine: null, lines: excerpt.lines });
   });
 
-  it("keeps a continuation note separate from the numbered file content", () => {
-    const note = "[Showing lines 21-23 of 100. Use offset=24 to continue.]";
-    const item = {
-      ...toolItem(body + "\n\n" + note),
-      toolName: "read",
+  const openCodeRef = {
+    driver: ProviderDriverKind.make("opencode"),
+    nativeId: "read",
+    strength: "strong",
+  } as const;
+  it.each([
+    {
+      text: body,
+      note: "[Showing lines 21-23 of 100. Use offset=24 to continue.]",
       input: { path, offset: 21 },
-    };
-    expect(fileReadExcerpt(item)).toEqual({ ...excerpt, note });
-  });
+      nativeItemRef: null,
+      startLine: 21,
+    },
+    {
+      text: "1:   const rows = [\n2:\n3: \t];",
+      note: "(Output capped at 50 KB. Showing lines 1-3. Use offset=4 to continue.)",
+      input: { filePath: path },
+      nativeItemRef: null,
+      startLine: 1,
+    },
+    {
+      text: "21:   const rows = [\n22:\n23: \t];",
+      note: "(Showing lines 21-23 of 100. Use offset=24 to continue.)\n\n<system-reminder>\nProject instructions\n</system-reminder>",
+      input: { filePath: path, offset: 21 },
+      nativeItemRef: openCodeRef,
+      startLine: 21,
+    },
+  ])(
+    "keeps the continuation note $note separate from the file content",
+    ({ text, note, input, nativeItemRef, startLine }) => {
+      const item = { ...toolItem(text + "\n\n" + note), toolName: "read", input, nativeItemRef };
+      expect(fileReadExcerpt(item)).toEqual({ ...excerpt, startLine, note });
+    },
+  );
 
-  it("shows the available lines from a path preview clipped before the closing tag", () => {
+  it("shows the available lines from an fx preview clipped before the closing tag", () => {
     const item = {
       ...toolItem("<path>" + path + "</path>\n<content>\n21\t  const rows = [\n22\t"),
       toolName: "Read",

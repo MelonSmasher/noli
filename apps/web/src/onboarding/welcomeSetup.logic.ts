@@ -15,6 +15,7 @@ import { isBrokenVersion, turnedOnInstance, welcomeAgentState } from "./welcomeP
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
 
+const REPORTS_SIGNED_OUT = new Set<string>(["claudeAgent", "codex"]);
 const AUTH_RUNNING = new Set<ProviderAuthState["phase"]>(["starting", "waiting", "verifying"]);
 
 export const isAuthRunning = (state: ProviderAuthState | null | undefined) =>
@@ -51,12 +52,15 @@ export function welcomeSetupStep(
     // it to Settings.
     return provider.setup?.canInstall ? "install" : "done";
   }
-  // An installed agent whose check failed can still be fixed by signing in.
+  // Claude Code and Codex report a missing sign-in, so a failed check there may be an API key or
+  // endpoint that works; it shows its message instead. Other agents, such as Antigravity, verify
+  // credentials only on first use, so an unverified install still gets a sign-in.
   const needsSignIn =
     state === "signIn" ||
     (state === "attention" &&
       isProviderAvailable(provider) &&
-      provider.auth.status !== "authenticated");
+      provider.auth.status !== "authenticated" &&
+      !REPORTS_SIGNED_OUT.has(provider.driver));
   // Welcome never offers the ChatGPT account sign-in; Settings has it.
   if (needsSignIn && managed) return "done";
   if (needsSignIn) return provider.setup?.canAuthenticate ? "signIn" : "terminalSignIn";
