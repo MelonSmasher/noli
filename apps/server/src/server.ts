@@ -189,6 +189,7 @@ import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as FleetAccounts from "./fleet/FleetAccounts.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
+import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as AgentInstructions from "./provider/AgentInstructions.ts";
 import * as BundledSkills from "./provider/BundledSkills.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
@@ -688,6 +689,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderUsageLimitsIngestion.layer,
   ManagedTools.layer,
   AccountSignIn.layer,
+  ForgeAccounts.layer,
   AgentInstructions.layer,
   BundledSkills.layer,
   ReplayMarkers.layer,

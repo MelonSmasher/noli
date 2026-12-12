@@ -18,6 +18,7 @@ import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
+import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
@@ -1890,6 +1891,7 @@ export const layerWsRpc = (
       const mesh = yield* Mesh.Mesh;
       const fleetSync = yield* FleetSync.FleetSync;
       const accountStore = yield* AccountStore.AccountStore;
+      const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
       const managedTools = yield* ManagedTools.ManagedTools;
       const serverSettings = yield* ServerSettings.ServerSettingsService;
       const secretResolver = yield* SecretResolver.SecretResolver;
@@ -3220,7 +3222,8 @@ export const layerWsRpc = (
             }),
           ),
         [WS_METHODS.accountsRemove]: ({ id }) =>
-          accountStore.remove(id).pipe(
+          forgeAccounts.cancelSignIn(id).pipe(
+            Effect.andThen(accountStore.remove(id)),
             Effect.catchTags({
               AccountNotFoundError: () =>
                 Effect.fail(new AccountsRpcError({ reason: "not_found" })),
@@ -3228,6 +3231,11 @@ export const layerWsRpc = (
                 Effect.fail(new AccountsRpcError({ reason: "storage" })),
             }),
           ),
+        [WS_METHODS.accountsSignInStart]: ({ id }) => forgeAccounts.startSignIn(id),
+        [WS_METHODS.accountsSignInWait]: ({ id }) => forgeAccounts.waitForSignIn(id),
+        [WS_METHODS.accountsSignInCancel]: ({ id }) => forgeAccounts.cancelSignIn(id),
+        [WS_METHODS.accountsSignInWithToken]: ({ id, token }) =>
+          forgeAccounts.signInWithToken(id, token),
         [WS_METHODS.managedToolsState]: () => managedTools.state,
         [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
         [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),

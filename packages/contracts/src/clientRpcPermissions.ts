@@ -45,6 +45,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.accountsAdd]: AuthAccessWriteScope,
   [WS_METHODS.accountsUpdate]: AuthAccessWriteScope,
   [WS_METHODS.accountsRemove]: AuthAccessWriteScope,
+  [WS_METHODS.accountsSignInStart]: AuthAccessWriteScope,
+  [WS_METHODS.accountsSignInWait]: AuthAccessWriteScope,
+  [WS_METHODS.accountsSignInCancel]: AuthAccessWriteScope,
+  [WS_METHODS.accountsSignInWithToken]: AuthAccessWriteScope,
   // Provider status already shows the signed-in identity to whoever may read orchestration.
   [WS_METHODS.accountsList]: AuthOrchestrationReadScope,
   // Replacing a binary the server runs is maintenance, as a server update is.

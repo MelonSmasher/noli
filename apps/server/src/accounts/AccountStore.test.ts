@@ -19,6 +19,7 @@ import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
 import * as FleetSecrets from "../fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
+import { forgeProfile, forgeSignInProfile } from "../forge/ForgeProfiles.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 import * as AccountStore from "./AccountStore.ts";
 
@@ -282,6 +283,71 @@ it.layer(layerDeps)("AccountStore", (it) => {
       assert.strictEqual(shown?.state, "needs_sign_in");
     }).pipe(Effect.scoped),
   );
+
+  it.effect("adds GitHub and GitLab accounts on their host, waiting for a sign-in", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const github = yield* store.add({ kind: "github" });
+      const gitlab = yield* store.add({ kind: "gitlab" });
+      const selfManaged = yield* store.add({ kind: "gitlab", host: "gitlab.example.com" });
+
+      assert.deepStrictEqual(
+        [github, gitlab, selfManaged].map((account) => ({
+          label: account.label,
+          identity: account.identity,
+          state: account.state,
+          credentialGeneration: account.credentialGeneration,
+        })),
+        [
+          {
+            label: "GitHub",
+            identity: { host: "github.com" },
+            state: "needs_sign_in",
+            credentialGeneration: 0,
+          },
+          {
+            label: "GitLab",
+            identity: { host: "gitlab.com" },
+            state: "needs_sign_in",
+            credentialGeneration: 0,
+          },
+          {
+            label: "GitLab",
+            identity: { host: "gitlab.example.com" },
+            state: "needs_sign_in",
+            credentialGeneration: 0,
+          },
+        ],
+      );
+      // The host is shared with the fleet, so every machine signs in to the same one.
+      const shared = (yield* (yield* openFleet).snapshot).get(selfManaged.id);
+      assert.deepStrictEqual(shared?.fields?.identity, { host: "gitlab.example.com" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("removes a forge account's vault record and its client profiles", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const added = yield* store.add({ kind: "github" });
+      const path = yield* Path.Path;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const ref = `account:${added.id}:github`;
+      vault.set(ref, new TextEncoder().encode("{}"));
+      const roots = [
+        forgeProfile(path, stateDir, added.id).root,
+        forgeSignInProfile(path, stateDir, added.id).root,
+      ];
+      for (const root of roots) {
+        yield* fileSystem.makeDirectory(path.join(root, "gh"), { recursive: true });
+        yield* fileSystem.writeFileString(path.join(root, "gh", "hosts.yml"), "github.com: {}\n");
+      }
+
+      yield* store.remove(added.id);
+      assert.isFalse(vault.has(ref));
+      for (const root of roots) assert.isFalse(yield* fileSystem.exists(root));
+    }).pipe(Effect.scoped),
+  );
 });
 
 it("leaves a disabled or withdrawn account's state to its owner", () => {
@@ -303,4 +369,46 @@ it("leaves a disabled or withdrawn account's state to its owner", () => {
       account,
     );
   }
+});
+
+it("signs a forge account in with its login, and shows why it needs a sign-in", () => {
+  const account: AccountRecord = {
+    id: AccountId.make("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"),
+    kind: "gitlab",
+    label: "GitLab",
+    identity: { host: "gitlab.example.com" },
+    state: "needs_sign_in",
+    scope: "fleet",
+    enabled: true,
+    order: 0,
+    weight: 1,
+    credentialGeneration: 1,
+  };
+  const refused = AccountStore.applySignInReport(account, {
+    status: "unauthenticated",
+    detail: "401 Unauthorized",
+  });
+  assert.strictEqual(refused.state, "needs_sign_in");
+  assert.strictEqual(refused.stateDetail, "401 Unauthorized");
+  assert.strictEqual(
+    AccountStore.applySignInReport(refused, {
+      status: "unauthenticated",
+      detail: "401 Unauthorized",
+    }),
+    refused,
+  );
+
+  const ready = AccountStore.applySignInReport(refused, {
+    status: "authenticated",
+    login: "tanuki",
+    host: "gitlab.example.com",
+  });
+  assert.deepStrictEqual(ready, {
+    ...account,
+    state: "ready",
+    label: "tanuki",
+    identity: { host: "gitlab.example.com", login: "tanuki" },
+    // The sign-in that replaced the vault's credential raised it already.
+    credentialGeneration: 1,
+  });
 });

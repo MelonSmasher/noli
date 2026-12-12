@@ -459,8 +459,12 @@ import {
   AccountAddInput,
   AccountRecord,
   AccountRemoveInput,
+  AccountSignInError,
+  AccountSignInInput,
+  AccountSignInPrompt,
   AccountsRpcError,
   AccountsView,
+  AccountTokenSignInInput,
   AccountUpdateInput,
 } from "./accounts.ts";
 import {
@@ -620,6 +624,10 @@ export const WS_METHODS = {
   accountsAdd: "accounts.add",
   accountsUpdate: "accounts.update",
   accountsRemove: "accounts.remove",
+  accountsSignInStart: "accounts.signInStart",
+  accountsSignInWait: "accounts.signInWait",
+  accountsSignInCancel: "accounts.signInCancel",
+  accountsSignInWithToken: "accounts.signInWithToken",
   managedToolsState: "managedTools.state",
   managedToolsCheck: "managedTools.check",
   managedToolsInstall: "managedTools.install",
@@ -1062,6 +1070,32 @@ const WsAccountsUpdateRpc = Rpc.make(WS_METHODS.accountsUpdate, {
 const WsAccountsRemoveRpc = Rpc.make(WS_METHODS.accountsRemove, {
   payload: AccountRemoveInput,
   error: Schema.Union([AccountsRpcError, EnvironmentAuthorizationError]),
+});
+
+/** Starts a forge account's device sign-in and returns the code to enter. */
+const WsAccountsSignInStartRpc = Rpc.make(WS_METHODS.accountsSignInStart, {
+  payload: AccountSignInInput,
+  success: AccountSignInPrompt,
+  error: Schema.Union([AccountSignInError, EnvironmentAuthorizationError]),
+});
+
+/** The account once the sign-in `start` began finishes. */
+const WsAccountsSignInWaitRpc = Rpc.make(WS_METHODS.accountsSignInWait, {
+  payload: AccountSignInInput,
+  success: AccountRecord,
+  error: Schema.Union([AccountSignInError, EnvironmentAuthorizationError]),
+});
+
+const WsAccountsSignInCancelRpc = Rpc.make(WS_METHODS.accountsSignInCancel, {
+  payload: AccountSignInInput,
+  error: Schema.Union([AccountSignInError, EnvironmentAuthorizationError]),
+});
+
+/** Signs a forge account in with a pasted personal access token. */
+const WsAccountsSignInWithTokenRpc = Rpc.make(WS_METHODS.accountsSignInWithToken, {
+  payload: AccountTokenSignInInput,
+  success: AccountRecord,
+  error: Schema.Union([AccountSignInError, EnvironmentAuthorizationError]),
 });
 
 /** Managed tools on this server: a snapshot, then every change, progress included. */
@@ -2674,6 +2708,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsAccountsAddRpc,
   WsAccountsUpdateRpc,
   WsAccountsRemoveRpc,
+  WsAccountsSignInStartRpc,
+  WsAccountsSignInWaitRpc,
+  WsAccountsSignInCancelRpc,
+  WsAccountsSignInWithTokenRpc,
   WsManagedToolsStateRpc,
   WsManagedToolsCheckRpc,
   WsManagedToolsInstallRpc,

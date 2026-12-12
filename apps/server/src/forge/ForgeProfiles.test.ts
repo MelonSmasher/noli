@@ -3,9 +3,12 @@ import { assert, describe, it } from "@effect/vitest";
 import { AccountId } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { parse as parseYaml } from "yaml";
 
+import * as ServerConfig from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as ForgeProfiles from "./ForgeProfiles.ts";
 
 const ACCOUNT = AccountId.make("2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d");
@@ -248,5 +251,58 @@ describe("profile writers", () => {
         },
       });
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("forgeRunHost", () => {
+  it("reads the host a run names, and none when the checkout decides", () => {
+    const run = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv = {}) =>
+      ForgeProfiles.forgeRunHost(env.GITLAB_HOST === undefined ? "gh" : "glab", { args, env });
+    assert.strictEqual(run(["auth", "token", "--hostname", "GitHub.com"]), "github.com");
+    assert.strictEqual(run(["api", "--hostname=ghe.example.com", "user"]), "ghe.example.com");
+    assert.strictEqual(run(["pr", "view", "-R", "ghe.example.com/owner/repo"]), "ghe.example.com");
+    assert.strictEqual(run(["pr", "view", "--repo", "owner/repo"]), null);
+    assert.strictEqual(
+      run(["mr", "list"], { GITLAB_HOST: "https://gitlab.example.com/" }),
+      "gitlab.example.com",
+    );
+    assert.strictEqual(run(["config", "get", "http_unix_socket"]), null);
+  });
+});
+
+describe("ForgeProfiles.select", () => {
+  const BOUND = AccountId.make("6c1d0e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f");
+  const selecting = Layer.fresh(ForgeProfiles.layer).pipe(
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "forge-select-test" })),
+    Layer.provideMerge(
+      ServerSettingsService.layerTest({ forgeHostAccounts: { "github.com": BOUND } }),
+    ),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+  it.effect("returns the bound account's signed-in profile, and null for any other run", () =>
+    Effect.gen(function* () {
+      const profiles = yield* ForgeProfiles.ForgeProfiles;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const select = (tool: "gh" | "glab", args: ReadonlyArray<string>) =>
+        profiles.select(tool, { operation: "test", command: tool, args, cwd: "/repo" });
+      const named = ["auth", "token", "--hostname", "github.com"];
+
+      // Bound, but the account has not signed in on this machine: its own login still serves.
+      assert.isNull(yield* select("gh", named));
+
+      const profile = ForgeProfiles.forgeProfile(path, stateDir, BOUND);
+      yield* ForgeProfiles.writeGhProfile(
+        profile,
+        { host: "github.com", login: "octo" },
+        { kind: "access", accessToken: "gho_token" },
+      );
+      assert.deepStrictEqual(yield* select("gh", named), profile);
+      assert.isNull(yield* select("gh", ["auth", "token", "--hostname", "ghe.example.com"]));
+      assert.isNull(yield* select("gh", ["config", "get", "http_unix_socket"]));
+      // The bound profile holds no glab login.
+      assert.isNull(yield* select("glab", ["api", "--hostname", "github.com", "user"]));
+    }).pipe(Effect.scoped, Effect.provide(selecting)),
   );
 });

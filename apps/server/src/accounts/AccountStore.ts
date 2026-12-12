@@ -7,17 +7,20 @@ import {
   AccountId,
   type AccountAddInput,
   type AccountApiKeyKind,
+  type AccountForgeKind,
   type AccountIdentity,
   type AccountKind,
   type AccountRecord,
   AccountRecords,
   type AccountUpdateInput,
+  FORGE_DEFAULT_HOSTS,
   type FleetAccountFields,
   PROVIDER_DISPLAY_NAMES,
   accountDriverKind,
   accountInstanceId,
   canonicalJson,
   isAccountApiKeyKind,
+  isAccountForgeKind,
 } from "@noli/contracts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -38,6 +41,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as FleetAccounts from "../fleet/FleetAccounts.ts";
 import { FLEET_SECRET_ACCOUNT_KINDS, FleetSecretSync } from "../fleet/FleetSecretSync.ts";
+import { forgeProfile, forgeSignInProfile } from "../forge/ForgeProfiles.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 
@@ -89,11 +93,15 @@ export interface AccountApiKey {
   readonly apiKey: Redacted.Redacted<string>;
 }
 
-/** What a harness reports about its sign-in, read from its provider status. */
+/** What a harness reports about its sign-in, from its provider status, or a forge client's check. */
 export interface AccountSignInReport {
   readonly status: "authenticated" | "unauthenticated" | "unknown";
   readonly email?: string | undefined;
   readonly plan?: string | undefined;
+  readonly login?: string | undefined;
+  readonly host?: string | undefined;
+  /** Why a sign-in is needed, shown with the account. */
+  readonly detail?: string | undefined;
 }
 
 export class AccountStore extends Context.Service<
@@ -133,8 +141,11 @@ const StoredAccounts = Schema.Struct({ version: Schema.Literal(1), accounts: Acc
 const decodeStored = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredAccounts));
 const encodeStored = Schema.encodeEffect(Schema.fromJsonString(StoredAccounts));
 
-/** The label an account starts with; the first sign-in replaces it with the email. */
+const FORGE_LABELS: Record<AccountForgeKind, string> = { github: "GitHub", gitlab: "GitLab" };
+
+/** The label an account starts with; the first sign-in replaces it with the email or login. */
 const defaultLabel = (kind: AccountKind): string => {
+  if (isAccountForgeKind(kind)) return FORGE_LABELS[kind];
   const driver = accountDriverKind(kind);
   return (driver && PROVIDER_DISPLAY_NAMES[driver]) ?? kind;
 };
@@ -155,27 +166,34 @@ export const applySignInReport = (
 ): AccountRecord => {
   if (account.state === "disabled" || account.state === "withdrawn") return account;
   if (report.status === "unknown") return account;
+  const { stateDetail: previousDetail, ...rest } = account;
   if (report.status === "unauthenticated") {
     // A rejected API key is a failure of the turns that use it; the account has no sign-in to ask for.
     if (isAccountApiKeyKind(account.kind)) return account;
-    return account.state === "needs_sign_in" ? account : { ...account, state: "needs_sign_in" };
+    const detail = report.detail?.trim().slice(0, 500).trim() || undefined;
+    if (account.state === "needs_sign_in" && previousDetail === detail) return account;
+    return { ...rest, state: "needs_sign_in", ...(detail ? { stateDetail: detail } : {}) };
   }
   const identity: AccountIdentity = {
     ...account.identity,
     ...(report.email ? { email: report.email } : {}),
     ...(report.plan ? { plan: report.plan } : {}),
+    ...(report.login ? { login: report.login } : {}),
+    ...(report.host ? { host: report.host } : {}),
   };
   const signedIn = account.state === "needs_sign_in";
-  if (!signedIn && sameIdentity(identity, account.identity)) return account;
+  if (!signedIn && previousDetail === undefined && sameIdentity(identity, account.identity)) {
+    return account;
+  }
+  const name = identity.email ?? identity.login;
   return {
-    ...account,
+    ...rest,
     state: "ready",
     identity,
-    label:
-      account.label === defaultLabel(account.kind) && identity.email
-        ? identity.email
-        : account.label,
-    credentialGeneration: account.credentialGeneration + (signedIn ? 1 : 0),
+    label: account.label === defaultLabel(account.kind) && name ? name : account.label,
+    // A forge sign-in raises the generation where it replaces the vault's credential.
+    credentialGeneration:
+      account.credentialGeneration + (signedIn && !isAccountForgeKind(account.kind) ? 1 : 0),
   };
 };
 
@@ -315,6 +333,11 @@ const make = Effect.gen(function* () {
   const add: AccountStore["Service"]["add"] = Effect.fn("AccountStore.add")(function* (input) {
     const id = AccountId.make(yield* random.uuidV4().pipe(Effect.orDie));
     const keyed = "apiKey" in input ? input : undefined;
+    const forgeHost = isAccountForgeKind(input.kind)
+      ? "host" in input && input.host !== undefined
+        ? input.host
+        : FORGE_DEFAULT_HOSTS[input.kind]
+      : undefined;
     return yield* writer.withPermits(1)(
       persisted(
         Effect.gen(function* () {
@@ -331,7 +354,7 @@ const make = Effect.gen(function* () {
             id,
             kind: input.kind,
             label: defaultLabel(input.kind),
-            identity: {},
+            identity: forgeHost === undefined ? {} : { host: forgeHost },
             state: keyed === undefined ? "needs_sign_in" : "ready",
             scope: "fleet",
             enabled: true,
@@ -434,6 +457,20 @@ const make = Effect.gen(function* () {
             ),
           );
       }
+      if (isAccountForgeKind(removed.kind)) {
+        yield* Effect.forEach(
+          [
+            forgeProfile(path, config.stateDir, id).root,
+            forgeSignInProfile(path, config.stateDir, id).root,
+          ],
+          (root) => fileSystem.remove(root, { recursive: true, force: true }),
+          { discard: true },
+        ).pipe(
+          Effect.catch((cause) =>
+            Effect.logError("Could not remove a forge account's client profile", cause),
+          ),
+        );
+      }
     },
   );
 
@@ -468,8 +505,9 @@ const make = Effect.gen(function* () {
           const followsState =
             change.state !== undefined &&
             (previous.state === "ready" || previous.state === "needs_sign_in");
+          const { stateDetail: _stateDetail, ...rest } = previous;
           const next: AccountRecord = {
-            ...previous,
+            ...(followsState && change.state === "ready" ? rest : previous),
             ...(followsState ? { state: change.state } : {}),
             credentialGeneration: previous.credentialGeneration + (change.replaced ? 1 : 0),
           };

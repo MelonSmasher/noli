@@ -120,6 +120,7 @@ import * as OrchestrationHttp from "../src/orchestration-v2/http.ts";
 import * as Mesh from "../src/mesh/Mesh.ts";
 import * as FleetSync from "../src/fleet/FleetSync.ts";
 import * as AccountStore from "../src/accounts/AccountStore.ts";
+import * as ForgeAccounts from "../src/forge/ForgeAccounts.ts";
 import * as ManagedTools from "../src/managedTools/ManagedTools.ts";
 import * as ManagedToolStore from "../src/managedTools/ManagedToolStore.ts";
 import * as NativeChildWorkQuery from "../src/orchestration-v2/NativeChildWorkQuery.ts";
@@ -1365,6 +1366,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(Mesh.Mesh)({}),
         Layer.mock(FleetSync.FleetSync)({}),
         Layer.mock(AccountStore.AccountStore)({}),
+        Layer.mock(ForgeAccounts.ForgeAccounts)({}),
         Layer.mock(ManagedTools.ManagedTools)({}),
         Layer.mock(ManagedToolStore.ManagedToolStore)({
           lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),

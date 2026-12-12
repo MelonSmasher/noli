@@ -2,16 +2,20 @@
  * Private `gh` and `glab` profiles, one per forge account (port plan §7.2), and the environment a
  * managed run of either client gets.
  */
-import type { AccountId } from "@noli/contracts";
+import type { AccountId, ServerSettings } from "@noli/contracts";
 import type { ManagedCliTool } from "@noli/source-control-core/server/ManagedCli";
 import type { SourceControlProcessInput } from "@noli/source-control-core/server/SourceControlHost";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Random from "effect/Random";
 import { stringify as stringifyYaml } from "yaml";
+
+import { ServerConfig } from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 
 /** A forge account's client profile: `<stateDir>/forge-clients/<accountId>`. */
 export interface ForgeProfile {
@@ -26,20 +30,34 @@ export interface ForgeProfile {
   readonly glab: string;
 }
 
+const profileAt = (path: Path.Path, root: string): ForgeProfile => ({
+  root,
+  home: path.join(root, "home"),
+  runtime: path.join(root, "run"),
+  gh: path.join(root, "gh"),
+  glab: path.join(root, "glab"),
+});
+
 export const forgeProfile = (
   path: Path.Path,
   stateDir: string,
   accountId: AccountId,
-): ForgeProfile => {
-  const root = path.join(stateDir, "forge-clients", accountId);
-  return {
-    root,
-    home: path.join(root, "home"),
-    runtime: path.join(root, "run"),
-    gh: path.join(root, "gh"),
-    glab: path.join(root, "glab"),
-  };
-};
+): ForgeProfile => profileAt(path, path.join(stateDir, "forge-clients", accountId));
+
+/** Where a sign-in runs, apart from the account's profile; removed when the sign-in ends. */
+export const forgeSignInProfile = (
+  path: Path.Path,
+  stateDir: string,
+  accountId: AccountId,
+): ForgeProfile => profileAt(path, path.join(stateDir, "forge-clients", `${accountId}.sign-in`));
+
+/** The file a signed-in profile holds for `tool`; without it the profile has no login. */
+export const forgeProfileConfigFile = (
+  path: Path.Path,
+  profile: ForgeProfile,
+  tool: ManagedCliTool,
+): string =>
+  tool === "gh" ? path.join(profile.gh, "hosts.yml") : path.join(profile.glab, "config.yml");
 
 const homeDirectories = (path: Path.Path, home: string) => ({
   XDG_CONFIG_HOME: path.join(home, ".config"),
@@ -331,7 +349,72 @@ export class ForgeProfiles extends Context.Service<
   }
 >()("noli/forge/ForgeProfiles") {}
 
-// No forge account can be added or bound yet, so every run keeps this machine's own login.
-export const layer = Layer.succeed(ForgeProfiles, {
-  select: Effect.fn("ForgeProfiles.select")(() => Effect.succeed(null)),
-});
+const HOST_VARIABLES: Record<ManagedCliTool, string> = { gh: "GH_HOST", glab: "GITLAB_HOST" };
+
+const bareHost = (value: string) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+    .replace(/\/.*$/, "") || null;
+
+/**
+ * The host a run names: `--hostname`, a `HOST/OWNER/REPO` repository, or the client's host
+ * variable. Null when it names none and the client would pick one from the checkout's remotes.
+ */
+export const forgeRunHost = (
+  tool: ManagedCliTool,
+  input: Pick<SourceControlProcessInput, "args" | "env">,
+): string | null => {
+  const { args } = input;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index]!;
+    const next = args[index + 1];
+    if (arg === "--hostname" && next !== undefined) return bareHost(next);
+    if (arg.startsWith("--hostname=")) return bareHost(arg.slice("--hostname=".length));
+    if ((arg === "--repo" || arg === "-R") && next !== undefined && next.split("/").length >= 3) {
+      return bareHost(next);
+    }
+  }
+  const named = input.env?.[HOST_VARIABLES[tool]];
+  return named === undefined ? null : bareHost(named);
+};
+
+/**
+ * The forge account a run on `host` acts as: the host's default. A project's own binding goes
+ * ahead of it once projects can name one (port plan §7.9).
+ */
+export const boundForgeAccount = (
+  settings: Pick<ServerSettings, "forgeHostAccounts">,
+  host: string,
+): AccountId | undefined =>
+  Object.hasOwn(settings.forgeHostAccounts, host) ? settings.forgeHostAccounts[host] : undefined;
+
+/**
+ * A run whose host is bound to a signed-in forge account gets that account's profile. Every other
+ * run, and every run that names no host, keeps this machine's own login.
+ */
+export const layer = Layer.effect(
+  ForgeProfiles,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettingsService;
+    const config = yield* ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    return ForgeProfiles.of({
+      select: Effect.fn("ForgeProfiles.select")(function* (tool, input) {
+        const host = forgeRunHost(tool, input);
+        if (host === null) return null;
+        const current = yield* settings.getSettings.pipe(Effect.option);
+        if (Option.isNone(current)) return null;
+        const accountId = boundForgeAccount(current.value, host);
+        if (accountId === undefined) return null;
+        const profile = forgeProfile(path, config.stateDir, accountId);
+        const signedIn = yield* fs
+          .exists(forgeProfileConfigFile(path, profile, tool))
+          .pipe(Effect.orElseSucceed(() => false));
+        return signedIn ? profile : null;
+      }),
+    });
+  }),
+);

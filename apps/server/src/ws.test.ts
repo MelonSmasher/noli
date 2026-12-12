@@ -137,6 +137,7 @@ import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
+import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as ManagedToolStore from "./managedTools/ManagedToolStore.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
@@ -1663,6 +1664,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(Mesh.Mesh)({}),
   Layer.mock(FleetSync.FleetSync)({}),
   Layer.mock(AccountStore.AccountStore)({}),
+  Layer.mock(ForgeAccounts.ForgeAccounts)({}),
   Layer.mock(ManagedTools.ManagedTools)({}),
   Layer.mock(ManagedToolStore.ManagedToolStore)({
     lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),

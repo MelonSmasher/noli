@@ -30,5 +30,22 @@ export function createAccountsEnvironmentAtoms<R, E>(
       label: "environment-data:accounts:remove",
       tag: WS_METHODS.accountsRemove,
     }),
+    /** A forge account's device sign-in: start returns the code, wait the signed-in account. */
+    startSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:accounts:sign-in-start",
+      tag: WS_METHODS.accountsSignInStart,
+    }),
+    waitForSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:accounts:sign-in-wait",
+      tag: WS_METHODS.accountsSignInWait,
+    }),
+    cancelSignIn: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:accounts:sign-in-cancel",
+      tag: WS_METHODS.accountsSignInCancel,
+    }),
+    signInWithToken: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:accounts:sign-in-token",
+      tag: WS_METHODS.accountsSignInWithToken,
+    }),
   };
 }

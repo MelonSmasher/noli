@@ -23,9 +23,34 @@ export const AccountKind = Schema.Literals([
 ]);
 export type AccountKind = typeof AccountKind.Type;
 
-/** Kinds a sign-in on a harness adds; forge accounts come later. */
+/** Kinds a sign-in on a harness adds. */
 export const AccountSignInKind = Schema.Literals(["claude", "codex", "antigravity"]);
 export type AccountSignInKind = typeof AccountSignInKind.Type;
+
+/** Kinds a forge sign-in adds: a `gh` or `glab` login the server keeps in its vault. */
+export const AccountForgeKind = Schema.Literals(["github", "gitlab"]);
+export type AccountForgeKind = typeof AccountForgeKind.Type;
+
+export const isAccountForgeKind = Schema.is(AccountForgeKind);
+
+/** The host a forge account signs in to when it names none. */
+export const FORGE_DEFAULT_HOSTS: Record<AccountForgeKind, string> = {
+  github: "github.com",
+  gitlab: "gitlab.com",
+};
+
+/**
+ * Whether the managed client can run a device sign-in for the host. glab's built-in OAuth
+ * application exists on gitlab.com only; a self-managed host takes a personal access token.
+ */
+export const forgeDeviceSignInAvailable = (kind: AccountForgeKind, host: string): boolean =>
+  kind === "github" || host === FORGE_DEFAULT_HOSTS.gitlab;
+
+/** A forge host as the clients take it: a lowercase host name, with a port if it needs one. */
+export const ForgeHost = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(253),
+  Schema.isPattern(/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/),
+);
 
 const HARNESS_DRIVERS: Partial<Record<AccountKind, string>> = {
   claude: "claudeAgent",
@@ -63,6 +88,7 @@ export const AccountIdentity = Schema.Struct({
 export type AccountIdentity = typeof AccountIdentity.Type;
 
 const AccountLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(120));
+const AccountStateDetail = TrimmedNonEmptyString.check(Schema.isMaxLength(500));
 const AccountWeight = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(100),
@@ -82,6 +108,8 @@ export const AccountRecord = Schema.Struct({
   weight: AccountWeight,
   /** Bumped whenever the stored credential is replaced. */
   credentialGeneration: NonNegativeInt,
+  /** Why the account needs a sign-in, from this machine's last check; never shared. */
+  stateDetail: Schema.optionalKey(AccountStateDetail),
 });
 export type AccountRecord = typeof AccountRecord.Type;
 
@@ -169,13 +197,56 @@ const AccountApiKey = TrimmedNonEmptyString.check(
 
 /**
  * Adds an account. A sign-in kind waits for its sign-in; an API-key kind carries its key, which the
- * server keeps only in its vault.
+ * server keeps only in its vault. A forge kind names its host, GitLab only: GitHub is github.com.
  */
 export const AccountAddInput = Schema.Union([
   Schema.Struct({ kind: AccountSignInKind }),
   Schema.Struct({ kind: AccountApiKeyKind, apiKey: Schema.RedactedFromValue(AccountApiKey) }),
+  Schema.Struct({ kind: Schema.Literal("github") }),
+  Schema.Struct({ kind: Schema.Literal("gitlab"), host: Schema.optionalKey(ForgeHost) }),
 ]);
 export type AccountAddInput = typeof AccountAddInput.Type;
+
+/** A forge account's sign-in, run by its managed client. */
+export const AccountSignInInput = Schema.Struct({ id: AccountId });
+export type AccountSignInInput = typeof AccountSignInInput.Type;
+
+/** A personal access token for a forge account, which the server keeps only in its vault. */
+export const AccountTokenSignInInput = Schema.Struct({
+  id: AccountId,
+  token: Schema.RedactedFromValue(AccountApiKey),
+});
+export type AccountTokenSignInInput = typeof AccountTokenSignInInput.Type;
+
+/** A device code the user enters at `verificationUri` in any browser. */
+export const AccountSignInPrompt = Schema.Struct({
+  userCode: TrimmedNonEmptyString,
+  verificationUri: TrimmedNonEmptyString,
+  expiresAt: Schema.Number,
+});
+export type AccountSignInPrompt = typeof AccountSignInPrompt.Type;
+
+export class AccountSignInError extends Schema.TaggedError<AccountSignInError>()(
+  "AccountSignInError",
+  {
+    reason: Schema.Literals([
+      "not_found",
+      "unsupported",
+      "not_installed",
+      "not_started",
+      "cancelled",
+      "denied",
+      "expired",
+      "failed",
+      "storage",
+    ]),
+    detail: Schema.String,
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
 
 export const AccountUpdateInput = Schema.Struct({
   id: AccountId,
