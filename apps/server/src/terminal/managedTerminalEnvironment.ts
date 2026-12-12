@@ -108,7 +108,7 @@ export const managedTerminalEnvironment = Effect.fn("terminal.managedTerminalEnv
     }
     const tool = TERMINAL_MANAGED_TOOLS[driver];
     if (tool !== undefined) {
-      // A sign-in terminal runs the CLI Settings → Tools installed, ahead of any other copy on PATH.
+      // A sign-in terminal runs the CLI from Settings → About → Tools, ahead of any copy on PATH.
       // The terminal overlays this env on the host's, so start from the host PATH.
       const windows = (yield* HostProcess.Platform) === "win32";
       const isPath = (name: string) => (windows ? name.toUpperCase() === "PATH" : name === "PATH");

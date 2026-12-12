@@ -34,7 +34,7 @@ const offeredVersion = (tool: ManagedToolKey) =>
     ),
   );
 
-/** A not-installed status line that names the release Settings → Tools would install. */
+/** A not-installed status line that names the release Settings → About → Tools would install. */
 export const notInstalledMessage = Effect.fn("ManagedExecutable.notInstalledMessage")(function* (
   error: ManagedToolNotInstalledError,
 ) {
@@ -118,11 +118,11 @@ export class ManagedToolNotInstalledError extends Schema.TaggedError<ManagedTool
     const label = LABELS[this.tool];
     switch (this.state) {
       case "missing":
-        return `${label} is not installed. Install it in Settings → Tools.`;
+        return `${label} is not installed. Install it in Settings → About → Tools.`;
       case "damaged":
-        return `The installed ${label} is damaged. Reinstall it in Settings → Tools.`;
+        return `The installed ${label} is damaged. Reinstall it in Settings → About → Tools.`;
       case "unreadable":
-        return `${label}'s installation could not be read. Reinstall it in Settings → Tools.`;
+        return `${label}'s installation could not be read. Reinstall it in Settings → About → Tools.`;
     }
   }
 }

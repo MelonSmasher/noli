@@ -341,7 +341,7 @@ export const AntigravityDriver: ProviderDriver<
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
-    // A missing release names the version Settings → Tools would install.
+    // A missing release names the version Settings → About → Tools would install.
     const installationSetupError = (cause: AntigravityInstallation.AntigravityInstallationError) =>
       (isManagedToolNotInstalledError(cause.cause)
         ? notInstalledMessage(cause.cause)
@@ -461,14 +461,14 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    // Settings → Tools never offers a withdrawn release or one above the fork's ceiling; one
+    // The Tools section never offers a withdrawn release or one above the fork's ceiling; one
     // installed before either changed is refused here, before launch and again at the handshake.
     const runtimeIncompatibility = Effect.fn("AntigravityDriver.runtimeIncompatibility")(function* (
       version: string | null | undefined,
     ) {
       if (!version) return;
       const advisory = yield* installation.compatibility(version);
-      const action = "Update it in Settings → Tools";
+      const action = "Update it in Settings → About → Tools";
       const refused = brokenRuntimeError({
         instanceId,
         name: "Antigravity",
@@ -484,7 +484,7 @@ export const AntigravityDriver: ProviderDriver<
         return new ProviderSetupError({
           instanceId,
           operation: "runtime",
-          detail: `Antigravity ${version} is not supported by this Noli release. Install ${BUNDLED_TOOL_COMPATIBILITY.ceiling("antigravity") ?? "the offered version"} in Settings → Tools, then retry.`,
+          detail: `Antigravity ${version} is not supported by this Noli release. Install ${BUNDLED_TOOL_COMPATIBILITY.ceiling("antigravity") ?? "the offered version"} in Settings → About → Tools, then retry.`,
         });
       }
       if (!antigravityServesNoli(version)) {

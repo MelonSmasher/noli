@@ -46,7 +46,7 @@ export const forgeShimScript = (
     `for exe in ${shellQuote(`${currentDirectory}/`)}${FORGE_SHIM_EXECUTABLES[tool]}; do`,
     '  if [ -x "$exe" ]; then exec "$exe" "$@"; fi',
     "done",
-    `echo ${shellQuote(`${tool}: the managed ${LABELS[tool]} is not installed. Install it in Settings → Tools.`)} >&2`,
+    `echo ${shellQuote(`${tool}: the managed ${LABELS[tool]} is not installed. Install it in Settings → About → Tools.`)} >&2`,
     "exit 127",
     "",
   ].join("\n");

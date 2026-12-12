@@ -162,7 +162,7 @@ export const CodexDriver: ProviderDriver<
     });
     const stampIdentity: typeof stampInstance = (draft) => ({
       ...stampInstance(draft),
-      // Settings → Tools installs Codex; there is no binary to set here. A key needs no sign-in.
+      // Settings → About → Tools installs Codex, so no binary to set. A key needs no sign-in.
       setup: { canAuthenticate: accountApiKey === undefined, canInstall: true },
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(

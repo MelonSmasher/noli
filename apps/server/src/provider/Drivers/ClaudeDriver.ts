@@ -214,7 +214,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       continuationGroupKey,
     });
-    // Settings → Tools installs Claude Code; there is no binary to set here. A key needs no sign-in.
+    // Settings → About → Tools installs Claude Code, so no binary to set. A key needs no sign-in.
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
       setup: { canAuthenticate: accountApiKey === undefined, canInstall: true },

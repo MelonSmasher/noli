@@ -1281,7 +1281,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
         auth: { status: "unknown" },
         message: installed
           ? `Codex app-server provider probe failed: ${error.message}.`
-          : "Could not start the installed Codex. Reinstall it in Settings → Tools.",
+          : "Could not start the installed Codex. Reinstall it in Settings → About → Tools.",
       },
     });
   }
