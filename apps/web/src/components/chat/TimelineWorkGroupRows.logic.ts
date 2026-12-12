@@ -1,0 +1,22 @@
+import { toServerClock } from "@noli/client-runtime/clock";
+import type { EnvironmentId } from "@noli/contracts";
+import { formatDuration } from "@noli/shared/orchestrationTimingCopy";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+
+export function formatWorkingTimerNow(startIso: string, environmentId: EnvironmentId): string {
+  const startedAtMs = Date.parse(startIso);
+  if (!Number.isFinite(startedAtMs)) {
+    return m(msg`${{ seconds: 0 }}s`);
+  }
+
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor((toServerClock(environmentId, Date.now()) - startedAtMs) / 1000),
+  );
+  if (elapsedSeconds < 60) {
+    return m(msg`${{ seconds: elapsedSeconds }}s`);
+  }
+
+  return formatDuration(elapsedSeconds * 1_000, m);
+}

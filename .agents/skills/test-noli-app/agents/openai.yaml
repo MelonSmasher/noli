@@ -1,0 +1,4 @@
+interface:
+  display_name: "Noli App Testing"
+  short_description: "Test web and desktop in Noli's Browser panel"
+  default_prompt: "Use $test-noli-app to verify the affected web or desktop flow through Noli's Browser panel."
