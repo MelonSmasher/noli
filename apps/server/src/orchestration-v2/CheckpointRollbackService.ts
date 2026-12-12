@@ -8,6 +8,7 @@ import {
   ProviderThreadId,
   repositoryRewindCheckpoint,
   ThreadId,
+  threadRunInstanceId,
   VcsProcessExitError,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
@@ -207,7 +208,7 @@ export const layer: Layer.Layer<
       }
       if (
         providerThread.id !== context.thread.activeProviderThreadId ||
-        providerThread.providerInstanceId !== context.thread.modelSelection.instanceId
+        providerThread.providerInstanceId !== threadRunInstanceId(context.thread)
       ) {
         return yield* new CheckpointRollbackExecutionError({
           reason: "active-provider-changed",
@@ -283,7 +284,7 @@ export const layer: Layer.Layer<
       // this thread (a retired adapter, or its instance id now another driver's) stops first.
       const ensureProviderCanOpen = sessions.checkCompatible({
         providerSessionId: providerThread.providerSessionId,
-        instanceId: context.thread.modelSelection.instanceId,
+        instanceId: threadRunInstanceId(context.thread),
         expectedDriver,
       });
 
@@ -405,7 +406,10 @@ export const layer: Layer.Layer<
       ];
       if (restoreFiles && restoreTargets.length === 0) return yield* invalidTarget();
 
-      const modelSelection = context.thread.modelSelection;
+      const modelSelection = {
+        ...context.thread.modelSelection,
+        instanceId: threadRunInstanceId(context.thread),
+      };
       const resolvedRuntimePolicy = yield* runtimePolicy.resolve({
         thread: context.thread,
         modelSelection,

@@ -1,6 +1,8 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as AccountCooldownFeed from "../routing/AccountCooldownFeed.ts";
+import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
@@ -264,6 +266,8 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
       layerProviderSwitchServiceProvided,
       layerRunExecutionServiceProvided,
       ThreadForkService.layer,
+      // Memoized by reference: text generation and the cooldown feed share its cooldowns.
+      AccountResolver.layer,
     ),
   ),
 );
@@ -370,7 +374,10 @@ const layerThreadTitleRegenerationProvided = ThreadTitleRegenerationService.laye
     Layer.mergeAll(
       layerThreadManagementProvided,
       ProjectStore.layer,
-      TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
+      TextGeneration.layer.pipe(
+        Layer.provide(ProviderInstallationGate.layer),
+        Layer.provide(AccountResolver.layer),
+      ),
     ),
   ),
 );
@@ -463,6 +470,10 @@ export const layerProduction = Layer.mergeAll(
         layerOrchestratorProvided,
       ),
     ),
+  ),
+  AccountCooldownFeed.layer.pipe(
+    Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerOrchestratorProvided)),
+    Layer.provide(AccountResolver.layer),
   ),
   layerProviderContinuationWorkerProvided,
   layerAgentSessionScannerProvided,

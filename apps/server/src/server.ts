@@ -190,6 +190,7 @@ import * as FleetAccounts from "./fleet/FleetAccounts.ts";
 import * as AccountSignIn from "./accounts/AccountSignIn.ts";
 import * as AgentInstructions from "./provider/AgentInstructions.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
+import * as AccountResolver from "./routing/AccountResolver.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -438,7 +439,12 @@ const layerGitManager = GitManager.layer.pipe(
   Layer.provideMerge(WorktreeSetupTracker.layer),
   Layer.provideMerge(GitVcsDriver.layer),
   Layer.provideMerge(layerSourceControlProviderRegistry),
-  Layer.provideMerge(TextGeneration.layer.pipe(Layer.provide(layerSourceControlProviderRegistry))),
+  Layer.provideMerge(
+    TextGeneration.layer.pipe(
+      Layer.provide(layerSourceControlProviderRegistry),
+      Layer.provide(AccountResolver.layer),
+    ),
+  ),
 );
 
 const layerGit = Layer.empty.pipe(

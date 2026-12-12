@@ -52,6 +52,7 @@ import * as ProviderContinuationService from "../ProviderContinuationService.ts"
 import * as ProviderEventIngestor from "../ProviderEventIngestor.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
+import * as AccountResolver from "../../routing/AccountResolver.ts";
 import * as ProviderRuntimeRecoveryService from "../ProviderRuntimeRecoveryService.ts";
 import * as ProviderSessionManager from "../ProviderSessionManager.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
@@ -567,6 +568,10 @@ export function layerWithRegistry<Error>(
         layerServerSettings,
         TaskFolderStore.layer.pipe(Layer.provide(layerDatabase)),
         ThreadForkService.layer,
+        // A replay runs on the instances its transcript names; none is "any account".
+        Layer.mock(AccountResolver.AccountResolver)({
+          resolve: (input) => Effect.succeed({ selection: input.selection }),
+        }),
       ),
     ),
   );

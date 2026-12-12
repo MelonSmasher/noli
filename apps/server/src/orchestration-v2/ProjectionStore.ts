@@ -4,6 +4,7 @@ import {
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
+  threadRunInstanceId,
 } from "@noli/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
@@ -7748,7 +7749,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               checkpoint.scopeId !== scope.id ||
               checkpoint.status === "stale" ||
               providerThread.id !== thread.activeProviderThreadId ||
-              providerThread.providerInstanceId !== thread.modelSelection.instanceId
+              providerThread.providerInstanceId !== threadRunInstanceId(thread)
             )
               return context;
 

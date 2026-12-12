@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@noli/contracts";
 import {
+  anyAccountDriverOf,
   isProviderAvailable,
   isProviderTextGenerationCapable,
   resolveProjectProviderInstanceEnabled,
@@ -20,6 +21,8 @@ import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
+import * as AccountResolver from "../routing/AccountResolver.ts";
+import { withAnyAccountProviders } from "../routing/anyAccountProviders.ts";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
 
 export type {
@@ -77,6 +80,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const accountResolver = yield* AccountResolver.AccountResolver;
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
@@ -97,9 +101,17 @@ export const make = Effect.gen(function* () {
         selection,
       );
     }
-    const snapshots = yield* registry.listInstances.pipe(
-      Effect.flatMap((instances) =>
-        Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
+    // "Any account" runs on one of the harness's accounts, as a turn does; its checks are that account's.
+    const requested = selection;
+    selection = yield* accountResolver.resolve({ selection, projectId: projectId ?? null }).pipe(
+      Effect.map((resolution) => resolution.selection),
+      Effect.orElseSucceed(() => selection),
+    );
+    const snapshots = withAnyAccountProviders(
+      yield* registry.listInstances.pipe(
+        Effect.flatMap((instances) =>
+          Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
+        ),
       ),
     );
     const now = DateTime.toEpochMillis(yield* DateTime.now);
@@ -109,6 +121,8 @@ export const make = Effect.gen(function* () {
     const unusable =
       textGeneratorCannotRun ||
       selectedDisabled ||
+      // A harness with no account has no "any account" instance to run on.
+      (selected === undefined && anyAccountDriverOf(selection.instanceId) !== undefined) ||
       (selected?.enabled === true &&
         (!isProviderTextGenerationCapable(selected) ||
           selected.models.find((model) => model.slug === selection.model)
@@ -133,7 +147,9 @@ export const make = Effect.gen(function* () {
           (instanceId, driver, model) => {
             const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
             return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
+              (sameInstance
+                ? model !== rejected.model
+                : instanceId !== rejected.instanceId && instanceId !== requested.instanceId) &&
               provider?.enabled === true &&
               resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
               provider.installed &&
@@ -166,10 +182,16 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
+    const target = yield* accountResolver.resolve({ selection, projectId: projectId ?? null }).pipe(
+      Effect.map((resolution) => resolution.selection),
+      Effect.mapError(
+        (cause) => new TextGenerationError({ operation, detail: cause.message, cause }),
+      ),
+    );
     return yield* installationGate.execute(
-      selection.instanceId,
-      resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
+      target.instanceId,
+      resolveInstance(registry, operation, target.instanceId).pipe(
+        Effect.flatMap((service) => invoke(service, target)),
       ),
     );
   });

@@ -41,6 +41,7 @@ import {
   TrimmedNonEmptyString,
   TurnItemId,
 } from "./baseSchemas.ts";
+import { OrchestrationV2AccountRoute } from "./accountRouting.ts";
 import { AuthMcpClientAccess } from "./auth.ts";
 import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
@@ -933,6 +934,8 @@ export const OrchestrationV2Run = Schema.Struct({
    * the turn started, and their updates must not put an unanswered run back.
    */
   output: Schema.optional(OrchestrationV2RunOutput),
+  /** Set when the selection named "any account": the account the router chose, and why. */
+  accountRoute: Schema.optional(OrchestrationV2AccountRoute),
 });
 export type OrchestrationV2Run = typeof OrchestrationV2Run.Type;
 
@@ -1860,6 +1863,8 @@ export const OrchestrationV2ProviderFailure = Schema.Struct({
   retryable: Schema.NullOr(Schema.Boolean),
   resetAt: Schema.optional(Schema.NullOr(IsoDateTime)),
   verificationUrl: Schema.optionalKey(GoogleAccountVerificationUrl),
+  /** The usage window the provider said it rejected, when it named exactly one. */
+  usageLimitWindow: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
 });
 export type OrchestrationV2ProviderFailure = typeof OrchestrationV2ProviderFailure.Type;
 

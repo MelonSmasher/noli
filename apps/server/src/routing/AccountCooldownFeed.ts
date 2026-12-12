@@ -1,0 +1,64 @@
+/**
+ * Feeds the cooldown table from the failures the adapters already classify: an error item on a
+ * run cools the run's account, and a run that completes clears it.
+ */
+import { accountIdOfInstance, type OrchestrationV2DomainEvent } from "@noli/contracts";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import { forkParked } from "../serverActivation.ts";
+import * as AccountCooldowns from "./AccountCooldowns.ts";
+
+/** Error items are updated in place; each counts once. */
+const SEEN_ERROR_ITEMS = 256;
+
+export const layer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const cooldowns = yield* AccountCooldowns.AccountCooldowns;
+    const seen = new Set<string>();
+    const observe = Effect.fn("AccountCooldownFeed.observe")(function* (
+      event: OrchestrationV2DomainEvent,
+    ) {
+      if (event.type === "run.updated" && event.payload.status === "completed") {
+        const accountId = accountIdOfInstance(event.payload.providerInstanceId);
+        if (accountId === undefined) return;
+        yield* cooldowns.noteSuccess(accountId, event.payload.modelSelection.model);
+        return;
+      }
+      if (
+        event.type !== "turn-item.updated" ||
+        event.payload.type !== "error" ||
+        event.payload.runId === null ||
+        seen.has(event.payload.id)
+      ) {
+        return;
+      }
+      seen.add(event.payload.id);
+      if (seen.size > SEEN_ERROR_ITEMS) seen.delete(seen.values().next().value!);
+      const run = yield* projections.getRun(event.threadId, event.payload.runId);
+      const accountId = run === undefined ? undefined : accountIdOfInstance(run.providerInstanceId);
+      if (run === undefined || accountId === undefined) return;
+      yield* cooldowns.noteFailure({
+        accountId,
+        model: run.modelSelection.model,
+        failure: event.payload.failure,
+        now: DateTime.toEpochMillis(yield* DateTime.now),
+      });
+    });
+    yield* forkParked(
+      Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
+        observe(event).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("routing.account-cooldown.observe-failed", { cause }),
+          ),
+        ),
+      ),
+    );
+  }),
+);

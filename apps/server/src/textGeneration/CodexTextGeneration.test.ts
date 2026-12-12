@@ -9,6 +9,7 @@ import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
@@ -475,6 +476,11 @@ const PREFLIGHT_PRIMARY_STATES = [
   "disabled, fallback disabled for project",
 ] as const;
 
+// These selections name registered instances, which the account resolver passes through.
+const layerPinnedAccounts = Layer.mock(AccountResolver.AccountResolver)({
+  resolve: (input) => Effect.succeed({ selection: input.selection }),
+});
+
 it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (primaryState) =>
   Effect.gen(function* () {
     const primary = ProviderInstanceId.make("codex");
@@ -611,6 +617,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
             resolveLink: () => Effect.die("unused"),
           }),
           ProviderInstallationGate.layer,
+          layerPinnedAccounts,
         ),
       ),
     );
@@ -714,6 +721,7 @@ it.effect(
                 resolveLink: () => Effect.die("unused"),
               }),
               ProviderInstallationGate.layer,
+              layerPinnedAccounts,
             ),
           ),
         );

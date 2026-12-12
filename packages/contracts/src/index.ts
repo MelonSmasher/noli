@@ -45,6 +45,7 @@ export * from "./mesh.ts";
 export * from "./managedTools.ts";
 export * from "./fleet.ts";
 export * from "./accounts.ts";
+export * from "./accountRouting.ts";
 export * from "./desktopUpdate.ts";
 export * from "./applicationEvent.ts";
 export * from "./orchestratorMcp.ts";

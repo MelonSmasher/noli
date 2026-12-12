@@ -1,3 +1,4 @@
+import * as AccountResolverTestkit from "../routing/AccountResolver.testkit.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@noli/provider-core/server/McpProviderSessions";
@@ -160,6 +161,7 @@ const layerRuntime = (dbPath: string) => {
     Layer.provide(layerServerConfig),
     Layer.provide(ServerSettings.layerTest()),
     Layer.provide(ModelManifest.layerTest),
+    Layer.provide(AccountResolverTestkit.layerAccounts()),
     Layer.provide(
       Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
         getInstance: () => Effect.undefined,

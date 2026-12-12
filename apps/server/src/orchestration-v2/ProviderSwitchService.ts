@@ -1,4 +1,5 @@
 import {
+  threadRunInstanceId,
   ModelSelection,
   OrchestrationV2ThreadProjection,
   ProviderSessionId,
@@ -63,7 +64,10 @@ export const layer: Layer.Layer<
     return ProviderSwitchServiceV2.of({
       plan: Effect.fn("ProviderSwitchService.plan")(
         function* ({ projection, targetModelSelection }) {
-          const current = projection.thread.modelSelection;
+          const current = {
+            ...projection.thread.modelSelection,
+            instanceId: threadRunInstanceId(projection.thread),
+          };
           const instanceChanged = current.instanceId !== targetModelSelection.instanceId;
           const getMetadata = (instanceId: typeof current.instanceId) =>
             adapters.getMetadata !== undefined

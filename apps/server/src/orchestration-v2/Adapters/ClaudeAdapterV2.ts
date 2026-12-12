@@ -13732,9 +13732,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               resetTimes.length > 0 && resetTimes.every((time) => time !== null)
                 ? resetTimes.reduce((latest, time) => (time! > latest ? time! : latest), "")
                 : null;
+            const rejectedWindows = new Set(context.rejectedRateLimitTypes);
+            if (assistantLimit?.type != null) rejectedWindows.add(assistantLimit.type);
+            const [usageLimitWindow] = rejectedWindows;
             const terminalFailure =
               resultFailure?.class === "usage_limit"
-                ? { ...resultFailure, resetAt }
+                ? {
+                    ...resultFailure,
+                    resetAt,
+                    ...(rejectedWindows.size === 1 &&
+                    usageLimitWindow !== undefined &&
+                    usageLimitWindow !== "unknown"
+                      ? { usageLimitWindow }
+                      : {}),
+                  }
                 : resultFailure;
             const status = interrupted
               ? "interrupted"
