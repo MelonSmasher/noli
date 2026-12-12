@@ -1310,6 +1310,35 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:provider:install-remove",
       tag: WS_METHODS.providerInstallRemove,
     }),
+    managedToolsState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:managed-tools:state",
+      tag: WS_METHODS.managedToolsState,
+      idleTtlMs: 0,
+    }),
+    checkManagedTools: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:managed-tools:check",
+      tag: WS_METHODS.managedToolsCheck,
+    }),
+    installManagedTool: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:managed-tools:install",
+      tag: WS_METHODS.managedToolsInstall,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.tool]),
+      },
+    }),
+    rollbackManagedTool: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:managed-tools:rollback",
+      tag: WS_METHODS.managedToolsRollback,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.tool]),
+      },
+    }),
+    cancelManagedTool: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:managed-tools:cancel",
+      tag: WS_METHODS.managedToolsCancel,
+    }),
     // Short-lived so opening a mode picker shows a setting changed a moment ago.
     providerRuntimeModeLimits: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:provider-runtime-mode-limits",

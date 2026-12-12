@@ -53,6 +53,7 @@ import * as MeshSessions from "./mesh/MeshSessions.ts";
 import * as MeshSsh from "./mesh/MeshSsh.ts";
 import * as UserService from "./service/UserService.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
+import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -184,6 +185,10 @@ import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as AuthHttp from "./auth/http.ts";
 import * as ReplayMarkers from "./auth/replayMarkers.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as FleetDatabase from "./fleet/FleetDatabase.ts";
+import * as FleetIdentity from "./fleet/FleetIdentity.ts";
+import * as FleetJournal from "./fleet/FleetJournal.ts";
+import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import * as CodexManagedTokenBroker from "./provider/CodexManagedTokenBroker.ts";
 import * as WebhookRoute from "./scheduledTasks/webhookRoute.ts";
 import * as McpOAuth from "./auth/McpOAuth.ts";
@@ -260,8 +265,17 @@ const layerProviderEventLoggers = Layer.effect(
 
 const layerPtyAdapter = NodePtyAdapter.layer;
 
+// The fleet journal keeps its own SQLite file; settings show its replicated values.
+const layerFleetPolicy = FleetPolicy.layer.pipe(
+  Layer.provideMerge(FleetJournal.layer),
+  Layer.provideMerge(FleetDatabase.layer),
+  Layer.provideMerge(FleetIdentity.layer),
+  Layer.provide(ServerSecretStore.layer),
+);
+
 const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
+  Layer.provideMerge(layerFleetPolicy),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
@@ -688,6 +702,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderUsageLimitsIngestion.layer,
   layerProviderInstallationRefresh,
   ProviderInstallation.layer,
+  ManagedTools.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(

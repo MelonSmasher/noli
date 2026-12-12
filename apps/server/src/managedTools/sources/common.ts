@@ -70,6 +70,8 @@ export class ManagedToolSourceError extends Schema.TaggedError<ManagedToolSource
     tool: Schema.String,
     reason: Schema.Literals([
       "unsupported_platform",
+      /** The update feed's configuration (a qualification feed) is incomplete. */
+      "feed",
       /** Release metadata that does not decode. */
       "metadata",
       /** Metadata that decodes but names something other than the official release. */

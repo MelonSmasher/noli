@@ -10,6 +10,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
+import type { ManagedToolInstallPhase } from "@noli/contracts";
 import { syncDir } from "@noli/shared/fsync";
 import * as HostProcess from "@noli/shared/HostProcess";
 import {
@@ -243,6 +244,16 @@ export interface ManagedToolLease {
   readonly executablePath: string;
 }
 
+export interface ManagedToolSwapOptions {
+  /** Runs the swap of `active.json`, for example once running sessions have drained. */
+  readonly aroundSwap?: <A, E>(swap: Effect.Effect<A, E>) => Effect.Effect<A, E>;
+}
+
+export interface ManagedToolInstallOptions extends ManagedToolSwapOptions {
+  /** Called as each phase starts; `activating` runs inside `aroundSwap`. */
+  readonly onPhase?: (phase: ManagedToolInstallPhase) => Effect.Effect<void>;
+}
+
 export type ManagedToolStoreError =
   | ManagedToolRecordError
   | ManagedToolPlanError
@@ -263,10 +274,12 @@ export class ManagedToolStore extends Context.Service<
     /** Interruption before the final swap keeps the active release and removes the staging. */
     readonly install: (
       plan: ManagedToolInstallPlan,
+      options?: ManagedToolInstallOptions,
     ) => Effect.Effect<ManagedToolProvenance, ManagedToolInstallError>;
     /** Swaps `active` and `previous` in `active.json`. */
     readonly rollback: (
       tool: string,
+      options?: ManagedToolSwapOptions,
     ) => Effect.Effect<
       ManagedToolProvenance,
       | ManagedToolStoreError
@@ -630,7 +643,11 @@ const make = Effect.gen(function* () {
   );
 
   // Untraced: it runs inside `install`'s span, under the install lock.
-  const installLocked = Effect.fnUntraced(function* (plan: ManagedToolInstallPlan) {
+  const installLocked = Effect.fnUntraced(function* (
+    plan: ManagedToolInstallPlan,
+    options: ManagedToolInstallOptions,
+  ) {
+    const phase = options.onPhase ?? (() => Effect.void);
     const tool = plan.tool;
     const state = yield* attempt(tool, "read", () => stateOf(tool));
     const previous =
@@ -653,6 +670,7 @@ const make = Effect.gen(function* () {
     const executable = NodePath.join(files, ...plan.executable.split("/"));
     yield* attempt(tool, "stage", () => NodeFSP.mkdir(files, { mode: 0o700 }));
 
+    yield* phase("downloading");
     yield* downloadManagedTool({
       feed: plan.feed,
       url: plan.url,
@@ -662,6 +680,7 @@ const make = Effect.gen(function* () {
       destination: payload,
     });
 
+    yield* phase("installing");
     if (plan.payload._tag === "Archive") {
       const { format, top } = plan.payload;
       const acceptTop = top === null ? null : (name: string) => name === top;
@@ -747,6 +766,7 @@ const make = Effect.gen(function* () {
     });
 
     const home = NodePath.join(staging, "smoke-home");
+    yield* phase("verifying");
     yield* probeVersion({ executable, home, expected: plan.versionOutput }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -767,13 +787,19 @@ const make = Effect.gen(function* () {
     yield* attempt(tool, "stage", () => NodeFSP.rm(home, { recursive: true, force: true }));
 
     // Rename and selection run without interruption between them; a crash between them leaves
-    // an unselected release that the next install sweeps.
-    yield* attempt(tool, "publish", async () => {
-      const releases = NodePath.join(toolRoot(tool), "releases");
-      await NodeFSP.rename(staging, NodePath.join(releases, provenance.release));
-      await syncDir(releases);
-      await writeRecord(tool, { active: provenance, previous });
-    }).pipe(Effect.uninterruptible);
+    // an unselected release that the next install sweeps. Waiting in `aroundSwap` stays
+    // interruptible, and the staging is removed then.
+    const swap = phase("activating").pipe(
+      Effect.andThen(
+        attempt(tool, "publish", async () => {
+          const releases = NodePath.join(toolRoot(tool), "releases");
+          await NodeFSP.rename(staging, NodePath.join(releases, provenance.release));
+          await syncDir(releases);
+          await writeRecord(tool, { active: provenance, previous });
+        }).pipe(Effect.uninterruptible),
+      ),
+    );
+    yield* options.aroundSwap === undefined ? swap : options.aroundSwap(swap);
 
     yield* attempt(tool, "prune", () =>
       sweep(tool, [provenance.release, ...(previous === null ? [] : [previous.release])]),
@@ -782,7 +808,7 @@ const make = Effect.gen(function* () {
   });
 
   const install: ManagedToolStore["Service"]["install"] = Effect.fn("ManagedToolStore.install")(
-    function* (plan) {
+    function* (plan, options = {}) {
       yield* Effect.annotateCurrentSpan({ tool: plan.tool, version: plan.version });
       yield* checkTool(plan.tool);
       if (!STABLE_VERSION.test(plan.version)) {
@@ -797,12 +823,12 @@ const make = Effect.gen(function* () {
       if (!paths.every(safeRelative) || (top !== null && plan.executable.split("/")[0] !== top)) {
         return yield* new ManagedToolPlanError({ tool: plan.tool, field: "executable" });
       }
-      return yield* withInstallLock(plan.tool, Effect.scoped(installLocked(plan)));
+      return yield* withInstallLock(plan.tool, Effect.scoped(installLocked(plan, options)));
     },
   );
 
   const rollback: ManagedToolStore["Service"]["rollback"] = Effect.fn("ManagedToolStore.rollback")(
-    function* (tool) {
+    function* (tool, options = {}) {
       yield* checkTool(tool);
       return yield* withInstallLock(
         tool,
@@ -815,9 +841,10 @@ const make = Effect.gen(function* () {
           if (!(yield* attempt(tool, "read", () => intact(tool, target)))) {
             return yield* new ManagedToolDamagedError({ tool, version: target.version });
           }
-          yield* attempt(tool, "publish", () =>
+          const swap = attempt(tool, "publish", () =>
             writeRecord(tool, { active: target, previous: record.active }),
           );
+          yield* options.aroundSwap === undefined ? swap : options.aroundSwap(swap);
           return target;
         }),
       );

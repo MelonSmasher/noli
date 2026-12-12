@@ -455,7 +455,15 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
-import { MeshError, MeshServerInput, MeshUpdateStatus } from "./mesh.ts";
+import { MeshError, MeshServerInput, MeshStatus, MeshUpdateStatus } from "./mesh.ts";
+import {
+  ManagedToolOperation,
+  ManagedToolsCheckInput,
+  ManagedToolsError,
+  ManagedToolsInstallInput,
+  ManagedToolsState,
+  ManagedToolsToolInput,
+} from "./managedTools.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -602,6 +610,12 @@ export const WS_METHODS = {
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
   meshUpdateStatus: "mesh.updateStatus",
   meshRequestUpdate: "mesh.requestUpdate",
+  managedToolsState: "managedTools.state",
+  managedToolsCheck: "managedTools.check",
+  managedToolsInstall: "managedTools.install",
+  managedToolsRollback: "managedTools.rollback",
+  managedToolsCancel: "managedTools.cancel",
+  subscribeMeshStatus: "subscribeMeshStatus",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1018,6 +1032,41 @@ const WsMeshRequestUpdateRpc = Rpc.make(WS_METHODS.meshRequestUpdate, {
   payload: MeshServerInput,
   success: MeshUpdateStatus,
   error: Schema.Union([MeshError, EnvironmentAuthorizationError]),
+});
+
+/** Managed tools on this server: a snapshot, then every change, progress included. */
+const WsManagedToolsStateRpc = Rpc.make(WS_METHODS.managedToolsState, {
+  payload: Schema.Struct({}),
+  success: ManagedToolsState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+/** Starts a check of the publishers and answers at once; checks never install. */
+const WsManagedToolsCheckRpc = Rpc.make(WS_METHODS.managedToolsCheck, {
+  payload: ManagedToolsCheckInput,
+  success: ManagedToolsState,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Installs the exact offer named; answers once the install is admitted. */
+const WsManagedToolsInstallRpc = Rpc.make(WS_METHODS.managedToolsInstall, {
+  payload: ManagedToolsInstallInput,
+  success: ManagedToolOperation,
+  error: Schema.Union([ManagedToolsError, EnvironmentAuthorizationError]),
+});
+
+const WsManagedToolsRollbackRpc = Rpc.make(WS_METHODS.managedToolsRollback, {
+  payload: ManagedToolsToolInput,
+  success: ManagedToolOperation,
+  error: Schema.Union([ManagedToolsError, EnvironmentAuthorizationError]),
+});
+
+/** Stops a running install or rollback; the active release stays. */
+const WsManagedToolsCancelRpc = Rpc.make(WS_METHODS.managedToolsCancel, {
+  payload: ManagedToolsToolInput,
+  success: Schema.Struct({}),
+  error: EnvironmentAuthorizationError,
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2522,6 +2571,14 @@ const WsScheduledTasksGetWebhookDeliveryRpc = Rpc.make(
   },
 );
 
+/** This machine's Mesh status, then each change the helper reports. */
+const WsSubscribeMeshStatusRpc = Rpc.make(WS_METHODS.subscribeMeshStatus, {
+  payload: Schema.Struct({}),
+  success: MeshStatus,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -2586,6 +2643,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerReclaimDatabaseSpaceRpc,
   WsMeshUpdateStatusRpc,
   WsMeshRequestUpdateRpc,
+  WsManagedToolsStateRpc,
+  WsManagedToolsCheckRpc,
+  WsManagedToolsInstallRpc,
+  WsManagedToolsRollbackRpc,
+  WsManagedToolsCancelRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
@@ -2777,6 +2839,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
+  WsSubscribeMeshStatusRpc,
   WsSubscribeResourceTelemetryRpc,
   WsOrchestrationV2DispatchCommandRpc,
   WsOrchestrationV2GetWorkflowScriptRpc,

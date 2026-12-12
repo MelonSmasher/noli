@@ -217,6 +217,30 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("ManagedToolSto
     ),
   );
 
+  it.live("reports its phases, and the swap runs inside the caller's drain", () =>
+    withStore((f, tools) =>
+      Effect.gen(function* () {
+        const events: Array<string> = [];
+        yield* tools.install(f.publish("1.2.3"), {
+          onPhase: (phase) => Effect.sync(() => events.push(phase)),
+          aroundSwap: (swap) =>
+            Effect.sync(() => events.push("drain")).pipe(
+              Effect.andThen(swap),
+              Effect.tap(() => Effect.sync(() => events.push("drained"))),
+            ),
+        });
+        expect(events).toStrictEqual([
+          "downloading",
+          "installing",
+          "verifying",
+          "drain",
+          "activating",
+          "drained",
+        ]);
+      }),
+    ),
+  );
+
   it.live("a leased release stays on disk until its lease ends", () =>
     withStore((f, tools) =>
       Effect.gen(function* () {

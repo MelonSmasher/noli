@@ -33,6 +33,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Mesh is managed by whoever may manage access; the server it dials decides on its own grant.
   [WS_METHODS.meshUpdateStatus]: AuthAccessWriteScope,
   [WS_METHODS.meshRequestUpdate]: AuthAccessWriteScope,
+  [WS_METHODS.subscribeMeshStatus]: AuthAccessWriteScope,
+  // Replacing a binary the server runs is maintenance, as a server update is.
+  [WS_METHODS.managedToolsInstall]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.managedToolsRollback]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.managedToolsCancel]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.

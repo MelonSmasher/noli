@@ -72,6 +72,11 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverReclaimDatabaseSpace]: "server",
   [WS_METHODS.meshUpdateStatus]: "mesh",
   [WS_METHODS.meshRequestUpdate]: "mesh",
+  [WS_METHODS.managedToolsState]: "managedTools",
+  [WS_METHODS.managedToolsCheck]: "managedTools",
+  [WS_METHODS.managedToolsInstall]: "managedTools",
+  [WS_METHODS.managedToolsRollback]: "managedTools",
+  [WS_METHODS.managedToolsCancel]: "managedTools",
   [WS_METHODS.peerLinksList]: "peerLinks",
   [WS_METHODS.peerLinksNames]: "peerLinks",
   [WS_METHODS.peerLinksLink]: "peerLinks",
@@ -271,6 +276,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  [WS_METHODS.subscribeMeshStatus]: "mesh",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";
