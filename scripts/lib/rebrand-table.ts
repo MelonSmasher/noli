@@ -686,20 +686,21 @@ export const CONTENT_RULES: ReadonlyArray<ContentRule> = [
   rule(/T3code/g, "Noli"),
   rule(/t3Code/g, "noli"),
   rule(/t3code/g, "noli"),
-  // T3 as an identifier part or a word.
+  // T3 as an identifier part or a word. A lowercase t3 after an escaping backslash (`\t3`, a tab
+  // then 3) stays; after an escaped one (`\\t3`, a literal backslash) it is a name.
   rule(/(?<![A-Za-z0-9])T3(?=_)/g, "NOLI"),
-  rule(/(?<![A-Za-z0-9\\])t3(?=[_-])/g, "noli"),
-  rule(/(?<![A-Za-z0-9\\])t3(?=[A-Z])/g, "noli"),
+  rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)t3(?=[_-])/g, "noli"),
+  rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)t3(?=[A-Z])/g, "noli"),
   rule(/(?<![A-Za-z0-9])T3(?=[A-Z][a-z])/g, "Noli"),
   rule(/(?<![A-Za-z0-9])T3(?=[A-Z]{2})/g, "NOLI"),
-  rule(/(?<![A-Za-z0-9\\])t3(?=[a-z])/g, "noli"),
+  rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)t3(?=[a-z])/g, "noli"),
   rule(/(?<=[a-z])T3(?![a-z0-9])/g, "Noli"),
   rule(/(?<![A-Za-z0-9])T3(?![A-Za-z0-9])/g, "Noli"),
   // Namespaced ids such as the ACP session option `_t3/session-mode`.
-  rule(/(?<![A-Za-z0-9\\])_t3(?=\/)/g, "_noli"),
+  rule(/(?<![A-Za-z0-9])(?<!(?<!\\)(?:\\\\)*\\)_t3(?=\/)/g, "_noli"),
   rule(/(?<=\$)t3(?=:)/g, "noli"),
   // Bare t3: the command, the package, home and project directories, service keys, git refs.
-  rule(/(?<![A-Za-z0-9_$\\])t3(?![A-Za-z0-9_$])/g, "noli"),
+  rule(/(?<![A-Za-z0-9_$])(?<!(?<!\\)(?:\\\\)*\\)t3(?![A-Za-z0-9_$])/g, "noli"),
 ];
 
 /**
@@ -711,19 +712,21 @@ export const SEQUENCE_SAFE_RULES: ReadonlyArray<ContentRule> = [
   rule(/(?<=[./"'`:])t3(?=\/)/g, "noli"),
   rule(/(?<=\/\.?)t3(?![A-Za-z0-9_$])/g, "noli"),
   rule(/(?<![A-Za-z0-9_$])\.t3(?![A-Za-z0-9_$])/g, ".noli"),
-  rule(/(?<![A-Za-z0-9_$\\])t3(?= [A-Za-z])/g, "noli"),
+  rule(/(?<![A-Za-z0-9_$])(?<!(?<!\\)(?:\\\\)*\\)t3(?= [A-Za-z])/g, "noli"),
 ];
 
 /** A file counts its tees when bare `t2` appears in it. */
 export const SEQUENCE_MARKER = /(?<![A-Za-z0-9_$./\\-])t2(?![A-Za-z0-9_.-])/;
 
 /**
- * Text no rule rewrites: the version suffix of a vendored, patched package (`0.2.2-t3.4`), and the
- * host import compiled into the vendored `ghostty-write-pty.wasm`, which its loader must name exactly.
+ * Text no rule rewrites: the version suffix of a vendored, patched package (`0.2.2-t3.4`), the
+ * host import compiled into the vendored `ghostty-write-pty.wasm`, which its loader must name
+ * exactly, and a thread id in a thread link (`/threads/env-2/t3`), which is data.
  */
 export const PROTECTED_TEXT: ReadonlyArray<RegExp> = [
   /\d+\.\d+\.\d+-t3\.\d+/g,
   /(?<![A-Za-z0-9_])t3_write_pty(?![A-Za-z0-9_])/g,
+  /(?<=\/threads\/[^/\s"'`)]+\/)t3(?![A-Za-z0-9_$-])/g,
 ];
 
 /**

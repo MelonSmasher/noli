@@ -158,7 +158,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
         assert.equal(yield* homeFor("~/noli-dev"), path.join("/home/dev", "noli-dev"));
         assert.equal(yield* homeFor("~"), "/home/dev");
-        assert.equal(yield* homeFor("~\\t3-dev"), path.join("/home/dev", "noli-dev"));
+        assert.equal(yield* homeFor("~\\noli-dev"), path.join("/home/dev", "noli-dev"));
         assert.equal(yield* homeFor("  ~/noli-dev  "), path.join("/home/dev", "noli-dev"));
         assert.equal(yield* homeFor("~someone/noli-dev"), path.resolve("~someone/noli-dev"));
         assert.equal(yield* homeFor("relative/noli-dev"), path.resolve("relative/noli-dev"));

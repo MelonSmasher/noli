@@ -39,6 +39,21 @@ describe("rebrandText", () => {
     }
   });
 
+  it("renames a name after an escaped backslash but not after an escape", () => {
+    assert.strictEqual(
+      rebrandText(String.raw`homeFor("~\\t3-dev"); split("\t3\t")`, "x.ts"),
+      String.raw`homeFor("~\\noli-dev"); split("\t3\t")`,
+    );
+  });
+
+  it("keeps the thread id in a thread link", () => {
+    const link = "[Written](https://app.t3.codes/threads/env-2/t3)";
+    assert.strictEqual(
+      rebrandText(link, "x.test.ts"),
+      "[Written](https://app.noli.codes/threads/env-2/t3)",
+    );
+  });
+
   it("never rewrites encoded data", () => {
     const integrity =
       "sha512-EuIvU8imMY3c/deOHm9/gEh9VJga8R7jjWiIKfjKHbDXjgMo/O3NDN15H0dLc/aT3Bf/QpY0xinfnv7xpf7Rw==";
