@@ -29,6 +29,8 @@ export const makeClaudeEnvironment = (
 export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnvironment")(function* (
   config: Pick<ClaudeRuntimeSettings, "homePath" | "enabled">,
   hostEnvironment: NodeJS.ProcessEnv,
+  /** An API-key account's key, from the vault. */
+  apiKey?: string,
 ) {
   // Commands Claude runs inherit this env; the AppImage mount's libraries would shadow the system's.
   // Ambient Anthropic and Claude variables would move it off Noli's account, endpoint or home, or
@@ -40,7 +42,13 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   // The desktop runs the server as Node through Electron. Commands Claude runs inherit its env, so
   // an Electron app they start (Noli itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
-  const environment: NodeJS.ProcessEnv = { ...baseEnvironment, ...CLAUDE_MANAGED_ENVIRONMENT };
+  const environment: NodeJS.ProcessEnv = {
+    ...baseEnvironment,
+    ...CLAUDE_MANAGED_ENVIRONMENT,
+    // Every Claude account shares one home, so its settings.json cannot carry one account's
+    // apiKeyHelper: the key goes in the environment, after the scrub removed the host's.
+    ...(apiKey === undefined ? {} : { ANTHROPIC_API_KEY: apiKey }),
+  };
   // A turned-off Claude never runs, so its settings stay unread.
   if (!config.enabled) return environment;
   const settingsEntrypoint = (yield* readClaudeSettingsEnv(config, environment))

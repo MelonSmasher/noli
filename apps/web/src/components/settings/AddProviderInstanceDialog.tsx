@@ -17,6 +17,7 @@ import { squashAtomCommandFailure } from "@noli/client-runtime/state/runtime";
 import type { ProviderClientDefinition } from "@noli/provider-core/client";
 import {
   accountInstanceId,
+  apiKeyKindForDriver,
   AuthAccessWriteScope,
   AuthProvidersManageScope,
   ProviderInstanceId,
@@ -224,8 +225,8 @@ export function AddProviderInstanceDialog({
   // A harness gets an account, which waits for its sign-in; the wizard then runs that sign-in.
   const signInKind = signInKindForDriver(driver);
   const isHarness = signInKind !== undefined;
-  // Antigravity also runs on a Gemini API key, as an account of its own.
-  const apiKeyKind = driver === "antigravity" ? ("antigravity-api-key" as const) : undefined;
+  // A harness also runs on an API key, as an account of its own.
+  const apiKeyKind = apiKeyKindForDriver(driver);
   const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null);
   const wizardStepCount = addProviderWizardSteps(isHarness).length;
 
@@ -414,7 +415,13 @@ export function AddProviderInstanceDialog({
                   <SettingsRow
                     title={
                       <label htmlFor="add-provider-api-key">
-                        <T>Gemini API key</T>
+                        {apiKeyKind === "claude-api-key" ? (
+                          <T>Anthropic API key</T>
+                        ) : apiKeyKind === "codex-api-key" ? (
+                          <T>OpenAI API key</T>
+                        ) : (
+                          <T>Gemini API key</T>
+                        )}
                       </label>
                     }
                     description={

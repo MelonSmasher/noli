@@ -74,6 +74,8 @@ import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
 import * as CodexManagedTokenBroker from "../CodexManagedTokenBroker.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
+import { readAccountApiKey, writeCodexApiKeyAuth } from "../accountApiKey.ts";
+import { CODEX_API_KEY_NAMESPACE } from "../ProviderCredentialStore.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
@@ -145,6 +147,17 @@ export const CodexDriver: ProviderDriver<
       instanceId,
     );
     const continuationIdentity = codexContinuationIdentity(homeLayout);
+    const accountApiKey = yield* readAccountApiKey(CODEX_API_KEY_NAMESPACE, instanceId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "Could not read this account's Codex API key.",
+            cause,
+          }),
+      ),
+    );
     const stampInstance = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
@@ -154,8 +167,8 @@ export const CodexDriver: ProviderDriver<
     });
     const stampIdentity: typeof stampInstance = (draft) => ({
       ...stampInstance(draft),
-      // Settings → Tools installs Codex; there is no binary to set here.
-      setup: { canAuthenticate: true, canInstall: true },
+      // Settings → Tools installs Codex; there is no binary to set here. A key needs no sign-in.
+      setup: { canAuthenticate: accountApiKey === undefined, canInstall: true },
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.mapError(
@@ -168,6 +181,21 @@ export const CodexDriver: ProviderDriver<
           }),
       ),
     );
+    // An API-key account runs on Codex's own API-key login: the key goes into the shadow home's
+    // auth.json, which Codex reads, and never into the environment its tools inherit.
+    if (accountApiKey !== undefined) {
+      yield* writeCodexApiKeyAuth(homeLayout.effectiveHomePath, accountApiKey).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderDriverError({
+              driver: DRIVER_KIND,
+              instanceId,
+              detail: "Could not write the Codex API key into this account's home.",
+              cause,
+            }),
+        ),
+      );
+    }
     const effectiveConfig: CodexRuntimeSettings = {
       ...config,
       enabled,

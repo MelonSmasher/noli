@@ -15,7 +15,9 @@ import {
   type FleetAccountFields,
   PROVIDER_DISPLAY_NAMES,
   accountDriverKind,
+  accountInstanceId,
   canonicalJson,
+  isAccountApiKeyKind,
 } from "@noli/contracts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -23,6 +25,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
@@ -35,6 +38,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as FleetAccounts from "../fleet/FleetAccounts.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
+import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 
 export class AccountNotFoundError extends Schema.TaggedError<AccountNotFoundError>()(
   "AccountNotFoundError",
@@ -52,6 +56,36 @@ export class AccountStorePersistError extends Schema.TaggedError<AccountStorePer
   override get message(): string {
     return "The account list could not be written.";
   }
+}
+
+/** Why an account cannot lend its API key, such as to a text generator. */
+export class AccountApiKeyUnavailableError extends Schema.TaggedError<AccountApiKeyUnavailableError>()(
+  "AccountApiKeyUnavailableError",
+  {
+    accountId: Schema.String,
+    reason: Schema.Literals(["not_found", "not_api_key", "disabled", "missing", "storage"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not_found":
+        return "Its account was removed. Choose another API-key account.";
+      case "not_api_key":
+        return "Its account signs in to a harness and holds no API key. Choose an API-key account.";
+      case "disabled":
+        return "Its account is turned off. Turn it on in Settings → Providers.";
+      case "missing":
+        return "Its account's API key is not on this machine. Add the key again.";
+      case "storage":
+        return "Its account's API key could not be read from this machine's vault.";
+    }
+  }
+}
+
+export interface AccountApiKey {
+  readonly kind: AccountApiKeyKind;
+  readonly apiKey: Redacted.Redacted<string>;
 }
 
 /** What a harness reports about its sign-in, read from its provider status. */
@@ -86,6 +120,8 @@ export class AccountStore extends Context.Service<
     readonly noteCredentialReplaced: (
       id: AccountId,
     ) => Effect.Effect<void, AccountStorePersistError>;
+    /** An API-key account's key, read from the vault. */
+    readonly apiKey: (id: AccountId) => Effect.Effect<AccountApiKey, AccountApiKeyUnavailableError>;
   }
 >()("noli/accounts/AccountStore") {}
 
@@ -100,6 +136,8 @@ const defaultLabel = (kind: AccountKind): string => {
 };
 
 const API_KEY_NAMESPACES: Record<AccountApiKeyKind, string> = {
+  "claude-api-key": ProviderCredentialStore.CLAUDE_API_KEY_NAMESPACE,
+  "codex-api-key": ProviderCredentialStore.CODEX_API_KEY_NAMESPACE,
   "antigravity-api-key": ProviderCredentialStore.ANTIGRAVITY_API_KEY_NAMESPACE,
 };
 
@@ -114,6 +152,8 @@ export const applySignInReport = (
   if (account.state === "disabled" || account.state === "withdrawn") return account;
   if (report.status === "unknown") return account;
   if (report.status === "unauthenticated") {
+    // A rejected API key is a failure of the turns that use it; the account has no sign-in to ask for.
+    if (isAccountApiKeyKind(account.kind)) return account;
     return account.state === "needs_sign_in" ? account : { ...account, state: "needs_sign_in" };
   }
   const identity: AccountIdentity = {
@@ -334,9 +374,9 @@ const make = Effect.gen(function* () {
 
   const remove: AccountStore["Service"]["remove"] = Effect.fn("AccountStore.remove")(
     function* (id) {
-      yield* writer.withPermits(1)(
+      const removed = yield* writer.withPermits(1)(
         Effect.gen(function* () {
-          yield* find(id);
+          const account = yield* find(id);
           yield* persisted(
             Effect.gen(function* () {
               // A tombstone on every machine; a never-shared account has nothing to withdraw.
@@ -345,6 +385,7 @@ const make = Effect.gen(function* () {
               yield* recompute;
             }),
           );
+          return account;
         }),
       );
       // The record is gone first, so no instance can start on a credential about to vanish.
@@ -354,6 +395,22 @@ const make = Effect.gen(function* () {
           Effect.logError("Could not remove an account's credentials", cause),
         ),
       );
+      // A Codex account's own auth.json, an API key or a sign-in, sits in its shadow home.
+      if (accountDriverKind(removed.kind) === "codex") {
+        yield* fileSystem
+          .remove(
+            path.join(
+              codexManagedShadowHome(path, config.stateDir, accountInstanceId(id)),
+              "auth.json",
+            ),
+            { force: true },
+          )
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logError("Could not remove a Codex account's auth.json", cause),
+            ),
+          );
+      }
     },
   );
 
@@ -394,6 +451,29 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const apiKey: AccountStore["Service"]["apiKey"] = Effect.fn("AccountStore.apiKey")(
+    function* (id) {
+      const unavailable = (reason: AccountApiKeyUnavailableError["reason"], cause?: unknown) =>
+        new AccountApiKeyUnavailableError({ accountId: id, reason, cause });
+      const account = (yield* SubscriptionRef.get(view)).find((candidate) => candidate.id === id);
+      if (account === undefined) return yield* unavailable("not_found");
+      if (!isAccountApiKeyKind(account.kind)) return yield* unavailable("not_api_key");
+      if (!account.enabled) return yield* unavailable("disabled");
+      const stored = yield* ProviderCredentialStore.readAccountCredential(
+        id,
+        API_KEY_NAMESPACES[account.kind],
+      ).pipe(
+        Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
+        Effect.mapError((cause) => unavailable("storage", cause)),
+      );
+      if (Option.isNone(stored)) return yield* unavailable("missing");
+      return {
+        kind: account.kind,
+        apiKey: Redacted.make(new TextDecoder().decode(stored.value)),
+      };
+    },
+  );
+
   return AccountStore.of({
     list: SubscriptionRef.get(view),
     changes: SubscriptionRef.changes(view),
@@ -402,6 +482,7 @@ const make = Effect.gen(function* () {
     remove,
     reportSignIn,
     noteCredentialReplaced,
+    apiKey,
   });
 });
 

@@ -17188,10 +17188,16 @@ export type ClaudeAdapterV2DriverEnv =
 export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
   function* (
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
-    hooks: Pick<
+    {
+      apiKey,
+      ...hooks
+    }: Pick<
       ClaudeAdapterV2Options,
       "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
-    > = {},
+    > & {
+      /** An API-key account's key, from the vault. */
+      readonly apiKey?: string | undefined;
+    } = {},
   ) {
     const { instanceId, enabled, config } = input;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -17210,7 +17216,7 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
       binaryPath: currentExecutablePath(store, "claude-code"),
       homePath: claudeManagedHome(path, serverConfig.stateDir),
     };
-    const baseEnvironment = yield* mergeClaudeProcessEnvironment(settings, hostEnvironment);
+    const baseEnvironment = yield* mergeClaudeProcessEnvironment(settings, hostEnvironment, apiKey);
     const claudeEnvironment = makeClaudeEnvironment(settings, baseEnvironment);
     const random = yield* SecureRandom.SecureRandom;
     return yield* makeClaudeAdapterV2({

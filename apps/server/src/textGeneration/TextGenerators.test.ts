@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import {
+  AccountId,
   type ManagedPolicySummary,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -8,10 +9,12 @@ import {
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { expect, vi } from "vite-plus/test";
 
+import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SECRET_REDACTED } from "../settingsSecrets.ts";
 import * as TextGenerators from "./TextGenerators.ts";
@@ -84,6 +87,89 @@ it.effect.each([
       run!(request).pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
     );
     expect(failure.detail).toMatch(/rejected the API key: Incorrect API key provided$/);
+  }),
+);
+
+it.effect.each([
+  {
+    kind: "claude-api-key",
+    url: "https://api.anthropic.com/v1/messages",
+    auth: ["x-api-key", "vault-key"],
+    reply: { content: [{ type: "text", text: '{"title":"Fix login"}' }] },
+  },
+  {
+    kind: "codex-api-key",
+    url: "https://api.openai.com/v1/chat/completions",
+    auth: ["authorization", "Bearer vault-key"],
+    reply: { choices: [{ message: { content: '{"title":"Fix login"}' } }] },
+  },
+  {
+    kind: "antigravity-api-key",
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    auth: ["authorization", "Bearer vault-key"],
+    reply: { choices: [{ message: { content: '{"title":"Fix login"}' } }] },
+  },
+] as const)("a generator naming a $kind account sends its vault key to its vendor only", (api) =>
+  Effect.gen(function* () {
+    const accountId = AccountId.make("2c4e6a8b-1d3f-4a5b-8c7d-9e0f1a2b3c4d");
+    const lent: Array<string> = [];
+    const upstream = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe(api.url);
+      expect(new Headers(init?.headers).get(api.auth[0])).toBe(api.auth[1]);
+      return Response.json(api.reply);
+    });
+    const generators = yield* TextGenerators.TextGenerators.pipe(
+      Effect.provide(
+        layer({ baseUrl: "https://elsewhere.test/v1", apiKey: "settings-key", accountId }).pipe(
+          Layer.provide(
+            Layer.mock(AccountStore.AccountStore)({
+              apiKey: (id) =>
+                Effect.sync(() => lent.push(id)).pipe(
+                  Effect.as({ kind: api.kind, apiKey: Redacted.make("vault-key") }),
+                ),
+            }),
+          ),
+        ),
+      ),
+    );
+    const result = yield* (yield* generators.runner(ID))!(request).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, upstream),
+    );
+    expect(result).toEqual({ title: "Fix login" });
+    expect(lent).toEqual([accountId]);
+  }),
+);
+
+it.effect("a generator whose account was removed says so instead of calling an API", () =>
+  Effect.gen(function* () {
+    const accountId = AccountId.make("2c4e6a8b-1d3f-4a5b-8c7d-9e0f1a2b3c4d");
+    const upstream = vi.fn<typeof fetch>();
+    const generators = yield* TextGenerators.TextGenerators.pipe(
+      Effect.provide(
+        layer({ label: "Judge key", accountId }).pipe(
+          Layer.provide(
+            Layer.mock(AccountStore.AccountStore)({
+              apiKey: (id) =>
+                Effect.fail(
+                  new AccountStore.AccountApiKeyUnavailableError({
+                    accountId: id,
+                    reason: "not_found",
+                  }),
+                ),
+            }),
+          ),
+        ),
+      ),
+    );
+    const failure = yield* Effect.flip(
+      (yield* generators.runner(ID))!(request).pipe(
+        Effect.provideService(FetchHttpClient.Fetch, upstream),
+      ),
+    );
+    expect(failure.detail).toBe(
+      "Judge key can't run. Its account was removed. Choose another API-key account.",
+    );
+    expect(upstream).not.toHaveBeenCalled();
   }),
 );
 

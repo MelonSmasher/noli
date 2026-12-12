@@ -13,6 +13,10 @@ const accountSecretRef = (accountId: AccountId, namespace: string) =>
 export const ANTIGRAVITY_CREDENTIAL_NAMESPACE = "antigravity";
 /** The Gemini API key of an Antigravity API-key account; it lives nowhere else. */
 export const ANTIGRAVITY_API_KEY_NAMESPACE = "antigravity-api-key";
+/** The Anthropic API key of a Claude API-key account. */
+export const CLAUDE_API_KEY_NAMESPACE = "claude-api-key";
+/** The OpenAI API key of a Codex API-key account. */
+export const CODEX_API_KEY_NAMESPACE = "codex-api-key";
 
 // Every namespace a driver stores under an account, so removing the account removes them all.
 const ACCOUNT_CREDENTIAL_NAMESPACES = [
@@ -20,7 +24,17 @@ const ACCOUNT_CREDENTIAL_NAMESPACES = [
   "codex-chatgpt-registration",
   ANTIGRAVITY_CREDENTIAL_NAMESPACE,
   ANTIGRAVITY_API_KEY_NAMESPACE,
+  CLAUDE_API_KEY_NAMESPACE,
+  CODEX_API_KEY_NAMESPACE,
 ];
+
+/** Reads one credential under the account's vault ref. */
+export const readAccountCredential = Effect.fn("ProviderCredentialStore.readAccountCredential")(
+  function* (accountId: AccountId, namespace: string) {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    return yield* secrets.get(accountSecretRef(accountId, namespace));
+  },
+);
 
 /** Stores one credential under the account's vault ref. */
 export const saveAccountCredential = Effect.fn("ProviderCredentialStore.saveAccountCredential")(

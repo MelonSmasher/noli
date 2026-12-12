@@ -58,6 +58,7 @@ import {
   PreviewViewportSetting,
   PreviewZoomFactor,
 } from "./preview.ts";
+import { AccountId } from "./accounts.ts";
 import {
   ProviderInstanceConfig,
   ProviderInstanceId,
@@ -972,6 +973,11 @@ export const TextGeneratorConfig = Schema.Struct({
   label: Schema.optional(TrimmedNonEmptyString),
   baseUrl: TextGeneratorBaseUrl,
   apiKey: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed("")), secretSetting),
+  /**
+   * An API-key account whose vault key this generator uses instead of `apiKey`. The account's
+   * vendor then sets the API and endpoint, so its key never reaches another host.
+   */
+  accountId: Schema.optional(AccountId),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type TextGeneratorConfig = typeof TextGeneratorConfig.Type;

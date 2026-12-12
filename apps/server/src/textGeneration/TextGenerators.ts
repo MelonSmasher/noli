@@ -1,4 +1,5 @@
 import {
+  type AccountApiKeyKind,
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
   type ProviderInstanceId,
@@ -7,6 +8,7 @@ import {
   TextGeneratorError,
   type TextGeneratorModel,
   textGeneratorForSelection,
+  type TextGeneratorKind,
 } from "@noli/contracts";
 import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
@@ -14,9 +16,12 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import { FetchHttpClient, HttpClient } from "effect/http";
 
+import * as AccountStore from "../accounts/AccountStore.ts";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -56,11 +61,29 @@ const generatorLabel = (config: TextGeneratorConfig) => {
   }
 };
 
+/**
+ * The API each API-key account's key belongs to. Gemini keys use Google's OpenAI-compatible
+ * endpoint, which takes the key as a bearer token, so no Gemini driver is needed.
+ */
+const ACCOUNT_ENDPOINTS: Record<
+  AccountApiKeyKind,
+  { readonly kind: TextGeneratorKind; readonly baseUrl: string }
+> = {
+  "claude-api-key": { kind: "anthropic", baseUrl: "https://api.anthropic.com/v1" },
+  "codex-api-key": { kind: "openaiCompatible", baseUrl: "https://api.openai.com/v1" },
+  "antigravity-api-key": {
+    kind: "openaiCompatible",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+  },
+};
+
 /** @public */
 export const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const http = yield* HttpClient.HttpClient;
+  // Optional so text generation built without accounts still constructs.
+  const accounts = yield* Effect.serviceOption(AccountStore.AccountStore);
   const modelCache = yield* Ref.make(new Map<ProviderInstanceId, CachedModels>());
   // Settings already drop saved generators under an allow-list; this stops unsaved ones too.
   const allowListed =
@@ -77,21 +100,54 @@ export const make = Effect.gen(function* () {
   });
 
   const connect = Effect.fn("TextGenerators.connect")(function* (config: TextGeneratorConfig) {
-    const label = generatorLabel(config);
+    if (config.accountId !== undefined) {
+      const accountId = config.accountId;
+      const account = yield* Option.match(accounts, {
+        onNone: () =>
+          Effect.fail(
+            new AccountStore.AccountApiKeyUnavailableError({ accountId, reason: "not_found" }),
+          ),
+        onSome: (store) => store.apiKey(accountId),
+      }).pipe(
+        Effect.mapError(
+          (cause) =>
+            new TextGeneratorRequestError({
+              detail: `${generatorLabel(config)} can't run. ${cause.message}`,
+              cause,
+            }),
+        ),
+      );
+      const resolved = { ...config, ...ACCOUNT_ENDPOINTS[account.kind] };
+      return {
+        driver: TEXT_GENERATOR_DRIVERS[resolved.kind],
+        connection: {
+          baseUrl: resolved.baseUrl,
+          apiKey: Redacted.value(account.apiKey),
+          label: generatorLabel(resolved),
+        } satisfies TextGeneratorConnection,
+      };
+    }
     const apiKey = yield* requireSettingsSecret(secrets, config.apiKey).pipe(
       Effect.mapError((cause) => new TextGeneratorRequestError({ detail: cause.message, cause })),
     );
-    return { baseUrl: config.baseUrl, apiKey, label } satisfies TextGeneratorConnection;
+    return {
+      driver: TEXT_GENERATOR_DRIVERS[config.kind],
+      connection: {
+        baseUrl: config.baseUrl,
+        apiKey,
+        label: generatorLabel(config),
+      } satisfies TextGeneratorConnection,
+    };
   });
 
   const runnerFor =
     (config: TextGeneratorConfig): TextGenerationOperations.Runner =>
-    (request) => {
-      const driver = TEXT_GENERATOR_DRIVERS[config.kind];
-      const label = generatorLabel(config);
-      return connect(config).pipe(
-        Effect.flatMap((connection) =>
-          driver.generate(connection, request.modelSelection.model, request.prompt),
+    (request) =>
+      connect(config).pipe(
+        Effect.flatMap(({ driver, connection }) =>
+          driver
+            .generate(connection, request.modelSelection.model, request.prompt)
+            .pipe(Effect.map((text) => ({ text, label: connection.label }))),
         ),
         Effect.provideService(HttpClient.HttpClient, http),
         Effect.mapError(
@@ -102,9 +158,10 @@ export const make = Effect.gen(function* () {
               cause: error,
             }),
         ),
-        Effect.flatMap((text) => TextGenerationOperations.decodeJsonReply(request, label, text)),
+        Effect.flatMap(({ text, label }) =>
+          TextGenerationOperations.decodeJsonReply(request, label, text),
+        ),
       );
-    };
 
   const runner = Effect.fn("TextGenerators.runner")(function* (id: ProviderInstanceId) {
     const config = yield* readConfig(id).pipe(Effect.orElseSucceed(() => undefined));
@@ -157,8 +214,7 @@ export const make = Effect.gen(function* () {
       ) {
         return { models: cached.models };
       }
-      const connection = yield* connect(config);
-      const driver = TEXT_GENERATOR_DRIVERS[config.kind];
+      const { driver, connection } = yield* connect(config);
       const models = yield* driver
         .listModels(connection)
         .pipe(Effect.provideService(HttpClient.HttpClient, http));

@@ -17,6 +17,7 @@ import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
 import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
+import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 import * as AccountStore from "./AccountStore.ts";
 
 const vault = new Map<string, Uint8Array>();
@@ -146,29 +147,73 @@ it.layer(layerDeps)("AccountStore", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect(
-    "keeps an API key only in the vault, ready at once, and removes it with the account",
-    () =>
+  it.effect.each(["claude-api-key", "codex-api-key", "antigravity-api-key"] as const)(
+    "keeps a %s only in the vault, ready at once, and removes it with the account",
+    (kind) =>
       Effect.gen(function* () {
         const store = yield* openStore;
-        const added = yield* store.add({
-          kind: "antigravity-api-key",
-          apiKey: Redacted.make("AIza-secret-key"),
-        });
-        const ref = `account:${added.id}:antigravity-api-key`;
+        const added = yield* store.add({ kind, apiKey: Redacted.make("sk-secret-key") });
+        const ref = `account:${added.id}:${kind}`;
         assert.strictEqual(added.state, "ready");
         assert.strictEqual(added.credentialGeneration, 1);
-        assert.strictEqual(new TextDecoder().decode(vault.get(ref)), "AIza-secret-key");
+        assert.strictEqual(new TextDecoder().decode(vault.get(ref)), "sk-secret-key");
+        const lent = yield* store.apiKey(added.id);
+        assert.strictEqual(lent.kind, kind);
+        assert.strictEqual(Redacted.value(lent.apiKey), "sk-secret-key");
 
         const config = yield* ServerConfig.ServerConfig;
         const file = (yield* Path.Path).join(config.stateDir, "accounts.json");
-        assert.notInclude(yield* (yield* FileSystem.FileSystem).readFileString(file), "AIza");
+        assert.notInclude(yield* (yield* FileSystem.FileSystem).readFileString(file), "sk-secret");
         const shared = (yield* (yield* openFleet).snapshot).get(added.id);
-        assert.notInclude(JSON.stringify(shared), "AIza");
+        assert.notInclude(JSON.stringify(shared), "sk-secret");
+
+        // A rejected key leaves the account ready: there is no sign-in to ask for.
+        yield* store.reportSignIn(added.id, { status: "unauthenticated" });
+        assert.strictEqual(
+          (yield* store.list).find((account) => account.id === added.id)?.state,
+          "ready",
+        );
 
         yield* store.remove(added.id);
         assert.isFalse(vault.has(ref));
+        const gone = yield* store.apiKey(added.id).pipe(Effect.flip);
+        assert.strictEqual(gone.reason, "not_found");
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("lends no key from a sign-in account, a turned-off one or an empty vault", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const signIn = yield* store.add({ kind: "claude" });
+      assert.strictEqual((yield* store.apiKey(signIn.id).pipe(Effect.flip)).reason, "not_api_key");
+
+      const keyed = yield* store.add({ kind: "codex-api-key", apiKey: Redacted.make("sk-key") });
+      yield* store.update({ id: keyed.id, enabled: false });
+      assert.strictEqual((yield* store.apiKey(keyed.id).pipe(Effect.flip)).reason, "disabled");
+
+      yield* store.update({ id: keyed.id, enabled: true });
+      vault.delete(`account:${keyed.id}:codex-api-key`);
+      assert.strictEqual((yield* store.apiKey(keyed.id).pipe(Effect.flip)).reason, "missing");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("removes a Codex account's auth.json from its shadow home", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const added = yield* store.add({ kind: "codex-api-key", apiKey: Redacted.make("sk-key") });
+      const path = yield* Path.Path;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const home = codexManagedShadowHome(
+        path,
+        (yield* ServerConfig.ServerConfig).stateDir,
+        accountInstanceId(added.id),
+      );
+      yield* fileSystem.makeDirectory(home, { recursive: true });
+      yield* fileSystem.writeFileString(path.join(home, "auth.json"), "{}");
+
+      yield* store.remove(added.id);
+      assert.isFalse(yield* fileSystem.exists(path.join(home, "auth.json")));
+    }).pipe(Effect.scoped),
   );
 
   it.effect("raises the credential generation on this machine only", () =>

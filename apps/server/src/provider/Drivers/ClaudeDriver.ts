@@ -76,6 +76,8 @@ import {
 } from "./ClaudeHome.ts";
 import { claudeManagedHome } from "../managedHomes.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
+import { readAccountApiKey } from "../accountApiKey.ts";
+import { CLAUDE_API_KEY_NAMESPACE } from "../ProviderCredentialStore.ts";
 import * as HostProcess from "@noli/shared/HostProcess";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
@@ -140,9 +142,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       binaryPath: currentExecutablePath(store, "claude-code"),
       homePath: claudeManagedHome(path, stateDir),
     };
+    const accountApiKey = yield* readAccountApiKey(CLAUDE_API_KEY_NAMESPACE, instanceId).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderDriverError({
+            driver: DRIVER_KIND,
+            instanceId,
+            detail: "Could not read this account's Claude API key.",
+            cause,
+          }),
+      ),
+    );
     const processEnv = yield* mergeClaudeProcessEnvironment(
       effectiveConfig,
       yield* HostProcess.Environment,
+      accountApiKey,
     );
     const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
@@ -163,10 +177,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       continuationGroupKey,
     });
-    // Settings → Tools installs Claude Code; there is no binary to set here.
+    // Settings → Tools installs Claude Code; there is no binary to set here. A key needs no sign-in.
     const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
       ...stampInstanceIdentity(provider),
-      setup: { canAuthenticate: true, canInstall: true },
+      setup: { canAuthenticate: accountApiKey === undefined, canInstall: true },
     });
 
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
@@ -198,6 +212,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        apiKey: accountApiKey,
       },
     ).pipe(
       Effect.mapError(

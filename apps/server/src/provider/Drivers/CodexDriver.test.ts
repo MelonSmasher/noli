@@ -7,7 +7,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ProviderSessionId, ThreadId } from "@noli/contracts";
+import {
+  AccountId,
+  accountInstanceId,
+  EnvironmentId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
+} from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -423,6 +430,48 @@ it.layer(layerTest)("CodexDriver", (it) => {
         "-c",
         "model_auto_compact_token_limit=250000",
       ]);
+    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
+  );
+
+  it.effect("runs an API-key account on Codex's own API-key login in its shadow home", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const accountId = AccountId.make("0b7f3c2e-1d4a-4b5c-8d6e-7f8091a2b3c4");
+      const instanceId = accountInstanceId(accountId);
+      const vault = new Map([
+        [`account:${accountId}:codex-api-key`, new TextEncoder().encode("sk-test-key")],
+      ]);
+      const layerVaultHost = Layer.fresh(ProviderHostLive.layer).pipe(
+        Layer.provide(
+          Layer.succeed(
+            ServerSecretStore.ServerSecretStore,
+            ServerSecretStore.ServerSecretStore.of({
+              get: (key) => Effect.sync(() => Option.fromUndefinedOr(vault.get(key))),
+              set: () => Effect.die("unused"),
+              remove: () => Effect.die("unused"),
+              create: () => Effect.die("unused"),
+              getOrCreateRandom: () => Effect.die("unused"),
+            }),
+          ),
+        ),
+      );
+
+      const instance = yield* CodexDriver.create({
+        instanceId,
+        displayName: "OpenAI key",
+        enabled: false,
+        config: CodexDriver.defaultConfig(),
+      }).pipe(Effect.provide(layerVaultHost));
+
+      const authPath = path.join(codexManagedShadowHome(path, stateDir, instanceId), "auth.json");
+      expect(JSON.parse(yield* fs.readFileString(authPath))).toEqual({
+        auth_mode: "apikey",
+        OPENAI_API_KEY: "sk-test-key",
+      });
+      expect((yield* fs.stat(authPath)).mode & 0o777).toBe(0o600);
+      expect((yield* instance.snapshot.getSnapshot).setup?.canAuthenticate).toBe(false);
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn), Effect.scoped),
   );
 

@@ -148,9 +148,19 @@ export const accountIdOfInstance = (instanceId: string): AccountId | undefined =
 export const AccountsView = Schema.Struct({ accounts: AccountRecords });
 export type AccountsView = typeof AccountsView.Type;
 
-/** Kinds whose credential is an API key the user enters; Claude and Codex keys come later. */
-export const AccountApiKeyKind = Schema.Literals(["antigravity-api-key"]);
+/** Kinds whose credential is an API key the user enters. */
+export const AccountApiKeyKind = Schema.Literals([
+  "claude-api-key",
+  "codex-api-key",
+  "antigravity-api-key",
+]);
 export type AccountApiKeyKind = typeof AccountApiKeyKind.Type;
+
+export const isAccountApiKeyKind = Schema.is(AccountApiKeyKind);
+
+/** The API-key kind a harness accepts, if it takes one. */
+export const apiKeyKindForDriver = (driver: ProviderDriverKind): AccountApiKeyKind | undefined =>
+  AccountApiKeyKind.literals.find((kind) => HARNESS_DRIVERS[kind] === driver);
 
 const AccountApiKey = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4096),

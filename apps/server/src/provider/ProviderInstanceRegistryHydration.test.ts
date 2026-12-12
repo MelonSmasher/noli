@@ -152,6 +152,23 @@ describe("deriveProviderInstanceConfigMap", () => {
     });
   });
 
+  it("runs a ready Claude or Codex API-key account, and none waiting for a key that never came", () => {
+    const waitingId = AccountId.make("11111111-2222-4333-8444-555555555555");
+    const merged = deriveProviderInstanceConfigMap(settingsWith({}), [
+      account({ id: workId, kind: "claude-api-key", label: "Anthropic key" }),
+      account({ id: homeId, kind: "codex-api-key", label: "OpenAI key" }),
+      account({ id: waitingId, kind: "claude-api-key", state: "needs_sign_in" }),
+    ]);
+
+    expect(merged[accountInstanceId(workId)]).toEqual({
+      driver: "claudeAgent",
+      displayName: "Anthropic key",
+      enabled: true,
+    });
+    expect(merged[accountInstanceId(homeId)]?.driver).toBe("codex");
+    expect(merged[accountInstanceId(waitingId)]).toBeUndefined();
+  });
+
   it("keeps a thread's selection on the same instance when the account is renamed", () => {
     const selection = { instanceId: accountInstanceId(workId), model: "gpt-5" };
     const renamed = deriveProviderInstanceConfigMap(settingsWith({}), [

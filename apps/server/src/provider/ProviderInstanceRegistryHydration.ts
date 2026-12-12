@@ -3,6 +3,7 @@ import {
   type AccountRecord,
   accountDriverKind,
   accountInstanceId,
+  isAccountApiKeyKind,
   ProviderDriverKind,
   ProviderInstanceId,
   providerInstanceConfigEnabledFlag,
@@ -58,9 +59,14 @@ type ProviderInstanceRegistryHydrationEnv =
 
 const HARNESS_DRIVERS = new Set<string>(BUILT_IN_DRIVERS.map((driver) => driver.driverKind));
 
-/** Accounts that hold a provider instance: one waiting for its sign-in signs in through it. */
+/**
+ * Accounts that hold a provider instance: one waiting for its sign-in signs in through it. An
+ * API-key account cannot sign in; it waits only on a machine its key has not reached, where an
+ * instance would run on whatever sign-in the harness's shared home holds.
+ */
 const accountHasInstance = (account: AccountRecord) =>
-  account.state === "ready" || account.state === "needs_sign_in";
+  account.state === "ready" ||
+  (account.state === "needs_sign_in" && !isAccountApiKeyKind(account.kind));
 
 /**
  * Driver options an account's kind fixes. An API-key account runs the driver's API-key method; the

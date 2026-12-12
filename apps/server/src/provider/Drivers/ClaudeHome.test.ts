@@ -95,4 +95,23 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         ).toBe("noli-code");
       }),
   );
+
+  it.effect("puts an API-key account's key in place of whatever key the host carried", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped({ prefix: "noli-claude-home-" });
+      const host = { ANTHROPIC_API_KEY: "sk-ant-host", ANTHROPIC_BASE_URL: "https://proxy.test" };
+
+      const keyed = yield* mergeClaudeProcessEnvironment(
+        { homePath, enabled: true },
+        host,
+        "sk-ant-account",
+      );
+      expect(keyed.ANTHROPIC_API_KEY).toBe("sk-ant-account");
+      expect(keyed.ANTHROPIC_BASE_URL).toBeUndefined();
+
+      const signedIn = yield* mergeClaudeProcessEnvironment({ homePath, enabled: true }, host);
+      expect(signedIn.ANTHROPIC_API_KEY).toBeUndefined();
+    }),
+  );
 });
