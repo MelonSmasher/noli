@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 
 import { fallbackModelChain } from "./accountRouting.ts";
 import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
+import { AccountId, accountInstanceId } from "./accounts.ts";
 import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import {
@@ -286,6 +287,22 @@ describe("resolveProjectProviderInstanceEnabled", () => {
       },
     };
     expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
+  });
+
+  it("enables an account's instance, which settings never list, unless the project turns it off", () => {
+    const accountInstance = accountInstanceId(
+      AccountId.make("6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"),
+    );
+    expect(
+      resolveProjectProviderInstanceEnabled(DEFAULT_SERVER_SETTINGS, projectId, accountInstance),
+    ).toBe(true);
+    const settings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [projectId]: { providerInstances: { [accountInstance]: { enabled: false } } },
+      },
+    };
+    expect(resolveProjectProviderInstanceEnabled(settings, projectId, accountInstance)).toBe(false);
   });
 });
 

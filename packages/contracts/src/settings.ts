@@ -58,7 +58,7 @@ import {
   PreviewViewportSetting,
   PreviewZoomFactor,
 } from "./preview.ts";
-import { AccountId } from "./accounts.ts";
+import { AccountId, accountIdOfInstance } from "./accounts.ts";
 import {
   ProviderInstanceConfig,
   ProviderInstanceId,
@@ -1961,8 +1961,11 @@ const DEFAULT_ENABLED_DEFAULT_INSTANCES: ReadonlySet<ProviderInstanceId> = new S
   ANY_ACCOUNT_DRIVERS.map(anyAccountInstanceId),
 );
 
+// An account's instance comes from the account, not from settings: the registry builds one only for
+// an enabled account, so with no project override it is enabled.
 export const isUnconfiguredDefaultInstanceEnabled = (instanceId: ProviderInstanceId): boolean =>
-  DEFAULT_ENABLED_DEFAULT_INSTANCES.has(instanceId);
+  DEFAULT_ENABLED_DEFAULT_INSTANCES.has(instanceId) ||
+  accountIdOfInstance(instanceId) !== undefined;
 
 const defaultEnabledForDriver = (driver: ProviderDriverKind): boolean =>
   !DEFAULT_DISABLED_PROVIDER_DRIVERS.has(driver);
