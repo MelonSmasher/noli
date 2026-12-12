@@ -487,6 +487,17 @@ const rehearse = async (requested: string) => {
 };
 
 if (import.meta.main) {
+  // A machine that also runs promotions names a shared lock (NOLI_HEAVY_LOCK), so a scheduled
+  // rehearsal waits for a promotion instead of loading the machine under its tests.
+  const lock = process.env.NOLI_HEAVY_LOCK;
+  if (lock && !process.env.NOLI_HEAVY_LOCK_HELD) {
+    const held = NodeChildProcess.spawnSync(
+      "flock",
+      [lock, process.execPath, ...process.argv.slice(1)],
+      { stdio: "inherit", env: { ...process.env, NOLI_HEAVY_LOCK_HELD: "1" } },
+    );
+    process.exit(held.status ?? 1);
+  }
   const args = process.argv.slice(2);
   try {
     if (args[0] === "--rehearse") {

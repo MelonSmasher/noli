@@ -11,3 +11,5 @@ export XDG_STATE_HOME="$HOME/.cache/noli-t3-prototype/xdg/state"
 export XDG_RUNTIME_DIR="$HOME/.cache/noli-t3-prototype/xdg/run"
 unset BUN_INSTALL BUN_INSTALL_CACHE_DIR
 export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+# Promotions and upstream rehearsals take this lock in turn (promote.mjs, scripts/upstream-sync.ts).
+export NOLI_HEAVY_LOCK="$HOME/.cache/noli-t3-prototype/heavy.lock"

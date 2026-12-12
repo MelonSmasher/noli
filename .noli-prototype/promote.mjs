@@ -5,11 +5,22 @@
 // Logs, captures and report.json go to ~/.cache/noli-t3-prototype/promotion/<short sha>/, never
 // into the repository: the captures hold LAN addresses. Every step runs even after a failure;
 // the exit code is 1 when any step failed.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
+
+// Promotions and upstream rehearsals share one lock (NOLI_HEAVY_LOCK, set by env.sh), so a
+// scheduled rehearsal waits instead of loading the machine under a promotion's browser tests.
+if (process.env.NOLI_HEAVY_LOCK && !process.env.NOLI_HEAVY_LOCK_HELD) {
+  const held = spawnSync(
+    "flock",
+    [process.env.NOLI_HEAVY_LOCK, process.execPath, ...process.argv.slice(1)],
+    { stdio: "inherit", env: { ...process.env, NOLI_HEAVY_LOCK_HELD: "1" } },
+  );
+  process.exit(held.status ?? 1);
+}
 
 // The main checkout, even when this script is run from a linked worktree's copy.
 const MAIN = path.dirname(
