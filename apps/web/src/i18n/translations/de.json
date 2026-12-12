@@ -8038,7 +8038,7 @@
   "3a703b6967707a9a": "Unbekannter IndexedDB-Schreibfehler",
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
-  "3d972ff4e82a7a4a": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
+  "8d01d67c4d18bcdb": "Es ist kein Schlüsselbund verfügbar, daher kann sich Noli die Zugangsdaten dieser Verbindung nicht merken. Installiere und entsperre einen Secret-Service-Schlüsselbund (zum Beispiel GNOME Keyring oder KWallet) und versuche es dann erneut.",
   "fc37d0dc21caa8aa": [
     [
       "count",

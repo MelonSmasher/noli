@@ -8040,7 +8040,7 @@
   "3a703b6967707a9a": "Erro desconhecido de gravação do IndexedDB",
   "95f022c48452dc26": "Erro desconhecido de remoção do IndexedDB",
   "209af684ae725118": "Erro desconhecido de cursor do IndexedDB",
-  "3d972ff4e82a7a4a": "O armazenamento seguro do desktop não está disponível neste contexto do sistema.",
+  "8d01d67c4d18bcdb": "Nenhum chaveiro está disponível, então o Noli não consegue lembrar as credenciais desta conexão. Instale e desbloqueie um chaveiro do Secret Service (por exemplo, GNOME Keyring ou KWallet) e tente novamente.",
   "fc37d0dc21caa8aa": [
     [
       "count",

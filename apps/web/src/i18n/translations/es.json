@@ -8007,7 +8007,7 @@
   "3a703b6967707a9a": "Error de escritura desconocido de IndexedDB",
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
-  "3d972ff4e82a7a4a": "El almacenamiento seguro del escritorio no está disponible en este contexto del sistema.",
+  "8d01d67c4d18bcdb": "No hay ningún llavero disponible, así que Noli no puede recordar las credenciales de esta conexión. Instala y desbloquea un llavero de Secret Service (por ejemplo, GNOME Keyring o KWallet) y vuelve a intentarlo.",
   "fc37d0dc21caa8aa": [
     [
       "count",

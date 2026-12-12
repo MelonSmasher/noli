@@ -32,7 +32,14 @@ import {
   pullRequestRoutingPermissionFor,
 } from "@noli/client-runtime/connection";
 import { EnvironmentQueryStore } from "@noli/client-runtime/state/query-persistence";
-import { EnvironmentId, ServerConfig, ThreadId, VcsListRefsResult } from "@noli/contracts";
+import {
+  type DesktopBridge,
+  EnvironmentId,
+  ServerConfig,
+  ThreadId,
+  VcsListRefsResult,
+} from "@noli/contracts";
+import { errorI18nMessage, translatableDetail } from "@noli/client-runtime/errors";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -158,10 +165,19 @@ const PERSISTENCE_FAILURE = {
     msg`Could not clear environment: ${{ cause }}`,
 };
 
-function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: unknown) {
+// The desktop shell writes connection credentials only through an OS keyring (Electron safeStorage).
+const DESKTOP_KEYRING_UNAVAILABLE = msg(
+  "No keyring is available, so Noli cannot remember this connection's credentials. Install and unlock a Secret Service keyring (for example GNOME Keyring or KWallet), then try again.",
+);
+
+/** Keeps the keyring message whole, since a prefix would bury the step that fixes it. */
+export function persistenceError(operation: keyof typeof PERSISTENCE_FAILURE, cause: unknown) {
   return new Persistence.ConnectionPersistenceError({
     operation,
-    message: m(PERSISTENCE_FAILURE[operation]({ cause: String(cause) })),
+    message:
+      errorI18nMessage(cause)?.includes(DESKTOP_KEYRING_UNAVAILABLE) === true
+        ? m(DESKTOP_KEYRING_UNAVAILABLE)
+        : m(PERSISTENCE_FAILURE[operation]({ cause: String(cause) })),
   });
 }
 
@@ -535,31 +551,38 @@ export interface CatalogBackend {
   readonly quarantine?: (raw: string) => Effect.Effect<void, ConnectionTransientError>;
 }
 
+/** `setConnectionCatalog` resolves false when no OS keyring can encrypt the catalog. */
+export function makeDesktopCatalogBackend(
+  bridge: Pick<DesktopBridge, "getConnectionCatalog" | "setConnectionCatalog">,
+): CatalogBackend {
+  return {
+    read: Effect.tryPromise({
+      try: () => bridge.getConnectionCatalog(),
+      catch: (cause) => catalogError("load", cause),
+    }),
+    write: (raw) =>
+      Effect.tryPromise({
+        try: () => bridge.setConnectionCatalog(raw),
+        catch: (cause) => catalogError("save", cause),
+      }).pipe(
+        Effect.flatMap((stored) =>
+          stored
+            ? Effect.void
+            : Effect.fail(
+                new ConnectionTransientError({
+                  reason: "remote-unavailable",
+                  ...translatableDetail(DESKTOP_KEYRING_UNAVAILABLE),
+                }),
+              ),
+        ),
+      ),
+  };
+}
+
 function makeCatalogBackend(database: DatabaseHandle): CatalogBackend {
   const bridge = window.desktopBridge;
   if (bridge !== undefined) {
-    return {
-      read: Effect.tryPromise({
-        try: () => bridge.getConnectionCatalog(),
-        catch: (cause) => catalogError("load", cause),
-      }),
-      write: (raw) =>
-        Effect.tryPromise({
-          try: () => bridge.setConnectionCatalog(raw),
-          catch: (cause) => catalogError("save", cause),
-        }).pipe(
-          Effect.flatMap((stored) =>
-            stored
-              ? Effect.void
-              : Effect.fail(
-                  catalogError(
-                    "save",
-                    m(msg("Desktop secure storage is unavailable in this system context.")),
-                  ),
-                ),
-          ),
-        ),
-    };
+    return makeDesktopCatalogBackend(bridge);
   }
 
   return {

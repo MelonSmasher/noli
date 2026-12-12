@@ -8026,7 +8026,7 @@
   "3a703b6967707a9a": "Erreur d’écriture IndexedDB inconnue",
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
-  "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
+  "8d01d67c4d18bcdb": "Aucun trousseau n’est disponible : Noli ne peut donc pas mémoriser les identifiants de cette connexion. Installez et déverrouillez un trousseau Secret Service (par exemple GNOME Keyring ou KWallet), puis réessayez.",
   "fc37d0dc21caa8aa": [
     [
       "count",

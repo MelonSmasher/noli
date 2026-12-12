@@ -7959,7 +7959,7 @@
   "3a703b6967707a9a": "Okänt skrivfel i IndexedDB",
   "95f022c48452dc26": "Okänt borttagningsfel i IndexedDB",
   "209af684ae725118": "Okänt markörfel i IndexedDB",
-  "3d972ff4e82a7a4a": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
+  "8d01d67c4d18bcdb": "Ingen nyckelring är tillgänglig, så Noli kan inte komma ihåg den här anslutningens inloggningsuppgifter. Installera och lås upp en Secret Service-nyckelring (till exempel GNOME Keyring eller KWallet) och försök sedan igen.",
   "fc37d0dc21caa8aa": [
     "Markerade ",
     [

@@ -15,13 +15,15 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
 const textDecoder = new TextDecoder();
 const textEncoder = new TextEncoder();
+type Keyring = "available" | "unavailable" | "basic_text";
+
 // `key` models Electron's os_crypt key: replacing it orphans everything encrypted before.
-function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = null) {
+function layerSafeStorageFor(keyring: Keyring, key: Ref.Ref<string> | null = null) {
   const prefix = Effect.gen(function* () {
     return key === null ? "encrypted:" : `encrypted:${yield* Ref.get(key)}:`;
   });
   return Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
-    isEncryptionAvailable: Effect.succeed(available),
+    isEncryptionAvailable: Effect.succeed(keyring !== "unavailable"),
     encryptString: (value) =>
       prefix.pipe(Effect.map((current) => textEncoder.encode(`${current}${value}`))),
     decryptString: (value) => {
@@ -36,13 +38,14 @@ function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = n
         return decoded.slice(current.length);
       });
     },
-    selectedStorageBackend: Effect.succeedNone,
+    selectedStorageBackend:
+      keyring === "basic_text" ? Effect.succeedSome("basic_text") : Effect.succeedNone,
   } satisfies ElectronSafeStorage.ElectronSafeStorage["Service"]);
 }
 
 function layerFor(
   baseDir: string,
-  encryptionAvailable = true,
+  keyring: Keyring = "available",
   key: Ref.Ref<string> | null = null,
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
 ) {
@@ -61,7 +64,7 @@ function layerFor(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ NOLI_HOME: baseDir })),
     ),
   );
-  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, key);
+  const layerSafeStorage = layerSafeStorageFor(keyring, key);
   const layerDependencies = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorage,
@@ -74,14 +77,14 @@ function layerFor(
 
 const withStore = <A, E, R>(
   effect: Effect.Effect<A, E, R | DesktopConnectionCatalogStore.DesktopConnectionCatalogStore>,
-  encryptionAvailable = true,
+  keyring: Keyring = "available",
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({
       prefix: "noli-desktop-connection-catalog-test-",
     });
-    return yield* effect.pipe(Effect.provide(layerFor(baseDir, encryptionAvailable)));
+    return yield* effect.pipe(Effect.provide(layerFor(baseDir, keyring)));
   }).pipe(Effect.provide(NodeServices.layer));
 
 describe("DesktopConnectionCatalogStore", () => {
@@ -94,21 +97,65 @@ describe("DesktopConnectionCatalogStore", () => {
         const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
         const catalog = '{"schemaVersion":1,"targets":[]}';
 
-        assert.isTrue(yield* store.set(catalog));
+        yield* store.set(catalog);
         assert.deepStrictEqual(yield* store.get, Option.some(catalog));
       }),
     ),
   );
 
-  it.effect("does not persist when secure storage is unavailable", () =>
-    withStore(
-      Effect.gen(function* () {
-        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
-        assert.isFalse(yield* store.set("{}"));
-        assert.deepStrictEqual(yield* store.get, Option.none());
-      }),
-      false,
-    ),
+  const refusesToWriteWithoutKeyring = (
+    keyring: Exclude<Keyring, "available">,
+    reason: DesktopConnectionCatalogStore.DesktopConnectionCatalogStoreKeyringUnavailableError["reason"],
+  ) =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "noli-desktop-connection-catalog-test-",
+      });
+      const catalogPath = path.join(baseDir, "userdata", "connection-catalog.json");
+      const saved = '{"schemaVersion":1,"targets":[]}';
+      yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+        Effect.flatMap((store) => store.set(saved)),
+        Effect.provide(layerFor(baseDir)),
+      );
+      const original = yield* fileSystem.readFileString(catalogPath);
+      const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
+        Effect.provide(layerFor(baseDir, keyring)),
+      );
+
+      const error = yield* Effect.flip(store.set(emptyCatalog));
+
+      assert.deepStrictEqual(
+        error,
+        new DesktopConnectionCatalogStore.DesktopConnectionCatalogStoreKeyringUnavailableError({
+          reason,
+          catalogPath,
+        }),
+      );
+      assert.equal(
+        error.message,
+        `No OS keyring is available to encrypt the desktop connection catalog at ${catalogPath} (${reason}).`,
+      );
+      assert.equal(yield* fileSystem.readFileString(catalogPath), original);
+      return { store, saved };
+    }).pipe(Effect.provide(NodeServices.layer));
+
+  it.effect("keeps the saved catalog and refuses to write when safe storage is unavailable", () =>
+    Effect.gen(function* () {
+      const { store } = yield* refusesToWriteWithoutKeyring(
+        "unavailable",
+        "encryption-unavailable",
+      );
+      assert.deepStrictEqual(yield* store.get, Option.none());
+    }),
+  );
+
+  it.effect("refuses to write credentials with the basic_text backend's hardcoded key", () =>
+    Effect.gen(function* () {
+      const { store, saved } = yield* refusesToWriteWithoutKeyring("basic_text", "basic-text");
+      assert.deepStrictEqual(yield* store.get, Option.some(saved));
+    }),
   );
 
   it.effect("preserves a catalog encrypted with a lost key and starts a fresh one", () =>
@@ -120,11 +167,11 @@ describe("DesktopConnectionCatalogStore", () => {
       });
       const key = yield* Ref.make("original-key");
       const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
-        Effect.provide(layerFor(baseDir, true, key)),
+        Effect.provide(layerFor(baseDir, "available", key)),
       );
       const stateDir = path.join(baseDir, "userdata");
       const catalogPath = path.join(stateDir, "connection-catalog.json");
-      assert.isTrue(yield* store.set('{"schemaVersion":1,"targets":[]}'));
+      yield* store.set('{"schemaVersion":1,"targets":[]}');
       const original = yield* fileSystem.readFileString(catalogPath);
       yield* Ref.set(key, "regenerated-key");
 
@@ -146,7 +193,7 @@ describe("DesktopConnectionCatalogStore", () => {
       assert.equal((yield* findBackups).length, 1);
 
       const fresh = '{"schemaVersion":1,"targets":[],"profiles":[]}';
-      assert.isTrue(yield* store.set(fresh));
+      yield* store.set(fresh);
       assert.deepStrictEqual(yield* store.get, Option.some(fresh));
       assert.equal((yield* findBackups).length, 1);
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -173,15 +220,13 @@ describe("DesktopConnectionCatalogStore", () => {
         const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
         const catalogPath = path.join(environment.stateDir, "connection-catalog.json");
         // Unknown targets decode as skipped entries, so only a newer schema version is unreadable.
-        assert.isTrue(
-          yield* store.set(
-            '{"schemaVersion":2,"targets":[],"profiles":[],"credentials":[],"disabledEnvironmentIds":[]}',
-          ),
+        yield* store.set(
+          '{"schemaVersion":2,"targets":[],"profiles":[],"credentials":[],"disabledEnvironmentIds":[]}',
         );
         const original = yield* fileSystem.readFileString(catalogPath);
 
         yield* store.get;
-        assert.isTrue(yield* store.set(emptyCatalog));
+        yield* store.set(emptyCatalog);
 
         assert.isNotEmpty(yield* savedFilesHolding(environment.stateDir, original));
       }),

@@ -8907,7 +8907,7 @@
   "3a703b6967707a9a": "Nieznany błąd zapisu IndexedDB",
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
-  "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
+  "8d01d67c4d18bcdb": "Brak dostępnego pęku kluczy, więc Noli nie może zapamiętać danych uwierzytelniających tego połączenia. Zainstaluj i odblokuj pęk kluczy Secret Service (na przykład GNOME Keyring lub KWallet), a potem spróbuj ponownie.",
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [

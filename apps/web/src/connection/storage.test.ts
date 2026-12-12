@@ -83,6 +83,35 @@ describe("ConnectionStorage.makeCatalogStore", () => {
       expect((yield* first.readStored).disabledEnvironmentIds).toEqual([removed]);
     }),
   );
+
+  it.effect("a desktop without a keyring fails the save with one message that names the fix", () =>
+    Effect.gen(function* () {
+      const written: string[] = [];
+      const store = yield* ConnectionStorage.makeCatalogStore(
+        ConnectionStorage.makeDesktopCatalogBackend({
+          getConnectionCatalog: () => Promise.resolve(null),
+          setConnectionCatalog: (raw) => {
+            written.push(raw);
+            return Promise.resolve(false);
+          },
+        }),
+      );
+      const keyringMessage =
+        "No keyring is available, so Noli cannot remember this connection's credentials. Install and unlock a Secret Service keyring (for example GNOME Keyring or KWallet), then try again.";
+
+      const failure = yield* Effect.flip(store.update((document) => document));
+
+      expect(failure).toBeInstanceOf(ConnectionTransientError);
+      expect(failure.message).toBe(keyringMessage);
+      expect(ConnectionStorage.persistenceError("register-connection", failure)).toMatchObject({
+        _tag: "ConnectionPersistenceError",
+        operation: "register-connection",
+        message: keyringMessage,
+      });
+      expect(written).toHaveLength(1);
+      expect(yield* store.read).toEqual(emptyCatalog);
+    }),
+  );
 });
 
 describe("IndexedDB connection recovery", () => {

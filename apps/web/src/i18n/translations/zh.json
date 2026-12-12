@@ -7327,7 +7327,7 @@
   "3a703b6967707a9a": "未知的 IndexedDB 写入错误",
   "95f022c48452dc26": "未知的 IndexedDB 移除错误",
   "209af684ae725118": "未知的 IndexedDB 游标错误",
-  "3d972ff4e82a7a4a": "此系统环境下无法使用桌面安全存储。",
+  "8d01d67c4d18bcdb": "没有可用的密钥环，因此 Noli 无法记住此连接的凭据。请安装并解锁一个 Secret Service 密钥环（例如 GNOME Keyring 或 KWallet），然后重试。",
   "fc37d0dc21caa8aa": [
     "已搞定 ",
     [

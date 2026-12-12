@@ -115,6 +115,20 @@ export class DesktopConnectionCatalogStoreProtectionError extends Schema.TaggedE
   }
 }
 
+// The catalog holds bearer credentials, so it is never written without an OS keyring:
+// Chromium's `basic_text` backend encrypts with a key hardcoded in every build.
+export class DesktopConnectionCatalogStoreKeyringUnavailableError extends Schema.TaggedError<DesktopConnectionCatalogStoreKeyringUnavailableError>()(
+  "DesktopConnectionCatalogStoreKeyringUnavailableError",
+  {
+    reason: Schema.Literals(["encryption-unavailable", "basic-text"]),
+    catalogPath: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `No OS keyring is available to encrypt the desktop connection catalog at ${this.catalogPath} (${this.reason}).`;
+  }
+}
+
 export class DesktopConnectionCatalogStore extends Context.Service<
   DesktopConnectionCatalogStore,
   {
@@ -129,8 +143,10 @@ export class DesktopConnectionCatalogStore extends Context.Service<
     readonly set: (
       catalog: string,
     ) => Effect.Effect<
-      boolean,
-      DesktopConnectionCatalogStoreWriteError | DesktopConnectionCatalogStoreProtectionError
+      void,
+      | DesktopConnectionCatalogStoreWriteError
+      | DesktopConnectionCatalogStoreProtectionError
+      | DesktopConnectionCatalogStoreKeyringUnavailableError
     >;
   }
 >()("@noli/desktop/app/DesktopConnectionCatalogStore") {}
@@ -390,11 +406,19 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.withSpan("desktop.connectionCatalogStore.get")),
     set: Effect.fn("desktop.connectionCatalogStore.set")(function* (catalog) {
       if (!(yield* encryptionAvailable)) {
-        return false;
+        return yield* new DesktopConnectionCatalogStoreKeyringUnavailableError({
+          reason: "encryption-unavailable",
+          catalogPath,
+        });
+      }
+      if (Option.contains(yield* safeStorage.selectedStorageBackend, "basic_text")) {
+        return yield* new DesktopConnectionCatalogStoreKeyringUnavailableError({
+          reason: "basic-text",
+          catalogPath,
+        });
       }
       yield* keepUnreadableCatalog;
       yield* writeCatalog(catalog);
-      return true;
     }),
   });
 });

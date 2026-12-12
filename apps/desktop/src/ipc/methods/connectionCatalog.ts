@@ -16,12 +16,19 @@ export const getConnectionCatalog = DesktopIpc.makeIpcMethod({
   }),
 });
 
+/** Resolves false when no OS keyring can protect the catalog; the renderer explains why. */
 export const setConnectionCatalog = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
   payload: Schema.String,
   result: Schema.Boolean,
   handler: Effect.fn("desktop.ipc.connectionCatalog.set")(function* (catalog) {
     const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
-    return yield* store.set(catalog);
+    return yield* store.set(catalog).pipe(
+      Effect.as(true),
+      Effect.catchTags({
+        DesktopConnectionCatalogStoreKeyringUnavailableError: (error) =>
+          Effect.logWarning(error.message).pipe(Effect.as(false)),
+      }),
+    );
   }),
 });
