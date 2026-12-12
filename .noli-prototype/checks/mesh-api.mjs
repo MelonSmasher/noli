@@ -212,7 +212,6 @@ if (step === "pair" || step === "route") {
     ["GET", "/"],
     ["POST", "/oauth/token"],
     ["POST", "/api/auth/browser-session"],
-    ["GET", "/mcp"],
     ["POST", "/api/auth/pairing-token"],
   ]) {
     const response = await fetch(`${httpBaseUrl}${route}`, {
@@ -224,6 +223,15 @@ if (step === "pair" || step === "route") {
       `B's ${method} ${route} does not exist for a Mesh controller (${response.status})`,
     );
   }
+  // /mcp is open at the ingress for peer-link sessions only (plan 5.2); the controller's own
+  // Mesh session is refused there.
+  const mcp = await fetch(`${httpBaseUrl}/mcp`, {
+    headers: { authorization: `Bearer ${bearerToken}` },
+  });
+  assert(
+    mcp.status === 401 || mcp.status === 403,
+    `B's GET /mcp refuses a Mesh controller's own session (${mcp.status})`,
+  );
   const management = await fetch(`${httpBaseUrl}/api/mesh/status`, {
     headers: { authorization: `Bearer ${bearerToken}` },
   });
@@ -266,8 +274,8 @@ if (step === "revoke") {
   await sleep(500);
   const reopened = await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId });
   assert(
-    reopened.status === 409 && /refused this device/.test(reopened.json.detail),
-    `A's next route is refused: "${reopened.json?.detail}"`,
+    reopened.status === 409 && reopened.json?.reason === "denied",
+    `A's next route is refused as denied: "${reopened.json?.detail}"`,
   );
   const after = await fetch(`${httpBaseUrl}/api/auth/session`, {
     headers: { authorization: `Bearer ${bearerToken}` },

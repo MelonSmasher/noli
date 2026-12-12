@@ -40,6 +40,16 @@ const THREAD_TITLE = "Release launch check";
 const THREAD_ROW = "li[data-thread-item]";
 const COMPOSER = '[data-testid="composer-editor"]';
 const COMPOSER_TEXT = `document.querySelector(${JSON.stringify(COMPOSER)})?.textContent.trim() ?? ""`;
+/** The open thread as its sidebar key (`<environment>:<thread>`), or null off a thread route. */
+const ACTIVE_THREAD = String.raw`(() => {
+  const [, environment, thread] = /^#\/([^/?]+)\/([^/?]+)(?:\?.*)?$/.exec(location.hash) ?? [];
+  return environment && environment !== "draft" ? environment + ":" + thread : null;
+})()`;
+/** The sidebar key of the first thread row titled THREAD_TITLE. */
+const ROW_KEY = `[...document.querySelectorAll(${JSON.stringify(THREAD_ROW)})]
+  .find((row) => row.textContent.includes(${JSON.stringify(THREAD_TITLE)}))?.dataset.threadItem ?? null`;
+const SIDEBAR = `[...document.querySelectorAll(${JSON.stringify(THREAD_ROW)})]
+  .map((row) => ({ key: row.dataset.threadItem, text: row.innerText.trim() }))`;
 const RECOVERY_PHASES = ["interrupted", "relaunch_failed", "health_failed"];
 
 const { values } = NodeUtil.parseArgs({
@@ -676,6 +686,8 @@ async function qualify(target: UpdateTarget): Promise<void> {
   const sessions: DevTools[] = [];
   /** The window the current step drives; captured when the run fails. */
   let underTest: DevTools | undefined;
+  /** The thread that holds the draft, once the baseline has opened it. */
+  let threadKey: string | null = null;
   const attach = async (log: string): Promise<DevTools> => {
     const port = await until(
       "DevTools endpoint",
@@ -712,6 +724,24 @@ async function qualify(target: UpdateTarget): Promise<void> {
     session.evaluate<DesktopUpdateView>("window.desktopBridge.updates.getState()");
   const find = (session: DevTools, name: string, element: string, ms?: number) =>
     until(name, async () => (await session.evaluate<Point | null>(element)) ?? undefined, ms);
+  /** Opens a thread by its sidebar row over DevTools and waits for its route. */
+  const openThread = async (session: DevTools, key: string) => {
+    const cdp = await devtoolsInput(session);
+    await until(
+      `thread ${key} open`,
+      async () => {
+        await cdp.press("Escape");
+        const row = await session.evaluate<Point | null>(
+          locate(`${THREAD_ROW}[data-thread-item=${JSON.stringify(key)}]`, null),
+        );
+        if (row === null) return undefined;
+        await cdp.click(row);
+        await NodeTimersPromises.setTimeout(300);
+        return (await session.evaluate<string | null>(ACTIVE_THREAD)) === key ? true : undefined;
+      },
+      120_000,
+    );
+  };
 
   try {
     for (const dir of [...host.dirs, assets, NodePath.join(noliHome, "userdata")]) {
@@ -809,28 +839,60 @@ async function qualify(target: UpdateTarget): Promise<void> {
 
     const input = await host.input(session);
     const baselinePid = await until("baseline main process", () => host.main(), 60_000);
-    const row = await find(
-      session,
+    // Selecting the thread is setup, not what this proves, so it uses DevTools input; the draft
+    // and the update clicks below are the system's real input.
+    threadKey = await until(
       `"${THREAD_TITLE}" in the sidebar`,
-      locate(THREAD_ROW, THREAD_TITLE, false),
+      async () => (await session.evaluate<string | null>(ROW_KEY)) ?? undefined,
       180_000,
     );
-    await input.click(row);
-    const composer = await find(session, "empty composer", locate(COMPOSER, ""));
+    const thread = threadKey;
+    await openThread(session, thread);
+    console.log(`Draft thread: ${thread}`);
+
+    /** A real click that must change the app; retried once at freshly read coordinates. */
+    const realClick = async (name: string, element: string, landed: () => Promise<boolean>) => {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        const point = await find(session, name, element);
+        await input.click(point);
+        const hit = await until(name, async () => ((await landed()) ? true : undefined), 5_000)
+          .then(() => true)
+          .catch(() => false);
+        console.log(
+          `${name}: real click ${attempt} at (${Math.round(point.x)}, ${Math.round(point.y)}) of ${point.innerWidth}x${point.innerHeight} ${hit ? "landed" : "missed"}`,
+        );
+        if (hit) return;
+      }
+      throw new Error(`${name}: both real clicks missed`);
+    };
+
     // The verification launch reads the composer over DevTools, after the draft has survived
     // the update's relaunch and that build's restart.
     const marker = `draft-survived-desktop-update-${NodeCrypto.randomUUID()}`;
-    await input.click(composer);
+    await realClick("the thread's composer", locate(COMPOSER, ""), async () =>
+      session.evaluate<boolean>(
+        `!!document.activeElement?.closest(${JSON.stringify(COMPOSER)}) && (${ACTIVE_THREAD}) === ${JSON.stringify(thread)}`,
+      ),
+    );
     await input.type(marker);
-    await until("draft typed into the composer", async () =>
-      (await session.evaluate<string>(COMPOSER_TEXT)) === marker ? true : undefined,
-    );
+    await until(`draft typed into the composer of ${thread}`, async () => {
+      const active = await session.evaluate<string | null>(ACTIVE_THREAD);
+      if (active !== thread) throw new Fatal(`The draft was typed while ${active} was open`);
+      return (await session.evaluate<string>(COMPOSER_TEXT)) === marker ? true : undefined;
+    });
 
-    await input.click(
-      await find(session, "sidebar update notice", locate("button", `Update to ${version}`)),
+    await realClick(
+      "sidebar update notice",
+      locate("button", `Update to ${version}`),
+      async () =>
+        (await session.evaluate<Point | null>(locate("button", "Update and relaunch"))) !== null,
     );
-    await input.click(
-      await find(session, '"Update and relaunch" button', locate("button", "Update and relaunch")),
+    // The baseline may exit before it answers; a closed session counts as started.
+    await realClick('"Update and relaunch" button', locate("button", "Update and relaunch"), () =>
+      updateState(session).then(
+        (view) => view.operation !== null || view.failure !== null,
+        () => true,
+      ),
     );
 
     const phases: string[] = [];
@@ -913,18 +975,20 @@ async function qualify(target: UpdateTarget): Promise<void> {
     NodeAssert.equal(verified.currentVersion, version, "The installed app reports another version");
     NodeAssert.equal(verified.recovery, null, "The installed app shows a recovery notice");
     NodeAssert.equal(verified.failure, null, "The installed app shows an update failure");
-    // This step proves the draft persisted, not the input path, so it needs no window geometry.
-    const verifyInput = await devtoolsInput(verifySession);
-    await until("unsent draft restored after the relaunch", async () => {
-      await verifyInput.press("Escape");
-      const at = await verifySession.evaluate<Point | null>(
-        locate(THREAD_ROW, THREAD_TITLE, false),
-      );
-      if (at === null) return undefined;
-      await verifyInput.click(at);
-      await NodeTimersPromises.setTimeout(300);
-      return (await verifySession.evaluate<string>(COMPOSER_TEXT)) === marker ? true : undefined;
-    });
+    await openThread(verifySession, thread);
+    const restored = await until(
+      `the composer of ${thread}`,
+      async () => {
+        const text = await verifySession.evaluate<string>(COMPOSER_TEXT);
+        return text === marker ? text : undefined;
+      },
+      30_000,
+    ).catch(async () => verifySession.evaluate<string>(COMPOSER_TEXT));
+    NodeAssert.equal(
+      restored,
+      marker,
+      `The composer of thread ${thread} ("${THREAD_TITLE}") does not hold the unsent draft after the relaunch`,
+    );
     const extra = await host.extra();
     NodeAssert.deepEqual(violations, [], "The updater sent an unexpected request");
     await stopOwned(await host.main());
@@ -961,7 +1025,10 @@ async function qualify(target: UpdateTarget): Promise<void> {
         error: error instanceof Error ? error.message : String(error),
         update: await updateState(view).catch(String),
         url: await view.evaluate<string>("location.href").catch(String),
+        thread: threadKey,
+        activeThread: await view.evaluate<string | null>(ACTIVE_THREAD).catch(String),
         composer: await view.evaluate<string>(COMPOSER_TEXT).catch(String),
+        sidebar: await view.evaluate<unknown>(SIDEBAR).catch(String),
         text: await view.evaluate<string>("document.body.innerText.slice(0, 20000)").catch(String),
       };
       await NodeFSP.writeFile(at("failure-state.json"), `${JSON.stringify(state, null, 2)}\n`);
