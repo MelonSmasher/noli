@@ -21,7 +21,7 @@ describe("replaceTriagePlaybookLink", () => {
 
   it.each([
     ["spaces", "/Users/a b/My Data/triage-playbook.md"],
-    ["a Windows path", "C:\\Users\\a b\\t3 (dev)\\triage-playbook.md"],
+    ["a Windows path", "C:\\Users\\a b\\noli (dev)\\triage-playbook.md"],
   ])("replaces a link whose path has %s", (_name, path) => {
     expect(replaceTriagePlaybookLink(`${appPrompt(path)}It is slow.`, appPrompt(MACHINE_B))).toBe(
       `${appPrompt(MACHINE_B)}It is slow.`,

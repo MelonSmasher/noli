@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Runs the rendered launcher in a real shell.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the rendered launcher in a real shell.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -174,7 +174,7 @@ describe("renderCliShim", () => {
     const executable = "C:\\Apps\\R&whoami&X 100%\\!CHANNEL!\\Noli.exe";
     const script = renderCliShim({
       target: { kind: "windows", executable, entry: "C:\\Apps\\server.asar\\bin.mjs" },
-      shimPath: "C:\\Users\\José\\.noli\\bin\\t3.cmd",
+      shimPath: "C:\\Users\\José\\.noli\\bin\\noli.cmd",
       noliHome: "C:\\Users\\José\\.noli",
     });
     const lines = script.split("\r\n");
@@ -185,6 +185,6 @@ describe("renderCliShim", () => {
       (line) => line.includes("whoami") && !/"[^"]*whoami[^"]*"/.test(line),
     );
     expect(bare).toEqual([]);
-    expect(lines).toContain('set "NOLI_CLI_PATH=C:\\Users\\José\\.noli\\bin\\t3.cmd"');
+    expect(lines).toContain('set "NOLI_CLI_PATH=C:\\Users\\José\\.noli\\bin\\noli.cmd"');
   });
 });

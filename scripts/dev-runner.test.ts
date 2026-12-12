@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds real worktree layouts on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- builds real worktree layouts on disk.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -211,7 +211,7 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
 
         assert.equal(yield* homeFor("~/noli-dev"), path.join("/home/dev", "noli-dev"));
         assert.equal(yield* homeFor("~"), "/home/dev");
-        assert.equal(yield* homeFor("~\\t3-dev"), path.join("/home/dev", "noli-dev"));
+        assert.equal(yield* homeFor("~\\noli-dev"), path.join("/home/dev", "noli-dev"));
         assert.equal(yield* homeFor("  ~/noli-dev  "), path.join("/home/dev", "noli-dev"));
         assert.equal(yield* homeFor("~someone/noli-dev"), path.resolve("~someone/noli-dev"));
         assert.equal(yield* homeFor("relative/noli-dev"), path.resolve("relative/noli-dev"));

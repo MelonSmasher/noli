@@ -1,6 +1,10 @@
 import type { BrowserNavigationTarget, EnvironmentId, PreviewUrlResolution } from "@noli/contracts";
 import { isLoopbackHost, normalizePreviewUrl } from "@noli/shared/preview";
-import { isLocalLoopbackHost, isPrivateNetworkHost } from "@noli/shared/hostClassification";
+import {
+  isLocalLoopbackHost,
+  isPrivateNetworkHost,
+  isWildcardHost,
+} from "@noli/shared/hostClassification";
 
 import type { ConnectionTarget } from "@noli/client-runtime/connection";
 
@@ -72,7 +76,8 @@ const resolveLoopbackUrlOrThrow = (
 ): string => {
   const normalizedUrl = normalizePreviewUrl(rawUrl);
   const parsed = new URL(normalizedUrl);
-  if (tunnelled || !isLoopbackHost(parsed.hostname)) return normalizedUrl;
+  const host = parsed.hostname;
+  if (tunnelled || (!isLoopbackHost(host) && !isWildcardHost(host))) return normalizedUrl;
   const target = readPreparedConnection(environmentId)?.target;
   if (target && reachesEnvironmentLoopback(target)) return normalizedUrl;
   return resolveEnvironmentPortTarget(
