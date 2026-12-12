@@ -232,6 +232,43 @@ interface Input {
   press(key: "Escape"): Promise<void>;
 }
 
+/**
+ * Input.dispatchMouseEvent and insertText enter Chromium's input pipeline as trusted events
+ * and need no Accessibility permission or window geometry; focus emulation keeps an unfocused
+ * window typing.
+ */
+async function devtoolsInput(session: DevTools): Promise<Input> {
+  await session.call("Page.bringToFront");
+  await session.call("Emulation.setFocusEmulationEnabled", { enabled: true });
+  return {
+    async click({ x, y }) {
+      await session.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await session.call("Input.dispatchMouseEvent", {
+          type,
+          x,
+          y,
+          button: "left",
+          clickCount: 1,
+        });
+      }
+    },
+    async type(text) {
+      await session.call("Input.insertText", { text });
+    },
+    async press(key) {
+      for (const type of ["keyDown", "keyUp"]) {
+        await session.call("Input.dispatchKeyEvent", {
+          type,
+          key,
+          code: key,
+          windowsVirtualKeyCode: 27,
+        });
+      }
+    },
+  };
+}
+
 /** This run's private folder and the packages it qualifies. */
 interface Scratch {
   readonly root: string;
@@ -517,39 +554,7 @@ function macHost({ root, home, noliHome, old, candidate }: Scratch): Host {
         .filter((line) => line.startsWith("n"))
         .map((line) => line.slice(1));
     },
-    // Input.dispatchMouseEvent and insertText enter Chromium's input pipeline as trusted events
-    // and need no Accessibility permission; focus emulation keeps an unfocused window typing.
-    async input(session) {
-      await session.call("Page.bringToFront");
-      await session.call("Emulation.setFocusEmulationEnabled", { enabled: true });
-      return {
-        async click({ x, y }) {
-          await session.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-          for (const type of ["mousePressed", "mouseReleased"]) {
-            await session.call("Input.dispatchMouseEvent", {
-              type,
-              x,
-              y,
-              button: "left",
-              clickCount: 1,
-            });
-          }
-        },
-        async type(text) {
-          await session.call("Input.insertText", { text });
-        },
-        async press(key) {
-          for (const type of ["keyDown", "keyUp"]) {
-            await session.call("Input.dispatchKeyEvent", {
-              type,
-              key,
-              code: key,
-              windowsVirtualKeyCode: 27,
-            });
-          }
-        },
-      };
-    },
+    input: devtoolsInput,
     async installed() {
       const payload = await unpack(candidate, NodePath.join(root, "payload"));
       await run("/usr/bin/diff", ["-r", payload, bundle]).catch((error: Error) => {
@@ -669,6 +674,8 @@ async function qualify(target: UpdateTarget): Promise<void> {
   const tagPath = new URL(feedUrls(bases).asset(tag, "x")).pathname.slice(0, -2);
 
   const sessions: DevTools[] = [];
+  /** The window the current step drives; captured when the run fails. */
+  let underTest: DevTools | undefined;
   const attach = async (log: string): Promise<DevTools> => {
     const port = await until(
       "DevTools endpoint",
@@ -772,6 +779,7 @@ async function qualify(target: UpdateTarget): Promise<void> {
       [number | null, NodeJS.Signals | null]
     >;
     const session = await attach(logs[0]);
+    underTest = session;
     const offered = await until(
       "anonymous discovery of a self-installable offer",
       async () => {
@@ -897,6 +905,7 @@ async function qualify(target: UpdateTarget): Promise<void> {
     await stopOwned(relaunched);
     host.launch(logs[1], env);
     const verifySession = await attach(logs[1]);
+    underTest = verifySession;
     const verified = await until("installed version over DevTools", async () => {
       const view = await updateState(verifySession);
       return view.install.kind === "self" ? view : undefined;
@@ -904,7 +913,8 @@ async function qualify(target: UpdateTarget): Promise<void> {
     NodeAssert.equal(verified.currentVersion, version, "The installed app reports another version");
     NodeAssert.equal(verified.recovery, null, "The installed app shows a recovery notice");
     NodeAssert.equal(verified.failure, null, "The installed app shows an update failure");
-    const verifyInput = await host.input(verifySession);
+    // This step proves the draft persisted, not the input path, so it needs no window geometry.
+    const verifyInput = await devtoolsInput(verifySession);
     await until("unsent draft restored after the relaunch", async () => {
       await verifyInput.press("Escape");
       const at = await verifySession.evaluate<Point | null>(
@@ -940,6 +950,23 @@ async function qualify(target: UpdateTarget): Promise<void> {
     );
     console.log(`Qualified ${asset} (${sha}): ${offered.currentVersion} -> ${version}`);
   } catch (error) {
+    if (underTest !== undefined) {
+      const at = (name: string) => NodePath.join(NodePath.dirname(reportPath), name);
+      const view = underTest;
+      const shot = await view
+        .call<{ data: string }>("Page.captureScreenshot", { format: "png" })
+        .catch(() => null);
+      if (shot !== null) await NodeFSP.writeFile(at("failure-screenshot.png"), shot.data, "base64");
+      const state = {
+        error: error instanceof Error ? error.message : String(error),
+        update: await updateState(view).catch(String),
+        url: await view.evaluate<string>("location.href").catch(String),
+        composer: await view.evaluate<string>(COMPOSER_TEXT).catch(String),
+        text: await view.evaluate<string>("document.body.innerText.slice(0, 20000)").catch(String),
+      };
+      await NodeFSP.writeFile(at("failure-state.json"), `${JSON.stringify(state, null, 2)}\n`);
+      console.error(`--- failure capture: screenshot ${shot !== null}, state written`);
+    }
     const userLogs = NodePath.join(noliHome, "userdata/logs");
     const names = await NodeFSP.readdir(userLogs).catch(() => []);
     for (const file of [...logs, ...names.map((name) => NodePath.join(userLogs, name))]) {

@@ -96,3 +96,10 @@ jobs:
           name: update-qualification-darwin-aarch64-app
           path: ${{ runner.temp }}/qualification/update-qualification.json
           if-no-files-found: error
+      - name: Upload the qualification failure capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-failure-capture-darwin-aarch64-app
+          path: ${{ runner.temp }}/qualification/failure-*
+          if-no-files-found: ignore

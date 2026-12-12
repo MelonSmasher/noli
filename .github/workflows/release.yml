@@ -153,6 +153,13 @@ jobs:
           name: update-qualification-linux-x86_64-appimage
           path: ${{ runner.temp }}/qualification/update-qualification.json
           if-no-files-found: error
+      - name: Upload the qualification failure capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-failure-capture-linux-x86_64-appimage
+          path: ${{ runner.temp }}/qualification/failure-*
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: payloads-linux-x64
@@ -325,6 +332,13 @@ jobs:
           name: update-qualification-darwin-aarch64-app
           path: ${{ runner.temp }}/qualification/update-qualification.json
           if-no-files-found: error
+      - name: Upload the qualification failure capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-failure-capture-darwin-aarch64-app
+          path: ${{ runner.temp }}/qualification/failure-*
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: payloads-macos-arm64
