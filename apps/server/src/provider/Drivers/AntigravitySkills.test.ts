@@ -35,10 +35,10 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
       const path = yield* Path.Path;
       const input = yield* makeWorkspace();
       const roots = [
-        { directory: path.join(input.userHome, ".gemini", "config", "skills"), scope: "user" },
+        { directory: path.join(input.profileDirectory, "config", "skills"), scope: "user" },
         { directory: path.join(input.cwd, ".gemini", "skills"), scope: "project" },
         {
-          directory: path.join(input.userHome, ".gemini", "antigravity-cli", "skills"),
+          directory: path.join(input.profileDirectory, "antigravity-cli", "skills"),
           scope: "user",
         },
         { directory: path.join(input.cwd, ".agents", "skills"), scope: "project" },
@@ -227,7 +227,7 @@ it.layer(NodeServices.layer)("discoverAntigravitySkills", (it) => {
           "---\nname: tilde\n---\n",
         );
 
-        const globalConfigDir = path.join(input.userHome, ".gemini", "config");
+        const globalConfigDir = path.join(input.profileDirectory, "config");
         const inheritedConfigPath = path.join(input.userHome, "shared-skills.json");
         yield* fileSystem.makeDirectory(globalConfigDir, { recursive: true });
         yield* fileSystem.makeDirectory(path.join(input.cwd, ".agents"), { recursive: true });

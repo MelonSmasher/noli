@@ -18,27 +18,28 @@ test(
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const timestamp = DateTime.formatIso(yield* DateTime.now);
-        const piSessions = path.join(NOLI_HOME, "pi-history");
-        const codexHome = path.join(NOLI_HOME, "usage-codex");
-        const codexSessions = path.join(codexHome, "sessions");
+        // Usage reads only the homes Noli owns for each harness, under the server's state directory.
+        const providerHomes = path.join(NOLI_HOME, "userdata", "providers");
+        const claudeProject = path.join(providerHomes, "claude", "home", "projects", "usage-demo");
+        const codexSessions = path.join(providerHomes, "codex", "home", "sessions");
         const jsonLines = (entries: readonly unknown[]) =>
           entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n";
-        yield* fs.makeDirectory(piSessions, { recursive: true });
+        yield* fs.makeDirectory(claudeProject, { recursive: true });
         yield* fs.makeDirectory(codexSessions, { recursive: true });
         yield* fs.writeFileString(
-          path.join(piSessions, "session.jsonl"),
+          path.join(claudeProject, "session.jsonl"),
           jsonLines([
-            { type: "session", version: 3, id: "demo", timestamp, cwd: project },
             {
-              type: "message",
-              id: "reply",
-              parentId: null,
+              type: "assistant",
               timestamp,
+              sessionId: "demo",
+              requestId: "request",
+              cwd: project,
+              costUSD: 0.02,
               message: {
-                role: "assistant",
-                provider: "anthropic",
+                id: "reply",
                 model: "fixture-model",
-                usage: { input: 100, cost: { total: 0.02 } },
+                usage: { input_tokens: 100, output_tokens: 0 },
               },
             },
           ]),
@@ -59,36 +60,20 @@ test(
           ]),
         );
         const client = yield* rpcClient(NOLI_HOME, app.baseUrl ?? "");
-        const binaryPath = path.join(NOLI_HOME, "bin", "no-model");
-        yield* client["server.updateSettings"]({
-          patch: {},
-          providerInstanceMutation: {
-            operation: "upsert",
-            instanceId: ProviderInstanceId.make("pi"),
-            instance: {
-              driver: ProviderDriverKind.make("pi"),
-              enabled: true,
-              usageAccess: "allowed",
-              config: { binaryPath },
-              environment: [
-                { name: "PI_CODING_AGENT_SESSION_DIR", value: piSessions, sensitive: false },
-              ],
+        for (const driver of ["claudeAgent", "codex"]) {
+          yield* client["server.updateSettings"]({
+            patch: {},
+            providerInstanceMutation: {
+              operation: "upsert",
+              instanceId: ProviderInstanceId.make(driver),
+              instance: {
+                driver: ProviderDriverKind.make(driver),
+                enabled: true,
+                usageAccess: "allowed",
+              },
             },
-          },
-        });
-        yield* client["server.updateSettings"]({
-          patch: {},
-          providerInstanceMutation: {
-            operation: "upsert",
-            instanceId: ProviderInstanceId.make("usage-codex"),
-            instance: {
-              driver: ProviderDriverKind.make("codex"),
-              enabled: true,
-              usageAccess: "allowed",
-              config: { setupMode: "existing", binaryPath, homePath: codexHome },
-            },
-          },
-        });
+          });
+        }
       }).pipe(Effect.scoped),
     );
     await noli.open("/settings/general");

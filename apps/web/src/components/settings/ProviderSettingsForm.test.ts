@@ -38,12 +38,14 @@ describe("ProviderSettingsForm helpers", () => {
     const codex = providerClients.get(ProviderDriverKind.make("codex"));
     expect(codex).toBeDefined();
 
-    const homePath = deriveProviderSettingsFields(codex!).find((field) => field.key === "homePath");
-    expect(homePath).toBeDefined();
+    const launchArgs = deriveProviderSettingsFields(codex!).find(
+      (field) => field.key === "launchArgs",
+    );
+    expect(launchArgs).toBeDefined();
 
     const next = nextProviderConfigWithFieldValue(
-      { forkOwned: 1, homePath: "~/.codex-work" },
-      homePath!,
+      { forkOwned: 1, launchArgs: "--profile work" },
+      launchArgs!,
       "",
     );
 

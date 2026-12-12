@@ -14,7 +14,7 @@ import {
 } from "../../apps/server/src/textGeneration/TextGenerationPresets.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
 import { gradeEmptyBodyPrContent, gradePrContent, hasConventionalCommitPrefix } from "./grade.ts";
-import { evalCodexBinary } from "../shared/pathTools.ts";
+import { evalCodexBinary, evalCodexHome } from "../shared/pathTools.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -166,6 +166,7 @@ await Effect.runPromise(
       const generation = yield* CodexTextGeneration.makeCodexTextGeneration({
         ...decodeSettings({ launchArgs: fixture.launchArgs }),
         binaryPath: evalCodexBinary,
+        homePath: evalCodexHome,
       });
       for (let sample = 0; sample < 3; sample++) {
         const generated = yield* generation.generatePrContent({

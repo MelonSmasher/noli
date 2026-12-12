@@ -15,7 +15,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as CodexTextGeneration from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { threadTitleEvaluationCases } from "./cases.ts";
-import { evalCodexBinary, pathManagedToolStore } from "../shared/pathTools.ts";
+import { evalCodexBinary, evalCodexHome, pathManagedToolStore } from "../shared/pathTools.ts";
 import {
   formatThreadTitleContext,
   type ThreadTitleMessage,
@@ -71,6 +71,7 @@ await Effect.runPromise(
     const generation = yield* CodexTextGeneration.makeCodexTextGeneration({
       ...(yield* decodeSettings({})),
       binaryPath: evalCodexBinary,
+      homePath: evalCodexHome,
     });
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))

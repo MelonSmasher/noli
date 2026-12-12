@@ -18,7 +18,7 @@ import * as ServerConfig from "../../apps/server/src/config.ts";
 import { makeCodexTextGeneration } from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
 import { buildTranscriptionPostProcessingPrompt } from "../../apps/server/src/textGeneration/TranscriptionPostProcessing.ts";
 import { cases } from "./cases.ts";
-import { evalCodexBinary } from "../shared/pathTools.ts";
+import { evalCodexBinary, evalCodexHome } from "../shared/pathTools.ts";
 
 const { values } = NodeUtil.parseArgs({
   options: {
@@ -59,6 +59,7 @@ await Effect.runPromise(
     const service = yield* makeCodexTextGeneration({
       ...(yield* decodeSettings({})),
       binaryPath: evalCodexBinary,
+      homePath: evalCodexHome,
     });
     const baseline = values.baseline
       ? yield* fs.readFileString(values.baseline).pipe(Effect.flatMap(decodeResults))

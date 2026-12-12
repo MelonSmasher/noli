@@ -982,7 +982,10 @@ function layerClaudeAgentSdkReplay(
   );
 }
 
-/** Replays write recorded Bash output to task_started files under a scenario-owned CLAUDE_CODE_TMPDIR. */
+/**
+ * Replays write recorded Bash output to task_started files under a scenario-owned TMPDIR. Not
+ * CLAUDE_CODE_TMPDIR: Claude's environment drops every inherited CLAUDE_* variable.
+ */
 const writeReplayTaskOutputFiles = Effect.fn("ClaudeReplay.writeTaskOutputFiles")(function* (
   transcript: ClaudeAgentSdkReplayTranscript,
 ) {
@@ -1007,12 +1010,7 @@ const writeReplayTaskOutputFiles = Effect.fn("ClaudeReplay.writeTaskOutputFiles"
     const stderr = typeof result.stderr === "string" ? result.stderr : "";
     outputByToolUseId.set(toolResult.tool_use_id, `${result.stdout}${stderr}`);
   }
-  const root = claudeTaskOutputRoot(
-    { CLAUDE_CODE_TMPDIR: tmpRoot },
-    path,
-    null,
-    yield* HostProcess.Platform,
-  );
+  const root = claudeTaskOutputRoot({ TMPDIR: tmpRoot }, path, null, yield* HostProcess.Platform);
   for (const frame of frames) {
     if (frame.type !== "system" || frame.subtype !== "task_started") continue;
     if (frame.task_type !== "local_bash" || frame.is_backgrounded !== false) continue;
@@ -1055,7 +1053,7 @@ function layerClaudeProviderAdapterRegistryReplay(
           ).pipe(
             Effect.provideService(HostProcess.Environment, {
               ...process.env,
-              CLAUDE_CODE_TMPDIR: tmpRoot,
+              TMPDIR: tmpRoot,
             }),
             Effect.map((adapter) => [adapter]),
           ),

@@ -10,6 +10,9 @@ import * as ManagedToolStore from "../../apps/server/src/managedTools/ManagedToo
 /** `NOLI_EVAL_CODEX` names the codex executable; otherwise `codex` from PATH. */
 export const evalCodexBinary = process.env.NOLI_EVAL_CODEX?.trim() || "codex";
 
+/** The developer's own Codex home and sign-in: `CODEX_HOME`, otherwise `~/.codex`. */
+export const evalCodexHome = process.env.CODEX_HOME?.trim() || "~/.codex";
+
 /** Leases every tool by its bare name, so it runs from PATH. */
 export const pathManagedToolStore = Layer.mock(ManagedToolStore.ManagedToolStore)({
   currentDirectory: () => "",
