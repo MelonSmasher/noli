@@ -1,8 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Unpacking a gzip tar stream needs node:zlib and file descriptors at the adapter boundary.
 /**
- * Unpacks an update `.tar.gz` without trusting its paths: only entries below one top-level
- * folder the caller accepts, no absolute paths, no `..`, no links that leave that folder and no
- * writes through links. Refusals throw `UpdateArchiveError` with a stable code; callers word them.
+ * Unpacks an update `.tar.gz` below one accepted top-level folder: no absolute paths, no `..`,
+ * no links leaving that folder, no writes through links. Strict mode (managed tools) refuses all
+ * links and duplicates, caps entries and sizes, and keeps files owner-only and fsynced.
+ * Refusals throw `UpdateArchiveError` with a stable code; callers word them.
  */
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -28,6 +29,16 @@ const UpdateArchiveErrorCode = Schema.Literals([
   "unsupported_entry",
   /** No entry below an accepted top-level folder. */
   "empty",
+  /** Strict mode: a symbolic or hard link. */
+  "link",
+  /** Strict mode: a path that appears twice. */
+  "duplicate_entry",
+  /** Strict mode: more entries than allowed. */
+  "entry_limit",
+  /** Strict mode: one file larger than allowed. */
+  "file_limit",
+  /** Strict mode: more bytes in total than allowed. */
+  "total_limit",
 ]);
 type UpdateArchiveErrorCode = typeof UpdateArchiveErrorCode.Type;
 
@@ -149,28 +160,51 @@ function archiveSegments(raw: string): ReadonlyArray<string> | null {
 }
 
 /** Creates every parent below `root` and refuses to write through a link. */
-async function prepareParents(root: string, segments: ReadonlyArray<string>): Promise<void> {
+async function prepareParents(
+  root: string,
+  segments: ReadonlyArray<string>,
+  mode: number,
+): Promise<void> {
   let current = root;
   for (const segment of segments.slice(0, -1)) {
     current = NodePath.join(current, segment);
     const stat = await NodeFSP.lstat(current).catch(() => null);
-    if (stat === null) await NodeFSP.mkdir(current, { mode: 0o755 });
+    if (stat === null) await NodeFSP.mkdir(current, { mode });
     else if (!stat.isDirectory()) throw refuse("link_write", segments.join("/"));
   }
 }
 
+export interface StrictArchiveLimits {
+  readonly entries: number;
+  readonly fileBytes: number;
+  readonly totalBytes: number;
+}
+
+export const STRICT_ARCHIVE_LIMITS: StrictArchiveLimits = {
+  entries: 4096,
+  fileBytes: 1024 ** 3,
+  totalBytes: 2 * 1024 ** 3,
+};
+
+// Extended headers are read into memory; a real path or link name fits well below this.
+const STRICT_EXTENDED_HEADER_BYTES = 64 * 1024;
+
 /**
  * Unpacks `archivePath` into the empty folder `destination` and returns the path of the single
- * top-level folder it holds, which `acceptTop` must accept.
+ * top-level folder it holds, which `acceptTop` must accept. `strict` turns on strict mode.
  */
 export async function extractUpdateArchive(
   archivePath: string,
   destination: string,
   acceptTop: (name: string) => boolean,
+  strict?: StrictArchiveLimits,
 ): Promise<string> {
   const source = NodeFS.createReadStream(archivePath).pipe(NodeZlib.createGunzip());
   const reader = new ChunkReader((source as AsyncIterable<Buffer>)[Symbol.asyncIterator]());
   const files = new Set<string>();
+  const seen = new Set<string>();
+  let entries = 0;
+  let total = 0;
   let root: string | null = null;
   let pax: Record<string, string> = {};
   let longName: string | null = null;
@@ -192,6 +226,9 @@ export async function extractUpdateArchive(
       const padding = (512 - (size % 512)) % 512;
 
       if (type === "x" || type === "L" || type === "K") {
+        if (strict !== undefined && size > STRICT_EXTENDED_HEADER_BYTES) {
+          throw refuse("bad_extended_header");
+        }
         const data = (await reader.read(size + padding)) ?? Buffer.alloc(0);
         const body = data.subarray(0, size);
         if (type === "x") Object.assign(pax, parsePax(body));
@@ -206,6 +243,12 @@ export async function extractUpdateArchive(
         await reader.skip(size + padding);
         continue;
       }
+      if (strict !== undefined) {
+        entries += 1;
+        if (entries > strict.entries) throw refuse("entry_limit");
+        total += size;
+        if (total > strict.totalBytes) throw refuse("total_limit");
+      }
 
       const segments = archiveSegments(path);
       // AppleDouble metadata from macOS tar is not part of the payload.
@@ -217,24 +260,40 @@ export async function extractUpdateArchive(
       if (!acceptTop(top) || (root !== null && root !== top)) throw refuse("top_folder", path);
       root = top;
       const relative = segments.join("/");
+      if (strict !== undefined) {
+        if (seen.has(relative)) throw refuse("duplicate_entry", relative);
+        seen.add(relative);
+        if (type === "1" || type === "2") throw refuse("link", relative);
+        if (size > strict.fileBytes) throw refuse("file_limit", relative);
+      }
       const target = NodePath.join(destination, ...segments);
-      await prepareParents(destination, segments);
+      await prepareParents(destination, segments, strict === undefined ? 0o755 : 0o700);
       const mode = octal(header, 100, 8) & 0o777;
 
       switch (type) {
         case "5": {
           const existing = await NodeFSP.lstat(target).catch(() => null);
-          if (existing === null) await NodeFSP.mkdir(target, { mode: mode | 0o700 });
-          else if (!existing.isDirectory()) throw refuse("replaces_file", relative);
+          if (existing === null) {
+            await NodeFSP.mkdir(target, { mode: strict === undefined ? mode | 0o700 : 0o700 });
+          } else if (!existing.isDirectory()) throw refuse("replaces_file", relative);
           await reader.skip(size + padding);
           break;
         }
         case "0":
         case "\0":
         case "7": {
-          const handle = await NodeFSP.open(target, "wx", mode | 0o600);
+          const handle = await NodeFSP.open(
+            target,
+            "wx",
+            strict === undefined ? mode | 0o600 : 0o600,
+          );
           try {
             for await (const part of reader.take(size)) await handle.write(part);
+            if (strict !== undefined) {
+              // The open mode is narrowed by the umask; set the owner-only mode explicitly.
+              await handle.chmod((mode & 0o111) === 0 ? 0o600 : 0o700);
+              await handle.sync();
+            }
           } finally {
             await handle.close();
           }

@@ -727,6 +727,10 @@
     "./updateArchive": {
       "types": "./src/updateArchive.ts",
       "import": "./src/updateArchive.ts"
+    },
+    "./fsync": {
+      "types": "./src/fsync.ts",
+      "import": "./src/fsync.ts"
     }
   },
   "scripts": {

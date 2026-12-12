@@ -14,6 +14,7 @@ import * as NodeUtil from "node:util";
 
 import { DesktopUpdateStage } from "@noli/contracts";
 import { stripAppImageRuntimeEnv } from "@noli/shared/appImageRuntimeEnv";
+import { syncDir, syncFile } from "@noli/shared/fsync";
 import type { UpdateFeed } from "@noli/shared/updateFeed";
 import {
   checkPackage,
@@ -37,13 +38,7 @@ import {
   type UpdateInstall,
 } from "./UpdateChannel.ts";
 import { feedGet, isUpdateFetchError, overLimitMessage } from "./UpdateDiscovery.ts";
-import {
-  Attempt,
-  type LockedJournal,
-  type StagedPayload,
-  syncDir,
-  syncFile,
-} from "./UpdateJournal.ts";
+import { Attempt, type LockedJournal, type StagedPayload } from "./UpdateJournal.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 

@@ -228,7 +228,8 @@ function requestOnce(
 }
 
 /**
- * GETs `url` without credentials, proxy or referer, following at most three allowed redirects.
+ * GETs `url` without credentials, proxy or referer, following at most `maxRedirects` (three by
+ * default) allowed redirects; with none, any redirect is refused.
  * Throws `UpdateFeedError` on rate limits, errors and a declared length over `limit`.
  */
 export async function feedGet(
@@ -236,6 +237,7 @@ export async function feedGet(
   rawUrl: string,
   limit: number,
   signal: AbortSignal,
+  maxRedirects: number = MAX_REDIRECTS,
 ): Promise<NodeHttp.IncomingMessage> {
   let url = new URL(rawUrl);
   for (let redirects = 0; ; redirects++) {
@@ -252,7 +254,7 @@ export async function feedGet(
       const next = location === undefined ? null : URL.parse(location, url.href);
       if (
         next === null ||
-        redirects >= MAX_REDIRECTS ||
+        redirects >= maxRedirects ||
         !allowedRedirect(next, feed.qualificationPort)
       ) {
         throw feedError("redirect");

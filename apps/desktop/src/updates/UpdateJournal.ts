@@ -13,6 +13,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+import { syncDir, syncFile } from "@noli/shared/fsync";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
@@ -81,24 +82,6 @@ export function uuidV7(nowMs: number = Date.now()): string {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = bytes.toString("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
-export async function syncDir(path: string): Promise<void> {
-  const handle = await NodeFSP.open(path, "r");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-export async function syncFile(path: string): Promise<void> {
-  const handle = await NodeFSP.open(path, "r+");
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
 }
 
 type Flock = (fd: number) => boolean;

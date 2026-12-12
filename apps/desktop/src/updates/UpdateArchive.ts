@@ -40,6 +40,12 @@ function archiveMessage({ code, path: rawPath }: UpdateArchiveError): string {
     case "bad_hard_link":
       return m(msg`The update archive has a bad hard link: ${{ path }}`);
     case "unsupported_entry":
+    // Strict-mode refusals; the desktop extracts in the default mode and never sees them.
+    case "link":
+    case "duplicate_entry":
+    case "entry_limit":
+    case "file_limit":
+    case "total_limit":
       return m(msg`The update archive has an unsupported entry: ${{ path }}`);
     case "empty":
       return m(msg("The update archive holds no app bundle."));
