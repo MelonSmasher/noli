@@ -664,9 +664,11 @@ const rule = (pattern: RegExp, replacement: string, onlyIn?: RegExp): ContentRul
  */
 export const CONTENT_RULES: ReadonlyArray<ContentRule> = [
   // Repositories and organisation.
-  rule(/github\.com([/:])pingdotgg\/t3code\b/g, "github.com$1MelonSmasher/noli"),
-  rule(/\bpingdotgg\b/gi, "MelonSmasher"),
-  rule(/\bt3dotgg\b/g, "MelonSmasher"),
+  rule(/github\.com([/:])pingdotgg\/t3code\b/g, "github.com$1melonsmasher/noli"),
+  // Case is kept: code compares and lowercases owner names.
+  rule(/\bpingdotgg\b/g, "melonsmasher"),
+  rule(/\bPingdotgg\b/g, "MelonSmasher"),
+  rule(/\bt3dotgg\b/g, "melonsmasher"),
   rule(/\bT3 Tools,? Inc\.?/g, "MelonSmasher"),
   rule(/\bT3 Tools\b/g, "MelonSmasher"),
   // Hosts: every *.t3.codes host is Noli's.
@@ -684,18 +686,18 @@ export const CONTENT_RULES: ReadonlyArray<ContentRule> = [
   rule(/t3code/g, "noli"),
   // T3 as an identifier part or a word.
   rule(/(?<![A-Za-z0-9])T3(?=_)/g, "NOLI"),
-  rule(/(?<![A-Za-z0-9])t3(?=[_-])/g, "noli"),
-  rule(/(?<![A-Za-z0-9])t3(?=[A-Z])/g, "noli"),
+  rule(/(?<![A-Za-z0-9\\])t3(?=[_-])/g, "noli"),
+  rule(/(?<![A-Za-z0-9\\])t3(?=[A-Z])/g, "noli"),
   rule(/(?<![A-Za-z0-9])T3(?=[A-Z][a-z])/g, "Noli"),
   rule(/(?<![A-Za-z0-9])T3(?=[A-Z]{2})/g, "NOLI"),
-  rule(/(?<![A-Za-z0-9])t3(?=[a-z])/g, "noli"),
+  rule(/(?<![A-Za-z0-9\\])t3(?=[a-z])/g, "noli"),
   rule(/(?<=[a-z])T3(?![a-z0-9])/g, "Noli"),
   rule(/(?<![A-Za-z0-9])T3(?![A-Za-z0-9])/g, "Noli"),
   // Namespaced ids such as the ACP session option `_t3/session-mode`.
-  rule(/(?<![A-Za-z0-9])_t3(?=\/)/g, "_noli"),
+  rule(/(?<![A-Za-z0-9\\])_t3(?=\/)/g, "_noli"),
   rule(/(?<=\$)t3(?=:)/g, "noli"),
   // Bare t3: the command, the package, home and project directories, service keys, git refs.
-  rule(/(?<![A-Za-z0-9_$])t3(?![A-Za-z0-9_$])/g, "noli"),
+  rule(/(?<![A-Za-z0-9_$\\])t3(?![A-Za-z0-9_$])/g, "noli"),
 ];
 
 /**
@@ -707,7 +709,7 @@ export const SEQUENCE_SAFE_RULES: ReadonlyArray<ContentRule> = [
   rule(/(?<=[./"'`:])t3(?=\/)/g, "noli"),
   rule(/(?<=\/\.?)t3(?![A-Za-z0-9_$])/g, "noli"),
   rule(/(?<![A-Za-z0-9_$])\.t3(?![A-Za-z0-9_$])/g, ".noli"),
-  rule(/(?<![A-Za-z0-9_$])t3(?= [A-Za-z])/g, "noli"),
+  rule(/(?<![A-Za-z0-9_$\\])t3(?= [A-Za-z])/g, "noli"),
 ];
 
 /** A file counts its tees when bare `t2` appears in it. */

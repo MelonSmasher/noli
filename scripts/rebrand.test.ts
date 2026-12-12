@@ -11,7 +11,7 @@ describe("rebrandText", () => {
     ["https://app.t3.codes/threads/a", "https://app.noli.codes/threads/a"],
     [
       "https://github.com/pingdotgg/t3code/issues/1",
-      "https://github.com/MelonSmasher/noli/issues/1",
+      "https://github.com/melonsmasher/noli/issues/1",
     ],
     ["com.t3tools.t3code", "codes.noli"],
     ["/.well-known/t3/environment", "/.well-known/noli/environment"],
@@ -24,6 +24,7 @@ describe("rebrandText", () => {
     ],
     ["refs/t3/checkpoints", "refs/noli/checkpoints"],
     ["a T3 thread", "a Noli thread"],
+    ["Pingdotgg/T3code", "MelonSmasher/Noli"],
     [
       "// oxlint-disable-next-line t3code/no-low-value-comments",
       "// oxlint-disable-next-line noli/no-low-value-comments",
@@ -33,7 +34,7 @@ describe("rebrandText", () => {
   });
 
   it("leaves names that only contain the letters alone", () => {
-    for (const text of ["GPT3", "const ut3 = 1;", "T30 and t30", "rgb(0 0 0 / 0.3)"]) {
+    for (const text of ["GPT3", "const ut3 = 1;", "T30 and t30", String.raw`"Apples\t3\t"`]) {
       assert.strictEqual(rebrandText(text, "x.ts"), text);
     }
   });
