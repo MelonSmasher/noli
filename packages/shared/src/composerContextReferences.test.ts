@@ -513,7 +513,7 @@ describe("threadLinkContextReferences", () => {
       [
         "https://app.noli.codes/threads/env-1/t1",
         "<noli-thread://v2/env-1/t2>",
-        "[Written](https://app.noli.codes/threads/env-2/noli)",
+        "[Written](https://app.noli.codes/threads/env-2/t3)",
       ].join(" "),
       [],
       ({ threadId }) => (threadId === "t3" ? undefined : `Title ${threadId}`),

@@ -77,6 +77,8 @@ it.effect.each([
         ),
       );
       appListeners.get("browser-window-created")?.({}, main);
+      // The startup listener runs in its own fiber; let it see Ready before the failure arrives.
+      yield* Effect.yieldNow;
       yield* SubscriptionRef.set(state.primaryBackendStartup, {
         _tag: "Failing",
         reason: "Server failed before readiness",

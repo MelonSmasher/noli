@@ -169,7 +169,6 @@ export const ServerAuthDescriptor = Schema.Struct({
   bootstrapMethods: Schema.Array(ServerAuthBootstrapMethod),
   sessionMethods: Schema.Array(ServerAuthSessionMethod),
   sessionCookieName: TrimmedNonEmptyString,
-  /** Older servers omit this and authorize self-updates with orchestration:operate. */
 });
 export type ServerAuthDescriptor = typeof ServerAuthDescriptor.Type;
 
@@ -338,7 +337,6 @@ export type AuthClientSession = typeof AuthClientSession.Type;
 
 export const AuthAccessSnapshot = Schema.Struct({
   clientSessions: Schema.Array(AuthClientSession),
-  /** Older servers omit it; they have no device approval. */
 });
 export type AuthAccessSnapshot = typeof AuthAccessSnapshot.Type;
 

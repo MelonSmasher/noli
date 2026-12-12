@@ -245,7 +245,7 @@ describe("localKeepAliveEnvironmentIds", () => {
       bearerEntry(unsupportedLocal, desktopLocalConnectionId("wsl-old"), "http://127.0.0.1:4101", {
         unsupportedReason: "Server version mismatch",
       }),
-      bearerEntry(REMOTE, "direct-remote", "https://remote.example.com"),
+      bearerEntry(REMOTE, "direct-remote", "http://127.0.0.1:17001"),
     ]);
 
     expect(localKeepAliveEnvironmentIds(catalog)).toEqual([LOCAL, WSL]);
@@ -261,7 +261,7 @@ describe("localKeepAliveEnvironmentIds", () => {
 
     registry.set(
       catalogAtom,
-      catalogState([primaryEntry(LOCAL), bearerEntry(REMOTE, "remote", "https://example.test")]),
+      catalogState([primaryEntry(LOCAL), bearerEntry(REMOTE, "remote", "http://127.0.0.1:17001")]),
     );
     expect(registry.get(localIdsAtom)).toBe(first);
 
@@ -339,7 +339,7 @@ describe("createRunningThreadKeepAliveAtom", () => {
       catalogState([
         primaryEntry(LOCAL),
         bearerEntry(WSL, desktopLocalConnectionId("wsl-ubuntu"), "http://127.0.0.1:4100"),
-        bearerEntry(REMOTE, "direct-remote", "https://remote.example.com"),
+        bearerEntry(REMOTE, "direct-remote", "http://127.0.0.1:17001"),
       ]),
     ).pipe(Atom.keepAlive);
     const h = makeHarness(createLocalKeepAliveEnvironmentIdsAtom(catalogAtom));

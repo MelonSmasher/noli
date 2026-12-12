@@ -375,6 +375,7 @@ it.layer(
           const snapshot = yield* enrichProviderSnapshotWithVersionAdvisory(
             installedPackageToolProvider,
             capabilities,
+            { lookupLatest: true },
           );
           expect(snapshot.versionAdvisory?.latestVersion).toBe(fixture.latest);
           expect(probes).toBe(1);
@@ -742,6 +743,7 @@ it.layer(
         const provider = yield* enrichProviderSnapshotWithVersionAdvisory(
           installedPackageToolProvider,
           capabilities,
+          { lookupLatest: true },
         ).pipe(
           Effect.provideServiceEffect(
             ProviderLatestVersions.ProviderLatestVersions,
@@ -840,6 +842,7 @@ it.layer(
         const provider = yield* enrichProviderSnapshotWithVersionAdvisory(
           installedPackageToolProvider,
           capabilities,
+          { lookupLatest: true },
         ).pipe(
           Effect.provideServiceEffect(
             ProviderLatestVersions.ProviderLatestVersions,
@@ -899,6 +902,7 @@ it.layer(
         const provider = yield* enrichProviderSnapshotWithVersionAdvisory(
           installedPackageToolProvider,
           capabilities,
+          { lookupLatest: true },
         ).pipe(
           Effect.provideServiceEffect(
             ProviderLatestVersions.ProviderLatestVersions,

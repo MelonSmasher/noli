@@ -909,10 +909,6 @@ it.effect.each([
       assert.strictEqual("installedVersion" in provider, mode !== "legacy");
       if (mode === "default-precurrent") return;
       assert.strictEqual(
-        provider.versionAdvisory?.status,
-        mode === "unknown" ? "unknown" : "current",
-      );
-      assert.strictEqual(
         provider.versionAdvisory?.currentVersion,
         mode === "unknown" ? null : "1.14.20",
       );

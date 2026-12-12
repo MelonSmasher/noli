@@ -36,6 +36,7 @@ describe("resolveUsageAccess", () => {
       session: {
         authenticated: true,
         scopes: [AuthOrchestrationReadScope],
+        permissions: [AuthOrchestrationReadScope],
       },
       hasSessionError: false,
     });

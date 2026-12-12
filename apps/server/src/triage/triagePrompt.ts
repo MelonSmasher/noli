@@ -1,7 +1,5 @@
 import { serializeComposerFileLink } from "@noli/shared/composerTrigger";
 
-/** Keep TRIAGE_PLAYBOOK byte-identical to .github/triage/PLAYBOOK.md after unescaping backticks and backslashes. */
-
 export const TRIAGE_PLAYBOOK = `# Noli triage playbook
 
 You are a support engineer for Noli (https://github.com/melonsmasher/noli), working

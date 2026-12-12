@@ -9,8 +9,6 @@ import {
   resolveFilesystemReadAccess,
 } from "./filesystem.ts";
 
-const SPLIT_SCOPES_SERVER = { serverUpdateScope: "environment:maintain" } as const;
-
 describe("filesystem read access", () => {
   it.each([true])(
     "preserves a cached file grant offline with catalog ready=%s",
@@ -33,8 +31,16 @@ describe("filesystem read access", () => {
   );
 
   it.each([
-    { authenticated: true, scopes: [AuthOrchestrationReadScope], auth: SPLIT_SCOPES_SERVER },
-    { authenticated: false, scopes: [AuthFilesystemReadScope], auth: SPLIT_SCOPES_SERVER },
+    {
+      authenticated: true,
+      scopes: [AuthOrchestrationReadScope],
+      permissions: [AuthOrchestrationReadScope],
+    },
+    {
+      authenticated: false,
+      scopes: [AuthFilesystemReadScope],
+      permissions: [AuthFilesystemReadScope],
+    },
   ] as const)("does not infer file access from an ungranted session", (session) => {
     expect(
       resolveFilesystemReadAccess({
@@ -160,17 +166,16 @@ describe("browse navigation", () => {
 });
 
 describe("browse entry filtering", () => {
-  const entries = ["my-noli", "noli", "cotton", "Noli-old", ".noli", "docs"].map((name) => ({
-    name,
-    fullPath: `~/code/${name}`,
-  }));
+  const entries = ["my-nolicode", "nolicode", "cotton", "NoliCode-old", ".noli", "docs"].map(
+    (name) => ({ name, fullPath: `~/code/${name}` }),
+  );
   const names = (query: string) =>
     filterFilesystemBrowseEntries(entries, query).visibleEntries.map((entry) => entry.name);
 
   it("matches substrings and subsequences, best match first", () => {
-    expect(names("code")).toEqual(["noli", "Noli-old", "my-noli"]);
-    expect(names("nolic")).toEqual(["noli", "Noli-old", "my-noli"]);
-    expect(names("tcd")).toEqual(["noli", "Noli-old", "my-noli"]);
+    expect(names("code")).toEqual(["nolicode", "NoliCode-old", "my-nolicode"]);
+    expect(names("nolic")).toEqual(["nolicode", "NoliCode-old", "my-nolicode"]);
+    expect(names("ncd")).toEqual(["nolicode", "NoliCode-old", "my-nolicode"]);
     expect(names("xyz")).toEqual([]);
   });
 });

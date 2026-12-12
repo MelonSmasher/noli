@@ -83,8 +83,8 @@ const BEARER_PROFILE = new BearerConnectionProfile({
   connectionId: BEARER_TARGET.connectionId,
   environmentId: BEARER_TARGET.environmentId,
   label: BEARER_TARGET.label,
-  httpBaseUrl: "https://bearer.example.test",
-  wsBaseUrl: "wss://bearer.example.test",
+  httpBaseUrl: "http://127.0.0.1:4010",
+  wsBaseUrl: "ws://127.0.0.1:4010",
 });
 const BEARER_CREDENTIAL = new BearerConnectionCredential({
   token: "bearer-token",

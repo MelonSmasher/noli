@@ -992,7 +992,11 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       Effect.gen(function* () {
         const h = yield* makeHarness({
           config: { authMethod: "gemini-api-key", apiKey: "test-key" },
-          environment: [{ name: "PATH", value: "/nonexistent-noli-node-free-bin" }],
+          // The driver appends $HOME/.local/bin, where a host may keep its own Node.js.
+          environment: [
+            { name: "PATH", value: "/nonexistent-noli-node-free-bin" },
+            { name: "HOME", value: "/nonexistent-noli-node-free-home" },
+          ],
         });
         yield* h.instance.snapshot.refresh;
         const error = yield* h

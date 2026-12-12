@@ -938,12 +938,12 @@ describe("pooled account columns", () => {
         { ...weekly, usedPercent: 99 },
         { ...weekly, id: "seven_day_fable", usedPercent: 40 },
       ]),
-      { ...blocked, key: "codex", driver: ProviderDriverKind.make("codex") },
+      { ...blocked, key: "antigravity", driver: ProviderDriverKind.make("antigravity") },
     ];
     const snapshot = structuredClone(accounts);
-    const [claude, codex] = collectLimitPools(accounts, now);
+    const [claude, antigravity] = collectLimitPools(accounts, now);
     expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 1, 70]);
-    expect.soft(codex?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
+    expect.soft(antigravity?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
     expect(accounts).toEqual(snapshot);
   });
 

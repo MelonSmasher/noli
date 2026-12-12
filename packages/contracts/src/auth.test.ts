@@ -94,7 +94,7 @@ describe("authorization grants", () => {
 
     {
       label: "the parent on a server that predates the split",
-      session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
+      session: { authenticated: true, scopes: ["orchestration:operate"] },
       scope: "settings:write",
       expected: true,
     },
@@ -103,26 +103,26 @@ describe("authorization grants", () => {
       session: {
         authenticated: true,
         scopes: ["orchestration:operate"],
-        auth: { serverUpdateScope: "environment:maintain" },
+        permissions: ["orchestration:operate"],
       },
       scope: "settings:write",
       expected: false,
     },
     {
       label: "the exact scope regardless of server version",
-      session: { authenticated: true, scopes: ["settings:write"], auth: {} },
+      session: { authenticated: true, scopes: ["settings:write"] },
       scope: "settings:write",
       expected: true,
     },
     {
       label: "nothing for an unauthenticated session",
-      session: { authenticated: false, scopes: ["orchestration:operate"], auth: {} },
+      session: { authenticated: false, scopes: ["orchestration:operate"] },
       scope: "settings:write",
       expected: false,
     },
     {
       label: "no parent for scopes that were never split",
-      session: { authenticated: true, scopes: ["orchestration:operate"], auth: {} },
+      session: { authenticated: true, scopes: ["orchestration:operate"] },
       scope: "access:write",
       expected: false,
     },

@@ -102,7 +102,7 @@ vi.mock("../state/use-atom-query-runner", () => ({
           : AsyncResult.success({
               authenticated: true,
               scopes: [...(state.scopes.get(environmentId) ?? [])],
-              auth: { serverUpdateScope: "environment:maintain" },
+              permissions: [...(state.scopes.get(environmentId) ?? [])],
             }),
 }));
 vi.mock("../state/orchestration", () => ({

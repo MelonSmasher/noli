@@ -219,7 +219,9 @@ it.layer(NodeServices.layer)("ClaudeMaintenance", (it) => {
       );
       const maintenance = yield* resolve();
       const versions = yield* ProviderLatestVersions.make();
-      const enrich = enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenance).pipe(
+      const enrich = enrichProviderSnapshotWithVersionAdvisory(snapshot, maintenance, {
+        lookupLatest: true,
+      }).pipe(
         Effect.provideService(HttpClient.HttpClient, client),
         Effect.provideService(ProviderLatestVersions.ProviderLatestVersions, versions),
       );

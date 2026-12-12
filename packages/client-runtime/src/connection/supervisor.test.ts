@@ -79,8 +79,8 @@ const LAN_ROUTE = {
       connectionId: LAN_TARGET.connectionId,
       environmentId: TARGET.environmentId,
       label: TARGET.label,
-      httpBaseUrl: "http://192.168.1.10:3773/",
-      wsBaseUrl: "ws://192.168.1.10:3773/",
+      httpBaseUrl: "http://127.0.0.1:3773/",
+      wsBaseUrl: "ws://127.0.0.1:3773/",
     }),
   ),
 } satisfies ConnectionRoute;
@@ -1088,15 +1088,15 @@ describe("EnvironmentSupervisor routes", () => {
         target: new BearerConnectionTarget({
           environmentId: TARGET.environmentId,
           label: TARGET.label,
-          connectionId: "bearer:tailnet-dns",
+          connectionId: "bearer:stale-forward",
         }),
         profile: Option.some(
           new BearerConnectionProfile({
-            connectionId: "bearer:tailnet-dns",
+            connectionId: "bearer:stale-forward",
             environmentId: TARGET.environmentId,
             label: TARGET.label,
-            httpBaseUrl: "https://old-host.tail1234.ts.net:4001/",
-            wsBaseUrl: "wss://old-host.tail1234.ts.net:4001/",
+            httpBaseUrl: "http://127.0.0.1:4001/",
+            wsBaseUrl: "ws://127.0.0.1:4001/",
           }),
         ),
       };
@@ -1104,15 +1104,15 @@ describe("EnvironmentSupervisor routes", () => {
         target: new BearerConnectionTarget({
           environmentId: TARGET.environmentId,
           label: TARGET.label,
-          connectionId: "bearer:tailnet-ip",
+          connectionId: "bearer:fresh-forward",
         }),
         profile: Option.some(
           new BearerConnectionProfile({
-            connectionId: "bearer:tailnet-ip",
+            connectionId: "bearer:fresh-forward",
             environmentId: TARGET.environmentId,
             label: TARGET.label,
-            httpBaseUrl: "http://100.100.1.2:3773/",
-            wsBaseUrl: "ws://100.100.1.2:3773/",
+            httpBaseUrl: "http://127.0.0.1:4002/",
+            wsBaseUrl: "ws://127.0.0.1:4002/",
           }),
         ),
       };
@@ -1125,11 +1125,11 @@ describe("EnvironmentSupervisor routes", () => {
       const dnsAlive = yield* Ref.make(true);
       const harness = yield* makeHarness({
         checkRoute: (route) =>
-          connectionRouteId(route.target) === "bearer:tailnet-dns"
+          connectionRouteId(route.target) === "bearer:stale-forward"
             ? Ref.get(dnsAlive).pipe(Effect.map((alive) => (alive ? "answered" : "silent")))
             : Effect.succeed("answered"),
         checkHost: (prepared) =>
-          connectionRouteId(prepared.target) === "bearer:tailnet-dns"
+          connectionRouteId(prepared.target) === "bearer:stale-forward"
             ? Ref.get(dnsAlive).pipe(Effect.map((alive) => (alive ? "answered" : "silent")))
             : Effect.succeed("answered"),
         prepare: (_attempt, target) => Effect.succeed(preparedFor(target)),
@@ -1146,9 +1146,9 @@ describe("EnvironmentSupervisor routes", () => {
         connectionRouteId(
           Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target,
         ),
-      ).toBe("bearer:tailnet-dns");
+      ).toBe("bearer:stale-forward");
 
-      // The host's DNS name stops resolving while the existing WebSocket stays open.
+      // The first forward stops answering while the existing WebSocket stays open.
       yield* Ref.set(dnsAlive, false);
       yield* supervisor.checkHttpOrigin ?? Effect.fail("missing checkHttpOrigin");
 
@@ -1160,7 +1160,7 @@ describe("EnvironmentSupervisor routes", () => {
         connectionRouteId(
           Option.getOrThrow(yield* SubscriptionRef.get(supervisor.prepared)).target,
         ),
-      ).toBe("bearer:tailnet-ip");
+      ).toBe("bearer:fresh-forward");
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
@@ -1179,8 +1179,8 @@ describe("EnvironmentSupervisor routes", () => {
               connectionId: "bearer:primary",
               environmentId: TARGET.environmentId,
               label: TARGET.label,
-              httpBaseUrl: "https://primary.tail1234.ts.net:4001/",
-              wsBaseUrl: "wss://primary.tail1234.ts.net:4001/",
+              httpBaseUrl: "http://127.0.0.1:4001/",
+              wsBaseUrl: "ws://127.0.0.1:4001/",
             }),
           ),
         };
@@ -1195,8 +1195,8 @@ describe("EnvironmentSupervisor routes", () => {
               connectionId: "bearer:backup",
               environmentId: TARGET.environmentId,
               label: TARGET.label,
-              httpBaseUrl: "http://100.100.1.2:3773/",
-              wsBaseUrl: "ws://100.100.1.2:3773/",
+              httpBaseUrl: "http://127.0.0.1:4002/",
+              wsBaseUrl: "ws://127.0.0.1:4002/",
             }),
           ),
         };

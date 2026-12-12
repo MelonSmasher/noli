@@ -34,8 +34,8 @@ const BEARER_PROFILE = new BearerConnectionProfile({
   connectionId: BEARER_TARGET.connectionId,
   environmentId: ENVIRONMENT_ID,
   label: BEARER_TARGET.label,
-  httpBaseUrl: "https://remote.example.test",
-  wsBaseUrl: "wss://remote.example.test",
+  httpBaseUrl: "http://127.0.0.1:4001",
+  wsBaseUrl: "ws://127.0.0.1:4001",
 });
 const BEARER_CREDENTIAL = new BearerConnectionCredential({
   token: "bearer-token",
@@ -67,7 +67,7 @@ describe("ConnectionCatalogDocument", () => {
         profile: Option.some(
           new BearerConnectionProfile({
             ...BEARER_PROFILE,
-            httpBaseUrl: "https://different.example.test",
+            httpBaseUrl: "http://127.0.0.1:4002",
           }),
         ),
       };
@@ -78,7 +78,7 @@ describe("ConnectionCatalogDocument", () => {
           profile: Option.some(
             new BearerConnectionProfile({
               ...BEARER_PROFILE,
-              wsBaseUrl: "wss://different.example.test",
+              wsBaseUrl: "ws://127.0.0.1:4002",
             }),
           ),
         }),

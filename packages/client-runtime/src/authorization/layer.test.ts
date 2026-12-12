@@ -15,8 +15,8 @@ import * as ConnectionResolver from "../connection/resolver.ts";
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const ENDPOINT = {
-  httpBaseUrl: "https://environment.example.test",
-  wsBaseUrl: "wss://environment.example.test",
+  httpBaseUrl: "http://127.0.0.1:4001",
+  wsBaseUrl: "ws://127.0.0.1:4001",
 };
 const DESCRIPTOR = {
   environmentId: ENVIRONMENT_ID,

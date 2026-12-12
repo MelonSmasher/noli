@@ -242,8 +242,8 @@ describe("scoreThreadSearch", () => {
       [],
     );
     // Words with digits still forgive one.
-    expect(rankTitles("nolicoed", [thread("noli perf audit"), thread("Other")])).toEqual([
-      "noli perf audit",
+    expect(rankTitles("s3coed", [thread("s3code perf audit"), thread("Other")])).toEqual([
+      "s3code perf audit",
     ]);
     expect(rankTitles("oath2", [thread("Fix oauth2 redirect")])).toEqual(["Fix oauth2 redirect"]);
     // A typo beats a mid-word accident: "ilde" is "idle", not the middle of "Builder".

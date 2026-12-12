@@ -27,12 +27,12 @@ function direct(id: string, httpBaseUrl: string): ConnectionRoute {
   };
 }
 
-const LAN = direct("lan", "http://192.168.1.10:3773/");
-const TAILNET = direct("tailnet", "https://desk.tail1234.ts.net/");
+const LOOPBACK = direct("loopback", "http://127.0.0.1:3773/");
+const FORWARD = direct("forward", "http://127.0.0.1:4001/");
 
 describe("connection routes", () => {
   it("puts a newly paired route ahead of saved routes of the same kind", () => {
-    const pasted = direct("lan-2", "http://192.168.1.11:3773/");
-    expect(upsertRoute([LAN, TAILNET], pasted)).toEqual([pasted, LAN, TAILNET]);
+    const pasted = direct("localhost", "http://localhost:3773/");
+    expect(upsertRoute([LOOPBACK, FORWARD], pasted)).toEqual([pasted, LOOPBACK, FORWARD]);
   });
 });

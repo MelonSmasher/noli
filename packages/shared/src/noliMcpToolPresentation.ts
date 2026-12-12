@@ -536,9 +536,12 @@ function parseNoliMcpToolName(value: string): string | null {
     return namespaceMatch.groups.tool ?? null;
   }
 
-  const prefixed = /^(?:mcp[-_]{1,2})?noli[-_ ]?code(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
-  const candidate = prefixed?.groups?.tool ?? label;
-  if (Object.hasOwn(NOLI_MCP_TOOLS, candidate)) return candidate;
+  if (Object.hasOwn(NOLI_MCP_TOOLS, label)) return label;
+  // The MCP server is named "Noli", so a provider's "<server> <tool>" label has no "code" part;
+  // tool names start with `noli_` too, hence the exact match above.
+  const prefixed = /^(?:mcp[-_]{1,2})?noli(?:[-_ ]?code)?(?:__|[-_.:/ ])(?<tool>.+)$/i.exec(label);
+  const candidate = prefixed?.groups?.tool;
+  if (candidate !== undefined && Object.hasOwn(NOLI_MCP_TOOLS, candidate)) return candidate;
   // Thread-scoped server prefixes can contain underscores; choose the longest known tool-name suffix.
   if (!/^noli-code-/i.test(label)) return null;
   let longest: string | null = null;

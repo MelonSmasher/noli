@@ -983,7 +983,8 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
 ) {
   const remote = mode === "remote";
   const acceptEncoding = remote ? "zstd, gzip" : "identity";
-  const sessionSubject = "desktop-bootstrap";
+  // Only desktop-bootstrap sessions skip compression; a paired remote client negotiates it.
+  const sessionSubject = remote ? "one-time-token" : "desktop-bootstrap";
 
   return yield* Effect.scoped(
     Effect.gen(function* () {

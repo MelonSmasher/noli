@@ -61,7 +61,10 @@ describe("server ownership", () => {
             Effect.flip,
           );
           assert.equal(refused._tag, "ServerAlreadyRunningError");
-          assert.include(refused.message, "do not delete it while a server is running");
+          assert.include(
+            refused.message,
+            "Do not delete server-owner.sqlite while a server is running",
+          );
           assert.equal(yield* fs.readFileString(statePath), before);
         }),
       );

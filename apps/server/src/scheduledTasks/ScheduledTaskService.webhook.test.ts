@@ -291,6 +291,7 @@ it.effect("checks the configured signature and keeps the secret write-only", () 
       assert.deepEqual(task.schedule, {
         type: "webhook",
         signature: { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" },
+        maxDeliveryAgeMinutes: null,
       });
       assert.isTrue(task.webhook?.hasSecret);
 
@@ -447,7 +448,7 @@ it.effect.each(queuedDeliveryCases)(
           const end = span.end.bind(span);
           span.end = (...args) => {
             end(...args);
-            if (span.name === "ScheduledTaskService.releaseFailedDelivery") {
+            if (span.name === "ScheduledTaskService.releaseWebhookReplay") {
               Deferred.doneUnsafe(deliveryReleased, Effect.void);
             }
           };

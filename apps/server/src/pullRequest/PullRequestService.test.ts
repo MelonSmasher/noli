@@ -744,7 +744,7 @@ it.effect("reads a repository once when several worktrees share it", () =>
           id: "p2",
           title: "noli worktree",
           workspaceRoot: "/b",
-          repository: "PingDotGG/Noli",
+          repository: "MelonSmasher/Noli",
         }),
       ],
       providers: [

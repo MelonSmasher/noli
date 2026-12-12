@@ -444,7 +444,7 @@ it("keeps backslashes that CommonMark would read as escapes in prose Windows pat
   expect(render(String.raw`See C:\x and \*this\* and Note:\*that\*.`)).toBe(
     String.raw`See C:\x and *this* and Note:*that*.`,
   );
-  expect(render(String.raw`${"`"}C:\me\.t3${"`"} and C:\me\.noli`)).toBe(
+  expect(render(String.raw`${"`"}C:\me\.noli${"`"} and C:\me\.noli`)).toBe(
     String.raw`<code>C:\me\.noli</code> and C:\me\.noli`,
   );
 });

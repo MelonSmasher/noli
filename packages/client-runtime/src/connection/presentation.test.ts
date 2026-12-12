@@ -27,8 +27,8 @@ const ENTRY: ConnectionCatalogEntry = {
       connectionId: TARGET.connectionId,
       environmentId: TARGET.environmentId,
       label: TARGET.label,
-      httpBaseUrl: "https://environment.example.test",
-      wsBaseUrl: "wss://environment.example.test",
+      httpBaseUrl: "http://127.0.0.1:4001/",
+      wsBaseUrl: "ws://127.0.0.1:4001/",
     }),
   ),
   enabled: true,
@@ -66,20 +66,20 @@ describe("connection presentation", () => {
         ),
       };
     };
-    const lan = route("lan", "http://192.168.4.53:3773/");
-    const tailnet = route("tailnet", "http://100.115.1.44:3773/");
-    const serve = route("serve", "https://machine.tailnet.ts.net/");
+    const first = route("first", "http://127.0.0.1:4001/");
+    const second = route("second", "http://127.0.0.1:4002/");
+    const third = route("third", "http://localhost:4003/");
     const entry: ConnectionCatalogEntry = {
       ...ENTRY,
-      target: lan.target,
-      profile: lan.profile,
-      alternateRoutes: [tailnet, serve],
+      target: first.target,
+      profile: first.profile,
+      alternateRoutes: [second, third],
     };
 
-    expect(environmentMcpUrl({ entry, connectedTarget: tailnet.target })).toBe(
-      "http://100.115.1.44:3773/mcp",
+    expect(environmentMcpUrl({ entry, connectedTarget: second.target })).toBe(
+      "http://127.0.0.1:4002/mcp",
     );
-    expect(environmentMcpUrl({ entry })).toBe("http://192.168.4.53:3773/mcp");
+    expect(environmentMcpUrl({ entry })).toBe("http://127.0.0.1:4001/mcp");
   });
 
   it("distinguishes initial connection, reconnect, and retry errors", () => {

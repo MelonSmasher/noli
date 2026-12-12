@@ -368,29 +368,28 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
     }),
   );
 
-  it.effect(
-    "tells clients how updates are managed and refuses an update feed it cannot trust",
-    () =>
-      Effect.gen(function* () {
-        const base = { schemaVersion: 1, organization: "Example Corp" };
-        const updates = {
-          mode: "auto" as const,
-          feedUrl: "https://updates.example/noli",
-          allowNightly: false,
-        };
-        const policy = yield* loadFrom(JSON.stringify({ ...base, limits: { updates } }));
-        const { feedUrl: _feedUrl, ...clientUpdates } = updates;
-        assert.deepEqual(policy.summary?.limits, { updates: clientUpdates });
-        for (const invalid of [
-          { mode: "auto", feedUrl: "http://updates.example/noli" },
-          { mode: "manual" },
-          { mode: "sometimes" },
-          { mode: "auto", pinVersion: "1.2.3" },
-        ]) {
-          yield* loadFrom(JSON.stringify({ ...base, limits: { updates: invalid } })).pipe(
-            Effect.flip,
-          );
-        }
-      }),
+  // The updates key is inert until the updater reads it (port plan 5.1, 8), but it still validates.
+  it.effect("refuses an update feed it cannot trust", () =>
+    Effect.gen(function* () {
+      const base = { schemaVersion: 1, organization: "Example Corp" };
+      yield* loadFrom(
+        JSON.stringify({
+          ...base,
+          limits: {
+            updates: { mode: "auto", feedUrl: "https://updates.example/noli", allowNightly: false },
+          },
+        }),
+      );
+      for (const invalid of [
+        { mode: "auto", feedUrl: "http://updates.example/noli" },
+        { mode: "manual" },
+        { mode: "sometimes" },
+        { mode: "auto", pinVersion: "1.2.3" },
+      ]) {
+        yield* loadFrom(JSON.stringify({ ...base, limits: { updates: invalid } })).pipe(
+          Effect.flip,
+        );
+      }
+    }),
   );
 });
