@@ -20,6 +20,7 @@ import {
   REMOVED_PATHS,
   SEQUENCE_MARKER,
   SEQUENCE_SAFE_RULES,
+  UNFORMATTED_PATHS,
 } from "./lib/rebrand-table.ts";
 
 const TOOLS_ROOT = NodePath.resolve(import.meta.dirname, "..");
@@ -91,6 +92,22 @@ const readCatalogs = (dir: string): Map<string, Catalog> =>
 const rebrandMessage = (message: unknown, path: string): unknown =>
   JSON.parse(rebrandText(JSON.stringify(message), path));
 
+/** A message's identity for matching: adjacent text pieces joined, since JSX can split them. */
+const messageIdentity = (message: unknown): string => {
+  const join = (value: unknown): unknown => {
+    if (!Array.isArray(value)) return value;
+    const joined: Array<unknown> = [];
+    for (const item of value.map(join)) {
+      const last = joined.at(-1);
+      if (typeof item === "string" && typeof last === "string")
+        joined[joined.length - 1] = last + item;
+      else joined.push(item);
+    }
+    return joined.length === 1 && typeof joined[0] === "string" ? joined[0] : joined;
+  };
+  return JSON.stringify(join(message));
+};
+
 /**
  * `gt generate` keys each message by a hash of its English text, so a renamed message gets a new
  * key and an English seed in every locale. Carry the old translation over, renamed.
@@ -106,7 +123,25 @@ const rekeyCatalogs = (
   const gt = NodePath.join(TOOLS_ROOT, "apps/web/node_modules/.bin/gt");
   if (!NodeFS.existsSync(gt))
     throw new Error("rebrand: the gt CLI is not installed; run pnpm install");
-  NodeChildProcess.execFileSync(gt, ["generate"], { cwd: appDir, stdio: "pipe" });
+  // gt resolves imports while it scans, so a tree with no install borrows this checkout's,
+  // package by package; otherwise it finds fewer messages and the output depends on the machine.
+  const borrowed = trackedFiles(tree)
+    .filter((file) => file === "package.json" || file.endsWith("/package.json"))
+    .map((file) => NodePath.dirname(file))
+    .filter(
+      (dir) =>
+        !NodeFS.existsSync(NodePath.join(tree, dir, "node_modules")) &&
+        NodeFS.existsSync(NodePath.join(TOOLS_ROOT, dir, "node_modules")),
+    )
+    .map((dir) => NodePath.join(tree, dir, "node_modules"));
+  for (const link of borrowed) {
+    NodeFS.symlinkSync(NodePath.join(TOOLS_ROOT, NodePath.relative(tree, link)), link);
+  }
+  try {
+    NodeChildProcess.execFileSync(gt, ["generate"], { cwd: appDir, stdio: "pipe" });
+  } finally {
+    for (const link of borrowed) NodeFS.unlinkSync(link);
+  }
 
   const catalogDir = NodePath.join(tree, app.catalogs);
   const after = readCatalogs(catalogDir);
@@ -114,7 +149,7 @@ const rekeyCatalogs = (
   const newSource = after.get("en.json") ?? {};
   const oldKeyByRenamedSource = new Map<string, string>();
   for (const [key, message] of Object.entries(oldSource)) {
-    const renamed = JSON.stringify(rebrandMessage(message, app.catalogs));
+    const renamed = messageIdentity(rebrandMessage(message, app.catalogs));
     if (!oldKeyByRenamedSource.has(renamed)) oldKeyByRenamedSource.set(renamed, key);
   }
   for (const [name, catalog] of after) {
@@ -122,7 +157,7 @@ const rekeyCatalogs = (
     const old = before.get(name) ?? {};
     for (const [key, message] of Object.entries(catalog)) {
       const source = newSource[key];
-      const previousKey = key in old ? key : oldKeyByRenamedSource.get(JSON.stringify(source));
+      const previousKey = key in old ? key : oldKeyByRenamedSource.get(messageIdentity(source));
       if (previousKey === undefined || !(previousKey in old)) continue;
       const translated = old[previousKey];
       // An entry still holding its English seed stays a seed of the new English text.
@@ -132,12 +167,21 @@ const rekeyCatalogs = (
     }
     NodeFS.writeFileSync(NodePath.join(catalogDir, name), `${JSON.stringify(catalog, null, 2)}\n`);
   }
-  // Formatted with this checkout's tools and config, so a tree with no install of its own works.
+};
+
+const formatFiles = (tree: string, files: Iterable<string>) => {
   const formatter = NodePath.join(TOOLS_ROOT, "node_modules/.bin/vp");
-  NodeChildProcess.execFileSync(formatter, ["fmt", NodePath.resolve(catalogDir)], {
-    cwd: TOOLS_ROOT,
-    stdio: "pipe",
-  });
+  const paths = [...files]
+    .filter((file) => !UNFORMATTED_PATHS.some((pattern) => pattern.test(file)))
+    .toSorted()
+    .map((file) => NodePath.join(tree, file));
+  for (let start = 0; start < paths.length; start += 400) {
+    NodeChildProcess.execFileSync(
+      formatter,
+      ["fmt", "--no-error-on-unmatched-pattern", ...paths.slice(start, start + 400)],
+      { cwd: TOOLS_ROOT, stdio: "pipe", maxBuffer: 1 << 26 },
+    );
+  }
 };
 
 export const rebrandTree = (tree: string) => {
@@ -165,6 +209,7 @@ export const rebrandTree = (tree: string) => {
   }
 
   const remaining = files.filter((file) => !isRemoved(file));
+  const rewritten = new Set<string>();
   for (const file of remaining) {
     if (isKept(file) || I18N_APPS.some((app) => file.startsWith(`${app.catalogs}/`))) continue;
     const absolute = NodePath.join(tree, file);
@@ -177,7 +222,9 @@ export const rebrandTree = (tree: string) => {
     if (binary) continue;
     const text = bytes.toString("utf8");
     const renamed = rebrandText(text, file);
-    if (renamed !== text) NodeFS.writeFileSync(absolute, renamed);
+    if (renamed === text) continue;
+    NodeFS.writeFileSync(absolute, renamed);
+    rewritten.add(file);
   }
 
   const moves = remaining
@@ -194,6 +241,22 @@ export const rebrandTree = (tree: string) => {
     NodeFS.renameSync(NodePath.join(tree, from), NodePath.join(tree, to));
   }
   for (const [from] of moves) pruneEmptyParents(from);
+  for (const [from, to] of moves) if (rewritten.delete(from)) rewritten.add(to);
+
+  // Renamed text changes line lengths, so every rewritten file is formatted, and both sides of
+  // every merge (renamed upstream and the fork) are formatted the same way. This checkout's
+  // config does it, because a renamed upstream tree cannot load its own. Sources are formatted
+  // before the catalogs are generated: formatting can move whitespace inside a message.
+  formatFiles(tree, rewritten);
+  for (const app of I18N_APPS) {
+    rekeyCatalogs(tree, app, catalogsBefore.get(app.dir) ?? new Map());
+    formatFiles(
+      tree,
+      NodeFS.readdirSync(NodePath.join(tree, app.catalogs)).map(
+        (name) => `${app.catalogs}/${name}`,
+      ),
+    );
+  }
 
   // pnpm pins the pnpmfile by checksum, and the rules rewrite its comments.
   const pnpmfile = NodePath.join(tree, ".pnpmfile.cjs");
@@ -208,8 +271,6 @@ export const rebrandTree = (tree: string) => {
       lock.replace(/^pnpmfileChecksum: sha256-\S+$/m, `pnpmfileChecksum: sha256-${digest}`),
     );
   }
-
-  for (const app of I18N_APPS) rekeyCatalogs(tree, app, catalogsBefore.get(app.dir) ?? new Map());
 };
 
 if (import.meta.main) {

@@ -53,7 +53,9 @@ export const REMOVED_PATHS: ReadonlyArray<string> = [
   "TRADEMARK.md",
   "apps/desktop/src/app/DesktopClerk.test.ts",
   "apps/desktop/src/app/DesktopClerk.ts",
+  "apps/desktop/src/app/DesktopLegacyLocalStorage.ts",
   "apps/desktop/src/app/DesktopPreReadyFileSystem.ts",
+  "apps/desktop/src/app/chromiumLocalStorage.ts",
   "apps/desktop/src/backend/DesktopNetworkInterfaces.ts",
   "apps/desktop/src/backend/DesktopServerExposure.test.ts",
   "apps/desktop/src/backend/DesktopServerExposure.ts",
@@ -65,11 +67,14 @@ export const REMOVED_PATHS: ReadonlyArray<string> = [
   "apps/desktop/src/electron/ElectronUpdaterDeb.test.ts",
   "apps/desktop/src/ipc/SshOnboardingClaims.test.ts",
   "apps/desktop/src/ipc/SshOnboardingClaims.ts",
+  "apps/desktop/src/ipc/methods/legacyLocalStorage.ts",
   "apps/desktop/src/ipc/methods/localEnvironment.test.ts",
   "apps/desktop/src/ipc/methods/serverExposure.ts",
   "apps/desktop/src/ipc/methods/sshEnvironment.test.ts",
   "apps/desktop/src/ipc/methods/sshEnvironment.ts",
   "apps/desktop/src/ipc/methods/updates.ts",
+  "apps/desktop/src/legacyLocalStorageMerge.test.ts",
+  "apps/desktop/src/legacyLocalStorageMerge.ts",
   "apps/desktop/src/settings/DesktopSavedEnvironments.test.ts",
   "apps/desktop/src/settings/DesktopSavedEnvironments.ts",
   "apps/desktop/src/ssh/",
@@ -598,6 +603,23 @@ export const KEPT_PATHS: ReadonlyArray<RegExp> = [
   /^scripts\/lib\/rebrand-table\.ts$/,
 ];
 
+/**
+ * Rewritten files the rename does not format: the repository's own formatter ignores these
+ * (`fmt.ignorePatterns` in vite.config.ts), or formats them with an override that applies only
+ * inside this checkout.
+ */
+export const UNFORMATTED_PATHS: ReadonlyArray<RegExp> = [
+  /(^|\/)pnpm-lock\.yaml$/,
+  /(^|\/)routeTree\.gen\.ts$/,
+  /\.graphql\.ts$/,
+  /\.tsbuildinfo$/,
+  /^packages\/source-control-github\/schema\//,
+  /^apps\/server\/schema\//,
+  /\.icon\//,
+  /^\.macroscope\/ignore\.md$/,
+  /^\.devcontainer\/devcontainer\.json$/,
+];
+
 /** Files whose content is never rewritten: images, fonts, archives and other binary payloads. */
 export const BINARY_EXTENSIONS: Readonly<Record<string, true>> = {
   ".bin": true,
@@ -714,4 +736,5 @@ export const isOpaqueToken = (token: string): boolean =>
 /** Translation catalogs: keyed by a hash of the English text, so they are re-keyed, not rewritten. */
 export const I18N_APPS: ReadonlyArray<{ readonly dir: string; readonly catalogs: string }> = [
   { dir: "apps/web", catalogs: "apps/web/src/i18n/translations" },
+  { dir: "apps/desktop", catalogs: "apps/desktop/src/i18n/translations" },
 ];
