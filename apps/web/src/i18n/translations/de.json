@@ -20598,5 +20598,30 @@
   "daceefdee0d792a7": "Keine Sender gefunden.",
   "a3e1e5a9fd02432f": "Visualisierung nicht verfügbar",
   "4c86c2b8e027cf36": "Suche bereitgestellt von Radio Browser.",
-  "c283a512705114ca": "radio musik stream sender seitenleiste"
+  "c283a512705114ca": "radio musik stream sender seitenleiste",
+  "888cd508d79b0bce": "Das Konto konnte nicht hinzugefügt werden.",
+  "ae99fd45981be062": [
+    ["agent"],
+    " wurde nicht rechtzeitig gestartet. Prüfe es unter Einstellungen → Anbieter."
+  ],
+  "99dc2bc33b72657d": "Konten",
+  "f73cd9cd646f9a50": "Konto wird hinzugefügt…",
+  "29f3a698aa0c4d96": "Der erste Start von Antigravity dauert etwa eine Minute.",
+  "d7dfe9950b0d02a1": "Noch kein Konto",
+  "552fd967bc6d05a7": [["agent"], "-Konto hinzufügen"],
+  "a675848cc139762d": "Von deiner Flotte geteilt. Seine Anmeldung ist noch nicht angekommen, du kannst dich also stattdessen hier anmelden.",
+  "5ce41cc08be03467": "Von deiner Flotte geteilt, wartet auf seine Anmeldung",
+  "3b8b5b28ed35e2ed": "Diese Verbindung kann keine Konten hinzufügen.",
+  "abbf474112d6e598": "Jedes Konto, das du hinzufügst, meldet sich unten unter Agenten an.",
+  "3621b68bdaed7854": "Übersprungen",
+  "a86d411b8dac1ef2": [["tool"], " installieren"],
+  "d718b893c52e2edb": "Diese Verbindung kann keine Werkzeuge installieren.",
+  "b38a9d8fd521a1ff": "Ausgewählte installieren",
+  "ca4c9a2f87404e30": "Rechner",
+  "634a69685b45b97c": "Vorerst nur dieser Rechner",
+  "634233cb24631927": "Koppel deine anderen Rechner jederzeit unter Einstellungen → Umgebungen.",
+  "99afc08c92e06e61": "Dieser Rechner in Noli Mesh",
+  "a2e4420b1750fcd9": "Diese Verbindung kann Noli Mesh nicht ändern.",
+  "ea99ab5f1a40eacf": "Noli Mesh einrichten",
+  "104939bf5a838916": "Vorerst nur dieser Rechner"
 }

@@ -20458,5 +20458,30 @@
   "daceefdee0d792a7": "Inga stationer hittades.",
   "a3e1e5a9fd02432f": "Visualiseringen är inte tillgänglig",
   "4c86c2b8e027cf36": "Sökning tillhandahålls av Radio Browser.",
-  "c283a512705114ca": "radio musik ström station sidofält"
+  "c283a512705114ca": "radio musik ström station sidofält",
+  "888cd508d79b0bce": "Kontot kunde inte läggas till.",
+  "ae99fd45981be062": [
+    ["agent"],
+    " startade inte i tid. Kontrollera det under Inställningar → Leverantörer."
+  ],
+  "99dc2bc33b72657d": "Konton",
+  "f73cd9cd646f9a50": "Lägger till kontot…",
+  "29f3a698aa0c4d96": "Första starten av Antigravity tar ungefär en minut.",
+  "d7dfe9950b0d02a1": "Inget konto än",
+  "552fd967bc6d05a7": ["Lägg till ", ["agent"], "-konto"],
+  "a675848cc139762d": "Delat från din flotta. Inloggningen har inte kommit än, så du kan logga in här i stället.",
+  "5ce41cc08be03467": "Delat från din flotta, väntar på sin inloggning",
+  "3b8b5b28ed35e2ed": "Den här anslutningen kan inte lägga till konton.",
+  "abbf474112d6e598": "Varje konto du lägger till loggar in under Agenter nedan.",
+  "3621b68bdaed7854": "Hoppades över",
+  "a86d411b8dac1ef2": ["Installera ", ["tool"]],
+  "d718b893c52e2edb": "Den här anslutningen kan inte installera verktyg.",
+  "b38a9d8fd521a1ff": "Installera valda",
+  "ca4c9a2f87404e30": "Datorer",
+  "634a69685b45b97c": "Bara den här datorn för tillfället",
+  "634233cb24631927": "Para ihop dina andra datorer när som helst under Inställningar → Miljöer.",
+  "99afc08c92e06e61": "Den här datorn i Noli Mesh",
+  "a2e4420b1750fcd9": "Den här anslutningen kan inte ändra Noli Mesh.",
+  "ea99ab5f1a40eacf": "Konfigurera Noli Mesh",
+  "104939bf5a838916": "Bara den här datorn för tillfället"
 }

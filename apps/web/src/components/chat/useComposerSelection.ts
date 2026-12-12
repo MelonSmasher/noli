@@ -40,6 +40,7 @@ import {
   deriveLockedProvider,
   makeModelDisabledReason,
 } from "../ChatView.logic";
+import { providerSetupTarget } from "../../firstRun/providerSetupTarget";
 interface ComposerSelectionInput {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
@@ -120,10 +121,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const handleRuntimeModeChangeStable = useStableCallback(handleRuntimeModeChange);
 
   const openProviderSetup = (instanceId: ProviderInstanceId) => {
-    void navigate({
-      to: "/settings/providers",
-      search: { environmentId, instanceId },
-    });
+    void navigate(providerSetupTarget(environmentId, instanceId, providerStatuses));
   };
   const openProviderSetupStable = useStableCallback(openProviderSetup);
 

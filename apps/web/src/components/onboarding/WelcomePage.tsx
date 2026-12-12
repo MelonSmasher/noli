@@ -43,6 +43,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
+import { FirstRunSteps } from "../../firstRun/FirstRunSteps";
 import {
   groupOnboardingProjects,
   partitionOnboardingProjects,
@@ -275,6 +276,12 @@ export function WelcomePage({
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
+            <FirstRunSteps
+              environmentId={environmentId}
+              isPrimary={isPrimary}
+              setupInstanceId={setupInstanceId}
+              onImportSourceEnabled={() => scans[0]?.refresh()}
+            />
             <AgentsSection
               environmentId={environmentId}
               label={label}

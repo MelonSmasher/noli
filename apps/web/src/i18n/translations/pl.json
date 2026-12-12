@@ -22067,5 +22067,30 @@
   "daceefdee0d792a7": "Nie znaleziono stacji.",
   "a3e1e5a9fd02432f": "Wizualizacja niedostępna",
   "4c86c2b8e027cf36": "Wyszukiwanie zapewnia Radio Browser.",
-  "c283a512705114ca": "radio muzyka strumień stacja panel boczny"
+  "c283a512705114ca": "radio muzyka strumień stacja panel boczny",
+  "888cd508d79b0bce": "Nie udało się dodać konta.",
+  "ae99fd45981be062": [
+    ["agent"],
+    " nie uruchomił się na czas. Sprawdź to w Ustawienia → Dostawcy."
+  ],
+  "99dc2bc33b72657d": "Konta",
+  "f73cd9cd646f9a50": "Dodawanie konta…",
+  "29f3a698aa0c4d96": "Pierwsze uruchomienie Antigravity trwa około minuty.",
+  "d7dfe9950b0d02a1": "Jeszcze bez konta",
+  "552fd967bc6d05a7": ["Dodaj konto ", ["agent"]],
+  "a675848cc139762d": "Udostępnione przez Twoją flotę. Jego logowanie jeszcze nie dotarło, więc możesz zalogować się tutaj.",
+  "5ce41cc08be03467": "Udostępnione przez Twoją flotę, czeka na swoje logowanie",
+  "3b8b5b28ed35e2ed": "To połączenie nie może dodawać kont.",
+  "abbf474112d6e598": "Każde dodane konto loguje się poniżej, w sekcji Agenci.",
+  "3621b68bdaed7854": "Pominięto",
+  "a86d411b8dac1ef2": ["Zainstaluj ", ["tool"]],
+  "d718b893c52e2edb": "To połączenie nie może instalować narzędzi.",
+  "b38a9d8fd521a1ff": "Zainstaluj wybrane",
+  "ca4c9a2f87404e30": "Komputery",
+  "634a69685b45b97c": "Na razie tylko ten komputer",
+  "634233cb24631927": "Pozostałe komputery możesz sparować w dowolnej chwili w Ustawienia → Środowiska.",
+  "99afc08c92e06e61": "Ten komputer w Noli Mesh",
+  "a2e4420b1750fcd9": "To połączenie nie może zmieniać Noli Mesh.",
+  "ea99ab5f1a40eacf": "Skonfiguruj Noli Mesh",
+  "104939bf5a838916": "Na razie tylko ten komputer"
 }

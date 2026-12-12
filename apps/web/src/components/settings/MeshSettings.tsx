@@ -4,20 +4,23 @@ import {
   type EnvironmentId,
   type MeshCommand,
   type MeshPairedServer,
-  type MeshPairing,
-  meshOffersFleetSync,
 } from "@noli/contracts";
-import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { AsyncResult } from "effect/reactivity";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import * as MeshApi from "~/mesh/api";
 import { meshSshStatusAtom, meshStatusAtomFor } from "~/mesh/state";
+import {
+  MeshPairingRequests,
+  MeshPeerRows,
+  useDescribeMeshState,
+  useMeshCommand,
+} from "~/mesh/MeshPairingRows";
 import { meshRequestUpdate, meshServerUpdatesAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
@@ -146,9 +149,6 @@ function UpdatablePairedServers({
   );
 }
 
-const isOpen = (pairing: MeshPairing) =>
-  pairing.state === "pending" || pairing.state === "approved";
-
 /** The OpenSSH aliases `ssh` and remote editors use to reach paired servers over the Mesh. */
 function MeshSshAliases({
   servers,
@@ -208,26 +208,6 @@ function MeshSshAliases({
   );
 }
 
-function Comparison({ code }: { readonly code: string }) {
-  const gt = useGT();
-  const emoji = comparisonEmoji(code);
-  if (emoji === null) return null;
-  return (
-    <ol className="mt-2 flex flex-wrap gap-x-1 gap-y-2" aria-label={gt`Comparison emoji`}>
-      {emoji.map((entry, index) => (
-        // The same emoji can appear twice; position is part of the comparison.
-        // oxlint-disable-next-line react/no-array-index-key
-        <li key={index} className="flex w-14 flex-col items-center gap-0.5">
-          <span aria-hidden className="text-2xl leading-none">
-            {entry.emoji}
-          </span>
-          <span className="text-3xs text-muted-foreground">{entry.name}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /**
  * Pairing is the whole of access: the two people compare the emoji, the server approves, and
  * the paired device needs no code or sign-in after that.
@@ -241,19 +221,8 @@ export function MeshSettings() {
     () => null,
   );
   const canManage = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-
-  const run = async (command: MeshCommand) => {
-    setPending(true);
-    setFailure(null);
-    const exit = await Effect.runPromiseExit(MeshApi.run(command));
-    if (Exit.isFailure(exit)) {
-      const error = Cause.squash(exit.cause);
-      setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
-    }
-    setPending(false);
-  };
+  const { pending, failure, run } = useMeshCommand();
+  const describeState = useDescribeMeshState();
   const disabled = pending || !canManage;
   const action = (label: string, command: MeshCommand, destructive = false) => (
     <Button
@@ -282,28 +251,6 @@ export function MeshSettings() {
   }
 
   const authUrl = status.authUrl;
-  const describeState = () => {
-    switch (status.state) {
-      case "online":
-        return gt`Online. Other machines see this one as ${status.name}.`;
-      case "needs_login":
-        return gt`Sign in to Tailscale to join your tailnet.`;
-      case "starting":
-        return gt`Starting…`;
-      case "disabled":
-        return gt`Off. Turn it on to reach your other machines and let them reach this one.`;
-      default:
-        return status.error ?? gt`Noli Mesh stopped with an error.`;
-    }
-  };
-  const openPairings = status.pairings.filter(isOpen);
-  const unpairedPeers = status.peers.filter(
-    (peer) =>
-      !peer.paired &&
-      !openPairings.some(
-        (pairing) => pairing.direction === "outgoing" && pairing.peerId === peer.peerId,
-      ),
-  );
 
   return (
     <SettingsSection
@@ -312,7 +259,7 @@ export function MeshSettings() {
     >
       <SettingsRow
         title={gt`This machine`}
-        description={describeState()}
+        description={describeState(status)}
         status={
           failure ? (
             <span role="alert" className="block text-destructive">
@@ -334,71 +281,7 @@ export function MeshSettings() {
           </div>
         }
       />
-      {openPairings.map((pairing) => (
-        <SettingsRow
-          key={pairing.requestId}
-          title={
-            pairing.direction === "incoming" ? (
-              <T>
-                <Var>{pairing.name}</Var> wants to use this machine
-              </T>
-            ) : (
-              <T>
-                Pairing with <Var>{pairing.name}</Var>
-              </T>
-            )
-          }
-          description={
-            pairing.direction === "incoming"
-              ? pairing.state === "pending"
-                ? gt`Approve only if both machines show the same emoji in the same order.`
-                : gt`Approved. Waiting for the other machine to confirm.`
-              : pairing.state === "pending"
-                ? gt`Check that both machines show the same emoji, then approve on the other machine.`
-                : gt`The other machine approved. Confirm that the emoji match.`
-          }
-          control={
-            <div className="flex flex-wrap justify-end gap-2">
-              {pairing.direction === "incoming" && pairing.state === "pending"
-                ? action(gt`They match, approve full control`, {
-                    _tag: "approvePairing",
-                    requestId: pairing.requestId,
-                    role: "control",
-                  })
-                : null}
-              {pairing.direction === "incoming" && pairing.state === "pending"
-                ? action(gt`They match, approve chat only`, {
-                    _tag: "approvePairing",
-                    requestId: pairing.requestId,
-                    role: "control_no_ssh",
-                  })
-                : null}
-              {pairing.direction === "incoming" &&
-              pairing.state === "pending" &&
-              meshOffersFleetSync(status, pairing)
-                ? action(gt`They match, approve with fleet sync`, {
-                    _tag: "approvePairing",
-                    requestId: pairing.requestId,
-                    role: "control_fleet_sync",
-                  })
-                : null}
-              {pairing.direction === "outgoing" && pairing.state === "approved"
-                ? action(gt`They match, confirm`, {
-                    _tag: "confirmPairing",
-                    requestId: pairing.requestId,
-                  })
-                : null}
-              {action(
-                pairing.direction === "incoming" ? gt`Reject` : gt`Cancel`,
-                { _tag: "rejectPairing", requestId: pairing.requestId },
-                true,
-              )}
-            </div>
-          }
-        >
-          <Comparison code={pairing.code} />
-        </SettingsRow>
-      ))}
+      <MeshPairingRequests status={status} action={action} row={SettingsRow} />
       <PairedServers
         servers={status.servers}
         forget={(server) =>
@@ -432,16 +315,7 @@ export function MeshSettings() {
         />
       ))}
       <FleetConflictRows />
-      {unpairedPeers.map((peer) => (
-        <SettingsRow
-          key={peer.peerId}
-          title={peer.name}
-          description={peer.online ? gt`On your tailnet, not paired.` : gt`Offline.`}
-          control={
-            peer.online ? action(gt`Pair`, { _tag: "startPairing", peerId: peer.peerId }) : null
-          }
-        />
-      ))}
+      <MeshPeerRows status={status} action={action} row={SettingsRow} />
     </SettingsSection>
   );
 }

@@ -20651,5 +20651,30 @@
   "daceefdee0d792a7": "Aucune station trouvée.",
   "a3e1e5a9fd02432f": "Visualiseur indisponible",
   "4c86c2b8e027cf36": "Recherche fournie par Radio Browser.",
-  "c283a512705114ca": "radio musique flux station barre latérale"
+  "c283a512705114ca": "radio musique flux station barre latérale",
+  "888cd508d79b0bce": "Impossible d’ajouter le compte.",
+  "ae99fd45981be062": [
+    ["agent"],
+    " n’a pas démarré à temps. Vérifiez-le dans Paramètres → Fournisseurs."
+  ],
+  "99dc2bc33b72657d": "Comptes",
+  "f73cd9cd646f9a50": "Ajout du compte…",
+  "29f3a698aa0c4d96": "Le premier démarrage d’Antigravity prend environ une minute.",
+  "d7dfe9950b0d02a1": "Pas encore de compte",
+  "552fd967bc6d05a7": ["Ajouter un compte ", ["agent"]],
+  "a675848cc139762d": "Partagé par votre flotte. Sa connexion n’est pas encore arrivée, vous pouvez donc vous connecter ici à la place.",
+  "5ce41cc08be03467": "Partagé par votre flotte, en attente de sa connexion",
+  "3b8b5b28ed35e2ed": "Cette connexion ne peut pas ajouter de comptes.",
+  "abbf474112d6e598": "Chaque compte ajouté se connecte plus bas, dans Agents.",
+  "3621b68bdaed7854": "Ignoré",
+  "a86d411b8dac1ef2": ["Installer ", ["tool"]],
+  "d718b893c52e2edb": "Cette connexion ne peut pas installer d’outils.",
+  "b38a9d8fd521a1ff": "Installer la sélection",
+  "ca4c9a2f87404e30": "Machines",
+  "634a69685b45b97c": "Seulement cette machine pour l’instant",
+  "634233cb24631927": "Associez vos autres machines à tout moment dans Paramètres → Environnements.",
+  "99afc08c92e06e61": "Cette machine sur Noli Mesh",
+  "a2e4420b1750fcd9": "Cette connexion ne peut pas modifier Noli Mesh.",
+  "ea99ab5f1a40eacf": "Configurer Noli Mesh",
+  "104939bf5a838916": "Seulement cette machine pour l’instant"
 }
