@@ -715,6 +715,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./updateManifest": {
+      "types": "./src/updateManifest.ts",
+      "import": "./src/updateManifest.ts"
     }
   },
   "scripts": {
