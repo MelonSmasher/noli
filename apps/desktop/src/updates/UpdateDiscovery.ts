@@ -9,6 +9,7 @@ import * as NodeHttp from "node:http";
 import * as NodeHttps from "node:https";
 
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 
 import type { DesktopUpdateOffer } from "@noli/contracts";
 import {
@@ -26,6 +27,8 @@ import {
   type UpdateTarget,
   type VerifiedOffer,
 } from "@noli/shared/updateManifest";
+
+import { m } from "../i18n/messages.ts";
 
 export const CADENCE_MS = 6 * 60 * 60 * 1000;
 const FIRST_RETRY_MS = 15 * 60 * 1000;
@@ -51,11 +54,11 @@ const isUpdateManifestError = Schema.is(UpdateManifestError);
 export const fetchError = (message: string, retryAfterMs: number | null = null) =>
   new UpdateFetchError({ message, retryAfterMs });
 
-const RATE_LIMITED = "GitHub has rate-limited desktop update checks. Try again later.";
-const OFFLINE =
-  "Could not reach the desktop update feed. Check your internet connection and try again.";
-const DISALLOWED_REDIRECT = "The update feed returned a disallowed redirect.";
-export const OVER_LIMIT = "The update feed exceeded the allowed download size.";
+export const overLimitMessage = () => m(msg("The update feed exceeded the allowed download size."));
+
+/** A refusal from the release checks, named by its stable code. */
+export const refusedReleaseMessage = (code: string) =>
+  m(msg`The latest release did not pass Noli's checks (${{ code }}).`);
 
 /** 15 minutes doubling per failure, capped at 6 hours and never shorter than the server asked. */
 export function retryDelayMs(failures: number, retryAfterMs: number | null): number {
@@ -147,7 +150,9 @@ export function qualificationFeed(
 ): UpdateFeed {
   const port = loopbackPort(bases.api);
   if (port === null || port !== loopbackPort(bases.web)) {
-    throw fetchError("The qualification feed must use one http://127.0.0.1 origin.");
+    throw fetchError(
+      m(msg`The qualification feed must use one ${{ origin: "http://127.0.0.1" }} origin.`),
+    );
   }
   return { bases, publicKey, userAgent: `Noli/${currentVersion}`, qualificationPort: port };
 }
@@ -162,7 +167,7 @@ export function configuredFeed(
     const web = env.NOLI_UPDATE_QUALIFICATION_WEB;
     const key = env.NOLI_UPDATE_QUALIFICATION_PUBKEY;
     if (api === undefined || web === undefined || key === undefined) {
-      throw fetchError("Qualification needs an API URL, web URL and throwaway public key.");
+      throw fetchError(m(msg("Qualification needs an API URL, web URL and throwaway public key.")));
     }
     return qualificationFeed(currentVersion, { api, web }, key);
   }
@@ -227,7 +232,13 @@ export async function feedGet(
     try {
       response = await requestOnce(feed, url, signal);
     } catch {
-      throw fetchError(OFFLINE);
+      throw fetchError(
+        m(
+          msg(
+            "Could not reach the desktop update feed. Check your internet connection and try again.",
+          ),
+        ),
+      );
     }
     const status = response.statusCode ?? 0;
     if ([301, 302, 303, 307, 308].includes(status)) {
@@ -239,7 +250,7 @@ export async function feedGet(
         redirects >= MAX_REDIRECTS ||
         !allowedRedirect(next, feed.qualificationPort)
       ) {
-        throw fetchError(DISALLOWED_REDIRECT);
+        throw fetchError(m(msg("The update feed returned a disallowed redirect.")));
       }
       url = next;
       continue;
@@ -248,17 +259,22 @@ export async function feedGet(
       const retry = rateLimitDelayMs(response.headers, Date.now());
       if (status === 429 || retry !== null) {
         response.resume();
-        throw fetchError(RATE_LIMITED, retry);
+        throw fetchError(
+          m(msg("GitHub has rate-limited desktop update checks. Try again later.")),
+          retry,
+        );
       }
     }
     if (status < 200 || status >= 300) {
       response.resume();
-      throw fetchError(`The desktop update feed returned HTTP ${status}.`);
+      throw fetchError(
+        m(msg`The desktop update feed returned HTTP ${{ status: String(status) }}.`),
+      );
     }
     const declared = Number(response.headers["content-length"] ?? 0);
     if (declared > limit) {
       response.destroy();
-      throw fetchError(OVER_LIMIT);
+      throw fetchError(overLimitMessage());
     }
     return response;
   }
@@ -272,13 +288,13 @@ async function readMetadata(feed: UpdateFeed, url: string, limit: number): Promi
   try {
     for await (const chunk of response as AsyncIterable<Buffer>) {
       size += chunk.byteLength;
-      if (size > limit) throw fetchError(OVER_LIMIT);
+      if (size > limit) throw fetchError(overLimitMessage());
       chunks.push(chunk);
     }
   } catch (error) {
     response.destroy();
     if (isUpdateFetchError(error)) throw error;
-    throw fetchError("The update download was interrupted. Try again.");
+    throw fetchError(m(msg("The update download was interrupted. Try again.")));
   }
   return Buffer.concat(chunks, size);
 }
@@ -327,6 +343,7 @@ export async function discover(
     };
   } catch (error) {
     if (isUpdateFetchError(error)) throw error;
+    if (isUpdateManifestError(error)) throw fetchError(refusedReleaseMessage(error.code));
     throw fetchError(error instanceof Error ? error.message : String(error));
   }
 }

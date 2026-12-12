@@ -216,6 +216,19 @@ function quitFromSignal(
   );
 }
 
+/**
+ * The arguments a relaunched app keeps from `argv`: everything after the executable, such as
+ * `--no-sandbox` or `--ozone-platform=…`, except the app link that launched this one. Startup
+ * already acted on that link; passing it on replays it.
+ */
+export const relaunchArguments = (
+  argv: ReadonlyArray<string>,
+  isDevelopment: boolean,
+): ReadonlyArray<string> => {
+  const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(isDevelopment)}:`;
+  return argv.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix));
+};
+
 /** @public */
 export const make = DesktopLifecycle.of({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason) {
@@ -231,12 +244,9 @@ export const make = DesktopLifecycle.of({
         yield* electronApp.exit(75);
         return;
       }
-      // Startup already acted on the app link that launched it; passing it on replays it.
-      const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
-      const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
         execPath: yield* HostProcess.ExecutablePath,
-        args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+        args: [...relaunchArguments(yield* HostProcess.Arguments, environment.isDevelopment)],
       });
       yield* electronApp.exit(0);
     }).pipe(

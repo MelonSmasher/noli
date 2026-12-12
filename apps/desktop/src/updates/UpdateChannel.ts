@@ -9,6 +9,9 @@ import * as NodePath from "node:path";
 
 import type { DesktopUpdateInstallChannel } from "@noli/contracts";
 import { currentUpdateTarget, type UpdateTarget } from "@noli/shared/updateManifest";
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
 
 /** The package format this build replaces in place. */
 export type UpdatePackage = "appimage" | "mac-app";
@@ -43,10 +46,11 @@ export const channelView = (channel: UpdateChannel): DesktopUpdateInstallChannel
     ? { kind: "self", requiresAdmin: channel.requiresAdmin }
     : { kind: channel.kind, reason: channel.reason };
 
-export const DETERMINING_CHANNEL: UpdateChannel = {
+/** Shown until startup detection finishes; resolved when called, in the language on screen. */
+export const determiningChannel = (): UpdateChannel => ({
   kind: "link",
-  reason: "Noli is determining how this build was installed.",
-};
+  reason: m(msg("Noli is determining how this build was installed.")),
+});
 
 /** Startup facts detection needs, captured without filesystem work. */
 export interface InstallProbe {
@@ -87,34 +91,40 @@ export function classify(input: {
   if (input.flatpak) {
     return {
       kind: "managed",
-      reason:
-        "This installation is managed by Flatpak. Install the Noli Flatpak bundle with `flatpak install`.",
+      reason: m(
+        msg`This installation is managed by Flatpak. Install the Noli Flatpak bundle with ${{ command: "flatpak install" }}.`,
+      ),
     };
   }
   if (input.managedReason !== null) return { kind: "managed", reason: input.managedReason };
   if (input.expected === null) {
     return {
       kind: "link",
-      reason: "This is a development or source build. Open the release to download Noli.",
+      reason: m(msg("This is a development or source build. Open the release to download Noli.")),
     };
   }
   if (input.expected === "other") {
     return {
       kind: "link",
-      reason:
-        "This install target does not support in-app installation. Use its package manager or the release page.",
+      reason: m(
+        msg(
+          "This install target does not support in-app installation. Use its package manager or the release page.",
+        ),
+      ),
     };
   }
   if (input.target === null) {
     return {
       kind: "link",
-      reason: "This platform has no in-app updates. Use the installer on the release page.",
+      reason: m(msg("This platform has no in-app updates. Use the installer on the release page.")),
     };
   }
   const unlocated =
     input.expected === "appimage"
-      ? "Noli did not start from an outer AppImage file."
-      : "Noli did not start from its app bundle. Open Noli.app, then check again.";
+      ? m(msg("Noli did not start from an outer AppImage file."))
+      : m(
+          msg`Noli did not start from its app bundle. Open ${{ bundle: "Noli.app" }}, then check again.`,
+        );
   const located = input.located;
   if (located === null || located.install.package !== input.expected) {
     return { kind: "link", reason: unlocated };
@@ -127,25 +137,34 @@ export function classify(input: {
     case "read-only-file":
       return {
         kind: "link",
-        reason: "The outer AppImage is read-only. Download the release and replace it manually.",
+        reason: m(
+          msg("The outer AppImage is read-only. Download the release and replace it manually."),
+        ),
       };
     case "read-only-parent":
       return {
         kind: "link",
-        reason:
-          "The AppImage directory is read-only. Download the release and replace it manually.",
+        reason: m(
+          msg("The AppImage directory is read-only. Download the release and replace it manually."),
+        ),
       };
     case "translocated":
       return {
         kind: "link",
-        reason:
-          "macOS is running Noli from a temporary copy. Move Noli to your Applications folder, open it from there, then update.",
+        reason: m(
+          msg(
+            "macOS is running Noli from a temporary copy. Move Noli to your Applications folder, open it from there, then update.",
+          ),
+        ),
       };
     case "read-only-volume":
       return {
         kind: "link",
-        reason:
-          "Noli is running from a read-only volume such as its disk image. Copy Noli to your Applications folder, open it from there, then update.",
+        reason: m(
+          msg(
+            "Noli is running from a read-only volume such as its disk image. Copy Noli to your Applications folder, open it from there, then update.",
+          ),
+        ),
       };
     case "invalid":
       return { kind: "link", reason: unlocated };

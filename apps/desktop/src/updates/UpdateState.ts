@@ -13,8 +13,10 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 
-import { channelView, DETERMINING_CHANNEL } from "./UpdateChannel.ts";
+import { m } from "../i18n/messages.ts";
+import { channelView, determiningChannel } from "./UpdateChannel.ts";
 import type { DiscoveredOffer } from "./UpdateDiscovery.ts";
 import type { InstallError } from "./UpdateInstall.ts";
 import {
@@ -55,8 +57,12 @@ const recoveryView = (attempt: Attempt): NonNullable<DesktopUpdateView["recovery
   state: isRecoveryPhase(attempt.phase) ? attempt.phase : "interrupted",
   message: `${
     attempt.message ??
-    "Desktop update confirmation did not complete. Review the recovery instructions before changing versions."
-  } Your backup stays at ${attempt.backup_path} after you acknowledge this attempt.`,
+    m(
+      msg(
+        "Desktop update confirmation did not complete. Review the recovery instructions before changing versions.",
+      ),
+    )
+  } ${m(msg`Your backup stays at ${{ path: attempt.backup_path }} after you acknowledge this attempt.`)}`,
   backupPath: attempt.backup_path,
   docsUrl: DOCS_URL,
 });
@@ -76,7 +82,7 @@ export class UpdateState {
     this.publishView = publishView;
     this.view = {
       currentVersion,
-      install: channelView(DETERMINING_CHANNEL),
+      install: channelView(determiningChannel()),
       checking: false,
       checkedMs: null,
       checkError: null,
@@ -101,7 +107,11 @@ export class UpdateState {
         code: "check_unavailable",
         message:
           unavailableReason ??
-          "Desktop update checks are not available right now. Try again after Noli starts, or reopen Noli.",
+          m(
+            msg(
+              "Desktop update checks are not available right now. Try again after Noli starts, or reopen Noli.",
+            ),
+          ),
       });
     }
     if (this.view.checking) return false;
@@ -227,7 +237,7 @@ export function classifyAttempt(
         attempt: {
           ...updated,
           phase: "interrupted",
-          message: "The previous update was interrupted. Noli did not replay it.",
+          message: m(msg("The previous update was interrupted. Noli did not replay it.")),
         },
         confirm: false,
       }
@@ -235,8 +245,9 @@ export function classifyAttempt(
         attempt: {
           ...updated,
           phase: "health_failed",
-          message:
-            "The running version does not match the recorded update. Noli did not replay it.",
+          message: m(
+            msg("The running version does not match the recorded update. Noli did not replay it."),
+          ),
         },
         confirm: false,
       };
@@ -262,10 +273,16 @@ export interface ReconcileInput {
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const journalError = (state: UpdateState, verb: "read" | "reconcile", message: string) =>
+const journalError = (state: UpdateState, verb: "read" | "reconcile", detail: string) =>
   Effect.sync(() =>
     state.journalFailure(
-      `Could not ${verb} the desktop update journal: ${message}. Close other copies of Noli, then reopen this copy.`,
+      verb === "read"
+        ? m(
+            msg`Could not read the desktop update journal: ${{ detail }}. Close other copies of Noli, then reopen this copy.`,
+          )
+        : m(
+            msg`Could not reconcile the desktop update journal: ${{ detail }}. Close other copies of Noli, then reopen this copy.`,
+          ),
     ),
   );
 
@@ -290,7 +307,9 @@ const finishAttempt = Effect.fn("DesktopUpdates.finishAttempt")(function* (
         const failed: Attempt = {
           ...finished,
           phase: "health_failed",
-          message: `Could not finalize the update: ${describe(error)}. Review recovery before retrying.`,
+          message: m(
+            msg`Could not finalize the update: ${{ detail: describe(error) }}. Review recovery before retrying.`,
+          ),
         };
         await lock.write(failed);
         return failed;
@@ -332,12 +351,16 @@ const confirmRunning = Effect.fn("DesktopUpdates.confirmRunning")(function* (
   const healthy = input.health.pipe(
     Effect.flatMap((health) => {
       if (health._tag === "Failed") {
-        return Effect.fail(`The bundled server could not connect: ${health.reason}`);
+        return Effect.fail(
+          m(msg`The bundled server could not connect: ${{ reason: health.reason }}`),
+        );
       }
       return health.serverVersion === attempt.to_version
         ? Effect.void
         : Effect.fail(
-            `The bundled server reported ${health.serverVersion}, not Noli ${attempt.to_version}.`,
+            m(
+              msg`The bundled server reported ${{ serverVersion: health.serverVersion }}, not Noli ${{ version: attempt.to_version }}.`,
+            ),
           );
     }),
   );
@@ -351,8 +374,8 @@ const confirmRunning = Effect.fn("DesktopUpdates.confirmRunning")(function* (
   if (decision._tag === "Failure") message = decision.failure;
   else if (Option.isNone(decision.success)) {
     message = (yield* input.isRendererReady)
-      ? "The bundled server did not finish connecting within three minutes."
-      : "The Noli window did not become ready within three minutes.";
+      ? m(msg("The bundled server did not finish connecting within three minutes."))
+      : m(msg("The Noli window did not become ready within three minutes."));
   }
   yield* finishAttempt(
     input,
@@ -439,7 +462,9 @@ export const resolveRecovery = Effect.fn("DesktopUpdates.resolveRecovery")(funct
   const conflict = (message: string) =>
     new DesktopUpdatesError({ code: "unresolved_attempt", message });
   if (state.resolving || state.view.recovery?.attemptId !== attemptId || journal === null) {
-    return yield* conflict("The recovery attempt changed. Review the current recovery details.");
+    return yield* conflict(
+      m(msg("The recovery attempt changed. Review the current recovery details.")),
+    );
   }
   state.resolving = true;
   yield* Effect.tryPromise({
@@ -448,14 +473,17 @@ export const resolveRecovery = Effect.fn("DesktopUpdates.resolveRecovery")(funct
       try {
         const attempt = await lock.read();
         if (attempt === null || attempt.id !== attemptId || !isRecoveryPhase(attempt.phase)) {
-          throw new Error("The unresolved attempt changed.");
+          throw new Error(
+            m(msg("The recovery attempt changed. Review the current recovery details.")),
+          );
         }
         await lock.complete(attempt, false);
       } finally {
         await lock.release();
       }
     },
-    catch: (error) => conflict(describe(error)),
+    catch: (error) =>
+      conflict(m(msg`Could not dismiss the interrupted update: ${{ detail: describe(error) }}`)),
   }).pipe(Effect.ensuring(Effect.sync(() => (state.resolving = false))));
   state.unresolved = false;
   state.update({ recovery: null, failure: null });

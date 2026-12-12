@@ -90,6 +90,149 @@
   "5fc83e63e028cfed": "Aperçu du navigateur",
   "9a977b37cce7d9ea": "Clé d’accès sans nom",
   "8cfcc2b2943aae3e": "Choisir une clé d’accès",
+  "c284a97098be1500": "Le serveur intégré s’est arrêté.",
+  "c266ab54fea72837": "Le serveur intégré n’a pas d’adresse.",
+  "81752e9f5363684b": "Aucun chemin d’installation reconnu.",
+  "907169692676f5be": [
+    "Votre utilisateur ne peut pas remplacer ",
+    ["bundle"],
+    " dans son dossier. Déplacez Noli dans un dossier où vous pouvez écrire, comme Applications dans votre dossier personnel, ou installez la mise à jour depuis la page de la version."
+  ],
+  "48c631cfbb4520df": "Un autre processus Noli effectue la mise à jour de cette installation. Attendez qu’il se termine, puis réessayez.",
+  "5d5ab0897b32ab42": "Une mise à jour précédente doit d’abord être résolue. Rouvrez Noli pour l’examiner.",
+  "e5902639f66ebbef": "Impossible d’enregistrer les brouillons ou les pièces jointes. Noli reste ouvert ; corrigez le stockage des brouillons avant de réessayer.",
+  "3d3baf18e38db418": [
+    "Noli a installé la mise à jour mais n’a pas pu se rouvrir : ",
+    ["reason"],
+    ". Rouvrez Noli pour continuer."
+  ],
+  "dfef222f0220d7da": "Noli a été mis à jour. Rouvrez-le",
+  "eb6696d35583d6a2": "Noli n’a pas pu lire la stratégie gérée de cette machine, les mises à jour intégrées sont donc désactivées.",
+  "bf856f1adfe415b4": [["organization"], " gère les mises à jour de Noli."],
+  "f66d04292dc2470b": "Noli n’a pas pu enregistrer ce réglage. Réessayez.",
+  "a7c4e127e26304f5": "L’archive de mise à jour est tronquée.",
+  "c26e421b700a4deb": "L’archive de mise à jour a un en-tête incorrect.",
+  "f4f09465b0d743d4": "L’archive de mise à jour a un en-tête étendu incorrect.",
+  "856a959a7ba6e86e": ["L’archive de mise à jour contient un chemin absolu : ", ["path"]],
+  "81cf75b4595b9064": ["L’archive de mise à jour contient un chemin hors de l’app : ", ["path"]],
+  "d076a7202ed2baf2": ["L’archive de mise à jour écrit à travers un lien : ", ["path"]],
+  "9fd26f03fc382e18": "L’archive de mise à jour a une somme de contrôle d’en-tête incorrecte.",
+  "e61a20e14a81a6b6": "L’archive de mise à jour a une taille d’entrée incorrecte.",
+  "54d1e45364bcf7a4": "L’archive de mise à jour doit contenir exactement un paquet d’app.",
+  "e69b914df099387d": ["L’archive de mise à jour remplace un fichier par un dossier : ", ["path"]],
+  "87fa24aed674d644": ["L’archive de mise à jour pointe hors de l’app : ", ["path"]],
+  "3cd395242d7eac68": ["L’archive de mise à jour contient un lien physique incorrect : ", ["path"]],
+  "50a687194f208658": [
+    "L’archive de mise à jour contient une entrée non prise en charge : ",
+    ["path"]
+  ],
+  "dff4d503a409d4d8": "L’archive de mise à jour ne contient aucun paquet d’app.",
+  "71e11157b50ae163": "Noli détermine comment cette version a été installée.",
+  "9b0842c5e418f0dd": [
+    "Cette installation est gérée par Flatpak. Installez le paquet Flatpak de Noli avec ",
+    ["command"],
+    "."
+  ],
+  "8056d3f249271f1f": "Il s’agit d’une version de développement ou compilée depuis les sources. Ouvrez la page de la version pour télécharger Noli.",
+  "c575f1d3578e2dfc": "Cette cible d’installation ne prend pas en charge l’installation intégrée. Utilisez son gestionnaire de paquets ou la page de la version.",
+  "e927c82a30ea4ba9": "Cette plateforme n’a pas de mises à jour intégrées. Utilisez le programme d’installation de la page de la version.",
+  "b3d9e7115c28d99d": "Noli n’a pas été lancé depuis un fichier AppImage externe.",
+  "31b2922e59fabc95": [
+    "Noli n’a pas été lancé depuis son paquet d’app. Ouvrez ",
+    ["bundle"],
+    ", puis vérifiez à nouveau."
+  ],
+  "d3988ac00499d951": "L’AppImage externe est en lecture seule. Téléchargez la version et remplacez-le manuellement.",
+  "05c5204ef28f866f": "Le dossier de l’AppImage est en lecture seule. Téléchargez la version et remplacez-le manuellement.",
+  "88833a2e0e4373ef": "macOS exécute Noli depuis une copie temporaire. Déplacez Noli dans votre dossier Applications, ouvrez-le depuis cet emplacement, puis mettez-le à jour.",
+  "025b2f3f3051c5c6": "Noli s’exécute depuis un volume en lecture seule, comme son image disque. Copiez Noli dans votre dossier Applications, ouvrez-le depuis cet emplacement, puis mettez-le à jour.",
+  "11a5d305f8a54b58": "Le flux de mises à jour a dépassé la taille de téléchargement autorisée.",
+  "93508338192c0c9b": [
+    "La dernière version n’a pas passé les vérifications de Noli (",
+    ["code"],
+    ")."
+  ],
+  "45f8ba66a1ad6566": [
+    "Le flux de qualification doit utiliser une seule origine ",
+    ["origin"],
+    "."
+  ],
+  "2d630fb9bc3362cc": "La qualification nécessite une URL d’API, une URL web et une clé publique jetable.",
+  "1c5ecbfe99bb96f4": "Impossible de joindre le flux de mises à jour. Vérifiez votre connexion internet et réessayez.",
+  "0f238dd23bf5d663": "Le flux de mises à jour a renvoyé une redirection non autorisée.",
+  "786503c6b4685556": "GitHub a limité les vérifications de mises à jour. Réessayez plus tard.",
+  "0b81424a62a9a209": ["Le flux de mises à jour a renvoyé HTTP ", ["status"], "."],
+  "5245ab069ecbf78d": "Le téléchargement de la mise à jour a été interrompu. Réessayez.",
+  "789e79b5a49cc254": "Le téléchargement de la mise à jour a pris trop de temps. Réessayez.",
+  "f672bbe1b9c19834": [
+    "Le téléchargement de la mise à jour faisait ",
+    ["bytes"],
+    " octets ; ",
+    ["size"],
+    " étaient attendus."
+  ],
+  "2e344e48120e70df": [
+    "La mise à jour téléchargée n’a pas passé la vérification (",
+    ["code"],
+    ")."
+  ],
+  "6dae4c239d5b56cc": "Noli a été remplacé pendant qu’il était ouvert. Rouvrez-le et recherchez à nouveau les mises à jour.",
+  "5e09e8a383eb9f75": ["La signature de code de la mise à jour n’est pas valide : ", ["detail"]],
+  "7e6125cc6cb2592a": "La mise à jour n’est pas signée par la même équipe que cette copie de Noli.",
+  "7424e2609ba9819e": "L’emplacement d’installation de Noli a changé. Rouvrez Noli et vérifiez à nouveau.",
+  "bee89f73626d5c9a": [
+    "Impossible d’enregistrer la transmission et la sauvegarde de la mise à jour : ",
+    ["detail"]
+  ],
+  "69c2b5a5e4b575ac": ["Impossible de remplacer Noli par la mise à jour : ", ["detail"]],
+  "ef7bbdf06bf655b6": ["Impossible de rendre le remplacement durable : ", ["detail"]],
+  "bab261e181436223": "La mise à jour n’a pas pu libérer proprement sa transmission. Conservez la sauvegarde et consultez la récupération avant de réessayer.",
+  "30e969c8b9e08340": "Le journal de mise à jour n’est pas valide.",
+  "d62a87acd6fe23d0": "Le journal de mise à jour n’existe pas.",
+  "b16c2d892a8d1855": "Le journal de mise à jour doit être un dossier privé appartenant à l’utilisateur actuel.",
+  "0d1810dbbfd3c358": "Le dossier de cet AppImage ne peut pas contenir de fichiers de mise à jour privés, par exemple sur un disque sans permissions Unix. Déplacez Noli dans un dossier de votre répertoire personnel ou téléchargez la mise à jour depuis la page de la version.",
+  "e369d9861e8b314d": "Le verrou de mise à jour n’existe pas.",
+  "086920fb9328e98a": "Un autre processus Noli effectue la mise à jour de cette installation.",
+  "4f3dd48c396b4d5d": "Le journal de mise à jour mentionne des chemins qui n’appartiennent pas à cette installation.",
+  "8ca8e2e642e0dc26": "Le dossier de préparation de la mise à jour a disparu.",
+  "834d7f08a3301117": ["La sauvegarde de la mise à jour dans ", ["path"], " n’est pas un dossier."],
+  "6784e55edca18df5": ["Impossible de copier le paquet d’app pour la sauvegarde : ", ["detail"]],
+  "0657b2ef3b35b9ff": "La confirmation de la mise à jour n’est pas allée à son terme. Consultez les instructions de récupération avant de changer de version.",
+  "93e4de6f725982eb": [
+    "Votre sauvegarde reste dans ",
+    ["path"],
+    " après que vous avez validé cette tentative."
+  ],
+  "1e9fe64c21a949a0": "Les vérifications de mises à jour ne sont pas disponibles pour le moment. Réessayez après le démarrage de Noli ou rouvrez Noli.",
+  "1321fe8fb16119de": "La mise à jour précédente a été interrompue. Noli ne l’a pas relancée.",
+  "1a5591ebc42d08b5": "La version en cours ne correspond pas à la mise à jour enregistrée. Noli ne l’a pas relancée.",
+  "babdc53b31a54bf5": [
+    "Impossible de lire le journal de mise à jour : ",
+    ["detail"],
+    ". Fermez les autres copies de Noli, puis rouvrez celle-ci."
+  ],
+  "e7a63f33ee1faa4f": [
+    "Impossible de rapprocher le journal de mise à jour : ",
+    ["detail"],
+    ". Fermez les autres copies de Noli, puis rouvrez celle-ci."
+  ],
+  "4834e6657ba1420f": [
+    "Impossible de finaliser la mise à jour : ",
+    ["detail"],
+    ". Consultez la récupération avant de réessayer."
+  ],
+  "0265213e283becbd": ["Le serveur intégré n’a pas pu se connecter : ", ["reason"]],
+  "985d061d970a9f98": [
+    "Le serveur intégré a signalé ",
+    ["serverVersion"],
+    ", et non Noli ",
+    ["version"],
+    "."
+  ],
+  "835bcd5b51d9c724": "Le serveur intégré n’a pas terminé sa connexion en trois minutes.",
+  "e79c7919adca8326": "La fenêtre de Noli n’était pas prête au bout de trois minutes.",
+  "4e6e44bae0a312b8": "La tentative de récupération a changé. Consultez les détails de récupération actuels.",
+  "0c2702271118dd0b": ["Impossible d’ignorer la mise à jour interrompue : ", ["detail"]],
   "461d2709ee66419a": ["À propos de ", ["appName"]],
   "87111169e6f002e4": "Paramètres...",
   "4a68edd86ac8138e": "Services",

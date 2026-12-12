@@ -11,11 +11,15 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
+
 export class UpdateArchiveError extends Error {
   override readonly name = "UpdateArchiveError";
 }
 
-const TRUNCATED = "The update archive is truncated.";
+const truncated = () => m(msg("The update archive is truncated."));
 
 /** Reads exact byte counts from a chunk stream. */
 class ChunkReader {
@@ -43,7 +47,7 @@ class ChunkReader {
     while (this.buffer.length < size) {
       if (!(await this.fill())) {
         if (this.buffer.length === 0) return null;
-        throw new UpdateArchiveError(TRUNCATED);
+        throw new UpdateArchiveError(truncated());
       }
     }
     const out = this.buffer.subarray(0, size);
@@ -55,7 +59,7 @@ class ChunkReader {
     let left = size;
     while (left > 0) {
       if (this.buffer.length === 0 && !(await this.fill())) {
-        throw new UpdateArchiveError(TRUNCATED);
+        throw new UpdateArchiveError(truncated());
       }
       const part = this.buffer.subarray(0, Math.min(left, this.buffer.length));
       this.buffer = this.buffer.subarray(part.length);
@@ -77,7 +81,9 @@ const cString = (block: Buffer, start: number, length: number) => {
 
 const octal = (block: Buffer, start: number, length: number) => {
   const text = cString(block, start, length).trim();
-  if (!/^[0-7]*$/.test(text)) throw new UpdateArchiveError("The update archive has a bad header.");
+  if (!/^[0-7]*$/.test(text)) {
+    throw new UpdateArchiveError(m(msg("The update archive has a bad header.")));
+  }
   return text === "" ? 0 : Number.parseInt(text, 8);
 };
 
@@ -98,7 +104,7 @@ function parsePax(data: Buffer): Record<string, string> {
     if (space === -1) break;
     const length = Number(data.subarray(offset, space).toString("utf8"));
     if (!Number.isInteger(length) || length <= 0 || offset + length > data.length) {
-      throw new UpdateArchiveError("The update archive has a bad extended header.");
+      throw new UpdateArchiveError(m(msg("The update archive has a bad extended header.")));
     }
     const record = data.subarray(space + 1, offset + length - 1).toString("utf8");
     const equals = record.indexOf("=");
@@ -111,11 +117,13 @@ function parsePax(data: Buffer): Record<string, string> {
 /** Archive-relative segments, or null for the archive root itself. */
 function archiveSegments(raw: string): ReadonlyArray<string> | null {
   if (raw.startsWith("/")) {
-    throw new UpdateArchiveError(`The update archive has an absolute path: ${raw}`);
+    throw new UpdateArchiveError(m(msg`The update archive has an absolute path: ${{ path: raw }}`));
   }
   const segments = raw.split("/").filter((part) => part !== "" && part !== ".");
   if (segments.includes("..")) {
-    throw new UpdateArchiveError(`The update archive has a path outside the app: ${raw}`);
+    throw new UpdateArchiveError(
+      m(msg`The update archive has a path outside the app: ${{ path: raw }}`),
+    );
   }
   return segments.length === 0 ? null : segments;
 }
@@ -129,7 +137,7 @@ async function prepareParents(root: string, segments: ReadonlyArray<string>): Pr
     if (stat === null) await NodeFSP.mkdir(current, { mode: 0o755 });
     else if (!stat.isDirectory()) {
       throw new UpdateArchiveError(
-        `The update archive writes through a link: ${segments.join("/")}`,
+        m(msg`The update archive writes through a link: ${{ path: segments.join("/") }}`),
       );
     }
   }
@@ -150,10 +158,10 @@ export async function extractAppArchive(archivePath: string, destination: string
   try {
     for (;;) {
       const header = await reader.read(512);
-      if (header === null) throw new UpdateArchiveError(TRUNCATED);
+      if (header === null) throw new UpdateArchiveError(truncated());
       if (header.every((byte) => byte === 0)) break;
       if (!checksumMatches(header)) {
-        throw new UpdateArchiveError("The update archive has a bad header checksum.");
+        throw new UpdateArchiveError(m(msg("The update archive has a bad header checksum.")));
       }
       const type = String.fromCharCode(header[156]!);
       const ustar = cString(header, 257, 6).startsWith("ustar");
@@ -163,7 +171,7 @@ export async function extractAppArchive(archivePath: string, destination: string
       const link = pax.linkpath ?? longLink ?? cString(header, 157, 100);
       const size = pax.size === undefined ? octal(header, 124, 12) : Number(pax.size);
       if (!Number.isSafeInteger(size) || size < 0) {
-        throw new UpdateArchiveError("The update archive has a bad entry size.");
+        throw new UpdateArchiveError(m(msg("The update archive has a bad entry size.")));
       }
       const padding = (512 - (size % 512)) % 512;
 
@@ -191,7 +199,9 @@ export async function extractAppArchive(archivePath: string, destination: string
       }
       const top = segments[0]!;
       if (!top.endsWith(".app") || (bundle !== null && bundle !== top)) {
-        throw new UpdateArchiveError("The update archive must hold exactly one app bundle.");
+        throw new UpdateArchiveError(
+          m(msg("The update archive must hold exactly one app bundle.")),
+        );
       }
       bundle = top;
       const relative = segments.join("/");
@@ -205,7 +215,7 @@ export async function extractAppArchive(archivePath: string, destination: string
           if (existing === null) await NodeFSP.mkdir(target, { mode: mode | 0o700 });
           else if (!existing.isDirectory()) {
             throw new UpdateArchiveError(
-              `The update archive replaces a file with a folder: ${relative}`,
+              m(msg`The update archive replaces a file with a folder: ${{ path: relative }}`),
             );
           }
           await reader.skip(size + padding);
@@ -226,14 +236,18 @@ export async function extractAppArchive(archivePath: string, destination: string
         }
         case "2": {
           if (link.startsWith("/")) {
-            throw new UpdateArchiveError(`The update archive links outside the app: ${relative}`);
+            throw new UpdateArchiveError(
+              m(msg`The update archive links outside the app: ${{ path: relative }}`),
+            );
           }
           const resolved = NodePath.posix.normalize(
             NodePath.posix.join(NodePath.posix.dirname(relative), link),
           );
           // A link to the bundle itself would let `link/..` reach its parent.
           if (!resolved.startsWith(`${top}/`)) {
-            throw new UpdateArchiveError(`The update archive links outside the app: ${relative}`);
+            throw new UpdateArchiveError(
+              m(msg`The update archive links outside the app: ${{ path: relative }}`),
+            );
           }
           await NodeFSP.symlink(link, target);
           await reader.skip(size + padding);
@@ -242,19 +256,25 @@ export async function extractAppArchive(archivePath: string, destination: string
         case "1": {
           const linked = archiveSegments(link)?.join("/");
           if (linked === undefined || !files.has(linked)) {
-            throw new UpdateArchiveError(`The update archive has a bad hard link: ${relative}`);
+            throw new UpdateArchiveError(
+              m(msg`The update archive has a bad hard link: ${{ path: relative }}`),
+            );
           }
           await NodeFSP.link(NodePath.join(destination, ...linked.split("/")), target);
           await reader.skip(size + padding);
           break;
         }
         default:
-          throw new UpdateArchiveError(`The update archive has an unsupported entry: ${relative}`);
+          throw new UpdateArchiveError(
+            m(msg`The update archive has an unsupported entry: ${{ path: relative }}`),
+          );
       }
     }
   } finally {
     source.destroy();
   }
-  if (bundle === null) throw new UpdateArchiveError("The update archive holds no app bundle.");
+  if (bundle === null) {
+    throw new UpdateArchiveError(m(msg("The update archive holds no app bundle.")));
+  }
   return NodePath.join(destination, bundle);
 }

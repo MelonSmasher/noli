@@ -14,6 +14,9 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
 
 import { backupName, type UpdateInstall, type UpdatePackage } from "./UpdateChannel.ts";
 
@@ -125,7 +128,10 @@ const decodeAttempt = Schema.decodeUnknownOption(Schema.fromJsonString(Attempt))
 function parseAttempt(json: string): Attempt {
   const attempt = decodeAttempt(json);
   if (attempt._tag === "None") {
-    throw new JournalError({ code: "EINVAL", message: "Invalid desktop update journal" });
+    throw new JournalError({
+      code: "EINVAL",
+      message: m(msg("The desktop update journal is not valid.")),
+    });
   }
   return attempt.value;
 }
@@ -189,7 +195,7 @@ export class Journal {
       if (isErrno(error, "ENOENT")) {
         throw new JournalError({
           code: "ENOENT",
-          message: "The desktop update journal does not exist",
+          message: m(msg("The desktop update journal does not exist.")),
         });
       }
       throw error;
@@ -202,7 +208,9 @@ export class Journal {
     ) {
       throw new JournalError({
         code: "EACCES",
-        message: "Desktop update journal must be a private directory owned by the current user",
+        message: m(
+          msg("The desktop update journal must be a private folder owned by the current user."),
+        ),
       });
     }
   }
@@ -229,8 +237,11 @@ export class Journal {
         if (isJournalError(error) && error.code === "EACCES") {
           throw new JournalError({
             code: "EACCES",
-            message:
-              "This AppImage's folder can't hold private update files, for example on a drive without Unix permissions. Move Noli to a folder in your home directory, or download the update from the release page.",
+            message: m(
+              msg(
+                "This AppImage's folder can't hold private update files, for example on a drive without Unix permissions. Move Noli to a folder in your home directory, or download the update from the release page.",
+              ),
+            ),
           });
         }
         throw error;
@@ -257,7 +268,7 @@ export class Journal {
       if (isErrno(error, "ENOENT")) {
         throw new JournalError({
           code: "ENOENT",
-          message: "The desktop update lock does not exist",
+          message: m(msg("The desktop update lock does not exist.")),
         });
       }
       throw error;
@@ -267,7 +278,7 @@ export class Journal {
       if (!flock(handle.fd)) {
         throw new JournalError({
           code: "EWOULDBLOCK",
-          message: "Another Noli process owns this installation's update",
+          message: m(msg("Another Noli process owns this installation's update.")),
         });
       }
       // Cleanup can unlink the lock while another process has it open but has not locked it
@@ -282,7 +293,10 @@ export class Journal {
         opened.dev !== named.dev ||
         opened.ino !== named.ino
       ) {
-        throw new JournalError({ code: "EWOULDBLOCK", message: "Desktop update lock changed" });
+        throw new JournalError({
+          code: "EWOULDBLOCK",
+          message: m(msg("Another Noli process owns this installation's update.")),
+        });
       }
     } catch (error) {
       await handle.close();
@@ -321,7 +335,12 @@ export class Journal {
       attempt.backup_path !== this.backupPath(attempt.id) ||
       attempt.install_path !== this.installPath
     ) {
-      throw new JournalError({ code: "EINVAL", message: "Invalid desktop update recovery paths" });
+      throw new JournalError({
+        code: "EINVAL",
+        message: m(
+          msg("The desktop update journal names paths that do not belong to this install."),
+        ),
+      });
     }
     return attempt;
   }
@@ -391,7 +410,7 @@ export class LockedJournal {
     return {
       path,
       close: async () => {
-        if (!owned) throw new Error("Missing desktop update staging directory");
+        if (!owned) throw new Error(m(msg("The update's staging folder is gone.")));
         owned = false;
         await NodeFSP.rm(dir, { recursive: true, force: true });
         return this;
@@ -499,7 +518,7 @@ export class LockedJournal {
         if (!stat.isDirectory()) {
           throw new JournalError({
             code: "EINVAL",
-            message: `The update backup at ${dir} is not a directory`,
+            message: m(msg`The update backup at ${{ path: dir }} is not a folder.`),
           });
         }
         await NodeFSP.rm(dir, { recursive: true });
@@ -535,6 +554,6 @@ async function cloneBundle(from: string, to: string, platform: NodeJS.Platform):
     return;
   }
   await execFile("/usr/bin/ditto", [from, to]).catch((error: Error) => {
-    throw new Error(`Could not copy the app bundle for backup: ${error.message}`);
+    throw new Error(m(msg`Could not copy the app bundle for backup: ${{ detail: error.message }}`));
   });
 }

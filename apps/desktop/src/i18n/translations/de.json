@@ -87,6 +87,146 @@
   "5fc83e63e028cfed": "Browservorschau",
   "9a977b37cce7d9ea": "Unbenannter Passkey",
   "8cfcc2b2943aae3e": "Passkey auswählen",
+  "c284a97098be1500": "Der mitgelieferte Server wurde beendet.",
+  "c266ab54fea72837": "Der mitgelieferte Server hat keine Adresse.",
+  "81752e9f5363684b": "Kein erkannter Installationspfad.",
+  "907169692676f5be": [
+    "Dein Benutzer kann ",
+    ["bundle"],
+    " in seinem Ordner nicht ersetzen. Verschiebe Noli in einen Ordner, in den du schreiben kannst, etwa den Programme-Ordner in deinem Benutzerordner, oder installiere das Update über die Release-Seite."
+  ],
+  "48c631cfbb4520df": "Ein anderer Noli-Prozess führt gerade das Update dieser Installation aus. Warte, bis er fertig ist, und versuche es erneut.",
+  "5d5ab0897b32ab42": "Ein früheres Desktop-Update muss zuerst abgeschlossen werden. Öffne Noli erneut, um das Update zu prüfen.",
+  "e5902639f66ebbef": "Entwürfe oder Anhänge konnten nicht gespeichert werden. Noli bleibt geöffnet; behebe den Entwurfsspeicher, bevor du es erneut versuchst.",
+  "3d3baf18e38db418": [
+    "Noli hat das Update installiert, konnte sich aber nicht neu öffnen: ",
+    ["reason"],
+    ". Öffne Noli erneut, um fortzufahren."
+  ],
+  "dfef222f0220d7da": "Noli wurde aktualisiert. Öffne es erneut",
+  "eb6696d35583d6a2": "Noli konnte die verwaltete Richtlinie dieses Rechners nicht lesen, daher sind In-App-Updates aus.",
+  "bf856f1adfe415b4": [["organization"], " verwaltet die Updates von Noli."],
+  "f66d04292dc2470b": "Noli konnte diese Einstellung nicht speichern. Versuche es erneut.",
+  "a7c4e127e26304f5": "Das Update-Archiv ist unvollständig.",
+  "c26e421b700a4deb": "Das Update-Archiv hat einen fehlerhaften Header.",
+  "f4f09465b0d743d4": "Das Update-Archiv hat einen fehlerhaften erweiterten Header.",
+  "856a959a7ba6e86e": ["Das Update-Archiv enthält einen absoluten Pfad: ", ["path"]],
+  "81cf75b4595b9064": ["Das Update-Archiv enthält einen Pfad außerhalb der App: ", ["path"]],
+  "d076a7202ed2baf2": ["Das Update-Archiv schreibt durch einen Link: ", ["path"]],
+  "9fd26f03fc382e18": "Das Update-Archiv hat eine fehlerhafte Header-Prüfsumme.",
+  "e61a20e14a81a6b6": "Das Update-Archiv hat eine fehlerhafte Eintragsgröße.",
+  "54d1e45364bcf7a4": "Das Update-Archiv muss genau ein App-Bundle enthalten.",
+  "e69b914df099387d": ["Das Update-Archiv ersetzt eine Datei durch einen Ordner: ", ["path"]],
+  "87fa24aed674d644": ["Das Update-Archiv verlinkt aus der App heraus: ", ["path"]],
+  "3cd395242d7eac68": ["Das Update-Archiv enthält einen fehlerhaften Hardlink: ", ["path"]],
+  "50a687194f208658": ["Das Update-Archiv enthält einen nicht unterstützten Eintrag: ", ["path"]],
+  "dff4d503a409d4d8": "Das Update-Archiv enthält kein App-Bundle.",
+  "71e11157b50ae163": "Noli ermittelt, wie dieser Build installiert wurde.",
+  "9b0842c5e418f0dd": [
+    "Diese Installation wird von Flatpak verwaltet. Installiere das Noli-Flatpak-Bundle mit ",
+    ["command"],
+    "."
+  ],
+  "8056d3f249271f1f": "Dies ist ein Entwicklungs- oder Quellcode-Build. Öffne das Release, um Noli herunterzuladen.",
+  "c575f1d3578e2dfc": "Dieses Installationsziel unterstützt keine In-App-Installation. Nutze seinen Paketmanager oder die Release-Seite.",
+  "e927c82a30ea4ba9": "Diese Plattform hat keine In-App-Updates. Nutze das Installationsprogramm auf der Release-Seite.",
+  "b3d9e7115c28d99d": "Noli wurde nicht aus einer äußeren AppImage-Datei gestartet.",
+  "31b2922e59fabc95": [
+    "Noli wurde nicht aus seinem App-Bundle gestartet. Öffne ",
+    ["bundle"],
+    " und prüfe dann erneut."
+  ],
+  "d3988ac00499d951": "Das äußere AppImage ist schreibgeschützt. Lade das Release herunter und ersetze es manuell.",
+  "05c5204ef28f866f": "Der AppImage-Ordner ist schreibgeschützt. Lade das Release herunter und ersetze es manuell.",
+  "88833a2e0e4373ef": "macOS führt Noli aus einer temporären Kopie aus. Verschiebe Noli in deinen Programme-Ordner, öffne es dort und aktualisiere dann.",
+  "025b2f3f3051c5c6": "Noli läuft von einem schreibgeschützten Volume wie seinem Disk-Image. Kopiere Noli in deinen Programme-Ordner, öffne es dort und aktualisiere dann.",
+  "11a5d305f8a54b58": "Der Update-Feed hat die erlaubte Downloadgröße überschritten.",
+  "93508338192c0c9b": [
+    "Das neueste Release hat die Prüfungen von Noli nicht bestanden (",
+    ["code"],
+    ")."
+  ],
+  "45f8ba66a1ad6566": [
+    "Der Qualifizierungs-Feed muss einen einzigen Ursprung ",
+    ["origin"],
+    " verwenden."
+  ],
+  "2d630fb9bc3362cc": "Die Qualifizierung braucht eine API-URL, eine Web-URL und einen Wegwerf-Public-Key.",
+  "1c5ecbfe99bb96f4": "Der Desktop-Update-Feed ist nicht erreichbar. Prüfe deine Internetverbindung und versuche es erneut.",
+  "0f238dd23bf5d663": "Der Update-Feed hat eine unzulässige Weiterleitung zurückgegeben.",
+  "786503c6b4685556": "GitHub hat die Desktop-Update-Prüfungen gedrosselt. Versuche es später erneut.",
+  "0b81424a62a9a209": ["Der Desktop-Update-Feed hat HTTP ", ["status"], " zurückgegeben."],
+  "5245ab069ecbf78d": "Der Update-Download wurde unterbrochen. Versuche es erneut.",
+  "789e79b5a49cc254": "Der Update-Download hat zu lange gedauert. Versuche es erneut.",
+  "f672bbe1b9c19834": [
+    "Der Update-Download war ",
+    ["bytes"],
+    " Bytes groß; erwartet waren ",
+    ["size"],
+    "."
+  ],
+  "2e344e48120e70df": [
+    "Das heruntergeladene Update hat die Prüfung nicht bestanden (",
+    ["code"],
+    ")."
+  ],
+  "6dae4c239d5b56cc": "Noli wurde ersetzt, während es geöffnet war. Öffne es erneut und suche noch einmal nach Updates.",
+  "5e09e8a383eb9f75": ["Die Codesignatur des Updates ist ungültig: ", ["detail"]],
+  "7e6125cc6cb2592a": "Das Update ist nicht vom selben Team signiert wie diese Kopie von Noli.",
+  "7424e2609ba9819e": "Der Installationsort von Noli hat sich geändert. Öffne Noli erneut und prüfe noch einmal.",
+  "bee89f73626d5c9a": [
+    "Übergabe und Sicherung des Updates konnten nicht gespeichert werden: ",
+    ["detail"]
+  ],
+  "69c2b5a5e4b575ac": ["Noli konnte nicht durch das Update ersetzt werden: ", ["detail"]],
+  "ef7bbdf06bf655b6": ["Der Ersatz konnte nicht dauerhaft gespeichert werden: ", ["detail"]],
+  "bab261e181436223": "Das Update konnte seine Übergabe nicht sauber freigeben. Behalte die Sicherung und prüfe die Wiederherstellung, bevor du es erneut versuchst.",
+  "30e969c8b9e08340": "Das Desktop-Update-Journal ist ungültig.",
+  "d62a87acd6fe23d0": "Das Desktop-Update-Journal existiert nicht.",
+  "b16c2d892a8d1855": "Das Desktop-Update-Journal muss ein privater Ordner des aktuellen Benutzers sein.",
+  "0d1810dbbfd3c358": "Der Ordner dieses AppImage kann keine privaten Update-Dateien aufnehmen, etwa auf einem Laufwerk ohne Unix-Berechtigungen. Verschiebe Noli in einen Ordner in deinem Benutzerverzeichnis oder lade das Update von der Release-Seite herunter.",
+  "e369d9861e8b314d": "Die Desktop-Update-Sperre existiert nicht.",
+  "086920fb9328e98a": "Ein anderer Noli-Prozess führt gerade das Update dieser Installation aus.",
+  "4f3dd48c396b4d5d": "Das Desktop-Update-Journal nennt Pfade, die nicht zu dieser Installation gehören.",
+  "8ca8e2e642e0dc26": "Der Staging-Ordner des Updates fehlt.",
+  "834d7f08a3301117": ["Die Update-Sicherung unter ", ["path"], " ist kein Ordner."],
+  "6784e55edca18df5": ["Das App-Bundle konnte nicht gesichert werden: ", ["detail"]],
+  "0657b2ef3b35b9ff": "Die Bestätigung des Desktop-Updates wurde nicht abgeschlossen. Lies die Anleitung zur Wiederherstellung, bevor du die Version wechselst.",
+  "93e4de6f725982eb": [
+    "Deine Sicherung bleibt unter ",
+    ["path"],
+    ", nachdem du diesen Versuch bestätigt hast."
+  ],
+  "1e9fe64c21a949a0": "Desktop-Update-Prüfungen sind gerade nicht verfügbar. Versuche es nach dem Start von Noli erneut oder öffne Noli neu.",
+  "1321fe8fb16119de": "Das vorherige Update wurde unterbrochen. Noli hat es nicht wiederholt.",
+  "1a5591ebc42d08b5": "Die laufende Version passt nicht zum aufgezeichneten Update. Noli hat es nicht wiederholt.",
+  "babdc53b31a54bf5": [
+    "Das Desktop-Update-Journal konnte nicht gelesen werden: ",
+    ["detail"],
+    ". Schließe andere Kopien von Noli und öffne diese Kopie erneut."
+  ],
+  "e7a63f33ee1faa4f": [
+    "Das Desktop-Update-Journal konnte nicht abgeglichen werden: ",
+    ["detail"],
+    ". Schließe andere Kopien von Noli und öffne diese Kopie erneut."
+  ],
+  "4834e6657ba1420f": [
+    "Das Update konnte nicht abgeschlossen werden: ",
+    ["detail"],
+    ". Prüfe die Wiederherstellung, bevor du es erneut versuchst."
+  ],
+  "0265213e283becbd": ["Der mitgelieferte Server konnte keine Verbindung herstellen: ", ["reason"]],
+  "985d061d970a9f98": [
+    "Der mitgelieferte Server meldete ",
+    ["serverVersion"],
+    ", nicht Noli ",
+    ["version"],
+    "."
+  ],
+  "835bcd5b51d9c724": "Der mitgelieferte Server hat die Verbindung nicht innerhalb von drei Minuten hergestellt.",
+  "e79c7919adca8326": "Das Noli-Fenster war nicht innerhalb von drei Minuten bereit.",
+  "4e6e44bae0a312b8": "Der Wiederherstellungsversuch hat sich geändert. Prüfe die aktuellen Wiederherstellungsdetails.",
+  "0c2702271118dd0b": ["Das unterbrochene Update konnte nicht ausgeblendet werden: ", ["detail"]],
   "461d2709ee66419a": ["Über ", ["appName"]],
   "87111169e6f002e4": "Einstellungen...",
   "4a68edd86ac8138e": "Dienste",

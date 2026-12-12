@@ -22,6 +22,9 @@ import {
   type VerifiedOffer,
 } from "@noli/shared/updateManifest";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
 
 import { extractAppArchive } from "./UpdateArchive.ts";
 import {
@@ -31,7 +34,12 @@ import {
   sameInstall,
   type UpdateInstall,
 } from "./UpdateChannel.ts";
-import { feedGet, isUpdateFetchError, OVER_LIMIT, type UpdateFeed } from "./UpdateDiscovery.ts";
+import {
+  feedGet,
+  isUpdateFetchError,
+  overLimitMessage,
+  type UpdateFeed,
+} from "./UpdateDiscovery.ts";
 import {
   Attempt,
   type LockedJournal,
@@ -86,7 +94,7 @@ export async function downloadAndVerify(input: {
   try {
     verifier = createPayloadVerifier(platform, input.version, input.feed.publicKey);
   } catch (error) {
-    throw installError("verify", describe(error));
+    throw installError("verify", verificationMessage(error));
   }
   const signal = AbortSignal.any([input.signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]);
   let response: NodeHttp.IncomingMessage;
@@ -102,7 +110,7 @@ export async function downloadAndVerify(input: {
   try {
     for await (const chunk of response as AsyncIterable<Buffer>) {
       if (bytes + chunk.byteLength > platform.size) {
-        throw installError("verify", OVER_LIMIT);
+        throw installError("verify", overLimitMessage());
       }
       if (bytes < PACKAGE_PREFIX_BYTES) chunk.copy(prefix, bytes, 0, PACKAGE_PREFIX_BYTES - bytes);
       bytes += chunk.byteLength;
@@ -117,13 +125,15 @@ export async function downloadAndVerify(input: {
   } catch (error) {
     response.destroy();
     if (isInstallError(error)) throw error;
-    if (isUpdateManifestError(error)) throw installError("verify", error.message);
+    if (isUpdateManifestError(error)) throw installError("verify", verificationMessage(error));
     if (signal.aborted && !input.signal.aborted) {
-      throw installError("download", "The update download timed out. Try again.");
+      throw installError("download", m(msg("The update download timed out. Try again.")));
     }
     throw installError(
       "download",
-      isUpdateFetchError(error) ? error.message : "The update download was interrupted. Try again.",
+      isUpdateFetchError(error)
+        ? error.message
+        : m(msg("The update download was interrupted. Try again.")),
     );
   } finally {
     await file.close();
@@ -131,7 +141,9 @@ export async function downloadAndVerify(input: {
   if (bytes !== platform.size) {
     throw installError(
       "verify",
-      `The update download was ${bytes} bytes; expected ${platform.size}.`,
+      m(
+        msg`The update download was ${{ bytes: String(bytes) }} bytes; expected ${{ size: String(platform.size) }}.`,
+      ),
     );
   }
   input.onVerifying();
@@ -139,9 +151,15 @@ export async function downloadAndVerify(input: {
     verifier.finish();
     checkPackage(input.payload.target, prefix.subarray(0, Math.min(bytes, PACKAGE_PREFIX_BYTES)));
   } catch (error) {
-    throw installError("verify", describe(error));
+    throw installError("verify", verificationMessage(error));
   }
 }
+
+/** A manifest refusal is named by its stable code; anything else keeps its own message. */
+const verificationMessage = (error: unknown) =>
+  isUpdateManifestError(error)
+    ? m(msg`The downloaded update did not pass verification (${{ code: error.code }}).`)
+    : describe(error);
 
 export async function checkImageIdentity(
   executable: string,
@@ -150,7 +168,7 @@ export async function checkImageIdentity(
   if (!sameIdentity(expected, await fileIdentity(executable))) {
     throw installError(
       "install",
-      "Noli was replaced while it was open. Reopen it and check for updates again.",
+      m(msg("Noli was replaced while it was open. Reopen it and check for updates again.")),
     );
   }
 }
@@ -220,16 +238,17 @@ export async function placeMacApp(
     try {
       await execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
     } catch (error) {
-      throw new Error(`The update's code signature is not valid: ${describe(error)}`, {
-        cause: error,
-      });
+      throw new Error(
+        m(msg`The update's code signature is not valid: ${{ detail: describe(error) }}`),
+        { cause: error },
+      );
     }
     const [running, next] = await Promise.all([
       teamIdentifier(install.root),
       teamIdentifier(bundle),
     ]);
     if (running !== next || (running === null && !allowUnsignedTeam)) {
-      throw new Error("The update is not signed by the same team as this copy of Noli.");
+      throw new Error(m(msg("The update is not signed by the same team as this copy of Noli.")));
     }
     await NodeFSP.chmod(container, 0o755);
     return { path: bundle, discard };
@@ -294,7 +313,10 @@ export async function handoff(
 ): Promise<{ readonly lock: LockedJournal; readonly attempt: Attempt }> {
   const { install } = input;
   if (!sameInstall(await input.redetect(), install)) {
-    throw installError("install", "Noli's install location changed. Reopen Noli and check again.");
+    throw installError(
+      "install",
+      m(msg("Noli's install location changed. Reopen Noli and check again.")),
+    );
   }
   const lock = await input.staged.close();
   try {
@@ -310,7 +332,7 @@ export async function handoff(
     } catch (error) {
       throw installError(
         "install",
-        `Could not save the update handoff and backup: ${describe(error)}`,
+        m(msg`Could not save the update handoff and backup: ${{ detail: describe(error) }}`),
         true,
       );
     }
@@ -320,7 +342,7 @@ export async function handoff(
         attempt,
         installError(
           "install",
-          "Noli was replaced while it was open. Reopen it and check for updates again.",
+          m(msg("Noli was replaced while it was open. Reopen it and check for updates again.")),
         ),
         false,
       );
@@ -334,7 +356,15 @@ export async function handoff(
         install.package === "appimage"
           ? await filesMatch(attempt.install_path, attempt.backup_path).catch(() => false)
           : sameIdentity(input.identity, await fileIdentity(install.executable));
-      throw await failHandoff(lock, attempt, installError("install", describe(error)), restored);
+      throw await failHandoff(
+        lock,
+        attempt,
+        installError(
+          "install",
+          m(msg`Could not replace Noli with the update: ${{ detail: describe(error) }}`),
+        ),
+        restored,
+      );
     }
     try {
       if (install.package === "appimage") await syncFile(install.root);
@@ -344,7 +374,10 @@ export async function handoff(
       throw await failHandoff(
         lock,
         attempt,
-        installError("install", `Could not make the replacement durable: ${describe(error)}`),
+        installError(
+          "install",
+          m(msg`Could not make the replacement durable: ${{ detail: describe(error) }}`),
+        ),
         false,
       );
     }
@@ -398,7 +431,11 @@ export async function failHandoff(
     ...attempt,
     phase: "interrupted",
     updated_ms: nowMs,
-    message: `${error.message}. The update could not cleanly release its handoff. Keep the backup and review recovery before retrying.`,
+    message: `${error.message} ${m(
+      msg(
+        "The update could not cleanly release its handoff. Keep the backup and review recovery before retrying.",
+      ),
+    )}`,
   };
   await lock.write(interrupted).catch(() => undefined);
   return installError(error.stage, error.message, true, interrupted);
@@ -423,11 +460,16 @@ export interface RelaunchCommand {
   readonly env: NodeJS.ProcessEnv;
 }
 
+/**
+ * `switches` are the command-line arguments the new build keeps, chosen as the lifecycle's own
+ * relaunch chooses them (`relaunchArguments`), so `--no-sandbox` and the like survive an update.
+ */
 export function relaunchCommand(
   install: UpdateInstall,
   env: NodeJS.ProcessEnv,
   pid: number,
   owdIsDirectory: boolean,
+  switches: ReadonlyArray<string>,
 ): RelaunchCommand {
   if (install.package === "appimage") {
     const owd = env.OWD;
@@ -441,6 +483,7 @@ export function relaunchCommand(
         waitForExit(pid) + CLOSE_INHERITED_FDS_THEN_EXEC,
         install.executable,
         install.executable,
+        ...switches,
       ],
       cwd:
         owd !== undefined && NodePath.isAbsolute(owd) && owdIsDirectory
@@ -452,7 +495,13 @@ export function relaunchCommand(
   // The swapped bundle sits at the same path; `open -n` starts it as a fresh app.
   return {
     command: "/bin/sh",
-    args: ["-c", `${waitForExit(pid)}exec /usr/bin/open -n "$1"`, "sh", install.root],
+    args: [
+      "-c",
+      `${waitForExit(pid)}bundle=$1; shift; exec /usr/bin/open -n "$bundle" --args "$@"`,
+      "sh",
+      install.root,
+      ...switches,
+    ],
     cwd: undefined,
     env,
   };
@@ -463,6 +512,7 @@ export async function relaunch(
   install: UpdateInstall,
   env: NodeJS.ProcessEnv,
   pid: number,
+  switches: ReadonlyArray<string>,
 ): Promise<void> {
   const owdIsDirectory =
     env.OWD !== undefined &&
@@ -470,7 +520,7 @@ export async function relaunch(
       (stat) => stat.isDirectory(),
       () => false,
     ));
-  const command = relaunchCommand(install, env, pid, owdIsDirectory);
+  const command = relaunchCommand(install, env, pid, owdIsDirectory, switches);
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   const child = NodeChildProcess.spawn(command.command, [...command.args], {
     cwd: command.cwd,

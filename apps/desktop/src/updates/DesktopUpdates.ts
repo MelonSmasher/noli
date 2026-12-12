@@ -4,11 +4,7 @@
  * build on its next start. Decisions live in `UpdateState.ts`; this service wires them to the
  * window, the backend pool and the app's lifecycle.
  */
-import {
-  type DesktopUpdateInstallResult,
-  type DesktopUpdateView,
-  managedUpdatesMessage,
-} from "@noli/contracts";
+import type { DesktopUpdateInstallResult, DesktopUpdateView } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import type { UpdateTarget } from "@noli/shared/updateManifest";
 import * as Clock from "effect/Clock";
@@ -26,8 +22,10 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { HttpClient } from "effect/http";
+import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { relaunchArguments } from "../app/DesktopLifecycle.ts";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -38,10 +36,11 @@ import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { m } from "../i18n/messages.ts";
 import { UPDATES_SAVE_DRAFTS_CHANNEL, UPDATES_STATE_CHANNEL } from "../ipc/channels.ts";
 import {
   channelView,
-  DETERMINING_CHANNEL,
+  determiningChannel,
   detectInstall,
   type FileIdentity,
   fileIdentity,
@@ -89,8 +88,6 @@ const { logInfo, logWarning } = makeComponentLogger("desktop-updates");
 const FIRST_CHECK_DELAY = Duration.seconds(3);
 const SAVE_DRAFTS_TIMEOUT = Duration.seconds(10);
 const ENVIRONMENT_PATH = "/.well-known/noli/environment";
-const ADMIN_REQUIRED =
-  "Your user can't replace Noli.app in its folder. Move Noli to a folder you can write, such as Applications in your home folder, or install the update from the release page.";
 
 export class DesktopUpdates extends Context.Service<
   DesktopUpdates,
@@ -143,6 +140,7 @@ export const layer = Layer.effect(
     const scope = yield* Scope.Scope;
     const env = yield* HostProcess.Environment;
     const executablePath = yield* HostProcess.ExecutablePath;
+    const argv = yield* HostProcess.Arguments;
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     const version = environment.appVersion;
 
@@ -182,11 +180,13 @@ export const layer = Layer.effect(
         Stream.filter((current) => current._tag !== "Starting"),
         Stream.runHead,
       );
-      if (Option.isNone(startup)) return { _tag: "Failed", reason: "The bundled server stopped." };
+      if (Option.isNone(startup)) {
+        return { _tag: "Failed", reason: m(msg("The bundled server stopped.")) };
+      }
       if (startup.value._tag === "Failing") return { _tag: "Failed", reason: startup.value.reason };
       const current = yield* (yield* pool.primary).currentConfig;
       if (Option.isNone(current)) {
-        return { _tag: "Failed", reason: "The bundled server has no address." };
+        return { _tag: "Failed", reason: m(msg("The bundled server has no address.")) };
       }
       const descriptor = yield* httpClient
         .get(new URL(ENVIRONMENT_PATH, current.value.httpBaseUrl))
@@ -268,7 +268,9 @@ export const layer = Layer.effect(
     ) {
       const { id } = active;
       const current = config;
-      if (current === null) return yield* installError("install", "No recognized install path.");
+      if (current === null) {
+        return yield* installError("install", m(msg("No recognized install path.")));
+      }
       const { channel, journal, feed } = current;
       const payload = offer.payload;
       if (
@@ -277,9 +279,16 @@ export const layer = Layer.effect(
         isUpdateFetchError(feed) ||
         payload === null
       ) {
-        return yield* installError("install", "No recognized install path.");
+        return yield* installError("install", m(msg("No recognized install path.")));
       }
-      if (channel.requiresAdmin) return yield* installError("install", ADMIN_REQUIRED);
+      if (channel.requiresAdmin) {
+        return yield* installError(
+          "install",
+          m(
+            msg`Your user can't replace ${{ bundle: "Noli.app" }} in its folder. Move Noli to a folder you can write, such as Applications in your home folder, or install the update from the release page.`,
+          ),
+        );
+      }
       const { install } = channel;
       const size = payload.platform.size;
 
@@ -288,7 +297,11 @@ export const layer = Layer.effect(
           throw installError(
             "install",
             isJournalError(error) && error.code === "EWOULDBLOCK"
-              ? "Another Noli process owns this installation's update. Wait for it to finish and try again."
+              ? m(
+                  msg(
+                    "Another Noli process owns this installation's update. Wait for it to finish and try again.",
+                  ),
+                )
               : describe(error),
           );
         });
@@ -299,7 +312,11 @@ export const layer = Layer.effect(
           if (existing !== null) {
             throw installError(
               "install",
-              "A previous desktop update must be reconciled first. Reopen Noli to review the update.",
+              m(
+                msg(
+                  "A previous desktop update must be reconciled first. Reopen Noli to review the update.",
+                ),
+              ),
               true,
               isRecoveryPhase(existing.phase) ? existing : null,
             );
@@ -340,7 +357,11 @@ export const layer = Layer.effect(
         if (!(yield* saveDrafts)) {
           return yield* installError(
             "drafts",
-            "Drafts or attachments could not be saved. Noli stayed open; fix draft storage before trying again.",
+            m(
+              msg(
+                "Drafts or attachments could not be saved. Noli stayed open; fix draft storage before trying again.",
+              ),
+            ),
           );
         }
 
@@ -378,9 +399,10 @@ export const layer = Layer.effect(
         state.progress(id, "restarting", size);
         // The recorded attempt now fences other installers; the new build reconciles it.
         yield* Effect.promise(() => handedOff.lock.release());
-        const relaunched = yield* step("relaunch", () => relaunch(install, env, process.pid)).pipe(
-          Effect.result,
-        );
+        const switches = relaunchArguments(argv, environment.isDevelopment);
+        const relaunched = yield* step("relaunch", () =>
+          relaunch(install, env, process.pid, switches),
+        ).pipe(Effect.result);
         if (relaunched._tag === "Failure") {
           yield* relaunchFailed(current, id, handedOff.attempt, relaunched.failure.message);
         } else {
@@ -399,7 +421,9 @@ export const layer = Layer.effect(
       attempt: Attempt,
       reason: string,
     ) {
-      const explanation = `Noli installed the update but could not reopen it: ${reason}. Open Noli again to continue.`;
+      const explanation = m(
+        msg`Noli installed the update but could not reopen it: ${{ reason }}. Open Noli again to continue.`,
+      );
       const failed: Attempt = {
         ...attempt,
         phase: "relaunch_failed",
@@ -428,16 +452,18 @@ export const layer = Layer.effect(
         );
       }
       state.fail(id, installError("relaunch", explanation, true, failed));
-      yield* electronDialog.showErrorBox("Noli updated. Open it again", explanation);
+      yield* electronDialog.showErrorBox(m(msg("Noli updated. Open it again")), explanation);
     });
 
     const start = Effect.gen(function* () {
       const policy = yield* managedPolicy.read.pipe(Effect.result);
       const offReason =
         policy._tag === "Failure"
-          ? "Noli could not read this machine's managed policy, so in-app updates are off."
+          ? m(msg("Noli could not read this machine's managed policy, so in-app updates are off."))
           : policy.success?.document.limits?.updates?.mode === "off"
-            ? managedUpdatesMessage(policy.success.document.organization)
+            ? m(
+                msg`${{ organization: policy.success.document.organization }} manages Noli updates.`,
+              )
             : null;
       const probe: InstallProbe = {
         platform: environment.platform,
@@ -523,7 +549,7 @@ export const layer = Layer.effect(
       Effect.catchCause((cause) =>
         logWarning("desktop updater stopped", { cause }).pipe(
           Effect.andThen(
-            Effect.sync(() => state.update({ install: channelView(DETERMINING_CHANNEL) })),
+            Effect.sync(() => state.update({ install: channelView(determiningChannel()) })),
           ),
         ),
       ),
@@ -579,7 +605,7 @@ export const layer = Layer.effect(
             () =>
               new DesktopUpdatesError({
                 code: "settings_unavailable",
-                message: "Noli could not save this setting. Try again.",
+                message: m(msg("Noli could not save this setting. Try again.")),
               }),
           ),
         );

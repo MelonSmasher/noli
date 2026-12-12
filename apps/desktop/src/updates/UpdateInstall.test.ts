@@ -5,6 +5,8 @@ import * as NodePath from "node:path";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
+import { relaunchArguments } from "../app/DesktopLifecycle.ts";
+import { getDesktopScheme } from "../electron/ElectronProtocol.ts";
 import { fileIdentity, type UpdateInstall } from "./UpdateChannel.ts";
 import {
   failHandoff,
@@ -165,14 +167,34 @@ describe("relaunchCommand", () => {
     PATH: "/tmp/.mount_Noli/usr/bin:/usr/bin",
     HOME: "/home/u",
   };
+  // What the lifecycle's own relaunch keeps from this argv: the switches, not the app link.
+  const switches = relaunchArguments(
+    [
+      "/tmp/.mount_Noli/noli",
+      "--no-sandbox",
+      "--password-store=basic",
+      "--ozone-platform=wayland",
+      `${getDesktopScheme(false)}://thread/1`,
+    ],
+    false,
+  );
+
+  it("keeps the launch switches and drops the app link that started this run", () => {
+    expect(switches).toEqual([
+      "--no-sandbox",
+      "--password-store=basic",
+      "--ozone-platform=wayland",
+    ]);
+  });
 
   it("drops the AppImage runtime, closes inherited descriptors and starts in the launch folder", () => {
-    const command = relaunchCommand(install, env, 4242, true);
+    const command = relaunchCommand(install, env, 4242, true, switches);
     expect(command.command).toBe("bash");
     expect(command.args[0]).toBe("-p");
     expect(command.args[2]).toContain("kill -0 4242");
     expect(command.args[2]).toContain("/proc/self/fd/*");
-    expect(command.args.slice(3)).toEqual([install.executable, install.executable]);
+    // bash's $0, then the AppImage and the switches it is started with.
+    expect(command.args.slice(3)).toEqual([install.executable, install.executable, ...switches]);
     expect(command.cwd).toBe("/home/u/projects");
     for (const key of ["APPIMAGE", "APPDIR", "ARGV0", "OWD"]) {
       expect(command.env[key]).toBeUndefined();
@@ -182,18 +204,20 @@ describe("relaunchCommand", () => {
   });
 
   it("falls back to the AppImage's folder without a usable launch folder", () => {
-    expect(relaunchCommand(install, env, 1, false).cwd).toBe("/opt/apps");
-    expect(relaunchCommand(install, { ...env, OWD: "relative" }, 1, true).cwd).toBe("/opt/apps");
+    expect(relaunchCommand(install, env, 1, false, []).cwd).toBe("/opt/apps");
+    expect(relaunchCommand(install, { ...env, OWD: "relative" }, 1, true, []).cwd).toBe(
+      "/opt/apps",
+    );
   });
 
-  it("reopens a swapped macOS bundle as a new app", () => {
+  it("reopens a swapped macOS bundle as a new app with the same switches", () => {
     const mac: UpdateInstall = {
       package: "mac-app",
       root: "/Applications/Noli.app",
       executable: "/Applications/Noli.app/Contents/MacOS/Noli",
     };
-    const command = relaunchCommand(mac, { HOME: "/Users/u" }, 7, false);
-    expect(command.args[1]).toContain('exec /usr/bin/open -n "$1"');
-    expect(command.args.at(-1)).toBe("/Applications/Noli.app");
+    const command = relaunchCommand(mac, { HOME: "/Users/u" }, 7, false, ["--no-sandbox"]);
+    expect(command.args[1]).toContain('exec /usr/bin/open -n "$bundle" --args "$@"');
+    expect(command.args.slice(3)).toEqual(["/Applications/Noli.app", "--no-sandbox"]);
   });
 });
