@@ -31,13 +31,13 @@ export class ManagedToolProbeError extends Schema.TaggedError<ManagedToolProbeEr
 
 /**
  * Runs `<executable> --version` with `home` (created owner-only) as every home folder and checks
- * that the trimmed stdout equals `expected`, for example `codex-cli 0.177.3`. Interruption or the
- * timeout kills the child.
+ * that the trimmed stdout equals `expected`, for example `codex-cli 0.177.3`, or matches it as an
+ * anchored pattern. Interruption or the timeout kills the child.
  */
 export const probeVersion = Effect.fn("ManagedToolProbe.version")(function* (input: {
   readonly executable: string;
   readonly home: string;
-  readonly expected: string;
+  readonly expected: string | RegExp;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -107,7 +107,9 @@ export const probeVersion = Effect.fn("ManagedToolProbe.version")(function* (inp
   const output = yield* run;
   if (output.code !== 0) return yield* new ManagedToolProbeError({ reason: "exit" });
   // Invalid UTF-8 decodes to U+FFFD and so never equals the expected text.
-  if (output.stdout.toString("utf8").trim() !== input.expected) {
+  const stdout = output.stdout.toString("utf8").trim();
+  const expected = input.expected;
+  if (typeof expected === "string" ? stdout !== expected : !expected.test(stdout)) {
     return yield* new ManagedToolProbeError({ reason: "mismatch" });
   }
 });

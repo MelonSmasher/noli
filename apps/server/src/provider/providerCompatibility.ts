@@ -2,7 +2,6 @@ import {
   ProviderSetupError,
   TrimmedNonEmptyString,
   ServerProviderCompatibilityStatus,
-  type ProviderDriverKind,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderCompatibilityAdvisory,
@@ -72,7 +71,8 @@ export type ProviderCompatibilityPolicy = typeof ProviderCompatibilityPolicy.Typ
 
 export function resolveProviderCompatibility(
   policies: ReadonlyArray<ProviderCompatibilityPolicy> | undefined,
-  driver: ProviderDriverKind,
+  /** A provider driver, or a managed tool key in the fork's tool table. */
+  driver: string,
   version: string | null,
   noliVersion = packageJson.version,
 ): ServerProviderCompatibilityAdvisory | undefined {

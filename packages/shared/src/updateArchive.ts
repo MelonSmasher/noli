@@ -8,6 +8,8 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
+import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeZlib from "node:zlib";
 
 import * as Schema from "effect/Schema";
@@ -191,14 +193,17 @@ const STRICT_EXTENDED_HEADER_BYTES = 64 * 1024;
 
 /**
  * Unpacks `archivePath` into the empty folder `destination` and returns the path of the single
- * top-level folder it holds, which `acceptTop` must accept. `strict` turns on strict mode.
+ * top-level folder it holds, which `acceptTop` must accept. `strict` turns on strict mode; only
+ * strict mode accepts a null `acceptTop`, for archives whose entries sit at the root, and then
+ * returns `destination` itself.
  */
 export async function extractUpdateArchive(
   archivePath: string,
   destination: string,
-  acceptTop: (name: string) => boolean,
+  acceptTop: ((name: string) => boolean) | null,
   strict?: StrictArchiveLimits,
 ): Promise<string> {
+  if (acceptTop === null && strict === undefined) throw refuse("top_folder");
   const source = NodeFS.createReadStream(archivePath).pipe(NodeZlib.createGunzip());
   const reader = new ChunkReader((source as AsyncIterable<Buffer>)[Symbol.asyncIterator]());
   const files = new Set<string>();
@@ -257,7 +262,9 @@ export async function extractUpdateArchive(
         continue;
       }
       const top = segments[0]!;
-      if (!acceptTop(top) || (root !== null && root !== top)) throw refuse("top_folder", path);
+      if (acceptTop !== null && (!acceptTop(top) || (root !== null && root !== top))) {
+        throw refuse("top_folder", path);
+      }
       root = top;
       const relative = segments.join("/");
       if (strict !== undefined) {
@@ -327,5 +334,223 @@ export async function extractUpdateArchive(
     source.destroy();
   }
   if (root === null) throw refuse("empty");
-  return NodePath.join(destination, root);
+  return acceptTop === null ? destination : NodePath.join(destination, root);
+}
+
+const ZIP_END = 0x06054b50;
+const ZIP_CENTRAL = 0x02014b50;
+const ZIP_LOCAL = 0x04034b50;
+const ZIP_END_BYTES = 22;
+const ZIP_MAX_COMMENT = 0xffff;
+const UNIX_TYPE_MASK = 0o170000;
+const UNIX_REGULAR = 0o100000;
+const UNIX_DIRECTORY = 0o040000;
+
+interface ZipEntry {
+  readonly name: string;
+  readonly method: number;
+  readonly crc: number;
+  readonly compressedSize: number;
+  readonly size: number;
+  readonly localOffset: number;
+  readonly directory: boolean;
+  readonly mode: number;
+}
+
+/** The central directory, refusing encryption, ZIP64, multi-disk archives and links. */
+async function zipEntries(
+  handle: NodeFSP.FileHandle,
+  limits: StrictArchiveLimits,
+): Promise<{ readonly entries: ReadonlyArray<ZipEntry>; readonly directoryStart: number }> {
+  const { size } = await handle.stat();
+  const tailLength = Math.min(size, ZIP_END_BYTES + ZIP_MAX_COMMENT);
+  const tail = Buffer.alloc(tailLength);
+  await handle.read(tail, 0, tailLength, size - tailLength);
+  let end = -1;
+  for (let index = tailLength - ZIP_END_BYTES; index >= 0; index--) {
+    if (tail.readUInt32LE(index) === ZIP_END) {
+      end = index;
+      break;
+    }
+  }
+  if (end === -1) throw refuse("truncated");
+  const count = tail.readUInt16LE(end + 10);
+  const directorySize = tail.readUInt32LE(end + 12);
+  const directoryStart = tail.readUInt32LE(end + 16);
+  if (
+    tail.readUInt16LE(end + 4) !== 0 ||
+    tail.readUInt16LE(end + 6) !== 0 ||
+    tail.readUInt16LE(end + 8) !== count ||
+    count === 0xffff ||
+    directoryStart === 0xffffffff
+  ) {
+    throw refuse("unsupported_entry");
+  }
+  if (count > limits.entries) throw refuse("entry_limit");
+  if (directoryStart + directorySize > size - tailLength + end) throw refuse("truncated");
+  const directory = Buffer.alloc(directorySize);
+  await handle.read(directory, 0, directorySize, directoryStart);
+  const entries: Array<ZipEntry> = [];
+  let offset = 0;
+  for (let index = 0; index < count; index++) {
+    if (offset + 46 > directory.length || directory.readUInt32LE(offset) !== ZIP_CENTRAL) {
+      throw refuse("bad_header");
+    }
+    const madeBy = directory.readUInt16LE(offset + 4);
+    const flags = directory.readUInt16LE(offset + 8);
+    const nameLength = directory.readUInt16LE(offset + 28);
+    const next = offset + 46 + nameLength + directory.readUInt16LE(offset + 30);
+    const following = next + directory.readUInt16LE(offset + 32);
+    if (following > directory.length) throw refuse("bad_header");
+    const name = directory.subarray(offset + 46, offset + 46 + nameLength).toString("utf8");
+    const compressedSize = directory.readUInt32LE(offset + 20);
+    const entrySize = directory.readUInt32LE(offset + 24);
+    const localOffset = directory.readUInt32LE(offset + 42);
+    if ((flags & 1) !== 0) throw refuse("unsupported_entry", name);
+    if ([compressedSize, entrySize, localOffset].includes(0xffffffff)) {
+      throw refuse("unsupported_entry", name);
+    }
+    const mode = madeBy >> 8 === 3 ? directory.readUInt32LE(offset + 38) >>> 16 : 0;
+    const type = mode & UNIX_TYPE_MASK;
+    const directoryEntry = name.endsWith("/");
+    if (type !== 0 && type !== (directoryEntry ? UNIX_DIRECTORY : UNIX_REGULAR)) {
+      throw refuse(type === 0o120000 ? "link" : "unsupported_entry", name);
+    }
+    const method = directory.readUInt16LE(offset + 10);
+    if (method !== 0 && method !== 8) throw refuse("unsupported_entry", name);
+    entries.push({
+      name,
+      method,
+      crc: directory.readUInt32LE(offset + 16),
+      compressedSize,
+      size: entrySize,
+      localOffset,
+      directory: directoryEntry,
+      mode,
+    });
+    offset = following;
+  }
+  return { entries, directoryStart };
+}
+
+/** Positional reads leave the shared archive handle open for the next entry. */
+async function* compressedChunks(
+  handle: NodeFSP.FileHandle,
+  start: number,
+  length: number,
+): AsyncGenerator<Buffer> {
+  let position = start;
+  let left = length;
+  while (left > 0) {
+    const buffer = Buffer.alloc(Math.min(64 * 1024, left));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+    if (bytesRead === 0) throw refuse("truncated");
+    position += bytesRead;
+    left -= bytesRead;
+    yield buffer.subarray(0, bytesRead);
+  }
+}
+
+async function writeZipEntry(
+  handle: NodeFSP.FileHandle,
+  entry: ZipEntry,
+  directoryStart: number,
+  target: string,
+): Promise<void> {
+  const local = Buffer.alloc(30);
+  await handle.read(local, 0, 30, entry.localOffset);
+  if (local.readUInt32LE(0) !== ZIP_LOCAL) throw refuse("bad_header", entry.name);
+  const start = entry.localOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
+  if (start + entry.compressedSize > directoryStart) throw refuse("truncated", entry.name);
+  const output = await NodeFSP.open(target, "wx", 0o600);
+  try {
+    let written = 0;
+    let crc = 0;
+    const consume = async (source: AsyncIterable<Buffer>) => {
+      for await (const chunk of source) {
+        written += chunk.byteLength;
+        // The declared size was checked against the limits; never inflate past it.
+        if (written > entry.size) throw refuse("bad_size", entry.name);
+        crc = NodeZlib.crc32(chunk, crc);
+        await output.write(chunk);
+      }
+    };
+    if (entry.compressedSize > 0) {
+      const chunks = compressedChunks(handle, start, entry.compressedSize);
+      try {
+        if (entry.method === 8) {
+          await NodeStreamPromises.pipeline(
+            NodeStream.Readable.from(chunks),
+            NodeZlib.createInflateRaw(),
+            consume,
+          );
+        } else {
+          await consume(chunks);
+        }
+      } catch (error) {
+        if (isUpdateArchiveError(error)) throw error;
+        throw refuse("truncated", entry.name);
+      }
+    }
+    if (written !== entry.size) throw refuse("bad_size", entry.name);
+    if (crc !== entry.crc) throw refuse("bad_checksum", entry.name);
+    await output.chmod((entry.mode & 0o111) === 0 ? 0o600 : 0o700);
+    await output.sync();
+  } finally {
+    await output.close();
+  }
+}
+
+/**
+ * Strict mode for a `.zip`, which some publishers ship for macOS: the same path, top-folder,
+ * link, duplicate and size rules as `extractUpdateArchive`, stored or deflated entries only.
+ */
+export async function extractUpdateZip(
+  archivePath: string,
+  destination: string,
+  acceptTop: ((name: string) => boolean) | null,
+  limits: StrictArchiveLimits,
+): Promise<string> {
+  const handle = await NodeFSP.open(archivePath, "r");
+  try {
+    const { entries, directoryStart } = await zipEntries(handle, limits);
+    const seen = new Set<string>();
+    let total = 0;
+    let root: string | null = null;
+    for (const entry of entries) {
+      const segments = archiveSegments(entry.name);
+      // macOS resource forks are not part of the payload.
+      if (
+        segments === null ||
+        segments[0] === "__MACOSX" ||
+        segments.some((segment) => segment.startsWith("._"))
+      ) {
+        continue;
+      }
+      const top = segments[0]!;
+      if (acceptTop !== null && (!acceptTop(top) || (root !== null && root !== top))) {
+        throw refuse("top_folder", entry.name);
+      }
+      root = top;
+      const relative = segments.join("/");
+      if (seen.has(relative)) throw refuse("duplicate_entry", relative);
+      seen.add(relative);
+      if (entry.size > limits.fileBytes) throw refuse("file_limit", relative);
+      total += entry.size;
+      if (total > limits.totalBytes) throw refuse("total_limit");
+      const target = NodePath.join(destination, ...segments);
+      await prepareParents(destination, segments, 0o700);
+      if (entry.directory) {
+        const existing = await NodeFSP.lstat(target).catch(() => null);
+        if (existing === null) await NodeFSP.mkdir(target, { mode: 0o700 });
+        else if (!existing.isDirectory()) throw refuse("replaces_file", relative);
+      } else {
+        await writeZipEntry(handle, entry, directoryStart, target);
+      }
+    }
+    if (root === null) throw refuse("empty");
+    return acceptTop === null ? destination : NodePath.join(destination, root);
+  } finally {
+    await handle.close();
+  }
 }

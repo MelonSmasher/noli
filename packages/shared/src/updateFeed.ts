@@ -198,13 +198,14 @@ function requestOnce(
   feed: UpdateFeed,
   url: URL,
   signal: AbortSignal,
+  accept: string,
 ): Promise<NodeHttp.IncomingMessage> {
   const { promise, resolve, reject } = Promise.withResolvers<NodeHttp.IncomingMessage>();
   const secure = url.protocol === "https:";
   const request = (secure ? NodeHttps : NodeHttp).request(url, {
     method: "GET",
     agent: secure ? httpsAgent : httpAgent,
-    headers: { "user-agent": feed.userAgent, accept: "*/*" },
+    headers: { "user-agent": feed.userAgent, accept },
     signal,
   });
   const connect = setTimeout(
@@ -227,23 +228,30 @@ function requestOnce(
   return promise;
 }
 
+export interface FeedGetOptions {
+  /** Three by default; with none, any redirect is refused. */
+  readonly maxRedirects?: number;
+  /** `*\/*` by default. */
+  readonly accept?: string;
+}
+
 /**
- * GETs `url` without credentials, proxy or referer, following at most `maxRedirects` (three by
- * default) allowed redirects; with none, any redirect is refused.
- * Throws `UpdateFeedError` on rate limits, errors and a declared length over `limit`.
+ * GETs `url` without credentials, proxy or referer, following at most `maxRedirects` allowed
+ * redirects. Throws `UpdateFeedError` on rate limits, errors and a declared length over `limit`.
  */
 export async function feedGet(
   feed: UpdateFeed,
   rawUrl: string,
   limit: number,
   signal: AbortSignal,
-  maxRedirects: number = MAX_REDIRECTS,
+  options: FeedGetOptions = {},
 ): Promise<NodeHttp.IncomingMessage> {
+  const maxRedirects = options.maxRedirects ?? MAX_REDIRECTS;
   let url = new URL(rawUrl);
   for (let redirects = 0; ; redirects++) {
     let response: NodeHttp.IncomingMessage;
     try {
-      response = await requestOnce(feed, url, signal);
+      response = await requestOnce(feed, url, signal, options.accept ?? "*/*");
     } catch {
       throw feedError("unreachable");
     }

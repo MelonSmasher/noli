@@ -279,9 +279,9 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
   ) {
     return ModelManifest.providerCompatibility(yield* manifestService.current, DRIVER, version);
   });
+  // Only a version the manifest rates `supported` is installable, as for Codex.
   const isWithdrawn = Effect.fn("AntigravityInstallation.isWithdrawn")(function* (version: string) {
-    const status = (yield* compatibility(version))?.status;
-    return status === "broken" || status === "unsupported";
+    return (yield* compatibility(version))?.status !== "supported";
   });
   const ensureEligible = Effect.fn("AntigravityInstallation.ensureEligible")(function* (
     version: string,

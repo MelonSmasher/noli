@@ -112,17 +112,22 @@ const toFetchError = (host: string) => (error: unknown) => {
   return fetchError("interrupted", host, { cause: error });
 };
 
-/** A direct source is HTTPS on port 443 without credentials; a qualification feed stays on loopback. */
+const isDirectHttps = (url: URL) =>
+  url.protocol === "https:" &&
+  (url.port === "" || url.port === "443") &&
+  url.username === "" &&
+  url.password === "";
+
+/**
+ * A direct source is HTTPS on port 443 without credentials; a GitHub source starts on GitHub's
+ * API or release hosts; a qualification feed stays on loopback.
+ */
 function permitted(url: URL, feed: UpdateFeed, redirects: ManagedToolRedirects): boolean {
-  if (redirects === "github" || feed.qualificationPort !== null) {
-    return allowedRedirect(url, feed.qualificationPort);
+  if (feed.qualificationPort !== null) return allowedRedirect(url, feed.qualificationPort);
+  if (redirects === "github") {
+    return allowedRedirect(url, null) || (isDirectHttps(url) && url.hostname === "api.github.com");
   }
-  return (
-    url.protocol === "https:" &&
-    (url.port === "" || url.port === "443") &&
-    url.username === "" &&
-    url.password === ""
-  );
+  return isDirectHttps(url);
 }
 
 const sourceUrl = (feed: UpdateFeed, raw: string, redirects: ManagedToolRedirects) => {
@@ -138,17 +143,15 @@ export const fetchManagedToolMetadata = Effect.fn("ManagedToolFetch.metadata")(f
   readonly url: string;
   readonly redirects: ManagedToolRedirects;
   readonly limit: number;
+  readonly accept?: string;
 }) {
   const url = yield* sourceUrl(input.feed, input.url, input.redirects);
   return yield* Effect.tryPromise({
     try: async (signal) => {
-      const response = await feedGet(
-        input.feed,
-        url.href,
-        input.limit,
-        signal,
-        MAX_REDIRECTS[input.redirects],
-      );
+      const response = await feedGet(input.feed, url.href, input.limit, signal, {
+        maxRedirects: MAX_REDIRECTS[input.redirects],
+        ...(input.accept === undefined ? {} : { accept: input.accept }),
+      });
       const chunks: Array<Buffer> = [];
       let size = 0;
       try {
@@ -183,13 +186,9 @@ export const downloadManagedTool = Effect.fn("ManagedToolFetch.download")(functi
   const partial = `${input.destination}.partial`;
   yield* Effect.tryPromise({
     try: async (signal) => {
-      const response = await feedGet(
-        input.feed,
-        url.href,
-        input.maxBytes,
-        signal,
-        MAX_REDIRECTS[input.redirects],
-      );
+      const response = await feedGet(input.feed, url.href, input.maxBytes, signal, {
+        maxRedirects: MAX_REDIRECTS[input.redirects],
+      });
       const hash = NodeCrypto.createHash(input.digest.algorithm);
       let handle: NodeFSP.FileHandle;
       try {

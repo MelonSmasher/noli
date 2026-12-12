@@ -14,6 +14,7 @@ import { syncDir } from "@noli/shared/fsync";
 import * as HostProcess from "@noli/shared/HostProcess";
 import {
   extractUpdateArchive,
+  extractUpdateZip,
   isUpdateArchiveError,
   STRICT_ARCHIVE_LIMITS,
 } from "@noli/shared/updateArchive";
@@ -77,6 +78,9 @@ const encodeRecord = Schema.encodeSync(Schema.fromJsonString(ActiveRecord));
 const PROVENANCE_KEYS = Object.keys(ManagedToolProvenance.fields) as ReadonlyArray<
   keyof ManagedToolProvenance
 >;
+const decodeJsonObject = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
 
 const LockRecord = Schema.Struct({ pid: Schema.Int });
 const decodeLock = Schema.decodeUnknownOption(Schema.fromJsonString(LockRecord));
@@ -150,8 +154,10 @@ export class ManagedToolPackageError extends Schema.TaggedError<ManagedToolPacka
     reason: Schema.Literals([
       /** The strict extractor refused the archive; `archiveCode` names why. */
       "archive",
-      /** The named executable is missing or empty. */
+      /** The named executable or a required companion is missing or empty. */
       "executable",
+      /** The release's manifest file does not name the expected package. */
+      "manifest",
       /** The executable changed while it was probed. */
       "changed",
     ]),
@@ -204,14 +210,31 @@ export interface ManagedToolInstallPlan {
   readonly redirects: ManagedToolRedirects;
   readonly digest: ManagedToolDigest;
   readonly maxBytes: number;
-  /** A `.tar.gz` holding the single top-level folder `top`, or the executable itself. */
+  /**
+   * An archive whose entries sit below the single top-level folder `top` (null: at the archive
+   * root), or the executable itself.
+   */
   readonly payload:
-    | { readonly _tag: "TarGz"; readonly top: string }
+    | {
+        readonly _tag: "Archive";
+        readonly format: "tar.gz" | "zip";
+        readonly top: string | null;
+      }
     | { readonly _tag: "Executable" };
   /** Relative to the release's `files/` folder; below `top` for an archive. */
   readonly executable: string;
-  /** Exact `--version` output, for example `codex-cli 0.177.3`. */
-  readonly versionOutput: string;
+  /** Other executables the release must carry, relative to `files/`. */
+  readonly companions?: ReadonlyArray<string>;
+  /** A JSON file in the release whose fields must equal these, like an npm `package.json`. */
+  readonly manifest?: {
+    readonly path: string;
+    readonly fields: Readonly<Record<string, string | number>>;
+  };
+  /**
+   * Exact `--version` output, for example `codex-cli 0.177.3`, or a pattern for tools that also
+   * print a build date or commit.
+   */
+  readonly versionOutput: string | RegExp;
 }
 
 export interface ManagedToolLease {
@@ -639,11 +662,14 @@ const make = Effect.gen(function* () {
       destination: payload,
     });
 
-    if (plan.payload._tag === "TarGz") {
-      const top = plan.payload.top;
+    if (plan.payload._tag === "Archive") {
+      const { format, top } = plan.payload;
+      const acceptTop = top === null ? null : (name: string) => name === top;
       yield* Effect.tryPromise({
         try: () =>
-          extractUpdateArchive(payload, files, (name) => name === top, STRICT_ARCHIVE_LIMITS),
+          format === "zip"
+            ? extractUpdateZip(payload, files, acceptTop, STRICT_ARCHIVE_LIMITS)
+            : extractUpdateArchive(payload, files, acceptTop, STRICT_ARCHIVE_LIMITS),
         catch: (cause) =>
           new ManagedToolPackageError({
             tool,
@@ -668,6 +694,36 @@ const make = Effect.gen(function* () {
     });
     if (sha256 === null) {
       return yield* new ManagedToolPackageError({ tool, reason: "executable", archiveCode: null });
+    }
+    const companionsPresent = yield* attempt(tool, "stage", async () => {
+      for (const companion of plan.companions ?? []) {
+        const stat = await lstatOrNull(NodePath.join(files, ...companion.split("/")));
+        if (
+          stat === null ||
+          !stat.isFile() ||
+          stat.size === 0 ||
+          (platform !== "win32" && (stat.mode & 0o100) === 0)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+    if (!companionsPresent) {
+      return yield* new ManagedToolPackageError({ tool, reason: "executable", archiveCode: null });
+    }
+    const manifest = plan.manifest;
+    if (manifest !== undefined) {
+      const text = yield* attempt(tool, "stage", () =>
+        readSmallFile(NodePath.join(files, ...manifest.path.split("/"))),
+      );
+      const parsed = text === null ? Option.none() : decodeJsonObject(text);
+      if (
+        Option.isNone(parsed) ||
+        Object.entries(manifest.fields).some(([key, value]) => parsed.value[key] !== value)
+      ) {
+        return yield* new ManagedToolPackageError({ tool, reason: "manifest", archiveCode: null });
+      }
     }
     const provenance: ManagedToolProvenance = {
       tool,
@@ -732,10 +788,13 @@ const make = Effect.gen(function* () {
       if (!STABLE_VERSION.test(plan.version)) {
         return yield* new ManagedToolPlanError({ tool: plan.tool, field: "version" });
       }
-      if (
-        !safeRelative(plan.executable) ||
-        (plan.payload._tag === "TarGz" && plan.executable.split("/")[0] !== plan.payload.top)
-      ) {
+      const top = plan.payload._tag === "Archive" ? plan.payload.top : null;
+      const paths = [
+        plan.executable,
+        ...(plan.companions ?? []),
+        ...(plan.manifest === undefined ? [] : [plan.manifest.path]),
+      ];
+      if (!paths.every(safeRelative) || (top !== null && plan.executable.split("/")[0] !== top)) {
         return yield* new ManagedToolPlanError({ tool: plan.tool, field: "executable" });
       }
       return yield* withInstallLock(plan.tool, Effect.scoped(installLocked(plan)));

@@ -142,7 +142,7 @@ async function makeFixture(): Promise<Fixture> {
       redirects: "none",
       digest: digestFromNpmIntegrity(integrity)!,
       maxBytes: 1024 * 1024,
-      payload: { _tag: "TarGz", top: "package" },
+      payload: { _tag: "Archive", format: "tar.gz", top: "package" },
       executable: "package/bin/tool",
       versionOutput: `codex-cli ${version}`,
     } satisfies ManagedToolStore.ManagedToolInstallPlan;

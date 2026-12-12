@@ -7,7 +7,7 @@ import * as NodeZlib from "node:zlib";
 
 import { afterEach, describe, expect, it } from "@effect/vitest";
 
-import { extractUpdateArchive, STRICT_ARCHIVE_LIMITS } from "./updateArchive.ts";
+import { extractUpdateArchive, extractUpdateZip, STRICT_ARCHIVE_LIMITS } from "./updateArchive.ts";
 
 interface Entry {
   readonly name: string;
@@ -163,5 +163,125 @@ describe("extractUpdateArchive in strict mode", () => {
       { name: "package/a", body: "x" },
     ]);
     await expect(extract()).rejects.toMatchObject({ code: "bad_extended_header" });
+  });
+});
+
+describe("extractUpdateArchive without a top folder", () => {
+  it("unpacks root-level entries in strict mode only", async () => {
+    const { root, destination } = await unpack([]);
+    const archive = NodePath.join(root, "rootless.tar.gz");
+    await NodeFSP.writeFile(
+      archive,
+      tarGz([
+        { name: "codex-package.json", body: "{}" },
+        { name: "bin/codex", body: "#!/bin/sh\n", mode: 0o755 },
+      ]),
+    );
+    await expect(extractUpdateArchive(archive, destination, null)).rejects.toMatchObject({
+      code: "top_folder",
+    });
+    expect(await extractUpdateArchive(archive, destination, null, STRICT_ARCHIVE_LIMITS)).toBe(
+      destination,
+    );
+    expect(NodeFS.statSync(NodePath.join(destination, "bin/codex")).mode & 0o777).toBe(0o700);
+  });
+});
+
+interface ZipEntry {
+  readonly name: string;
+  readonly body?: string;
+  /** Unix type and permission bits. */
+  readonly mode?: number;
+  readonly crc?: number;
+  /** A declared size that differs from the body. */
+  readonly size?: number;
+}
+
+function zip(entries: ReadonlyArray<ZipEntry>): Buffer {
+  const locals: Array<Buffer> = [];
+  const centrals: Array<Buffer> = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const body = Buffer.from(entry.body ?? "");
+    const data = NodeZlib.deflateRawSync(body);
+    const name = Buffer.from(entry.name);
+    const crc = entry.crc ?? NodeZlib.crc32(body);
+    const size = entry.size ?? body.length;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(size, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE((3 << 8) | 20, 4);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(size, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(((entry.mode ?? 0o100644) << 16) >>> 0, 38);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, name, data);
+    centrals.push(central, name);
+    offset += local.length + name.length + data.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+async function unzip(entries: ReadonlyArray<ZipEntry>) {
+  const { root, destination } = await unpack([]);
+  const archive = NodePath.join(root, "payload.zip");
+  await NodeFSP.writeFile(archive, zip(entries));
+  return {
+    destination,
+    extract: () =>
+      extractUpdateZip(archive, destination, (top) => top === "package", STRICT_ARCHIVE_LIMITS),
+  };
+}
+
+describe("extractUpdateZip", () => {
+  it("unpacks deflated entries owner-only, keeping the exec bit as 0700", async () => {
+    const { destination, extract } = await unzip([
+      { name: "package/bin/gh", body: "#!/bin/sh\n", mode: 0o100755 },
+      { name: "package/LICENSE", body: "MIT" },
+      { name: "__MACOSX/package/._LICENSE", body: "resource fork" },
+    ]);
+    expect(await extract()).toBe(NodePath.join(destination, "package"));
+    const stat = (path: string) => NodeFS.statSync(NodePath.join(destination, path));
+    expect(stat("package/bin/gh").mode & 0o777).toBe(0o700);
+    expect(NodeFS.readFileSync(NodePath.join(destination, "package/LICENSE"), "utf8")).toBe("MIT");
+    expect(stat("package/LICENSE").mode & 0o777).toBe(0o600);
+    expect(NodeFS.existsSync(NodePath.join(destination, "__MACOSX"))).toBe(false);
+  });
+
+  it("refuses links, duplicates, other top folders, bad checksums and lying sizes", async () => {
+    const cases: ReadonlyArray<readonly [ReadonlyArray<ZipEntry>, string]> = [
+      [[{ name: "package/gh", body: "../../escape", mode: 0o120777 }], "link"],
+      [
+        [
+          { name: "package/gh", body: "a" },
+          { name: "package/gh", body: "b" },
+        ],
+        "duplicate_entry",
+      ],
+      [[{ name: "other/gh", body: "a" }], "top_folder"],
+      [[{ name: "package/../escape", body: "a" }], "parent_path"],
+      [[{ name: "package/gh", body: "abc", crc: 1 }], "bad_checksum"],
+      [[{ name: "package/gh", body: "a longer body than declared", size: 4 }], "bad_size"],
+    ];
+    for (const [entries, code] of cases) {
+      const { extract } = await unzip(entries);
+      await expect(extract()).rejects.toMatchObject({ code });
+    }
   });
 });

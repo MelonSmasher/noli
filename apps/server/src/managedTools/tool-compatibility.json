@@ -1,0 +1,42 @@
+[
+  {
+    "driver": "claude-code",
+    "noliRange": ">=0.0.0",
+    "ranges": [
+      { "range": "<=2.1.346", "status": "supported" },
+      { "range": ">2.1.346", "status": "unsupported" }
+    ]
+  },
+  {
+    "driver": "codex",
+    "noliRange": ">=0.0.0",
+    "ranges": [
+      { "range": "<=0.177.3", "status": "supported" },
+      { "range": ">0.177.3", "status": "unsupported" }
+    ]
+  },
+  {
+    "driver": "antigravity",
+    "noliRange": ">=0.0.0",
+    "ranges": [
+      { "range": "<=1.5.29", "status": "supported" },
+      { "range": ">1.5.29", "status": "unsupported" }
+    ]
+  },
+  {
+    "driver": "gh",
+    "noliRange": ">=0.0.0",
+    "ranges": [
+      { "range": "<=2.107.0", "status": "supported" },
+      { "range": ">2.107.0", "status": "unsupported" }
+    ]
+  },
+  {
+    "driver": "glab",
+    "noliRange": ">=0.0.0",
+    "ranges": [
+      { "range": "<=1.138.0", "status": "supported" },
+      { "range": ">1.138.0", "status": "unsupported" }
+    ]
+  }
+]
