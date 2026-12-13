@@ -4,6 +4,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageWindow,
   UsageLimitSourceId,
 } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -118,6 +119,25 @@ describe("new thread model fallback", () => {
         now,
       ),
     ).toBeDefined();
+  });
+  it("blocks a Claude plan on its monthly spend cap only when it has no plan windows", () => {
+    const claude = (windows: ServerProviderUsageWindow[]) =>
+      provider({
+        driver: ProviderDriverKind.make("claudeAgent"),
+        usageLimits: { checkedAt: limited.checkedAt, windows },
+      });
+    const spend: ServerProviderUsageWindow = {
+      id: "monthly_spend",
+      kind: "monthly",
+      label: "Monthly spend",
+      usedPercent: 100,
+    };
+    expect(exhaustedUsageWindow(claude([window, spend]), now, "claude-opus-5-5")).toBeUndefined();
+    expect(exhaustedUsageWindow(claude([spend]), now, "claude-opus-5-5")?.id).toBe("monthly_spend");
+    expect(
+      exhaustedUsageWindow(claude([{ ...window, usedPercent: 100 }, spend]), now, "claude-opus-5-5")
+        ?.id,
+    ).toBe("five_hour");
   });
   it.each([
     ["cursor", ["autoPercentUsed"], "claude-opus-5-5", false, undefined, undefined],

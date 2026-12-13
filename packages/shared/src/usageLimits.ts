@@ -69,6 +69,14 @@ export function exhaustedUsageWindow(
       );
       return exhausted.find((window) => window.id !== "individual" || !hasPlanWindows);
     }
+    case "claudeAgent": {
+      // Extra usage is spent only past the plan windows, so the monthly spend cap (no reset
+      // time) blocks only an account without them.
+      const hasPlanWindows = windows.some(
+        (window) => window.id === "five_hour" || window.id === "seven_day",
+      );
+      return exhausted.find((window) => window.id !== "monthly_spend" || !hasPlanWindows);
+    }
     case "opencode":
       return exhausted.find(
         (window) => !window.id.startsWith("go_") || model.startsWith("opencode-go/"),
