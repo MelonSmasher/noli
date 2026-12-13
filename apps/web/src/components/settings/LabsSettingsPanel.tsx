@@ -23,6 +23,7 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
+import { RadioSettingsRow } from "~/radio/RadioSettingsRow";
 import { threadPopoutsSupported } from "~/threadPopoutStore";
 
 /** Features still settling in. */
@@ -40,6 +41,7 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <RadioSettingsRow />
       </SettingsSection>
     </SettingsPageContainer>
   );

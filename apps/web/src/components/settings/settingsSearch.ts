@@ -517,7 +517,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "radio",
     title: msg("Radio"),
-    to: "/settings/general",
+    to: "/settings/labs",
     searchTerms: [msg("radio music stream station sidebar")],
   },
   {
