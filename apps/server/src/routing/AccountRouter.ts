@@ -151,18 +151,20 @@ const candidateOf = (
   };
 };
 
+/** A tier holds only plans or only API keys, so Lowest cost ranks plans by pace and keys by order. */
 const withinTier = (schedule: AccountSchedule, candidate: Candidate) =>
-  schedule === "your_order" || schedule === "one_at_a_time"
+  schedule === "your_order" ||
+  schedule === "one_at_a_time" ||
+  (schedule === "lowest_cost" && !candidate.subscription)
     ? candidate.account.order
-    : schedule === "save_for_later"
+    : schedule === "save_for_later" || schedule === "lowest_cost"
       ? Number(candidate.overPace)
       : 0;
 
 /**
- * Within one tier: "One at a time" drains the first account in order, "Your order" rotates among
- * the accounts that share the lowest order by weight, "Balanced" spreads by weight times headroom,
- * "Expiring soonest" spends the allowance that resets first, and "Save for later" spreads by
- * weight times headroom among the plans under pace before those over it.
+ * Within one tier: "One at a time" drains the first in order, "Your order" rotates by weight among
+ * the lowest order, "Balanced" spreads by weight times headroom, "Expiring soonest" spends what
+ * resets first, and "Save for later" and "Lowest cost" spread plans under pace before those over.
  */
 const chooseBySchedule = (
   schedule: AccountSchedule,
@@ -184,7 +186,11 @@ const chooseBySchedule = (
       withinTier(schedule, candidate) === withinTier(schedule, first) &&
       (schedule !== "expiring_soonest" || candidate.expiresMs === first.expiresMs),
   );
-  if (schedule === "one_at_a_time") return first;
+  // Noli sorts keys by card price first. Every key in a pool runs the same model and prices are
+  // keyed by model, so a price lookup could never change this order: keys go by order, then id.
+  if (schedule === "one_at_a_time" || (schedule === "lowest_cost" && !first.subscription)) {
+    return first;
+  }
   const poolScores = scores.get(pool) ?? new Map<AccountId, number>();
   scores.set(pool, poolScores);
   let total = 0;

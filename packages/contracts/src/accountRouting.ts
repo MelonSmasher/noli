@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AccountId, type AccountKind } from "./accounts.ts";
-import { AutoEffortPolicy, AutoModelPolicy } from "./autoSelection.ts";
+import { AutoEffortPolicy, AutoModelPolicy, isAutoModelSelection } from "./autoSelection.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
@@ -34,13 +34,17 @@ export const threadRunInstanceId = (thread: {
     ? thread.modelSelection.instanceId
     : thread.providerInstanceId;
 
-/** How the router picks among a harness's eligible accounts when the thread's last one cannot serve. */
+/**
+ * How the router picks among a harness's eligible accounts when the thread's last one cannot serve.
+ * The literals' order is the picker's order.
+ */
 export const AccountSchedule = Schema.Literals([
   "your_order",
   "one_at_a_time",
   "balanced",
   "expiring_soonest",
   "save_for_later",
+  "lowest_cost",
 ]);
 export type AccountSchedule = typeof AccountSchedule.Type;
 
@@ -61,7 +65,7 @@ export type FallbackTriggers = typeof FallbackTriggers.Type;
 export const SwitchBack = Schema.Literals(["when_available", "never"]);
 export type SwitchBack = typeof SwitchBack.Type;
 
-/** Models named for a job other than a thread's turns; an unset role is not replaced by another model. */
+/** Models named for a job other than a thread's turns; see `resolveRoutingRole` for what an unset role uses. */
 export const ROUTING_ROLES = ["judge", "review", "council-1", "council-2", "council-3"] as const;
 export type RoutingRole = (typeof ROUTING_ROLES)[number];
 
@@ -73,6 +77,24 @@ export const RoutingRoles = Schema.Struct({
   "council-3": Schema.optionalKey(ModelSelection),
 });
 export type RoutingRoles = typeof RoutingRoles.Type;
+
+/** Noli's role fallback: review uses the main model when unset; a council seat is only itself. Auto is never a role model. */
+export const resolveRoutingRole = (
+  policy: RoutingPolicy,
+  defaultModelSelection: ModelSelection | null,
+  role: RoutingRole,
+): { readonly selection: ModelSelection; readonly inherited: boolean } | undefined => {
+  const own = policy.roles[role];
+  if (own !== undefined) return { selection: own, inherited: false };
+  if (
+    role !== "review" ||
+    defaultModelSelection === null ||
+    isAutoModelSelection(defaultModelSelection)
+  ) {
+    return undefined;
+  }
+  return { selection: defaultModelSelection, inherited: true };
+};
 
 /**
  * Automatic prewalk (plan §6.6): the judge that rates effort also routes the task. `on` arms a

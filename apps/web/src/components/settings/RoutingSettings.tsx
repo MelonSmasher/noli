@@ -11,6 +11,7 @@ import {
   type ModelSelection,
   PREWALK_PLANNER_DRIVERS,
   PROVIDER_DISPLAY_NAMES,
+  resolveRoutingRole,
   type RoutingPolicy,
   type RoutingRole,
   ROUTING_ROLES,
@@ -79,6 +80,12 @@ const SCHEDULES = {
     label: msg("Save for later"),
     description: msg("Pace plan usage until each allowance resets."),
   },
+  lowest_cost: {
+    label: msg("Lowest cost"),
+    description: msg(
+      "Uses plan allowances at a pace that lasts until reset, then one API key at a time, in your order.",
+    ),
+  },
 } as const satisfies Record<AccountSchedule, unknown>;
 
 const ROLES = {
@@ -91,7 +98,7 @@ const ROLES = {
   review: {
     label: msg({ context: "model role" })`Review`,
     description: msg(
-      "Reviews work when an agent asks for a review. Not set means no review model.",
+      "Reviews work when an agent asks for a review. Not set uses the main model, unless that is Auto.",
     ),
   },
   "council-1": {
@@ -462,8 +469,12 @@ function RoleRow({
   const m = useMessages();
   const settings = useEnvironmentSettings(environmentId);
   // The judge can run on a text generator and follows the text generation model until set; the
-  // other roles start coding agents, and an unset one shows the default model.
+  // other roles start coding agents. An unset review runs on the main model, which the picker
+  // shows; any other unset role shows the default model labelled Not set.
   const judge = role === "judge";
+  const inherited =
+    resolveRoutingRole(settings.accountRouting, settings.defaultModelSelection, role)?.inherited ===
+    true;
   const shown =
     selection ??
     (judge
@@ -514,7 +525,7 @@ function RoleRow({
           }
           triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
           triggerAriaLabel={gt`${{ role: label }} model`}
-          {...(selection === undefined && !judge
+          {...(selection === undefined && !judge && !inherited
             ? { triggerLabel: gt({ context: "no model chosen for a role" })`Not set` }
             : {})}
           onInstanceModelChange={(instanceId, model) =>

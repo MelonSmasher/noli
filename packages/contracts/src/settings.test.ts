@@ -384,6 +384,13 @@ describe("ServerSettings.accountRouting, the routing policy", () => {
     expect(fallbackModelChain(settings)).toEqual([fallback]);
   });
 
+  it("decodes the Lowest cost schedule", () => {
+    expect(
+      decodeServerSettings({ accountRouting: { schedules: { codex: "lowest_cost" } } })
+        .accountRouting.schedules,
+    ).toEqual({ codex: "lowest_cost" });
+  });
+
   it("keeps role models and the rest of the fallback chain", () => {
     const judge = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-haiku-4-5" };
     const next = { instanceId: ProviderInstanceId.make("antigravity"), model: "gemini-3-flash" };

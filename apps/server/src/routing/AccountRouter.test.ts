@@ -205,6 +205,75 @@ describe("routeAccount", () => {
     ).toBe(id(2));
   });
 
+  it("Lowest cost uses plans first, under pace before over, then the first API key", () => {
+    // Noli's routing.rs `lowest_cost_uses_plans_first_then_card_prices`, with key order for price.
+    const plan = account(1);
+    const dear = account(2, { kind: "codex-api-key", order: 9 });
+    const cheap = account(3, { kind: "codex-api-key", order: 2 });
+    const overPacePlan = account(4);
+    const scores: ScheduleScores = new Map();
+    const pace: PaceSamples = new Map();
+    const pick = (options: Partial<AccountRouteInput> & Pick<AccountRouteInput, "providers">) =>
+      route(
+        {
+          accounts: [plan, dear, cheap, overPacePlan],
+          schedule: "lowest_cost",
+          apiKeyFallback: true,
+          ...options,
+        },
+        scores,
+        pace,
+      );
+    const keys = [provider(2), provider(3)];
+    pick({ providers: [paced(1, 10, 1_000, 101_000), ...keys, provider(4)], now: NOW + 1_000 });
+    // Account 1 burns slowly enough to last to its reset; account 4 has no reading, so it is over pace.
+    const underPace = [0, 1, 2].map(
+      () =>
+        pick({
+          providers: [paced(1, 11, 11_000, 101_000), ...keys, provider(4)],
+          now: NOW + 11_000,
+        })?.accountId,
+    );
+    expect(underPace).toEqual([id(1), id(1), id(1)]);
+    // A plan over pace still beats a paid key.
+    const limited = provider(1, window(100, "2026-12-12T13:00:00Z"));
+    const overPace = [0, 1, 2, 3, 4, 5].map(
+      () => pick({ providers: [limited, ...keys, provider(4)] })?.accountId,
+    );
+    expect(overPace).toEqual(Array(6).fill(id(4)));
+    // Plans used up: the first key by order takes every turn, never rotating.
+    const spent = provider(4, window(100, "2026-12-12T13:00:00Z"));
+    const onKeys = [0, 1, 2, 3, 4, 5].map(() => pick({ providers: [limited, ...keys, spent] }));
+    for (const decision of onKeys) {
+      expect(decision).toMatchObject({ accountId: id(3), reason: "api_key_failover" });
+    }
+    // A thread already on the dearer key keeps it while keys lead.
+    expect(
+      pick({ providers: [limited, ...keys, spent], lastInstanceId: accountInstanceId(id(2)) }),
+    ).toMatchObject({ accountId: id(2), reason: "kept_last_account" });
+    // Off, keys never serve while a plan exists: the turn waits for the first plan's reset.
+    expect(pick({ providers: [limited, ...keys, spent], apiKeyFallback: false })).toMatchObject({
+      accountId: id(1),
+      reason: "soonest_available",
+    });
+  });
+
+  it("Lowest cost breaks equal key orders on account id", () => {
+    const keys = [
+      account(2, { kind: "codex-api-key", order: 0 }),
+      account(1, { kind: "codex-api-key", order: 0 }),
+    ];
+    const scores: ScheduleScores = new Map();
+    const picks = [0, 1, 2].map(
+      () =>
+        route(
+          { accounts: keys, providers: [provider(1), provider(2)], schedule: "lowest_cost" },
+          scores,
+        )?.accountId,
+    );
+    expect(picks).toEqual([id(1), id(1), id(1)]);
+  });
+
   it("skips a disabled or cooling account and says why", () => {
     const decision = route({
       accounts: [account(1, { enabled: false }), account(2), account(3)],
