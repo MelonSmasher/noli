@@ -15183,8 +15183,6 @@
   "9eb4c2de6252d332": "Icon",
   "d917770295ead6f1": "Noli Mesh",
   "fef2638aa5e797f4": "Show full error",
-  "5ebd1df9b40b6ea6": "Kept on this machine. Select to share it across machines again.",
-  "2b0836b1c1529aab": "Shared across machines. Select to keep this machine's value for itself.",
   "df46693ca4be39dd": "Shared across machines",
   "8710fcdc6e5e74ff": "Its fleet key changed. Approve the new key to keep syncing.",
   "5b645367da21cd94": "It does not share its settings with this machine.",
@@ -20448,7 +20446,6 @@
   "ab8f35e31aabf233": "beta compact compaction context window summarize pause codex claude pi opencode",
   "7d8c4fc69eb08bd8": "agents cli codex claude cursor grok fx kiro opencode antigravity google sign in sign out install subscription instances authentication api key models configuration binary path config directory codex_home shadow home endpoint arguments environment variables display name accent color custom favorite hidden auto compact native sessions import resume",
   "152ac21fae301582": "import mcp servers claude codex grok cursor kiro antigravity config",
-  "693a46777fff9c2c": "Reads its usage database, and its Go key to ask OpenCode for your Go limits.",
   "98d5f4e34282fb0e": "Asks Grok Build for your account's usage, using the API key you gave Noli.",
   "bbaa4ae4c035716d": "Live access is pending until this message is sent",
   "f76b05311e82fd3e": "Live read access is available",
@@ -20554,5 +20551,51 @@
   "50b2c3120185b284": "Not recorded",
   "4eaff731bf0464a3": "Ledger period",
   "7bc860e0e3025f5d": "Group by",
-  "302dd232b9d12122": "Ledger"
+  "302dd232b9d12122": "Ledger",
+  "e9749008fd2b88da": "This endpoint is on a private network, so its account stays on this machine.",
+  "9029168e27cfce0f": "Add a custom endpoint",
+  "827fa14db455430f": "This setting is never shared across machines.",
+  "250593fc513fa421": "Fleet value",
+  "b24cd798cfca66ba": "This machine uses the value shared across machines.",
+  "a64d7902af069e69": "Overridden here",
+  "ecc4dfc2d4b0da01": "This machine keeps its own value instead of the fleet's.",
+  "39b4970dbf1f8c19": "Not applied on this machine",
+  "14c7e1e6ebbd1fbd": "The fleet's value skips this machine, so it keeps its own.",
+  "7c95dfb31d6bf73c": "Fleet conflict",
+  "797bf85bdbdd8428": "Machines disagree on this setting. Pick a value under Noli Mesh.",
+  "976d705a9914dc87": "Changes here are shared with every machine in the fleet.",
+  "ef42d17696fc1c57": "Use fleet value",
+  "38fefd73928ffa49": "Keep this machine's value",
+  "639f8e440852543d": "Machines…",
+  "4956e919a142c777": "A paired machine needs updating before this can be shared.",
+  "1c0cf41bc5405b2c": "Resolve the conflict",
+  "6e27ccd2bc95b648": ["Machines disagree on which machines use ", ["setting"]],
+  "3ae55cf41a080097": "Every machine",
+  "1b4e58dfba10b7cd": ["Every machine except ", ["machines"]],
+  "bd51d18266dff3e7": "Machines that use the fleet value",
+  "b3ec26fffc3b49ec": "Keeps its own value",
+  "5c8d06e35dc84672": "Usage",
+  "90f735d9b5e6a8de": "Tokens and costs of each turn, without prompts or replies.",
+  "80eebf6b0ad592c6": "Endpoint",
+  "b119035097c6ac18": "Couldn't list the endpoint's models.",
+  "f347456060a76b7e": "A paired machine needs updating before this account can be shared.",
+  "ebe75843e74eb23e": "Enter an http or https URL, such as https://api.example.com/v1.",
+  "bab3015c5f978c87": "Endpoint",
+  "f9181a3aad210d38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["host"], ", ", ["count"], " model"],
+        "other": [["host"], ", ", ["count"], " models"]
+      }
+    ]
+  ],
+  "42530c9cc05c2658": [
+    "Any OpenAI-compatible endpoint. Noli lists its models when you add it and keeps the key in the vault on ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "4811262c294ce7d5": "Refresh models",
+  "0d514a08dec77d1b": "Reads the token counts in its usage database, in the home Noli manages for it."
 }

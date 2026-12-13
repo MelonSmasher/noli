@@ -13,7 +13,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { usePrimaryEnvironmentId } from "~/state/environments";
-import { useFleetView } from "./FleetScopeMarker";
+import { fleetConflictRowId, useFleetView } from "./FleetScopeMarker";
 import { MeshSharing } from "./MeshSharing";
 import { SettingsRow } from "./settingsLayout";
 
@@ -114,6 +114,24 @@ const valueLabel = (desired: FleetDesiredValue, gt: ReturnType<typeof useGT>) =>
   return text.length > 80 ? `${text.slice(0, 79)}…` : text;
 };
 
+const TARGETS_PREFIX = "targets/";
+
+/** A machine list chosen for a setting: every machine, or every machine but those it skips. */
+const targetsLabel = (
+  desired: FleetDesiredValue,
+  machineName: (author: string) => string,
+  gt: ReturnType<typeof useGT>,
+) => {
+  const value: unknown = desired.mode === "set" ? desired.value : null;
+  const except =
+    typeof value === "object" && value !== null && "except" in value && Array.isArray(value.except)
+      ? value.except.filter((author): author is string => typeof author === "string")
+      : [];
+  return except.length === 0
+    ? gt`Every machine`
+    : gt`Every machine except ${{ machines: except.map(machineName).join(", ") }}`;
+};
+
 /** Machines that chose different values; the lower layer stays in effect until one is picked. */
 function FleetConflicts({
   environmentId,
@@ -126,52 +144,71 @@ function FleetConflicts({
   const canResolve = useAtomValue(fleet.resolveConflict.permissionAtom(environmentId));
   const resolve = useAtomCommand(fleet.resolveConflict);
   const [pending, setPending] = useState(false);
-  return view.conflicts.map((conflict) => (
-    <SettingsRow
-      key={`${conflict.scope}:${conflict.setting}`}
-      title={gt`Machines disagree on ${{ setting: conflict.setting }}`}
-      description={
-        conflict.scope === "fleet"
-          ? gt`Each keeps its own value until you pick one for every machine.`
-          : gt`This machine's own value has two versions; pick one.`
-      }
-    >
-      <ul className="space-y-1 pb-2">
-        {conflict.candidates.map((candidate) => (
-          <li
-            key={`${candidate.author}:${candidate.seq}`}
-            className="flex items-center justify-between gap-3 text-xs"
-          >
-            <span className="min-w-0 truncate">
-              <span className="font-medium">{valueLabel(candidate.desired, gt)}</span>
-              <span className="text-muted-foreground">
-                {" · "}
-                {candidate.machine ?? gt`This machine`}
-              </span>
-            </span>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={pending || !canResolve}
-              onClick={async () => {
-                setPending(true);
-                await resolve({
-                  environmentId,
-                  input: {
-                    scope: conflict.scope,
-                    setting: conflict.setting,
-                    author: candidate.author,
-                    seq: candidate.seq,
-                  },
-                });
-                setPending(false);
-              }}
+  const peerNames = new Map(
+    view.status.peers.flatMap((peer) => (peer.author === null ? [] : [[peer.author, peer.name]])),
+  );
+  const machineName = (author: string) =>
+    author === view.author ? gt`This machine` : (peerNames.get(author) ?? author);
+  return view.conflicts.map((conflict) => {
+    const targetsOf = conflict.setting.startsWith(TARGETS_PREFIX)
+      ? conflict.setting.slice(TARGETS_PREFIX.length)
+      : null;
+    return (
+      <SettingsRow
+        key={`${conflict.scope}:${conflict.setting}`}
+        id={fleetConflictRowId(conflict)}
+        title={
+          targetsOf === null
+            ? gt`Machines disagree on ${{ setting: conflict.setting }}`
+            : gt`Machines disagree on which machines use ${{ setting: targetsOf }}`
+        }
+        description={
+          conflict.scope === "fleet"
+            ? gt`Each keeps its own value until you pick one for every machine.`
+            : gt`This machine's own value has two versions; pick one.`
+        }
+      >
+        <ul className="space-y-1 pb-2">
+          {conflict.candidates.map((candidate) => (
+            <li
+              key={`${candidate.author}:${candidate.seq}`}
+              className="flex items-center justify-between gap-3 text-xs"
             >
-              {gt`Use this`}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </SettingsRow>
-  ));
+              <span className="min-w-0 truncate">
+                <span className="font-medium">
+                  {targetsOf === null
+                    ? valueLabel(candidate.desired, gt)
+                    : targetsLabel(candidate.desired, machineName, gt)}
+                </span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {candidate.machine ?? gt`This machine`}
+                </span>
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={pending || !canResolve}
+                onClick={async () => {
+                  setPending(true);
+                  await resolve({
+                    environmentId,
+                    input: {
+                      scope: conflict.scope,
+                      setting: conflict.setting,
+                      author: candidate.author,
+                      seq: candidate.seq,
+                    },
+                  });
+                  setPending(false);
+                }}
+              >
+                {gt`Use this`}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </SettingsRow>
+    );
+  });
 }

@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as FleetUsage from "../usageLedger/FleetUsage.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
@@ -60,6 +61,7 @@ const layerVault = Layer.effect(
 const layerFleet = (seed: Uint8Array) =>
   FleetPeers.layer.pipe(
     Layer.provideMerge(FleetSecretSync.layer),
+    Layer.provideMerge(FleetUsage.layer),
     Layer.provideMerge(FleetAccounts.layer),
     Layer.provideMerge(FleetPolicy.layer),
     Layer.provideMerge(FleetJournal.layer),
@@ -360,6 +362,7 @@ it("holds back the first operation a peer lacks a capability for, and the rest o
         account: { endpoint: "https://example.invalid" },
       }),
       operation(3, "fleet.accounts", "account.x", { op: "withdraw", retainLocal: false }),
+      operation(1, "fleet.usage", "turn.a", {}),
     ],
     more: true,
   };
@@ -372,6 +375,22 @@ it("holds back the first operation a peer lacks a capability for, and the rest o
   assert.strictEqual(FleetSync.pageFor(envelope, new Set(FLEET_GATED_CAPABILITIES)), envelope);
   const targetsOnly = FleetSync.pageFor(envelope, new Set(["targets"]));
   assert.strictEqual(targetsOnly.operations.length, 4);
+  // A peer from before `fleet.usage` receives none of it, whatever else it reads.
+  const beforeUsage = FleetSync.pageFor(
+    envelope,
+    new Set(FLEET_GATED_CAPABILITIES.filter((capability) => capability !== "usage")),
+  );
+  assert.deepEqual(
+    beforeUsage.operations.map((op) => op.domain),
+    [
+      "fleet.policy",
+      "fleet.policy",
+      "fleet.policy",
+      "fleet.accounts",
+      "fleet.accounts",
+      "fleet.accounts",
+    ],
+  );
 });
 
 const firstView = (machine: Machine, check: (view: FleetView) => boolean) =>
@@ -408,9 +427,10 @@ it.effect(
           view.value.grants.filter((grant) => grant.transport === transport),
           [
             { transport, domain: "fleet.policy", granted: true },
-            // Accounts and their sign-ins are shared only by an explicit grant.
+            // Accounts, their sign-ins and usage are shared only by an explicit grant.
             { transport, domain: "fleet.accounts", granted: false },
             { transport, domain: "fleet.secrets", granted: false },
+            { transport, domain: "fleet.usage", granted: false },
           ],
         );
 

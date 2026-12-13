@@ -17,6 +17,7 @@ import Migration0006 from "./Migrations/006_ThreadReferences.ts";
 import Migration0007 from "./Migrations/007_PriceCards.ts";
 import Migration0008 from "./Migrations/008_UsageJudgeCalls.ts";
 import Migration0009 from "./Migrations/009_UsageLedger.ts";
+import Migration0010 from "./Migrations/010_FleetUsageRows.ts";
 
 /**
  * The fleet journal's own SQLite file with its own `fleet_migrations` ledger, so fork migrations
@@ -39,6 +40,7 @@ const migrate = Migrator.make({})({
     "7_PriceCards": Migration0007,
     "8_UsageJudgeCalls": Migration0008,
     "9_UsageLedger": Migration0009,
+    "10_FleetUsageRows": Migration0010,
   }),
   table: "fleet_migrations",
 });

@@ -1,7 +1,8 @@
 /**
- * Reads the per-turn usage ledger for the Usage page: raw turns where they are still kept and
- * daily rollups where they are not, summed per group and per time bucket. Sums keep NULL as
- * unknown: a cost no turn priced stays null, and a sum over some unpriced turns is partial.
+ * Reads the per-turn usage ledger for the Usage page: this machine's turns and those replicated
+ * from machines it shares usage with, raw where they are still kept and daily rollups where they
+ * are not, summed per group and per time bucket. Sums keep NULL as unknown: a cost no turn priced
+ * stays null, and a sum over some unpriced turns is partial.
  */
 import {
   FLEET_USAGE_MAX_ROWS,
@@ -21,9 +22,13 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
+import { sharedUsageOrigins } from "./FleetUsage.ts";
+
+const encodeOrigins = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
 export class LedgerUsage extends Context.Service<
   LedgerUsage,
@@ -54,6 +59,11 @@ const BUCKET_START: Record<FleetUsageBucket, string> = {
   day: `(at_ms / ${DAY_MS}) * ${DAY_MS}`,
   week: `((at_ms - ${MONDAY_MS}) / ${WEEK_MS}) * ${WEEK_MS} + ${MONDAY_MS}`,
 };
+
+// The columns both raw tables share, as every group key and bucket expression reads them.
+const RAW_COLUMNS = `origin_author, project_id, thread_id, account_id, model, driver, cost_kind,
+  usage_status, uncached_input_tokens, cached_input_tokens, cache_write_tokens, output_tokens,
+  reasoning_tokens, cost_micros, cost_partial, finished_at_ms AS at_ms`;
 
 interface SummedRow {
   readonly key: string | number | null;
@@ -178,11 +188,15 @@ export const make = Effect.gen(function* () {
   const { sql } = yield* FleetDatabase.FleetDatabase;
   const { author } = yield* FleetIdentity.FleetIdentity;
 
-  /** Sums per key and cost kind; `key` names the expression each table groups by. */
+  /**
+   * Sums per key and cost kind; `key` names the expression each table groups by. `origins` is the
+   * JSON list of machines shown: this one and those it shares usage with.
+   */
   const summed = (
     key: { readonly raw: string; readonly daily: string },
     sinceMs: number,
     untilMs: number,
+    origins: string,
   ) =>
     // A rolled-up day counts whole when any part of it is inside the window.
     NodeSqliteClient.readOnly(
@@ -198,8 +212,14 @@ export const make = Effect.gen(function* () {
             cache_write_tokens AS cache_write, output_tokens AS output,
             reasoning_tokens AS reasoning, cost_micros, cost_partial AS partial_turns,
             cost_micros IS NULL AS unpriced_turns
-          FROM (SELECT *, finished_at_ms AS at_ms FROM usage_ledger_turns
-            WHERE finished_at_ms >= ${sinceMs} AND finished_at_ms < ${untilMs})
+          FROM (
+            SELECT ${sql.literal(RAW_COLUMNS)} FROM usage_ledger_turns
+            WHERE finished_at_ms >= ${sinceMs} AND finished_at_ms < ${untilMs}
+            UNION ALL
+            SELECT ${sql.literal(RAW_COLUMNS)} FROM fleet_usage_rows
+            WHERE finished_at_ms >= ${sinceMs} AND finished_at_ms < ${untilMs}
+              AND origin_author IN (SELECT value FROM json_each(${origins}))
+          )
           UNION ALL
           SELECT ${sql.literal(key.daily)},
             cost_kind, turns, incomplete_usage_turns, uncached_input_tokens,
@@ -208,7 +228,8 @@ export const make = Effect.gen(function* () {
           FROM (SELECT *, CAST(strftime('%s', day) AS INTEGER) * 1000 AS at_ms
             FROM usage_ledger_daily
             WHERE day >= strftime('%Y-%m-%d', ${sinceMs} / 1000, 'unixepoch')
-              AND day <= strftime('%Y-%m-%d', ${untilMs} / 1000, 'unixepoch'))
+              AND day <= strftime('%Y-%m-%d', ${untilMs} / 1000, 'unixepoch')
+              AND origin_author IN (SELECT value FROM json_each(${origins})))
         )
         GROUP BY key, cost_kind
       `,
@@ -218,10 +239,17 @@ export const make = Effect.gen(function* () {
     function* (query: FleetUsageQuery) {
       const untilMs = yield* Clock.currentTimeMillis;
       const sinceMs = Math.max(0, untilMs - FLEET_USAGE_PERIOD_MS[query.period]);
-      const byGroup = groupRows(yield* summed(GROUP_COLUMNS[query.groupBy], sinceMs, untilMs));
+      // A list of strings always encodes.
+      const origins = yield* encodeOrigins([
+        author,
+        ...(yield* NodeSqliteClient.readOnly(sharedUsageOrigins(sql))),
+      ]).pipe(Effect.orDie);
+      const byGroup = groupRows(
+        yield* summed(GROUP_COLUMNS[query.groupBy], sinceMs, untilMs, origins),
+      );
       const bucketStart = BUCKET_START[query.bucket];
       const byBucket = groupRows(
-        yield* summed({ raw: bucketStart, daily: bucketStart }, sinceMs, untilMs),
+        yield* summed({ raw: bucketStart, daily: bucketStart }, sinceMs, untilMs, origins),
       );
 
       const ranked = [...byGroup].toSorted(

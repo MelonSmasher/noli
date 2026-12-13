@@ -15391,8 +15391,6 @@
   "9eb4c2de6252d332": "Symbol",
   "d917770295ead6f1": "Noli Mesh",
   "fef2638aa5e797f4": "Vollständigen Fehler anzeigen",
-  "5ebd1df9b40b6ea6": "Nur auf diesem Rechner. Auswählen, um sie wieder mit allen Rechnern zu teilen.",
-  "2b0836b1c1529aab": "Mit allen Rechnern geteilt. Auswählen, um den Wert dieses Rechners nur hier zu behalten.",
   "df46693ca4be39dd": "Mit allen Rechnern geteilt",
   "8710fcdc6e5e74ff": "Sein Flotten-Schlüssel hat sich geändert. Bestätige den neuen Schlüssel, damit weiter synchronisiert wird.",
   "5b645367da21cd94": "Er teilt seine Einstellungen nicht mit diesem Rechner.",
@@ -20712,7 +20710,6 @@
   "ab8f35e31aabf233": "beta komprimieren komprimierung kontext kontextfenster zusammenfassen pause compact codex claude pi opencode",
   "7d8c4fc69eb08bd8": "agenten cli codex claude cursor grok fx kiro opencode antigravity google anmelden abmelden installieren abonnement instanzen authentifizierung api-schlüssel modelle konfiguration binärdatei pfad konfigurationsverzeichnis codex_home shadow home endpunkt argumente umgebungsvariablen anzeigename akzentfarbe benutzerdefiniert favorit ausgeblendet automatisch komprimieren native sitzungen import fortsetzen",
   "152ac21fae301582": "importieren übernehmen mcp server claude codex grok cursor kiro antigravity konfiguration",
-  "693a46777fff9c2c": "Liest die Nutzungsdatenbank und den Go-Schlüssel, um bei OpenCode deine Go-Limits abzufragen.",
   "98d5f4e34282fb0e": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du Noli gegeben hast.",
   "bbaa4ae4c035716d": "Live-Zugriff wartet, bis diese Nachricht gesendet ist",
   "f76b05311e82fd3e": "Live-Lesezugriff ist verfügbar",
@@ -20818,5 +20815,51 @@
   "50b2c3120185b284": "Nicht erfasst",
   "4eaff731bf0464a3": "Zeitraum des Ledgers",
   "7bc860e0e3025f5d": "Gruppieren nach",
-  "302dd232b9d12122": "Ledger"
+  "302dd232b9d12122": "Ledger",
+  "e9749008fd2b88da": "Dieser Endpunkt liegt in einem privaten Netz, daher bleibt sein Konto auf diesem Rechner.",
+  "9029168e27cfce0f": "Eigenen Endpunkt hinzufügen",
+  "827fa14db455430f": "Diese Einstellung wird nie mit anderen Rechnern geteilt.",
+  "250593fc513fa421": "Flottenwert",
+  "b24cd798cfca66ba": "Dieser Rechner nutzt den Wert, der mit allen Rechnern geteilt wird.",
+  "a64d7902af069e69": "Hier überschrieben",
+  "ecc4dfc2d4b0da01": "Dieser Rechner behält seinen eigenen Wert statt des Flottenwerts.",
+  "39b4970dbf1f8c19": "Auf diesem Rechner nicht angewendet",
+  "14c7e1e6ebbd1fbd": "Der Flottenwert lässt diesen Rechner aus, daher behält er seinen eigenen.",
+  "7c95dfb31d6bf73c": "Flottenkonflikt",
+  "797bf85bdbdd8428": "Die Rechner sind sich bei dieser Einstellung uneinig. Wähle einen Wert unter Noli Mesh.",
+  "976d705a9914dc87": "Änderungen hier werden mit jedem Rechner der Flotte geteilt.",
+  "ef42d17696fc1c57": "Flottenwert verwenden",
+  "38fefd73928ffa49": "Wert dieses Rechners behalten",
+  "639f8e440852543d": "Rechner…",
+  "4956e919a142c777": "Ein gekoppelter Rechner muss erst aktualisiert werden, bevor dies geteilt werden kann.",
+  "1c0cf41bc5405b2c": "Konflikt lösen",
+  "6e27ccd2bc95b648": ["Die Rechner sind uneinig, welche Rechner ", ["setting"], " nutzen"],
+  "3ae55cf41a080097": "Jeder Rechner",
+  "1b4e58dfba10b7cd": ["Jeder Rechner außer ", ["machines"]],
+  "bd51d18266dff3e7": "Rechner, die den Flottenwert nutzen",
+  "b3ec26fffc3b49ec": "Behält eigenen Wert",
+  "5c8d06e35dc84672": "Nutzung",
+  "90f735d9b5e6a8de": "Tokens und Kosten jedes Turns, ohne Prompts oder Antworten.",
+  "80eebf6b0ad592c6": "Endpunkt",
+  "b119035097c6ac18": "Die Modelle des Endpunkts konnten nicht abgerufen werden.",
+  "f347456060a76b7e": "Ein gekoppelter Rechner muss erst aktualisiert werden, bevor dieses Konto geteilt werden kann.",
+  "ebe75843e74eb23e": "Gib eine http- oder https-URL ein, etwa https://api.example.com/v1.",
+  "bab3015c5f978c87": "Endpunkt",
+  "f9181a3aad210d38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["host"], ", ", ["count"], " Modell"],
+        "other": [["host"], ", ", ["count"], " Modelle"]
+      }
+    ]
+  ],
+  "42530c9cc05c2658": [
+    "Jeder OpenAI-kompatible Endpunkt. Noli ruft seine Modelle ab, wenn du ihn hinzufügst, und speichert den Schlüssel im Tresor auf ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "4811262c294ce7d5": "Modelle aktualisieren",
+  "0d514a08dec77d1b": "Liest die Token-Zahlen in seiner Nutzungsdatenbank, im Home-Verzeichnis, das Noli dafür verwaltet."
 }

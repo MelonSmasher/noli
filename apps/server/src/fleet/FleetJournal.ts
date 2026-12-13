@@ -6,6 +6,7 @@ import {
   FLEET_POLICY_DOMAIN,
   FLEET_ACCOUNTS_DOMAIN,
   FLEET_SECRETS_DOMAIN,
+  FLEET_USAGE_DOMAIN,
   accountIdOfFleetKey,
   decodeFleetAccountValue,
   FLEET_PROTOCOL,
@@ -22,6 +23,7 @@ import {
   canonicalJson,
   decodeFleetPolicyValue,
   fleetEncodedLength,
+  fleetUsageValueOf,
 } from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
@@ -260,7 +262,7 @@ const decodeUnsigned = Schema.decodeUnknownExit(FleetUnsignedOperation, {
   onExcessProperty: "error",
 });
 
-// Reserved domains have no consumer yet; their operations are refused until one exists.
+// Skills has no consumer yet; its operations are refused until one exists.
 const validOperation = (
   op: Pick<FleetOperation, "domain" | "key" | "payload">,
   author: string,
@@ -275,6 +277,8 @@ const validOperation = (
       );
     case FLEET_SECRETS_DOMAIN:
       return fleetSecretValueOf(op, author) !== undefined;
+    case FLEET_USAGE_DOMAIN:
+      return fleetUsageValueOf(op) !== undefined;
     default:
       return false;
   }
@@ -430,6 +434,19 @@ const make = Effect.gen(function* () {
   const insertReceipt = (op: FleetOperation) =>
     sql`INSERT INTO applied (domain, author, seq) VALUES (${op.domain}, ${op.id.author}, ${op.id.seq})`;
 
+  // `fleet.usage` is append-only per key: another payload under an author's key is equivocation.
+  const keyEquivocates = (domain: FleetDomain, author: string, key: string, payload: unknown) =>
+    domain !== FLEET_USAGE_DOMAIN
+      ? Effect.succeed(false)
+      : sql<{ readonly payload_json: string }>`
+          SELECT payload_json FROM ops WHERE domain = 'fleet.usage' AND author = ${author} AND key = ${key}
+        `.pipe(
+          Effect.map((rows) => {
+            const encoded = canonicalJson(payload);
+            return rows.some((row) => row.payload_json !== encoded);
+          }),
+        );
+
   const policyCandidatesQuery = (profile: string, key: string) =>
     sql<OpRow>`
       SELECT o.author, o.seq, o.group_id, o.domain, o.key, o.payload_json, o.context_json, o.signature
@@ -440,8 +457,14 @@ const make = Effect.gen(function* () {
 
   // Concurrent heads stay; a late predecessor never resurrects after its successor applied.
   const projectBuiltin = Effect.fnUntraced(function* (op: FleetOperation) {
-    // Account and secret heads are their consumers' projections.
-    if (op.domain === FLEET_ACCOUNTS_DOMAIN || op.domain === FLEET_SECRETS_DOMAIN) return;
+    // Account, secret and usage rows are their consumers' projections.
+    if (
+      op.domain === FLEET_ACCOUNTS_DOMAIN ||
+      op.domain === FLEET_SECRETS_DOMAIN ||
+      op.domain === FLEET_USAGE_DOMAIN
+    ) {
+      return;
+    }
     if (op.domain !== FLEET_POLICY_DOMAIN) return yield* new FleetInvalidOperationError();
     const value = decodeFleetPolicyValue(op.payload);
     if (Exit.isFailure(value)) return yield* new FleetInvalidOperationError();
@@ -503,6 +526,9 @@ const make = Effect.gen(function* () {
         const op = yield* identity.sign(unsigned.value);
         if (fleetEncodedLength(op) + 2 > FLEET_MAX_PAGE_BYTES)
           return yield* new FleetPageTooLargeError();
+        if (yield* keyEquivocates(domain, op.id.author, key, payload)) {
+          return yield* new FleetEquivocationError({ author: op.id.author, seq: op.id.seq });
+        }
         yield* insert(op, nowMs);
         yield* projectBuiltin(op);
         if (project !== undefined) yield* project(op);
@@ -649,6 +675,9 @@ const make = Effect.gen(function* () {
             continue;
           }
           yield* validateContext(op);
+          if (yield* keyEquivocates(op.domain, op.id.author, op.key, op.payload)) {
+            return yield* new FleetEquivocationError({ author: op.id.author, seq: op.id.seq });
+          }
           yield* insert(op, nowMs);
           inserted += 1;
         }

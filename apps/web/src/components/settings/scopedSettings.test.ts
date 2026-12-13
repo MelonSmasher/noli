@@ -2,6 +2,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  type FleetView,
   ProjectId,
   ProviderInstanceId,
   type ServerSettings,
@@ -19,6 +20,7 @@ import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
   applyPendingScopedWrites,
   createScopedSettingsWriter,
+  fleetWriteRoute,
   listProjectOverrides,
   pendingScopedWritesAtom,
   persistScopedSettingsPatch,
@@ -237,6 +239,59 @@ describe("scoped settings writes", () => {
       server.environmentId,
     ]);
     expect(persistClient).not.toHaveBeenCalled();
+  });
+
+  it("writes a shared setting once to this machine's fleet, and still to machines outside it", () => {
+    const old = environment("Old");
+    const targets = [laptop, server, old];
+    const everywhere = resolveSettingsScope({}, [], targets);
+    const fleetView = (except: readonly string[]): FleetView => ({
+      status: {
+        group: "fleet-1",
+        recovering: false,
+        peers: [
+          {
+            transport: "server.server-instance",
+            direction: "server",
+            name: "Server",
+            author: "author-b",
+            problem: null,
+            lastExchangeMs: 1,
+          },
+        ],
+      },
+      grants: [],
+      conflicts: [],
+      machineSettings: [],
+      author: "author-a",
+      targets: [{ setting: "reviewGuidesEnabled", except }],
+    });
+    const writes = (view: FleetView) =>
+      planScopedSettingsPatch(
+        everywhere,
+        targets,
+        { reviewGuidesEnabled: true, worktreesDirectory: "/work" },
+        {
+          fleetRoute: fleetWriteRoute(view, laptop.environmentId, [
+            { environmentId: laptop.environmentId, meshInstanceId: null },
+            { environmentId: server.environmentId, meshInstanceId: "server-instance" },
+            { environmentId: old.environmentId, meshInstanceId: "old-instance" },
+          ]),
+        },
+      ).serverWrites.map((write) => [write.label, write.patch]);
+    const both = { reviewGuidesEnabled: true, worktreesDirectory: "/work" };
+
+    expect(writes(fleetView([]))).toEqual([
+      ["Laptop", both],
+      ["Server", { worktreesDirectory: "/work" }],
+      ["Old", both],
+    ]);
+    // A machine the fleet value skips keeps its own, so it is written directly.
+    expect(writes(fleetView(["author-b"]))).toEqual([
+      ["Laptop", both],
+      ["Server", both],
+      ["Old", both],
+    ]);
   });
 
   describe("an environment that saves but drops keys it does not know", () => {

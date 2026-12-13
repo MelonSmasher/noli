@@ -68,6 +68,11 @@ export function MeshSharing({
           label: gt({ context: "fleet sharing switch" })`Sign-ins`,
           description: gt`Claude, Codex, Antigravity, GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. One machine renews each sign-in and the others follow it.`,
         };
+      case "fleet.usage":
+        return {
+          label: gt({ context: "fleet sharing switch" })`Usage`,
+          description: gt`Tokens and costs of each turn, without prompts or replies.`,
+        };
       default:
         return null;
     }

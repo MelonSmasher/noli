@@ -16691,8 +16691,6 @@
   "9eb4c2de6252d332": "Ikona",
   "d917770295ead6f1": "Noli Mesh",
   "fef2638aa5e797f4": "Pokaż pełny błąd",
-  "5ebd1df9b40b6ea6": "Zachowane na tym komputerze. Wybierz, aby znów udostępniać między komputerami.",
-  "2b0836b1c1529aab": "Udostępniane między komputerami. Wybierz, aby ten komputer zachował własną wartość.",
   "df46693ca4be39dd": "Udostępniane między komputerami",
   "8710fcdc6e5e74ff": "Jego klucz floty się zmienił. Zatwierdź nowy klucz, aby dalej synchronizować.",
   "5b645367da21cd94": "Nie udostępnia ustawień temu komputerowi.",
@@ -22187,7 +22185,6 @@
   "ab8f35e31aabf233": "beta kompaktuj kompaktowanie kontekst okno kontekstu podsumowanie przerwa codex claude pi opencode",
   "7d8c4fc69eb08bd8": "agenci cli codex claude cursor grok fx kiro opencode antigravity google zaloguj się wyloguj się instalacja subskrypcja instancje uwierzytelnianie klucz api modele konfiguracja ścieżka binarna katalog konfiguracji codex_home shadow home punkt końcowy argumenty zmienne środowiskowe nazwa wyświetlana kolor akcentu własne ulubione ukryte auto compact natywne sesje import wznów",
   "152ac21fae301582": "importuj mcp serwery claude codex grok cursor kiro antigravity konfiguracja",
-  "693a46777fff9c2c": "Odczytuje bazę danych użycia oraz klucz Go, aby zapytać OpenCode o Twoje limity Go.",
   "98d5f4e34282fb0e": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Noli.",
   "bbaa4ae4c035716d": "Dostęp na żywo czeka na wysłanie tej wiadomości",
   "f76b05311e82fd3e": "Dostęp do odczytu na żywo jest dostępny",
@@ -22293,5 +22290,53 @@
   "50b2c3120185b284": "Nie zarejestrowano",
   "4eaff731bf0464a3": "Okres rejestru",
   "7bc860e0e3025f5d": "Grupuj według",
-  "302dd232b9d12122": "Rejestr"
+  "302dd232b9d12122": "Rejestr",
+  "e9749008fd2b88da": "Ten punkt końcowy jest w sieci prywatnej, więc jego konto zostaje na tym komputerze.",
+  "9029168e27cfce0f": "Dodaj własny punkt końcowy",
+  "827fa14db455430f": "To ustawienie nigdy nie jest udostępniane między komputerami.",
+  "250593fc513fa421": "Wartość floty",
+  "b24cd798cfca66ba": "Ten komputer używa wartości udostępnianej między komputerami.",
+  "a64d7902af069e69": "Nadpisane tutaj",
+  "ecc4dfc2d4b0da01": "Ten komputer zachowuje własną wartość zamiast wartości floty.",
+  "39b4970dbf1f8c19": "Nie stosowane na tym komputerze",
+  "14c7e1e6ebbd1fbd": "Wartość floty pomija ten komputer, więc zachowuje on własną.",
+  "7c95dfb31d6bf73c": "Konflikt floty",
+  "797bf85bdbdd8428": "Komputery różnią się w tym ustawieniu. Wybierz wartość w Noli Mesh.",
+  "976d705a9914dc87": "Zmiany tutaj są udostępniane wszystkim komputerom floty.",
+  "ef42d17696fc1c57": "Użyj wartości floty",
+  "38fefd73928ffa49": "Zachowaj wartość tego komputera",
+  "639f8e440852543d": "Komputery…",
+  "4956e919a142c777": "Sparowany komputer wymaga aktualizacji, zanim będzie można to udostępnić.",
+  "1c0cf41bc5405b2c": "Rozwiąż konflikt",
+  "6e27ccd2bc95b648": ["Komputery różnią się co do tego, które komputery używają ", ["setting"]],
+  "3ae55cf41a080097": "Każdy komputer",
+  "1b4e58dfba10b7cd": ["Każdy komputer oprócz ", ["machines"]],
+  "bd51d18266dff3e7": "Komputery używające wartości floty",
+  "b3ec26fffc3b49ec": "Zachowuje własną wartość",
+  "5c8d06e35dc84672": "Użycie",
+  "90f735d9b5e6a8de": "Tokeny i koszty każdej tury, bez promptów i odpowiedzi.",
+  "80eebf6b0ad592c6": "Punkt końcowy",
+  "b119035097c6ac18": "Nie udało się pobrać listy modeli punktu końcowego.",
+  "f347456060a76b7e": "Sparowany komputer wymaga aktualizacji, zanim będzie można udostępnić to konto.",
+  "ebe75843e74eb23e": "Wpisz adres URL http lub https, np. https://api.example.com/v1.",
+  "bab3015c5f978c87": "Punkt końcowy",
+  "f9181a3aad210d38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["host"], ", ", ["count"], " model"],
+        "few": [["host"], ", ", ["count"], " modele"],
+        "many": [["host"], ", ", ["count"], " modeli"],
+        "other": [["host"], ", ", ["count"], " modelu"]
+      }
+    ]
+  ],
+  "42530c9cc05c2658": [
+    "Dowolny punkt końcowy zgodny z OpenAI. Noli pobiera listę modeli przy dodawaniu i przechowuje klucz w sejfie na ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "4811262c294ce7d5": "Odśwież modele",
+  "0d514a08dec77d1b": "Odczytuje liczby tokenów z bazy użycia w katalogu domowym zarządzanym przez Noli."
 }

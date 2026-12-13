@@ -15383,8 +15383,6 @@
   "9eb4c2de6252d332": "Ícone",
   "d917770295ead6f1": "Noli Mesh",
   "fef2638aa5e797f4": "Mostrar erro completo",
-  "5ebd1df9b40b6ea6": "Mantido nesta máquina. Selecione para compartilhar entre as máquinas de novo.",
-  "2b0836b1c1529aab": "Compartilhado entre as máquinas. Selecione para manter o valor desta máquina só para ela.",
   "df46693ca4be39dd": "Compartilhado entre as máquinas",
   "8710fcdc6e5e74ff": "A chave de frota dela mudou. Aprove a chave nova para continuar sincronizando.",
   "5b645367da21cd94": "Ela não compartilha as configurações com esta máquina.",
@@ -20698,7 +20696,6 @@
   "ab8f35e31aabf233": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi opencode",
   "7d8c4fc69eb08bd8": "agentes cli codex claude cursor grok fx kiro opencode antigravity google entrar sair instalar assinatura instâncias autenticação chave de api modelos configuração caminho do binário diretório de configuração codex_home shadow home endpoint argumentos variáveis de ambiente nome de exibição cor de destaque personalizado favorito oculto compactação automática sessões nativas importar retomar",
   "152ac21fae301582": "importar mcp servidores claude codex grok cursor kiro antigravity configuração",
-  "693a46777fff9c2c": "Lê o banco de dados de uso e a chave do Go para consultar na OpenCode seus limites do Go.",
   "98d5f4e34282fb0e": "Consulta no Grok Build o uso da sua conta com a chave de API que você deu ao Noli.",
   "bbaa4ae4c035716d": "O acesso ao vivo fica pendente até esta mensagem ser enviada",
   "f76b05311e82fd3e": "O acesso de leitura ao vivo está disponível",
@@ -20804,5 +20801,51 @@
   "50b2c3120185b284": "Não registrado",
   "4eaff731bf0464a3": "Período do registro",
   "7bc860e0e3025f5d": "Agrupar por",
-  "302dd232b9d12122": "Registro"
+  "302dd232b9d12122": "Registro",
+  "e9749008fd2b88da": "Este endpoint está em uma rede privada, então a conta dele fica nesta máquina.",
+  "9029168e27cfce0f": "Adicionar um endpoint personalizado",
+  "827fa14db455430f": "Esta configuração nunca é compartilhada entre as máquinas.",
+  "250593fc513fa421": "Valor da frota",
+  "b24cd798cfca66ba": "Esta máquina usa o valor compartilhado entre as máquinas.",
+  "a64d7902af069e69": "Substituído aqui",
+  "ecc4dfc2d4b0da01": "Esta máquina mantém o próprio valor em vez do valor da frota.",
+  "39b4970dbf1f8c19": "Não aplicado nesta máquina",
+  "14c7e1e6ebbd1fbd": "O valor da frota ignora esta máquina, então ela mantém o próprio.",
+  "7c95dfb31d6bf73c": "Conflito da frota",
+  "797bf85bdbdd8428": "As máquinas discordam nesta configuração. Escolha um valor em Noli Mesh.",
+  "976d705a9914dc87": "As alterações aqui são compartilhadas com todas as máquinas da frota.",
+  "ef42d17696fc1c57": "Usar o valor da frota",
+  "38fefd73928ffa49": "Manter o valor desta máquina",
+  "639f8e440852543d": "Máquinas…",
+  "4956e919a142c777": "Uma máquina pareada precisa ser atualizada antes que isto possa ser compartilhado.",
+  "1c0cf41bc5405b2c": "Resolver o conflito",
+  "6e27ccd2bc95b648": ["As máquinas discordam sobre quais máquinas usam ", ["setting"]],
+  "3ae55cf41a080097": "Todas as máquinas",
+  "1b4e58dfba10b7cd": ["Todas as máquinas exceto ", ["machines"]],
+  "bd51d18266dff3e7": "Máquinas que usam o valor da frota",
+  "b3ec26fffc3b49ec": "Mantém o próprio valor",
+  "5c8d06e35dc84672": "Uso",
+  "90f735d9b5e6a8de": "Tokens e custos de cada turno, sem prompts nem respostas.",
+  "80eebf6b0ad592c6": "Endpoint",
+  "b119035097c6ac18": "Não foi possível listar os modelos do endpoint.",
+  "f347456060a76b7e": "Uma máquina pareada precisa ser atualizada antes que esta conta possa ser compartilhada.",
+  "ebe75843e74eb23e": "Digite uma URL http ou https, como https://api.example.com/v1.",
+  "bab3015c5f978c87": "Endpoint",
+  "f9181a3aad210d38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["host"], ", ", ["count"], " modelo"],
+        "other": [["host"], ", ", ["count"], " modelos"]
+      }
+    ]
+  ],
+  "42530c9cc05c2658": [
+    "Qualquer endpoint compatível com a OpenAI. O Noli lista os modelos ao adicioná-lo e guarda a chave no cofre de ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "4811262c294ce7d5": "Atualizar modelos",
+  "0d514a08dec77d1b": "Lê as contagens de tokens no banco de dados de uso dele, na pasta que o Noli gerencia para ele."
 }

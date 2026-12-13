@@ -35,6 +35,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as FleetUsage from "../usageLedger/FleetUsage.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
 import * as FleetPeers from "./FleetPeers.ts";
@@ -133,6 +134,7 @@ const make = Effect.gen(function* () {
   const policy = yield* FleetPolicy.FleetPolicy;
   const accounts = yield* FleetAccounts.FleetAccounts;
   const secrets = yield* FleetSecretSync.FleetSecretSync;
+  const usage = yield* FleetUsage.FleetUsage;
   const journal = yield* FleetJournal.FleetJournal;
   const peers = yield* FleetPeers.FleetPeers;
   const identity = yield* FleetIdentity.FleetIdentity;
@@ -316,6 +318,7 @@ const make = Effect.gen(function* () {
         yield* policy.applyReceived;
         yield* accounts.applyReceived;
         yield* secrets.applyReceived;
+        yield* usage.applyReceived;
         // The first round learns what the server holds; later rounds stop once nothing moves.
         if (
           round > 0 &&
@@ -354,6 +357,13 @@ const make = Effect.gen(function* () {
 
   const exchangeAll = exchangeLock.withPermits(1)(
     Effect.gen(function* () {
+      // Ledger rows wait for the next exchange; usage is not worth a wake of its own.
+      const published = yield* usage.publishPending.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("fleet-usage.publish-failed", { cause }).pipe(Effect.as(0)),
+        ),
+      );
+      if (published > 0) yield* SubscriptionRef.update(revision, (value) => value + 1);
       for (const state of states.values()) {
         if (state.direction !== "server") continue;
         yield* exchangeWith(state);
@@ -411,6 +421,7 @@ const make = Effect.gen(function* () {
         yield* policy.applyReceived;
         yield* accounts.applyReceived;
         yield* secrets.applyReceived;
+        yield* usage.applyReceived;
         return pageFor(
           yield* journal.page({
             authority,

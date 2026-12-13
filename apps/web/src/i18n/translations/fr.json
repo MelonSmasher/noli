@@ -15405,8 +15405,6 @@
   "9eb4c2de6252d332": "Icône",
   "d917770295ead6f1": "Noli Mesh",
   "fef2638aa5e797f4": "Afficher l’erreur complète",
-  "5ebd1df9b40b6ea6": "Conservé sur cette machine. Sélectionnez pour le partager à nouveau entre les machines.",
-  "2b0836b1c1529aab": "Partagé entre les machines. Sélectionnez pour garder la valeur de cette machine pour elle seule.",
   "df46693ca4be39dd": "Partagé entre les machines",
   "8710fcdc6e5e74ff": "Sa clé de flotte a changé. Approuvez la nouvelle clé pour continuer la synchronisation.",
   "5b645367da21cd94": "Elle ne partage pas ses réglages avec cette machine.",
@@ -20770,7 +20768,6 @@
   "ab8f35e31aabf233": "bêta compacter compactage contexte fenêtre de contexte résumer pause codex claude pi opencode",
   "7d8c4fc69eb08bd8": "agents cli codex claude cursor grok fx kiro opencode antigravity google se connecter se déconnecter installer abonnement instances authentification clé d’api modèles configuration chemin du binaire répertoire de configuration codex_home home fantôme point de terminaison arguments variables d’environnement nom d’affichage couleur d’accent personnalisé favori masqué compactage auto sessions natives importer reprendre",
   "152ac21fae301582": "importer mcp serveurs claude codex grok cursor kiro antigravity configuration",
-  "693a46777fff9c2c": "Lit sa base de données d’utilisation, ainsi que sa clé Go pour demander à OpenCode vos limites Go.",
   "98d5f4e34282fb0e": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à Noli.",
   "bbaa4ae4c035716d": "L’accès en direct est en attente jusqu’à l’envoi de ce message",
   "f76b05311e82fd3e": "L’accès en lecture en direct est disponible",
@@ -20876,5 +20873,51 @@
   "50b2c3120185b284": "Non enregistré",
   "4eaff731bf0464a3": "Période du registre",
   "7bc860e0e3025f5d": "Grouper par",
-  "302dd232b9d12122": "Registre"
+  "302dd232b9d12122": "Registre",
+  "e9749008fd2b88da": "Ce point de terminaison est sur un réseau privé : son compte reste sur cette machine.",
+  "9029168e27cfce0f": "Ajouter un point de terminaison personnalisé",
+  "827fa14db455430f": "Ce réglage n’est jamais partagé entre les machines.",
+  "250593fc513fa421": "Valeur de la flotte",
+  "b24cd798cfca66ba": "Cette machine utilise la valeur partagée entre les machines.",
+  "a64d7902af069e69": "Remplacé ici",
+  "ecc4dfc2d4b0da01": "Cette machine garde sa propre valeur au lieu de celle de la flotte.",
+  "39b4970dbf1f8c19": "Non appliqué sur cette machine",
+  "14c7e1e6ebbd1fbd": "La valeur de la flotte exclut cette machine, qui garde donc la sienne.",
+  "7c95dfb31d6bf73c": "Conflit de flotte",
+  "797bf85bdbdd8428": "Les machines ne sont pas d’accord sur ce réglage. Choisissez une valeur sous Noli Mesh.",
+  "976d705a9914dc87": "Les modifications ici sont partagées avec toutes les machines de la flotte.",
+  "ef42d17696fc1c57": "Utiliser la valeur de la flotte",
+  "38fefd73928ffa49": "Garder la valeur de cette machine",
+  "639f8e440852543d": "Machines…",
+  "4956e919a142c777": "Une machine appairée doit être mise à jour avant que ceci puisse être partagé.",
+  "1c0cf41bc5405b2c": "Résoudre le conflit",
+  "6e27ccd2bc95b648": ["Les machines ne s’accordent pas sur celles qui utilisent ", ["setting"]],
+  "3ae55cf41a080097": "Toutes les machines",
+  "1b4e58dfba10b7cd": ["Toutes les machines sauf ", ["machines"]],
+  "bd51d18266dff3e7": "Machines qui utilisent la valeur de la flotte",
+  "b3ec26fffc3b49ec": "Garde sa propre valeur",
+  "5c8d06e35dc84672": "Utilisation",
+  "90f735d9b5e6a8de": "Tokens et coûts de chaque tour, sans les prompts ni les réponses.",
+  "80eebf6b0ad592c6": "Point de terminaison",
+  "b119035097c6ac18": "Impossible de lister les modèles du point de terminaison.",
+  "f347456060a76b7e": "Une machine appairée doit être mise à jour avant que ce compte puisse être partagé.",
+  "ebe75843e74eb23e": "Saisissez une URL http ou https, par exemple https://api.example.com/v1.",
+  "bab3015c5f978c87": "Point de terminaison",
+  "f9181a3aad210d38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["host"], ", ", ["count"], " modèle"],
+        "other": [["host"], ", ", ["count"], " modèles"]
+      }
+    ]
+  ],
+  "42530c9cc05c2658": [
+    "Tout point de terminaison compatible OpenAI. Noli liste ses modèles à l’ajout et garde la clé dans le coffre de ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "4811262c294ce7d5": "Actualiser les modèles",
+  "0d514a08dec77d1b": "Lit le nombre de tokens dans sa base d’utilisation, dans le dossier que Noli gère pour lui."
 }

@@ -6,6 +6,11 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
+import {
+  fleetAuthorOf,
+  fleetPrivateKeyFromSeed,
+  fleetPublicKeyBytes,
+} from "../fleet/fleetSignature.ts";
 import * as Prices from "../routing/prices.ts";
 import * as LedgerUsage from "./LedgerUsage.ts";
 import * as UsageLedger from "./UsageLedger.ts";
@@ -111,6 +116,59 @@ const seedMixedTurns = Effect.gen(function* () {
     cost_micros: null,
     reasoning_tokens: 7,
   });
+});
+
+/** A paired machine, by its pinned key, with `fleet.usage` shared or revoked. */
+const pinPeer = Effect.fn("pinPeer")(function* (transport: string, seed: number, shared: boolean) {
+  const { sql } = yield* FleetDatabase.FleetDatabase;
+  const publicKey = fleetPublicKeyBytes(fleetPrivateKeyFromSeed(new Uint8Array(32).fill(seed)));
+  yield* sql`
+    INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+    VALUES (${transport}, ${Buffer.from(publicKey).toString("base64")}, NULL, 0)
+  `;
+  yield* sql`
+    INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+    VALUES (${transport}, 'fleet.usage', 0, ${shared ? null : 1})
+  `;
+  return fleetAuthorOf(publicKey);
+});
+
+const insertReplicated = Effect.fn("insertReplicated")(function* (
+  origin: string,
+  turnId: string,
+  finishedAtMs: number,
+  costMicros: number | null,
+) {
+  const { sql } = yield* FleetDatabase.FleetDatabase;
+  yield* sql`
+    INSERT INTO fleet_usage_rows ${sql.insert({
+      origin_author: origin,
+      turn_id: turnId,
+      thread_id: "thread-remote",
+      run_id: `run-${turnId}`,
+      project_id: "project-1",
+      account_id: "account-key",
+      driver: "codex",
+      provider_instance_id: "codex-work",
+      model: "gpt-6",
+      models_json: null,
+      status: "completed",
+      started_at_ms: null,
+      finished_at_ms: finishedAtMs,
+      uncached_input_tokens: 200,
+      cached_input_tokens: 0,
+      cache_write_tokens: null,
+      output_tokens: 25,
+      reasoning_tokens: null,
+      usage_status: "complete",
+      reported_cost: null,
+      reported_currency: null,
+      cost_micros: costMicros,
+      cost_partial: 0,
+      price_card_id: null,
+      cost_kind: "api_estimate",
+    })}
+  `;
 });
 
 const sumSummaries = (summaries: ReadonlyArray<FleetUsageSummary>) => {
@@ -235,5 +293,44 @@ describe("LedgerUsage", () => {
       const quarter = yield* usage.overview({ period: "90d", groupBy: "thread", bucket: "week" });
       expect(quarter.totals.turns).toBe(1);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "groups replicated turns under their origin, and hides a machine no longer shared",
+    () =>
+      Effect.gen(function* () {
+        yield* seedMixedTurns;
+        const shared = yield* pinPeer("mesh-b", 4, true);
+        const revoked = yield* pinPeer("mesh-c", 5, false);
+        yield* insertReplicated(shared, "remote-recent", NOW_MS - 3_600_000, 3_000);
+        // Past the raw window: the rollup keeps it as a day under its origin.
+        yield* insertReplicated(shared, "remote-old", 200 * DAY_MS, 4_000);
+        yield* insertReplicated(revoked, "hidden", NOW_MS - 3_600_000, 9_000);
+        const ledger = yield* UsageLedger.make;
+        yield* ledger.rollup;
+
+        const usage = yield* LedgerUsage.make;
+        const byMachine = yield* usage.overview({
+          period: "365d",
+          groupBy: "machine",
+          bucket: "day",
+        });
+        expect(byMachine.rows.map((row) => [row.key, row.turns])).toEqual([
+          [byMachine.localMachine, 6],
+          [shared, 2],
+        ]);
+        const totals = sumSummaries([byMachine.totals]);
+        expect(totals).toEqual({
+          turns: 8,
+          output: 300,
+          costs: {
+            api_estimate: { turns: 4, costMicros: 9_500 },
+            subscription_equiv: { turns: 3, costMicros: 2_400 },
+            null: { turns: 1, costMicros: null },
+          },
+        });
+        expect(groupSums(byMachine)).toEqual(totals);
+        expect(sumSummaries(byMachine.points)).toEqual(totals);
+      }).pipe(Effect.provide(layerTest)),
   );
 });

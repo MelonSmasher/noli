@@ -3,6 +3,8 @@ import {
   ClientSettingsSchema,
   type ClientSettingsPatch,
   type EnvironmentId,
+  FLEET_PORTABLE_SETTINGS,
+  type FleetView,
   globalIdleCompaction,
   idleCompactionPatch,
   isNullableProjectSettingsOverride,
@@ -307,11 +309,80 @@ function forDestination(previous: ServerSettings, patch: ServerSettingsPatch): S
   return { ...rest, ...idleCompactionPatch(previous, idleCompaction) };
 }
 
+/**
+ * Per portable key the primary environment writes to its fleet layer, the other environments that
+ * apply that fleet value. The "All" scope writes such a key once, to the primary, and replication
+ * carries it to them.
+ */
+export interface FleetWriteRoute {
+  readonly primaryEnvironmentId: EnvironmentId;
+  readonly receivers: ReadonlyMap<string, ReadonlySet<EnvironmentId>>;
+}
+
+// Offline members catch up on the fleet value once they return.
+const RECEIVING_PEER_PROBLEMS = new Set<string | null>([null, "unreachable"]);
+
+export function fleetWriteRoute(
+  view: FleetView,
+  primaryEnvironmentId: EnvironmentId,
+  environments: readonly {
+    readonly environmentId: EnvironmentId;
+    readonly meshInstanceId: string | null;
+  }[],
+): FleetWriteRoute | null {
+  if (view.status.group === null) return null;
+  const memberAuthors = new Map(
+    view.status.peers.flatMap((peer) =>
+      peer.author !== null && RECEIVING_PEER_PROBLEMS.has(peer.problem)
+        ? [[peer.transport, peer.author] as const]
+        : [],
+    ),
+  );
+  const members = environments.flatMap((environment) => {
+    const author =
+      environment.meshInstanceId === null
+        ? undefined
+        : memberAuthors.get(`server.${environment.meshInstanceId}`);
+    return author === undefined ? [] : [{ environmentId: environment.environmentId, author }];
+  });
+  const receivers = new Map<string, ReadonlySet<EnvironmentId>>();
+  for (const setting of FLEET_PORTABLE_SETTINGS) {
+    const except = view.targets?.find((target) => target.setting === setting)?.except ?? [];
+    // The primary's own value goes to its machine layer then, which reaches no other machine.
+    if (
+      view.machineSettings.includes(setting) ||
+      (view.author !== undefined && except.includes(view.author))
+    ) {
+      continue;
+    }
+    const overriding = view.overrides?.find((override) => override.setting === setting)?.machines;
+    receivers.set(
+      setting,
+      new Set(
+        members
+          .filter(({ author }) => !except.includes(author) && overriding?.includes(author) !== true)
+          .map(({ environmentId }) => environmentId),
+      ),
+    );
+  }
+  return { primaryEnvironmentId, receivers };
+}
+
+function withoutFleetRoutedKeys(
+  patch: ServerSettingsPatch,
+  route: FleetWriteRoute,
+  environmentId: EnvironmentId,
+): ServerSettingsPatch {
+  return Object.fromEntries(
+    Object.entries(patch).filter(([key]) => route.receivers.get(key)?.has(environmentId) !== true),
+  ) as ServerSettingsPatch;
+}
+
 export function planScopedSettingsPatch(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   patch: ScopedSettingsPatch,
-  options?: { readonly deviceOnly?: boolean },
+  options?: { readonly deviceOnly?: boolean; readonly fleetRoute?: FleetWriteRoute | null },
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const refusesClientKeys = isProjectScope && options?.deviceOnly !== true;
@@ -389,6 +460,22 @@ export function planScopedSettingsPatch(
           ? connectedEnvironments.flatMap((environment) => {
               const previous = environment.serverConfig?.settings;
               if (!previous) return [];
+              const destination =
+                scope.kind === "all" &&
+                options?.fleetRoute != null &&
+                environment.environmentId !== options.fleetRoute.primaryEnvironmentId &&
+                connectedEnvironments.some(
+                  (candidate) =>
+                    candidate.environmentId === options.fleetRoute?.primaryEnvironmentId &&
+                    candidate.serverConfig !== null,
+                )
+                  ? withoutFleetRoutedKeys(
+                      serverPatch,
+                      options.fleetRoute,
+                      environment.environmentId,
+                    )
+                  : serverPatch;
+              if (Object.keys(destination).length === 0) return [];
               return [
                 {
                   environmentId: environment.environmentId,
@@ -397,25 +484,25 @@ export function planScopedSettingsPatch(
                   patch: forDestination(
                     previous,
                     previous.worktreeCleanup != null &&
-                      serverPatch.storageCleanup &&
-                      Object.keys(serverPatch.storageCleanup).some((key) =>
+                      destination.storageCleanup &&
+                      Object.keys(destination.storageCleanup).some((key) =>
                         key.startsWith("worktree"),
                       )
                       ? {
-                          ...serverPatch,
+                          ...destination,
                           worktreeCleanup: {
                             mode: "custom",
                             rules: {
                               ...resolveWorktreeCleanup(previous, null),
                               ...Object.fromEntries(
-                                Object.entries(serverPatch.storageCleanup).filter(([key]) =>
+                                Object.entries(destination.storageCleanup).filter(([key]) =>
                                   key.startsWith("worktree"),
                                 ),
                               ),
                             },
                           },
                         }
-                      : serverPatch,
+                      : destination,
                   ),
                 },
               ];

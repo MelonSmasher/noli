@@ -25,6 +25,7 @@ import {
   ProviderDriverKind,
   type EnvironmentId,
   type ProviderInstanceConfig,
+  isMachineLocalAccountEndpoint,
   isManagedDriverAllowed,
   signInKindForDriver,
 } from "@noli/contracts";
@@ -67,6 +68,13 @@ import {
 import { AddProviderInstanceWizardSteps } from "./AddProviderInstanceWizardSteps";
 import { AcpRegistrySearchStep, useAcpRegistrySearch } from "./AcpRegistrySearchStep";
 import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthenticationStep";
+import {
+  ENDPOINT_ACCOUNT_DRIVER,
+  ENDPOINT_ACCOUNT_FORM_ID,
+  ENDPOINT_ACCOUNT_WIZARD_STEPS,
+  EndpointAccountFields,
+  useEndpointAccountDraft,
+} from "./OpenCodeEndpointForm";
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -253,6 +261,10 @@ export function AddProviderInstanceDialog({
   // A harness also runs on an API key, as an account of its own.
   const apiKeyKind = apiKeyKindForDriver(driver);
   const [apiKeyDraft, setApiKeyDraft] = useState<string | null>(null);
+  // A custom-endpoint harness adds its account from a base URL and key instead of a sign-in.
+  const isEndpointDriver = driver === ENDPOINT_ACCOUNT_DRIVER;
+  const endpointDraft = useEndpointAccountDraft(environmentId);
+  const keyFormOpen = apiKeyDraft !== null || endpointDraft.open;
   const wizardStepCount = addProviderWizardSteps(isHarness).length;
 
   const configDraft = configByDriver[driver] ?? EMPTY_CONFIG_DRAFT;
@@ -273,7 +285,7 @@ export function AddProviderInstanceDialog({
         previewLabel,
         null,
       ]
-    : isHarness
+    : isHarness || isEndpointDriver
       ? [driverOption.label, null]
       : [driverOption.label, previewLabel, null];
   const setConfigDraft = (config: Record<string, unknown> | undefined) => {
@@ -292,6 +304,7 @@ export function AddProviderInstanceDialog({
     setIsManualAcpConfiguration(false);
     setHasAttemptedSubmit(false);
     setApiKeyDraft(null);
+    endpointDraft.setOpen(false);
   };
   const setIdentityDraft = (update: Partial<ProviderIdentityDraft>) => {
     setIdentityByDriver((existing) => ({
@@ -432,6 +445,23 @@ export function AddProviderInstanceDialog({
     onOpenChange(false);
   };
 
+  const handleAddEndpointAccount = async () => {
+    if (!isEndpointDriver || createdInstanceId) return;
+    const account = await endpointDraft.add();
+    if (account === null) return;
+    onCreated?.(accountInstanceId(account.id), driver);
+    toastManager.add({
+      type: "success",
+      title: gt`${{ provider: driverOption.label }} account added`,
+      ...(account.endpoint !== undefined && isMachineLocalAccountEndpoint(account.endpoint)
+        ? {
+            description: gt`This endpoint is on a private network, so its account stays on this machine.`,
+          }
+        : {}),
+    });
+    onOpenChange(false);
+  };
+
   const handleSave = async () => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     if (isSaving || createdInstanceId) return;
@@ -522,10 +552,11 @@ export function AddProviderInstanceDialog({
             />
           ) : (
             <AddProviderInstanceWizardSteps
-              isHarness={isHarness}
-              currentStep={wizardStep}
+              isHarness={isHarness || isEndpointDriver}
+              currentStep={isEndpointDriver && endpointDraft.open ? 1 : wizardStep}
               summaries={wizardStepSummaries}
               instanceIdError={instanceIdError}
+              {...(isEndpointDriver ? { steps: ENDPOINT_ACCOUNT_WIZARD_STEPS } : {})}
               disabled={isSaving || isPreparingRegistryAgent}
               onNavigation={applyWizardNavigation}
             />
@@ -586,9 +617,14 @@ export function AddProviderInstanceDialog({
                   />
                 </SettingsGroup>
               ) : null}
-              <div
-                className={cn("grid gap-2", (wizardStep !== 0 || apiKeyDraft !== null) && "hidden")}
-              >
+              {endpointDraft.open && isEndpointDriver ? (
+                <EndpointAccountFields
+                  draft={endpointDraft}
+                  environmentLabel={environmentLabel}
+                  onSubmit={() => void handleAddEndpointAccount()}
+                />
+              ) : null}
+              <div className={cn("grid gap-2", (wizardStep !== 0 || keyFormOpen) && "hidden")}>
                 <div id="add-instance-driver-label" className="text-sm font-medium text-foreground">
                   {gt({ context: "wizard step" })`Provider`}
                 </div>
@@ -602,7 +638,7 @@ export function AddProviderInstanceDialog({
               </div>
 
               {wizardStep === 0 &&
-              apiKeyDraft === null &&
+              !keyFormOpen &&
               (moreDriverOptions.length > 0 || acpRegistryAllowed) ? (
                 <Collapsible open={showMoreProviders} onOpenChange={setShowMoreProviders}>
                   <div className="flex pt-2">
@@ -837,12 +873,16 @@ export function AddProviderInstanceDialog({
 
             <WizardFooter>
               <Button
-                variant={wizardStep === 0 && apiKeyDraft === null ? "ghost-muted" : "outline"}
+                variant={wizardStep === 0 && !keyFormOpen ? "ghost-muted" : "outline"}
                 size="sm"
-                disabled={isSaving || isPreparingRegistryAgent}
+                disabled={isSaving || endpointDraft.saving || isPreparingRegistryAgent}
                 onClick={() => {
                   if (apiKeyDraft !== null) {
                     setApiKeyDraft(null);
+                    return;
+                  }
+                  if (endpointDraft.open) {
+                    endpointDraft.setOpen(false);
                     return;
                   }
                   if (wizardStep === 0) {
@@ -852,9 +892,28 @@ export function AddProviderInstanceDialog({
                   setWizardStep((step) => Math.max(0, step - 1));
                 }}
               >
-                {wizardStep === 0 && apiKeyDraft === null ? gt`Cancel` : gt`Back`}
+                {wizardStep === 0 && !keyFormOpen ? gt`Cancel` : gt`Back`}
               </Button>
-              {wizardStep === 0 && apiKeyKind !== undefined && apiKeyDraft !== null ? (
+              {wizardStep === 0 && isEndpointDriver ? (
+                endpointDraft.open ? (
+                  <Button
+                    type="submit"
+                    form={ENDPOINT_ACCOUNT_FORM_ID}
+                    size="sm"
+                    disabled={!canAddAccount || !endpointDraft.canAdd}
+                  >
+                    {endpointDraft.saving ? gt`Adding...` : gt`Add account`}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    disabled={!canAddAccount}
+                    onClick={() => endpointDraft.setOpen(true)}
+                  >
+                    <T>Add a custom endpoint</T>
+                  </Button>
+                )
+              ) : wizardStep === 0 && apiKeyKind !== undefined && apiKeyDraft !== null ? (
                 <Button
                   size="sm"
                   disabled={isSaving || !canAddAccount || apiKeyDraft.trim().length === 0}

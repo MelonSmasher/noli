@@ -1,3 +1,4 @@
+import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import type { McpServerConfig, McpServers, McpServerVariable } from "./agentTools.ts";
@@ -240,7 +241,7 @@ const MAX_SEQ = Number.MAX_SAFE_INTEGER;
 /** Deep nesting would overflow the recursive canonical encoder; settings never come close. */
 const MAX_JSON_DEPTH = 64;
 
-/** Policy, accounts and secrets replicate in this version; the others are reserved wire names. */
+/** Policy, accounts, secrets and usage replicate in this version; skills is a reserved wire name. */
 const FLEET_DOMAINS = [
   "fleet.policy",
   "fleet.accounts",
@@ -255,10 +256,13 @@ export const FLEET_POLICY_DOMAIN: FleetDomain = "fleet.policy";
 export const FLEET_ACCOUNTS_DOMAIN: FleetDomain = "fleet.accounts";
 /** Sealing keys, sealed credentials, refresh leases and recipient vetoes. Never granted by default. */
 export const FLEET_SECRETS_DOMAIN: FleetDomain = "fleet.secrets";
+/** Per-turn usage ledger rows, append-only. Shared only by explicit grant. */
+export const FLEET_USAGE_DOMAIN: FleetDomain = "fleet.usage";
 export const FLEET_ACTIVE_DOMAINS: ReadonlyArray<FleetDomain> = [
   FLEET_POLICY_DOMAIN,
   FLEET_ACCOUNTS_DOMAIN,
   FLEET_SECRETS_DOMAIN,
+  FLEET_USAGE_DOMAIN,
 ];
 
 const isFleetDomainName = (value: string): value is FleetDomain =>
@@ -518,6 +522,61 @@ export const decodeFleetEnvelope = Schema.decodeUnknownExit(FleetEnvelope, close
 export const decodeFleetPolicyValue = Schema.decodeUnknownExit(FleetPolicyValue, closed);
 export const decodeFleetTargetsValue = Schema.decodeUnknownExit(FleetTargetsValue, closed);
 
+const UsageText = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256));
+const UsageCount = Schema.NullOr(
+  Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_SEQ })),
+);
+const UsageMillis = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_SEQ }));
+
+/**
+ * One `fleet.usage` operation, keyed `turn.<turnId>`: a ledger row as its origin pinned it, never
+ * repriced. Ids and counters only, no prompts, replies or credentials. Costs are integer micros
+ * because the journal signs integers only. The origin is the operation's author.
+ */
+export const FleetUsageValue = Schema.Struct({
+  turnId: UsageText,
+  threadId: UsageText,
+  runId: UsageText,
+  projectId: Schema.NullOr(UsageText),
+  accountId: Schema.NullOr(UsageText),
+  driver: Schema.NullOr(UsageText),
+  providerInstanceId: UsageText,
+  model: UsageText,
+  models: Schema.NullOr(Schema.Array(UsageText).check(Schema.isMaxLength(32))),
+  status: UsageText,
+  startedAtMs: Schema.NullOr(UsageMillis),
+  finishedAtMs: UsageMillis,
+  tokens: Schema.Struct({
+    uncachedInput: UsageCount,
+    cachedInput: UsageCount,
+    cacheWrite: UsageCount,
+    output: UsageCount,
+    reasoning: UsageCount,
+  }),
+  usageStatus: Schema.Literals(["complete", "partial", "unavailable"]),
+  reportedCostMicros: UsageCount,
+  reportedCurrency: Schema.NullOr(UsageText),
+  costMicros: UsageCount,
+  costPartial: Schema.Boolean,
+  priceCardId: Schema.NullOr(UsageText),
+  costKind: Schema.NullOr(Schema.Literals(["subscription_equiv", "api_estimate"])),
+});
+export type FleetUsageValue = typeof FleetUsageValue.Type;
+export const decodeFleetUsageValue = Schema.decodeUnknownExit(FleetUsageValue, closed);
+
+const FLEET_USAGE_KEY_PREFIX = "turn.";
+export const fleetUsageKey = (turnId: string) => `${FLEET_USAGE_KEY_PREFIX}${turnId}`;
+
+/** The value of a `fleet.usage` operation, or undefined when its key does not name its turn. */
+export const fleetUsageValueOf = (
+  op: Pick<FleetOperation, "key" | "payload">,
+): FleetUsageValue | undefined => {
+  const value = decodeFleetUsageValue(op.payload);
+  return Exit.isSuccess(value) && op.key === fleetUsageKey(value.value.turnId)
+    ? value.value
+    : undefined;
+};
+
 /** The ingress-only route a paired server answers for a controller holding `control_fleet_sync`. */
 export const FLEET_REPLICA_PATH = "/api/mesh/replica";
 /** The group two machines adopt when neither belongs to one yet. */
@@ -541,7 +600,12 @@ const FleetWatch = Schema.Struct({
  * Operations an older machine would mishandle: written only once every member holding the domain
  * advertised the capability, and never sent to a peer that did not.
  */
-export const FLEET_GATED_CAPABILITIES = ["targets", "client", "accounts.endpoint"] as const;
+export const FLEET_GATED_CAPABILITIES = [
+  "targets",
+  "client",
+  "accounts.endpoint",
+  "usage",
+] as const;
 export const FleetGatedCapability = Schema.Literals(FLEET_GATED_CAPABILITIES);
 export type FleetGatedCapability = typeof FleetGatedCapability.Type;
 
@@ -555,6 +619,7 @@ export const fleetOperationCapabilities = (
     if (op.key.startsWith("/client/")) return ["client"];
     return [];
   }
+  if (op.domain === FLEET_USAGE_DOMAIN) return ["usage"];
   if (op.domain !== FLEET_ACCOUNTS_DOMAIN) return [];
   // Journal operations were validated on the way in: an accounts payload is an upsert or a withdrawal.
   const payload = op.payload as { readonly op?: unknown; readonly account?: unknown };

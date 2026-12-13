@@ -103,6 +103,7 @@ import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
 import { providerClients } from "./providerDriverMeta";
+import { ENDPOINT_ACCOUNT_DRIVER, EndpointAccountSection } from "./OpenCodeEndpointForm";
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import { RoutingSettings } from "./RoutingSettings";
@@ -173,10 +174,11 @@ const PROVIDER_SETTINGS = providerClients.definitions.map((definition) => ({
   hasDefaultInstance: definition.hasDefaultInstance !== false,
 }));
 
-/** Harnesses whose instances come only from accounts. */
-const ACCOUNT_DRIVERS = new Set<string>(
-  AccountSignInKind.literals.flatMap((kind) => accountDriverKind(kind) ?? []),
-);
+/** Harnesses whose instances come only from accounts, signed in or custom endpoints. */
+const ACCOUNT_DRIVERS = new Set<string>([
+  ...AccountSignInKind.literals.flatMap((kind) => accountDriverKind(kind) ?? []),
+  ENDPOINT_ACCOUNT_DRIVER,
+]);
 const NO_ACCOUNTS: ReadonlyArray<AccountRecord> = [];
 
 // Subscribe only in the label so checkedAt updates and manual refreshes do not rerender the panel.
@@ -1472,7 +1474,20 @@ function ProviderInstanceRow({
             environmentId={environmentId}
             account={account}
             readOnly={readOnly}
-            signIn={setup}
+            signIn={
+              account.endpoint === undefined ? (
+                setup
+              ) : (
+                <>
+                  <EndpointAccountSection
+                    environmentId={environmentId}
+                    account={account}
+                    readOnly={readOnly}
+                  />
+                  {setup}
+                </>
+              )
+            }
           />
         ) : undefined
       }

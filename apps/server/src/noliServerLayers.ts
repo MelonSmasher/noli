@@ -41,6 +41,7 @@ import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as UserService from "./service/UserService.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
+import * as FleetUsage from "./usageLedger/FleetUsage.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 import * as UsageLedger from "./usageLedger/UsageLedger.ts";
 
@@ -67,8 +68,10 @@ export const layerFleetPolicyStore = FleetPolicy.layer.pipe(
 );
 
 // Account records share the journal and its membership; the account store lays them over its file.
-// Their credentials travel sealed beside them, for the replica worker and the account store alike.
+// Their credentials travel sealed beside them, for the replica worker and the account store alike,
+// and ledger rows of machines that share usage beside both.
 const layerFleetAccounts = FleetSecretSync.layer.pipe(
+  Layer.provideMerge(FleetUsage.layer),
   Layer.provideMerge(FleetAccounts.layer),
   Layer.provideMerge(layerFleetPolicy),
   Layer.provide(ServerSecretStore.layer),

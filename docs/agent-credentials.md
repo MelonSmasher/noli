@@ -18,6 +18,7 @@ Measured from a shell command each agent ran during a turn:
 | Codex                   | `auth.json` in the account's Codex home, with the access token                | About 10 days                                  |
 | Antigravity             | The token file in the account's profile, with the access token                | About an hour                                  |
 | `gh`, `glab` (bound)    | The account's profile, with the access token                                  | GitHub: until revoked. GitLab: about two hours |
+| OpenCode                | Its endpoint's API key, in the `NOLI_OC_KEY` environment variable             | Until you revoke it                            |
 | Any agent on an API key | The key                                                                       | Until you revoke it                            |
 
 ## Is that a security boundary?

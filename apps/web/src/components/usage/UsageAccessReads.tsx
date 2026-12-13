@@ -12,7 +12,7 @@ export function UsageAccessReads({ driver }: { readonly driver: ProviderDriverKi
         </T>
       );
     case "opencode":
-      return <T>Reads its usage database, and its Go key to ask OpenCode for your Go limits.</T>;
+      return <T>Reads the token counts in its usage database, in the home Noli manages for it.</T>;
     case "antigravity":
       return <T>Reads its conversation history, and its sign-in to ask Google for your limits.</T>;
     case "cursor":

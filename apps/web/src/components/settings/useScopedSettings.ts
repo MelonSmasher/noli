@@ -1,3 +1,4 @@
+import { meshInstanceId } from "@noli/client-runtime/connection";
 import { AuthSettingsWriteScope } from "@noli/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import {
@@ -19,7 +20,7 @@ import {
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { readEnvironment } from "../../state/environments";
+import { readEnvironment, usePrimaryEnvironmentId } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -36,7 +37,9 @@ import {
   type ProjectOverrideEntry,
   type ScopedSettingsPatch,
   type SettingField,
+  fleetWriteRoute,
 } from "./scopedSettings";
+import { useFleetView } from "./FleetScopeMarker";
 
 const readSettings = (environmentId: EnvironmentId) =>
   readEnvironment(environmentId)?.serverConfig?.settings ?? null;
@@ -149,12 +152,25 @@ function useRunScopedPlan() {
 
 export function useUpdateScopedSettings() {
   const { scope, environments, deviceOnly } = useSettingsScope();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const fleetView = useFleetView(scope.kind === "all" ? primaryEnvironmentId : null);
+  const fleetRoute =
+    fleetView === null || primaryEnvironmentId === null
+      ? null
+      : fleetWriteRoute(
+          fleetView,
+          primaryEnvironmentId,
+          environments.map((environment) => ({
+            environmentId: environment.environmentId,
+            meshInstanceId: meshInstanceId(environment.entry.target),
+          })),
+        );
   const run = useRunScopedPlan();
   /** `onFailed` runs when any target rejects or drops the patch, so a draft can fall back. */
   return (patch: ScopedSettingsPatch, options?: { readonly onFailed?: () => void }) =>
     run(
       environments,
-      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }),
+      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly, fleetRoute }),
       options?.onFailed,
     );
 }

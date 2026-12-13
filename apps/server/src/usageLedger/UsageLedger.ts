@@ -40,6 +40,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Raw rows older than this, by whole UTC days, are rolled up. */
 export const USAGE_LEDGER_RAW_RETENTION_MS = 90 * DAY_MS;
 const ROLLUP_RETRY_MS = 60 * 60 * 1000;
+const RAW_TABLES = ["usage_ledger_turns", "fleet_usage_rows"] as const;
 
 const isSignInKind = Schema.is(AccountSignInKind);
 const encodeModels = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
@@ -234,9 +235,13 @@ export const make = Effect.gen(function* () {
     return true;
   });
 
+  // Rows other machines replicated (`fleet_usage_rows`) keep the same window and roll up alike.
   const oldestFinished = NodeSqliteClient.readOnly(
     sql<{ readonly oldest: number | null }>`
-      SELECT min(finished_at_ms) AS oldest FROM usage_ledger_turns
+      SELECT min(oldest) AS oldest FROM (
+        SELECT (SELECT min(finished_at_ms) FROM usage_ledger_turns) AS oldest
+        UNION ALL SELECT (SELECT min(finished_at_ms) FROM fleet_usage_rows)
+      )
     `,
   ).pipe(Effect.map(([row]) => row?.oldest ?? null));
 
@@ -249,8 +254,9 @@ export const make = Effect.gen(function* () {
     }
     // A day already rolled up adds to its rollup, so rows that reach a past day late still count.
     yield* sql.withTransaction(
-      Effect.gen(function* () {
-        yield* sql`
+      Effect.forEach(RAW_TABLES, (table) =>
+        Effect.gen(function* () {
+          yield* sql`
           INSERT INTO usage_ledger_daily (
             rollup_key, day, origin_author, account_id, model, project_id, cost_kind,
             reported_currency, turns, incomplete_usage_turns, uncached_input_tokens,
@@ -267,7 +273,7 @@ export const make = Effect.gen(function* () {
             sum(cost_micros IS NULL)
           FROM (
             SELECT strftime('%Y-%m-%d', finished_at_ms / 1000, 'unixepoch') AS day, *
-            FROM usage_ledger_turns WHERE finished_at_ms < ${cutoffMs}
+            FROM ${sql.literal(table)} WHERE finished_at_ms < ${cutoffMs}
           )
           WHERE true
           GROUP BY day, origin_author, account_id, model, project_id, cost_kind, reported_currency
@@ -295,8 +301,9 @@ export const make = Effect.gen(function* () {
             partial_cost_turns = partial_cost_turns + excluded.partial_cost_turns,
             unpriced_turns = unpriced_turns + excluded.unpriced_turns
         `;
-        yield* sql`DELETE FROM usage_ledger_turns WHERE finished_at_ms < ${cutoffMs}`;
-      }),
+          yield* sql`DELETE FROM ${sql.literal(table)} WHERE finished_at_ms < ${cutoffMs}`;
+        }),
+      ),
     );
     const remaining = yield* oldestFinished;
     return { nextDueMs: remaining === null ? null : dueAtMs(remaining) };

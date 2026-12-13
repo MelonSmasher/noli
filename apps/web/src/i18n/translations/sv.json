@@ -15281,8 +15281,6 @@
   "9eb4c2de6252d332": "Ikon",
   "d917770295ead6f1": "Noli Mesh",
   "fef2638aa5e797f4": "Visa hela felet",
-  "5ebd1df9b40b6ea6": "Sparas på den här datorn. Välj för att dela mellan datorer igen.",
-  "2b0836b1c1529aab": "Delas mellan datorer. Välj för att behålla den här datorns värde för sig själv.",
   "df46693ca4be39dd": "Delas mellan datorer",
   "8710fcdc6e5e74ff": "Dess flottnyckel har ändrats. Godkänn den nya nyckeln för att fortsätta synkronisera.",
   "5b645367da21cd94": "Den delar inte sina inställningar med den här datorn.",
@@ -20572,7 +20570,6 @@
   "ab8f35e31aabf233": "beta komprimera komprimering kontext kontextfönster sammanfatta paus codex claude pi opencode",
   "7d8c4fc69eb08bd8": "agenter cli codex claude cursor grok fx kiro opencode antigravity google logga in logga ut installera prenumeration instanser autentisering api-nyckel modeller konfiguration binär sökväg konfigurationskatalog codex_home skugghem slutpunkt argument miljövariabler visningsnamn accentfärg anpassad favorit dold automatisk komprimering inbyggda sessioner importera återuppta",
   "152ac21fae301582": "importera mcp servrar claude codex grok cursor kiro antigravity konfiguration",
-  "693a46777fff9c2c": "Läser användningsdatabasen och Go-nyckeln för att fråga OpenCode om dina Go-gränser.",
   "98d5f4e34282fb0e": "Frågar Grok Build om kontots användning med API-nyckeln du gav Noli.",
   "bbaa4ae4c035716d": "Liveåtkomst väntar tills meddelandet har skickats",
   "f76b05311e82fd3e": "Läsåtkomst live är tillgänglig",
@@ -20678,5 +20675,51 @@
   "50b2c3120185b284": "Inte registrerat",
   "4eaff731bf0464a3": "Huvudbokens period",
   "7bc860e0e3025f5d": "Gruppera efter",
-  "302dd232b9d12122": "Huvudbok"
+  "302dd232b9d12122": "Huvudbok",
+  "e9749008fd2b88da": "Den här slutpunkten finns på ett privat nätverk, så dess konto stannar på den här datorn.",
+  "9029168e27cfce0f": "Lägg till en egen slutpunkt",
+  "827fa14db455430f": "Den här inställningen delas aldrig mellan datorer.",
+  "250593fc513fa421": "Flottans värde",
+  "b24cd798cfca66ba": "Den här datorn använder värdet som delas mellan datorer.",
+  "a64d7902af069e69": "Åsidosatt här",
+  "ecc4dfc2d4b0da01": "Den här datorn behåller sitt eget värde i stället för flottans.",
+  "39b4970dbf1f8c19": "Tillämpas inte på den här datorn",
+  "14c7e1e6ebbd1fbd": "Flottans värde hoppar över den här datorn, så den behåller sitt eget.",
+  "7c95dfb31d6bf73c": "Flottkonflikt",
+  "797bf85bdbdd8428": "Datorerna är oense om den här inställningen. Välj ett värde under Noli Mesh.",
+  "976d705a9914dc87": "Ändringar här delas med alla datorer i flottan.",
+  "ef42d17696fc1c57": "Använd flottans värde",
+  "38fefd73928ffa49": "Behåll den här datorns värde",
+  "639f8e440852543d": "Datorer…",
+  "4956e919a142c777": "En parkopplad dator måste uppdateras innan detta kan delas.",
+  "1c0cf41bc5405b2c": "Lös konflikten",
+  "6e27ccd2bc95b648": ["Datorerna är oense om vilka datorer som använder ", ["setting"]],
+  "3ae55cf41a080097": "Alla datorer",
+  "1b4e58dfba10b7cd": ["Alla datorer utom ", ["machines"]],
+  "bd51d18266dff3e7": "Datorer som använder flottans värde",
+  "b3ec26fffc3b49ec": "Behåller sitt eget värde",
+  "5c8d06e35dc84672": "Användning",
+  "90f735d9b5e6a8de": "Tokens och kostnader för varje tur, utan prompter eller svar.",
+  "80eebf6b0ad592c6": "Slutpunkt",
+  "b119035097c6ac18": "Kunde inte lista slutpunktens modeller.",
+  "f347456060a76b7e": "En parkopplad dator måste uppdateras innan det här kontot kan delas.",
+  "ebe75843e74eb23e": "Ange en http- eller https-URL, till exempel https://api.example.com/v1.",
+  "bab3015c5f978c87": "Slutpunkt",
+  "f9181a3aad210d38": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["host"], ", ", ["count"], " modell"],
+        "other": [["host"], ", ", ["count"], " modeller"]
+      }
+    ]
+  ],
+  "42530c9cc05c2658": [
+    "Valfri OpenAI-kompatibel slutpunkt. Noli listar dess modeller när du lägger till den och förvarar nyckeln i valvet på ",
+    { "i": 1, "v": "v" },
+    "."
+  ],
+  "4811262c294ce7d5": "Uppdatera modeller",
+  "0d514a08dec77d1b": "Läser tokenantalen i dess användningsdatabas, i hemkatalogen som Noli hanterar åt den."
 }
