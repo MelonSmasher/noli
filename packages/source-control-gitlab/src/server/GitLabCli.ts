@@ -524,12 +524,9 @@ export const hostOf = (value: string) =>
 /** @public */
 export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
+  const managedCli = yield* ManagedCli.ManagedCli;
   // glab comes from its managed release; `PATH` is never asked.
-  const process = ManagedCli.managedProcess(
-    yield* ManagedCli.ManagedCli,
-    "glab",
-    sourceControlHost.process,
-  );
+  const process = ManagedCli.managedProcess(managedCli, "glab", sourceControlHost.process);
   const fileSystem = yield* FileSystem.FileSystem;
   const environment = yield* HostProcess.Environment;
   const defaultGitLabHost = defaultHost(environment);
@@ -749,9 +746,16 @@ export const make = Effect.gen(function* () {
         ),
       );
     }),
-    getRepositoryCloneUrls: Effect.fn("GitLabCli.getRepositoryCloneUrls")(function (input) {
-      const { host, projectPath } = parseRepositoryLookup(input.repository);
-      return execute({
+    getRepositoryCloneUrls: Effect.fn("GitLabCli.getRepositoryCloneUrls")(function* (input) {
+      const lookup = parseRepositoryLookup(input.repository);
+      // glab's default host may have no account while another host has one. With exactly one
+      // bound host and the default unbound, a lookup that names none is meant for that host.
+      const bound = lookup.host === null ? yield* managedCli.boundHosts("glab", input.cwd) : [];
+      const host =
+        lookup.host ??
+        (bound.length === 1 && hostOf(bound[0]!) !== defaultGitLabHost ? bound[0]! : null);
+      const { projectPath } = lookup;
+      return yield* execute({
         cwd: input.cwd,
         ...(host === null ? {} : { callerNamedHost: host }),
         args: [

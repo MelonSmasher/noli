@@ -90,6 +90,7 @@ const layerServices = Layer.mergeAll(
         resolve: (tool) => Effect.succeed(path.join(dir, tool)),
         environment: () => Effect.die("unused"),
         login: () => Effect.die("unused"),
+        boundHosts: () => Effect.succeed([]),
       });
     }),
   ),

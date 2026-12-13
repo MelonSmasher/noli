@@ -299,6 +299,45 @@ layer("GitLabCli.layer", (it) => {
   );
 
   it.effect.each([
+    {
+      bound: ["git.example.test"],
+      args: ["api", "--hostname", "git.example.test", "projects/group%2Fproject"],
+    },
+    { bound: ["git.example.test", "code.example.test"], args: ["api", "projects/group%2Fproject"] },
+    { bound: ["gitlab.com", "git.example.test"], args: ["api", "projects/group%2Fproject"] },
+  ])("looks up a bare project with hosts $bound bound to forge accounts", ({ bound, args }) =>
+    Effect.gen(function* () {
+      const runs: Array<ReadonlyArray<string>> = [];
+      const glab = yield* GitLabCli.make.pipe(
+        Effect.provide(
+          TestSourceControlHost.layer({
+            managedBoundHosts: (tool) => (tool === "glab" ? bound : []),
+            process: {
+              run: (input) => {
+                runs.push(input.args);
+                return Effect.succeed(
+                  processOutput(
+                    JSON.stringify({
+                      path_with_namespace: "group/project",
+                      web_url: "https://git.example.test/group/project",
+                      http_url_to_repo: "https://git.example.test/group/project.git",
+                      ssh_url_to_repo: "git@git.example.test:group/project.git",
+                    }),
+                  ),
+                );
+              },
+            },
+          }),
+        ),
+        Effect.provideService(HostProcess.Environment, {}),
+      );
+      yield* glab.getRepositoryCloneUrls({ cwd: "/repo", repository: "group/project" });
+
+      assert.deepStrictEqual(runs, [args]);
+    }),
+  );
+
+  it.effect.each([
     { host: "gitlab.com", withheld: {} },
     {
       host: "gitlab.example.com",

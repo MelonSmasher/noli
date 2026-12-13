@@ -187,3 +187,53 @@ it.effect("asks glab's managed release, never PATH, and reports none as not inst
     ),
   ),
 );
+
+it.effect.each([
+  {
+    name: "reports the host bound to a forge account",
+    bound: ["git.example.test"],
+    status: "authenticated",
+    host: Option.some("git.example.test"),
+    asked: ["auth status", "auth status --hostname git.example.test"],
+  },
+  {
+    name: "stays signed out with no host bound",
+    bound: [],
+    status: "unauthenticated",
+    host: Option.none(),
+    asked: ["auth status", "auth status --all"],
+  },
+] as const)("with glab's default host signed out, $name", (scenario) =>
+  Effect.gen(function* () {
+    const asked: Array<string> = [];
+    const discovery = yield* GitLabSourceControlProvider.makeDiscovery.pipe(
+      Effect.provide(
+        testSourceControlHost({
+          managedBoundHosts: (tool) => (tool === "glab" ? scenario.bound : []),
+          process: {
+            run: ({ args }) => {
+              if (args[0] === "--version") return Effect.succeed(processOutput("glab 1.138.0\n"));
+              asked.push(args.join(" "));
+              return Effect.succeed(
+                args.includes("git.example.test")
+                  ? processOutput("git.example.test\n  ✓ Logged in to git.example.test as owner\n")
+                  : processOutput("", {
+                      stderr: "No GitLab instances have been authenticated with glab.\n",
+                      exitCode: ChildProcessSpawner.ExitCode(1),
+                    }),
+              );
+            },
+          },
+        }),
+      ),
+    );
+    if (discovery.type !== "managed-cli") return assert.fail("expected a managed CLI");
+    const item = yield* discovery.probe("/repo");
+    assert.strictEqual(item.auth.status, scenario.status);
+    assert.deepStrictEqual(item.auth.host, scenario.host);
+    assert.deepStrictEqual<ReadonlyArray<string>>(asked, scenario.asked);
+  }).pipe(
+    Effect.provideService(HostProcess.Environment, {}),
+    Effect.provideService(SpawnExecutableResolution, onPath),
+  ),
+);

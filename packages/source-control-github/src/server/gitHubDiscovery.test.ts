@@ -137,6 +137,7 @@ it.effect.each([
             resolve: (tool) => Effect.succeed(tool),
             environment: (_tool, input) => Effect.succeed(input.env ?? {}),
             login: () => Effect.succeed({ kind: "own" }),
+            boundHosts: () => Effect.succeed([]),
           }),
           Layer.effect(
             SourceControlHost.SourceControlHost,

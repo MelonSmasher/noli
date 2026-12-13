@@ -30,6 +30,8 @@ export interface TestSourceControlHostOptions {
     host: string,
     checkout: string | undefined,
   ) => ManagedCli.ManagedCliLogin;
+  /** Hosts bound to a signed-in forge account for each host CLI; by default none. */
+  readonly managedBoundHosts?: (tool: ManagedCli.ManagedCliTool) => ReadonlyArray<string>;
 }
 
 export type TestSourceControlHostServices =
@@ -87,6 +89,7 @@ export const layer = (
           environment: (_tool, input) => Effect.succeed(input.env ?? {}),
           login: (tool, host, checkout) =>
             Effect.succeed(options.managedLogin?.(tool, host, checkout) ?? { kind: "own" }),
+          boundHosts: (tool) => Effect.succeed(options.managedBoundHosts?.(tool) ?? []),
         }),
         Context.add(TestSourceControlHostSettings, {
           update: (patch) => Effect.asVoid(update(patch)),

@@ -71,6 +71,13 @@ export const make = Effect.gen(function* () {
         token: Redacted.make(record.value.data.accessToken),
       };
     }),
+    boundHosts: Effect.fn("ServerManagedCli.boundHosts")(function* (
+      tool: ManagedCli.ManagedCliTool,
+      checkout?: string,
+    ) {
+      const bound = yield* profiles.boundHosts({ cwd: checkout });
+      return bound.filter((entry) => entry.tool === tool).map((entry) => entry.host);
+    }),
   });
 });
 

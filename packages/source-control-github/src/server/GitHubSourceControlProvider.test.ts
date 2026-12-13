@@ -160,6 +160,7 @@ function harness(input: {
   readonly resolved?: string;
   readonly gitFailure?: unknown;
   readonly originUrls?: string;
+  readonly boundHosts?: ReadonlyArray<string>;
 }) {
   const git: Array<readonly [string, unknown]> = [];
   const graphqlCalls: Array<GraphQlCall> = [];
@@ -198,6 +199,7 @@ function harness(input: {
   };
   const host = TestSourceControlHost.layer({
     git: hostGit,
+    managedBoundHosts: (tool) => (tool === "gh" ? (input.boundHosts ?? []) : []),
     process: {
       run: (args) =>
         Effect.succeed(
@@ -710,6 +712,36 @@ describe("GitHubSourceControlProvider writes", () => {
       }
       assert.strictEqual(requests.length, 2);
     });
+  });
+
+  it.effect.each([
+    { bound: ["ghe.example.test"], host: "ghe.example.test" },
+    { bound: ["ghe.example.test", "code.example.test"], host: "github.com" },
+    { bound: ["github.com", "ghe.example.test"], host: "github.com" },
+  ])("looks up owner/name with hosts $bound bound to forge accounts", ({ bound, host }) => {
+    const requests: Array<string> = [];
+    return GitHubSourceControlProvider.make.pipe(
+      Effect.flatMap((gh) => gh.getRepositoryCloneUrls({ cwd: "/repo", repository: "acme/web" })),
+      Effect.map(() => assert.deepStrictEqual(requests, [`${host} repos/acme/web`])),
+      Effect.provide(
+        harness({
+          remotes: "",
+          boundHosts: bound,
+          api: {
+            rest: (request) =>
+              Effect.sync(() => {
+                requests.push(`${request.host} ${request.path}`);
+                return restResponse({
+                  full_name: "acme/web",
+                  html_url: `https://${request.host}/acme/web`,
+                  ssh_url: `git@${request.host}:acme/web.git`,
+                });
+              }),
+          },
+        }).layer,
+      ),
+      Effect.provideService(HostProcess.Environment, {}),
+    );
   });
 });
 

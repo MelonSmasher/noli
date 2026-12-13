@@ -18,6 +18,7 @@ import { parse as parseYaml } from "yaml";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as FleetAccounts from "../fleet/FleetAccounts.ts";
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
@@ -54,7 +55,7 @@ const layerVault = Layer.succeed(
 
 // Each call is logged as `<subcommand>|<config dir>|<GH_TOKEN or GITLAB_TOKEN>|<HOME>`. A file
 // named `deny` refuses the device sign-in; one named `refused` makes `auth status` report the
-// stored token invalid.
+// stored token invalid. gh's device sign-in fails unless told to leave the clipboard alone.
 const FAKE_GH = `#!/bin/sh
 dir="$(dirname "$0")"
 printf '%s|%s|%s|%s\\n' "$1 $2" "$GH_CONFIG_DIR" "\${GH_TOKEN-unset}" "$HOME" >> "$dir/calls.log"
@@ -67,6 +68,7 @@ case "$1 $2" in
   *" --with-token "*) read -r token ;;
   *)
     if [ -e "$dir/deny" ]; then echo "error: access_denied: the user denied the request" >&2; exit 1; fi
+    case " $* " in *" --clipboard=false "*) ;; *) echo "error: wrote to the clipboard" >&2; exit 1 ;; esac
     echo "! First copy your one-time code: ABCD-1234" >&2
     echo "Open this URL to continue in your web browser: https://github.com/login/device" >&2
     token=gho_device_token ;;
@@ -140,6 +142,7 @@ const layerManagedCli = Layer.effect(
       resolve: (tool) => Effect.succeed(path.join(dir, tool)),
       environment: () => Effect.die("unused"),
       login: () => Effect.die("unused"),
+      boundHosts: () => Effect.succeed([]),
     });
   }),
 );
@@ -172,6 +175,7 @@ const layerUnderTest = ForgeAccounts.layer.pipe(
     Layer.mergeAll(
       ServerConfig.layerTest(process.cwd(), { prefix: "forge-accounts-test" }),
       layerVault,
+      ServerSettingsService.layerTest(),
       FleetJournal.layer.pipe(
         Layer.provideMerge(FleetDatabase.layerMemory),
         Layer.provideMerge(FleetIdentity.layerFromSeed(new Uint8Array(32).fill(3))),
@@ -233,6 +237,13 @@ describe("parseDeviceSignInPrompt", () => {
         "! First copy your one-time code: ABCD-1234\nOpen this URL to continue in your web browser: https://github.com/login/device\n",
       ),
       { userCode: "ABCD-1234", verificationUri: "https://github.com/login/device" },
+    );
+    // gh on macOS copies the code to the clipboard by default and says so instead.
+    assert.deepStrictEqual(
+      ForgeAccounts.parseDeviceSignInPrompt(
+        "\n! One-time code (XXXX-XXXX) copied to clipboard\nOpen this URL to continue in your web browser: https://github.com/login/device\n",
+      ),
+      { userCode: "XXXX-XXXX", verificationUri: "https://github.com/login/device" },
     );
     assert.deepStrictEqual(
       ForgeAccounts.parseDeviceSignInPrompt(
@@ -499,6 +510,24 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
         tool: "gh",
         input: { projectId, host: "ghe.example.com" },
       });
+    }),
+  );
+
+  it.effect("makes the first account signed in on a host its default, and keeps it", () =>
+    Effect.gen(function* () {
+      const store = yield* AccountStore.AccountStore;
+      const forge = yield* ForgeAccounts.ForgeAccounts;
+      const settings = yield* ServerSettingsService;
+      const host = "gitlab.default.example";
+      const first = yield* store.add({ kind: "gitlab", host });
+      const second = yield* store.add({ kind: "gitlab", host });
+
+      yield* forge.signInWithToken(first.id, Redacted.make("glpat-first"));
+      assert.strictEqual((yield* settings.getSettings).forgeHostAccounts[host], first.id);
+
+      yield* forge.signInWithToken(second.id, Redacted.make("glpat-second"));
+      assert.strictEqual((yield* accountOf(second.id))?.state, "ready");
+      assert.strictEqual((yield* settings.getSettings).forgeHostAccounts[host], first.id);
     }),
   );
 });

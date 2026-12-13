@@ -60,6 +60,14 @@ export class ManagedCli extends Context.Service<
       host: string,
       checkout?: string,
     ) => Effect.Effect<ManagedCliLogin>;
+    /**
+     * Hosts bound to a signed-in account that signs in through `tool`, for `checkout`'s project or
+     * else the environment.
+     */
+    readonly boundHosts: (
+      tool: ManagedCliTool,
+      checkout?: string,
+    ) => Effect.Effect<ReadonlyArray<string>>;
   }
 >()("@noli/source-control-core/server/ManagedCli") {}
 
@@ -109,7 +117,8 @@ export const managedProcess = (
 
 /**
  * Probes `spec` against the tool's managed release, kept on disk for the probe. With none, the
- * host is missing and nothing is spawned.
+ * host is missing and nothing is spawned. A signed-out answer is asked again for each host bound
+ * to a forge account, by name, so that host's account is the one consulted.
  */
 export const probeManagedCli = Effect.fn("ManagedCli.probe")(function* (input: {
   readonly cli: ManagedCli["Service"];
@@ -131,6 +140,7 @@ export const probeManagedCli = Effect.fn("ManagedCli.probe")(function* (input: {
       auth: providerAuth({ status: "unknown", detail: input.spec.installHint }),
     } satisfies SourceControlProviderDiscoveryItem;
   }
+  const boundHosts = yield* input.cli.boundHosts(input.tool, input.cwd);
   const item = yield* probeSourceControlProvider({
     cwd: input.cwd,
     process: {
@@ -141,7 +151,14 @@ export const probeManagedCli = Effect.fn("ManagedCli.probe")(function* (input: {
               .pipe(Effect.flatMap((env) => input.process.run({ ...run, env })))
           : input.process.run(run),
     },
-    spec: { ...input.spec, executable },
+    spec: {
+      ...input.spec,
+      executable,
+      authRetryArgs: (environment) => [
+        ...boundHosts.map((host) => [...input.spec.authArgs, "--hostname", host]),
+        ...(input.spec.authRetryArgs?.(environment) ?? []),
+      ],
+    },
   });
   return {
     ...item,

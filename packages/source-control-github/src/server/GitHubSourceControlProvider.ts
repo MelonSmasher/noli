@@ -585,6 +585,7 @@ export const make = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const process = sourceControlHost.process;
   const environment = yield* HostProcess.Environment;
+  const managedCli = yield* ManagedCli.ManagedCli;
   const git = sourceControlHost.git;
   const fileSystem = yield* FileSystem.FileSystem;
 
@@ -1239,13 +1240,26 @@ export const make = Effect.gen(function* () {
       ),
       getRepositoryCloneUrls: Effect.fn("GitHubSourceControlProvider.getRepositoryCloneUrls")(
         function* (input) {
-          const fallbackHost = (
+          const resolvedHost = (
             input.host ??
             (yield* resolveRepository(input).pipe(
               Effect.map((locator) => locator.host),
               Effect.orElseSucceed(() => environment.GH_HOST ?? "github.com"),
             ))
           ).toLowerCase();
+          const clientDefaultHost = (environment.GH_HOST ?? "github.com").toLowerCase();
+          // gh's default host may have no account while another host has one. With exactly one
+          // bound host and the default unbound, a lookup that names none is meant for that host.
+          const bound =
+            input.host === undefined &&
+            input.context === undefined &&
+            resolvedHost === clientDefaultHost
+              ? yield* managedCli.boundHosts("gh", input.cwd)
+              : [];
+          const fallbackHost =
+            bound.length === 1 && bound[0]!.toLowerCase() !== clientDefaultHost
+              ? bound[0]!.toLowerCase()
+              : resolvedHost;
           const bareName = input.repository.trim().replace(/\.git$/i, "");
           const locator =
             parseGitHubRepositorySelector(input.repository, fallbackHost) ??

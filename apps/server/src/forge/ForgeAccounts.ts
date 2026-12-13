@@ -39,6 +39,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import { FleetSecretSync } from "../fleet/FleetSecretSync.ts";
 import {
   type ClientSignIn,
@@ -88,13 +89,16 @@ const decodeForgeUser = Schema.decodeUnknownOption(
 );
 
 /**
- * The code and address a device sign-in printed. gh 2.107 and glab 1.138 both print "First copy
- * your one-time code: XXXX-XXXX" and the verification URL, which the browser hook also echoes.
+ * The code and address a device sign-in printed. gh 2.107 and glab 1.138 print "First copy your
+ * one-time code: XXXX-XXXX"; gh on macOS prints "One-time code (XXXX-XXXX) copied to clipboard"
+ * instead. Both print the verification URL, which the browser hook also echoes.
  */
 export const parseDeviceSignInPrompt = (
   output: string,
 ): Omit<AccountSignInPrompt, "expiresAt"> | undefined => {
-  const userCode = /one-time code:\s*([A-Z0-9]{4,}(?:-[A-Z0-9]{4,})*)/i.exec(output)?.[1];
+  const userCode = /one-time code(?::\s*|\s*\(\s*)([A-Z0-9]{4,}(?:-[A-Z0-9]{4,})*)/i.exec(
+    output,
+  )?.[1];
   const addresses = (output.match(/https?:\/\/[^\s'"<>]+/g) ?? []).map((address) =>
     address.replace(/[.,;)]+$/, ""),
   );
@@ -173,6 +177,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const secretSync = yield* FleetSecretSync;
   const cli = yield* ManagedCli.ManagedCli;
+  const settings = yield* ServerSettingsService;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -365,6 +370,17 @@ const make = Effect.gen(function* () {
       .reportSignIn(id, { status: "authenticated", login, host })
       .pipe(Effect.mapError(storageFailed));
     yield* store.noteCredentialReplaced(id).pipe(Effect.mapError(storageFailed));
+    // As the Settings "Default" switch does, for a host that has no default yet.
+    yield* settings.getSettings.pipe(
+      Effect.flatMap((current) =>
+        Object.hasOwn(current.forgeHostAccounts, host)
+          ? Effect.void
+          : settings.updateSettings({ forgeHostAccounts: { [host]: id } }),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not make a signed-in forge account its host's default", cause),
+      ),
+    );
     yield* check(id);
     return (yield* forgeAccount(id)).account;
   });
@@ -417,6 +433,8 @@ const make = Effect.gen(function* () {
             "https",
             "--insecure-storage",
             "--skip-ssh-key",
+            // The server may be remote; the client shows the code.
+            "--clipboard=false",
           ]
         : [
             "auth",
