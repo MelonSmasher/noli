@@ -4,13 +4,17 @@ import {
   FLEET_POLICY_DOMAIN,
   type FleetDesiredValue,
   FleetDesiredValue as FleetDesiredValueSchema,
+  type FleetDomain,
+  type FleetGatedCapability,
   FleetPolicyValue,
   type FleetOpId,
   type FleetOperation,
   type FleetPolicyConflict,
+  FleetRpcError,
   type ServerSettings,
   canonicalJson,
   decodeFleetPolicyValue,
+  fleetOperationCapabilities,
   withIdleCompaction,
 } from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
@@ -152,7 +156,7 @@ export class FleetPolicy extends Context.Service<
       readonly field: string;
       readonly desired: FleetDesiredValue;
       readonly scope: FleetPolicyScope;
-    }) => Effect.Effect<void, FleetJournal.JournalError>;
+    }) => Effect.Effect<void, FleetJournal.JournalError | FleetRpcError>;
     /**
      * Appends the portable fields a settings write changed, each to the profile it shows from,
      * and returns the write with those fields as settings.json stores them.
@@ -169,7 +173,7 @@ export class FleetPolicy extends Context.Service<
       readonly profile: string;
       readonly field: string;
       readonly choice: FleetOpId;
-    }) => Effect.Effect<void, FleetJournal.JournalError>;
+    }) => Effect.Effect<void, FleetJournal.JournalError | FleetRpcError>;
     /** Applies received operations and publishes the snapshot if it changed. */
     readonly applyReceived: Effect.Effect<number, FleetJournal.JournalError>;
     /** Enters a fleet group and republishes this machine's solo choices there. */
@@ -183,6 +187,18 @@ export class FleetPolicy extends Context.Service<
       readonly scope: FleetPolicyScope;
       readonly shown: ServerSettings;
     }) => Effect.Effect<void, FleetJournal.JournalError>;
+    /** Records what a peer's capability probe advertised, replacing its earlier record. */
+    readonly advertise: (transport: string, gated: ReadonlyArray<string>) => Effect.Effect<void>;
+    /** Whether every member holding `domain` (policy by default) advertised `capability`. */
+    readonly supports: (
+      capability: FleetGatedCapability,
+      domain?: FleetDomain,
+    ) => Effect.Effect<boolean, SqlError.SqlError>;
+    /** Which gated policy paths this machine may author now. */
+    readonly capabilities: Effect.Effect<
+      { readonly targets: boolean; readonly client: boolean },
+      SqlError.SqlError
+    >;
   }
 >()("noli/fleet/FleetPolicy") {}
 
@@ -204,6 +220,45 @@ const make = Effect.gen(function* () {
   const membership = yield* Ref.make<FleetJournal.FleetAuthority>({
     group: storedGroup?.value ?? solo,
     members: new Map(),
+  });
+
+  // What each peer's latest capability probe advertised; peers probe again after every restart.
+  const advertised = new Map<string, ReadonlySet<string>>();
+
+  const supports: FleetPolicy["Service"]["supports"] = Effect.fn("FleetPolicy.supports")(function* (
+    capability,
+    domain = FLEET_POLICY_DOMAIN,
+  ) {
+    const authority = yield* Ref.get(membership);
+    if (authority.members.size === 0) return true;
+    const stored = new Map(
+      (yield* journal.grants).map((grant) => [`${grant.peer}\u0000${grant.domain}`, grant.granted]),
+    );
+    for (const transport of authority.members.keys()) {
+      const granted =
+        stored.get(`${transport}\u0000${domain}`) ??
+        FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(domain);
+      if (granted && advertised.get(transport)?.has(capability) !== true) return false;
+    }
+    return true;
+  });
+
+  const missingCapability = Effect.fnUntraced(function* (field: string) {
+    for (const capability of fleetOperationCapabilities({
+      domain: FLEET_POLICY_DOMAIN,
+      key: field,
+      payload: null,
+    })) {
+      if (!(yield* supports(capability))) return capability;
+    }
+    return undefined;
+  });
+
+  const requireCapabilities = Effect.fnUntraced(function* (field: string) {
+    const capability = yield* missingCapability(field);
+    if (capability !== undefined) {
+      return yield* new FleetRpcError({ reason: "invalid", capability });
+    }
   });
 
   const loadSnapshot = NodeSqliteClient.readOnly(
@@ -306,6 +361,8 @@ const make = Effect.gen(function* () {
           canonicalJson(candidate.payload) === head.payload_json,
       );
       if (!published) {
+        // A gated field stays a solo head until every member can receive it.
+        if ((yield* missingCapability(head.key)) !== undefined) continue;
         const appended = yield* appendLocked(
           value.value.profile,
           head.key,
@@ -351,6 +408,7 @@ const make = Effect.gen(function* () {
   }) {
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
+        yield* requireCapabilities(field);
         yield* appendLocked(scope === "machine" ? machineProfile : "fleet", field, desired);
         yield* refresh(false);
       }),
@@ -428,6 +486,7 @@ const make = Effect.gen(function* () {
         );
         const desired = chosen === undefined ? undefined : desiredOf(chosen);
         if (desired === undefined) return yield* new FleetJournal.FleetInvalidOperationError();
+        yield* requireCapabilities(field);
         yield* appendLocked(profile, field, desired);
         yield* refresh(false);
       }),
@@ -487,6 +546,13 @@ const make = Effect.gen(function* () {
     applyReceived,
     join,
     setScope,
+    advertise: Effect.fn("FleetPolicy.advertise")((transport, gated) =>
+      Effect.sync(() => {
+        advertised.set(transport, new Set(gated));
+      }),
+    ),
+    supports,
+    capabilities: Effect.all({ targets: supports("targets"), client: supports("client") }),
   });
 });
 

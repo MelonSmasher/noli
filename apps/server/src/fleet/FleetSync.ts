@@ -1,6 +1,9 @@
 import {
   FLEET_ACTIVE_DOMAINS,
+  FLEET_GATED_CAPABILITIES,
   FLEET_SECRETS_DOMAIN,
+  type FleetDomain,
+  type FleetEnvelope,
   type FleetRefusal,
   type FleetPeerProblem,
   type FleetPeerStatus,
@@ -14,6 +17,7 @@ import {
   type FleetView,
   type ServerSettings,
   decodeFleetPolicyValue,
+  fleetOperationCapabilities,
   fleetPeerProblemExcludes,
 } from "@noli/contracts";
 import * as Exit from "effect/Exit";
@@ -26,6 +30,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -61,6 +66,8 @@ interface PeerState {
   lastExchangeMs: number | null;
   /** Bootstrapped and probed since this process started, or since the last failure. */
   ready: boolean;
+  /** Capabilities its latest probe advertised; held in memory and refreshed on each probe. */
+  gated: ReadonlySet<string>;
   watcher: Fiber.Fiber<unknown> | undefined;
 }
 
@@ -103,6 +110,23 @@ const refusalOf = (error: { readonly _tag: string }): FleetRefusal =>
     : error._tag === "FleetUnauthorizedError"
       ? "not_member"
       : "invalid";
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * Holds back operations the peer did not advertise it can take. Later operations in the same
+ * domain may depend on a held one, so that domain's page stops there until the peer updates.
+ */
+export const pageFor = (envelope: FleetEnvelope, gated: ReadonlySet<string>): FleetEnvelope => {
+  const held = new Set<FleetDomain>();
+  const operations = envelope.operations.filter((op) => {
+    if (held.has(op.domain)) return false;
+    if (fleetOperationCapabilities(op).every((capability) => gated.has(capability))) return true;
+    held.add(op.domain);
+    return false;
+  });
+  return held.size === 0 ? envelope : { ...envelope, operations, more: false };
+};
 
 const make = Effect.gen(function* () {
   const policy = yield* FleetPolicy.FleetPolicy;
@@ -179,6 +203,7 @@ const make = Effect.gen(function* () {
     for (const [key, state] of states) {
       if (listed.has(key)) continue;
       states.delete(key);
+      yield* policy.advertise(key, []);
       if (state.watcher !== undefined) yield* Fiber.interrupt(state.watcher);
     }
     for (const [key, peer] of listed) {
@@ -195,12 +220,18 @@ const make = Effect.gen(function* () {
         problem: null,
         lastExchangeMs: null,
         ready: false,
+        gated: NONE,
         watcher: undefined,
       });
     }
     yield* refreshMembership();
     yield* publishStatus;
   });
+
+  const recordCapabilities = (state: PeerState, gated: ReadonlyArray<string>) => {
+    state.gated = new Set(gated);
+    return policy.advertise(state.transport, gated);
+  };
 
   const setProblem = Effect.fnUntraced(function* (state: PeerState, problem: FleetPeerProblem) {
     state.problem = problem;
@@ -239,6 +270,19 @@ const make = Effect.gen(function* () {
       yield* setProblem(state, "probe_failed");
       return false;
     }
+    // Only a server that advertised capabilities accepts this machine's in return.
+    if (probe.gated.length > 0) {
+      const told = yield* post(
+        state,
+        { policy_capabilities: 1, gated: FLEET_GATED_CAPABILITIES },
+        FRAME_TIMEOUT,
+      );
+      if (told === undefined || !("policy_capabilities" in told)) {
+        yield* setProblem(state, "probe_failed");
+        return false;
+      }
+    }
+    yield* recordCapabilities(state, probe.gated);
     state.ready = true;
     return true;
   });
@@ -252,12 +296,15 @@ const make = Effect.gen(function* () {
           yield* setProblem(state, "not_member");
           return;
         }
-        const sent = yield* journal.page({
-          authority,
-          peer: state.transport,
-          known: yield* journal.peerFrontier(state.transport),
-          accepted: yield* journal.peerAuthors(state.transport),
-        });
+        const sent = pageFor(
+          yield* journal.page({
+            authority,
+            peer: state.transport,
+            known: yield* journal.peerFrontier(state.transport),
+            accepted: yield* journal.peerAuthors(state.transport),
+          }),
+          state.gated,
+        );
         const answer = yield* post(state, { envelope: sent }, FRAME_TIMEOUT);
         if (answer === undefined) return;
         if (!("envelope" in answer)) {
@@ -320,7 +367,15 @@ const make = Effect.gen(function* () {
   const serve: FleetSync["Service"]["serve"] = Effect.fn("FleetSync.serve")(
     function* (peer, frame): Effect.fn.Return<FleetReplicaResponse, never> {
       let state = states.get(peer);
-      if ("policy_capabilities" in frame) return { policy_capabilities: 1, gated: [] };
+      if ("policy_capabilities" in frame) {
+        if (state === undefined) {
+          yield* reconcile(yield* transport.peers).pipe(Effect.orDie);
+          state = states.get(peer);
+        }
+        // A controller that sent no list has none, or has not yet learned this machine has any.
+        if (state !== undefined) yield* recordCapabilities(state, frame.gated ?? []);
+        return { policy_capabilities: 1, gated: FLEET_GATED_CAPABILITIES };
+      }
       if ("watch" in frame) {
         const current = yield* SubscriptionRef.get(revision);
         if (current !== frame.watch.revision) return { watch: { revision: current } };
@@ -355,12 +410,15 @@ const make = Effect.gen(function* () {
         yield* policy.applyReceived;
         yield* accounts.applyReceived;
         yield* secrets.applyReceived;
-        return yield* journal.page({
-          authority,
-          peer,
-          known: yield* journal.peerFrontier(peer),
-          accepted: yield* journal.peerAuthors(peer),
-        });
+        return pageFor(
+          yield* journal.page({
+            authority,
+            peer,
+            known: yield* journal.peerFrontier(peer),
+            accepted: yield* journal.peerAuthors(peer),
+          }),
+          state?.gated ?? NONE,
+        );
       }).pipe(
         Effect.map((envelope): FleetReplicaResponse => ({ envelope })),
         Effect.catch((error) =>
@@ -463,34 +521,34 @@ const make = Effect.gen(function* () {
     Stream.map((built) => built.value),
   );
 
+  const isRpcError = Schema.is(FleetRpcError);
   const toRpcError = (error: { readonly _tag: string }) =>
-    new FleetRpcError({
-      reason:
-        error._tag === "SqlError"
-          ? "storage"
-          : error._tag === "FleetRecoveringError"
-            ? "recovering"
-            : error._tag === "FleetUnauthorizedError"
-              ? "not_member"
-              : "invalid",
-    });
+    isRpcError(error)
+      ? error
+      : new FleetRpcError({
+          reason:
+            error._tag === "SqlError"
+              ? "storage"
+              : error._tag === "FleetRecoveringError"
+                ? "recovering"
+                : error._tag === "FleetUnauthorizedError"
+                  ? "not_member"
+                  : "invalid",
+        });
 
   return FleetSync.of({
     status: SubscriptionRef.get(statusRef),
     statusChanges: SubscriptionRef.changes(statusRef),
     view,
     serve,
-    approveKey: Effect.fn("FleetSync.approveKey")(
-      function* (peer) {
-        if (!(yield* peers.approveKey(peer)))
-          return yield* new FleetRpcError({ reason: "unknown_peer" });
-        const state = states.get(peer);
-        if (state !== undefined) state.problem = null;
-        yield* publishStatus;
-        yield* wake;
-      },
-      Effect.mapError((error) => (error._tag === "FleetRpcError" ? error : toRpcError(error))),
-    ),
+    approveKey: Effect.fn("FleetSync.approveKey")(function* (peer) {
+      if (!(yield* peers.approveKey(peer)))
+        return yield* new FleetRpcError({ reason: "unknown_peer" });
+      const state = states.get(peer);
+      if (state !== undefined) state.problem = null;
+      yield* publishStatus;
+      yield* wake;
+    }, Effect.mapError(toRpcError)),
     setGrant: Effect.fn("FleetSync.setGrant")(function* ({ transport: peer, domain, granted }) {
       yield* journal.setGrant({ authority: yield* policy.authority, peer, domain, granted });
       if (domain === FLEET_SECRETS_DOMAIN) yield* secrets.setGrant(peer, granted);

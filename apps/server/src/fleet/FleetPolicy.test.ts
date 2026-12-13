@@ -3,6 +3,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
+  FLEET_ACCOUNTS_DOMAIN,
+  FLEET_GATED_CAPABILITIES,
+  FLEET_POLICY_DOMAIN,
   type FleetDesiredValue,
   type FleetEnvelope,
   type ManagedPolicyDocument,
@@ -247,6 +250,61 @@ it.effect("republishes solo choices on joining, then shows a conflict until one 
           set("beta"),
         );
       }
+    }),
+  ),
+);
+
+it.effect("refuses gated paths until every member holding the domain advertised them", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const b = yield* start("mesh-b", seedOf(2));
+      const c = yield* start("mesh-c", seedOf(3));
+      yield* join(a, [b, c]);
+      assert.deepEqual(yield* a.policy.capabilities, { targets: false, client: false });
+      const refused = yield* Effect.flip(
+        a.policy.edit({
+          field: "/targets/branchNamePrefix",
+          desired: set({ except: [] }),
+          scope: "fleet",
+        }),
+      );
+      assert.strictEqual(refused._tag, "FleetRpcError");
+      if (refused._tag !== "FleetRpcError") return;
+      assert.strictEqual(refused.reason, "invalid");
+      assert.strictEqual(refused.capability, "targets");
+      assert.strictEqual(
+        refused.message,
+        "A paired machine needs updating before this can be shared.",
+      );
+      assert.deepEqual(yield* policyKeys(a), []);
+
+      yield* a.policy.advertise("mesh-b", FLEET_GATED_CAPABILITIES);
+      yield* a.policy.advertise("mesh-c", ["targets"]);
+      assert.deepEqual(yield* a.policy.capabilities, { targets: true, client: false });
+
+      // A member this machine shares no policy with never receives the path, so it does not count.
+      yield* a.journal.setGrant({
+        authority: yield* a.policy.authority,
+        peer: "mesh-c",
+        domain: FLEET_POLICY_DOMAIN,
+        granted: false,
+      });
+      assert.deepEqual(yield* a.policy.capabilities, { targets: true, client: true });
+
+      // Accounts count only the members granted accounts, which none is by default.
+      assert.isTrue(yield* a.policy.supports("accounts.endpoint", FLEET_ACCOUNTS_DOMAIN));
+      yield* a.journal.setGrant({
+        authority: yield* a.policy.authority,
+        peer: "mesh-c",
+        domain: FLEET_ACCOUNTS_DOMAIN,
+        granted: true,
+      });
+      assert.isFalse(yield* a.policy.supports("accounts.endpoint", FLEET_ACCOUNTS_DOMAIN));
+
+      // A peer that probes again without the capability blocks the path again.
+      yield* a.policy.advertise("mesh-b", []);
+      assert.deepEqual(yield* a.policy.capabilities, { targets: false, client: false });
     }),
   ),
 );

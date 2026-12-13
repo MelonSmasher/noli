@@ -515,10 +515,43 @@ const FleetWatch = Schema.Struct({
   revision: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_SEQ })),
 });
 
+/**
+ * Operations an older machine would mishandle: written only once every member holding the domain
+ * advertised the capability, and never sent to a peer that did not.
+ */
+export const FLEET_GATED_CAPABILITIES = ["targets", "client", "accounts.endpoint"] as const;
+export const FleetGatedCapability = Schema.Literals(FLEET_GATED_CAPABILITIES);
+export type FleetGatedCapability = typeof FleetGatedCapability.Type;
+
+/** The capabilities a peer must have advertised to receive this operation. */
+export const fleetOperationCapabilities = (
+  op: Pick<FleetOperation, "domain" | "key" | "payload">,
+): ReadonlyArray<FleetGatedCapability> => {
+  if (op.domain === FLEET_POLICY_DOMAIN) {
+    if (op.key.startsWith("/targets/client/")) return ["targets", "client"];
+    if (op.key.startsWith("/targets/")) return ["targets"];
+    if (op.key.startsWith("/client/")) return ["client"];
+    return [];
+  }
+  if (op.domain !== FLEET_ACCOUNTS_DOMAIN) return [];
+  // Journal operations were validated on the way in: an accounts payload is an upsert or a withdrawal.
+  const payload = op.payload as { readonly op?: unknown; readonly account?: unknown };
+  return payload.op === "upsert" &&
+    typeof payload.account === "object" &&
+    payload.account !== null &&
+    Object.hasOwn(payload.account, "endpoint")
+    ? ["accounts.endpoint"]
+    : [];
+};
+
 /** One frame per request; the single key names it. */
 export const FleetReplicaRequest = Schema.Union([
   Schema.Struct({ bootstrap: FleetBootstrap }),
-  Schema.Struct({ policy_capabilities: Schema.Literal(1) }),
+  /** `gated` is sent only to a server whose answer advertised capabilities; older servers refuse it. */
+  Schema.Struct({
+    policy_capabilities: Schema.Literal(1),
+    gated: Schema.optional(Schema.Array(Schema.String)),
+  }),
   Schema.Struct({ envelope: FleetEnvelope }),
   /** Answered once the server's journal changed past `revision`, or unchanged after a while. */
   Schema.Struct({ watch: FleetWatch }),
@@ -536,7 +569,7 @@ export type FleetRefusal = typeof FleetRefusal.Type;
 
 export const FleetReplicaResponse = Schema.Union([
   Schema.Struct({ bootstrap: FleetBootstrap }),
-  /** Policy fields this server writes only once every member accepts them; none in version 1. */
+  /** The capabilities this server understands, from `FLEET_GATED_CAPABILITIES`; empty before them. */
   Schema.Struct({ policy_capabilities: Schema.Literal(1), gated: Schema.Array(Schema.String) }),
   Schema.Struct({ envelope: FleetEnvelope }),
   Schema.Struct({ watch: FleetWatch }),
@@ -654,6 +687,8 @@ export type FleetSetScopeInput = typeof FleetSetScopeInput.Type;
 
 export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()("FleetRpcError", {
   reason: Schema.Literals(["not_member", "unknown_peer", "invalid", "recovering", "storage"]),
+  /** With `invalid`: a member holding the domain has not advertised this capability yet. */
+  capability: Schema.optional(FleetGatedCapability),
 }) {
   override get message(): string {
     switch (this.reason) {
@@ -666,7 +701,9 @@ export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()("FleetRpc
       case "storage":
         return "The fleet journal could not be read or written.";
       default:
-        return "That fleet change is not valid.";
+        return this.capability === undefined
+          ? "That fleet change is not valid."
+          : "A paired machine needs updating before this can be shared.";
     }
   }
 }

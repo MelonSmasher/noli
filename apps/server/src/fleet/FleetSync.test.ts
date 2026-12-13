@@ -2,7 +2,11 @@ import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   FLEET_DEFAULT_GROUP,
+  FLEET_GATED_CAPABILITIES,
   type FleetDesiredValue,
+  type FleetDomain,
+  type FleetEnvelope,
+  type FleetOperation,
   type FleetReplicaRequest,
   type FleetReplicaResponse,
   type FleetView,
@@ -283,6 +287,90 @@ it.effect("a failed capability probe fails closed", () =>
     }),
   ),
 );
+
+const NEEDS_UPDATE = "A paired machine needs updating before this can be shared.";
+
+it.effect("an old peer blocks gated paths", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, fromA, link } = yield* pair(false);
+      // B answers as a version from before gated capabilities.
+      fromA.intercept = (frame) =>
+        "policy_capabilities" in frame ? { policy_capabilities: 1, gated: [] } : undefined;
+      yield* link;
+      yield* syncedWithB(a);
+      // An old server would refuse a probe that names capabilities.
+      assert.isFalse(fromA.posted.some((frame) => "gated" in frame));
+      assert.deepEqual(yield* a.policy.capabilities, { targets: false, client: false });
+      for (const field of ["/targets/branchNamePrefix", "/client/confirmQuit"]) {
+        const refused = yield* Effect.flip(
+          a.policy.edit({ field, desired: set({ except: [] }), scope: "fleet" }),
+        );
+        assert.strictEqual(refused.message, NEEDS_UPDATE);
+      }
+    }),
+  ),
+);
+
+it.effect("an all-capable fleet allows gated paths on both machines", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, fromA } = yield* pair(true);
+      yield* syncedWithB(a);
+      assert.deepEqual(yield* b.sync.serve("controller.other", { policy_capabilities: 1 }), {
+        policy_capabilities: 1,
+        gated: FLEET_GATED_CAPABILITIES,
+      });
+      // A learned B's capabilities from its answer and told B its own in a second probe.
+      assert.deepInclude(fromA.posted, { policy_capabilities: 1, gated: FLEET_GATED_CAPABILITIES });
+      assert.deepEqual(yield* a.policy.capabilities, { targets: true, client: true });
+      assert.deepEqual(yield* b.policy.capabilities, { targets: true, client: true });
+    }),
+  ),
+);
+
+const operation = (seq: number, domain: FleetDomain, key: string, payload: unknown) =>
+  ({
+    id: { author: "author-a", seq },
+    group: FLEET_DEFAULT_GROUP,
+    domain,
+    key,
+    payload,
+    context: {},
+    signature: "",
+  }) as FleetOperation;
+
+it("holds back the first operation a peer lacks a capability for, and the rest of its domain", () => {
+  const account = { op: "upsert", origin: "author-a", account: {} };
+  const envelope: FleetEnvelope = {
+    protocol: 1,
+    group: FLEET_DEFAULT_GROUP,
+    sender: "author-a",
+    frontier: {},
+    authors: {},
+    operations: [
+      operation(1, "fleet.policy", "/branchNamePrefix", { profile: "fleet" }),
+      operation(2, "fleet.policy", "/targets/branchNamePrefix", { profile: "fleet" }),
+      operation(3, "fleet.policy", "/reviewGuidesEnabled", { profile: "fleet" }),
+      operation(1, "fleet.accounts", "account.x", account),
+      operation(2, "fleet.accounts", "account.y", {
+        ...account,
+        account: { endpoint: "https://example.invalid" },
+      }),
+      operation(3, "fleet.accounts", "account.x", { op: "withdraw", retainLocal: false }),
+    ],
+    more: true,
+  };
+  const old = FleetSync.pageFor(envelope, new Set());
+  assert.deepEqual(
+    old.operations.map((op) => `${op.domain} ${op.key}`),
+    ["fleet.policy /branchNamePrefix", "fleet.accounts account.x"],
+  );
+  assert.isFalse(old.more);
+  assert.strictEqual(FleetSync.pageFor(envelope, new Set(FLEET_GATED_CAPABILITIES)), envelope);
+  const targetsOnly = FleetSync.pageFor(envelope, new Set(["targets"]));
+  assert.strictEqual(targetsOnly.operations.length, 4);
+});
 
 const firstView = (machine: Machine, check: (view: FleetView) => boolean) =>
   machine.sync.view.pipe(Stream.filter(check), Stream.runHead);

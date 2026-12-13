@@ -1,5 +1,6 @@
 import {
   AuthAccessWriteScope,
+  FLEET_GATED_CAPABILITIES,
   FLEET_REPLICA_MAX_BODY_BYTES,
   type FleetReplicaRequest,
   WS_METHODS,
@@ -59,7 +60,7 @@ const layerServices = Layer.mergeAll(
       serve: (transport, frame) =>
         Effect.sync(() => {
           served.push({ transport, frame });
-          return { policy_capabilities: 1 as const, gated: [] };
+          return { policy_capabilities: 1 as const, gated: FLEET_GATED_CAPABILITIES };
         }),
       status: unreached("status")(),
       statusChanges: Stream.never,
@@ -111,9 +112,19 @@ describe("/api/mesh/replica", () => {
 
       const answer = await handler(replicaRequest(FLEET_SYNC, PROBE));
       expect(answer.status).toBe(200);
-      expect(await answer.json()).toEqual({ policy_capabilities: 1, gated: [] });
+      expect(await answer.json()).toEqual({
+        policy_capabilities: 1,
+        gated: [...FLEET_GATED_CAPABILITIES],
+      });
+      // A controller tells an updated server its own capabilities with a second probe.
+      const told = JSON.stringify({ policy_capabilities: 1, gated: ["targets"] });
+      expect((await handler(replicaRequest(FLEET_SYNC, told))).status).toBe(200);
       expect(served).toEqual([
         { transport: `controller.${FLEET_SYNC}`, frame: { policy_capabilities: 1 } },
+        {
+          transport: `controller.${FLEET_SYNC}`,
+          frame: { policy_capabilities: 1, gated: ["targets"] },
+        },
       ]);
     }),
   );
