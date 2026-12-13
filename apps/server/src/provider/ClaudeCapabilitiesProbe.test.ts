@@ -16,6 +16,7 @@ import {
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
 } from "./ClaudeProvider.ts";
+import { claudeUsageResponseToLimits } from "./claudeUsageLimits.ts";
 
 vi.mock("@anthropic-ai/claude-agent-sdk", { spy: true });
 
@@ -177,5 +178,80 @@ it.effect("keeps the launch --settings endpoint when Claude Code cannot report i
     assert.equal(unavailable.settingsBaseUrl, "http://127.0.0.1:1");
     const rejected = yield* probeWith(() => Promise.reject(new Error("synthetic")));
     assert.equal(rejected.settingsBaseUrl, "http://127.0.0.1:1");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("lets only the probes that read limits through Claude Code's nonessential switch", () =>
+  Effect.gen(function* () {
+    const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const settings = {
+      ...(yield* decodeClaudeSettings({})),
+      binaryPath: "claude",
+      homePath: workspace,
+    };
+    const token = "synthetic-access-token";
+    let launchedEnv: ClaudeSdk.Options["env"];
+    let usageFails = false;
+    const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(({ options }) => {
+      launchedEnv = options?.env;
+      return {
+        initializationResult: () =>
+          Promise.resolve({
+            commands: [],
+            account: { subscriptionType: "max", tokenSource: "oauth" },
+          }),
+        // The real client skips this read while nonessential traffic is off.
+        usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
+          usageFails || options?.env?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
+            ? Promise.reject(new Error(`usage refused for ${token}`))
+            : Promise.resolve({
+                rate_limits_available: true,
+                rate_limits: {
+                  five_hour: { utilization: 20, resets_at: "2026-12-13T18:00:00Z" },
+                  seven_day: { utilization: 40, resets_at: "2026-12-18T00:00:00Z" },
+                },
+              }),
+      } as unknown as ReturnType<typeof ClaudeSdk.query>;
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(() => query.mockRestore()));
+    const environment = {
+      PATH: hostPath,
+      HOME: workspace,
+      CLAUDE_CODE_OAUTH_TOKEN: token,
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      DISABLE_TELEMETRY: "1",
+      DISABLE_AUTOUPDATER: "1",
+    };
+    const probe = (includeStatus: boolean | "usageOnly") =>
+      probeClaudeCapabilities(settings, environment, workspace, includeStatus).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, workspace),
+      );
+
+    yield* probe(false);
+    assert.equal(launchedEnv?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+
+    for (const includeStatus of ["usageOnly", true] as const) {
+      const probed = yield* probe(includeStatus);
+      assert.isUndefined(launchedEnv?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC);
+      assert.equal(launchedEnv?.DISABLE_TELEMETRY, "1");
+      assert.equal(launchedEnv?.DISABLE_AUTOUPDATER, "1");
+      const { limits } = claudeUsageResponseToLimits({
+        response: probed.usage!,
+        checkedAt: "2026-12-13T12:00:00Z",
+      });
+      assert.isUndefined(limits.unavailable);
+      assert.deepEqual(
+        limits.windows.map((window) => [window.id, window.usedPercent]),
+        [
+          ["five_hour", 20],
+          ["seven_day", 40],
+        ],
+      );
+    }
+
+    usageFails = true;
+    const failed = yield* probe("usageOnly");
+    assert.isUndefined(failed.usage);
+    assert.notInclude(JSON.stringify(failed), token);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

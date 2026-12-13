@@ -36,7 +36,9 @@ lines.on("line", (line) => {
     const usageFailsUntil = process.env.NOLI_CLAUDE_USAGE_FAILS_UNTIL;
     if (
       (usageFailsUntil && !NodeFS.existsSync(usageFailsUntil)) ||
-      (process.env.NOLI_CLAUDE_USAGE_FAILS_AFTER_CLAIM && marker && NodeFS.existsSync(marker))
+      (process.env.NOLI_CLAUDE_USAGE_FAILS_AFTER_CLAIM && marker && NodeFS.existsSync(marker)) ||
+      // Like the real client, which skips its usage read as nonessential traffic.
+      process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
     ) {
       process.stdout.write(
         JSON.stringify({

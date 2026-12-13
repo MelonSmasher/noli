@@ -25,6 +25,15 @@ export const makeClaudeEnvironment = (
 ): NodeJS.ProcessEnv => ({ ...baseEnv, CLAUDE_CONFIG_DIR: config.homePath });
 
 /**
+ * Claude Code counts its usage read as nonessential traffic and skips it while that is off, so a
+ * launch that reads limits lets it through. Telemetry, error reports and the updater stay off.
+ */
+export const withClaudeUsageTraffic = (environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: _nonessential, ...rest } = environment;
+  return rest;
+};
+
+/**
  * Base env for the Claude processes Noli runs, before `makeClaudeEnvironment`.
  * Claude Code reads its entrypoint from the process env, not its settings `env`, so Noli applies that override itself.
  */

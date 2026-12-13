@@ -52,6 +52,7 @@ import {
   CLAUDE_SIGNED_OUT_MESSAGE,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
+  withClaudeUsageTraffic,
 } from "./Drivers/ClaudeHome.ts";
 import {
   claudeLaunchArgParseOptions,
@@ -560,7 +561,10 @@ const probeClaudeCapabilities = (
     if (!abort.signal.aborted) abort.abort();
   });
   return Effect.gen(function* () {
-    const claudeEnvironment = makeClaudeEnvironment(claudeSettings, environment ?? process.env);
+    const launchEnvironment = makeClaudeEnvironment(claudeSettings, environment ?? process.env);
+    const claudeEnvironment = includeUsage
+      ? withClaudeUsageTraffic(launchEnvironment)
+      : launchEnvironment;
     const launchAuthEnv = yield* readClaudeLaunchArgAuthEnv(claudeSettings);
     const executablePath = yield* resolveClaudeSdkExecutablePath(
       claudeSettings.binaryPath,
