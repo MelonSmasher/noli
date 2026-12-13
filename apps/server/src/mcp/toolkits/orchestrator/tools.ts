@@ -297,7 +297,7 @@ const ThreadReadResult = Schema.Struct({
 
 const ThreadReadTool = Tool.make("noli_thread_read", {
   description:
-    "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim. Or pass a user-attached `referenceId` instead of `threadId`: read-only, paged by `beforePosition`.",
+    "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadReadInput.mapFields(
     Struct.assign({ threadId: Schema.optional(ThreadId) }),
   ),

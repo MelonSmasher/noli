@@ -528,7 +528,9 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   maxCharsPerItem: Schema.optional(clampedPositiveInt(20_000)).annotate({
     description: "Max 20000.",
   }),
-  referenceId: Schema.optional(Schema.String),
+  referenceId: Schema.optional(Schema.String).annotate({
+    description: "Only from a live reference in the user's message; never a thread id.",
+  }),
 });
 export type OrchestratorMcpThreadReadInput = typeof OrchestratorMcpThreadReadInput.Type;
 
