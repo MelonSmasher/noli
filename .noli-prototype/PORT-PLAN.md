@@ -916,6 +916,7 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 - T3's Pi and ACP-registry drivers stay hidden (section 5.6).
 - The Tauri shell, the WebKit runtime build and the Svelte UI.
 - `noli-client-mobile` and the Noli wire protocol.
+- Docker integration (design and mockups in issue #196): not started until noli-next is a working MVP (owner, 2026-12-13).
 
 ## 14. Upstream sync
 
@@ -997,6 +998,7 @@ Each is small, and each can change a design above.
 | Systems                            | macOS on Apple silicon and Linux on x86-64. Nothing is released for Windows, Intel Macs or Linux on ARM                                                                                                     |
 | How the work is run                | Fast and forward. Tests are written with each change and run in bulk at promotion, not per change                                                                                                           |
 | Build caches                       | Kept from one train to the next (section 18.1)                                                                                                                                                              |
+| OpenCode default model             | The endpoint's first listed model; no default-model field and no last-used memory (2026-12-13)                                                                                                              |
 
 **Assumed, not asked:**
 
