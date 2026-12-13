@@ -1,4 +1,15 @@
-export const BUILT_IN_THEME_IDS = ["noli-chat", "grove", "ocean", "ember", "iris"] as const;
+import { EVERGRUV_THEME } from "./themes/evergruv.ts";
+
+export { EVERGRUV_THEME };
+
+export const BUILT_IN_THEME_IDS = [
+  "evergruv",
+  "noli-chat",
+  "grove",
+  "ocean",
+  "ember",
+  "iris",
+] as const;
 
 export const MOBILE_DEFAULT_THEME_ID = "noli-code";
 
@@ -919,6 +930,7 @@ export const IRIS_THEME: ThemeDefinition = {
 };
 
 export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [
+  EVERGRUV_THEME,
   NOLI_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,

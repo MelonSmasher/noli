@@ -11,7 +11,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 
-const Appearance = Schema.Literals(["light", "dark", "system"]);
+const Appearance = Schema.Literals(["light", "dark", "system", "day-night"]);
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -55,7 +55,7 @@ const ThemeReadTool = Tool.make("noli_theme_read", {
 const ThemeSetTool = Tool.make("noli_theme_set", {
   ...shared,
   description:
-    "Restyle Noli itself, only when the user asks. With `theme`, publish it as `themeId` (same id updates it) and switch this server's web app and this machine's desktop app to it, not remote desktop apps. Without `theme`, switch to a built-in or published `themeId`. `appearance` sets light, dark, or system mode. Live full-access or default caller thread only.",
+    "Restyle Noli itself, only when the user asks. With `theme`, publish it as `themeId` (same id updates it) and switch this server's web app and this machine's desktop app to it, not remote desktop apps. Without `theme`, switch to a built-in or published `themeId`. `appearance` sets light, dark, system, or day-night mode. Live full-access or default caller thread only.",
   parameters: Schema.Struct({
     themeId: Schema.optionalKey(EnvironmentThemeId),
     theme: Schema.optionalKey(EnvironmentThemeFile),

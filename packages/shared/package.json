@@ -52,6 +52,10 @@
       "types": "./src/themePalettes.ts",
       "import": "./src/themePalettes.ts"
     },
+    "./daylight": {
+      "types": "./src/daylight.ts",
+      "import": "./src/daylight.ts"
+    },
     "./themeCss": {
       "types": "./src/themeCss.ts",
       "import": "./src/themeCss.ts"

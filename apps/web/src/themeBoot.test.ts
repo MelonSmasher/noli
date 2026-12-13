@@ -9,6 +9,7 @@ import {
   resolveThemeAppearance,
   NOLI_CHAT_THEME,
   EMBER_THEME,
+  EVERGRUV_THEME,
   GROVE_THEME,
   IRIS_THEME,
   OCEAN_THEME,
@@ -16,6 +17,7 @@ import {
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
 } from "./themePalette";
+import { THEME_DAYLIGHT_STORAGE_KEY } from "./themeDayNight";
 
 const THEME_STORAGE_KEY = "noli:theme";
 
@@ -100,6 +102,7 @@ function runBootScript(options: {
 function runtimeResolvedAppearance(
   storage: Record<string, string>,
   prefersDark: boolean,
+  daylightDark = false,
 ): "light" | "dark" {
   vi.stubGlobal("window", {
     localStorage: { getItem: (key: string) => storage[key] ?? null },
@@ -108,21 +111,25 @@ function runtimeResolvedAppearance(
   invalidateCustomThemes();
   try {
     const raw = storage[THEME_STORAGE_KEY] ?? null;
-    const theme = raw !== null && isKnownThemePreference(raw) ? raw : "system";
+    const theme = raw !== null && isKnownThemePreference(raw) ? raw : EVERGRUV_THEME.id;
     const followRaw = storage[THEME_FOLLOW_SYSTEM_STORAGE_KEY] ?? null;
     const appearanceRaw = storage[THEME_APPEARANCE_MODE_STORAGE_KEY] ?? null;
     const appearanceMode =
-      appearanceRaw === "light" || appearanceRaw === "dark" || appearanceRaw === "system"
+      appearanceRaw === "light" ||
+      appearanceRaw === "dark" ||
+      appearanceRaw === "system" ||
+      appearanceRaw === "day-night"
         ? appearanceRaw
         : followRaw === "true"
           ? "system"
           : followRaw === "false"
             ? null
-            : theme === "system"
+            : theme === "system" || theme === EVERGRUV_THEME.id
               ? "system"
               : null;
     const followSystem = appearanceMode === "system";
-    return resolveThemeAppearance(theme, prefersDark, followSystem, appearanceMode ?? undefined);
+    const autoDark = appearanceMode === "day-night" ? daylightDark : prefersDark;
+    return resolveThemeAppearance(theme, autoDark, followSystem, appearanceMode ?? undefined);
   } finally {
     vi.unstubAllGlobals();
     invalidateCustomThemes();
@@ -200,7 +207,14 @@ describe("index.html boot script", () => {
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [NOLI_CHAT_THEME, GROVE_THEME, OCEAN_THEME, EMBER_THEME, IRIS_THEME]) {
+    for (const theme of [
+      EVERGRUV_THEME,
+      NOLI_CHAT_THEME,
+      GROVE_THEME,
+      OCEAN_THEME,
+      EMBER_THEME,
+      IRIS_THEME,
+    ]) {
       expect(theme.appearance).toBe("light");
       for (const mode of ["light", "dark"] as const) {
         const colors = getThemeColorsForMode(theme, mode);
@@ -221,5 +235,78 @@ describe("index.html boot script", () => {
         expect(boot.metaContent).toBe(colors!.chrome);
       }
     }
+  });
+
+  it("boots a device with no saved theme into Evergruv following the OS", () => {
+    for (const prefersDark of [false, true]) {
+      const boot = runBootScript({ storage: {}, prefersDark });
+      const colors = getThemeColorsForMode(EVERGRUV_THEME, prefersDark ? "dark" : "light")!;
+      expect(boot.themeId).toBe(EVERGRUV_THEME.id);
+      expect(boot.isDark).toBe(prefersDark);
+      expect(boot.backgroundColor).toBe(colors.chrome);
+      expect(boot.bootVariables["--boot-background"]).toBe(colors.canvas);
+    }
+  });
+
+  it("keeps a saved stock theme instead of the new default", () => {
+    const boot = runBootScript({ storage: { [THEME_STORAGE_KEY]: "light" }, prefersDark: true });
+    expect(boot.themeId).toBeUndefined();
+    expect(boot.isDark).toBe(false);
+  });
+
+  it("falls back to Evergruv when storage cannot be read", () => {
+    const boot = runBootScript({ storageThrows: true, prefersDark: true });
+    expect(boot.themeId).toBe(EVERGRUV_THEME.id);
+    expect(boot.isDark).toBe(true);
+    expect(boot.backgroundColor).toBe(getThemeColorsForMode(EVERGRUV_THEME, "dark")!.chrome);
+  });
+
+  describe("day and night", () => {
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const dayNight = (cache?: object) => ({
+      [THEME_APPEARANCE_MODE_STORAGE_KEY]: "day-night",
+      ...(cache ? { [THEME_DAYLIGHT_STORAGE_KEY]: JSON.stringify(cache) } : {}),
+    });
+    const bootAt = (hour: number, storage: Record<string, string>) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 9, 2, hour, 0));
+      try {
+        return runBootScript({ storage, prefersDark: false });
+      } finally {
+        vi.useRealTimers();
+      }
+    };
+    const todaysCache = {
+      timeZone,
+      date: "2026-10-02",
+      sunriseMinute: 7 * 60 + 12,
+      sunsetMinute: 16 * 60 + 31,
+      basis: "timezone",
+    };
+
+    it("paints today's cached estimate before the app mounts", () => {
+      expect(bootAt(7, dayNight(todaysCache)).isDark).toBe(true);
+      expect(bootAt(12, dayNight(todaysCache)).isDark).toBe(false);
+      expect(bootAt(17, dayNight(todaysCache)).isDark).toBe(
+        runtimeResolvedAppearance(dayNight(todaysCache), false, true) === "dark",
+      );
+    });
+
+    it("uses 06:00 to 18:00 when the cache is missing, stale or for another zone", () => {
+      for (const storage of [
+        dayNight(),
+        dayNight({ ...todaysCache, date: "2026-10-01" }),
+        dayNight({ ...todaysCache, timeZone: `${timeZone}-elsewhere` }),
+      ]) {
+        expect(bootAt(5, storage).isDark).toBe(true);
+        expect(bootAt(17, storage).isDark).toBe(false);
+        expect(bootAt(18, storage).isDark).toBe(true);
+      }
+    });
+
+    it("stays dark all day in a cached polar night", () => {
+      const polarNight = { ...todaysCache, sunriseMinute: 0, sunsetMinute: 0 };
+      expect(bootAt(12, dayNight(polarNight)).isDark).toBe(true);
+    });
   });
 });

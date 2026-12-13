@@ -367,7 +367,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "color-scheme",
     title: msg("Color scheme"),
     to: "/settings/appearance",
-    searchTerms: [msg("appearance light dark system mode")],
+    searchTerms: [msg("appearance light dark system day night daylight mode")],
     targetId: "appearance",
   },
   {

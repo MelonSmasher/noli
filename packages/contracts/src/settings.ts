@@ -321,7 +321,13 @@ export const DefaultThemePreference = Schema.String.check(Schema.isMaxLength(64)
 export type DefaultThemePreference = typeof DefaultThemePreference.Type;
 
 /** A mode clients apply once per set, like the default theme. Empty sets none. */
-export const DefaultAppearancePreference = Schema.Literals(["", "light", "dark", "system"]);
+export const DefaultAppearancePreference = Schema.Literals([
+  "",
+  "light",
+  "dark",
+  "system",
+  "day-night",
+]);
 export type DefaultAppearancePreference = typeof DefaultAppearancePreference.Type;
 
 export const DEFAULT_BROWSER_VIEWPORT: PreviewViewportSetting = FILL_PREVIEW_VIEWPORT;

@@ -2,6 +2,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { themeServerSettingsAtom } from "../state/server";
 import { getThemeDefinition, singleAppearanceOf, subscribeToCustomThemes } from "../themePalette";
+import { stockThemePreference } from "../themeDayNight";
 import { getThemeSnapshot, setAppearanceMode, setTheme } from "./useTheme";
 
 const APPLIED_DEFAULT_THEME_STORAGE_PREFIX = "noli:default-theme-applied:v2:";
@@ -77,7 +78,8 @@ function adoptDefaultTheme(): void {
   if (generation === null) return;
   if (definition === null) {
     // The stock theme keeps the client's own light, dark, or system mode.
-    if (setTheme(getThemeSnapshot().appearanceMode)) writeAppliedGeneration(storageKey, generation);
+    const stockTheme = stockThemePreference(getThemeSnapshot().appearanceMode);
+    if (setTheme(stockTheme)) writeAppliedGeneration(storageKey, generation);
     return;
   }
 

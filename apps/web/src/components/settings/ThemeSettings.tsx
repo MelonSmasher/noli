@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
+import { daylightClock, stockThemePreference, useDaylightEstimate } from "../../themeDayNight";
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import {
@@ -22,6 +23,8 @@ import {
   type ThemeAppearance,
   type ThemeDefinition,
   type ThemeHalves,
+  type ThemePreferenceMode,
+  EVERGRUV_THEME,
   NOLI_CHAT_THEME,
   EMBER_THEME,
   GROVE_THEME,
@@ -56,6 +59,7 @@ import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT, plural, part } from "gt-react";
 
 const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
+  EVERGRUV_THEME,
   NOLI_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,
@@ -537,6 +541,17 @@ function CustomThemeCollectionCard({
   );
 }
 
+function DayNightEstimate() {
+  const gt = useGT();
+  const { polar, basis, sunrise, sunset, timeZone } = useDaylightEstimate();
+  const from = daylightClock(sunrise);
+  const to = daylightClock(sunset);
+  if (polar === "day") return gt`Daylight all day, ${{ timeZone }}`;
+  if (polar === "night") return gt`Dark all day, ${{ timeZone }}`;
+  if (basis === "fallback") return gt`Estimated daylight ${{ from }} to ${{ to }}`;
+  return gt`Approximate daylight ${{ from }} to ${{ to }}, ${{ timeZone }}`;
+}
+
 export function ThemeLibrary({
   theme,
   setTheme,
@@ -552,8 +567,8 @@ export function ThemeLibrary({
 }: {
   theme: string;
   setTheme: (theme: string) => boolean;
-  appearanceMode: ThemeMode;
-  setAppearanceMode: (mode: ThemeMode) => boolean;
+  appearanceMode: ThemePreferenceMode;
+  setAppearanceMode: (mode: ThemePreferenceMode) => boolean;
   customThemes: ReadonlyArray<ThemeDefinition>;
   initialAppearance: ThemeAppearance;
   refreshTheme: () => void;
@@ -622,7 +637,7 @@ export function ThemeLibrary({
     // Read raw halves before persistTheme clears them; themeHalves omits published themes not yet streamed
     // in.
     const storedHalves = readThemeHalvesRaw();
-    if (removesBase && !persistTheme(appearanceMode === "system" ? "system" : appearanceMode)) {
+    if (removesBase && !persistTheme(stockThemePreference(appearanceMode))) {
       return;
     }
     for (const appearance of ["light", "dark"] as const) {
@@ -654,7 +669,7 @@ export function ThemeLibrary({
       // Read raw before persistTheme clears the mix; unstreamed published halves must not fall back to the
       // base.
       const otherOwner = readThemeHalvesRaw()[otherAppearance] ?? baseCardId;
-      if (!persistTheme(appearanceMode === "system" ? "system" : appearanceMode)) return;
+      if (!persistTheme(stockThemePreference(appearanceMode))) return;
       if (!setThemeHalf(otherAppearance, otherOwner)) {
         setTheme(theme);
         notifyThemeSaveFailure();
@@ -680,7 +695,7 @@ export function ThemeLibrary({
     return previewColorsOf(card, appearance) ?? card.previews[0]!.colors;
   };
 
-  const setMode = (mode: ThemeMode) => {
+  const setMode = (mode: ThemePreferenceMode) => {
     if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
   };
 
@@ -699,11 +714,11 @@ export function ThemeLibrary({
   const wireframeColors = (appearance: ThemeAppearance) =>
     pickColors(appearance === "light" ? lightOwner : darkOwner, appearance);
 
-  const renderWireframe = (mode: ThemeMode) => (
+  const renderWireframe = (mode: ThemePreferenceMode) => (
     <ThemeWireframe
       className="h-[8.75rem]"
       panes={
-        mode === "system"
+        mode === "system" || mode === "day-night"
           ? [
               { clip: "left", colors: wireframeColors("light") },
               { clip: "right", colors: wireframeColors("dark") },
@@ -714,17 +729,23 @@ export function ThemeLibrary({
   );
 
   const renderModeTiles = () => (
-    <div aria-label={gt`Appearance mode`} className="grid w-full grid-cols-3 gap-3" role="group">
-      {(["system", "light", "dark"] as const).map((mode) => {
+    <div
+      aria-label={gt`Appearance mode`}
+      className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4"
+      role="group"
+    >
+      {(["system", "day-night", "light", "dark"] as const).map((mode) => {
         const isActive = appearanceMode === mode;
-        return (
+        const tile = (
           <button
             aria-label={
               mode === "system"
                 ? gt`Follow the system appearance`
-                : mode === "light"
-                  ? gt`Use light mode`
-                  : gt`Use dark mode`
+                : mode === "day-night"
+                  ? gt`Follow estimated daylight`
+                  : mode === "light"
+                    ? gt`Use light mode`
+                    : gt`Use dark mode`
             }
             aria-pressed={isActive}
             className={cn(
@@ -745,9 +766,26 @@ export function ThemeLibrary({
                 isActive ? "text-foreground" : "text-muted-foreground",
               )}
             >
-              {mode === "system" ? gt`System` : mode === "light" ? gt`Light` : gt`Dark`}
+              {mode === "system"
+                ? gt`System`
+                : mode === "day-night"
+                  ? gt`Day and night`
+                  : mode === "light"
+                    ? gt`Light`
+                    : gt`Dark`}
             </span>
           </button>
+        );
+        return mode === "day-night" ? (
+          <SharedTooltipTrigger
+            key={mode}
+            label={
+              isActive ? <DayNightEstimate /> : gt`Follows daylight estimated from your time zone.`
+            }
+            render={tile}
+          />
+        ) : (
+          tile
         );
       })}
     </div>
@@ -785,7 +823,7 @@ export function ThemeLibrary({
               initialAppearance,
             })
           }
-          onUse={() => persistTheme(appearanceMode === "system" ? "system" : appearanceMode)}
+          onUse={() => persistTheme(stockThemePreference(appearanceMode))}
           onUseMode={handlePairPick(null)}
           theme={standardTheme}
         />

@@ -93,7 +93,29 @@ describe("adopting both defaults together", () => {
       defaultAppearanceSetAt: "2026-11-13T09:00:00.000Z",
       expected: { theme: "nightfall", appearanceMode: "dark" },
     },
+    {
+      name: "the stock theme keeps an adopted day and night mode",
+      defaultTheme: "",
+      defaultAppearance: "day-night" as const,
+      defaultAppearanceSetAt: "2026-11-13T09:00:00.000Z",
+      expected: { theme: "system", appearanceMode: "day-night" },
+    },
   ])("$name", ({ expected, name: _name, ...defaults }) => {
     expect(adopt({ ...defaults, defaultThemeSetAt: "2026-11-13T10:00:00.000Z" })).toEqual(expected);
+  });
+
+  it("leaves a device with no saved theme on Evergruv following the system", () => {
+    vi.stubGlobal("window", {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    });
+    try {
+      refreshTheme();
+      const { theme, appearanceMode } = getThemeSnapshot();
+      expect({ theme, appearanceMode }).toEqual({ theme: "evergruv", appearanceMode: "system" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

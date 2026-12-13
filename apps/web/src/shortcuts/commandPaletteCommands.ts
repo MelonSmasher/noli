@@ -84,9 +84,11 @@ export function installCommandPaletteCommands(
           id: "appearance-cycle",
           title: m(
             msg`${select(
-              { mode: nextMode },
+              // ICU select keys cannot contain a hyphen.
+              { mode: nextMode === "day-night" ? "daylight" : nextMode },
               {
                 system: "Appearance: System",
+                daylight: "Appearance: Day and night",
                 light: "Appearance: Light",
                 other: "Appearance: Dark",
               },

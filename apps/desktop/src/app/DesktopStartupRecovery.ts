@@ -147,7 +147,7 @@ export const listen: Effect.Effect<
           show: false,
           title: m(msg("Noli could not start")),
           autoHideMenuBar: true,
-          backgroundColor: shouldUseDarkColors ? "#000000" : "#ffffff",
+          backgroundColor: shouldUseDarkColors ? "#1d2021" : "#f5f5f2",
           webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,

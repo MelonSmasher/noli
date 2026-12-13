@@ -9,6 +9,7 @@ import "culori/css";
 import { converter, parse } from "culori/fn";
 import {
   BUILT_IN_THEMES,
+  EVERGRUV_THEME,
   EMBER_THEME,
   GROVE_THEME,
   IRIS_THEME,
@@ -37,7 +38,15 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, NOLI_CHAT_THEME, THEME_COLOR_ROLES };
+export {
+  EMBER_THEME,
+  EVERGRUV_THEME,
+  GROVE_THEME,
+  IRIS_THEME,
+  OCEAN_THEME,
+  NOLI_CHAT_THEME,
+  THEME_COLOR_ROLES,
+};
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 const NOLI_CHAT_THEME_ID = "noli-chat" as const;
@@ -60,7 +69,7 @@ export type ThemePreference = typeof ThemePreference.Type;
 const THEME_COLOR_ROLE_SET: ReadonlySet<string> = new Set(THEME_COLOR_ROLES);
 export type ThemeColorOverrides = Readonly<Partial<Record<ThemeColorRole, string>>>;
 export type ThemeVariantOverrides = Readonly<Partial<Record<ThemeAppearance, ThemeColorOverrides>>>;
-export type ThemePreferenceMode = ThemeAppearance | "system";
+export type ThemePreferenceMode = ThemeAppearance | "system" | "day-night";
 export type ThemeCollection = Readonly<{ id: string; label: string }>;
 export type ThemeFile = Readonly<{
   version: typeof THEME_FILE_VERSION;
@@ -1808,6 +1817,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
 }
 
+/** In day-night mode, `systemDark` carries the daylight estimate instead of the OS setting. */
 export function resolveThemeAppearance(
   theme: ThemePreference,
   systemDark: boolean,
@@ -1817,7 +1827,7 @@ export function resolveThemeAppearance(
 ): "light" | "dark" {
   const systemAppearance = systemDark ? "dark" : "light";
   const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
-  if (mode === "system") {
+  if (mode === "system" || mode === "day-night") {
     if (halves?.[systemAppearance]) return systemAppearance;
     const definition = getThemeDefinition(theme);
     return definition && getThemeColorsForMode(definition, systemAppearance) === null
@@ -1839,8 +1849,11 @@ export function resolveDesktopTheme(
   followSystem?: boolean,
   appearanceMode?: ThemePreferenceMode,
   halves?: ThemeHalves | null,
+  daylightDark = false,
 ): "light" | "dark" | "system" {
   const mode = appearanceMode ?? ((followSystem ?? theme === "system") ? "system" : null);
+  // Electron only knows light, dark and system, so the web resolves the daylight estimate.
+  if (mode === "day-night") return resolveThemeAppearance(theme, daylightDark, false, mode, halves);
   if (mode === "system") {
     const definition = getThemeDefinition(theme);
     const hasLightMode =

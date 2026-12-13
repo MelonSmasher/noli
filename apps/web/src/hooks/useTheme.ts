@@ -3,8 +3,10 @@ import type { DesktopBridge } from "@noli/contracts";
 import { safeErrorLogAttributes } from "@noli/client-runtime/errors";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
+import { getDaylightEstimate, subscribeDaylight } from "../themeDayNight";
 import {
   applyThemePalette,
+  EVERGRUV_THEME,
   CUSTOM_THEMES_STORAGE_KEY,
   invalidateCustomThemes,
   canonicalThemePreference,
@@ -40,8 +42,9 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
 
 const STORAGE_KEY = "noli:theme";
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
+export const DEFAULT_THEME_ID = EVERGRUV_THEME.id;
 const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
-  theme: "system",
+  theme: DEFAULT_THEME_ID,
   resolvedTheme: "light",
   systemDark: false,
   followSystem: true,
@@ -144,7 +147,7 @@ function getSystemDark() {
 }
 
 function readStoredFollowSystem(theme: Theme): boolean {
-  if (typeof window === "undefined") return theme === "system";
+  if (typeof window === "undefined") return theme === "system" || theme === DEFAULT_THEME_ID;
 
   try {
     const raw = window.localStorage.getItem(THEME_FOLLOW_SYSTEM_STORAGE_KEY);
@@ -152,11 +155,30 @@ function readStoredFollowSystem(theme: Theme): boolean {
     if (raw === "false") return false;
   } catch {}
 
-  return theme === "system";
+  return theme === "system" || theme === DEFAULT_THEME_ID;
 }
 
 function isThemePreferenceMode(value: string | null): value is ThemePreferenceMode {
-  return value === "light" || value === "dark" || value === "system";
+  return value === "light" || value === "dark" || value === "system" || value === "day-night";
+}
+
+/** The dark flag that System and Day and night resolve with; other modes ignore it. */
+function readAutoDark(appearanceMode: ThemePreferenceMode): boolean {
+  if (appearanceMode === "system") return getSystemDark();
+  return appearanceMode === "day-night" && getDaylightEstimate().dark;
+}
+
+let stopDaylightWatch: (() => void) | null = null;
+
+function syncDaylightWatch(appearanceMode: ThemePreferenceMode): void {
+  const active = appearanceMode === "day-night";
+  if (active === (stopDaylightWatch !== null)) return;
+  if (active) {
+    stopDaylightWatch = subscribeDaylight(handleDaylightChange);
+    return;
+  }
+  stopDaylightWatch?.();
+  stopDaylightWatch = null;
 }
 
 export function readAppearanceModePreference(theme: Theme): ThemePreferenceMode {
@@ -309,8 +331,9 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
     return;
   }
   const appearanceMode = readAppearanceModePreference(theme);
+  syncDaylightWatch(appearanceMode);
   const followSystem = appearanceMode === "system";
-  const systemDark = followSystem ? getSystemDark() : false;
+  const systemDark = readAutoDark(appearanceMode);
   const themeHalves = readStoredThemeHalves();
   if (
     lastAppliedTheme?.theme === theme &&
@@ -319,7 +342,7 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
     lastAppliedTheme.appearanceMode === appearanceMode &&
     themeHalvesSignature(lastAppliedTheme.themeHalves) === themeHalvesSignature(themeHalves)
   ) {
-    syncDesktopTheme(theme, followSystem, appearanceMode);
+    syncDesktopTheme(theme, followSystem, appearanceMode, systemDark);
     return;
   }
 
@@ -337,7 +360,7 @@ function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview
   document.documentElement.classList.toggle("dark", resolvedAppearance === "dark");
   lastAppliedTheme = { theme, systemDark, followSystem, appearanceMode, themeHalves };
   syncBrowserChromeTheme();
-  syncDesktopTheme(theme, followSystem, appearanceMode);
+  syncDesktopTheme(theme, followSystem, appearanceMode, systemDark);
   if (suppressTransitions) {
     // Force a reflow so the no-transitions class takes effect before removal
     void document.documentElement.offsetHeight;
@@ -353,9 +376,12 @@ async function syncDesktopThemePreference(
   followSystem?: boolean,
   appearanceMode?: ThemePreferenceMode,
   halves: ThemeHalves | null = readStoredThemeHalves(),
+  daylightDark = false,
 ): Promise<void> {
   try {
-    await bridge.setTheme(resolveDesktopTheme(theme, followSystem, appearanceMode, halves));
+    await bridge.setTheme(
+      resolveDesktopTheme(theme, followSystem, appearanceMode, halves, daylightDark),
+    );
   } catch (cause) {
     throw new DesktopThemeSyncError({ theme, cause });
   }
@@ -365,30 +391,42 @@ function syncDesktopTheme(
   theme: Theme,
   followSystem?: boolean,
   appearanceMode?: ThemePreferenceMode,
+  daylightDark = false,
 ) {
   if (typeof window === "undefined") return;
   const bridge = window.desktopBridge;
   const halves = readStoredThemeHalves();
-  const desktopTheme = resolveDesktopTheme(theme, followSystem, appearanceMode, halves);
+  const desktopTheme = resolveDesktopTheme(
+    theme,
+    followSystem,
+    appearanceMode,
+    halves,
+    daylightDark,
+  );
   if (!bridge || typeof bridge.setTheme !== "function" || lastDesktopTheme === desktopTheme) {
     return;
   }
 
   lastDesktopTheme = desktopTheme;
-  void syncDesktopThemePreference(bridge, theme, followSystem, appearanceMode, halves).catch(
-    (cause: unknown) => {
-      const error = isDesktopThemeSyncError(cause)
-        ? cause
-        : new DesktopThemeSyncError({ theme, cause });
-      console.error(error.message, {
-        theme: error.theme,
-        ...safeErrorLogAttributes(error),
-      });
-      if (lastDesktopTheme === desktopTheme) {
-        lastDesktopTheme = null;
-      }
-    },
-  );
+  void syncDesktopThemePreference(
+    bridge,
+    theme,
+    followSystem,
+    appearanceMode,
+    halves,
+    daylightDark,
+  ).catch((cause: unknown) => {
+    const error = isDesktopThemeSyncError(cause)
+      ? cause
+      : new DesktopThemeSyncError({ theme, cause });
+    console.error(error.message, {
+      theme: error.theme,
+      ...safeErrorLogAttributes(error),
+    });
+    if (lastDesktopTheme === desktopTheme) {
+      lastDesktopTheme = null;
+    }
+  });
 }
 
 if (typeof document !== "undefined" && typeof window !== "undefined") {
@@ -403,7 +441,7 @@ function getSnapshot(): ThemeSnapshot {
   const theme = getStored();
   const appearanceMode = readAppearanceModePreference(theme);
   const followSystem = appearanceMode === "system";
-  const systemDark = followSystem ? getSystemDark() : false;
+  const systemDark = readAutoDark(appearanceMode);
   const themeHalves = readStoredThemeHalves();
 
   const resolvedTheme = resolveThemeAppearance(
@@ -436,6 +474,14 @@ function getServerSnapshot() {
 function handleSystemAppearanceChange() {
   const storedTheme = getStored();
   if (readAppearanceModePreference(storedTheme) === "system") {
+    applyTheme(storedTheme, { suppressTransitions: true });
+  }
+  emitChange();
+}
+
+function handleDaylightChange() {
+  const storedTheme = getStored();
+  if (readAppearanceModePreference(storedTheme) === "day-night") {
     applyTheme(storedTheme, { suppressTransitions: true });
   }
   emitChange();

@@ -1,12 +1,13 @@
 import { BUILT_IN_THEMES } from "@noli/shared/themePalettes";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
+import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon, SunMoonIcon } from "lucide-react";
 
 import { m } from "../i18n/messages";
 import { useCustomThemes } from "../hooks/useCustomThemes";
 import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
 import { useTheme } from "../hooks/useTheme";
 import { getThemeDefinition } from "../themePalette";
+import { stockThemePreference } from "../themeDayNight";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -23,6 +24,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 
 export const APPEARANCE_OPTIONS = [
   { mode: "system", label: msg("System"), icon: MonitorIcon },
+  { mode: "day-night", label: msg("Day and night"), icon: SunMoonIcon },
   { mode: "light", label: msg("Light"), icon: SunIcon },
   { mode: "dark", label: msg("Dark"), icon: MoonIcon },
 ] as const;
@@ -116,7 +118,7 @@ export function useCommandPaletteThemeItems() {
             const saved =
               previews.length === 1 && id !== null
                 ? setThemeHalf(previews[0]!.mode, id)
-                : setTheme(id ?? appearanceMode);
+                : setTheme(id ?? stockThemePreference(appearanceMode));
             if (!saved) notifyThemeSaveFailure();
           },
         })),
@@ -127,7 +129,7 @@ export function useCommandPaletteThemeItems() {
   const changeAppearanceItem: CommandPaletteSubmenuItem = {
     kind: "submenu",
     value: "action:change-appearance",
-    searchTerms: ["change appearance", "light", "dark", "system", "mode", "toggle"],
+    searchTerms: ["change appearance", "light", "dark", "system", "day", "night", "mode", "toggle"],
     title: gt`Change appearance`,
     icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
     addonIcon: <MonitorIcon className={ADDON_ICON_CLASS} />,

@@ -13,6 +13,7 @@ import {
   resolveDesktopTheme,
   resolveThemeAppearance,
   serializeThemeFile,
+  EVERGRUV_THEME,
   NOLI_CHAT_THEME,
   updateCustomTheme,
   CUSTOM_THEMES_STORAGE_KEY,
@@ -334,5 +335,28 @@ describe("theme files", () => {
 
     vi.unstubAllGlobals();
     invalidateCustomThemes();
+  });
+});
+
+describe("Evergruv and day and night", () => {
+  it("keeps Evergruv's body text readable on its page, sidebar and message surfaces", () => {
+    for (const mode of ["light", "dark"] as const) {
+      const colors = getThemeColorsForMode(EVERGRUV_THEME, mode)!;
+      for (const [text, surface] of [
+        [colors.text, colors.canvas],
+        [colors.sidebarForeground, colors.sidebar],
+        [colors.messageForeground, colors.messageSurface],
+        [colors.mutedForeground, colors.canvas],
+      ] as const) {
+        expect(contrastRatio(text, surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("follows the daylight estimate and hands the desktop a concrete appearance", () => {
+    expect(resolveThemeAppearance(EVERGRUV_THEME.id, true, false, "day-night")).toBe("dark");
+    expect(resolveThemeAppearance(EVERGRUV_THEME.id, false, false, "day-night")).toBe("light");
+    expect(resolveDesktopTheme(EVERGRUV_THEME.id, false, "day-night", null, true)).toBe("dark");
+    expect(resolveDesktopTheme("system", false, "day-night", null, false)).toBe("light");
   });
 });
