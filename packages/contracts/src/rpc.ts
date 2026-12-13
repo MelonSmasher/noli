@@ -506,6 +506,17 @@ import {
   ManagedToolsToolInput,
 } from "./managedTools.ts";
 import {
+  SkillDetail,
+  SkillFile,
+  SkillOperation,
+  SkillsDetailInput,
+  SkillsError,
+  SkillsFileInput,
+  SkillsInstallInput,
+  SkillsRemoveInput,
+  SkillsState,
+} from "./skills.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -660,6 +671,11 @@ export const WS_METHODS = {
   managedToolsInstall: "managedTools.install",
   managedToolsRollback: "managedTools.rollback",
   managedToolsCancel: "managedTools.cancel",
+  skillsState: "skills.state",
+  skillsDetail: "skills.detail",
+  skillsFile: "skills.file",
+  skillsInstall: "skills.install",
+  skillsRemove: "skills.remove",
   subscribeMeshStatus: "subscribeMeshStatus",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
@@ -1196,6 +1212,39 @@ const WsManagedToolsCancelRpc = Rpc.make(WS_METHODS.managedToolsCancel, {
   payload: ManagedToolsToolInput,
   success: Schema.Struct({}),
   error: EnvironmentAuthorizationError,
+});
+
+/** Skills on this machine and recent installs and removals: a snapshot, then every change. */
+const WsSkillsStateRpc = Rpc.make(WS_METHODS.skillsState, {
+  payload: Schema.Struct({}),
+  success: SkillsState,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsSkillsDetailRpc = Rpc.make(WS_METHODS.skillsDetail, {
+  payload: SkillsDetailInput,
+  success: SkillDetail,
+  error: Schema.Union([SkillsError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillsFileRpc = Rpc.make(WS_METHODS.skillsFile, {
+  payload: SkillsFileInput,
+  success: SkillFile,
+  error: Schema.Union([SkillsError, EnvironmentAuthorizationError]),
+});
+
+/** Answers once the install is recorded; fetching, checking and copying happen after. */
+const WsSkillsInstallRpc = Rpc.make(WS_METHODS.skillsInstall, {
+  payload: SkillsInstallInput,
+  success: SkillOperation,
+  error: Schema.Union([SkillsError, EnvironmentAuthorizationError]),
+});
+
+const WsSkillsRemoveRpc = Rpc.make(WS_METHODS.skillsRemove, {
+  payload: SkillsRemoveInput,
+  success: SkillOperation,
+  error: Schema.Union([SkillsError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2830,6 +2879,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsManagedToolsInstallRpc,
   WsManagedToolsRollbackRpc,
   WsManagedToolsCancelRpc,
+  WsSkillsStateRpc,
+  WsSkillsDetailRpc,
+  WsSkillsFileRpc,
+  WsSkillsInstallRpc,
+  WsSkillsRemoveRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

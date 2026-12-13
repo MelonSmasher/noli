@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
+import * as ThreadReferencesTestkit from "../references/ThreadReferences.testkit.ts";
 import * as Option from "effect/Option";
 import { McpSchema, McpServer } from "effect/ai";
 
@@ -128,7 +129,9 @@ const layerLaunches = Layer.effect(
 );
 
 const layerTools = Layer.mergeAll(
-  McpHttpServer.layerOrchestratorToolkit,
+  McpHttpServer.layerOrchestratorToolkit.pipe(
+    Layer.provide(ThreadReferencesTestkit.layerUnavailable),
+  ),
   McpHttpServer.layerThreadToolkit,
   McpHttpServer.layerProjectRegistration,
 ).pipe(

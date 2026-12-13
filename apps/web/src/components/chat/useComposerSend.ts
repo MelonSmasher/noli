@@ -140,6 +140,7 @@ import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   threadContextsOutsideEnvironment,
 } from "@noli/shared/composerContextReferences";
+import { checkThreadReferences } from "../../references/composerThreadReferences";
 import {
   draftFanoutSelectionsAtom,
   draftSendState,
@@ -825,7 +826,17 @@ export function useComposerSend(input: ComposerSendInput) {
     const replyTo =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
-    if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
+    const threadReferences = checkThreadReferences({
+      environmentId,
+      threadId: activeThread.id,
+      draft: isLocalDraftThread,
+      text: promptForSend,
+      threadContexts: composerThreadContexts,
+      replyTo,
+      linkedEnvironments,
+      singleThread: multipleModelSelections === null,
+    });
+    if (threadReferences === null) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
       if (!directAnnotation && parseSideChatCommand(promptAtSend)) {
@@ -840,6 +851,10 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         return;
       }
+      const referenced = await threadReferences
+        .grant({ threadContexts: composerThreadContexts, replyTo })
+        .catch(() => null);
+      if (referenced === null) return;
       // Edit mode repurposes the composer: sending saves the queued message
       // in place instead of dispatching a new turn.
       await queuedRunEdit.saveEdit(
@@ -851,9 +866,9 @@ export function useComposerSend(input: ComposerSendInput) {
           terminalContexts: composerTerminalContexts,
           reviewComments: composerReviewComments,
           previewAnnotations: composerPreviewAnnotations,
-          threadContexts: composerThreadContexts,
+          threadContexts: referenced.threadContexts,
           environmentContexts: composerEnvironmentContexts,
-          replyTo,
+          replyTo: referenced.replyTo,
         },
         setThreadError,
         { dispatchMode, submissionIntent },
@@ -1066,14 +1081,20 @@ export function useComposerSend(input: ComposerSendInput) {
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
-    const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
+    const buildOutgoingMessageContext = (
+      attachmentIds: ReadonlyArray<string>,
+      references: {
+        readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+        readonly replyTo: ResponseContextRecord | null;
+      } = { threadContexts: composerThreadContextsSnapshot, replyTo },
+    ) =>
       buildMessageContext({
         terminalContexts: composerTerminalContextsSnapshot,
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
-        threadContexts: composerThreadContextsSnapshot,
+        threadContexts: references.threadContexts,
         environmentContexts: composerEnvironmentContextsSnapshot,
-        replyTo,
+        replyTo: references.replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
           attachment,
           attachmentId: attachmentIds[index] ?? attachment.id,
@@ -1346,6 +1367,10 @@ export function useComposerSend(input: ComposerSendInput) {
       usesAttachmentUploads: turnUsesAttachmentUploads,
       draftTarget: composerDraftTarget,
     });
+    // Runs beside the uploads, after the message shows as sent, and before it is dispatched.
+    const threadReferencesPromise = settlePromise(() =>
+      threadReferences.grant({ threadContexts: composerThreadContextsSnapshot, replyTo }),
+    );
     if (multipleModelSelections !== null) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
@@ -1456,6 +1481,10 @@ export function useComposerSend(input: ComposerSendInput) {
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
       failure = turnAttachmentsResult;
     }
+    const threadReferencesResult = await threadReferencesPromise;
+    if (failure === null && threadReferencesResult._tag === "Failure") {
+      failure = threadReferencesResult;
+    }
 
     // Snapshot the next thread now; starting a turn can move this thread in the list.
     const advanceToNextThread =
@@ -1487,7 +1516,11 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
-    if (failure === null && turnAttachmentsResult._tag === "Success") {
+    if (
+      failure === null &&
+      turnAttachmentsResult._tag === "Success" &&
+      threadReferencesResult._tag === "Success"
+    ) {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
         isLocalDraftThread || baseBranchForWorktree
@@ -1549,6 +1582,7 @@ export function useComposerSend(input: ComposerSendInput) {
               text: outgoingMessageText,
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+                threadReferencesResult.value,
               ),
             }),
           },

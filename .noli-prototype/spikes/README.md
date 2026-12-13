@@ -2,6 +2,8 @@
 
 Scripts for spikes S1, S2, S9, S14 and S15 of [the port plan](../PORT-PLAN.md#15-spikes-to-run-in-m0). The owner signs in once; every experiment after that runs unattended from the private vault.
 
+`s16-opencode.mjs` (spike OC-S1, OpenCode qualification) needs no account: it runs the pinned OpenCode 2.x against a loopback mock endpoint in a private network namespace, under `strace`, and runs unattended.
+
 - State: `~/.cache/noli-t3-prototype/spikes/` (`tools/` pinned clients, `vault/` one 0600 file per account, `profiles/` scratch homes). Nothing outside it is read or written.
 - Evidence: `.noli-prototype/evidence/spikes/<spike>-<UTC>.json` (not committed).
 - Clients run from scratch environments: private `HOME`, `XDG_*`, `TMPDIR` and runtime dir, `DBUS_SESSION_BUS_ADDRESS` pointed at a dead socket in it, no provider variables, updaters and telemetry off. Sessions get the access token only; only `lib.mjs`'s refresh, in its own profile, ever uses a refresh token.

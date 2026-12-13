@@ -60,10 +60,9 @@ export interface ComposerThreadItem {
 }
 
 /**
- * Threads to reference from the composer, matched and ranked like the command
- * palette, without subagent threads or other threads' side chats. The agent reads threads
- * on its own server and on the machines it links to, so candidates stay within those, and a
- * linked machine's threads say which machine they are on.
+ * Threads to reference from the composer, ranked like the command palette, without subagent
+ * threads or other threads' side chats: those on this server, on linked machines and on
+ * machines a live grant can reach. Another machine's threads name their machine.
  */
 export function matchComposerThreadItems(
   input: {
@@ -71,6 +70,8 @@ export function matchComposerThreadItems(
     environmentId: EnvironmentId;
     /** The machines the composer's environment links to, by name. */
     linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+    /** Other machines whose threads this one can reference live, by name. */
+    referenceableEnvironments?: ReadonlyMap<EnvironmentId, string>;
     excludeThreadId: ThreadId | null;
     query: string;
     /** Recency is measured against this time. */
@@ -89,7 +90,8 @@ export function matchComposerThreadItems(
   const candidates = input.shells.filter(
     (shell) =>
       (shell.environmentId === input.environmentId ||
-        input.linkedEnvironments.has(shell.environmentId)) &&
+        input.linkedEnvironments.has(shell.environmentId) ||
+        input.referenceableEnvironments?.has(shell.environmentId) === true) &&
       !(shell.environmentId === input.environmentId && shell.id === input.excludeThreadId) &&
       shell.archivedAt === null &&
       shell.handoff?.state !== "departed" &&
@@ -107,7 +109,8 @@ export function matchComposerThreadItems(
       const machine =
         shell.environmentId === input.environmentId
           ? undefined
-          : input.linkedEnvironments.get(shell.environmentId);
+          : (input.linkedEnvironments.get(shell.environmentId) ??
+            input.referenceableEnvironments?.get(shell.environmentId));
       return {
         id: `thread:${shell.environmentId}:${shell.id}`,
         type: "thread",

@@ -202,7 +202,7 @@ const make = Effect.gen(function* () {
       grant.destination.environmentId !== environmentId ||
       grant.destination.threadId !== threadId ||
       !(yield* isThisMachine(grant.destination.machineId)) ||
-      (yield* host.thread(threadId)) === null
+      (yield* host.thread(threadId)) === "gone"
     ) {
       return yield* fail("denied");
     }
@@ -220,7 +220,7 @@ const make = Effect.gen(function* () {
       grant.destination.machineId !== peer ||
       grant.source.environmentId !== environmentId ||
       !(yield* isThisMachine(grant.source.machineId)) ||
-      (yield* host.thread(grant.source.threadId)) === null
+      (yield* host.thread(grant.source.threadId)) !== "live"
     ) {
       return yield* fail("denied");
     }
@@ -626,20 +626,20 @@ const make = Effect.gen(function* () {
 
   const prepare: ThreadReferences["Service"]["prepare"] = Effect.fn("ThreadReferences.prepare")(
     function* ({ threadId }) {
-      if ((yield* host.thread(threadId)) === null) return yield* fail("denied");
+      if ((yield* host.thread(threadId)) === "gone") return yield* fail("denied");
       return { environmentId, machineId: yield* ownMachine, threadId };
     },
   );
 
   const delegate: ThreadReferences["Service"]["delegate"] = Effect.fn("ThreadReferences.delegate")(
     function* ({ threadId, destination }, controllerId) {
-      if ((yield* host.thread(threadId)) === null) return yield* fail("denied");
+      if ((yield* host.thread(threadId)) !== "live") return yield* fail("denied");
       const machineId = yield* ownMachine;
       const remote = destination.environmentId !== environmentId;
       if (!remote) {
         if (
           destination.machineId !== machineId ||
-          (yield* host.thread(destination.threadId)) === null
+          (yield* host.thread(destination.threadId)) === "gone"
         ) {
           return yield* fail("denied");
         }

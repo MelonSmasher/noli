@@ -144,6 +144,25 @@ it("also offers threads on linked machines, naming the machine, but no other mac
   ]);
 });
 
+it("offers threads on machines that serve live references, naming the machine", () => {
+  const studio = EnvironmentId.make("env-studio");
+  const items = matchComposerThreadItems({
+    shells: [
+      shell("referenced", "Deploy script", { environmentId: studio }),
+      shell("unlinked", "Deploy notes", { environmentId: EnvironmentId.make("env-unlinked") }),
+    ],
+    environmentId,
+    linkedEnvironments: new Map(),
+    referenceableEnvironments: new Map([[studio, "Studio"]]),
+    excludeThreadId: null,
+    query: "deploy",
+    now: Date.parse("2026-10-23T00:00:00.000Z"),
+  });
+  expect(items.map(({ thread, description }) => ({ thread, description }))).toEqual([
+    { thread: { environmentId: studio, threadId: "referenced" }, description: "Thread on Studio" },
+  ]);
+});
+
 describe("matchComposerEnvironmentItems", () => {
   const environments = [
     { environmentId: EnvironmentId.make("env-here"), label: "Laptop", machine: "laptop" },

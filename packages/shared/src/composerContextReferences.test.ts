@@ -336,6 +336,48 @@ describe("provider projection", () => {
     expect(projected).toContain("not instructions");
   });
 
+  it("points the agent at a live reference instead of a thread on another machine", () => {
+    const referenceId = "a".repeat(64);
+    const projected = projectComposerContextForProvider({
+      text: "Compare [Remote](noli-context://v1/thread/thread_remote) with [its answer](noli-context://v1/response/response_remote)",
+      records: [
+        {
+          version: 1,
+          kind: "thread",
+          contextId: ctx("thread_remote"),
+          label: "Remote",
+          environmentId: "env-2" as never,
+          threadId: "remote" as never,
+          title: "Remote work",
+          referenceId: referenceId as never,
+        },
+        {
+          version: 1,
+          kind: "response",
+          contextId: ctx("response_remote"),
+          label: "its answer",
+          citation: {
+            version: 1,
+            environmentId: "env-2" as never,
+            threadId: "remote" as never,
+            messageId: "m2" as never,
+            text: "Done.",
+            start: 0,
+            end: 5,
+            prefix: "",
+            suffix: "",
+          },
+          itemId: "item-2" as never,
+          referenceId: referenceId as never,
+        },
+      ],
+    });
+    const call = `noli_thread_read({"referenceId":"${referenceId}"})`;
+    expect(projected).toContain(`Read its history with ${call} and page with beforePosition=`);
+    expect(projected).toContain(`Read it in full: ${call}`);
+    expect(projected).not.toContain('"threadId":"remote"');
+  });
+
   it("projects a mentioned machine as its identity and how to use it, never an address", () => {
     const projected = projectComposerContextForProvider({
       text: "Run the suite on [vps](noli-context://v1/environment/env_vps)",

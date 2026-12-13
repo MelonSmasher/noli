@@ -1,4 +1,8 @@
-import { OrchestratorMcpFailure } from "@noli/contracts";
+import {
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadReadInput,
+  THREAD_REFERENCE_MAX_READ_ITEMS,
+} from "@noli/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
@@ -7,6 +11,7 @@ import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
+import * as ThreadReferences from "../../../references/ThreadReferences.ts";
 import { readCaller } from "../../threadAccess.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -25,6 +30,58 @@ const UNMATCHED_WAIT_CODES = {
   finished: "task_not_found_finished",
   never_listed: "task_not_found_never_listed",
 } as const;
+
+/**
+ * The thread a user-attached reference names, read for the calling thread's agent only. Never
+ * falls back to a read here: a reference that no longer holds is the agent's answer.
+ */
+const readReference = Effect.fn("OrchestratorHandlers.readReference")(function* (
+  referenceId: string,
+  input: Omit<OrchestratorMcpThreadReadInput, "threadId" | "referenceId">,
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const caller = yield* McpInvocationContext.requireThreadScope(scope, "Reading a reference");
+  if (
+    input.itemId !== undefined ||
+    input.textOffset !== undefined ||
+    input.view !== undefined ||
+    input.afterPosition !== undefined ||
+    input.runLimit !== undefined ||
+    input.maxCharsPerItem !== undefined
+  ) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "With `referenceId`, only `beforePosition` and `limit` apply.",
+    });
+  }
+  const references = yield* ThreadReferences.ThreadReferences;
+  const read = yield* references
+    .read({
+      threadId: caller.thread.threadId,
+      referenceId,
+      before: input.beforePosition === undefined ? undefined : String(input.beforePosition),
+      limit:
+        input.limit === undefined
+          ? undefined
+          : Math.min(input.limit, THREAD_REFERENCE_MAX_READ_ITEMS),
+    })
+    .pipe(
+      Effect.mapError(
+        (error) =>
+          new OrchestratorMcpFailure({
+            code: error.reason === "denied" ? "capability_denied" : "orchestration_error",
+            message: error.message,
+          }),
+      ),
+    );
+  const earlier = read.before === null ? null : Number(read.before);
+  return {
+    thread: { ...read.thread, readOnly: true as const },
+    items: read.items,
+    earlierPosition: earlier !== null && Number.isSafeInteger(earlier) ? earlier : null,
+    ...(read.images === undefined ? {} : { images: read.images }),
+  };
+});
 
 const handlers = {
   orchestrator_capabilities: McpToolAccess.reads((input) =>
@@ -193,16 +250,24 @@ const handlers = {
       ),
   ),
   noli_thread_read: McpToolAccess.afterForwarding(
-    McpToolAccess.readsHistory((input) =>
+    McpToolAccess.readsHistory(({ referenceId, ...input }) =>
       Effect.gen(function* () {
+        if (referenceId !== undefined) return yield* readReference(referenceId, input);
+        const { threadId } = input;
+        if (threadId === undefined) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Pass `threadId`, or a `referenceId` the user attached.",
+          });
+        }
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.readThread(scope, input);
+        return yield* service.readThread(scope, { ...input, threadId });
       }),
     ),
     (_input, _environmentId, read) =>
       Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
+        hidden && "recentRuns" in read ? { ...read, thread: withoutGroup(read.thread) } : read,
       ),
   ),
   noli_thread_update: McpToolAccess.writesThreads(

@@ -45,6 +45,7 @@ export * from "./guestShare.ts";
 export * from "./mesh.ts";
 export * from "./threadReferences.ts";
 export * from "./managedTools.ts";
+export * from "./skills.ts";
 export * from "./fleet.ts";
 export * from "./accounts.ts";
 export * from "./accountRouting.ts";

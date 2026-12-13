@@ -39,6 +39,7 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
+import { referenceableEnvironmentsAtom } from "~/references/atoms";
 import {
   pullRequestEnvironment,
   usePullRequestList,
@@ -129,10 +130,16 @@ export function useComposerMenuItems({
   const isPathTrigger = composerTriggerKind === "path";
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
-  // Mounts older settled threads matching the mention, here and on linked machines, which shells
-  // may leave out.
+  // Threads there are granted at send, which an answer to an agent's question does not go through.
+  const referenceableEnvironments = useAtomValue(
+    referenceableEnvironmentsAtom(questionAttachmentTarget === null ? environmentId : null),
+  );
+  // Mounts older settled threads matching the mention, here and on linked and referenceable
+  // machines, which shells may leave out.
   useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    isPathTrigger
+      ? [environmentId, ...linkedEnvironments.keys(), ...referenceableEnvironments.keys()]
+      : [],
     pathTriggerQuery,
     { titlesOnly: true },
   );
@@ -220,6 +227,7 @@ export function useComposerMenuItems({
             shells: environmentThreadShells,
             environmentId,
             linkedEnvironments,
+            referenceableEnvironments,
             excludeThreadId: activeThreadId,
             query: composerTrigger.query,
             now,

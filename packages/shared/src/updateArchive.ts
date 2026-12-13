@@ -41,6 +41,12 @@ const UpdateArchiveErrorCode = Schema.Literals([
   "file_limit",
   /** Strict mode: more bytes in total than allowed. */
   "total_limit",
+  /** Opt-in: a path with more components than allowed. */
+  "depth_limit",
+  /** Opt-in: more unpacked bytes per archive byte than allowed. */
+  "ratio_limit",
+  /** Opt-in: a path with `\`, `:` or a control character. */
+  "bad_path",
 ]);
 type UpdateArchiveErrorCode = typeof UpdateArchiveErrorCode.Type;
 
@@ -154,11 +160,33 @@ function parsePax(data: Buffer): Record<string, string> {
 }
 
 /** Archive-relative segments, or null for the archive root itself. */
-function archiveSegments(raw: string): ReadonlyArray<string> | null {
+function archiveSegments(raw: string, limits?: StrictArchiveLimits): ReadonlyArray<string> | null {
   if (raw.startsWith("/")) throw refuse("absolute_path", raw);
+  if (limits?.portablePaths === true && /[\\:\u0000-\u001f\u007f]/u.test(raw)) {
+    throw refuse("bad_path", raw);
+  }
   const segments = raw.split("/").filter((part) => part !== "" && part !== ".");
   if (segments.includes("..")) throw refuse("parent_path", raw);
+  if (limits?.depth !== undefined && segments.length > limits.depth) {
+    throw refuse("depth_limit", raw);
+  }
   return segments.length === 0 ? null : segments;
+}
+
+/** AppleDouble files always; with `portablePaths`, Finder's `__MACOSX` and `.DS_Store` too. */
+const isFinderMetadata = (segments: ReadonlyArray<string>, limits?: StrictArchiveLimits) =>
+  segments.some((segment) => segment.startsWith("._")) ||
+  (limits?.portablePaths === true &&
+    (segments[0] === "__MACOSX" || segments.at(-1) === ".DS_Store"));
+
+/** The most bytes an archive may unpack to under `expansionRatio`. */
+async function expansionCap(
+  archivePath: string,
+  limits: StrictArchiveLimits | undefined,
+): Promise<number> {
+  if (limits?.expansionRatio === undefined) return Number.POSITIVE_INFINITY;
+  const { size } = await NodeFSP.stat(archivePath);
+  return Math.max(size, 1) * limits.expansionRatio;
 }
 
 /** Creates every parent below `root` and refuses to write through a link. */
@@ -180,6 +208,14 @@ export interface StrictArchiveLimits {
   readonly entries: number;
   readonly fileBytes: number;
   readonly totalBytes: number;
+  /** Opt-in: most path components an entry may have. */
+  readonly depth?: number;
+  /** Opt-in: most unpacked bytes per byte of the archive file. */
+  readonly expansionRatio?: number;
+  /** Opt-in: refuse `\`, `:` and control characters in paths; skip Finder metadata. */
+  readonly portablePaths?: boolean;
+  /** Opt-in: the tar is not gzipped. */
+  readonly plainTar?: boolean;
 }
 
 export const STRICT_ARCHIVE_LIMITS: StrictArchiveLimits = {
@@ -204,7 +240,9 @@ export async function extractUpdateArchive(
   strict?: StrictArchiveLimits,
 ): Promise<string> {
   if (acceptTop === null && strict === undefined) throw refuse("top_folder");
-  const source = NodeFS.createReadStream(archivePath).pipe(NodeZlib.createGunzip());
+  const cap = await expansionCap(archivePath, strict);
+  const file = NodeFS.createReadStream(archivePath);
+  const source = strict?.plainTar === true ? file : file.pipe(NodeZlib.createGunzip());
   const reader = new ChunkReader((source as AsyncIterable<Buffer>)[Symbol.asyncIterator]());
   const files = new Set<string>();
   const seen = new Set<string>();
@@ -253,11 +291,11 @@ export async function extractUpdateArchive(
         if (entries > strict.entries) throw refuse("entry_limit");
         total += size;
         if (total > strict.totalBytes) throw refuse("total_limit");
+        if (total > cap) throw refuse("ratio_limit");
       }
 
-      const segments = archiveSegments(path);
-      // AppleDouble metadata from macOS tar is not part of the payload.
-      if (segments === null || segments.some((segment) => segment.startsWith("._"))) {
+      const segments = archiveSegments(path, strict);
+      if (segments === null || isFinderMetadata(segments, strict)) {
         await reader.skip(size + padding);
         continue;
       }
@@ -332,6 +370,7 @@ export async function extractUpdateArchive(
     }
   } finally {
     source.destroy();
+    file.destroy();
   }
   if (root === null) throw refuse("empty");
   return acceptTop === null ? destination : NodePath.join(destination, root);
@@ -511,6 +550,7 @@ export async function extractUpdateZip(
   acceptTop: ((name: string) => boolean) | null,
   limits: StrictArchiveLimits,
 ): Promise<string> {
+  const cap = await expansionCap(archivePath, limits);
   const handle = await NodeFSP.open(archivePath, "r");
   try {
     const { entries, directoryStart } = await zipEntries(handle, limits);
@@ -518,13 +558,9 @@ export async function extractUpdateZip(
     let total = 0;
     let root: string | null = null;
     for (const entry of entries) {
-      const segments = archiveSegments(entry.name);
+      const segments = archiveSegments(entry.name, limits);
       // macOS resource forks are not part of the payload.
-      if (
-        segments === null ||
-        segments[0] === "__MACOSX" ||
-        segments.some((segment) => segment.startsWith("._"))
-      ) {
+      if (segments === null || segments[0] === "__MACOSX" || isFinderMetadata(segments, limits)) {
         continue;
       }
       const top = segments[0]!;
@@ -538,6 +574,7 @@ export async function extractUpdateZip(
       if (entry.size > limits.fileBytes) throw refuse("file_limit", relative);
       total += entry.size;
       if (total > limits.totalBytes) throw refuse("total_limit");
+      if (total > cap) throw refuse("ratio_limit");
       const target = NodePath.join(destination, ...segments);
       await prepareParents(destination, segments, 0o700);
       if (entry.directory) {

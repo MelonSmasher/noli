@@ -12,8 +12,9 @@ import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as Skills from "./skills/Skills.ts";
 
-// Noli's Mesh, Fleet, Accounts, ManagedTools and thread reference RPC handlers, which ws.ts
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills and thread reference RPC handlers, which ws.ts
 // spreads into its handler object.
 export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
@@ -24,6 +25,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const fleetSecretSync = yield* FleetSecretSync;
   const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
   const managedTools = yield* ManagedTools.ManagedTools;
+  const skills = yield* Skills.Skills;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const threadReferences = yield* ThreadReferences.ThreadReferences;
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
@@ -80,6 +82,11 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
     [WS_METHODS.managedToolsRollback]: ({ tool }) => managedTools.rollback(tool),
     [WS_METHODS.managedToolsCancel]: ({ tool }) => managedTools.cancel(tool).pipe(Effect.as({})),
+    [WS_METHODS.skillsState]: () => skills.state,
+    [WS_METHODS.skillsDetail]: (input) => skills.detail(input),
+    [WS_METHODS.skillsFile]: (input) => skills.file(input),
+    [WS_METHODS.skillsInstall]: (input) => skills.install(input),
+    [WS_METHODS.skillsRemove]: (input) => skills.remove(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
     [WS_METHODS.accountsList]: (_input) =>

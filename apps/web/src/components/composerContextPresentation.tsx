@@ -54,6 +54,7 @@ import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTermin
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
 import { ThreadContextChip } from "./ThreadContextChip";
 import { useLinkedEnvironments } from "~/state/peerLinks";
+import { useThreadReferenceable } from "~/references/ThreadReferenceStatus";
 import {
   createContextPresentationRegistry,
   type ContextPresentationCapability,
@@ -533,13 +534,15 @@ function ComposerPreviewAnnotationDetails({
 function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   const { environmentId } = use(ComposerContextActionsContext);
   const linkedEnvironments = useLinkedEnvironments(environmentId);
+  const referenceable = useThreadReferenceable(environmentId, props.record.environmentId);
   return (
     <ThreadContextChip
       record={props.record}
       unreadable={
         environmentId !== null &&
         props.record.environmentId !== environmentId &&
-        !linkedEnvironments.has(props.record.environmentId)
+        !linkedEnvironments.has(props.record.environmentId) &&
+        !referenceable
       }
     />
   );

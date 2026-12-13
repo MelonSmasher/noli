@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { renderBundledSkills } from "./BundledSkills.ts";
+import { renderSkills as renderBundledSkills } from "../skills/SkillRender.ts";
 import { BUNDLED_SKILLS } from "./bundledSkillTexts.ts";
 import { materializeCodexShadowHome, resolveCodexHomeLayout } from "./Drivers/CodexHomeLayout.ts";
 
@@ -30,9 +30,22 @@ it.layer(NodeServices.layer)("bundled skills", (it) => {
             .readFileString(path.join(root, name, "SKILL.md"))
             .pipe(Effect.orElseSucceed(() => null));
 
+        expect(BUNDLED_SKILLS.map((skill) => skill.name)).toEqual([
+          "babysit-pr",
+          "council",
+          "file-pr",
+          "full-send",
+          "full-stop",
+          "leaving-pr-comments",
+          "modernize",
+          "review-loop",
+          "takeover",
+        ]);
         yield* renderBundledSkills(stateDir, []);
         for (const root of roots) {
           for (const skill of BUNDLED_SKILLS) {
+            // The harnesses index a skill by its frontmatter name, not its directory.
+            expect(skill.contents.startsWith(`---\nname: ${skill.name}\n`)).toBe(true);
             expect(yield* read(root, skill.name)).toBe(skill.contents);
           }
         }

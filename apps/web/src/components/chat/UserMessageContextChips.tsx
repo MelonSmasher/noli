@@ -22,6 +22,7 @@ import {
 } from "../../types";
 import { EnvironmentContextChip } from "../EnvironmentContextChip";
 import { ThreadContextChip } from "../ThreadContextChip";
+import { ThreadReferenceStatus } from "~/references/ThreadReferenceStatus";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { fileToolResultGridClassName, fileToolResultLineNumberClassName } from "./FileToolResult";
 import { HighlightedTokens } from "./HighlightedTokens";
@@ -398,7 +399,10 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
       canRender: (record) => record.kind === "thread",
       render: (record, context) =>
         record.kind === "thread" ? (
-          <ThreadContextChip record={record} copyMarkdown={context.copyMarkdown} />
+          <>
+            <ThreadContextChip record={record} copyMarkdown={context.copyMarkdown} />
+            <ThreadReferenceStatus referenceId={record.referenceId} />
+          </>
         ) : (
           <UnavailableUserMessageContextChip {...context} />
         ),

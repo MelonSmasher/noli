@@ -7,6 +7,7 @@ import {
   type OrchestrationV2Run,
   ThreadId,
   type ThreadReferenceGrant,
+  TurnItemId,
 } from "@noli/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -32,6 +33,7 @@ import {
   type ReferenceSubmission,
   runState,
   ThreadReferenceHost,
+  type ThreadReferenceImage,
 } from "./ThreadReferenceHost.ts";
 import * as ThreadReferences from "./ThreadReferences.ts";
 
@@ -61,7 +63,10 @@ interface SentMessage {
 /** One machine's threads, messages, helper and wire, as the grant service sees them. */
 class Machine {
   readonly threads = new Set<ThreadId>();
+  /** Deleted or archived threads, which still exist. */
+  readonly gone = new Set<ThreadId>();
   readonly sent: Array<SentMessage> = [];
+  images: ReadonlyArray<ThreadReferenceImage> | undefined;
   readonly generation = { value: "g1" };
   held:
     | { readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }
@@ -80,7 +85,9 @@ class Machine {
 const hostOf = (machine: Machine) =>
   ThreadReferenceHost.of({
     thread: (threadId) =>
-      Effect.succeed(machine.threads.has(threadId) ? { title: `Title of ${threadId}` } : null),
+      Effect.succeed(
+        machine.gone.has(threadId) ? "gone" : machine.threads.has(threadId) ? "live" : "missing",
+      ),
     submission: ({ threadId, referenceId, source, sinceMs, untilMs, messageId }) =>
       Effect.sync(() => {
         let best: ReferenceSubmission = { state: "none", messageId: null };
@@ -137,6 +144,7 @@ const hostOf = (machine: Machine) =>
           ),
           before: null,
           readOnly: true as const,
+          ...(machine.images === undefined ? {} : { images: machine.images }),
         };
       }),
   });
@@ -263,10 +271,15 @@ const threadRecord = (grant: ThreadReferenceGrant, overrides: Record<string, unk
   });
 
 /** The user's message in the destination thread, carrying `record`. */
-const send = (world: World, record: ComposerContextRecord, run: RunFacts | undefined) =>
+const send = (
+  world: World,
+  record: ComposerContextRecord,
+  run: RunFacts | undefined,
+  threadId = DEST_THREAD,
+) =>
   Effect.gen(function* () {
     const message: SentMessage = {
-      threadId: DEST_THREAD,
+      threadId,
       sentAtMs: yield* Clock.currentTimeMillis,
       record,
       run,
@@ -319,6 +332,88 @@ describe("live thread references between machines", () => {
         expect(other.reason).toBe("denied");
       }),
     ),
+  );
+
+  it.effect("images in the source's history reach the destination with the page", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const world = yield* setup;
+        const images: ReadonlyArray<ThreadReferenceImage> = [
+          {
+            itemId: TurnItemId.make("item-0"),
+            mimeType: "image/png",
+            data: Buffer.from("p".repeat(100_000)).toString("base64"),
+          },
+          {
+            itemId: TurnItemId.make("item-0"),
+            mimeType: "image/png",
+            image_error: "History image transport limit exceeded; request fewer items",
+          },
+        ];
+        world.source.images = images;
+        const grant = yield* grantFor(world);
+        yield* send(world, threadRecord(grant), STARTED);
+
+        const result = yield* world.dst.read({
+          threadId: DEST_THREAD,
+          referenceId: grant.referenceId,
+          limit: 1,
+        });
+        expect(result.images).toEqual(images);
+      }),
+    ),
+  );
+
+  it.effect(
+    "a draft's thread can be referenced before its first send creates it, but not once gone",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const world = yield* setup;
+          const draft = ThreadId.make("thread-draft");
+          const endpoint = yield* world.dst.prepare({ threadId: draft });
+          const grant = yield* world.src.delegate(
+            { threadId: SOURCE_THREAD, destination: endpoint },
+            ThreadReferences.LOCAL_CONTROLLER_ID,
+          );
+          yield* world.dst.activate({
+            threadId: draft,
+            sourceMachineId: grant.source.machineId,
+            referenceId: grant.referenceId,
+          });
+          expect(
+            yield* world.dst
+              .read({ threadId: draft, referenceId: grant.referenceId, limit: 1 })
+              .pipe(
+                Effect.flip,
+                Effect.map((error) => error.reason),
+              ),
+          ).toBe("denied");
+
+          // The first send creates the thread, and its message reached the agent.
+          world.destination.threads.add(draft);
+          yield* send(world, threadRecord(grant), STARTED, draft);
+          const result = yield* world.dst.read({
+            threadId: draft,
+            referenceId: grant.referenceId,
+            limit: 1,
+          });
+          expect(result.items).toHaveLength(1);
+
+          world.destination.gone.add(DEST_THREAD);
+          expect(
+            yield* world.dst.prepare({ threadId: DEST_THREAD }).pipe(
+              Effect.flip,
+              Effect.map((error) => error.reason),
+            ),
+          ).toBe("denied");
+          world.destination.gone.delete(DEST_THREAD);
+          const archived = yield* grantFor(world);
+          world.destination.gone.add(DEST_THREAD);
+          yield* send(world, threadRecord(archived), STARTED);
+          expect(yield* readFailure(world, archived)).toBe("denied");
+        }),
+      ),
   );
 
   it.effect("an unsent, failed, rolled back or forged reference reads nothing", () =>

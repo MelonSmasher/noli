@@ -33,6 +33,7 @@ import {
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadListInput,
   OrchestratorMcpThreadListResult,
+  OrchestratorMcpThreadDetail,
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadSendInput,
@@ -41,6 +42,8 @@ import {
   OrchestratorMcpThreadWaitResult,
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
+  NonNegativeInt,
+  ThreadId,
   TrimmedNonEmptyString,
 } from "@noli/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
@@ -56,6 +59,8 @@ import * as ThreadHandoff from "../../../peer/handoff/ThreadHandoff.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import { ThreadReferenceImage } from "../../../references/ThreadReferenceHost.ts";
+import * as ThreadReferences from "../../../references/ThreadReferences.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -271,14 +276,35 @@ const ThreadListTool = Tool.make("noli_thread_list", {
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
 
+// A referenced read answers with its thread's id and title only, read-only, and its images.
+const ThreadReadResult = Schema.Struct({
+  ...OrchestratorMcpThreadReadResult.fields,
+  thread: Schema.Union([
+    OrchestratorMcpThreadDetail,
+    Schema.Struct({ threadId: ThreadId, title: Schema.String, readOnly: Schema.Literal(true) }),
+  ]),
+  recentRuns: Schema.optional(OrchestratorMcpThreadReadResult.fields.recentRuns),
+  nextPosition: Schema.optional(OrchestratorMcpThreadReadResult.fields.nextPosition),
+  hasMore: Schema.optional(OrchestratorMcpThreadReadResult.fields.hasMore),
+  images: Schema.optional(
+    Schema.Array(
+      ThreadReferenceImage.mapFields(
+        Struct.assign({ content_index: Schema.optional(NonNegativeInt) }),
+      ),
+    ),
+  ),
+});
+
 const ThreadReadTool = Tool.make("noli_thread_read", {
   description:
-    "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim.",
-  parameters: OrchestratorMcpThreadReadInput,
-  success: OrchestratorMcpThreadReadResult,
+    "Read any thread by id. View `messages` (default) or `activity` (all items). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. In your reply, name it as its `link` verbatim. Or pass a user-attached `referenceId` instead of `threadId`: read-only, paged by `beforePosition`.",
+  parameters: OrchestratorMcpThreadReadInput.mapFields(
+    Struct.assign({ threadId: Schema.optional(ThreadId) }),
+  ),
+  success: ThreadReadResult,
   failure: OrchestratorMcpFailure,
   failureMode: "return",
-  dependencies,
+  dependencies: [...dependencies, ThreadReferences.ThreadReferences],
 })
   .annotate(Tool.Title, "Read a Noli thread")
   .annotate(Tool.Strict, true)

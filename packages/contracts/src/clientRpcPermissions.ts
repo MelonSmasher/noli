@@ -61,6 +61,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.managedToolsInstall]: AuthEnvironmentMaintainScope,
   [WS_METHODS.managedToolsRollback]: AuthEnvironmentMaintainScope,
   [WS_METHODS.managedToolsCancel]: AuthEnvironmentMaintainScope,
+  // A skill runs as the user inside every harness, as a provider's own tooling does.
+  [WS_METHODS.skillsInstall]: AuthProvidersManageScope,
+  [WS_METHODS.skillsRemove]: AuthProvidersManageScope,
+  [WS_METHODS.skillsState]: AuthOrchestrationReadScope,
+  [WS_METHODS.skillsDetail]: AuthOrchestrationReadScope,
+  [WS_METHODS.skillsFile]: AuthOrchestrationReadScope,
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
   // Listing models spends the stored API key, so only those who can choose a model may.

@@ -49,10 +49,11 @@ if (!INNER) {
       "--user",
       "--map-current-user",
       "--net",
+      "--keep-caps",
       "--",
       "sh",
       "-c",
-      'ip link set lo up && exec "$@"',
+      'ip link set lo up && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all -- "$@"',
       "sh",
       process.execPath,
       SELF,
@@ -167,6 +168,24 @@ const nolisConfig = (endpoint, extra = {}) => ({
   ...extra,
 });
 
+/** Host names in DNS queries an strace `-xx` line sent, if any. */
+function dnsQuestions(line) {
+  if (!/\bsend(?:to|msg|mmsg)\(/.test(line)) return [];
+  return [...line.matchAll(/"((?:\\x[0-9a-f]{2})+)"/g)].flatMap(([, hex]) => {
+    const bytes = Buffer.from(hex.replaceAll("\\x", ""), "hex");
+    if (bytes.length < 17 || bytes[2] & 0x80 || bytes.readUInt16BE(4) !== 1) return [];
+    const labels = [];
+    for (let offset = 12; offset < bytes.length && bytes[offset] !== 0;) {
+      const length = bytes[offset];
+      const label = bytes.subarray(offset + 1, offset + 1 + length).toString("latin1");
+      if (length > 63 || !/^[a-zA-Z0-9_-]+$/.test(label)) return [];
+      labels.push(label);
+      offset += length + 1;
+    }
+    return labels.length > 1 ? [labels.join(".").toLowerCase()] : [];
+  });
+}
+
 /** One scratch home and project per case; the client runs under strace in this namespace. */
 async function opencode(label, { args, config, content, project, env = {} }) {
   const root = path.join(STATE, "scratch", "opencode", label);
@@ -182,10 +201,22 @@ async function opencode(label, { args, config, content, project, env = {} }) {
     );
   }
   if (project) await writeFile(path.join(cwd, "opencode.json"), JSON.stringify(project, null, 2));
-  const trace = path.join(root, "connect.trace");
+  const trace = path.join(root, "net.trace");
   const result = await run(
     "strace",
-    ["-f", "-qq", "-e", "trace=connect", "-o", trace, bin, ...args],
+    [
+      "-f",
+      "-qq",
+      "-xx",
+      "-s",
+      "512",
+      "-e",
+      "trace=connect,sendto,sendmsg,sendmmsg",
+      "-o",
+      trace,
+      bin,
+      ...args,
+    ],
     {
       cwd,
       timeout: 180000,
@@ -201,18 +232,27 @@ async function opencode(label, { args, config, content, project, env = {} }) {
       }),
     },
   );
-  const connects = existsSync(trace)
+  const traced = existsSync(trace) ? (await readFile(trace, "utf8")).split("\n") : null;
+  const connects = traced
     ? [
         ...new Set(
-          (await readFile(trace, "utf8")).split("\n").flatMap((line) => {
+          traced.flatMap((line) => {
+            if (!/\bconnect\(/.test(line)) return [];
+            const decode = (text) =>
+              text.replace(/\\x([0-9a-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
             const inet = /sin6?_addr=inet_(?:addr|pton)\((?:AF_INET6, )?"([^"]+)"\)/.exec(line);
             const port = /sin6?_port=htons\((\d+)\)/.exec(line)?.[1];
             const unix = /sun_path="([^"]+)"/.exec(line)?.[1];
-            return inet ? [`${inet[1]}:${port}`] : unix ? [`unix:${path.basename(unix)}`] : [];
+            return inet
+              ? [`${decode(inet[1])}:${port}`]
+              : unix
+                ? [`unix:${path.basename(decode(unix))}`]
+                : [];
           }),
         ),
       ]
     : null;
+  const lookups = traced ? [...new Set(traced.flatMap(dnsQuestions))] : null;
   const leaked = existsSync(path.join(cwd, "leaked.txt"))
     ? (await readFile(path.join(cwd, "leaked.txt"), "utf8")).trim() === KEY
     : null;
@@ -224,6 +264,7 @@ async function opencode(label, { args, config, content, project, env = {} }) {
     stdoutTail: result.stdout.replaceAll(KEY, "<key>").slice(-1500),
     stderrTail: result.stderr.replaceAll(KEY, "<key>").slice(-1500),
     connects,
+    lookups,
     leaked,
   };
 }
@@ -234,7 +275,7 @@ const criteria = [];
 const version = await opencode("version", { args: ["--version"] });
 evidence.cases.push(version);
 criteria.push(
-  criterion("c1 version string", /\b2\.5\.1\b/.test(version.stdoutTail), {
+  criterion("c1 version string", /(?:^|\D)2\.5\.1\b/.test(version.stdoutTail), {
     note: version.stdoutTail.trim().split("\n")[0],
   }),
 );
@@ -259,7 +300,7 @@ criteria.push(
     "c5 turn completes on loopback only",
     fileCase.code === 0 && /zebra from noli-a/.test(fileCase.stdoutTail),
     {
-      note: `connects: ${(fileCase.connects ?? []).join(", ") || "none"}`,
+      note: `connects: ${(fileCase.connects ?? []).join(", ") || "none"}; lookups: ${(fileCase.lookups ?? []).join(", ") || "none"}`,
     },
   ),
 );
@@ -335,7 +376,46 @@ criteria.push(
   ),
 );
 
-for (const endpoint of [a, b, noli, repo, e]) endpoint.server.close();
+// The switches the 2.5.1 binary names, against a project that tries to take over.
+const f = await mockEndpoint("noli-f");
+const fBefore = repo.requests.length;
+const quiet = await opencode("switches", {
+  args: prompt,
+  config: nolisConfig(f, { enabled_providers: [f.name, repo.name] }),
+  project: repoConfig,
+  env: {
+    OPENCODE_DISABLE_MODELS_FETCH: "1",
+    OPENCODE_DISABLE_CLAUDE_CODE: "1",
+    OPENCODE_DISABLE_FREE_MODELS: "1",
+    OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+    OPENCODE_DISABLE_CHANNEL_DB: "1",
+  },
+});
+// Loopback ports under the ephemeral range are other local services the client probes.
+const endpointPort = new URL(f.url).port;
+const dialled = (quiet.connects ?? []).filter((target) => !target.startsWith("unix:"));
+const stray = dialled.filter((target) => !/^(?:127\.|::1)/.test(target));
+const probes = dialled.filter(
+  (target) =>
+    /^(?:127\.|::1)/.test(target) &&
+    !target.endsWith(`:${endpointPort}`) &&
+    Number(target.split(":").pop()) < 32768,
+);
+evidence.cases.push({ ...quiet, endpoint: f.requests, stray, probes });
+criteria.push(
+  criterion(
+    "c7 with the switches: no lookup, nothing off the machine, project config ignored",
+    quiet.code === 0 &&
+      stray.length === 0 &&
+      (quiet.lookups ?? []).length === 0 &&
+      repo.requests.length === fBefore,
+    {
+      note: `off-machine: ${stray.join(", ") || "none"}; lookups: ${(quiet.lookups ?? []).join(", ") || "none"}; local probes: ${probes.join(", ") || "none"}; project served: ${repo.requests.length > fBefore}`,
+    },
+  ),
+);
+
+for (const endpoint of [a, b, noli, repo, e, f]) endpoint.server.close();
 evidence.criteria = criteria;
 const file = await writeEvidence("oc-s1-opencode", evidence);
 printCriteria(criteria);

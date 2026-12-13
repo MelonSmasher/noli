@@ -85,6 +85,7 @@ import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
+import { nativeHistoryImages } from "./referencedHistoryImages.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
 import {
   PreviewSnapshotTool,
@@ -1159,6 +1160,27 @@ const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(f
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, capturingServer));
 });
 
+/** A referenced `noli_thread_read` answers the source's images as image content. */
+const withReferencedHistoryImages = Effect.fn("McpHttpServer.withReferencedHistoryImages")(
+  function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
+    const server = yield* McpServer.McpServer;
+    const imagingServer = McpServer.McpServer.of({
+      ...server,
+      addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
+        return server.addTool(
+          options.tool.name === "noli_thread_read"
+            ? {
+                ...options,
+                handle: (payload) => Effect.map(options.handle(payload), nativeHistoryImages),
+              }
+            : options,
+        );
+      }),
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, imagingServer));
+  },
+);
+
 /** Each tool call gets a span named for its tool; arguments stay out, as they carry prompts and IDs. */
 const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, R>(
   registration: Effect.Effect<A, E, R>,
@@ -1275,7 +1297,10 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
     withToolResultCapture(
       withToolSpans(
         withClientInput(
-          withAdvertisedSchemas(toolkit, McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+          withAdvertisedSchemas(
+            toolkit,
+            withReferencedHistoryImages(McpServer.registerToolkit(decodeAsAdvertised(toolkit))),
+          ),
         ),
       ),
     ),

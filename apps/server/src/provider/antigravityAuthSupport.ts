@@ -17,7 +17,7 @@ import { collectUint8StreamText } from "@noli/provider-core/server/collectStream
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import { ANTIGRAVITY_MANAGED_ENVIRONMENT } from "../managedTools/managedExecutable.ts";
 import { antigravityInstructionsPath, writeAgentInstructionsFile } from "./AgentInstructions.ts";
-import { antigravitySkillsPath, writeBundledSkills } from "./BundledSkills.ts";
+import { renderAntigravityProfileSkills } from "../skills/SkillRender.ts";
 import { scrubHarnessEnvironment } from "./harnessEnvironment.ts";
 import { antigravityManagedProfiles } from "./managedHomes.ts";
 
@@ -394,7 +394,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
     );
   }
   if (input.disabledSkills !== undefined) {
-    yield* writeBundledSkills(antigravitySkillsPath(path, geminiHome), input.disabledSkills).pipe(
+    yield* renderAntigravityProfileSkills(geminiHome, input.disabledSkills).pipe(
       Effect.mapError(() =>
         authSupportError("The Antigravity profile skills could not be written."),
       ),

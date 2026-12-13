@@ -31,7 +31,6 @@ import * as MeshSsh from "./mesh/MeshSsh.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
 import * as AgentInstructions from "./provider/AgentInstructions.ts";
-import * as BundledSkills from "./provider/BundledSkills.ts";
 import * as CodexTokenSharingRetirement from "./provider/CodexTokenSharingRetirement.ts";
 import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
 import * as AccountResolver from "./routing/AccountResolver.ts";
@@ -39,6 +38,7 @@ import * as ReferenceStore from "./references/ReferenceStore.ts";
 import * as ThreadReferenceHost from "./references/ThreadReferenceHost.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as UserService from "./service/UserService.ts";
+import * as Skills from "./skills/Skills.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 
 // Noli's layers, which server.ts provides from single hook lines. Layers memoize by reference,
@@ -88,7 +88,7 @@ export const layerServices = Layer.mergeAll(
   ForgeAccounts.layer,
   HarnessCredentialMaterializer.layer.pipe(Layer.provide(ProviderHostLive.layer)),
   AgentInstructions.layer,
-  BundledSkills.layer,
+  Skills.layer,
 );
 
 // Between the server environment and auth.

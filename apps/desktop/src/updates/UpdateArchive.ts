@@ -46,6 +46,9 @@ function archiveMessage({ code, path: rawPath }: UpdateArchiveError): string {
     case "entry_limit":
     case "file_limit":
     case "total_limit":
+    case "depth_limit":
+    case "ratio_limit":
+    case "bad_path":
       return m(msg`The update archive has an unsupported entry: ${{ path }}`);
     case "empty":
       return m(msg("The update archive holds no app bundle."));

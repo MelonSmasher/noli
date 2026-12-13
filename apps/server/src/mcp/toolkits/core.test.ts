@@ -14,6 +14,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  ThreadReferenceError,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ThreadShell,
@@ -60,10 +61,16 @@ import * as AttachmentHandlers from "./attachment/handlers.ts";
 import * as PeerForwarding from "../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../peer/PeerLinks.ts";
+import * as ThreadReferences from "../../references/ThreadReferences.ts";
+import * as ThreadReferencesTestkit from "../../references/ThreadReferences.testkit.ts";
 
-const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
+/** Still needs `ThreadReferences`, for the test that provides its own. */
+const layerOrchestratorToolkitReferencing = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+);
+const layerOrchestratorToolkit = layerOrchestratorToolkitReferencing.pipe(
+  Layer.provide(ThreadReferencesTestkit.layerUnavailable),
 );
 
 const declaredFailure = (result: McpSchema.CallToolResult) => {
@@ -1065,6 +1072,128 @@ it.effect("discovers workflow stop targets and requires orchestration capability
     ),
   );
 });
+
+it.effect(
+  "a referenced read returns the source's history read-only with native images, and nothing once revoked",
+  () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const sourceThreadId = ThreadId.make("source-thread");
+    const itemId = TurnItemId.make("source-item");
+    const reads: Array<
+      Pick<ThreadReferences.ThreadReferenceReadInput, "threadId" | "referenceId" | "limit">
+    > = [];
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const call = (args: Record<string, unknown>) =>
+        server
+          .callTool({ name: "noli_thread_read", arguments: args })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+      // The thread named in the input is not the reader: the calling thread is.
+      const read = yield* call({ referenceId: "ref-live", threadId: "elsewhere", limit: 80 });
+      expect(reads).toEqual([{ threadId, referenceId: "ref-live", limit: 50 }]);
+      expect(read.isError).toBe(false);
+      expect(read.structuredContent).toEqual({
+        thread: { threadId: sourceThreadId, title: "Source", readOnly: true },
+        items: [expect.objectContaining({ itemId, text: "Look at this" })],
+        earlierPosition: 4,
+        images: [
+          { itemId, mimeType: "image/png", content_index: 1 },
+          { itemId, mimeType: "image/png", image_error: "Invalid or unsupported history image" },
+          { itemId, mimeType: "image/png", image_error: "History image is unavailable" },
+        ],
+      });
+      expect(read.content).toHaveLength(2);
+      expect(read.content[1]).toEqual({ type: "image", data: png, mimeType: "image/png" });
+      const text = read.content[0];
+      expect(text?.type === "text" && text.text.includes(Buffer.from(png).toString("base64"))).toBe(
+        false,
+      );
+
+      const revoked = yield* call({ referenceId: "ref-revoked" });
+      expect(declaredFailure(revoked)).toMatchObject({
+        code: "capability_denied",
+        message: new ThreadReferenceError({ reason: "denied" }).message,
+      });
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorToolkitReferencing.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(
+            Layer.mock(ThreadReferences.ThreadReferences)({
+              read: (input) =>
+                Effect.suspend(() => {
+                  const { threadId, referenceId, limit } = input;
+                  reads.push({ threadId, referenceId, limit });
+                  return input.referenceId === "ref-live"
+                    ? Effect.succeed({
+                        thread: { threadId: sourceThreadId, title: "Source" },
+                        items: [
+                          {
+                            position: 5,
+                            visibility: "local" as const,
+                            sourceThreadId,
+                            itemId,
+                            runId: null,
+                            messageId: null,
+                            createdBy: null,
+                            creationSource: null,
+                            type: "user_message",
+                            status: "completed" as const,
+                            title: null,
+                            text: "Look at this",
+                            textTruncated: false,
+                            updatedAt: "2026-01-01T00:00:00.000Z",
+                          },
+                        ],
+                        before: "4",
+                        readOnly: true as const,
+                        images: [
+                          {
+                            itemId,
+                            mimeType: "image/png",
+                            data: Buffer.from(png).toString("base64"),
+                          },
+                          {
+                            itemId,
+                            mimeType: "image/png",
+                            data: Buffer.from("not an image").toString("base64"),
+                          },
+                          {
+                            itemId,
+                            mimeType: "image/png",
+                            image_error: "History image is unavailable",
+                          },
+                        ],
+                      })
+                    : Effect.fail(new ThreadReferenceError({ reason: "denied" }));
+                }),
+            }),
+          ),
+          Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+          Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+          Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+          Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+          Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+          Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+          Layer.provide(Layer.mock(ProjectService.ProjectService)({})),
+          Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+          Layer.provide(
+            Layer.merge(
+              Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+              HandoffTestkit.layerUnused,
+            ),
+          ),
+        ),
+      ),
+    );
+  },
+);
 
 it.effect("only the caller that prepared a pending upload can discard it", () =>
   Effect.gen(function* () {
