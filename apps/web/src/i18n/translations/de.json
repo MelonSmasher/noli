@@ -8495,17 +8495,6 @@
   ],
   "886648d451e3a22e": "Vorschau nur auf dem Desktop",
   "fec72c84a9e6ce6b": "Öffne Noli in der Desktop-App, um die App-Vorschau zu nutzen.",
-  "ea57f4b5a0a6b25f": [
-    [
-      "mode",
-      "select",
-      {
-        "light": "Darstellung: Hell",
-        "other": "Darstellung: Dunkel",
-        "system": "Darstellung: System"
-      }
-    ]
-  ],
   "81f473568aa60ee9": ["Mikrofon ", ["number"]],
   "a4f79a86f16abbaf": "Die Sprachtranskription ist nicht vorbereitet.",
   "23b31ad724242aba": "Verarbeitung des Mikrofons fehlgeschlagen.",
@@ -19147,7 +19136,6 @@
   "7faaa0f1c83fec5b": "ausweich agent anbieter nutzung aufgebraucht neue threads",
   "6d8e3d01a4c7a48f": "neuer thread standard laufzeitmodus beaufsichtigt genehmigungen änderungen automatisch annehmen vollzugriff",
   "07b88f0e514ec75b": "Farbschema",
-  "814fc53dfb629524": "darstellung hell dunkel system modus",
   "8892e553d5365d77": "Designs",
   "3dd10a16cd11acfb": "darstellung farben palette benutzerdefiniert import",
   "72710f5a2462e0da": "farben rahmen oberfläche",
@@ -20913,5 +20901,25 @@
   "3fa1e61a957c69e0": "Er wurde aus dem .deb-Paket installiert. Installiere das neuere .deb auf diesem Rechner und starte dann seinen Dienst neu.",
   "d235be95b37dbb40": "Niedrigste Kosten",
   "89080a23f56bfd52": "Nutzt Tarifkontingente in einem Tempo, das bis zum Zurücksetzen reicht, danach einen API-Schlüssel nach dem anderen in deiner Reihenfolge.",
-  "371e1fea2117cdd5": "Reviews laufen, wenn ein Agent um ein Review bittet. Nicht festgelegt nutzt das Hauptmodell, sofern es nicht Auto ist."
+  "371e1fea2117cdd5": "Reviews laufen, wenn ein Agent um ein Review bittet. Nicht festgelegt nutzt das Hauptmodell, sofern es nicht Auto ist.",
+  "1f66f418409de1d5": "Tag und Nacht",
+  "b17fd4368ea151f6": [
+    [
+      "mode",
+      "select",
+      {
+        "daylight": "Darstellung: Tag und Nacht",
+        "light": "Darstellung: Hell",
+        "other": "Darstellung: Dunkel",
+        "system": "Darstellung: System"
+      }
+    ]
+  ],
+  "6cbf80c6af91e148": ["Ganztägig hell, ", ["timeZone"]],
+  "0269d2097ee461cb": ["Ganztägig dunkel, ", ["timeZone"]],
+  "d3ed24a765874133": ["Geschätztes Tageslicht ", ["from"], " bis ", ["to"]],
+  "d62c9d476544b035": ["Ungefähres Tageslicht ", ["from"], " bis ", ["to"], ", ", ["timeZone"]],
+  "0abb5cc47d534cb3": "Dem geschätzten Tageslicht folgen",
+  "cf1e1abe06049684": "Folgt dem anhand deiner Zeitzone geschätzten Tageslicht.",
+  "4a5dc8e657b492ea": "darstellung hell dunkel system tag nacht tageslicht modus"
 }

@@ -6185,6 +6185,7 @@
   "69154433587763c0": "No matching actions.",
   "90c3a382ecefa0ce": "No matching commands, projects, or threads.",
   "0462710704f77d56": "System",
+  "1f66f418409de1d5": "Day and night",
   "4aba6b8ab9dc0484": "Light",
   "cfa1cbe98de1978a": "Dark",
   "7c067f50ce59afde": "Couldn't save theme selection",
@@ -8513,11 +8514,12 @@
   ],
   "886648d451e3a22e": "Preview is desktop-only",
   "fec72c84a9e6ce6b": "Open Noli in the desktop app to use the in-app preview.",
-  "ea57f4b5a0a6b25f": [
+  "b17fd4368ea151f6": [
     [
       "mode",
       "select",
       {
+        "daylight": "Appearance: Day and night",
         "light": "Appearance: Light",
         "other": "Appearance: Dark",
         "system": "Appearance: System"
@@ -18876,12 +18878,18 @@
   "26e72b087b08e2e9": "Remove theme",
   "f1e050b52ceeca5b": "Use the first variants for light and dark",
   "b964f298bb5a040b": "Use for both light and dark",
+  "6cbf80c6af91e148": ["Daylight all day, ", ["timeZone"]],
+  "0269d2097ee461cb": ["Dark all day, ", ["timeZone"]],
+  "d3ed24a765874133": ["Estimated daylight ", ["from"], " to ", ["to"]],
+  "d62c9d476544b035": ["Approximate daylight ", ["from"], " to ", ["to"], ", ", ["timeZone"]],
   "2c720fa3093b1a00": "Couldn’t save theme selection",
   "92e7ba839f4303ed": "Couldn’t remove theme",
   "6f51c824d48f2358": "Appearance mode",
   "51a0a7b4979ebaaf": "Follow the system appearance",
+  "0abb5cc47d534cb3": "Follow estimated daylight",
   "0c77a4b58ee4661c": "Use light mode",
   "ed5c578b721bb839": "Use dark mode",
+  "cf1e1abe06049684": "Follows daylight estimated from your time zone.",
   "c723e7e9b895c396": [["label"], " copy"],
   "0ba43ff0bdd2944b": [
     [
@@ -19298,7 +19306,7 @@
   "7faaa0f1c83fec5b": "fallback agent provider out of usage new threads",
   "6d8e3d01a4c7a48f": "new thread default runtime mode supervised approvals auto accept edits full access",
   "07b88f0e514ec75b": "Color scheme",
-  "814fc53dfb629524": "appearance light dark system mode",
+  "4a5dc8e657b492ea": "appearance light dark system day night daylight mode",
   "8892e553d5365d77": "Themes",
   "3dd10a16cd11acfb": "appearance colors palette custom import",
   "72710f5a2462e0da": "colors borders interface",

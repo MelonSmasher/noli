@@ -9382,17 +9382,6 @@
   ],
   "886648d451e3a22e": "Podgląd tylko na desktopie",
   "fec72c84a9e6ce6b": "Otwórz Noli w aplikacji desktopowej, aby korzystać z podglądu w aplikacji.",
-  "ea57f4b5a0a6b25f": [
-    [
-      "mode",
-      "select",
-      {
-        "light": "Wygląd: Jasny",
-        "other": "Wygląd: Ciemny",
-        "system": "Wygląd: Systemowy"
-      }
-    ]
-  ],
   "81f473568aa60ee9": ["Mikrofon ", ["number"]],
   "a4f79a86f16abbaf": "Transkrypcja głosowa nie jest przygotowana.",
   "23b31ad724242aba": "Przetwarzanie mikrofonu nie powiodło się.",
@@ -20529,7 +20518,6 @@
   "7faaa0f1c83fec5b": "zapasowy agent dostawca wyczerpany limit użycia nowe wątki",
   "6d8e3d01a4c7a48f": "nowy wątek domyślny tryb Nadzorowany Automatyczne akceptowanie zmian Auto Pełny dostęp",
   "07b88f0e514ec75b": "Schemat kolorów",
-  "814fc53dfb629524": "wygląd jasny ciemny systemowy tryb",
   "8892e553d5365d77": "Motywy",
   "3dd10a16cd11acfb": "wygląd kolory paleta własne import",
   "72710f5a2462e0da": "kolory obramowania interfejs",
@@ -22390,5 +22378,25 @@
   "3fa1e61a957c69e0": "Zainstalowano go z pakietu .deb. Zainstaluj nowszy .deb na tym komputerze, a potem uruchom ponownie jego usługę.",
   "d235be95b37dbb40": "Najniższy koszt",
   "89080a23f56bfd52": "Wykorzystuje limity planu w tempie, które wystarczy do resetu, a potem po jednym kluczu API naraz, w Twojej kolejności.",
-  "371e1fea2117cdd5": "Przeglądy działają, gdy agent o nie poprosi. Brak ustawienia oznacza model główny, chyba że jest to Auto."
+  "371e1fea2117cdd5": "Przeglądy działają, gdy agent o nie poprosi. Brak ustawienia oznacza model główny, chyba że jest to Auto.",
+  "1f66f418409de1d5": "Dzień i noc",
+  "b17fd4368ea151f6": [
+    [
+      "mode",
+      "select",
+      {
+        "daylight": "Wygląd: Dzień i noc",
+        "light": "Wygląd: Jasny",
+        "other": "Wygląd: Ciemny",
+        "system": "Wygląd: Systemowy"
+      }
+    ]
+  ],
+  "6cbf80c6af91e148": ["Jasno przez cały dzień, ", ["timeZone"]],
+  "0269d2097ee461cb": ["Ciemno przez cały dzień, ", ["timeZone"]],
+  "d3ed24a765874133": ["Szacowany dzień od ", ["from"], " do ", ["to"]],
+  "d62c9d476544b035": ["Przybliżony dzień od ", ["from"], " do ", ["to"], ", ", ["timeZone"]],
+  "0abb5cc47d534cb3": "Podążaj za szacowanym światłem dziennym",
+  "cf1e1abe06049684": "Podąża za światłem dziennym szacowanym na podstawie strefy czasowej.",
+  "4a5dc8e657b492ea": "wygląd jasny ciemny systemowy dzień noc światło dzienne tryb"
 }

@@ -8449,17 +8449,6 @@
   ],
   "886648d451e3a22e": "La vista previa solo está en el escritorio",
   "fec72c84a9e6ce6b": "Abre Noli en la app de escritorio para usar la vista previa integrada.",
-  "ea57f4b5a0a6b25f": [
-    [
-      "mode",
-      "select",
-      {
-        "light": "Apariencia: clara",
-        "other": "Apariencia: oscura",
-        "system": "Apariencia: sistema"
-      }
-    ]
-  ],
   "81f473568aa60ee9": ["Micrófono ", ["number"]],
   "a4f79a86f16abbaf": "La transcripción de voz no está preparada.",
   "23b31ad724242aba": "Falló el procesamiento del micrófono.",
@@ -19104,7 +19093,6 @@
   "7faaa0f1c83fec5b": "alternativo agente proveedor sin uso hilos nuevos",
   "6d8e3d01a4c7a48f": "hilo nuevo modo de ejecución predeterminado supervisado aprobaciones aceptar ediciones automáticamente acceso total",
   "07b88f0e514ec75b": "Esquema de colores",
-  "814fc53dfb629524": "apariencia claro oscuro modo del sistema",
   "8892e553d5365d77": "Temas",
   "3dd10a16cd11acfb": "apariencia colores paleta personalizada importar",
   "72710f5a2462e0da": "colores bordes interfaz",
@@ -20887,5 +20875,25 @@
   "3fa1e61a957c69e0": "Se instaló desde el paquete .deb. Instala el .deb más reciente en esa máquina y luego reinicia su servicio.",
   "d235be95b37dbb40": "Menor coste",
   "89080a23f56bfd52": "Usa las asignaciones del plan a un ritmo que dure hasta el reinicio y después una clave de API cada vez, en tu orden.",
-  "371e1fea2117cdd5": "Las revisiones se hacen cuando un agente pide una. Sin configurar usa el modelo principal, salvo que sea Auto."
+  "371e1fea2117cdd5": "Las revisiones se hacen cuando un agente pide una. Sin configurar usa el modelo principal, salvo que sea Auto.",
+  "1f66f418409de1d5": "Día y noche",
+  "b17fd4368ea151f6": [
+    [
+      "mode",
+      "select",
+      {
+        "daylight": "Apariencia: día y noche",
+        "light": "Apariencia: clara",
+        "other": "Apariencia: oscura",
+        "system": "Apariencia: sistema"
+      }
+    ]
+  ],
+  "6cbf80c6af91e148": ["Luz todo el día, ", ["timeZone"]],
+  "0269d2097ee461cb": ["Oscuro todo el día, ", ["timeZone"]],
+  "d3ed24a765874133": ["Luz diurna estimada de ", ["from"], " a ", ["to"]],
+  "d62c9d476544b035": ["Luz diurna aproximada de ", ["from"], " a ", ["to"], ", ", ["timeZone"]],
+  "0abb5cc47d534cb3": "Seguir la luz diurna estimada",
+  "cf1e1abe06049684": "Sigue la luz diurna estimada a partir de tu zona horaria.",
+  "4a5dc8e657b492ea": "apariencia claro oscuro sistema día noche luz diurna modo"
 }

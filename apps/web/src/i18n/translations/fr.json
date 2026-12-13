@@ -8485,17 +8485,6 @@
   ],
   "886648d451e3a22e": "L’aperçu est réservé à l’app desktop",
   "fec72c84a9e6ce6b": "Ouvrez Noli dans l’app desktop pour utiliser l’aperçu intégré.",
-  "ea57f4b5a0a6b25f": [
-    [
-      "mode",
-      "select",
-      {
-        "light": "Apparence : clair",
-        "other": "Apparence : sombre",
-        "system": "Apparence : système"
-      }
-    ]
-  ],
   "81f473568aa60ee9": ["Micro ", ["number"]],
   "a4f79a86f16abbaf": "La transcription vocale n’est pas prête.",
   "23b31ad724242aba": "Échec du traitement du micro.",
@@ -19201,7 +19190,6 @@
   "7faaa0f1c83fec5b": "secours agent fournisseur plus de quota nouveaux fils",
   "6d8e3d01a4c7a48f": "nouveau fil mode d’exécution par défaut supervisé approbations acceptation auto des modifications accès complet",
   "07b88f0e514ec75b": "Jeu de couleurs",
-  "814fc53dfb629524": "apparence clair sombre système mode",
   "8892e553d5365d77": "Thèmes",
   "3dd10a16cd11acfb": "apparence couleurs palette personnalisée importer",
   "72710f5a2462e0da": "couleurs bordures interface",
@@ -20971,5 +20959,25 @@
   "3fa1e61a957c69e0": "Elle a été installée depuis le paquet .deb. Installez le .deb plus récent sur cette machine, puis redémarrez son service.",
   "d235be95b37dbb40": "Coût le plus bas",
   "89080a23f56bfd52": "Utilise les quotas du forfait à un rythme qui tient jusqu’à la réinitialisation, puis une clé d’API à la fois, dans votre ordre.",
-  "371e1fea2117cdd5": "Les revues se lancent quand un agent en demande une. Non défini utilise le modèle principal, sauf s’il est sur Auto."
+  "371e1fea2117cdd5": "Les revues se lancent quand un agent en demande une. Non défini utilise le modèle principal, sauf s’il est sur Auto.",
+  "1f66f418409de1d5": "Jour et nuit",
+  "b17fd4368ea151f6": [
+    [
+      "mode",
+      "select",
+      {
+        "daylight": "Apparence : jour et nuit",
+        "light": "Apparence : clair",
+        "other": "Apparence : sombre",
+        "system": "Apparence : système"
+      }
+    ]
+  ],
+  "6cbf80c6af91e148": ["Jour toute la journée, ", ["timeZone"]],
+  "0269d2097ee461cb": ["Nuit toute la journée, ", ["timeZone"]],
+  "d3ed24a765874133": ["Jour estimé de ", ["from"], " à ", ["to"]],
+  "d62c9d476544b035": ["Jour approximatif de ", ["from"], " à ", ["to"], ", ", ["timeZone"]],
+  "0abb5cc47d534cb3": "Suivre la lumière du jour estimée",
+  "cf1e1abe06049684": "Suit la lumière du jour estimée d'après votre fuseau horaire.",
+  "4a5dc8e657b492ea": "apparence clair sombre système jour nuit lumière du jour mode"
 }

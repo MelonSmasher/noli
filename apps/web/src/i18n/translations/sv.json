@@ -8409,17 +8409,6 @@
   ],
   "886648d451e3a22e": "Förhandsvisning finns bara i skrivbordsappen",
   "fec72c84a9e6ce6b": "Öppna Noli i skrivbordsappen för att använda förhandsvisningen i appen.",
-  "ea57f4b5a0a6b25f": [
-    [
-      "mode",
-      "select",
-      {
-        "light": "Utseende: ljust",
-        "other": "Utseende: mörkt",
-        "system": "Utseende: system"
-      }
-    ]
-  ],
   "81f473568aa60ee9": ["Mikrofon ", ["number"]],
   "a4f79a86f16abbaf": "Rösttranskribering är inte förberedd.",
   "23b31ad724242aba": "Mikrofonbearbetningen misslyckades.",
@@ -19036,7 +19025,6 @@
   "7faaa0f1c83fec5b": "reserv agent leverantör slut på användning nya trådar fallback",
   "6d8e3d01a4c7a48f": "ny tråd standard körläge övervakad godkännanden godkänn ändringar automatiskt full åtkomst",
   "07b88f0e514ec75b": "Färgschema",
-  "814fc53dfb629524": "utseende ljust mörkt system läge",
   "8892e553d5365d77": "Teman",
   "3dd10a16cd11acfb": "utseende färger palett anpassad import",
   "72710f5a2462e0da": "färger kanter gränssnitt",
@@ -20779,5 +20767,25 @@
   "3fa1e61a957c69e0": "Den installerades från .deb-paketet. Installera den nyare .deb-filen på den datorn och starta sedan om dess tjänst.",
   "d235be95b37dbb40": "Lägsta kostnad",
   "89080a23f56bfd52": "Använder planens kvoter i en takt som räcker till återställningen och sedan en API-nyckel i taget, i din ordning.",
-  "371e1fea2117cdd5": "Granskningar körs när en agent ber om en. Inte angiven använder huvudmodellen, om den inte är Auto."
+  "371e1fea2117cdd5": "Granskningar körs när en agent ber om en. Inte angiven använder huvudmodellen, om den inte är Auto.",
+  "1f66f418409de1d5": "Dag och natt",
+  "b17fd4368ea151f6": [
+    [
+      "mode",
+      "select",
+      {
+        "daylight": "Utseende: dag och natt",
+        "light": "Utseende: ljust",
+        "other": "Utseende: mörkt",
+        "system": "Utseende: system"
+      }
+    ]
+  ],
+  "6cbf80c6af91e148": ["Ljust hela dagen, ", ["timeZone"]],
+  "0269d2097ee461cb": ["Mörkt hela dagen, ", ["timeZone"]],
+  "d3ed24a765874133": ["Uppskattat dagsljus ", ["from"], " till ", ["to"]],
+  "d62c9d476544b035": ["Ungefärligt dagsljus ", ["from"], " till ", ["to"], ", ", ["timeZone"]],
+  "0abb5cc47d534cb3": "Följ uppskattat dagsljus",
+  "cf1e1abe06049684": "Följer dagsljus som uppskattas utifrån din tidszon.",
+  "4a5dc8e657b492ea": "utseende ljust mörkt system dag natt dagsljus läge"
 }
