@@ -8,7 +8,7 @@ import {
   type AccountRecord,
   AccountsRpcError,
   accountDriverKind,
-  AuthAccessWriteScope,
+  AuthProvidersManageScope,
   type EnvironmentId,
   isMachineLocalAccountEndpoint,
 } from "@noli/contracts";
@@ -99,7 +99,7 @@ export function useEndpointAccountDraft(environmentId: EnvironmentId): EndpointA
   const canAdd = !saving && baseUrl.trim() !== "" && apiKey.trim() !== "";
 
   const add = async (): Promise<AccountRecord | null> => {
-    if (!canAdd || !readEnvironmentScope(environmentId, AuthAccessWriteScope)) return null;
+    if (!canAdd || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return null;
     const url = baseUrl.trim();
     if (!isEndpointBaseUrl(url)) {
       setError(gt`Enter an http or https URL, such as https://api.example.com/v1.`);

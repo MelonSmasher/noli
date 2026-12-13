@@ -1,5 +1,5 @@
 import {
-  AuthAccessWriteScope,
+  AuthProvidersManageScope,
   accountDriverKind,
   accountInstanceId,
   type EnvironmentId,
@@ -88,7 +88,7 @@ export function AccountsStep({
   const gt = useGT();
   const navigate = useNavigate();
   const addAccount = useAtomCommand(accounts.add, { reportFailure: false });
-  const canAdd = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  const canAdd = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const [adding, setAdding] = useState<ReadonlyMap<string, AddState>>(() => new Map());
   const [addedAny, setAddedAny] = useState(false);
   const controllersRef = useRef(new Set<AbortController>());

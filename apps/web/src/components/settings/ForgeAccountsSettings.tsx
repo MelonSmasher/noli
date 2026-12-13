@@ -256,6 +256,11 @@ export function ForgeAccountsSettings({
         </div>
       }
     >
+      {canManage ? null : (
+        <p className="px-4 py-3 text-sm text-muted-foreground">
+          {gt`This connection cannot add accounts.`}
+        </p>
+      )}
       {gitlabHost !== null ? (
         <form
           className="flex flex-wrap items-center gap-2 px-4 py-3"

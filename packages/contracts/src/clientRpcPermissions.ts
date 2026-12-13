@@ -35,6 +35,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.meshUpdateStatus]: AuthAccessWriteScope,
   [WS_METHODS.meshRequestUpdate]: AuthAccessWriteScope,
   [WS_METHODS.subscribeMeshStatus]: AuthAccessWriteScope,
+  // What this machine saw of its paired devices stays with the people at this machine.
+  [WS_METHODS.subscribeMeshPresence]: AuthAccessWriteScope,
   // A live reference lets one thread's agent read another thread: the bar of running a thread.
   [WS_METHODS.threadReferencesPrepare]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadReferencesDelegate]: AuthOrchestrationOperateScope,
@@ -49,14 +51,15 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.fleetSetTargets]: AuthSettingsWriteScope,
   [WS_METHODS.fleetSetClientSettings]: AuthSettingsWriteScope,
   [WS_METHODS.subscribeFleet]: AuthAccessReadScope,
-  // Accounts carry credentials, so only someone at this machine adds, changes or removes one.
-  [WS_METHODS.accountsAdd]: AuthAccessWriteScope,
-  [WS_METHODS.accountsUpdate]: AuthAccessWriteScope,
-  [WS_METHODS.accountsRemove]: AuthAccessWriteScope,
-  [WS_METHODS.accountsSignInStart]: AuthAccessWriteScope,
-  [WS_METHODS.accountsSignInWait]: AuthAccessWriteScope,
-  [WS_METHODS.accountsSignInCancel]: AuthAccessWriteScope,
-  [WS_METHODS.accountsSignInWithToken]: AuthAccessWriteScope,
+  // Accounts are a provider's credentials: a full-control controller can already run any
+  // command on this machine from its terminal, so withholding them would protect nothing.
+  [WS_METHODS.accountsAdd]: AuthProvidersManageScope,
+  [WS_METHODS.accountsUpdate]: AuthProvidersManageScope,
+  [WS_METHODS.accountsRemove]: AuthProvidersManageScope,
+  [WS_METHODS.accountsSignInStart]: AuthProvidersManageScope,
+  [WS_METHODS.accountsSignInWait]: AuthProvidersManageScope,
+  [WS_METHODS.accountsSignInCancel]: AuthProvidersManageScope,
+  [WS_METHODS.accountsSignInWithToken]: AuthProvidersManageScope,
   // Provider status already shows the signed-in identity to whoever may read orchestration.
   [WS_METHODS.accountsList]: AuthOrchestrationReadScope,
   // Replacing a binary the server runs is maintenance, as a server update is.

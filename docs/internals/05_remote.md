@@ -73,17 +73,44 @@ destination thread; a Mesh peer without such a grant is refused.
   journal. Clients and servers send reference calls only to environments that advertise
   `threadReferences` and helpers that report `context_api`.
 
-## Editors and SSH reach a paired machine through this one
+## What a Mesh controller may do on the paired machine
 
-"Open in editor" for a workspace on a paired machine runs on this machine's own server, never on
-the paired one, which would open the editor on its own desktop. This server keeps a managed
-OpenSSH alias per paired machine ([`MeshSsh`](../../apps/server/src/mesh/MeshSsh.ts)) whose
-ProxyCommand is `noli mesh ssh-proxy`, so the editor's SSH runs over the helper's `ssh_dial` and
-never names an address. The host key comes from the helper's `ssh_info` and is never re-pinned.
-A chat-only grant refuses SSH; that is not a lost pairing, so it never asks to pair again. The
-helper enforces SSH, but terminals, files and previews reach the server as RPCs, so its session
-for a chat-only controller also leaves out those scopes
-([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)).
+A full-control controller runs that machine as if seated there: threads, terminals, files,
+settings, its provider and forge accounts (add, sign in, remove) and its managed tools (install,
+update, roll back). Accounts are not withheld because its terminal can already run any command
+there. Who may reach that machine is not its to change: Mesh pairing and approval, fleet grants
+and keys, peer links and Mesh status stay behind `access:write`, which no Mesh session holds
+([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)). A chat-only controller
+gets neither accounts nor tools.
+
+## Editors, terminals and SSH reach a paired machine through this one
+
+"Open in editor" or "Terminal" for a workspace on a paired machine runs on this machine's own
+server, never on the paired one, which would open it on its own desktop. This server keeps a
+managed OpenSSH alias per paired machine ([`MeshSsh`](../../apps/server/src/mesh/MeshSsh.ts))
+whose ProxyCommand is `noli mesh ssh-proxy`, so the editor's SSH runs over the helper's `ssh_dial`
+and never names an address. The host key comes from the helper's `ssh_info` and is never
+re-pinned. A chat-only grant refuses SSH; that is not a lost pairing, so it never asks to pair
+again, and the alias goes while the pin stays. The helper enforces SSH, but terminals, files and
+previews reach the server as RPCs, so its session for a chat-only controller also leaves out
+those scopes ([`meshControllerScopes`](../../apps/server/src/mesh/MeshSessions.ts)).
+
+- **`~/.ssh/config` changes only with consent.** Editors run the system `ssh`, which reads only
+  `~/.ssh/config`, so the aliases need one marked block at its top (`Host noli-*`, an Include of
+  every home's `~/.ssh/noli/*/hosts.conf`, then `Host *`). It goes first because OpenSSH keeps the
+  first value it reads, so a user's `Host *` lower down cannot reach an alias. The server adds it
+  only after the user agrees (`ssh_config_consent`), and leaves a linked file, or a block moved
+  below the user's own lines, alone and shows the lines to paste. An editor that reads its own SSH
+  config file (VS Code's `remote.SSH.configFile`) never sees the aliases.
+- **One folder per Noli home.** Each home writes only `~/.ssh/noli/<hash of its state dir>/`, so
+  a desktop app and a headless install under one user never drop each other's aliases. A
+  cross-process lock on `~/.ssh/noli` serializes every write, and owner, links and hard links are
+  checked before each atomic replace.
+- **Alias names are stored, never recomputed.** The name is chosen when the key is first pinned
+  and kept beside the pin, so renaming a machine never breaks an editor's recent hosts.
+- **The ProxyCommand outlives the AppImage mount.** It runs the desktop's `noli` shim
+  (`NOLI_CLI_PATH`) when there is one, and the server rewrites the aliases from the stored pins at
+  start. SSH works only while this server runs anyway: the helper is its child.
 
 ## Desktop previews tunnel loopback
 

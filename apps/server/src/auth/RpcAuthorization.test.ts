@@ -1,4 +1,5 @@
 import {
+  AccountId,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
@@ -38,6 +39,7 @@ import {
   requiredScopeForDeviceList,
 } from "./RpcAuthorization.ts";
 import * as RpcAuthorization from "./RpcAuthorization.ts";
+import { meshControllerScopes } from "../mesh/MeshSessions.ts";
 
 describe("RPC authorization scopes", () => {
   it("declares exactly one scope for every RPC in the server group", () => {
@@ -763,5 +765,82 @@ it.effect("requires provider management to send /logout through chat", () =>
       "kept-attachments-edit",
       "manager",
     ]);
+  }).pipe(Effect.scoped),
+);
+
+it("gives full control the remote machine's accounts and keeps its access with the people there", () => {
+  const full = meshControllerScopes("control");
+  const chatOnly = meshControllerScopes("control_no_ssh");
+  for (const method of [
+    WS_METHODS.accountsAdd,
+    WS_METHODS.accountsUpdate,
+    WS_METHODS.accountsRemove,
+    WS_METHODS.accountsSignInStart,
+    WS_METHODS.accountsSignInWait,
+    WS_METHODS.accountsSignInCancel,
+    WS_METHODS.accountsSignInWithToken,
+    WS_METHODS.managedToolsInstall,
+    WS_METHODS.managedToolsRollback,
+    WS_METHODS.managedToolsCancel,
+  ]) {
+    const scope = requiredScopeForRpcMethod(method);
+    expect(full, method).toContain(scope);
+    expect(chatOnly, method).not.toContain(scope);
+  }
+  for (const method of [
+    WS_METHODS.meshUpdateStatus,
+    WS_METHODS.meshRequestUpdate,
+    WS_METHODS.subscribeMeshStatus,
+    WS_METHODS.subscribeMeshPresence,
+    WS_METHODS.fleetSetGrant,
+    WS_METHODS.fleetApproveKey,
+    WS_METHODS.fleetResolveConflict,
+    WS_METHODS.peerLinksLink,
+    WS_METHODS.peerLinksUnlink,
+    WS_METHODS.peerLinksAnswerRequest,
+  ]) {
+    expect(full, method).not.toContain(requiredScopeForRpcMethod(method));
+  }
+});
+
+it.effect("lets a full-control Mesh controller manage accounts but never who may reach here", () =>
+  Effect.gen(function* () {
+    const tested = [WS_METHODS.accountsSignInCancel, WS_METHODS.meshUpdateStatus] as const;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, (typeof tested)[number]> =>
+          !(tested as ReadonlyArray<string>).includes(tag),
+      ),
+    );
+    const cancelled: string[] = [];
+    const handlers = Layer.mergeAll(
+      group.toLayerHandler(WS_METHODS.accountsSignInCancel, ({ id }) =>
+        Effect.sync(() => {
+          cancelled.push(id);
+        }),
+      ),
+      group.toLayerHandler(WS_METHODS.meshUpdateStatus, () => Effect.die("unreachable")),
+    );
+    const account = { id: AccountId.make("0b9f6c1e-6a52-4f39-9a51-9d2d0f1f3c11") };
+    const full = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(handlers, RpcAuthorization.layer(meshControllerScopes("control"))),
+      ),
+    );
+    yield* full[WS_METHODS.accountsSignInCancel](account);
+    expect(cancelled).toEqual([account.id]);
+    expect(
+      yield* full[WS_METHODS.meshUpdateStatus]({ instanceId: "other" }).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthAccessWriteScope });
+
+    const chatOnly = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(handlers, RpcAuthorization.layer(meshControllerScopes("control_no_ssh"))),
+      ),
+    );
+    expect(
+      yield* chatOnly[WS_METHODS.accountsSignInCancel](account).pipe(Effect.flip),
+    ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+    expect(cancelled).toEqual([account.id]);
   }).pipe(Effect.scoped),
 );

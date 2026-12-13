@@ -19,7 +19,6 @@ import {
   type AcpRegistrySearchAgent,
   accountInstanceId,
   apiKeyKindForDriver,
-  AuthAccessWriteScope,
   AuthProvidersManageScope,
   ProviderInstanceId,
   ProviderDriverKind,
@@ -413,7 +412,7 @@ export function AddProviderInstanceDialog({
   const addAccount = useAtomCommand(accounts.add);
   const handleAddAccount = async () => {
     if (signInKind === undefined || isSaving || createdInstanceId) return;
-    if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
+    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setIsSaving(true);
     const result = await addAccount({ environmentId, input: { kind: signInKind } });
     setIsSaving(false);
@@ -429,7 +428,7 @@ export function AddProviderInstanceDialog({
   const handleAddApiKeyAccount = async () => {
     const apiKey = apiKeyDraft?.trim() ?? "";
     if (apiKeyKind === undefined || apiKey.length === 0 || isSaving || createdInstanceId) return;
-    if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) return;
+    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setIsSaving(true);
     const result = await addAccount({
       environmentId,
@@ -868,6 +867,13 @@ export function AddProviderInstanceDialog({
                     <T>This driver has no required configuration. You can add the instance now.</T>
                   </p>
                 </div>
+              ) : null}
+              {wizardStep === 0 &&
+              !canAddAccount &&
+              (isEndpointDriver || signInKind !== undefined || apiKeyKind !== undefined) ? (
+                <p className="text-sm text-muted-foreground">
+                  {gt`This connection cannot add accounts.`}
+                </p>
               ) : null}
             </WizardPanel>
 

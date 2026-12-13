@@ -1,4 +1,4 @@
-import type { PreparedConnection } from "@noli/client-runtime/connection";
+import { isMeshConnectionTarget, type PreparedConnection } from "@noli/client-runtime/connection";
 import type { EnvironmentId } from "@noli/contracts";
 import { isLoopbackHost } from "@noli/shared/preview";
 
@@ -8,7 +8,10 @@ import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { readPreparedConnection } from "../../state/session";
 
 export const isLocalConnection = (connection: PreparedConnection | null) =>
-  connection !== null && isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
+  connection !== null &&
+  // A Mesh route is a loopback bridge on this machine to a server on another one.
+  !isMeshConnectionTarget(connection.target) &&
+  isLoopbackHost(new URL(connection.httpBaseUrl).hostname);
 
 const isLocalEnvironment = (environmentId: EnvironmentId) =>
   isLocalConnection(readPreparedConnection(environmentId));

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -7,10 +8,17 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Switch } from "../components/ui/switch";
 import { SettingsRow, SettingsSection } from "../components/settings/settingsLayout";
+import { useSettingsScope } from "../components/settings/SettingsScopeContext";
+import { EnvironmentScopeMenu } from "../components/settings/SettingsScopeSentence";
+import type { SettingsScopeSearch } from "../components/settings/settingsScope";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { randomUUID } from "../lib/utils";
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
-import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  type EnvironmentPresentation,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { formatRelativeTimeLabel } from "../timestampFormat";
@@ -37,28 +45,32 @@ const managedToolsSettingsWriteAtom = environmentAtomList(
   serverEnvironment.updateSettings.permissionAtom,
 );
 
-/** Keys the requests this window has in flight, one per tool per machine. */
-const pendingKey = (target: Pick<ManagedToolUpdateTarget, "environmentId" | "tool">) =>
-  `${target.environmentId}:${target.tool}`;
+type ManagedToolTarget = Pick<ManagedToolUpdateTarget, "environmentId" | "tool">;
 
-/** Settings > About: the server-managed tools on this machine and on every connected one. */
+/** Keys the requests this window has in flight, one per tool per machine. */
+const pendingKey = (target: ManagedToolTarget) => `${target.environmentId}:${target.tool}`;
+
+/**
+ * Settings > About: the server-managed tools on every connected machine, or on the one the
+ * settings scope's machine picks.
+ */
 export function ManagedToolsSettingsSection() {
   const gt = useGT();
-  const messages = useMessages();
-  const now = Date.parse(`${useNowMinute()}:00Z`);
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const served = environments
-    .filter(
-      (environment) =>
-        environment.connection.phase === "connected" &&
-        environment.serverConfig?.environment.capabilities.managedTools === true,
-    )
+  const { search, selectScope } = useSettingsScope();
+  const toolEnvironments = environments
+    .filter((environment) => environment.serverConfig?.environment.capabilities.managedTools)
     .toSorted(
       (a, b) =>
         Number(b.environmentId === primaryEnvironmentId) -
         Number(a.environmentId === primaryEnvironmentId),
     );
+  const served = toolEnvironments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      (search.machine === undefined || environment.environmentId === search.machine),
+  );
   const idsKey = environmentIdsKey(served.map((environment) => environment.environmentId));
   const states = useAtomValue(managedToolsStatesAtom(idsKey));
   const maintain = useAtomValue(managedToolsMaintainAtom(idsKey));
@@ -71,8 +83,7 @@ export function ManagedToolsSettingsSection() {
     serverEnvironment.updateSettings,
     gt`Change automatic tool checks`,
   );
-  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const [checking, setChecking] = useState(false);
+  if (toolEnvironments.length === 0) return null;
 
   const machines: ManagedToolsMachine[] = served.map((environment, index) => {
     const result = states[index];
@@ -86,21 +97,68 @@ export function ManagedToolsSettingsSection() {
       canMaintain: maintain[index] === true,
     };
   });
-  if (machines.length === 0) return null;
+  return (
+    <ManagedToolsSettingsView
+      machines={machines}
+      environments={toolEnvironments}
+      selectedMachine={search.machine}
+      onSelectMachine={selectScope}
+      writableIds={served.flatMap((environment, index) =>
+        settingsWrite[index] === true ? [environment.environmentId] : [],
+      )}
+      onCheck={(environmentId) => check({ environmentId, input: {} })}
+      onSetAutomatic={(environmentId, enabled) =>
+        updateSettings({ environmentId, input: { patch: { managedToolChecks: enabled } } })
+      }
+      onInstall={(target) =>
+        install({
+          environmentId: target.environmentId,
+          input: { tool: target.tool, offerId: target.offerId, operationId: randomUUID() },
+        })
+      }
+      onRollback={(target) =>
+        rollback({ environmentId: target.environmentId, input: { tool: target.tool } })
+      }
+      onCancel={(target) =>
+        cancel({ environmentId: target.environmentId, input: { tool: target.tool } })
+      }
+    />
+  );
+}
+
+export function ManagedToolsSettingsView(props: {
+  /** The machines shown: every connected one, or the one picked. */
+  readonly machines: ReadonlyArray<ManagedToolsMachine>;
+  /** Every machine that manages tools, offered by the machine picker. */
+  readonly environments: ReadonlyArray<EnvironmentPresentation>;
+  readonly selectedMachine: string | undefined;
+  readonly onSelectMachine: (next: SettingsScopeSearch) => void;
+  /** Machines where this connection may turn automatic checks on or off. */
+  readonly writableIds: ReadonlyArray<EnvironmentId>;
+  readonly onCheck: (environmentId: EnvironmentId) => Promise<unknown>;
+  readonly onSetAutomatic: (environmentId: EnvironmentId, enabled: boolean) => Promise<unknown>;
+  readonly onInstall: (target: ManagedToolUpdateTarget) => Promise<unknown>;
+  readonly onRollback: (target: ManagedToolTarget) => Promise<unknown>;
+  readonly onCancel: (target: ManagedToolTarget) => Promise<unknown>;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [checking, setChecking] = useState(false);
+  const { machines, writableIds } = props;
   const multipleMachines = machines.length > 1;
   const groups = managedToolGroups(machines, messages);
   const reporting = machines.filter((machine) => machine.state !== null);
   const automatic = reporting.map((machine) => machine.state?.automaticChecks === true);
   const automaticChecked = automatic.length > 0 && automatic.every(Boolean);
   const automaticMixed = automatic.some(Boolean) && !automaticChecked;
-  const writableIds = served.flatMap((environment, index) =>
-    settingsWrite[index] === true ? [environment.environmentId] : [],
-  );
   const lastChecked = lastManagedToolsCheck(machines);
   const anyChecking =
     checking || reporting.some((machine) => machine.state?.tools.some((tool) => tool.checking));
 
-  const track = async (key: string, run: () => Promise<unknown>) => {
+  const track = async (target: ManagedToolTarget, run: () => Promise<unknown>) => {
+    const key = pendingKey(target);
     setPending((current) => new Set(current).add(key));
     await run();
     setPending((current) => {
@@ -110,22 +168,34 @@ export function ManagedToolsSettingsSection() {
     });
   };
   const installOffer = (target: ManagedToolUpdateTarget) =>
-    track(pendingKey(target), () =>
-      install({
-        environmentId: target.environmentId,
-        input: { tool: target.tool, offerId: target.offerId, operationId: randomUUID() },
-      }),
-    );
+    track(target, () => props.onInstall(target));
   const checkAll = async () => {
     setChecking(true);
-    await Promise.all(
-      machines.map((machine) => check({ environmentId: machine.environmentId, input: {} })),
-    );
+    await Promise.all(machines.map((machine) => props.onCheck(machine.environmentId)));
     setChecking(false);
   };
 
   return (
-    <SettingsSection id="managed-tools" title={gt`Tools`}>
+    <SettingsSection
+      id="managed-tools"
+      title={gt`Tools`}
+      headerAction={
+        props.environments.length > 1 ? (
+          <EnvironmentScopeMenu
+            value={{ machine: props.selectedMachine }}
+            groups={[]}
+            environments={props.environments}
+            singleEnvironment={false}
+            onChange={props.onSelectMachine}
+          />
+        ) : null
+      }
+    >
+      {machines.length === 0 ? (
+        <p className="px-4 py-3 text-sm text-muted-foreground">
+          {gt`Reconnect this machine to manage its tools.`}
+        </p>
+      ) : null}
       <SettingsRow
         title={gt`Check for tool updates`}
         description={
@@ -141,7 +211,7 @@ export function ManagedToolsSettingsSection() {
           <Button
             size="sm"
             variant="outline"
-            disabled={anyChecking}
+            disabled={anyChecking || machines.length === 0}
             onClick={() => void checkAll()}
           >
             <T>Check now</T>
@@ -151,7 +221,13 @@ export function ManagedToolsSettingsSection() {
       <SettingsRow
         title={gt`Check automatically`}
         description={gt`Look for new releases of the tools Noli runs. A release installs only when you choose it.`}
-        status={automaticMixed ? gt`Mixed across machines` : undefined}
+        status={
+          automaticMixed
+            ? gt`Mixed across machines`
+            : reporting.length > 0 && writableIds.length === 0
+              ? gt`This connection cannot change this setting.`
+              : undefined
+        }
         control={
           <Switch
             checked={automaticChecked}
@@ -159,10 +235,7 @@ export function ManagedToolsSettingsSection() {
             onCheckedChange={(checked) =>
               void Promise.all(
                 writableIds.map((environmentId) =>
-                  updateSettings({
-                    environmentId,
-                    input: { patch: { managedToolChecks: Boolean(checked) } },
-                  }),
+                  props.onSetAutomatic(environmentId, Boolean(checked)),
                 ),
               )
             }
@@ -203,29 +276,20 @@ export function ManagedToolsSettingsSection() {
           }
         >
           <ul className="divide-y divide-border/60 pb-2">
-            {group.rows.map((row) => (
-              <ManagedToolMachineRow
-                key={row.environmentId}
-                row={row}
-                showMachine={multipleMachines}
-                busy={pending.has(
-                  pendingKey({ environmentId: row.environmentId, tool: group.tool }),
-                )}
-                onInstall={(offerId) =>
-                  void installOffer({ environmentId: row.environmentId, tool: group.tool, offerId })
-                }
-                onRollback={() =>
-                  void track(
-                    pendingKey({ environmentId: row.environmentId, tool: group.tool }),
-                    () =>
-                      rollback({ environmentId: row.environmentId, input: { tool: group.tool } }),
-                  )
-                }
-                onCancel={() =>
-                  void cancel({ environmentId: row.environmentId, input: { tool: group.tool } })
-                }
-              />
-            ))}
+            {group.rows.map((row) => {
+              const target = { environmentId: row.environmentId, tool: group.tool };
+              return (
+                <ManagedToolMachineRow
+                  key={row.environmentId}
+                  row={row}
+                  showMachine={multipleMachines}
+                  busy={pending.has(pendingKey(target))}
+                  onInstall={(offerId) => void installOffer({ ...target, offerId })}
+                  onRollback={() => void track(target, () => props.onRollback(target))}
+                  onCancel={() => void props.onCancel(target)}
+                />
+              );
+            })}
           </ul>
         </SettingsRow>
       ))}
@@ -248,6 +312,10 @@ function ManagedToolMachineRow(props: {
   const offer = status.offer;
   const installed = status.active?.version ?? null;
   const disabled = props.busy || !row.canMaintain;
+  const hasAction =
+    row.running !== null ||
+    (offer !== null && row.action !== null) ||
+    (row.canRollback && status.previous !== null);
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2 text-xs">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -268,6 +336,11 @@ function ManagedToolMachineRow(props: {
             {row.action === "repair"
               ? gt`Reinstall ${{ version: offer.version }} to repair it.`
               : gt`Version ${{ version: offer.version }} is available.`}
+          </span>
+        ) : null}
+        {hasAction && !row.canMaintain ? (
+          <span className="text-muted-foreground">
+            {gt`This connection cannot install or update tools on ${{ machine: row.machineLabel }}.`}
           </span>
         ) : null}
         {row.failure ? (
