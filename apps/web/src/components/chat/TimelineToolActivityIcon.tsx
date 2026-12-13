@@ -4,7 +4,6 @@ import { getProjectFaviconCacheKey } from "@noli/shared/projectFavicon";
 import { use, useState } from "react";
 import { NoliWordmark } from "../NoliWordmark";
 import {
-  BotIcon,
   BrainIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -22,6 +21,7 @@ import {
   XIcon,
   ZapIcon,
 } from "lucide-react";
+import { GhostIcon } from "../brand/GhostIcon";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
 import { TimelineRowCtx } from "./timelineRowContext";
@@ -201,7 +201,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "pull-request":
       return <PullRequestGlyph.pullRequest className={className} aria-hidden />;
     case "bot":
-      return <BotIcon className={className} aria-hidden />;
+      return <GhostIcon className={className} aria-hidden />;
     case "brain":
       return <BrainIcon className={className} aria-hidden />;
     case "browser":

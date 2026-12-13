@@ -50,7 +50,6 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  Bot,
   CircleDotIcon,
   Smartphone,
   ChevronDown,
@@ -66,6 +65,7 @@ import {
   VolumeOffIcon,
   WorkflowIcon,
 } from "lucide-react";
+import { GhostIcon } from "./brand/GhostIcon";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -465,7 +465,7 @@ function RightPanelEmptyState(props: {
           {
             label: msg("Subagents"),
             description: msg("Watch and open subagents running for this thread."),
-            icon: Bot,
+            icon: GhostIcon,
             shortcut: "A",
             available: props.subagentsAvailable,
             disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.subagents),
@@ -784,7 +784,7 @@ function SurfaceIcon({
     case "subagents":
       return (
         <>
-          <Bot className="size-3 shrink-0" />
+          <GhostIcon className="size-3 shrink-0" />
           {subagentsStatus ? (
             <span
               className={cn(
@@ -839,7 +839,7 @@ function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId:
     props.environmentId === null ? null : scopeThreadRef(props.environmentId, props.threadId),
   );
   const state = sideChatTabState(shell);
-  const Icon = shell !== null && shell.lineage.sideChat !== true ? Bot : MessagesSquare;
+  const Icon = shell !== null && shell.lineage.sideChat !== true ? GhostIcon : MessagesSquare;
   return (
     <>
       <Icon className="size-3 shrink-0" />
@@ -1426,7 +1426,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       ? [
           {
             label: msg("Subagents"),
-            icon: Bot,
+            icon: GhostIcon,
             shortcut: "A",
             available: props.subagentsAvailable === true,
             disabledReason: messages(SURFACE_DISABLED_REASONS.subagents),

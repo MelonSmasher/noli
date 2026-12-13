@@ -38,12 +38,12 @@ import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
   ArrowUpRightIcon,
-  BotIcon,
   ChevronDownIcon,
   GitBranchIcon,
   GitForkIcon,
   SquareIcon,
 } from "lucide-react";
+import { GhostIcon } from "../brand/GhostIcon";
 import { createContext, Fragment, use, useState, type ReactNode } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
@@ -621,7 +621,7 @@ function SubagentRowItem(props: {
               <ThreadRelationshipIcon
                 driver={driver}
                 provider={provider}
-                fallbackIcon={BotIcon}
+                fallbackIcon={GhostIcon}
                 status={status}
               />
             </span>
@@ -892,7 +892,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
           </>
         ) : (
           <>
-            <BotIcon aria-hidden className="size-6 text-muted-foreground/60" />
+            <GhostIcon aria-hidden className="size-6 text-muted-foreground/60" />
             <p className="text-sm font-medium">
               {familyReadState === "failed" ? (
                 <T>Could not load subagents</T>

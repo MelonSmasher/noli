@@ -44,7 +44,6 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
-  BotIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -64,6 +63,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
+import { GhostIcon } from "../brand/GhostIcon";
 import {
   memo,
   Fragment,
@@ -1505,7 +1505,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         side="top"
         label={subagentsLabel}
       >
-        <BotIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        <GhostIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;

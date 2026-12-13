@@ -60,7 +60,6 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AppWindowIcon,
   ArrowLeftIcon,
-  BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -101,6 +100,7 @@ import {
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
+import { GhostIcon } from "./brand/GhostIcon";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
@@ -1724,7 +1724,7 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["subagents", "agents", "lineage", "delegated", "children", "panel"],
       title: gt`Show subagents`,
       disabled: !hasSubagents,
-      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      icon: <GhostIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "subagents");
       },

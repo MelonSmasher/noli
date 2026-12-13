@@ -47,7 +47,6 @@ import * as DateTime from "effect/DateTime";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowRightIcon,
-  BotIcon,
   ChevronDownIcon,
   CornerLeftUpIcon,
   GitForkIcon,
@@ -58,6 +57,7 @@ import {
   SquareIcon,
   UnplugIcon,
 } from "lucide-react";
+import { GhostIcon } from "../brand/GhostIcon";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { MessageResolver } from "~/i18n/messages";
@@ -201,7 +201,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
             else setUncontrolledExpanded(next);
           }}
         >
-          <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+          <GhostIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
           <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
             {props.label}
           </span>
@@ -366,7 +366,7 @@ function RemoteSubagentRow(props: {
             driver={props.provider?.driver}
             provider={props.provider}
             anyInstanceBadge={props.anyInstanceBadge}
-            fallbackIcon={BotIcon}
+            fallbackIcon={GhostIcon}
             status={status}
           />
           <span className="min-w-0 flex-1">
@@ -884,7 +884,7 @@ export function ThreadRelationshipsPanel(props: {
     const RelationshipIcon = isParent
       ? CornerLeftUpIcon
       : isSubagent
-        ? BotIcon
+        ? GhostIcon
         : node?.thread?.lineage.sideChat === true
           ? MessagesSquareIcon
           : GitForkIcon;

@@ -74,7 +74,6 @@ import type { CodexArtifactTemplate } from "@noli/shared/codexArtifactTemplates"
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
   ArrowRightIcon,
-  BotIcon,
   CircleAlertIcon,
   MessageSquareIcon,
   MessagesSquareIcon,
@@ -82,6 +81,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
 } from "lucide-react";
+import { GhostIcon } from "../brand/GhostIcon";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
 import { ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -1441,7 +1441,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 ? parentThreadLink.title
                 : gt`${{ title: parentThreadLink.title }} on ${{ environment: parentThreadLink.environmentLabel }}`
             }
-            icon={parentThreadLink.sideChat ? MessagesSquareIcon : BotIcon}
+            icon={parentThreadLink.sideChat ? MessagesSquareIcon : GhostIcon}
             {...(parentThreadLink.open === undefined
               ? {}
               : {

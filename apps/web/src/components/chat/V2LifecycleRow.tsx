@@ -49,7 +49,6 @@ import {
 } from "@noli/contracts";
 import type { TimestampFormat } from "@noli/contracts/settings";
 import {
-  BotIcon,
   ChevronRightIcon,
   CircleStopIcon,
   ArrowRightLeftIcon,
@@ -60,6 +59,7 @@ import {
   MessageSquareIcon,
   WandIcon,
 } from "lucide-react";
+import { GhostIcon } from "../brand/GhostIcon";
 
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -299,7 +299,7 @@ function SubagentAvatar({
           iconClassName="size-3.5"
         />
       ) : (
-        <BotIcon className="size-3.5 text-muted-foreground" />
+        <GhostIcon className="size-3.5 text-muted-foreground" />
       )}
       {status ? (
         <span
