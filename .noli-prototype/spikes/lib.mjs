@@ -75,6 +75,16 @@ export const PINS = {
       },
     },
   },
+  // The 2.x npm wrapper runs a postinstall script; the platform package is the binary alone.
+  opencode: {
+    version: "2.5.1",
+    npm: {
+      "linux-x64": "@opencode/cli-linux-x64",
+      "linux-arm64": "@opencode/cli-linux-arm64",
+      "darwin-arm64": "@opencode/cli-darwin-arm64",
+      "darwin-x64": "@opencode/cli-darwin-x64",
+    },
+  },
 };
 
 // Variables a client must never inherit (port plan 6.8; task rules).
@@ -508,6 +518,7 @@ export async function install(tool, { platform = PLATFORM, root = TOOLS } = {}) 
     claude: ["claude", "claude.exe"],
     codex: ["codex"],
     antigravity: ["antigravity"],
+    opencode: ["opencode", "opencode.exe"],
   }[tool];
   const found = await findExecutable(directory, names);
   if (!found) throw new Error(`${tool}: executable not found after extraction`);

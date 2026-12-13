@@ -611,6 +611,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
     {
       name: "an out-of-funds provider.quota (402)",
       failureClass: "provider_error",
+      reasons: { running: "transient", ended: "other" },
       error: {
         type: "provider.quota",
         message: "Upstream request failed: Insufficient account funds",
@@ -620,6 +621,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
     {
       name: "a provider.quota usage window (429)",
       failureClass: "usage_limit",
+      reasons: { running: "usage_limit", ended: "usage_limit" },
       error: {
         type: "provider.quota",
         message: "Subscription quota exceeded.",
@@ -635,13 +637,14 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
     {
       name: "a provider.rate-limit failure (429)",
       failureClass: "usage_limit",
+      reasons: { running: "usage_limit", ended: "usage_limit" },
       error: {
         type: "provider.rate-limit",
         message: "Rate limit exceeded: free-models-per-min.",
         status: 429,
       },
     },
-  ] as const)("classifies $name as $failureClass", ({ error, failureClass }) =>
+  ] as const)("classifies $name as $failureClass", ({ error, failureClass, reasons }) =>
     Effect.gen(function* () {
       const { runtime, thread } = yield* resumed([
         out("session.prompt", { sessionID: SESSION, text: "<any>" }),
@@ -664,12 +667,19 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
       const seen = yield* Fiber.join(collected);
       assert.deepInclude(errorRows(seen)[0], {
         status: "running",
-        failure: { class: failureClass, code: error.type, message: error.message, retryable: true },
+        failure: {
+          class: failureClass,
+          reason: reasons.running,
+          code: error.type,
+          message: error.message,
+          retryable: true,
+        },
       });
       const ended = seen.find((event) => event.type === "turn.terminal");
       assert.equal(ended?.status, "failed");
       assert.deepEqual(ended?.failure, {
         class: failureClass,
+        reason: reasons.ended,
         code: error.type,
         message: error.message,
         retryable: null,
@@ -698,6 +708,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
         assert.equal(ended?.status, "failed");
         assert.deepEqual(ended?.failure, {
           class: "usage_limit",
+          reason: "usage_limit",
           code: "provider.unknown",
           message,
           retryable: null,
@@ -4266,6 +4277,7 @@ it.layer(Layer.merge(McpProviderSessions.layer, NodeCrypto.layer))("OpenCode2 ad
     });
   const retrying = {
     class: "usage_limit",
+    reason: "usage_limit",
     message: rateLimited.message,
     code: rateLimited.type,
     retryable: true,

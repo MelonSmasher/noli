@@ -332,11 +332,11 @@ T3's driver also offers an API key and two Google Cloud sign-ins for this client
 - **No import.** A managed home starts empty. Nothing is read from an existing `~/.claude`, `~/.codex` or any other user home, and the user signs in through Noli.
 - **Defaults Noli sets in every managed home:** the client's own updater off and its telemetry off. Where the client allows it, its retries are left to Noli. Noli does this for Claude Code today with `DISABLE_AUTOUPDATER=1` and `CLAUDE_CODE_MAX_RETRIES=0`.
 
-**Removal.** Do it with the base replay in M0; it is deletion.
+**Hidden, not removed (revised 2026-12-12).** M0 deleted these packages; the owner then chose to keep them as upstream ships them, so the renamed base carries them again and the allowlist above hides them. Their sizes, for scale:
 
-| Remove                                                                                                        | Non-test lines |
+| Hidden                                                                                                        | Non-test lines |
 | ------------------------------------------------------------------------------------------------------------- | -------------- |
-| `packages/provider-opencode`                                                                                  | 18.0k          |
+| `packages/provider-opencode` (next to be qualified)                                                           | 18.0k          |
 | `packages/provider-cursor` (Grok Build)                                                                       | 11.4k          |
 | `packages/provider-pi`                                                                                        | 8.1k           |
 | `packages/provider-acp-registry` and its settings UI (`AcpRegistrySearchStep`, `AcpSessionManagementSection`) | 7.4k           |
@@ -345,10 +345,8 @@ T3's driver also offers an API key and two Google Cloud sign-ins for this client
 | `packages/provider-kiro`                                                                                      | 1.5k           |
 
 - Keep `packages/provider-acp`. Antigravity runs over it.
-- `apps/server` imports each of the four newly removed packages in 6 to 10 files, and `packages/client-runtime` in one. Those references go with them.
-- No handling is kept for threads on a removed driver. Every install is clean (section 16), so no such thread exists; T3's retired-Grok readability code goes with the rest.
-- Done in M0: the dev replay provider (`devReplay`), the scenarios and the prototype's local ACP test agent run on a test-only driver, `localAcp`, in `packages/provider-testing/src/localAcp/`. The server builds its instances only on a dev server or with `NOLI_TEST_DRIVERS=1`, and Settings offers it only when the server reports `testDrivers`. The ACP Registry's generic session management (list, import, delete ACP sessions) survives under the names `AcpSessions` and `server.*AcpSession*`, for `localAcp`.
-- Each removed package turns later upstream edits to it into deletion conflicts. The rename script deletes them from every renamed upstream release, so those conflicts never arise (section 14).
+- Done in M0: the dev replay provider (`devReplay`), the scenarios and the prototype's local ACP test agent run on a test-only driver, `localAcp`, in `packages/provider-testing/src/localAcp/`. The server builds its instances only on a dev server or with `NOLI_TEST_DRIVERS=1`, and Settings offers it only when the server reports `testDrivers`. The ACP Registry's generic session management (list, import, delete ACP sessions) survives under the names `AcpSessions` and `server.*AcpSession*`, for `localAcp`, beside upstream's restored ACP Registry methods.
+- Upstream edits to the hidden packages now merge cleanly, since the fork never edits them.
 
 ### 5.7 Noli identity (workstream B)
 
@@ -906,7 +904,7 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 - `noli-forge`, Tasks and their approval journal (section 7).
 - The gateway's request path: protocol translation, the execution engine, the ledger, native clients as inference workers (section 2).
 - OMP and everything bound to it: the adapter, the managed OMP runtime, bridge updates, native settings sync, the advisor and tool-report consent (section 5.6).
-- T3's OpenCode, Pi and ACP-registry drivers (section 5.6).
+- T3's Pi and ACP-registry drivers stay hidden (section 5.6); OpenCode is the next harness to qualify.
 - The Tauri shell, the WebKit runtime build and the Svelte UI.
 - `noli-client-mobile` and the Noli wire protocol.
 

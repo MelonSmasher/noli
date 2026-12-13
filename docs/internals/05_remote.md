@@ -50,6 +50,29 @@ side lists and revokes it in Sharing & access like any other session, and owns i
   A link session issued over the ingress is bound to the controller that signed in (a signed
   claim) and refused from any other.
 
+## Thread references are grants, not links
+
+A thread reference lets the agent of one thread read another thread's history, on this machine or
+a paired one, without a peer link or pairing. The source machine issues a grant
+([`ThreadReferences`](../../apps/server/src/references/ThreadReferences.ts)) for exactly one
+destination thread; a Mesh peer without such a grant is refused.
+
+- **The grant counts only once its message reached the agent.** It becomes usable when a message
+  in the destination thread carrying its `referenceId` reached the provider; an unsent grant
+  expires after ten minutes. Revocation is final and cancels reads in flight.
+- **The source re-checks every request.** The requesting helper must be the grant's destination
+  machine (the helper pins that identity), the source thread must still exist and not be archived,
+  and the controller that asked must still be on the same pairing generation. A new generation
+  revokes every grant that controller issued.
+- **Requests arrive on their own socket.** The helper relays them to
+  [`MeshContextIngress`](../../apps/server/src/mesh/MeshContextIngress.ts) on
+  `mesh-ingress.sock.context`, which serves four scoped operations (inspect, check, confirm, read)
+  and nothing else of the server. Histories travel in chunks under the helper's response cap,
+  checked by digest, bounded in total.
+- **Grants are per machine pair.** They live in the fleet database but never enter the fleet
+  journal. Clients and servers send reference calls only to environments that advertise
+  `threadReferences` and helpers that report `context_api`.
+
 ## Editors and SSH reach a paired machine through this one
 
 "Open in editor" for a workspace on a paired machine runs on this machine's own server, never on
