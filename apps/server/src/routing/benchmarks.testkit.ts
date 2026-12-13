@@ -1,8 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests sign their own synthetic documents.
 import * as NodeCrypto from "node:crypto";
 
-/** A publisher row; `overrides` replace any field. */
-export const benchmarkRow = (overrides: Record<string, unknown>) => ({
+/** A publisher row; `overrides` replace any field or add the optional cache prices. */
+export const benchmarkRow = (
+  overrides: Record<string, unknown> & {
+    readonly cacheReadPrice?: number | null;
+    readonly cacheWritePrice?: number | null;
+  },
+) => ({
   context: 200000,
   cost: 0.5,
   costTotal: null,

@@ -178,6 +178,40 @@ describe("Prices", () => {
     }).pipe(Effect.provide(layerPrices())),
   );
 
+  it.effect("a feed card carries the feed's cache rates, so cache tokens price as known", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000);
+      const prices = yield* Prices.Prices;
+      const feed = yield* BenchmarkFeed.BenchmarkFeed;
+      const original = yield* prices.priceAt(MODEL, 1_000);
+
+      yield* TestClock.setTime(2_000);
+      yield* feed.adopt(
+        signed([
+          benchmarkRow({
+            inputPrice: 5,
+            outputPrice: 25,
+            cacheReadPrice: 0.5,
+            cacheWritePrice: 6.25,
+          }),
+        ]),
+      );
+      const cached = yield* prices.priceAt(MODEL, 2_000);
+      expect(cached?.card).toMatchObject({
+        source: "feed",
+        rates: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+      });
+      expect(Prices.costOf(cached, { ...tokens, cacheRead: 50_000, cacheWrite: 2_000 })).toEqual({
+        status: "known",
+        costMicros: 1_000 * 5 + 100 * 25 + 50_000 * 0.5 + 2_000 * 6.25,
+        cardId: cached?.card.id,
+      });
+      // New rates are a new card; earlier usage keeps the card it was priced with.
+      expect(cached?.card.id).not.toBe(original?.card.id);
+      expect(yield* prices.priceAt(MODEL, 1_999)).toEqual(original);
+    }).pipe(Effect.provide(layerPrices())),
+  );
+
   it.effect("a forged document is refused and the last good prices stay in force", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000);

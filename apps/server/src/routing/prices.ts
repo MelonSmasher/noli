@@ -189,8 +189,8 @@ export const make = Effect.gen(function* () {
                 {
                   input: price.inputPerMillion,
                   output: price.outputPerMillion,
-                  cacheRead: null,
-                  cacheWrite: null,
+                  cacheRead: price.cacheReadPerMillion,
+                  cacheWrite: price.cacheWritePerMillion,
                 },
                 "feed",
               );

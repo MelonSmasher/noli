@@ -36,6 +36,8 @@ import * as Semaphore from "effect/Semaphore";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import { formatMalformedUsageWarning } from "@noli/shared/usageFormat";
 import * as ServerConfig from "../config.ts";
+import * as BenchmarkFeed from "../routing/BenchmarkFeed.ts";
+import * as Benchmarks from "../routing/benchmarks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
 import type { ProviderDriver } from "@noli/provider-core/server/driver";
@@ -56,7 +58,8 @@ import {
   type PreAggregatedFileRollup,
 } from "./usageAggregation.ts";
 import * as JudgeUsage from "./JudgeUsage.ts";
-import { createOverrideRateTable, parseRateTable, type RateTable } from "./usagePricing.ts";
+import { feedRateTable } from "./feedRates.ts";
+import { createOverrideRateTable } from "./usagePricing.ts";
 import { piLaunchSessionDir } from "@noli/provider-pi/server/usage";
 import {
   DESKTOP_HOST_SCOPE_ENV,
@@ -129,19 +132,12 @@ function grokInstanceEnabled(
   );
 }
 
-const RatesCacheFile = Schema.Struct({
-  fetchedAtMs: Schema.Number,
-  document: Schema.Unknown,
-});
-const decodeRatesCache = Schema.decodeUnknownEffect(Schema.fromJsonString(RatesCacheFile));
-
 const PersistedSummaryCacheFile = Schema.Struct({
   version: Schema.Literal(1),
   contractVersion: Schema.Number,
   scanCacheSize: Schema.Number,
   scanCacheMtimeMs: Schema.Number,
-  ratesCacheSize: Schema.Number,
-  ratesCacheMtimeMs: Schema.Number,
+  ratesSnapshotId: Schema.String,
   entries: Schema.Array(
     Schema.Struct({
       key: Schema.String,
@@ -295,6 +291,8 @@ export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* ServerSettings.ServerSettingsService;
   const judgeUsage = yield* JudgeUsage.JudgeUsage;
+  const snapshots = yield* Benchmarks.BenchmarkSnapshots;
+  const feed = yield* BenchmarkFeed.BenchmarkFeed;
   const hostEnvironment = yield* HostProcess.Environment;
   const hostPlatform = yield* HostProcess.Platform;
   const hostScope = hostEnvironment[DESKTOP_HOST_SCOPE_ENV]?.trim();
@@ -441,7 +439,6 @@ export const make = Effect.gen(function* () {
     return relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative);
   };
 
-  const ratesCachePath = path.join(config.stateDir, "usage-model-rates.json");
   const scanCachePath = path.join(config.stateDir, SCAN_CACHE_FILE_NAME);
   const summaryCachePath = path.join(config.stateDir, SUMMARY_DISK_CACHE_FILE_NAME);
   const statFingerprint = (filePath: string) =>
@@ -488,33 +485,30 @@ export const make = Effect.gen(function* () {
       Effect.map((value) => value.trim() || hostname),
       Effect.orElseSucceed(() => hostname),
     ));
-  let rates: RateTable = new Map();
+  const initialSnapshot = yield* snapshots.current;
+  let ratesSnapshotId = initialSnapshot.snapshotId;
+  let rates = feedRateTable(initialSnapshot.prices);
   let ratesVersion = 0;
-  let ratesFetchedAtMs: number | null = null;
-  let ratesStatus: UsagePricing["status"] = "unavailable";
+  let ratesCheckedAtMs = yield* feed.checkedAt;
 
   const pricing = (): UsagePricing => ({
-    status: ratesStatus,
-    source: "local",
+    status: rates.size === 0 ? "unavailable" : ratesCheckedAtMs === undefined ? "cached" : "fresh",
+    source: "feed",
     fetchedAt:
-      ratesFetchedAtMs === null ? null : DateTime.formatIso(DateTime.makeUnsafe(ratesFetchedAtMs)),
+      ratesCheckedAtMs === undefined
+        ? null
+        : DateTime.formatIso(DateTime.makeUnsafe(ratesCheckedAtMs)),
     knownModels: rates.size,
   });
 
-  const loadSavedRates = yield* Effect.cached(
-    fileSystem.readFileString(ratesCachePath).pipe(
-      Effect.flatMap((raw) => decodeRatesCache(raw)),
-      Effect.map((saved) => {
-        const parsed = parseRateTable(saved.document);
-        if (parsed.size === 0) return;
-        rates = parsed;
-        ratesVersion += 1;
-        ratesFetchedAtMs = saved.fetchedAtMs;
-        ratesStatus = "cached";
-      }),
-      Effect.ignoreCause,
-    ),
-  );
+  const refreshRates = Effect.gen(function* () {
+    const snapshot = yield* snapshots.current;
+    ratesCheckedAtMs = yield* feed.checkedAt;
+    if (snapshot.snapshotId === ratesSnapshotId) return;
+    rates = feedRateTable(snapshot.prices);
+    ratesSnapshotId = snapshot.snapshotId;
+    ratesVersion += 1;
+  });
   const readSettings = settingsService.getSettings.pipe(
     Effect.catchCause(
       (cause) =>
@@ -739,8 +733,7 @@ export const make = Effect.gen(function* () {
   let persistedSummaryMeta: {
     readonly scanCacheSize: number;
     readonly scanCacheMtimeMs: number;
-    readonly ratesCacheSize: number;
-    readonly ratesCacheMtimeMs: number;
+    readonly ratesSnapshotId: string;
   } | null = null;
 
   const persistedSummarySettings = (settings: ServerSettingsValue) => ({
@@ -804,25 +797,21 @@ export const make = Effect.gen(function* () {
       const raw = yield* fileSystem.readFileString(summaryCachePath);
       const saved = yield* decodePersistedSummaryCache(raw);
       if (saved.contractVersion !== USAGE_CONTRACT_VERSION) return;
-      const [scanStat, ratesStat] = yield* Effect.all([
-        statFingerprint(scanCachePath),
-        statFingerprint(ratesCachePath),
-      ]);
+      const scanStat = yield* statFingerprint(scanCachePath);
+      yield* refreshRates;
       // Drop stale disk snapshots on load so a later flush can never re-stamp them as valid.
       if (
         scanStat.size === 0 ||
         scanStat.size !== saved.scanCacheSize ||
         scanStat.mtimeMs !== saved.scanCacheMtimeMs ||
-        ratesStat.size !== saved.ratesCacheSize ||
-        ratesStat.mtimeMs !== saved.ratesCacheMtimeMs
+        saved.ratesSnapshotId !== ratesSnapshotId
       ) {
         return;
       }
       persistedSummaryMeta = {
         scanCacheSize: saved.scanCacheSize,
         scanCacheMtimeMs: saved.scanCacheMtimeMs,
-        ratesCacheSize: saved.ratesCacheSize,
-        ratesCacheMtimeMs: saved.ratesCacheMtimeMs,
+        ratesSnapshotId: saved.ratesSnapshotId,
       };
       for (const entry of saved.entries) {
         if (!persistedSummaries.has(entry.key)) {
@@ -904,10 +893,7 @@ export const make = Effect.gen(function* () {
       !cacheDirty &&
       persistedFileCacheVersion === fileCacheVersion
     ) {
-      const [scanStat, ratesStat] = yield* Effect.all([
-        statFingerprint(scanCachePath),
-        statFingerprint(ratesCachePath),
-      ]);
+      const scanStat = yield* statFingerprint(scanCachePath);
       // Keep summaryCacheDirty set if the scan cache snapshot is not on disk yet or drifted from
       // in-memory state, so the next flush writes both together.
       if (!cacheDirty && persistedFileCacheVersion === fileCacheVersion && scanStat.size > 0) {
@@ -915,7 +901,8 @@ export const make = Effect.gen(function* () {
         const matchingEntries: Array<{ readonly key: string; readonly summary: UsageSummary }> = [];
         for (const [key, entry] of persistedSummaries) {
           const matches = entry.fromDisk
-            ? !scanCacheChangedSinceBoot
+            ? !scanCacheChangedSinceBoot &&
+              persistedSummaryMeta?.ratesSnapshotId === ratesSnapshotId
             : entry.ratesVersion === ratesVersion && entry.fileCacheVersion === fileCacheVersion;
           if (matches) {
             matchingEntries.push({ key, summary: entry.summary });
@@ -929,8 +916,7 @@ export const make = Effect.gen(function* () {
             contractVersion: USAGE_CONTRACT_VERSION,
             scanCacheSize: scanStat.size,
             scanCacheMtimeMs: scanStat.mtimeMs,
-            ratesCacheSize: ratesStat.size,
-            ratesCacheMtimeMs: ratesStat.mtimeMs,
+            ratesSnapshotId,
             entries: matchingEntries,
           };
           yield* encodePersistedSummaryCache(payload).pipe(
@@ -1430,22 +1416,19 @@ export const make = Effect.gen(function* () {
     }
 
     // On a restarted server before the large scan cache is parsed, answer a provisional daily
-    // read straight from the persisted summary snapshot (validated against scan/rates cache stat)
-    // and warm the raw caches in the background for the follow-up exact scan.
+    // read straight from the persisted summary snapshot (validated against the scan cache stat and
+    // the rates snapshot) and warm the raw caches in the background for the follow-up exact scan.
     if (provisional && input.resolution !== "hour" && !scanCacheLoaded) {
       yield* ensurePersistedSummariesLoaded;
       const saved = persistedSummaries.get(persistedSummaryKey(input, settings))?.summary;
       if (saved !== undefined && persistedSummaryMeta !== null) {
-        const [scanStat, ratesStat] = yield* Effect.all([
-          statFingerprint(scanCachePath),
-          statFingerprint(ratesCachePath),
-        ]);
+        const scanStat = yield* statFingerprint(scanCachePath);
+        yield* refreshRates;
         if (
           scanStat.size > 0 &&
           scanStat.size === persistedSummaryMeta.scanCacheSize &&
           scanStat.mtimeMs === persistedSummaryMeta.scanCacheMtimeMs &&
-          ratesStat.size === persistedSummaryMeta.ratesCacheSize &&
-          ratesStat.mtimeMs === persistedSummaryMeta.ratesCacheMtimeMs
+          ratesSnapshotId === persistedSummaryMeta.ratesSnapshotId
         ) {
           const countedSources = new Set<string>();
           for (const bucket of saved.buckets) {
@@ -1464,9 +1447,7 @@ export const make = Effect.gen(function* () {
             return source;
           });
           if (markedRefreshing) {
-            yield* Effect.all([ensureScanCacheLoaded, loadSavedRates], { concurrency: 2 }).pipe(
-              Effect.forkIn(serviceScope),
-            );
+            yield* ensureScanCacheLoaded.pipe(Effect.forkIn(serviceScope));
             const finishedAtMs = yield* Clock.currentTimeMillis;
             // readAt stays the scan time: clients let the newest read win when two servers share a directory.
             return {
@@ -1486,7 +1467,7 @@ export const make = Effect.gen(function* () {
     yield* ensureScanCacheLoaded;
     const maxStaleMs = provisional ? undefined : input.maxStaleMs;
     if (maxStaleMs !== undefined && maxStaleMs > 0) {
-      yield* loadSavedRates;
+      yield* refreshRates;
       const cachedSummary = summaryCache.get(
         summaryCacheKey(input, settings, ratesVersion, fileCacheVersion),
       );
@@ -1527,7 +1508,7 @@ export const make = Effect.gen(function* () {
         );
       const [, collected] = yield* Effect.all(
         [
-          loadSavedRates,
+          refreshRates,
           collectDirs(
             resolved,
             windowStartMs,
@@ -2149,4 +2130,7 @@ function computeUsageSummaryRevision(input: UsageSummaryInput, buckets: unknown)
     .digest("base64url");
 }
 
-export const layer = Layer.effect(UsageService, make).pipe(Layer.provide(JudgeUsage.layer));
+// The feed layer is memoized by reference, so this shares the snapshot the refresh worker updates.
+export const layer = Layer.effect(UsageService, make).pipe(
+  Layer.provide(Layer.merge(JudgeUsage.layer, BenchmarkFeed.layer)),
+);

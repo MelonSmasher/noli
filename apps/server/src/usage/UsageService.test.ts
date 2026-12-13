@@ -43,6 +43,9 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as AntigravityUsage from "../provider/Drivers/AntigravityUsage.ts";
 import * as ProviderHostLive from "../provider/ProviderHostLive.ts";
+import * as BenchmarkFeed from "../routing/BenchmarkFeed.ts";
+import * as Benchmarks from "../routing/benchmarks.ts";
+import { benchmarkRow, makeBenchmarkSigner } from "../routing/benchmarks.testkit.ts";
 import * as UsageService from "./UsageService.ts";
 import * as CursorAccountReader from "@noli/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@noli/provider-cursor/server/CursorUsageAccounts";
@@ -107,14 +110,35 @@ const PARTIAL_USAGE = {
   output_tokens: 3,
 };
 const COMPLETE_USAGE = { ...PARTIAL_USAGE, output_tokens: 264 };
-const COPY_RATES = {
-  "claude-fable-5": {
-    input_cost_per_token: 1e-5,
-    output_cost_per_token: 5e-5,
-    cache_read_input_token_cost: 1e-6,
-    cache_creation_input_token_cost: 1.25e-5,
-  },
-};
+const { publicKeyHex, signed } = makeBenchmarkSigner();
+/** A price-feed row; prices are USD per million tokens. */
+const feedRow = (
+  model: string,
+  inputPrice: number,
+  outputPrice: number,
+  cacheReadPrice: number,
+  cacheWritePrice?: number,
+) =>
+  benchmarkRow({
+    id: `${model}-high`,
+    family: model,
+    inputPrice,
+    outputPrice,
+    cacheReadPrice,
+    ...(cacheWritePrice === undefined ? {} : { cacheWritePrice }),
+  });
+const COPY_FEED = [feedRow("claude-fable-5", 10, 50, 1, 12.5)];
+// Feed rates carry no speed tiers, so speed tests price every speed alike and weigh the per-speed
+// costs: priority counts twice and ultrafast six times.
+const ASTRA_FEED = [feedRow("gpt-6-astra", 0, 1, 0)];
+const speedWeightedMicros = (summary: UsageSummary) =>
+  Math.round(
+    summary.buckets.reduce(
+      (sum, bucket) =>
+        sum + bucket.costUsd + (bucket.fastCostUsd ?? 0) + 5 * (bucket.ultrafastCostUsd ?? 0),
+      0,
+    ) * 1e6,
+  );
 const COMPLETE_COST_USD = 2 * 1e-5 + 67934 * 1e-6 + 1097 * 1.25e-5 + 264 * 5e-5;
 const COMPLETE_TOTALS = {
   uncachedInputTokens: 2,
@@ -207,11 +231,28 @@ const withDefaultInstances = <S extends { readonly providerInstances: object }>(
   },
 });
 
+const layerFeed = (rows: ReadonlyArray<unknown>) => {
+  const models = signed(rows.length === 0 ? [benchmarkRow({})] : rows);
+  const provenance = Benchmarks.benchmarkProvenance(
+    Benchmarks.decodeBenchmarkDocument(models, publicKeyHex),
+    publicKeyHex,
+  );
+  return Layer.effectContext(
+    BenchmarkFeed.make({
+      publicKeyHex,
+      bundled: Effect.succeed({
+        models,
+        provenance: new TextEncoder().encode(JSON.stringify(provenance)),
+      }),
+    }),
+  );
+};
+
 const layerService = (input: {
   readonly prefix: string;
   readonly home: string;
   readonly settings: Parameters<typeof ServerSettings.layerTest>[0];
-  readonly ratesDocument?: unknown;
+  readonly feedRows?: ReadonlyArray<unknown>;
   readonly environment?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
   readonly hostname?: string;
@@ -236,6 +277,7 @@ const layerService = (input: {
         ...input.secretStore,
       }),
     ),
+    Layer.provideMerge(layerFeed(input.feedRows ?? [])),
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), NodePath.join(input.home, input.prefix)),
     ),
@@ -258,11 +300,6 @@ const layerService = (input: {
               await NodeFSP.rm(managedHome, { recursive: true, force: true });
               await NodeFSP.symlink(NodePath.join(input.home, driver), managedHome, "junction");
             }
-            if (input.ratesDocument === undefined) return;
-            await NodeFSP.writeFile(
-              NodePath.join(stateDir, "usage-model-rates.json"),
-              JSON.stringify({ fetchedAtMs: 0, document: input.ratesDocument }),
-            );
           });
         }),
       ).pipe(
@@ -547,10 +584,7 @@ describe("UsageService", () => {
           records.map((record) => encodeUnknownJsonString(record)).join("\n") + "\n";
         const verify = (summary: UsageSummary, output: number, cost: number) => {
           assert.strictEqual(totalOutputTokens(summary), output);
-          assert.strictEqual(
-            summary.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
-            cost,
-          );
+          assert.strictEqual(speedWeightedMicros(summary), cost);
         };
         yield* Effect.promise(async () => {
           await NodeFSP.mkdir(sessions, { recursive: true });
@@ -651,16 +685,7 @@ describe("UsageService", () => {
               prefix: "usage-initial-tier",
               home,
               settings,
-              ratesDocument: {
-                "gpt-6-astra": {
-                  input_cost_per_token: 0,
-                  output_cost_per_token: 1,
-                  input_cost_per_token_priority: 0,
-                  output_cost_per_token_priority: 2,
-                  input_cost_per_token_ultrafast: 0,
-                  output_cost_per_token_ultrafast: 6,
-                },
-              },
+              feedRows: ASTRA_FEED,
             }),
           ),
         );
@@ -966,10 +991,7 @@ describe("UsageService", () => {
             claudeLine(4, 11, "drift-9", "excluded-only"),
         ),
       );
-      const rates = {
-        "orbit-1": { input_cost_per_token: 0.000001, output_cost_per_token: 0.00001 },
-        "orbit-2": { input_cost_per_token: 0.000002, output_cost_per_token: 0.00002 },
-      };
+      const feedRows = [feedRow("orbit-1", 1, 10, 1), feedRow("orbit-2", 2, 20, 2)];
       const include = {
         // The codex selector must not match the Claude drift-9 records.
         include: [
@@ -1052,7 +1074,7 @@ describe("UsageService", () => {
             prefix: "usage-service-model-filter-test",
             home,
             settings: { ...settings, usageModelAliases: { "drift-9": "orbit-1" } },
-            ratesDocument: rates,
+            feedRows,
           }),
         ),
       );
@@ -1157,10 +1179,7 @@ describe("UsageService", () => {
             malformed: number,
           ) => {
             assert.strictEqual(totalOutputTokens(summary), output);
-            assert.strictEqual(
-              summary.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
-              cost,
-            );
+            assert.strictEqual(speedWeightedMicros(summary), cost);
             const source = summary.sources.find(
               (source) => source.fingerprint.provider === "codex",
             );
@@ -1210,16 +1229,7 @@ describe("UsageService", () => {
               prefix: "usage-codex-reconciliation",
               home,
               settings,
-              ratesDocument: {
-                "gpt-6-astra": {
-                  input_cost_per_token: 0,
-                  output_cost_per_token: 1,
-                  input_cost_per_token_priority: 0,
-                  output_cost_per_token_priority: 2,
-                  input_cost_per_token_ultrafast: 0,
-                  output_cost_per_token_ultrafast: 6,
-                },
-              },
+              feedRows: ASTRA_FEED,
             }),
           ),
         );
@@ -1278,7 +1288,7 @@ describe("UsageService", () => {
               prefix: "usage-service-copy-lifecycle-test",
               home,
               settings,
-              ratesDocument: COPY_RATES,
+              feedRows: COPY_FEED,
             }),
           ),
         );
@@ -1382,10 +1392,7 @@ describe("UsageService", () => {
           const upgraded = yield* UsageService.make;
           const summary = yield* upgraded.readSummary(WINDOW);
           assert.strictEqual(totalOutputTokens(summary), 30);
-          assert.strictEqual(
-            summary.buckets.reduce((sum, bucket) => sum + bucket.costUsd, 0),
-            60 + 20 * (version === 4 ? 1 : 2),
-          );
+          assert.strictEqual(speedWeightedMicros(summary), 60 + 20 * (version === 4 ? 1 : 2));
           yield* upgraded.awaitPersisted;
           assert.strictEqual(SCAN_CACHE_FILE_NAME, "usage-scan-cache-v18.json");
           assert.deepStrictEqual(
@@ -1400,16 +1407,7 @@ describe("UsageService", () => {
               prefix: "usage-service-cache-upgrade-test",
               home,
               settings,
-              ratesDocument: {
-                "gpt-6-astra": {
-                  input_cost_per_token: 0,
-                  output_cost_per_token: 1,
-                  input_cost_per_token_priority: 0,
-                  output_cost_per_token_priority: 2,
-                  input_cost_per_token_ultrafast: 0,
-                  output_cost_per_token_ultrafast: 6,
-                },
-              },
+              feedRows: ASTRA_FEED,
             }),
           ),
         );
@@ -1496,9 +1494,7 @@ describe("UsageService", () => {
             prefix: "usage-service-cleanup-test",
             home,
             settings,
-            ratesDocument: {
-              "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
-            },
+            feedRows: [feedRow("claude-fable-5", 10, 50, 10)],
           }),
         ),
       );
@@ -1817,15 +1813,19 @@ describe("UsageService", () => {
           prefix: "usage-service-persisted-summary",
           home,
           settings: settingsWithSecrets,
-          ratesDocument: {
-            "claude-fable-5": { input_cost_per_token: 1e-5, output_cost_per_token: 5e-5 },
-          },
+          feedRows: [feedRow("claude-fable-5", 10, 50, 10)],
         });
 
         yield* Effect.gen(function* () {
           const service = yield* UsageService.make;
           const initial = yield* service.readSummary(WINDOW);
           assert.strictEqual(totalOutputTokens(initial), 5);
+          assert.deepStrictEqual(initial.pricing, {
+            status: "cached",
+            source: "feed",
+            fetchedAt: null,
+            knownModels: 1,
+          });
           yield* service.awaitPersisted;
 
           const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -1845,24 +1845,21 @@ describe("UsageService", () => {
             true,
           );
 
-          // Changing usage-model-rates.json invalidates the persisted summary snapshot.
-          const ratesPath = NodePath.join(stateDir, "usage-model-rates.json");
+          // A new feed snapshot invalidates the persisted summary snapshot.
           const fetchedAtMs = yield* Clock.currentTimeMillis;
-          yield* Effect.promise(() =>
-            NodeFSP.writeFile(
-              ratesPath,
-              JSON.stringify({
-                fetchedAtMs,
-                document: {
-                  "claude-fable-5": { input_cost_per_token: 2e-5, output_cost_per_token: 1e-4 },
-                },
-              }),
-            ),
+          yield* (yield* BenchmarkFeed.BenchmarkFeed).adopt(
+            signed([feedRow("claude-fable-5", 20, 100, 20)]),
           );
           const repriced = yield* UsageService.make;
           const savedRepriced = yield* repriced.readSummary({ ...WINDOW, provisional: true });
           assert.strictEqual(totalOutputTokens(savedRepriced), 5);
           assert.closeTo(savedRepriced.buckets[0]?.costUsd ?? -1, 10 * 2e-5 + 5 * 1e-4, 1e-12);
+          assert.deepStrictEqual(savedRepriced.pricing, {
+            status: "fresh",
+            source: "feed",
+            fetchedAt: DateTime.formatIso(DateTime.makeUnsafe(fetchedAtMs)),
+            knownModels: 1,
+          });
         }).pipe(Effect.scoped, Effect.provide(serviceLayer));
       }),
   );

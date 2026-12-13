@@ -46,11 +46,13 @@ export interface BenchmarkRecord {
   readonly deprecated: boolean;
 }
 
-/** A first-party model's published list price in USD per million tokens; null when unpublished. */
+/** A first-party model's published list prices in USD per million tokens; null when unpublished. */
 export interface FeedPrice {
   readonly model: string;
   readonly inputPerMillion: number | null;
   readonly outputPerMillion: number | null;
+  readonly cacheReadPerMillion: number | null;
+  readonly cacheWritePerMillion: number | null;
 }
 
 export interface BenchmarkSnapshot {
@@ -99,6 +101,9 @@ const metric = (row: Row, key: string, max: number): number | null => {
 };
 
 const MAX_PRICE_PER_MILLION = 100_000;
+
+const price = (row: Row, key: string): number | null =>
+  row[key] === undefined ? null : metric(row, key, MAX_PRICE_PER_MILLION);
 
 const canonical = (value: unknown): unknown =>
   Array.isArray(value)
@@ -176,19 +181,27 @@ export function decodeBenchmarkDocument(
           ? (originalEffort as BenchmarkEffort)
           : undefined;
     const family = isIdentifier(datasetFamily, 256) ? LAB_FAMILIES[lab] : undefined;
-    const inputPerMillion =
-      raw.inputPrice === undefined ? null : metric(raw, "inputPrice", MAX_PRICE_PER_MILLION);
-    const outputPerMillion =
-      raw.outputPrice === undefined ? null : metric(raw, "outputPrice", MAX_PRICE_PER_MILLION);
+    const inputPerMillion = price(raw, "inputPrice");
+    const outputPerMillion = price(raw, "outputPrice");
+    const cacheReadPerMillion = price(raw, "cacheReadPrice");
+    const cacheWritePerMillion = price(raw, "cacheWritePrice");
     if (family !== undefined && (inputPerMillion !== null || outputPerMillion !== null)) {
       for (const model of upstreamModels(datasetFamily)) {
         const held = prices.get(model);
         prices.set(
           model,
           held === undefined
-            ? { model, inputPerMillion, outputPerMillion }
+            ? {
+                model,
+                inputPerMillion,
+                outputPerMillion,
+                cacheReadPerMillion,
+                cacheWritePerMillion,
+              }
             : held?.inputPerMillion === inputPerMillion &&
-                held.outputPerMillion === outputPerMillion
+                held.outputPerMillion === outputPerMillion &&
+                held.cacheReadPerMillion === cacheReadPerMillion &&
+                held.cacheWritePerMillion === cacheWritePerMillion
               ? held
               : null,
         );
