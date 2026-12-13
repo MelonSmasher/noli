@@ -120,8 +120,13 @@ assert(b.available && b.state === "online", "B's helper is online");
 // A asks to pair with B, B approves with `role`, A confirms. B must have discovered A first for
 // `control_fleet_sync`: fleet sync is only offered to a server this machine found.
 async function pairAtoB(role = "control") {
-  const discovered = (await command("a", { _tag: "discover" })).json;
-  const peer = discovered.peers.find((candidate) => candidate.instanceId === b.instanceId);
+  // Discovery is a fresh scan; right after a revoke or a helper restart B can be missing briefly.
+  let peer;
+  for (let i = 0; i < 15 && !peer?.online; i++) {
+    if (i > 0) await sleep(1000);
+    const discovered = (await command("a", { _tag: "discover" })).json;
+    peer = discovered.peers.find((candidate) => candidate.instanceId === b.instanceId);
+  }
   assert(peer !== undefined && peer.online, `A discovers B as "${peer?.name}"`);
   const started = await command("a", { _tag: "startPairing", peerId: peer.peerId });
   assert(started.status === 200, "A starts pairing");
