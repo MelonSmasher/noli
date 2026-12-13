@@ -14,6 +14,7 @@ import {
   loadMacProcessAuditToken,
   type MacProcessAuditToken,
 } from "./MacProcessAuditToken.ts";
+import * as FlatpakHost from "../flatpak/FlatpakHost.ts";
 import { linuxProcessIdentity } from "./LinuxProcessIdentity.ts";
 import { ownsPrivateFile, recoveryDirectory } from "./DesktopBackendRecoveryDirectory.ts";
 
@@ -209,6 +210,8 @@ export function make(input: {
   return {
     /** Returns the record path, which the launcher removes after observing the backend exit. */
     async track(backendPid: number): Promise<string | undefined> {
+      // Under Flatpak this is `flatpak-spawn`; `--watch-bus` stops the host server with it.
+      if (FlatpakHost.flatpakInfo !== null) return undefined;
       try {
         const [native, bootId, { prefix, executable }] = await Promise.all([
           loadProcessIdentity(),

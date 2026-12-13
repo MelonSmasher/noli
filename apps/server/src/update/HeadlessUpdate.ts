@@ -31,6 +31,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -139,6 +140,15 @@ class HeadlessUpdateNotInstalledError extends Schema.TaggedError<HeadlessUpdateN
 ) {
   override get message(): string {
     return `This noli runs from ${this.executablePath}, not from an install under ~/.local/lib/noli, so it cannot update itself. Get the latest release from ${RELEASES_URL}`;
+  }
+}
+
+class HeadlessUpdatePackagedError extends Schema.TaggedError<HeadlessUpdatePackagedError>()(
+  "HeadlessUpdatePackagedError",
+  { executablePath: Schema.String },
+) {
+  override get message(): string {
+    return `This noli runs from ${this.executablePath}, which the noli-server .deb installed, so only apt replaces it. Download the newer noli-server .deb from ${RELEASES_URL}, install it with sudo apt install ./<file>, then run noli service restart.`;
   }
 }
 
@@ -350,6 +360,7 @@ class HeadlessUpdateDetachError extends Schema.TaggedError<HeadlessUpdateDetachE
 
 type HeadlessUpdateError =
   | HeadlessUpdateNotInstalledError
+  | HeadlessUpdatePackagedError
   | HeadlessUpdateNotCurrentError
   | HeadlessUpdateFeedError
   | HeadlessUpdateRefusedError
@@ -492,6 +503,9 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     const executable = yield* fs
       .realPath(executablePath)
       .pipe(Effect.orElseSucceed(() => executablePath));
+    if (UserService.isPackageExecutable(executable)) {
+      return yield* new HeadlessUpdatePackagedError({ executablePath: executable });
+    }
     const parts = Option.isSome(realLib)
       ? path.relative(realLib.value, executable).split(path.sep)
       : [];
@@ -800,8 +814,7 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
     return { libDir, version, attempt, unresolved: unresolvedError, previous };
   }).pipe(Effect.withSpan("HeadlessUpdate.status"));
 
-  const check: HeadlessUpdate["Service"]["check"] = Effect.gen(function* () {
-    const version = yield* runningVersion;
+  const discover = Effect.fn("HeadlessUpdate.discover")(function* (version: string) {
     const feed = yield* configuredFeed(version);
     const target = currentUpdateTarget(platform, arch, "server");
     const found = yield* Effect.tryPromise({
@@ -814,7 +827,12 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
       releaseUrl: found.release.releaseUrl,
       payload: found.payload,
     };
-  }).pipe(Effect.withSpan("HeadlessUpdate.check"));
+  });
+
+  const check: HeadlessUpdate["Service"]["check"] = runningVersion.pipe(
+    Effect.flatMap(discover),
+    Effect.withSpan("HeadlessUpdate.check"),
+  );
 
   // Untraced: it runs inside `install`'s span, under the lock.
   const installLocked = Effect.fnUntraced(function* (
@@ -961,17 +979,23 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
   let requested: { readonly to: string; readonly at: number; locked: boolean } | undefined;
   const startPermit = yield* Semaphore.make(1);
 
-  /** Asking for a status costs no release check while an earlier answer is fresh. */
+  /**
+   * Asking for a status costs no release check while an earlier answer is fresh. It compares
+   * against this build's version, so a server that cannot update itself still names the release.
+   */
   const cachedOffer = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     if (offerCache !== undefined && now < offerCache.until) return offerCache.offer;
-    const found = yield* check.pipe(Effect.option);
+    const found = yield* discover(packageJson.version).pipe(Effect.option);
     offerCache = {
       until: now + (Option.isSome(found) ? OFFER_TTL_MS : OFFER_RETRY_MS),
       offer: Option.getOrNull(found),
     };
     return offerCache.offer;
   });
+  const offered = cachedOffer.pipe(
+    Effect.map((offer) => (offer?.payload ? { offer: { version: offer.version } } : {})),
+  );
 
   /**
    * The running or unresolved update, read without rewriting the attempt file. An update this
@@ -1001,23 +1025,35 @@ const make = Effect.fn("HeadlessUpdate.make")(function* (options: {
 
   const meshStatus: HeadlessUpdate["Service"]["meshStatus"] = Effect.gen(function* () {
     const base = { v: 1, version: packageJson.version };
-    const cannot = (reason: string): MeshUpdateStatus => ({ ...base, canUpdate: false, reason });
+    // The controller shows why only when there is a newer release, so every refusal names it.
+    const cannot = (reason: string) =>
+      offered.pipe(
+        Effect.map((offer): MeshUpdateStatus => ({ ...base, canUpdate: false, reason, ...offer })),
+      );
     // The desktop app updates the server it bundles.
-    if (config.mode === "desktop") return cannot("desktop");
-    if (platform !== "linux" && platform !== "darwin") return cannot("unsupported_platform");
-    if (!(yield* runningVersion.pipe(Effect.isSuccess))) return cannot("not_installed");
+    if (config.mode === "desktop") return yield* cannot("desktop");
+    if (platform !== "linux" && platform !== "darwin") {
+      return { ...base, canUpdate: false, reason: "unsupported_platform" };
+    }
+    const running = yield* Effect.result(runningVersion);
+    if (Result.isFailure(running)) {
+      return yield* cannot(
+        running.failure._tag === "HeadlessUpdatePackagedError"
+          ? "package_manager"
+          : "not_installed",
+      );
+    }
     const attempt = yield* progress;
     if (attempt !== null && attempt.phase !== "failed") {
       const status: MeshUpdateStatus = { ...base, canUpdate: true, attempt };
-      return meshUpdateRunning(status) ? status : { ...cannot("unresolved"), attempt };
+      return meshUpdateRunning(status) ? status : { ...(yield* cannot("unresolved")), attempt };
     }
-    if (!(yield* serviceInstalled)) return cannot("no_service");
-    const offer = yield* cachedOffer;
+    if (!(yield* serviceInstalled)) return yield* cannot("no_service");
     return {
       ...base,
       canUpdate: true,
       ...(attempt === null ? {} : { attempt }),
-      ...(offer?.payload ? { offer: { version: offer.version } } : {}),
+      ...(yield* offered),
     };
   }).pipe(Effect.withSpan("HeadlessUpdate.meshStatus"));
 

@@ -122,8 +122,8 @@ interface FixtureOptions {
   readonly tamper?: "digest" | "signature";
   /** The restarted service comes up on the new version. */
   readonly healthy?: boolean;
-  /** Runs `noli` from outside `~/.local/lib/noli`. */
-  readonly executable?: "installed" | "elsewhere";
+  /** Runs `noli` from outside `~/.local/lib/noli`, or from where the `.deb` puts it. */
+  readonly executable?: "installed" | "elsewhere" | "package";
   /** The system the server runs on; the release has a package for both. */
   readonly system?: "linux" | "darwin";
 }
@@ -261,7 +261,9 @@ async function fixture(options: FixtureOptions = {}) {
   const executable =
     options.executable === "elsewhere"
       ? NodePath.join(root, "elsewhere", "noli")
-      : NodePath.join(lib, "1.0.0", "noli");
+      : options.executable === "package"
+        ? "/usr/lib/noli/noli"
+        : NodePath.join(lib, "1.0.0", "noli");
   // Starting an update in the background is recorded, not run; every other command runs.
   const detached: Array<ReadonlyArray<string>> = [];
   const layerRunner = Layer.effect(
@@ -445,14 +447,42 @@ describe("HeadlessUpdate", () => {
     }),
   );
 
-  it.live("refuses to run outside the installed layout", () =>
+  it.live(
+    "refuses to run outside the installed layout, and still names the release over Mesh",
+    () =>
+      Effect.gen(function* () {
+        const { lib, provide } = yield* Effect.promise(() => fixture({ executable: "elsewhere" }));
+        const before = listing(lib);
+        const error = yield* provide((updates) => update(updates)).pipe(Effect.flip);
+        expect(error).toMatchObject({ _tag: "HeadlessUpdateNotInstalledError" });
+        expect((error as Error).message).toContain("https://github.com/MelonSmasher/noli/releases");
+        expect(listing(lib)).toEqual(before);
+        const status = yield* provide((updates) => updates.meshStatus);
+        expect(status).toMatchObject({
+          canUpdate: false,
+          reason: "not_installed",
+          offer: { version: "2.0.0" },
+        });
+      }),
+  );
+
+  it.live("leaves a .deb install to apt", () =>
     Effect.gen(function* () {
-      const { lib, provide } = yield* Effect.promise(() => fixture({ executable: "elsewhere" }));
+      const { lib, calls, provide } = yield* Effect.promise(() =>
+        fixture({ executable: "package" }),
+      );
       const before = listing(lib);
       const error = yield* provide((updates) => update(updates)).pipe(Effect.flip);
-      expect(error).toMatchObject({ _tag: "HeadlessUpdateNotInstalledError" });
-      expect((error as Error).message).toContain("https://github.com/MelonSmasher/noli/releases");
+      expect(error).toMatchObject({ _tag: "HeadlessUpdatePackagedError" });
+      expect((error as Error).message).toContain("sudo apt install");
       expect(listing(lib)).toEqual(before);
+      expect(calls).toEqual([]);
+      const status = yield* provide((updates) => updates.meshStatus);
+      expect(status).toMatchObject({
+        canUpdate: false,
+        reason: "package_manager",
+        offer: { version: "2.0.0" },
+      });
     }),
   );
 

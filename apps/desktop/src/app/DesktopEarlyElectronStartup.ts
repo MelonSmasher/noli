@@ -2,6 +2,7 @@ import { fromLenientJson } from "@noli/shared/schemaJson";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import * as FlatpakHost from "../flatpak/FlatpakHost.ts";
 import {
   DEFAULT_LINUX_PASSWORD_STORE,
   normalizeLinuxPasswordStorePreference,
@@ -31,7 +32,11 @@ export interface EarlyLinuxElectronOptions {
 }
 
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
-  isDevelopment ? "com.noli.Noli.Development.desktop" : "com.noli.Noli.desktop";
+  FlatpakHost.flatpakInfo !== null
+    ? `${FlatpakHost.flatpakInfo.appId}.desktop`
+    : isDevelopment
+      ? "com.noli.Noli.Development.desktop"
+      : "com.noli.Noli.desktop";
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();

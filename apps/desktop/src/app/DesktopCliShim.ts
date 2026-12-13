@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
 
+import * as FlatpakHost from "../flatpak/FlatpakHost.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { makeComponentLogger } from "./DesktopObservability.ts";
 
@@ -185,7 +186,15 @@ export const install = Effect.gen(function* () {
         }),
         onNone: () => ({ kind: "direct" as const, executable: process.execPath, entry }),
       });
-  const content = renderCliShim({ target, shimPath, noliHome: environment.baseDir });
+  const content =
+    FlatpakHost.flatpakInfo === null
+      ? renderCliShim({ target, shimPath, noliHome: environment.baseDir })
+      : FlatpakHost.renderFlatpakCliShim({
+          executable: FlatpakHost.hostNoli(FlatpakHost.flatpakInfo),
+          shimPath,
+          noliHome: environment.baseDir,
+          marker: MARKER,
+        });
 
   return yield* Effect.gen(function* () {
     const existing = yield* fs.readFileString(shimPath).pipe(Effect.option);

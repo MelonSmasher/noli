@@ -172,6 +172,80 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # The Flatpak and the headless .deb repackage the qualified AppImage and archive. Neither is an
+  # updater payload: they are not minisigned, and SHA256SUMS covers them.
+  linux-packages:
+    name: Package the Flatpak and the .deb (Linux x64)
+    needs: [version, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+      - name: Install packaging and validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak dpkg-dev appstream desktop-file-utils systemd
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y --noninteractive flathub \
+            org.freedesktop.Platform//25.08 org.electronjs.Electron2.BaseApp//25.08
+      - uses: actions/download-artifact@v4
+        with:
+          name: payloads-linux-x64
+          path: ${{ runner.temp }}/in
+      - name: Build the Flatpak
+        run: |
+          node scripts/package-flatpak.ts --appimage "$RUNNER_TEMP/in/Noli_${VERSION}_amd64.AppImage" \
+            --archive "$RUNNER_TEMP/in/noli-${VERSION}-linux-x64.tar.gz" --version "$VERSION" \
+            --date "$(date -u +%Y-%m-%d)" --output-dir "$RUNNER_TEMP/out"
+      - name: Install the Flatpak and check what it ships
+        run: |
+          # Hosted runners forbid the unprivileged user namespaces bubblewrap needs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak --user install -y --noninteractive --bundle "$RUNNER_TEMP/out/Noli_${VERSION}_x86_64.flatpak"
+          reported=$(flatpak run --command=/app/lib/noli/noli codes.noli.Noli --version)
+          [[ "$reported" == "noli v$VERSION" ]] || { echo "The Flatpak's noli reports $reported" >&2; exit 1; }
+          files=$(flatpak info --show-location codes.noli.Noli)/files
+          appstreamcli validate --no-net "$files/share/metainfo/codes.noli.Noli.metainfo.xml"
+          desktop-file-validate "$HOME/.local/share/flatpak/exports/share/applications/codes.noli.Noli.desktop"
+      - name: Build the .deb
+        run: |
+          node scripts/package-deb.ts --archive "$RUNNER_TEMP/in/noli-${VERSION}-linux-x64.tar.gz" \
+            --version "$VERSION" --output-dir "$RUNNER_TEMP/out"
+          dpkg-deb --info "$RUNNER_TEMP/out/noli-server_${VERSION}_amd64.deb"
+          dpkg-deb --contents "$RUNNER_TEMP/out/noli-server_${VERSION}_amd64.deb" | grep -F ./usr/bin/noli
+      - name: Install the .deb and check it leaves updates to apt
+        run: |
+          sudo apt-get install -y "$RUNNER_TEMP/out/noli-server_${VERSION}_amd64.deb"
+          reported=$(noli --version)
+          [[ "$reported" == "noli v$VERSION" ]] || { echo "/usr/bin/noli reports $reported" >&2; exit 1; }
+          export NOLI_HOME="$RUNNER_TEMP/noli-home"
+          if noli update --check > "$RUNNER_TEMP/update.txt" 2>&1; then
+            echo "noli update --check did not refuse a package install" >&2
+            exit 1
+          fi
+          grep -F 'sudo apt install' "$RUNNER_TEMP/update.txt"
+          # Writes the unit before systemctl, which may have no user manager to talk to here.
+          XDG_CONFIG_HOME="$RUNNER_TEMP/xdg" noli service install || true
+          unit="$RUNNER_TEMP/xdg/systemd/user/noli.service"
+          grep -Fx 'ExecStart=/usr/bin/noli serve' "$unit"
+          # verify starts a private user manager, which needs a runtime directory of its own.
+          XDG_RUNTIME_DIR="$(mktemp -d)" systemd-analyze --user verify "$unit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: payloads-linux-packages
+          path: |
+            ${{ runner.temp }}/out/Noli_${{ needs.version.outputs.version }}_x86_64.flatpak
+            ${{ runner.temp }}/out/noli-server_${{ needs.version.outputs.version }}_amd64.deb
+          if-no-files-found: error
+          compression-level: 0
+
   macos:
     name: Build and qualify (macOS arm64)
     needs: version
@@ -366,7 +440,7 @@ jobs:
   # own assets/ directory. Every job names the files from one list and refuses anything else.
   sign-release:
     name: Sign and build the manifest
-    needs: [version, linux, macos]
+    needs: [version, linux, linux-packages, macos]
     if: github.ref_type == 'tag' && needs.version.outputs.release == 'true'
     environment: release-signing
     runs-on: ubuntu-24.04
@@ -392,8 +466,9 @@ jobs:
         name: List the release files
         run: |
           payloads=("Noli_${VERSION}_amd64.AppImage" "Noli_${VERSION}_aarch64.dmg" "Noli_${VERSION}_aarch64.app.tar.gz"
-            "noli-${VERSION}-linux-x64.tar.gz" "noli-${VERSION}-darwin-arm64.tar.gz")
-          # The updater payloads; the dmg is a first-install download only.
+            "noli-${VERSION}-linux-x64.tar.gz" "noli-${VERSION}-darwin-arm64.tar.gz"
+            "Noli_${VERSION}_x86_64.flatpak" "noli-server_${VERSION}_amd64.deb")
+          # The updater payloads; the dmg, the Flatpak and the .deb are installed by hand.
           signed=("Noli_${VERSION}_amd64.AppImage" "Noli_${VERSION}_aarch64.app.tar.gz"
             "noli-${VERSION}-linux-x64.tar.gz" "noli-${VERSION}-darwin-arm64.tar.gz")
           printf '%s\n' "${payloads[@]}" > "$RUNNER_TEMP/payloads.list"
@@ -456,7 +531,7 @@ jobs:
 
   sign-dry-run:
     name: Sign and build the manifest (dry run, throwaway key)
-    needs: [version, linux, macos]
+    needs: [version, linux, linux-packages, macos]
     if: github.ref_type == 'branch' && needs.version.outputs.release == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 20

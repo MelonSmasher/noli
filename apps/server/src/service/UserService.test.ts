@@ -42,6 +42,7 @@ const withService = <A, E>(
     readonly home: string;
     readonly linger?: "yes" | "no";
     readonly xdgConfigHome?: string;
+    readonly executablePath?: string;
   },
   use: (service: UserService.UserService["Service"]) => Effect.Effect<A, E>,
 ) => {
@@ -64,6 +65,7 @@ const withService = <A, E>(
     Effect.provideService(HostProcess.Platform, input.platform),
     Effect.provideService(HostProcess.HomeDirectory, input.home),
     Effect.provideService(HostProcess.UserId, UID),
+    Effect.provideService(HostProcess.ExecutablePath, input.executablePath ?? process.execPath),
     Effect.provideService(HostProcess.Environment, {
       PATH: "/opt/tools/bin:/usr/bin:/bin",
       ...(input.xdgConfigHome === undefined ? {} : { XDG_CONFIG_HOME: input.xdgConfigHome }),
@@ -178,6 +180,23 @@ describe("UserService on Linux", () => {
       expect(value._tag).toBe("UserServiceExecutableMissingError");
       expect(calls).toEqual([]);
       expect(NodeFS.existsSync(unitPath(home))).toBe(false);
+    }),
+  );
+
+  it.effect("runs /usr/bin/noli for the .deb install, which needs nothing under ~/.local", () =>
+    Effect.gen(function* () {
+      const home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "noli-user-service-"));
+      const { calls } = yield* withService(
+        { platform: "linux", home, executablePath: "/usr/lib/noli/noli" },
+        (s) => s.install,
+      );
+      const unit = NodeFS.readFileSync(unitPath(home), "utf8");
+      expect(unit).toContain("\nExecStart=/usr/bin/noli serve\n");
+      expect(unit).not.toContain(".local");
+      expect(calls).toEqual([
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", "--now", "noli.service"],
+      ]);
     }),
   );
 

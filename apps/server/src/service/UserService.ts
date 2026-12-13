@@ -17,13 +17,20 @@ const LAUNCHD_LABEL = "codes.noli.server";
 const MANAGED_MARKER = "Managed by Noli (noli service install). Do not edit.";
 const SYSTEMD_MARKER_LINE = `# ${MANAGED_MARKER}`;
 const LAUNCHD_MARKER_LINE = `<!-- ${MANAGED_MARKER} -->`;
+/** Where the headless `.deb` unpacks the server; it links `/usr/bin/noli` to `noli` here. */
+const PACKAGE_LIB_DIR = "/usr/lib/noli";
+const PACKAGE_BIN = "/usr/bin/noli";
+
+/** True for an executable the `.deb` installed, which only the package manager replaces. */
+export const isPackageExecutable = (realExecutablePath: string) =>
+  realExecutablePath.startsWith(`${PACKAGE_LIB_DIR}/`);
 
 /**
  * `%h` keeps the home path out of systemd syntax. The user manager has no reliable
  * network-online target; the server retries its own networking, and reads the login
  * shell's PATH at startup.
  */
-const renderSystemdUnit = () =>
+const renderSystemdUnit = (execStart: string) =>
   [
     SYSTEMD_MARKER_LINE,
     "[Unit]",
@@ -34,7 +41,7 @@ const renderSystemdUnit = () =>
     "[Service]",
     "Type=simple",
     "WorkingDirectory=%h",
-    "ExecStart=%h/.local/lib/noli/current/noli serve",
+    `ExecStart=${execStart} serve`,
     // The server stops its agents itself; systemd still kills the cgroup if that times out.
     "KillMode=mixed",
     // Agents share this cgroup; the default OOMPolicy=stop would stop the server when one is OOM-killed.
@@ -272,6 +279,7 @@ const make = Effect.gen(function* () {
   const homeDir = yield* HostProcess.HomeDirectory;
   const environment = yield* HostProcess.Environment;
   const uid = yield* HostProcess.UserId;
+  const runningExecutable = yield* HostProcess.ExecutablePath;
 
   const manager =
     platform === "linux"
@@ -369,17 +377,24 @@ const make = Effect.gen(function* () {
 
   const install: UserService["Service"]["install"] = Effect.gen(function* () {
     const kind = yield* requireManager;
-    // `install.sh` points `current` at the active version folder, so the unit survives updates.
-    const executablePath = path.join(homeDir, ".local", "lib", "noli", "current", "noli");
-    if (!(yield* fs.exists(executablePath).pipe(Effect.mapError(fileError)))) {
-      return yield* new UserServiceExecutableMissingError({ executablePath });
+    const realExecutable = yield* fs
+      .realPath(runningExecutable)
+      .pipe(Effect.orElseSucceed(() => runningExecutable));
+    // The `.deb` keeps `/usr/bin/noli` across upgrades; nothing under `~/.local` is involved.
+    const packaged = kind === "systemd" && isPackageExecutable(realExecutable);
+    if (!packaged) {
+      // `install.sh` points `current` at the active version folder, so the unit survives updates.
+      const executablePath = path.join(homeDir, ".local", "lib", "noli", "current", "noli");
+      if (!(yield* fs.exists(executablePath).pipe(Effect.mapError(fileError)))) {
+        return yield* new UserServiceExecutableMissingError({ executablePath });
+      }
     }
     const state = yield* inspectUnit;
     if (state === "unmanaged") return yield* new UserServiceUnmanagedError({ unitPath });
     const replaced = state === "managed";
     const contents =
       kind === "systemd"
-        ? renderSystemdUnit()
+        ? renderSystemdUnit(packaged ? PACKAGE_BIN : "%h/.local/lib/noli/current/noli")
         : renderLaunchdPlist({ homeDir, environmentPath: environment.PATH ?? "/usr/bin:/bin" });
     yield* writeFileStringAtomically({ filePath: unitPath, contents }).pipe(
       Effect.mapError(fileError),

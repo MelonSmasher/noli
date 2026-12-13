@@ -75,7 +75,7 @@ export interface DetectedInstall {
 const expectedPackage = (probe: Pick<InstallProbe, "platform" | "isPackaged" | "appImagePath">) => {
   if (!probe.isPackaged) return null;
   if (probe.platform === "darwin") return "mac-app" as const;
-  // A packaged Linux build without `$APPIMAGE` is the .deb or another package manager's copy.
+  // Noli ships no desktop .deb: a packaged Linux build without `$APPIMAGE` is someone else's package.
   if (probe.platform === "linux" && probe.appImagePath !== null) return "appimage" as const;
   return "other" as const;
 };

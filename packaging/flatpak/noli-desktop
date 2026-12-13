@@ -1,0 +1,3 @@
+#!/bin/sh
+# Chromium cannot create its sandbox's namespaces inside Flatpak; zypak hands that to Flatpak.
+exec zypak-wrapper /app/noli/noli "$@"

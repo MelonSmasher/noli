@@ -25,6 +25,7 @@ import serverPackageJson from "../../../server/package.json" with { type: "json"
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopCliShim from "../app/DesktopCliShim.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as FlatpakHost from "../flatpak/FlatpakHost.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopWslEnvironment from "../wsl/DesktopWslEnvironment.ts";
@@ -858,7 +859,14 @@ export const make = Effect.gen(function* () {
       cliPath,
       shellEnvironmentPrepared,
       port: yield* Ref.get(primaryPort),
-    }).pipe(Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment));
+    }).pipe(
+      Effect.map((config) =>
+        FlatpakHost.flatpakInfo === null
+          ? config
+          : FlatpakHost.wrapBackendStartConfig(FlatpakHost.flatpakInfo, config),
+      ),
+      Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+    );
   });
 
   // Resolve on each restart so toggling wsl-only takes effect without recreating the pool.

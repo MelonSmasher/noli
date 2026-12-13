@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as FlatpakHost from "../flatpak/FlatpakHost.ts";
 import { m } from "../i18n/messages.ts";
 import { BACKEND_QUIT_STOP_TIMEOUT } from "./DesktopBackendManager.ts";
 
@@ -94,7 +95,8 @@ export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")
     .readFileString(path.join(stateDir, "server-runtime.json"))
     .pipe(Effect.option);
   return Option.flatMap(raw, decodeHomeOwner).pipe(
-    Option.filter((owner) => isProcessAlive(owner.pid)),
+    // A Flatpak cannot see host PIDs; the ownership lock already proved a server holds the home.
+    Option.filter((owner) => FlatpakHost.flatpakInfo !== null || isProcessAlive(owner.pid)),
   );
 });
 
