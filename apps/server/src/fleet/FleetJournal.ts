@@ -475,9 +475,10 @@ const make = Effect.gen(function* () {
     readonly project?: FleetProjection<E>;
   }) {
     // Unknown fields are forwarded for newer machines, never authored here.
+    const fieldClass = domain === FLEET_POLICY_DOMAIN ? policyFieldClass(key) : undefined;
     if (
       !FLEET_ACTIVE_DOMAINS.includes(domain) ||
-      (domain === FLEET_POLICY_DOMAIN && policyFieldClass(key) !== "portable") ||
+      (domain === FLEET_POLICY_DOMAIN && fieldClass !== "portable" && fieldClass !== "targets") ||
       !validOperation({ domain, key, payload }, identity.author)
     ) {
       return yield* new FleetInvalidOperationError();

@@ -490,11 +490,33 @@ export const FleetPolicyConflict = Schema.Struct({
 });
 export type FleetPolicyConflict = typeof FleetPolicyConflict.Type;
 
+/** The most machines one target set leaves out; a fleet never comes close. */
+export const FLEET_MAX_TARGET_EXCLUSIONS = 64;
+
+const FleetTargetExclusions = Schema.Array(FleetIdentifier).check(
+  Schema.isMaxLength(FLEET_MAX_TARGET_EXCLUSIONS),
+);
+
+/**
+ * `/targets/<setting>` in the fleet profile: the machines, by fleet author, that skip the fleet's
+ * value for that setting. Sorted and unique, so two machines choosing the same set agree.
+ */
+export const FleetTargetsValue = Schema.Struct({
+  except: FleetTargetExclusions.check(
+    Schema.makeFilter(
+      (except) => except.every((author, index) => index === 0 || except[index - 1]! < author),
+      { expected: "machines sorted without repeats" },
+    ),
+  ),
+});
+export type FleetTargetsValue = typeof FleetTargetsValue.Type;
+
 // Version 1 codecs refuse unknown properties at every depth.
 const closed = { onExcessProperty: "error" } as const;
 export const decodeFleetOperation = Schema.decodeUnknownExit(FleetOperation, closed);
 export const decodeFleetEnvelope = Schema.decodeUnknownExit(FleetEnvelope, closed);
 export const decodeFleetPolicyValue = Schema.decodeUnknownExit(FleetPolicyValue, closed);
+export const decodeFleetTargetsValue = Schema.decodeUnknownExit(FleetTargetsValue, closed);
 
 /** The ingress-only route a paired server answers for a controller holding `control_fleet_sync`. */
 export const FLEET_REPLICA_PATH = "/api/mesh/replica";
@@ -645,7 +667,7 @@ export type FleetConflictCandidate = typeof FleetConflictCandidate.Type;
 export const FleetConflictView = Schema.Struct({
   /** `fleet`, or `machine` for this machine's own profile. */
   scope: Schema.Literals(["fleet", "machine"]),
-  /** The setting's name, such as `branchNamePrefix`. */
+  /** The setting's name, such as `branchNamePrefix`, or `targets/branchNamePrefix` for its machines. */
   setting: Schema.String,
   candidates: Schema.Array(FleetConflictCandidate),
 });
@@ -659,8 +681,59 @@ export const FleetView = Schema.Struct({
   conflicts: Schema.Array(FleetConflictView),
   /** Replicated settings this machine keeps for itself instead of the fleet's value. */
   machineSettings: Schema.Array(Schema.String),
+  /** This machine's fleet author, as `targets` and `overrides` name machines. */
+  author: Schema.optional(Schema.String),
+  /** Settings whose fleet value skips some machines; every other fleet value applies everywhere. */
+  targets: Schema.optional(
+    Schema.Array(Schema.Struct({ setting: Schema.String, except: Schema.Array(Schema.String) })),
+  ),
+  /** Replicated settings machines keep for themselves, this one included. */
+  overrides: Schema.optional(
+    Schema.Array(Schema.Struct({ setting: Schema.String, machines: Schema.Array(Schema.String) })),
+  ),
+  /** Settings the fleet agrees on a value for. */
+  fleetSettings: Schema.optional(Schema.Array(Schema.String)),
+  /** The gated policy paths this machine may author now. */
+  capabilities: Schema.optional(Schema.Struct({ targets: Schema.Boolean, client: Schema.Boolean })),
 });
 export type FleetView = typeof FleetView.Type;
+
+/** Where the value a setting shows on this machine comes from. */
+export type FleetSettingProvenance =
+  | "default"
+  | "local-file"
+  | "fleet"
+  | "not-applied"
+  | "override"
+  | "conflict"
+  | "managed";
+
+/**
+ * Computed from the view, never stored. `managed` is whether a managed policy locks the setting;
+ * `changed` is whether the value shown differs from the default, which tells this machine's own
+ * file value from the default when no fleet layer applies.
+ */
+export const fleetSettingProvenance = (
+  view: FleetView,
+  setting: string,
+  here: { readonly managed: boolean; readonly changed: boolean },
+): FleetSettingProvenance => {
+  if (here.managed) return "managed";
+  const conflicted = (scope: "fleet" | "machine", name: string) =>
+    view.conflicts.some((conflict) => conflict.scope === scope && conflict.setting === name);
+  if (conflicted("machine", setting)) return "conflict";
+  if (view.machineSettings.includes(setting)) return "override";
+  const author = view.author;
+  if (
+    author !== undefined &&
+    view.targets?.some((target) => target.setting === setting && target.except.includes(author))
+  ) {
+    return "not-applied";
+  }
+  if (conflicted("fleet", setting) || conflicted("fleet", `targets/${setting}`)) return "conflict";
+  if (view.fleetSettings?.includes(setting) === true) return "fleet";
+  return here.changed ? "local-file" : "default";
+};
 
 export const FleetSetGrantInput = Schema.Struct({
   transport: Schema.String,
@@ -684,6 +757,13 @@ export const FleetSetScopeInput = Schema.Struct({
   scope: Schema.Literals(["fleet", "machine"]),
 });
 export type FleetSetScopeInput = typeof FleetSetScopeInput.Type;
+
+/** The machines, by fleet author, that skip the fleet's value for `setting`; empty for every machine. */
+export const FleetSetTargetsInput = Schema.Struct({
+  setting: Schema.Literals(FLEET_PORTABLE_SETTINGS),
+  except: FleetTargetExclusions,
+});
+export type FleetSetTargetsInput = typeof FleetSetTargetsInput.Type;
 
 export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()("FleetRpcError", {
   reason: Schema.Literals(["not_member", "unknown_peer", "invalid", "recovering", "storage"]),

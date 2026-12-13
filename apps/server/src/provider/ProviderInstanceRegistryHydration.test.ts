@@ -169,6 +169,51 @@ describe("deriveProviderInstanceConfigMap", () => {
     expect(merged[accountInstanceId(waitingId)]).toBeUndefined();
   });
 
+  describe("custom endpoint accounts", () => {
+    const opencode = ProviderDriverKind.make("opencode");
+    const workEndpoint = {
+      api: "openaiCompatible",
+      baseUrl: "https://llm.example.test/v1",
+      models: ["qwen-coder"],
+    } as const;
+    const homeEndpoint = { ...workEndpoint, baseUrl: "http://127.0.0.1:1234/v1" };
+    const settings = settingsWith({
+      providerInstances: {
+        [ProviderInstanceId.make("opencode")]: {
+          driver: opencode,
+          config: { binaryPath: "/opt/opencode", serverUrl: "http://127.0.0.1:4096" },
+        },
+      },
+    });
+    const accounts = [
+      account({ id: workId, kind: "opencode-api-key", label: "Work", endpoint: workEndpoint }),
+      account({ id: homeId, kind: "opencode-api-key", label: "Home", endpoint: homeEndpoint }),
+    ];
+
+    it("each run their own instance pinned to their endpoint, with no settings-made OpenCode", () => {
+      const merged = deriveProviderInstanceConfigMap(settings, accounts, () => true);
+
+      expect(merged).toEqual({
+        [accountInstanceId(workId)]: {
+          driver: opencode,
+          displayName: "Work",
+          enabled: true,
+          config: { endpoint: workEndpoint },
+        },
+        [accountInstanceId(homeId)]: {
+          driver: opencode,
+          displayName: "Home",
+          enabled: true,
+          config: { endpoint: homeEndpoint },
+        },
+      });
+    });
+
+    it("hold no instance while OpenCode is not a qualified harness", () => {
+      expect(deriveProviderInstanceConfigMap(settings, accounts)).toEqual({});
+    });
+  });
+
   it("keeps a thread's selection on the same instance when the account is renamed", () => {
     const selection = { instanceId: accountInstanceId(workId), model: "gpt-5" };
     const renamed = deriveProviderInstanceConfigMap(settingsWith({}), [

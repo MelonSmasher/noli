@@ -93,7 +93,12 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
+    // An endpoint account judges against its own endpoint: its harness keeps no warm session.
+    const textGenerator =
+      (yield* textGenerators.runner(selection.instanceId)) ??
+      (operation === "judge"
+        ? yield* textGenerators.endpointRunner(selection.instanceId)
+        : undefined);
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {
       return yield* invoke(
         TextGenerationOperations.fromRunner("TextGenerator", textGenerator),

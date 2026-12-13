@@ -41,6 +41,7 @@ import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as UserService from "./service/UserService.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
+import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 import * as UsageLedger from "./usageLedger/UsageLedger.ts";
 
 // Noli's layers, which server.ts provides from single hook lines. Layers memoize by reference,
@@ -102,6 +103,7 @@ export const layerServices = Layer.mergeAll(
   Skills.layer,
   // Prices read the benchmark snapshot the routing leaves keep fresh.
   UsageLedger.layerWorker.pipe(Layer.provide(UsageLedger.layer), Layer.provide(Prices.layer)),
+  LedgerUsage.layer,
 );
 
 // Between the server environment and auth.

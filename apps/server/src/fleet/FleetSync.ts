@@ -42,6 +42,7 @@ import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
 import * as FleetSecretSync from "./FleetSecretSync.ts";
 import * as FleetTransport from "./FleetTransport.ts";
+import { agreedFleetSettings, settingTargets } from "./policyTargets.ts";
 
 /** Without any wake, every server is exchanged with this often. */
 const FALLBACK_INTERVAL = Duration.minutes(5);
@@ -503,7 +504,17 @@ const make = Effect.gen(function* () {
     const machineSettings = [...snapshot.machine]
       .filter(([, desired]) => desired.mode !== "inherit")
       .map(([field]) => field.slice(1));
-    const view: FleetView = { status, grants, conflicts, machineSettings };
+    const view: FleetView = {
+      status,
+      grants,
+      conflicts,
+      machineSettings,
+      author: identity.author,
+      targets: settingTargets(snapshot.fleet),
+      overrides: yield* policy.overrides,
+      fleetSettings: agreedFleetSettings(snapshot.fleet),
+      capabilities: yield* policy.capabilities,
+    };
     return view;
   });
 

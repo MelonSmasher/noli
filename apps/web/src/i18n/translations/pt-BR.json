@@ -20789,5 +20789,20 @@
   "ef16db3f2d70ff0e": "Valor não informado",
   "450109362c117f68": "Créditos do provedor",
   "538be910e3d45829": "Guardar para depois",
-  "98076be8f555edb2": "Distribui o uso de cada plano até a cota ser renovada."
+  "98076be8f555edb2": "Distribui o uso de cada plano até a cota ser renovada.",
+  "89994c256078a313": "365 dias",
+  "4a60f0faf05b4ef1": "Máquina",
+  "55472f2558f17c5d": ["Pelo menos ", ["amount"]],
+  "69befce834f4aff2": "Nenhum turno registrado neste período.",
+  "4d76c55c33a91e34": [["count"], " a mais"],
+  "0a5c2d1a03876bbb": "Turnos",
+  "5fb20bfcf4bb94e3": "Cobranças de API",
+  "42ebb86446a47148": "Valor da assinatura",
+  "29f58b1010eb245a": "Não atribuído",
+  "e2eef8cfc2b6a0e8": [["count"], " turnos têm contagens de tokens incompletas."],
+  "5e4ba6ce03a0548c": "Grupo",
+  "50b2c3120185b284": "Não registrado",
+  "4eaff731bf0464a3": "Período do registro",
+  "7bc860e0e3025f5d": "Agrupar por",
+  "302dd232b9d12122": "Registro"
 }

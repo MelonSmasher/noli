@@ -149,6 +149,7 @@ import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Skills from "./skills/Skills.ts";
+import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 import * as ManagedToolStore from "./managedTools/ManagedToolStore.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -1679,12 +1680,14 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(Mesh.Mesh)({}),
   Layer.mock(FleetSync.FleetSync)({}),
+  Layer.mock(FleetPolicy.FleetPolicy)({}),
   Layer.mock(ThreadReferences.ThreadReferences)({}),
   Layer.mock(AccountStore.AccountStore)({}),
   Layer.mock(FleetSecretSync)({}),
   Layer.mock(ForgeAccounts.ForgeAccounts)({}),
   Layer.mock(ManagedTools.ManagedTools)({}),
   Layer.mock(Skills.Skills)({}),
+  Layer.mock(LedgerUsage.LedgerUsage)({}),
   Layer.mock(ManagedToolStore.ManagedToolStore)({
     lease: (tool) => Effect.fail(new ManagedToolStore.ManagedToolMissingError({ tool })),
     currentDirectory: (tool) => `/managed/${tool}/current`,

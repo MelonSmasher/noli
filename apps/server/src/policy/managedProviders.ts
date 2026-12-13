@@ -19,9 +19,10 @@ import { cursorClient } from "@noli/provider-cursor/client";
 import { fxClient } from "@noli/provider-fx/client";
 import { kiroClient } from "@noli/provider-kiro/client";
 import { museClient } from "@noli/provider-muse/client";
-import { openCodeClient } from "@noli/provider-opencode/client";
 import { piClient } from "@noli/provider-pi/client";
 import type { ProviderClientDefinition } from "@noli/provider-core/client";
+
+import { OpenCodeManagedSettings } from "../provider/Drivers/OpenCodeSettings.ts";
 
 interface KnownDriver {
   readonly label: string;
@@ -45,7 +46,6 @@ const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   fxClient,
   kiroClient,
   museClient,
-  openCodeClient,
   piClient,
   acpRegistryClient,
 ];
@@ -55,6 +55,7 @@ const KNOWN_DRIVERS: ReadonlyMap<ProviderDriverKind, KnownDriver> = new Map([
   known("codex", "Codex", CodexSettings),
   known("claudeAgent", "Claude", ClaudeSettings),
   known("antigravity", "Antigravity", AntigravitySettings),
+  known("opencode", "OpenCode", OpenCodeManagedSettings, false),
   ...PACKAGED_CLIENTS.map((client) =>
     known(client.driverKind, client.label, client.settingsSchema, client.hasDefaultInstance),
   ),
@@ -72,13 +73,7 @@ type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];
  * ceiling they are the administrator's: a wrapper binary or a skip-permissions flag each outrank
  * Noli's mode, and no flag filter stops a wrapper.
  */
-const LAUNCH_CONFIG_FIELDS = [
-  "binaryPath",
-  "launchArgs",
-  "commandPath",
-  "commandArgs",
-  "serverUrl",
-] as const;
+const LAUNCH_CONFIG_FIELDS = ["binaryPath", "launchArgs", "commandPath", "commandArgs"] as const;
 
 export type ProviderWriteVerdict =
   | { readonly _tag: "Allowed"; readonly settings: ServerSettings }

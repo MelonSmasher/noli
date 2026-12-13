@@ -481,6 +481,7 @@ import {
   FleetRpcError,
   FleetSetGrantInput,
   FleetSetScopeInput,
+  FleetSetTargetsInput,
   FleetView,
 } from "./fleet.ts";
 import {
@@ -516,6 +517,7 @@ import {
   SkillsRemoveInput,
   SkillsState,
 } from "./skills.ts";
+import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsage.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -656,6 +658,7 @@ export const WS_METHODS = {
   fleetResolveConflict: "fleet.resolveConflict",
   fleetApproveKey: "fleet.approveKey",
   fleetSetScope: "fleet.setScope",
+  fleetSetTargets: "fleet.setTargets",
   subscribeFleet: "subscribeFleet",
   accountsList: "accounts.list",
   accountsAdd: "accounts.add",
@@ -676,6 +679,7 @@ export const WS_METHODS = {
   skillsFile: "skills.file",
   skillsInstall: "skills.install",
   skillsRemove: "skills.remove",
+  usageLedgerOverview: "usageLedger.overview",
   subscribeMeshStatus: "subscribeMeshStatus",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
@@ -1112,6 +1116,12 @@ const WsFleetSetScopeRpc = Rpc.make(WS_METHODS.fleetSetScope, {
   error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
 });
 
+/** Chooses the machines that skip the fleet's value for one replicated setting. */
+const WsFleetSetTargetsRpc = Rpc.make(WS_METHODS.fleetSetTargets, {
+  payload: FleetSetTargetsInput,
+  error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
+});
+
 /** Fleet sync as Settings shows it, then the whole view again on each change. */
 const WsSubscribeFleetRpc = Rpc.make(WS_METHODS.subscribeFleet, {
   payload: Schema.Struct({}),
@@ -1245,6 +1255,13 @@ const WsSkillsRemoveRpc = Rpc.make(WS_METHODS.skillsRemove, {
   payload: SkillsRemoveInput,
   success: SkillOperation,
   error: Schema.Union([SkillsError, EnvironmentAuthorizationError]),
+});
+
+/** This machine's usage ledger over a period, grouped and bucketed. */
+const WsUsageLedgerOverviewRpc = Rpc.make(WS_METHODS.usageLedgerOverview, {
+  payload: FleetUsageQuery,
+  success: FleetUsageOverview,
+  error: Schema.Union([FleetUsageError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2866,6 +2883,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFleetResolveConflictRpc,
   WsFleetApproveKeyRpc,
   WsFleetSetScopeRpc,
+  WsFleetSetTargetsRpc,
   WsAccountsAddRpc,
   WsAccountsUpdateRpc,
   WsAccountsRemoveRpc,
@@ -2884,6 +2902,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillsFileRpc,
   WsSkillsInstallRpc,
   WsSkillsRemoveRpc,
+  WsUsageLedgerOverviewRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

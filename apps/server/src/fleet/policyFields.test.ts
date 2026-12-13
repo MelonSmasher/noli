@@ -177,6 +177,7 @@ describe("policy field registry", () => {
       const shown: Record<string, unknown> = applyPolicySnapshot(DEFAULT_SERVER_SETTINGS, {
         fleet: new Map([[field, { mode: "set", value: encoded } as FleetDesiredValue]]),
         machine: new Map(),
+        excluded: new Set(),
       });
       expect(shown[name], name).toEqual(value);
     }
@@ -221,6 +222,34 @@ describe("policy field registry", () => {
         policyOp("/newerSetting", { mode: "set", value: "http://192.168.1.4:8080" }),
       ),
     ).toBe(false);
+  });
+
+  it("accepts a target set only in the fleet profile, sorted, for a replicated setting", () => {
+    const except = (value: unknown) => ({ mode: "set", value: { except: value } });
+    expect(policyFieldClass("/targets/branchNamePrefix")).toBe("targets");
+    expect(validPolicyOperation(policyOp("/targets/branchNamePrefix", except(["m1", "m2"])))).toBe(
+      true,
+    );
+    expect(validPolicyOperation(policyOp("/targets/branchNamePrefix", { mode: "default" }))).toBe(
+      true,
+    );
+    // Unsorted or repeated machines would make two equal choices conflict.
+    for (const value of [["m2", "m1"], ["m1", "m1"], "m1"]) {
+      expect(validPolicyOperation(policyOp("/targets/branchNamePrefix", except(value)))).toBe(
+        false,
+      );
+    }
+    expect(
+      validPolicyOperation(policyOp("/targets/branchNamePrefix", except([]), "machine:m1")),
+    ).toBe(false);
+    expect(validPolicyOperation(policyOp("/targets/branchNamePrefix", { mode: "inherit" }))).toBe(
+      false,
+    );
+    // A local-only setting has no fleet value to target.
+    expect(policyFieldClass("/targets/worktreesDirectory")).toBe("local_only");
+    expect(validPolicyOperation(policyOp("/targets/worktreesDirectory", except([])))).toBe(false);
+    // Client targets belong to a later version: kept and forwarded.
+    expect(policyFieldClass("/targets/client/confirmQuit")).toBe("unknown");
   });
 
   it("keeps private endpoints local", () => {
@@ -275,6 +304,7 @@ const servers = (entries: Record<string, McpServerConfig>) => entries as McpServ
 const replicated = (value: unknown) => ({
   fleet: new Map([["/mcpServers", { mode: "set", value } as FleetDesiredValue]]),
   machine: new Map<string, FleetDesiredValue>(),
+  excluded: new Set<string>(),
 });
 
 describe("harness settings in the fleet policy", () => {
@@ -441,6 +471,7 @@ describe("text generators in the fleet policy", () => {
         ],
       ]),
       machine: new Map<string, FleetDesiredValue>(),
+      excluded: new Set<string>(),
     };
     const lan = generator("http://192.168.1.9:8000/v1", "lan-key");
     const withKey = applyPolicySnapshot(

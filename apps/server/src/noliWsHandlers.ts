@@ -5,6 +5,7 @@ import type { RpcGroup } from "effect/rpc";
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { accountsViewChanges } from "./accounts/accountsView.ts";
 import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
@@ -13,14 +14,16 @@ import * as Mesh from "./mesh/Mesh.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
+import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 
-// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills and thread reference RPC handlers, which ws.ts
-// spreads into its handler object.
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger and thread reference RPC
+// handlers, which ws.ts spreads into its handler object.
 export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
 ) {
   const mesh = yield* Mesh.Mesh;
   const fleetSync = yield* FleetSync.FleetSync;
+  const fleetPolicy = yield* FleetPolicy.FleetPolicy;
   const accountStore = yield* AccountStore.AccountStore;
   const fleetSecretSync = yield* FleetSecretSync;
   const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
@@ -28,6 +31,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const skills = yield* Skills.Skills;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const threadReferences = yield* ThreadReferences.ThreadReferences;
+  const ledgerUsage = yield* LedgerUsage.LedgerUsage;
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
   const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
@@ -50,6 +54,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
         Effect.mapError(() => new FleetRpcError({ reason: "storage" })),
         Effect.flatMap((shown) => fleetSync.setScope(input, shown)),
       ),
+    [WS_METHODS.fleetSetTargets]: (input) => fleetPolicy.setTargets(input),
     [WS_METHODS.accountsAdd]: (input) =>
       accountStore.add(input).pipe(
         Effect.catchTags({
@@ -92,6 +97,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.skillsFile]: (input) => skills.file(input),
     [WS_METHODS.skillsInstall]: (input) => skills.install(input),
     [WS_METHODS.skillsRemove]: (input) => skills.remove(input),
+    [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
     [WS_METHODS.accountsList]: (_input) =>

@@ -34,5 +34,9 @@ export function createFleetEnvironmentAtoms<R, E>(
       label: "environment-data:fleet:set-scope",
       tag: WS_METHODS.fleetSetScope,
     }),
+    setTargets: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fleet:set-targets",
+      tag: WS_METHODS.fleetSetTargets,
+    }),
   };
 }

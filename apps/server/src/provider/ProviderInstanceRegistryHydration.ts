@@ -5,6 +5,7 @@ import {
   accountInstanceId,
   ANY_ACCOUNT_DRIVERS,
   isAccountApiKeyKind,
+  isQualifiedDriver,
   ProviderDriverKind,
   ProviderInstanceId,
   providerInstanceConfigEnabledFlag,
@@ -61,7 +62,10 @@ type ProviderInstanceRegistryHydrationEnv =
   // Adapter ids read which subagent threads predate short ids.
   | SqlClient.SqlClient;
 
-const HARNESS_DRIVERS = new Set<string>(ANY_ACCOUNT_DRIVERS);
+/** Harnesses whose accounts each pin an endpoint of their own, so none is "any account". */
+const PINNED_ACCOUNT_DRIVERS = ["opencode"];
+
+const HARNESS_DRIVERS = new Set<string>([...ANY_ACCOUNT_DRIVERS, ...PINNED_ACCOUNT_DRIVERS]);
 
 /**
  * Accounts that hold a provider instance: one waiting for its sign-in signs in through it. An
@@ -88,6 +92,8 @@ const ACCOUNT_KIND_CONFIG: Partial<Record<AccountKind, Record<string, unknown>>>
 export const deriveProviderInstanceConfigMap = (
   settings: ServerSettings,
   accounts: ReadonlyArray<AccountRecord>,
+  // An unqualified harness's accounts hold no instance until a qualification run names it.
+  qualified: (driver: ProviderDriverKind) => boolean = isQualifiedDriver,
 ): ProviderInstanceConfigMap => {
   const merged: Record<string, ProviderInstanceConfig> = Object.fromEntries(
     Object.entries(settings.providerInstances).filter(
@@ -97,11 +103,16 @@ export const deriveProviderInstanceConfigMap = (
 
   for (const account of accounts) {
     const driver = accountDriverKind(account.kind);
-    if (driver === undefined || !accountHasInstance(account)) continue;
+    if (driver === undefined || !qualified(driver) || !accountHasInstance(account)) continue;
+    // An endpoint account's driver reads its endpoint from the instance's options.
+    if (account.kind === "opencode-api-key" && account.endpoint === undefined) continue;
     const instanceId = accountInstanceId(account.id);
     const stored = settings.providerInstances[instanceId];
     const options = stored?.driver === driver ? stored : undefined;
-    const kindConfig = ACCOUNT_KIND_CONFIG[account.kind];
+    const kindConfig =
+      account.kind === "opencode-api-key"
+        ? { endpoint: account.endpoint }
+        : ACCOUNT_KIND_CONFIG[account.kind];
     const reenabled =
       account.enabled && providerInstanceConfigEnabledFlag(options?.config) === false;
     merged[instanceId] = {

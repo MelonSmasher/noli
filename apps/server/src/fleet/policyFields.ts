@@ -9,6 +9,7 @@ import {
   ServerSettings,
   type TextGeneratorConfig,
   decodeFleetPolicyValue,
+  decodeFleetTargetsValue,
   isFleetPolicyProfile,
   isMachineLocalMcpServer,
   isMachineLocalTextGenerator,
@@ -46,19 +47,23 @@ export const encodePolicyPointer = (parts: ReadonlyArray<string>): string =>
 const isSettingName = (name: string): name is SettingName =>
   Object.hasOwn(ServerSettings.fields, name);
 
-export type PolicyFieldClass = "portable" | "local_only" | "unknown";
+export type PolicyFieldClass = "portable" | "local_only" | "targets" | "unknown";
 
 /**
  * `unknown` is a well-formed canonical pointer this version does not know, such as a setting a
  * newer machine added: its operations are kept and forwarded, never applied or authored here.
+ * `targets` is `/targets/<portable setting>`, the machines that skip the fleet's value.
  * `undefined` is a malformed or non-canonical pointer.
  */
 export const policyFieldClass = (field: string): PolicyFieldClass | undefined => {
   const parts = parsePolicyPointer(field);
   if (parts === undefined || encodePolicyPointer(parts) !== field) return undefined;
-  const [name] = parts;
+  const [name, setting] = parts;
   if (parts.length === 1 && name !== undefined && isSettingName(name)) {
     return PORTABLE_POLICY_FIELDS.has(name) ? "portable" : "local_only";
+  }
+  if (parts.length === 2 && name === "targets" && setting !== undefined && isSettingName(setting)) {
+    return PORTABLE_POLICY_FIELDS.has(setting) ? "targets" : "local_only";
   }
   return "unknown";
 };
@@ -274,7 +279,8 @@ export const decodePolicySetting = (
 /**
  * The replicated shape check for one policy operation by `author`. A known field must be
  * portable, canonical and decode as its setting; an unknown field is checked for profile and
- * portability only. A machine profile is written only by that machine.
+ * portability only. A machine profile is written only by that machine. A target set lives only
+ * in the fleet profile and is either a set of machines or `default`, every machine.
  */
 export const validPolicyOperation = (
   op: Pick<FleetOperation, "domain" | "key" | "payload">,
@@ -295,6 +301,13 @@ export const validPolicyOperation = (
   }
   const fieldClass = policyFieldClass(op.key);
   if (fieldClass === "unknown") return true;
+  if (fieldClass === "targets") {
+    return (
+      profile === "fleet" &&
+      (desired.mode === "default" ||
+        (desired.mode === "set" && Exit.isSuccess(decodeFleetTargetsValue(desired.value))))
+    );
+  }
   if (fieldClass !== "portable") return false;
   return desired.mode !== "set" || settingValueValid(op.key.slice(1) as SettingName, desired.value);
 };

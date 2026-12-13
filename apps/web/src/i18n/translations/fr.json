@@ -20861,5 +20861,20 @@
   "ef16db3f2d70ff0e": "Montant non communiqué",
   "450109362c117f68": "Crédits du fournisseur",
   "538be910e3d45829": "Garder pour plus tard",
-  "98076be8f555edb2": "Répartit l’usage de chaque forfait jusqu’à la réinitialisation de son quota."
+  "98076be8f555edb2": "Répartit l’usage de chaque forfait jusqu’à la réinitialisation de son quota.",
+  "89994c256078a313": "365 jours",
+  "4a60f0faf05b4ef1": "Machine",
+  "55472f2558f17c5d": ["Au moins ", ["amount"]],
+  "69befce834f4aff2": "Aucun tour enregistré sur cette période.",
+  "4d76c55c33a91e34": [["count"], " de plus"],
+  "0a5c2d1a03876bbb": "Tours",
+  "5fb20bfcf4bb94e3": "Frais d’API",
+  "42ebb86446a47148": "Valeur de l’abonnement",
+  "29f58b1010eb245a": "Non attribué",
+  "e2eef8cfc2b6a0e8": [["count"], " tours ont un décompte de tokens incomplet."],
+  "5e4ba6ce03a0548c": "Groupe",
+  "50b2c3120185b284": "Non enregistré",
+  "4eaff731bf0464a3": "Période du registre",
+  "7bc860e0e3025f5d": "Grouper par",
+  "302dd232b9d12122": "Registre"
 }

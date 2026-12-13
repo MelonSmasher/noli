@@ -1,12 +1,16 @@
 import { it } from "@effect/vitest";
 import {
   AccountId,
+  accountInstanceId,
+  type AccountRecord,
   type ManagedPolicySummary,
   ProviderDriverKind,
   ProviderInstanceId,
   TextGeneratorConfig,
 } from "@noli/contracts";
+import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
 import * as SecretResolver from "@noli/secret-provider-core/server/SecretResolver";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -185,6 +189,74 @@ it.effect("a turned-off text generator fails instead of calling its API", () =>
     );
     expect(failure.detail).toBe("OpenRouter is off. Turn it on in Settings → Providers.");
     expect(upstream).not.toHaveBeenCalled();
+  }),
+);
+
+it.effect("an endpoint account's instance judges against its own endpoint with its key", () =>
+  Effect.gen(function* () {
+    const endpointAccount = AccountId.make("3d5f7a9b-2e4f-4b6c-9d8e-0f1a2b3c4d5e");
+    const codexAccount = AccountId.make("2c4e6a8b-1d3f-4a5b-8c7d-9e0f1a2b3c4d");
+    const endpoint = {
+      api: "openaiCompatible",
+      baseUrl: "https://llm.example.test/v1",
+      models: ["qwen-coder"],
+    } as const;
+    const account = (id: AccountId, kind: AccountRecord["kind"]): AccountRecord => ({
+      id,
+      kind,
+      label: "Work endpoint",
+      identity: {},
+      state: "ready",
+      scope: "fleet",
+      enabled: true,
+      order: 0,
+      weight: 1,
+      credentialGeneration: 1,
+      ...(kind === "opencode-api-key" ? { endpoint } : {}),
+    });
+    const upstream = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe("https://llm.example.test/v1/chat/completions");
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer vault-key");
+      expect(JSON.parse(String(init?.body)).model).toBe("qwen-coder");
+      return Response.json({ choices: [{ message: { content: '{"effort":"low"}' } }] });
+    });
+    const generators = yield* TextGenerators.TextGenerators.pipe(
+      Effect.provide(
+        layer({}).pipe(
+          Layer.provide(
+            Layer.mock(AccountStore.AccountStore)({
+              list: Effect.succeed([
+                account(endpointAccount, "opencode-api-key"),
+                account(codexAccount, "codex-api-key"),
+              ]),
+              apiKey: () =>
+                Effect.succeed({
+                  kind: "opencode-api-key",
+                  apiKey: Redacted.make("vault-key"),
+                  endpoint,
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+    const instanceId = accountInstanceId(endpointAccount);
+    const run = yield* generators.endpointRunner(instanceId);
+    expect(run).toBeDefined();
+    const { opinion } = yield* TextGenerationOperations.fromRunner("Endpoint", run!)
+      .judge({
+        system: 'Rate the effort. Return JSON: {"effort": "low" | "high"}.',
+        prompt: "Rename one variable.",
+        outputSchema: Schema.Struct({ effort: Schema.Literals(["low", "high"]) }),
+        modelSelection: { instanceId, model: "qwen-coder" },
+        deadline: Duration.seconds(2),
+      })
+      .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+    expect(opinion).toEqual({ effort: "low" });
+    expect(upstream).toHaveBeenCalledTimes(1);
+    // A vendor key's harness keeps its own judge; a text generator is no account's instance.
+    expect(yield* generators.endpointRunner(accountInstanceId(codexAccount))).toBeUndefined();
+    expect(yield* generators.endpointRunner(ID)).toBeUndefined();
   }),
 );
 

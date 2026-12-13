@@ -88,6 +88,7 @@ import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
 import { SpeedPremium, UsageModelDialog } from "./UsageModelDialog";
 import { UsageJudge } from "./UsageJudge";
+import { LedgerUsage } from "../../usageLedger/LedgerUsage";
 import { UsageShareBar } from "./UsageShareBar";
 import {
   breakdownHourLabel,
@@ -860,6 +861,7 @@ function UsageOverview({
         </dl>
       </section>
       <UsageJudge environments={selectedEnvironments} />
+      <LedgerUsage environments={selectedEnvironments} />
 
       {merged.totalTokens > 0 ? (
         <section

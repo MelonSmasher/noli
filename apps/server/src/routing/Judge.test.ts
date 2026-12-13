@@ -164,6 +164,8 @@ describe("the answering source's deadline", () => {
     { instanceId: "claudeAgent-work", deadlineMs: 1000 },
     { instanceId: "codex-work", deadlineMs: 2500 },
     { instanceId: "antigravity-work", deadlineMs: 4000 },
+    // An endpoint account answers from its endpoint, as a text generator does.
+    { instanceId: "opencode-work", deadlineMs: 2000 },
   ];
   it.effect.each(cases)(
     "gives $instanceId $deadlineMs ms, then has no opinion",

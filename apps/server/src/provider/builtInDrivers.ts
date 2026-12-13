@@ -5,7 +5,7 @@ import { ClaudeDriver, type ClaudeDriverEnv } from "./Drivers/ClaudeDriver.ts";
 import { CodexDriver, type CodexDriverEnv } from "./Drivers/CodexDriver.ts";
 import { CursorDriver, type CursorDriverEnv } from "@noli/provider-cursor/server";
 import { FxDriver, type FxDriverEnv } from "@noli/provider-fx/server";
-import { OpenCodeDriver, type OpenCodeDriverEnv } from "@noli/provider-opencode/server";
+import { OpenCodeDriver, type OpenCodeDriverEnv } from "./Drivers/OpenCodeDriver.ts";
 import { MuseDriver, type MuseDriverEnv } from "@noli/provider-muse/server";
 import { PiDriver, type PiDriverEnv } from "@noli/provider-pi/server";
 import type { AnyProviderDriver, ProviderUsageReaderEnv } from "@noli/provider-core/server/driver";

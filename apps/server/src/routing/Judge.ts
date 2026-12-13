@@ -28,19 +28,21 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as JudgeUsage from "../usage/JudgeUsage.ts";
 import * as AccountResolver from "./AccountResolver.ts";
 
+/** [ASSUMED] S14 did not measure this: one HTTP request to a model API, with no process to start. */
+export const TEXT_GENERATOR_JUDGE_DEADLINE = Duration.seconds(2);
 /**
  * Spike S14 (plan §15): a warm session's p90 plus about a quarter; Claude's also covers a cold
- * call. Keyed by the driver of the source that answers, never by the caller's harness.
+ * call. Keyed by the driver of the source that answers, never by the caller's harness. OpenCode
+ * judges through its account's endpoint, as a text generator does.
  */
 export const HARNESS_JUDGE_DEADLINES: Readonly<Record<string, Duration.Duration>> = {
   claudeAgent: Duration.seconds(1),
   codex: Duration.millis(2500),
   antigravity: Duration.seconds(4),
+  opencode: TEXT_GENERATOR_JUDGE_DEADLINE,
 };
 /** A harness S14 did not measure gets the slowest measured deadline. */
 const UNMEASURED_HARNESS_JUDGE_DEADLINE = Duration.seconds(4);
-/** [ASSUMED] S14 did not measure this: one HTTP request to a model API, with no process to start. */
-export const TEXT_GENERATOR_JUDGE_DEADLINE = Duration.seconds(2);
 
 /** The answering source's deadline: an API-key text generator's, else its harness's. */
 export const sourceDeadline = (

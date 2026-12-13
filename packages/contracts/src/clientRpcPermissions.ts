@@ -46,6 +46,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.fleetApproveKey]: AuthAccessWriteScope,
   [WS_METHODS.fleetResolveConflict]: AuthAccessWriteScope,
   [WS_METHODS.fleetSetScope]: AuthSettingsWriteScope,
+  [WS_METHODS.fleetSetTargets]: AuthSettingsWriteScope,
   [WS_METHODS.subscribeFleet]: AuthAccessReadScope,
   // Accounts carry credentials, so only someone at this machine adds, changes or removes one.
   [WS_METHODS.accountsAdd]: AuthAccessWriteScope,

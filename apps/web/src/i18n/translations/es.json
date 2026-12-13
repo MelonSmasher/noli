@@ -20771,5 +20771,20 @@
   "ef16db3f2d70ff0e": "Importe no informado",
   "450109362c117f68": "Créditos del proveedor",
   "538be910e3d45829": "Reservar para después",
-  "98076be8f555edb2": "Reparte el uso de cada plan hasta que se restablezca su asignación."
+  "98076be8f555edb2": "Reparte el uso de cada plan hasta que se restablezca su asignación.",
+  "89994c256078a313": "365 días",
+  "4a60f0faf05b4ef1": "Máquina",
+  "55472f2558f17c5d": ["Al menos ", ["amount"]],
+  "69befce834f4aff2": "No se registraron turnos en este periodo.",
+  "4d76c55c33a91e34": [["count"], " más"],
+  "0a5c2d1a03876bbb": "Turnos",
+  "5fb20bfcf4bb94e3": "Cargos de API",
+  "42ebb86446a47148": "Valor de la suscripción",
+  "29f58b1010eb245a": "Sin atribuir",
+  "e2eef8cfc2b6a0e8": [["count"], " turnos tienen recuentos de tokens incompletos."],
+  "5e4ba6ce03a0548c": "Grupo",
+  "50b2c3120185b284": "No registrado",
+  "4eaff731bf0464a3": "Periodo del registro",
+  "7bc860e0e3025f5d": "Agrupar por",
+  "302dd232b9d12122": "Registro"
 }

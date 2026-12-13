@@ -22278,5 +22278,20 @@
   "ef16db3f2d70ff0e": "Nie podano kwoty",
   "450109362c117f68": "Środki u dostawcy",
   "538be910e3d45829": "Oszczędzaj na później",
-  "98076be8f555edb2": "Rozkłada użycie każdego planu do czasu odnowienia limitu."
+  "98076be8f555edb2": "Rozkłada użycie każdego planu do czasu odnowienia limitu.",
+  "89994c256078a313": "365 dni",
+  "4a60f0faf05b4ef1": "Komputer",
+  "55472f2558f17c5d": ["Co najmniej ", ["amount"]],
+  "69befce834f4aff2": "W tym okresie nie zarejestrowano tur.",
+  "4d76c55c33a91e34": ["Jeszcze ", ["count"]],
+  "0a5c2d1a03876bbb": "Tury",
+  "5fb20bfcf4bb94e3": "Opłaty za API",
+  "42ebb86446a47148": "Wartość subskrypcji",
+  "29f58b1010eb245a": "Nieprzypisane",
+  "e2eef8cfc2b6a0e8": [["count"], " tur ma niepełne liczby tokenów."],
+  "5e4ba6ce03a0548c": "Grupa",
+  "50b2c3120185b284": "Nie zarejestrowano",
+  "4eaff731bf0464a3": "Okres rejestru",
+  "7bc860e0e3025f5d": "Grupuj według",
+  "302dd232b9d12122": "Rejestr"
 }

@@ -1,4 +1,5 @@
 import {
+  accountIdOfInstance,
   type AccountVendorApiKeyKind,
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
@@ -38,6 +39,13 @@ export class TextGenerators extends Context.Service<
   {
     /** The runner for a text generator id, or undefined when the id names no text generator. */
     readonly runner: (
+      id: ProviderInstanceId,
+    ) => Effect.Effect<TextGenerationOperations.Runner | undefined>;
+    /**
+     * A runner against the endpoint an endpoint account's instance (`opencode-api-key`) reaches,
+     * with the account's own key, or undefined for any other id. Its judge needs no harness.
+     */
+    readonly endpointRunner: (
       id: ProviderInstanceId,
     ) => Effect.Effect<TextGenerationOperations.Runner | undefined>;
     readonly listModels: (
@@ -188,6 +196,26 @@ export const make = Effect.gen(function* () {
     return TextGenerationOperations.withoutInvestigation(label, runnerFor(config));
   });
 
+  const endpointRunner = Effect.fn("TextGenerators.endpointRunner")(function* (
+    id: ProviderInstanceId,
+  ) {
+    const accountId = accountIdOfInstance(id);
+    if (accountId === undefined || Option.isNone(accounts)) return undefined;
+    const account = (yield* accounts.value.list).find((candidate) => candidate.id === accountId);
+    if (account?.kind !== "opencode-api-key" || account.endpoint === undefined) return undefined;
+    return TextGenerationOperations.withoutInvestigation(
+      account.label,
+      runnerFor({
+        kind: account.endpoint.api,
+        label: account.label,
+        baseUrl: account.endpoint.baseUrl,
+        apiKey: "",
+        accountId,
+        enabled: true,
+      }),
+    );
+  });
+
   const listModels = Effect.fn("TextGenerators.listModels")(
     function* (input: ListTextGeneratorModelsInput) {
       if (allowListed) {
@@ -251,7 +279,7 @@ export const make = Effect.gen(function* () {
     Effect.mapError((error) => new TextGeneratorError({ detail: error.detail })),
   );
 
-  return TextGenerators.of({ runner, listModels });
+  return TextGenerators.of({ runner, endpointRunner, listModels });
 });
 
 export const layer = Layer.effect(TextGenerators, make).pipe(

@@ -41,14 +41,21 @@ import {
   policyFieldClass,
   policyScopeSettings,
 } from "./policyFields.ts";
+import { excludedFields, targetsDesired, targetsField } from "./policyTargets.ts";
 
 /** The replicated layers: per field, the value this machine's fleet and machine heads agree on. */
 export interface FleetPolicySnapshot {
   readonly fleet: ReadonlyMap<string, FleetDesiredValue>;
   readonly machine: ReadonlyMap<string, FleetDesiredValue>;
+  /** Fields whose agreed target set leaves this machine out, so the fleet layer skips them. */
+  readonly excluded: ReadonlySet<string>;
 }
 
-export const EMPTY_POLICY_SNAPSHOT: FleetPolicySnapshot = { fleet: new Map(), machine: new Map() };
+export const EMPTY_POLICY_SNAPSHOT: FleetPolicySnapshot = {
+  fleet: new Map(),
+  machine: new Map(),
+  excluded: new Set(),
+};
 
 /** `fromSettings` marks a change the settings service made and already published. */
 export interface FleetPolicyChange {
@@ -59,10 +66,10 @@ export interface FleetPolicyChange {
 export type FleetPolicyScope = "fleet" | "machine";
 
 /**
- * Settings as this machine uses them: settings.json, then the fleet profile, then this machine's
- * profile. Local-only settings are never replicated, so the file decides them. A field this
- * version does not know waits instead of applying. Instance ids derive from account ids, so a
- * model selection applies as it is: it names the same account on every machine.
+ * Settings as this machine uses them: settings.json, then the fleet profile unless its target set
+ * leaves this machine out, then this machine's profile. Local-only settings stay the file's; an
+ * unknown field waits. A model selection applies as it is: instance ids name the same account
+ * on every machine.
  */
 export const applyPolicySnapshot = (
   settings: ServerSettings,
@@ -74,6 +81,7 @@ export const applyPolicySnapshot = (
   for (const layer of [snapshot.fleet, snapshot.machine]) {
     for (const [field, desired] of layer) {
       if (desired.mode === "inherit") continue;
+      if (layer === snapshot.fleet && snapshot.excluded.has(field)) continue;
       if (policyFieldClass(field) !== "portable") continue;
       const name = field.slice(1);
       if (desired.mode === "default") {
@@ -187,6 +195,19 @@ export class FleetPolicy extends Context.Service<
       readonly scope: FleetPolicyScope;
       readonly shown: ServerSettings;
     }) => Effect.Effect<void, FleetJournal.JournalError>;
+    /**
+     * The machines, by fleet author, that skip the fleet's value for `setting` and keep their
+     * own; none means every machine, including machines that pair later.
+     */
+    readonly setTargets: (input: {
+      readonly setting: string;
+      readonly except: ReadonlyArray<string>;
+    }) => Effect.Effect<void, FleetRpcError>;
+    /** Per replicated setting, the machines that keep their own value, this one included. */
+    readonly overrides: Effect.Effect<
+      ReadonlyArray<{ readonly setting: string; readonly machines: ReadonlyArray<string> }>,
+      SqlError.SqlError
+    >;
     /** Records what a peer's capability probe advertised, replacing its earlier record. */
     readonly advertise: (transport: string, gated: ReadonlyArray<string>) => Effect.Effect<void>;
     /** Whether every member holding `domain` (policy by default) advertised `capability`. */
@@ -275,7 +296,7 @@ const make = Effect.gen(function* () {
         if (Exit.isFailure(desired)) continue;
         (row.profile === "fleet" ? fleet : machine).set(row.field, desired.value);
       }
-      return { fleet, machine };
+      return { fleet, machine, excluded: excludedFields(fleet, identity.author) };
     }),
   );
 
@@ -432,9 +453,12 @@ const make = Effect.gen(function* () {
             encoded === undefined
               ? { mode: "default" }
               : { mode: "set", value: encoded as Schema.Json };
-          // A field this machine set for itself keeps being edited there.
+          // A field this machine set for itself, or one the fleet's value skips here, is edited here.
           const own = snapshot.machine.get(field);
-          const profile = own !== undefined && own.mode !== "inherit" ? machineProfile : "fleet";
+          const profile =
+            (own !== undefined && own.mode !== "inherit") || snapshot.excluded.has(field)
+              ? machineProfile
+              : "fleet";
           yield* appendLocked(profile, field, desired);
         }
         yield* refresh(true);
@@ -473,6 +497,72 @@ const make = Effect.gen(function* () {
         }),
       );
     },
+  );
+
+  const setTargets: FleetPolicy["Service"]["setTargets"] = Effect.fn("FleetPolicy.setTargets")(
+    function* ({ setting, except }) {
+      const desired = targetsDesired(except);
+      yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const snapshot = yield* Ref.get(snapshotRef);
+          let appended = false;
+          for (const name of policyScopeSettings(setting)) {
+            const field = targetsField(name);
+            yield* requireCapabilities(field);
+            // A conflicted set has no agreed value, so choosing any set signs and ends it.
+            const current = snapshot.fleet.get(field);
+            const unchanged =
+              current === undefined
+                ? desired.mode === "default" &&
+                  (yield* journal.policyCandidates("fleet", field)).length === 0
+                : canonicalJson(current) === canonicalJson(desired);
+            if (unchanged) continue;
+            yield* appendLocked("fleet", field, desired);
+            appended = true;
+          }
+          if (appended) yield* refresh(false);
+        }),
+      );
+    },
+    Effect.mapError((error) =>
+      error._tag === "FleetRpcError"
+        ? error
+        : new FleetRpcError({
+            reason:
+              error._tag === "SqlError"
+                ? "storage"
+                : error._tag === "FleetRecoveringError"
+                  ? "recovering"
+                  : error._tag === "FleetUnauthorizedError"
+                    ? "not_member"
+                    : "invalid",
+          }),
+    ),
+  );
+
+  const overrides: FleetPolicy["Service"]["overrides"] = NodeSqliteClient.readOnly(
+    sql<{ readonly profile: string; readonly key: string; readonly payload_json: string }>`
+      SELECT h.profile, h.key, o.payload_json FROM policy_heads h
+      JOIN ops o ON o.author = h.author AND o.seq = h.seq
+      WHERE h.profile >= 'machine:' AND h.profile < 'machine;'
+    `,
+  ).pipe(
+    Effect.map((rows) => {
+      const machines = new Map<string, Set<string>>();
+      for (const row of rows) {
+        if (policyFieldClass(row.key) !== "portable") continue;
+        const value = decodePolicyValueJson(row.payload_json);
+        if (Exit.isFailure(value) || value.value.desired.mode === "inherit") continue;
+        const setting = row.key.slice(1);
+        const authors = machines.get(setting) ?? new Set<string>();
+        authors.add(row.profile.slice("machine:".length));
+        machines.set(setting, authors);
+      }
+      return [...machines]
+        .map(([setting, authors]) => ({ setting, machines: [...authors].sort() }))
+        .sort((a, b) => a.setting.localeCompare(b.setting));
+    }),
+    Effect.withSpan("FleetPolicy.overrides"),
   );
 
   const resolveConflict: FleetPolicy["Service"]["resolveConflict"] = Effect.fn(
@@ -546,6 +636,8 @@ const make = Effect.gen(function* () {
     applyReceived,
     join,
     setScope,
+    setTargets,
+    overrides,
     advertise: Effect.fn("FleetPolicy.advertise")((transport, gated) =>
       Effect.sync(() => {
         advertised.set(transport, new Set(gated));

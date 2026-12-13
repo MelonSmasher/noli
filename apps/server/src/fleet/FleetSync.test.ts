@@ -3,6 +3,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   FLEET_DEFAULT_GROUP,
   FLEET_GATED_CAPABILITIES,
+  FLEET_PORTABLE_SETTINGS,
   type FleetDesiredValue,
   type FleetDomain,
   type FleetEnvelope,
@@ -10,6 +11,7 @@ import {
   type FleetReplicaRequest,
   type FleetReplicaResponse,
   type FleetView,
+  fleetSettingProvenance,
 } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -436,6 +438,68 @@ it.effect(
 
         const refused = yield* Effect.flip(a.sync.approveKey("server.nobody"));
         assert.strictEqual(refused.reason, "unknown_peer");
+      }),
+    ),
+);
+
+it.effect(
+  "the view carries each setting's machines, overrides and fleet values, and stays small",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { a, b } = yield* pair(true);
+        yield* syncedWithB(a);
+        yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("team"), scope: "fleet" });
+        yield* a.sync.setScope(
+          { setting: "reviewGuidesEnabled", scope: "machine" },
+          DEFAULT_SERVER_SETTINGS,
+        );
+        yield* a.policy.setTargets({ setting: "branchNamePrefix", except: [b.identity.author] });
+        const onA = yield* firstView(
+          a,
+          (current) => current.targets?.length === 1 && current.overrides?.length === 1,
+        );
+        assert.strictEqual(onA._tag, "Some");
+        if (onA._tag !== "Some") return;
+        assert.strictEqual(onA.value.author, a.identity.author);
+        assert.deepEqual(onA.value.targets, [
+          { setting: "branchNamePrefix", except: [b.identity.author] },
+        ]);
+        assert.deepEqual(onA.value.overrides, [
+          { setting: "reviewGuidesEnabled", machines: [a.identity.author] },
+        ]);
+        assert.deepEqual(onA.value.fleetSettings, ["branchNamePrefix"]);
+        assert.deepEqual(onA.value.capabilities, { targets: true, client: true });
+        const here = { managed: false, changed: true };
+        assert.strictEqual(fleetSettingProvenance(onA.value, "branchNamePrefix", here), "fleet");
+        assert.strictEqual(
+          fleetSettingProvenance(onA.value, "reviewGuidesEnabled", here),
+          "override",
+        );
+        assert.strictEqual(
+          fleetSettingProvenance(onA.value, "agentInstructions", here),
+          "local-file",
+        );
+
+        const onB = yield* firstView(b, (current) => current.targets?.length === 1);
+        assert.strictEqual(onB._tag, "Some");
+        if (onB._tag !== "Some") return;
+        assert.strictEqual(
+          fleetSettingProvenance(onB.value, "branchNamePrefix", here),
+          "not-applied",
+        );
+
+        // Every replicated setting leaving a machine out still makes a small view.
+        for (const setting of FLEET_PORTABLE_SETTINGS) {
+          yield* a.policy.setTargets({ setting, except: [b.identity.author] });
+        }
+        const full = yield* firstView(
+          a,
+          (current) => current.targets?.length === FLEET_PORTABLE_SETTINGS.length,
+        );
+        assert.strictEqual(full._tag, "Some");
+        if (full._tag !== "Some") return;
+        assert.isBelow(JSON.stringify(full.value).length, 16_384);
       }),
     ),
 );

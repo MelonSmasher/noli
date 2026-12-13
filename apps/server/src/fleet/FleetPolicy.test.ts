@@ -122,6 +122,7 @@ it("lays the file, then the fleet, then this machine's profile; local-only field
       ["/branchNamePrefix", set("mine")],
       ["/reviewGuidesEnabled", { mode: "inherit" }],
     ]),
+    excluded: new Set(),
   };
   const shown = FleetPolicy.applyPolicySnapshot(baseline, snapshot);
   assert.strictEqual(shown.branchNamePrefix, "mine");
@@ -305,6 +306,144 @@ it.effect("refuses gated paths until every member holding the domain advertised 
       // A peer that probes again without the capability blocks the path again.
       yield* a.policy.advertise("mesh-b", []);
       assert.deepEqual(yield* a.policy.capabilities, { targets: false, client: false });
+    }),
+  ),
+);
+
+const pairAll = (machines: ReadonlyArray<Machine>) =>
+  Effect.gen(function* () {
+    for (const machine of machines) {
+      const peers = machines.filter((peer) => peer !== machine);
+      yield* join(machine, peers);
+      for (const peer of peers) {
+        yield* machine.policy.advertise(peer.transport, FLEET_GATED_CAPABILITIES);
+      }
+    }
+  });
+
+const fileWith = (branchNamePrefix: string): ServerSettings => ({
+  ...DEFAULT_SERVER_SETTINGS,
+  branchNamePrefix,
+});
+
+const shownOn = (machine: Machine, file: ServerSettings) =>
+  machine.policy.snapshot.pipe(
+    Effect.map((snapshot) => FleetPolicy.applyPolicySnapshot(file, snapshot).branchNamePrefix),
+  );
+
+it.effect(
+  "an excluded machine keeps its own value and edits it there; a new machine is included",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const a = yield* start("mesh-a", seedOf(1));
+        const b = yield* start("mesh-b", seedOf(2));
+        yield* pairAll([a, b]);
+        yield* sync(a, b);
+        yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("team"), scope: "fleet" });
+        yield* a.policy.setTargets({ setting: "branchNamePrefix", except: [b.identity.author] });
+        yield* sync(a, b);
+        assert.strictEqual(yield* shownOn(a, fileWith("file-a")), "team");
+        assert.strictEqual(yield* shownOn(b, fileWith("file-b")), "file-b");
+
+        // Choosing the same machines again signs nothing.
+        const signed = (yield* policyKeys(a)).length;
+        yield* a.policy.setTargets({ setting: "branchNamePrefix", except: [b.identity.author] });
+        assert.strictEqual((yield* policyKeys(a)).length, signed);
+
+        // B's own edit stays B's: the fleet's value is untouched for everyone else.
+        const before = FleetPolicy.applyPolicySnapshot(
+          fileWith("file-b"),
+          yield* b.policy.snapshot,
+        );
+        yield* b.policy.recordSettingsEdit({
+          before,
+          after: { ...before, branchNamePrefix: "b-only" },
+          stored: fileWith("file-b"),
+        });
+        yield* sync(a, b);
+        assert.deepEqual(
+          (yield* b.policy.snapshot).machine.get("/branchNamePrefix"),
+          set("b-only"),
+        );
+        assert.strictEqual(yield* shownOn(b, fileWith("file-b")), "b-only");
+        assert.deepEqual((yield* a.policy.snapshot).fleet.get("/branchNamePrefix"), set("team"));
+        assert.deepEqual(yield* a.policy.overrides, [
+          { setting: "branchNamePrefix", machines: [b.identity.author] },
+        ]);
+
+        const c = yield* start("mesh-c", seedOf(3));
+        yield* pairAll([a, b, c]);
+        yield* sync(a, c);
+        yield* sync(b, c);
+        assert.strictEqual(yield* shownOn(c, fileWith("file-c")), "team");
+
+        // Including B again still leaves its own value in place until it hands it back.
+        yield* a.policy.setTargets({ setting: "branchNamePrefix", except: [] });
+        yield* sync(a, b);
+        assert.strictEqual((yield* b.policy.snapshot).excluded.size, 0);
+        assert.strictEqual(yield* shownOn(b, fileWith("file-b")), "b-only");
+      }),
+    ),
+);
+
+it.effect("a theme's machines move with when it was set", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      yield* a.policy.setTargets({ setting: "defaultTheme", except: ["m2", "m1", "m2"] });
+      const fleet = (yield* a.policy.snapshot).fleet;
+      for (const field of ["/targets/defaultTheme", "/targets/defaultThemeSetAt"]) {
+        assert.deepEqual(fleet.get(field), set({ except: ["m1", "m2"] }));
+      }
+    }),
+  ),
+);
+
+it.effect("concurrent target edits stay a visible conflict and leave every machine included", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const b = yield* start("mesh-b", seedOf(2));
+      yield* pairAll([a, b]);
+      yield* sync(a, b);
+      yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("team"), scope: "fleet" });
+      yield* sync(a, b);
+      yield* a.policy.setTargets({ setting: "branchNamePrefix", except: [b.identity.author] });
+      yield* b.policy.setTargets({ setting: "branchNamePrefix", except: [a.identity.author] });
+      yield* sync(a, b);
+      for (const machine of [a, b]) {
+        const conflicts = yield* machine.policy.conflicts;
+        assert.deepEqual(
+          conflicts.map((conflict) => conflict.field),
+          ["/targets/branchNamePrefix"],
+        );
+        assert.strictEqual((yield* machine.policy.snapshot).excluded.size, 0);
+        assert.strictEqual(yield* shownOn(machine, fileWith("file")), "team");
+      }
+
+      // Choosing a set again ends the conflict.
+      yield* a.policy.setTargets({ setting: "branchNamePrefix", except: [b.identity.author] });
+      yield* sync(a, b);
+      assert.deepEqual(yield* b.policy.conflicts, []);
+      assert.strictEqual(yield* shownOn(b, fileWith("file-b")), "file-b");
+    }),
+  ),
+);
+
+it.effect("an old peer blocks choosing machines", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const b = yield* start("mesh-b", seedOf(2));
+      yield* join(a, [b]);
+      yield* a.policy.advertise("mesh-b", []);
+      const refused = yield* Effect.flip(
+        a.policy.setTargets({ setting: "branchNamePrefix", except: [b.identity.author] }),
+      );
+      assert.strictEqual(refused.reason, "invalid");
+      assert.strictEqual(refused.capability, "targets");
+      assert.deepEqual(yield* policyKeys(a), []);
     }),
   ),
 );

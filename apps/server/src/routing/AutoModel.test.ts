@@ -213,6 +213,20 @@ describe("Auto model selection logic", () => {
     ]);
   });
 
+  it("never offers a custom endpoint account's models", () => {
+    const opencode = ProviderDriverKind.make("opencode");
+    const result = eligibility({
+      providers: [
+        accountProvider(3, opencode, [
+          { slug: "gpt-plain", name: "Plain", isCustom: false, capabilities: null },
+        ]),
+      ],
+      snapshot,
+      now: NOW,
+    });
+    expect(result).toEqual({ candidates: [], exclusions: [] });
+  });
+
   it("maps harness slugs to the benchmark's labs and ids", () => {
     expect(benchmarkIdentityOf(claude, "claude-opus-4-5-20251101")).toEqual({
       family: "anthropic",

@@ -27,6 +27,26 @@
       "types": "./src/server/OpenCodeServerLedger.ts",
       "import": "./src/server/OpenCodeServerLedger.ts"
     },
+    "./server/OpenCodeServerOwner": {
+      "types": "./src/server/OpenCodeServerOwner.ts",
+      "import": "./src/server/OpenCodeServerOwner.ts"
+    },
+    "./server/openCode2Catalog": {
+      "types": "./src/server/openCode2Catalog.ts",
+      "import": "./src/server/openCode2Catalog.ts"
+    },
+    "./server/status": {
+      "types": "./src/server/status.ts",
+      "import": "./src/server/status.ts"
+    },
+    "./server/usage": {
+      "types": "./src/server/usage.ts",
+      "import": "./src/server/usage.ts"
+    },
+    "./server/versionProbe": {
+      "types": "./src/server/versionProbe.ts",
+      "import": "./src/server/versionProbe.ts"
+    },
     "./server/v2/adapter": {
       "types": "./src/server/v2/adapter.ts",
       "import": "./src/server/v2/adapter.ts"

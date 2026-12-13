@@ -1,0 +1,239 @@
+import { describe, expect, it } from "@effect/vitest";
+import type { FleetUsageGroupBy, FleetUsageOverview, FleetUsageSummary } from "@noli/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as FleetDatabase from "../fleet/FleetDatabase.ts";
+import * as FleetIdentity from "../fleet/FleetIdentity.ts";
+import * as Prices from "../routing/prices.ts";
+import * as LedgerUsage from "./LedgerUsage.ts";
+import * as UsageLedger from "./UsageLedger.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const NOW_MS = 400 * DAY_MS;
+
+const layerTest = Layer.mergeAll(
+  FleetIdentity.layerFromSeed(new Uint8Array(32).fill(3)),
+  Layer.succeed(
+    Prices.Prices,
+    Prices.Prices.of({
+      priceAt: () => Effect.die("unused"),
+      setUserPrice: () => Effect.die("unused"),
+      status: Effect.die("unused"),
+    }),
+  ),
+).pipe(Layer.provideMerge(FleetDatabase.layerMemory));
+
+const insertTurn = Effect.fn("insertTurn")(function* (
+  fields: Partial<UsageLedger.UsageLedgerRow> & {
+    readonly turn_id: string;
+    readonly finished_at_ms: number;
+  },
+) {
+  const { sql } = yield* FleetDatabase.FleetDatabase;
+  const { author } = yield* FleetIdentity.FleetIdentity;
+  const row: UsageLedger.UsageLedgerRow = {
+    origin_author: author,
+    thread_id: "thread-1",
+    run_id: `run-${fields.turn_id}`,
+    project_id: "project-1",
+    provider_thread_id: `provider-thread-${fields.turn_id}`,
+    turn_ordinal: 1,
+    account_id: "account-plan",
+    driver: "claudeAgent",
+    provider_instance_id: "claude-work",
+    model: "claude-sonnet-5",
+    models_json: null,
+    status: "completed",
+    started_at_ms: null,
+    uncached_input_tokens: 100,
+    cached_input_tokens: 10,
+    cache_write_tokens: 1,
+    output_tokens: 50,
+    reasoning_tokens: null,
+    usage_status: "complete",
+    reported_cost: null,
+    reported_currency: null,
+    reported_session_cost: null,
+    cost_micros: 1_000,
+    cost_partial: 0,
+    price_card_id: null,
+    cost_kind: "subscription_equiv",
+    recorded_at_ms: fields.finished_at_ms,
+    ...fields,
+  };
+  yield* sql`INSERT INTO usage_ledger_turns ${sql.insert(row)}`;
+});
+
+const seedMixedTurns = Effect.gen(function* () {
+  yield* TestClock.setTime(NOW_MS);
+  const recent = NOW_MS - 2 * 3_600_000;
+  yield* insertTurn({ turn_id: "plan-a", finished_at_ms: recent });
+  yield* insertTurn({
+    turn_id: "plan-b",
+    finished_at_ms: recent - 3_600_000,
+    thread_id: "thread-2",
+  });
+  yield* insertTurn({
+    turn_id: "key-priced",
+    finished_at_ms: recent,
+    account_id: "account-key",
+    cost_kind: "api_estimate",
+    cost_micros: 2_500,
+    model: "gpt-6",
+    driver: "codex",
+    thread_id: "thread-2",
+  });
+  yield* insertTurn({
+    turn_id: "key-unpriced",
+    finished_at_ms: recent,
+    account_id: "account-key",
+    cost_kind: "api_estimate",
+    cost_micros: null,
+    model: "mystery-model",
+    driver: "codex",
+  });
+  yield* insertTurn({
+    turn_id: "plan-partial",
+    finished_at_ms: recent,
+    cost_micros: 400,
+    cost_partial: 1,
+    usage_status: "partial",
+    output_tokens: null,
+    project_id: null,
+  });
+  yield* insertTurn({
+    turn_id: "gone-account",
+    finished_at_ms: recent,
+    account_id: null,
+    cost_kind: null,
+    cost_micros: null,
+    reasoning_tokens: 7,
+  });
+});
+
+const sumSummaries = (summaries: ReadonlyArray<FleetUsageSummary>) => {
+  const costs = new Map<string, { turns: number; costMicros: number | null }>();
+  let turns = 0;
+  let output: number | null = null;
+  for (const summary of summaries) {
+    turns += summary.turns;
+    if (summary.tokens.output !== null) output = (output ?? 0) + summary.tokens.output;
+    for (const cost of summary.costs) {
+      const key = String(cost.kind);
+      const held = costs.get(key) ?? { turns: 0, costMicros: null };
+      costs.set(key, {
+        turns: held.turns + cost.turns,
+        costMicros:
+          cost.costMicros === null ? held.costMicros : (held.costMicros ?? 0) + cost.costMicros,
+      });
+    }
+  }
+  return { turns, output, costs: Object.fromEntries(costs) };
+};
+
+const groupSums = (overview: FleetUsageOverview) =>
+  sumSummaries([...overview.rows, ...(overview.rest === null ? [] : [overview.rest])]);
+
+describe("LedgerUsage", () => {
+  it.effect("sums every grouping and every bucket to the same totals", () =>
+    Effect.gen(function* () {
+      yield* seedMixedTurns;
+      const usage = yield* LedgerUsage.make;
+      const groupings: ReadonlyArray<FleetUsageGroupBy> = [
+        "machine",
+        "project",
+        "thread",
+        "account",
+        "model",
+        "provider",
+      ];
+      for (const groupBy of groupings) {
+        const overview = yield* usage.overview({ period: "7d", groupBy, bucket: "hour" });
+        const totals = sumSummaries([overview.totals]);
+        expect(totals).toEqual({
+          turns: 6,
+          output: 250,
+          costs: {
+            api_estimate: { turns: 2, costMicros: 2_500 },
+            subscription_equiv: { turns: 3, costMicros: 2_400 },
+            null: { turns: 1, costMicros: null },
+          },
+        });
+        expect(groupSums(overview)).toEqual(totals);
+        expect(sumSummaries(overview.points)).toEqual(totals);
+      }
+      const byMachine = yield* usage.overview({ period: "7d", groupBy: "machine", bucket: "day" });
+      expect(byMachine.rows.map((row) => row.key)).toEqual([byMachine.localMachine]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps unknown costs unknown and marks partial ones", () =>
+    Effect.gen(function* () {
+      yield* seedMixedTurns;
+      const usage = yield* LedgerUsage.make;
+      const byModel = yield* usage.overview({ period: "24h", groupBy: "model", bucket: "hour" });
+      const costsOf = (key: string) => byModel.rows.find((row) => row.key === key)?.costs;
+
+      expect(costsOf("mystery-model")).toEqual([
+        { kind: "api_estimate", turns: 1, costMicros: null, partial: false },
+      ]);
+      expect(costsOf("gpt-6")).toEqual([
+        { kind: "api_estimate", turns: 1, costMicros: 2_500, partial: false },
+      ]);
+      // One turn priced from partial counts, and one with no known account and no price.
+      expect(costsOf("claude-sonnet-5")).toEqual([
+        { kind: "subscription_equiv", turns: 3, costMicros: 2_400, partial: true },
+        { kind: null, turns: 1, costMicros: null, partial: false },
+      ]);
+      // A priced sum over some unpriced turns is a floor, so it is partial too.
+      expect(byModel.totals.costs[0]).toEqual({
+        kind: "api_estimate",
+        turns: 2,
+        costMicros: 2_500,
+        partial: true,
+      });
+      expect(byModel.totals.incompleteUsageTurns).toBe(1);
+      expect(byModel.totals.tokens.reasoning).toBe(7);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("counts rolled-up days in a 365 day period and leaves them out of 90 days", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const oldDay = 200 * DAY_MS;
+      yield* insertTurn({ turn_id: "old-1", finished_at_ms: oldDay + 1_000 });
+      yield* insertTurn({
+        turn_id: "old-2",
+        finished_at_ms: oldDay + 2_000,
+        cost_micros: null,
+        thread_id: "thread-2",
+      });
+      yield* insertTurn({ turn_id: "young", finished_at_ms: NOW_MS - DAY_MS });
+      const ledger = yield* UsageLedger.make;
+      yield* ledger.rollup;
+      const { sql } = yield* FleetDatabase.FleetDatabase;
+      expect(yield* sql`SELECT turn_id FROM usage_ledger_turns`).toEqual([{ turn_id: "young" }]);
+
+      const usage = yield* LedgerUsage.make;
+      const year = yield* usage.overview({ period: "365d", groupBy: "thread", bucket: "day" });
+      expect(year.totals.turns).toBe(3);
+      expect(year.totals.costs).toEqual([
+        { kind: "subscription_equiv", turns: 3, costMicros: 2_000, partial: true },
+      ]);
+      // A rolled-up day keeps no thread.
+      expect(year.rows.map((row) => [row.key, row.turns])).toEqual([
+        [null, 2],
+        ["thread-1", 1],
+      ]);
+      expect(year.points.map((point) => [point.startMs, point.turns])).toEqual([
+        [oldDay, 2],
+        [NOW_MS - DAY_MS, 1],
+      ]);
+
+      const quarter = yield* usage.overview({ period: "90d", groupBy: "thread", bucket: "week" });
+      expect(quarter.totals.turns).toBe(1);
+    }).pipe(Effect.provide(layerTest)),
+  );
+});
