@@ -1,7 +1,8 @@
 /**
  * The homes Noli owns for each harness (port plan §5.6), all under the server's `stateDir`.
  * Accounts of one driver share its home so any of them resumes any session; Codex keeps each
- * account's `auth.json` in a shadow home, and Antigravity a private profile per instance.
+ * account's `auth.json` in a shadow home, Antigravity a private profile per instance, and
+ * OpenCode, whose accounts are pinned to their own endpoints, a private home per instance.
  */
 import type { ProviderInstanceId } from "@noli/contracts";
 import type * as Path from "effect/Path";
@@ -32,3 +33,28 @@ export const codexRefreshProfile = (path: Path.Path, stateDir: string, accountId
 /** The directory holding one private Antigravity profile per instance. */
 export const antigravityManagedProfiles = (path: Path.Path, stateDir: string) =>
   path.join(stateDir, "providers", "antigravity");
+
+/** One OpenCode instance's private home and XDG folders. */
+export interface OpenCodeManagedHome {
+  readonly home: string;
+  readonly config: string;
+  readonly data: string;
+  readonly state: string;
+  readonly cache: string;
+}
+
+/** One OpenCode instance's home; instances share nothing (D11). */
+export const opencodeManagedHome = (
+  path: Path.Path,
+  stateDir: string,
+  instanceId: ProviderInstanceId,
+): OpenCodeManagedHome => {
+  const root = path.join(stateDir, "providers", "opencode", instanceId);
+  return {
+    home: path.join(root, "home"),
+    config: path.join(root, "config"),
+    data: path.join(root, "data"),
+    state: path.join(root, "state"),
+    cache: path.join(root, "cache"),
+  };
+};

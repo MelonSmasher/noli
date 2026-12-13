@@ -9,6 +9,7 @@ export const ManagedToolKey = Schema.Literals([
   "antigravity",
   "gh",
   "glab",
+  "opencode",
 ]);
 export type ManagedToolKey = typeof ManagedToolKey.Type;
 

@@ -22,6 +22,7 @@ export const FIRST_RUN_HARNESSES = [
 }>;
 export type FirstRunHarness = (typeof FIRST_RUN_HARNESSES)[number];
 
+// OpenCode stays out until it is a qualified harness: a fresh machine would install it unasked.
 const CLIENT_TOOL_ORDER: ReadonlyArray<ManagedToolKey> = [
   "claude-code",
   "codex",

@@ -15,13 +15,14 @@ import {
 } from "../provider/providerCompatibility.ts";
 import toolCompatibilityJson from "./tool-compatibility.json" with { type: "json" };
 
-export type ManagedToolKey = "claude-code" | "codex" | "antigravity" | "gh" | "glab";
+export type ManagedToolKey = "claude-code" | "codex" | "antigravity" | "gh" | "glab" | "opencode";
 
 /** The upstream provider driver whose compatibility data also applies to a tool. */
 const UPSTREAM_DRIVER: Partial<Record<ManagedToolKey, string>> = {
   "claude-code": "claudeAgent",
   codex: "codex",
   antigravity: "antigravity",
+  opencode: "opencode",
 };
 
 export const TOOL_COMPATIBILITY: ReadonlyArray<ProviderCompatibilityPolicy> =

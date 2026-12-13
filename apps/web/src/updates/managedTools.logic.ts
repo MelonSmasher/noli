@@ -168,6 +168,8 @@ export function managedToolForDriver(driver: string): ManagedToolKey | null {
       return "codex";
     case "antigravity":
       return "antigravity";
+    case "opencode":
+      return "opencode";
     default:
       return null;
   }

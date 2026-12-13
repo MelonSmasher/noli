@@ -145,6 +145,7 @@ const OFFERS: Record<ManagedToolKey, string> = {
   antigravity: "e".repeat(32),
   gh: "f".repeat(32),
   glab: "0".repeat(32),
+  opencode: "1".repeat(32),
 };
 const LABELS: Record<ManagedToolKey, string> = {
   "claude-code": "Claude Code",
@@ -152,6 +153,7 @@ const LABELS: Record<ManagedToolKey, string> = {
   antigravity: "Antigravity",
   gh: "GitHub CLI",
   glab: "GitLab CLI",
+  opencode: "OpenCode",
 };
 
 const toolStatus = (tool: ManagedToolKey): ManagedToolStatus => ({

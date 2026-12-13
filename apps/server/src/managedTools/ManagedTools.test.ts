@@ -1,4 +1,5 @@
 import {
+  isQualifiedDriver,
   type ManagedToolOperation,
   type ManagedToolsState,
   ProviderDriverKind,
@@ -85,6 +86,8 @@ interface Harness {
   /** What the publisher names now; null for nothing offerable. */
   published: ManagedToolRelease | null;
   checks: number;
+  /** Checks that reached the OpenCode publisher. */
+  opencodeChecks: number;
   installs: number;
   active: ManagedToolStore.ManagedToolProvenance | null;
   previous: ManagedToolStore.ManagedToolProvenance | null;
@@ -141,6 +144,7 @@ const fakeStore = (harness: Harness) =>
 const makeHarness = (initial: Partial<Harness> = {}): Harness => ({
   published: null,
   checks: 0,
+  opencodeChecks: 0,
   installs: 0,
   active: null,
   previous: null,
@@ -167,7 +171,11 @@ const probingRegistry = (harness: Harness) =>
     }),
   ).pipe(Layer.provide(ProviderRegistryMock.layer([codexProvider])));
 
-const layerFor = (harness: Harness, settings: { readonly managedToolChecks: boolean }) =>
+const layerFor = (
+  harness: Harness,
+  settings: { readonly managedToolChecks: boolean },
+  qualified: (driver: string) => boolean = isQualifiedDriver,
+) =>
   Layer.effect(
     ManagedTools.ManagedTools,
     ManagedTools.make({
@@ -182,9 +190,20 @@ const layerFor = (harness: Harness, settings: { readonly managedToolChecks: bool
               return harness.published;
             }),
         },
+        {
+          tool: "opencode",
+          label: "OpenCode",
+          supports: () => true,
+          check: () =>
+            Effect.sync(() => {
+              harness.opencodeChecks += 1;
+              return null;
+            }),
+        },
       ],
       endpoints: DEFAULT_ENDPOINTS,
       compatibility: BUNDLED_TOOL_COMPATIBILITY,
+      qualified,
     }),
   ).pipe(
     Layer.provide(fakeStore(harness)),
@@ -221,6 +240,42 @@ const offered = (state: ManagedToolsState) =>
   codexOf(state).offer !== null && !codexOf(state).checking;
 
 describe("ManagedTools", () => {
+  it.effect("leaves out a tool whose driver is not qualified, and refuses to install it", () => {
+    const harness = makeHarness({ published: release("0.177.3") });
+    return Effect.gen(function* () {
+      const tools = yield* ManagedTools.ManagedTools;
+      yield* TestClock.adjust("1 minute");
+      const state = yield* awaitState(tools, offered);
+      expect(state!.tools.map((tool) => tool.tool)).toEqual(["codex"]);
+      expect(harness.opencodeChecks).toBe(0);
+      expect(
+        yield* Effect.flip(tools.install({ tool: "opencode", offerId: "a".repeat(32) })),
+      ).toMatchObject({ _tag: "ManagedToolsError", tool: "opencode", code: "unsupported" });
+      expect(yield* Effect.flip(tools.rollback("opencode"))).toMatchObject({
+        code: "unsupported",
+      });
+      expect(harness.installs).toBe(0);
+    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: true })));
+  });
+
+  it.effect("lists and checks the tool once its driver is qualified", () => {
+    const harness = makeHarness();
+    const qualified = (driver: string) => isQualifiedDriver(driver) || driver === "opencode";
+    return Effect.gen(function* () {
+      const tools = yield* ManagedTools.ManagedTools;
+      const state = yield* tools.snapshot;
+      expect(state.tools.map((tool) => [tool.tool, tool.label])).toEqual([
+        ["codex", "Codex"],
+        ["opencode", "OpenCode"],
+      ]);
+      yield* tools.check("opencode");
+      yield* awaitState(tools, (current) =>
+        current.tools.some((tool) => tool.tool === "opencode" && tool.checkedAt !== null),
+      );
+      expect(harness.opencodeChecks).toBe(1);
+    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: false }, qualified)));
+  });
+
   it.effect("with automatic checks off, nothing reaches the publishers", () => {
     const harness = makeHarness({ published: release("0.177.3") });
     return Effect.gen(function* () {

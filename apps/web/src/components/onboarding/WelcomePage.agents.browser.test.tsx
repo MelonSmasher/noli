@@ -162,6 +162,7 @@ const OFFERS: Record<ManagedToolKey, string> = {
   antigravity: "e".repeat(32),
   gh: "f".repeat(32),
   glab: "0".repeat(32),
+  opencode: "1".repeat(32),
 };
 
 function toolStatus(tool: ManagedToolKey): ManagedToolStatus {

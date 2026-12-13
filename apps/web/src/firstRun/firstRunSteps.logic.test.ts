@@ -54,8 +54,8 @@ const tool = (
   operation: null,
   ...overrides,
 });
-const ALL_TOOLS = (["claude-code", "codex", "antigravity", "gh", "glab"] as const).map((key) =>
-  tool(key),
+const ALL_TOOLS = (["claude-code", "codex", "antigravity", "gh", "glab", "opencode"] as const).map(
+  (key) => tool(key),
 );
 
 const operation = (overrides: Partial<ManagedToolOperation>): ManagedToolOperation => ({
@@ -108,7 +108,7 @@ const drivers = (harnesses: ReadonlyArray<{ readonly driver: string }>) =>
   harnesses.map((harness) => harness.driver);
 
 describe("a fresh machine", () => {
-  it("adds an account for every harness and selects every agent client, but not gh or glab", () => {
+  it("adds an account for every harness and selects every agent client, but not gh, glab or OpenCode", () => {
     expect(drivers(harnessesToAdd([], allowAll))).toEqual(["claudeAgent", "codex", "antigravity"]);
     const rows = clientRows({ automaticChecks: true, tools: ALL_TOOLS }, [], NO_FIRST_RUN_CHOICES);
     expect(rows.map((row) => [row.tool, row.selected])).toEqual([

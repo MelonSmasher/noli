@@ -38,5 +38,14 @@
       { "range": "<=1.138.0", "status": "supported" },
       { "range": ">1.138.0", "status": "unsupported" }
     ]
+  },
+  {
+    "driver": "opencode",
+    "noliRange": ">=0.0.0",
+    "ranges": [
+      { "range": "<2.0.18", "status": "unsupported" },
+      { "range": ">=2.0.18 <=2.5.1", "status": "supported" },
+      { "range": ">2.5.1", "status": "unsupported" }
+    ]
   }
 ]

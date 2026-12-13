@@ -47,6 +47,7 @@ export const MANAGED_PROVIDER_EXECUTABLES = {
   codex: "bin/codex",
   "claude-code": "package/claude",
   antigravity: "antigravity",
+  opencode: "package/bin/opencode",
 } as const;
 export type ManagedProviderTool = keyof typeof MANAGED_PROVIDER_EXECUTABLES;
 
@@ -54,6 +55,7 @@ const LABELS: Record<ManagedProviderTool, string> = {
   codex: "Codex",
   "claude-code": "Claude Code",
   antigravity: "Antigravity",
+  opencode: "OpenCode",
 };
 
 /** A driver's settings with the executable it runs and the home Noli owns for it; the user sets neither. */
@@ -106,10 +108,24 @@ export const ANTIGRAVITY_MANAGED_ENVIRONMENT = {
   AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
 } as const;
 
+/**
+ * OpenCode's quiet defaults (spike OC-S1): no model catalog fetch, no read of Claude Code's
+ * config, no free Zen models, no project config overriding Noli's, no release channel lookup and
+ * no updater. With these set a turn reaches nothing off the machine but its own endpoint.
+ */
+export const OPENCODE_MANAGED_ENVIRONMENT = {
+  OPENCODE_DISABLE_MODELS_FETCH: "1",
+  OPENCODE_DISABLE_CLAUDE_CODE: "1",
+  OPENCODE_DISABLE_FREE_MODELS: "1",
+  OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+  OPENCODE_DISABLE_CHANNEL_DB: "1",
+  OPENCODE_DISABLE_AUTOUPDATE: "1",
+} as const;
+
 export class ManagedToolNotInstalledError extends Schema.TaggedError<ManagedToolNotInstalledError>()(
   "ManagedToolNotInstalledError",
   {
-    tool: Schema.Literals(["codex", "claude-code", "antigravity"]),
+    tool: Schema.Literals(["codex", "claude-code", "antigravity", "opencode"]),
     state: Schema.Literals(["missing", "damaged", "unreadable"]),
     cause: Schema.optional(Schema.Defect()),
   },

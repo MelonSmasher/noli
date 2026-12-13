@@ -4,6 +4,7 @@
  * A tool's swap waits for the provider sessions that run it (`ProviderInstallationGate`).
  */
 import {
+  isQualifiedDriver,
   type ManagedToolInstallPhase,
   type ManagedToolKey,
   type ManagedToolOperation,
@@ -48,6 +49,7 @@ import {
 } from "./sources/common.ts";
 import { ghSource } from "./sources/gh.ts";
 import { glabSource } from "./sources/glab.ts";
+import { opencodeSource } from "./sources/opencode.ts";
 import { BUNDLED_TOOL_COMPATIBILITY, type ManagedToolCompatibility } from "./toolCompatibility.ts";
 
 const CHECK_INTERVAL = Duration.minutes(15);
@@ -62,12 +64,15 @@ const TOOL_DRIVERS: Record<ManagedToolKey, ReadonlyArray<string>> = {
   antigravity: ["antigravity"],
   gh: [],
   glab: [],
+  opencode: ["opencode"],
 };
 
 export interface ManagedToolsOptions {
   readonly sources: ReadonlyArray<ManagedToolSource>;
   readonly endpoints: ManagedToolEndpoints;
   readonly compatibility: ManagedToolCompatibility;
+  /** A tool whose drivers are none of these is not listed, checked or installed. */
+  readonly qualified: (driver: string) => boolean;
 }
 
 export class ManagedTools extends Context.Service<
@@ -125,7 +130,11 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
   const environment = yield* HostProcess.Environment;
   const scope = yield* Effect.scope;
   const host = { platform, arch };
-  const sources = new Map(options.sources.map((source) => [source.tool, source]));
+  const offeredSources = options.sources.filter((source) => {
+    const drivers = TOOL_DRIVERS[source.tool];
+    return drivers.length === 0 || drivers.some(options.qualified);
+  });
+  const sources = new Map(offeredSources.map((source) => [source.tool, source]));
   // The checked release behind each published offer; plans stay on the server.
   const releases = new Map<ManagedToolKey, ManagedToolRelease>();
   const running = new Map<ManagedToolKey, Fiber.Fiber<unknown, unknown>>();
@@ -140,7 +149,7 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
   const state = yield* ManagedToolsStateRef;
   yield* SubscriptionRef.set(state, {
     automaticChecks: initialSettings,
-    tools: options.sources.map((source): ManagedToolStatus => ({
+    tools: offeredSources.map((source): ManagedToolStatus => ({
       tool: source.tool,
       label: source.label,
       supported: source.supports(host),
@@ -251,7 +260,7 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
     });
   });
 
-  const checkAll = Effect.forEach(options.sources, (source) => checkTool(source.tool), {
+  const checkAll = Effect.forEach(offeredSources, (source) => checkTool(source.tool), {
     concurrency: "unbounded",
     discard: true,
   });
@@ -471,7 +480,7 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
   // Installed state is read in the background: hashing a large executable is slow. `current`
   // is realigned first, in case a crash fell between the record and the link.
   yield* Effect.forEach(
-    options.sources,
+    offeredSources,
     (source) =>
       store
         .syncCurrent(source.tool)
@@ -511,9 +520,10 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
 });
 
 export const DEFAULT_MANAGED_TOOLS_OPTIONS: ManagedToolsOptions = {
-  sources: [claudeCodeSource, codexSource, antigravitySource, ghSource, glabSource],
+  sources: [claudeCodeSource, codexSource, antigravitySource, ghSource, glabSource, opencodeSource],
   endpoints: DEFAULT_ENDPOINTS,
   compatibility: BUNDLED_TOOL_COMPATIBILITY,
+  qualified: isQualifiedDriver,
 };
 
 /** The store and the shared state: provided below the provider drivers, which lease from them. */

@@ -17,6 +17,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import type { ProviderCompatibilityPolicy } from "../provider/providerCompatibility.ts";
+import { MANAGED_PROVIDER_EXECUTABLES } from "./managedExecutable.ts";
 import * as ManagedToolStore from "./ManagedToolStore.ts";
 import { antigravitySource, CEILING_PIN } from "./sources/antigravity.ts";
 import { claudeCodeSource } from "./sources/claudeCode.ts";
@@ -28,6 +29,7 @@ import {
 } from "./sources/common.ts";
 import { ghSource } from "./sources/gh.ts";
 import { glabSource } from "./sources/glab.ts";
+import { opencodeSource } from "./sources/opencode.ts";
 import {
   BUNDLED_TOOL_COMPATIBILITY,
   makeToolCompatibility,
@@ -339,6 +341,36 @@ function publishAntigravity(p: Publisher, version: string) {
   }
 }
 
+/** The platform packages only; the `@opencode/cli` wrapper is never published here. */
+function publishOpenCode(p: Publisher, versions: ReadonlyArray<string>) {
+  const npm = p.endpoints.npm;
+  for (const [suffix, os, cpu] of [
+    ["linux-x64", "linux", "x64"],
+    ["darwin-arm64", "darwin", "arm64"],
+  ] as const) {
+    const name = `@opencode/cli-${suffix}`;
+    const entries: Record<string, unknown> = {};
+    for (const version of versions) {
+      const archive = tarGz([
+        { name: "package/package.json", body: json({ name, version, os: [os], cpu: [cpu] }) },
+        { name: "package/bin/opencode", body: versionScript(`opencode v${version}`) },
+      ]);
+      const tarball = `${npm}/${name}/-/cli-${suffix}-${version}.tgz`;
+      const metadata = {
+        name,
+        version,
+        os: [os],
+        cpu: [cpu],
+        dist: { tarball, integrity: `sha512-${sha("sha512", archive).digest("base64")}` },
+      };
+      entries[version] = metadata;
+      p.serve(new URL(tarball).pathname, archive);
+      p.serve(`/npm/${name}/${version}`, json(metadata));
+    }
+    p.serve(`/npm/${name}`, json({ name, versions: entries }));
+  }
+}
+
 describe("tool compatibility", () => {
   it("caps every tool at the qualified ceiling and honours upstream withdrawals", () => {
     const compatibility = BUNDLED_TOOL_COMPATIBILITY;
@@ -347,6 +379,7 @@ describe("tool compatibility", () => {
     expect(compatibility.ceiling("antigravity")).toBe("1.5.29");
     expect(compatibility.ceiling("gh")).toBe("2.107.0");
     expect(compatibility.ceiling("glab")).toBe("1.138.0");
+    expect(compatibility.ceiling("opencode")).toBe("2.5.1");
     expect(compatibility.offerable("codex", "0.177.3")).toBe(true);
     expect(compatibility.offerable("codex", "0.177.4")).toBe(false);
     // Upstream rates this Codex broken, below the fork's own range.
@@ -354,6 +387,12 @@ describe("tool compatibility", () => {
     // Upstream rates this Claude Code only `graceful`.
     expect(compatibility.offerable("claude-code", "2.1.200")).toBe(false);
     expect(compatibility.offerable("gh", "2.0.0")).toBe(true);
+    expect(compatibility.offerable("opencode", "2.5.1")).toBe(true);
+    expect(compatibility.offerable("opencode", "2.0.18")).toBe(true);
+    // Below the manifest floor, and the 1.x generation the fork does not drive.
+    expect(compatibility.offerable("opencode", "2.0.17")).toBe(false);
+    expect(compatibility.offerable("opencode", "1.14.19")).toBe(false);
+    expect(compatibility.offerable("opencode", "2.5.2")).toBe(false);
   });
 });
 
@@ -367,12 +406,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
       publishGh(p, "2.107.0");
       publishGlab(p, ["1.137.0", "1.138.0"]);
       publishAntigravity(p, "1.5.29");
+      publishOpenCode(p, ["2.4.5", "2.5.1", "2.6.0"]);
       const expected = {
         "claude-code": "2.1.346",
         codex: "0.177.3",
         gh: "2.107.0",
         glab: "1.138.0",
         antigravity: "1.5.29",
+        opencode: "2.5.1",
       } as const;
       for (const source of [
         claudeCodeSource,
@@ -380,6 +421,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
         ghSource,
         glabSource,
         antigravitySource,
+        opencodeSource,
       ]) {
         for (const host of [LINUX, MAC]) {
           const release = yield* source.check(p.context(host));
@@ -403,6 +445,14 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
         `${p.endpoints.npm}/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.346.tgz`,
       );
       expect(claude?.plan.digest.algorithm).toBe("sha512");
+      const opencode = yield* opencodeSource.check(p.context(MAC));
+      expect(opencode?.plan.url).toBe(
+        `${p.endpoints.npm}/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.5.1.tgz`,
+      );
+      expect(opencode?.plan.digest.algorithm).toBe("sha512");
+      expect([...p.requested].some((path) => /^\/npm\/@opencode\/cli(?:\/|$)/u.test(path))).toBe(
+        false,
+      );
       // Checks read metadata only.
       expect([...p.requested].some((path) => /\.(tgz|tar\.gz|zip)$/u.test(path))).toBe(false);
     }),
@@ -527,6 +577,55 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
       const installed = yield* store.install(gh.plan);
       expect(installed.executable).toBe("gh_2.107.0_macOS_arm64/bin/gh");
       expect((yield* store.inspect("gh"))._tag).toBe("Ready");
+    }),
+  );
+
+  it.live("installs OpenCode's platform package at the path its driver runs", () =>
+    Effect.gen(function* () {
+      const p = yield* Effect.promise(publisher);
+      publishOpenCode(p, ["2.5.1"]);
+      const baseDir = yield* Effect.promise(() =>
+        NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "noli-managed-sources-")),
+      );
+      cleanups.push(() => NodeFSP.rm(baseDir, { recursive: true, force: true }));
+      const store = yield* ManagedToolStore.ManagedToolStore.pipe(
+        Effect.provide(
+          ManagedToolStore.layer.pipe(
+            Layer.provide(ServerConfig.layerTest(baseDir, baseDir)),
+            Layer.provide(NodeServices.layer),
+          ),
+        ),
+        Effect.orDie,
+      );
+      const opencode = (yield* opencodeSource.check(p.context(LINUX)))!;
+      const installed = yield* store.install(opencode.plan);
+      expect(installed.version).toBe("2.5.1");
+      expect(installed.executable).toBe(MANAGED_PROVIDER_EXECUTABLES.opencode);
+      expect((yield* store.inspect("opencode"))._tag).toBe("Ready");
+    }),
+  );
+
+  it.live("OpenCode metadata for another package or platform is refused", () =>
+    Effect.gen(function* () {
+      const p = yield* Effect.promise(publisher);
+      publishOpenCode(p, ["2.5.1"]);
+      const name = "@opencode/cli-linux-x64";
+      p.serve(
+        `/npm/${name}/2.5.1`,
+        json({
+          name,
+          version: "2.5.1",
+          os: ["darwin"],
+          cpu: ["arm64"],
+          dist: {
+            tarball: `${p.endpoints.npm}/${name}/-/cli-linux-x64-2.5.1.tgz`,
+            integrity: `sha512-${sha("sha512", Buffer.from("x")).digest("base64")}`,
+          },
+        }),
+      );
+      expect(yield* Effect.flip(opencodeSource.check(p.context(LINUX)))).toMatchObject({
+        reason: "identity",
+      });
     }),
   );
 
