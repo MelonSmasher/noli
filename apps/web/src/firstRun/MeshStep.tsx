@@ -114,7 +114,13 @@ export function MeshStep({
           {failure}
         </p>
       ) : null}
-      <MeshPairingRequests status={status} action={action} row={MeshRow} />
+      <MeshPairingRequests
+        status={status}
+        action={action}
+        canReview={canManage}
+        buttonSize="xs"
+        row={MeshRow}
+      />
       {status.servers.map((server) => {
         const environment = serverEnvironments.get(server.instanceId);
         return (

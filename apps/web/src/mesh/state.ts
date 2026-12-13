@@ -29,6 +29,15 @@ export const meshStatusAtomFor = (
     : meshStatusAtom({ environmentId: primaryEnvironmentId, input: {} });
 
 /**
+ * Incoming pairing requests the user closed without deciding: they stay pending, and their
+ * prompt opens again only when something clears them here.
+ */
+export const meshPairingsSetAsideAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("mesh:pairings:set-aside"),
+);
+
+/**
  * This machine's OpenSSH aliases for its paired machines, read again whenever the paired
  * machines change (keyed by their ids), and after writing them.
  */

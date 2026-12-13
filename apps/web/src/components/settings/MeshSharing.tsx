@@ -102,7 +102,9 @@ export function MeshSharing({
           </label>
         );
       })}
-      {sharing.blocked === "not_in_fleet" ? (
+      {sharing.blocked === "not_allowed" ? (
+        <p>{gt`To share with it, pair again and choose "Full control and sharing" on that machine.`}</p>
+      ) : sharing.blocked === "not_in_fleet" ? (
         <p>{gt`You can change these once it syncs with this machine's fleet.`}</p>
       ) : sharing.blocked === "no_access" ? (
         <p>{gt`This device cannot change what is shared.`}</p>

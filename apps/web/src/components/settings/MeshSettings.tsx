@@ -250,7 +250,13 @@ export function MeshSettings() {
           </div>
         }
       />
-      <MeshPairingRequests status={status} action={action} row={SettingsRow} />
+      <MeshPairingRequests
+        status={status}
+        action={action}
+        canReview={canManage}
+        buttonSize="sm"
+        row={SettingsRow}
+      />
       <PairedServers
         status={status}
         forget={(server) =>

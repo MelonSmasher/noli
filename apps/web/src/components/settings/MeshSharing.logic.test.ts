@@ -68,4 +68,18 @@ describe("fleetPeerSharing", () => {
       "no_access",
     );
   });
+
+  it("says a server that approved this machine without sharing refused it, not that it is pending", () => {
+    expect(fleetPeerSharing(view({}, { problem: "not_allowed" }), transport, true)?.blocked).toBe(
+      "not_allowed",
+    );
+    // On a controller this machine approved, the choice was made here: no pairing again to suggest.
+    expect(
+      fleetPeerSharing(
+        view({}, { transport: "controller.peer", direction: "controller", problem: "not_allowed" }),
+        "controller.peer",
+        true,
+      )?.blocked,
+    ).toBe("not_in_fleet");
+  });
 });

@@ -359,7 +359,7 @@ it("signs this machine in to Noli Mesh, and can leave it at this machine for now
   await expect.element(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
-it("finds machines once online, and offers fleet sync only to a machine it discovered", async () => {
+it("finds machines once online, and leaves each incoming request to its prompt", async () => {
   const pairing = (instanceId: string, name: string) => ({
     requestId: `request-${instanceId}`,
     peerId: `peer-${instanceId}`,
@@ -385,16 +385,13 @@ it("finds machines once online, and offers fleet sync only to a machine it disco
   await userEvent.click(page.getByRole("button", { name: "Find machines" }));
   expect(state.meshCommands).toContainEqual({ _tag: "discover" });
 
+  await expect.element(page.getByText("build box wants to use this machine")).toBeVisible();
+  // The prompt decides; each row only reopens it.
+  expect(page.getByRole("button", { name: "Review" }).elements()).toHaveLength(2);
+  await expect.element(page.getByRole("button", { name: /^They match/ })).not.toBeInTheDocument();
   await expect
-    .element(page.getByRole("button", { name: "They match, approve with fleet sync" }))
-    .toBeVisible();
-  // One for the discovered build box; the phone only dials out, so it gets none.
-  expect(
-    page.getByRole("button", { name: "They match, approve with fleet sync" }).elements(),
-  ).toHaveLength(1);
-  expect(
-    page.getByRole("button", { name: "They match, approve full control" }).elements(),
-  ).toHaveLength(2);
+    .element(page.getByRole("list", { name: "Comparison emoji" }))
+    .not.toBeInTheDocument();
   await expect
     .element(page.getByRole("button", { name: "Only this machine for now" }))
     .not.toBeInTheDocument();

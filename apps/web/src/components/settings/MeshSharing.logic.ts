@@ -13,8 +13,11 @@ export interface FleetDomainSharing {
 
 export interface FleetPeerSharing {
   readonly domains: ReadonlyArray<FleetDomainSharing>;
-  /** Why the switches cannot change now; null when they can. */
-  readonly blocked: "not_in_fleet" | "no_access" | null;
+  /**
+   * Why the switches cannot change now; null when they can. `not_allowed`: the paired server
+   * approved this machine without sharing, which only pairing again can change.
+   */
+  readonly blocked: "not_allowed" | "not_in_fleet" | "no_access" | null;
 }
 
 /**
@@ -35,6 +38,9 @@ export function fleetPeerSharing(
       view.grants.find((grant) => grant.transport === transport && grant.domain === domain)
         ?.granted ?? domain === FLEET_POLICY_DOMAIN,
   }));
+  if (peer.direction === "server" && peer.problem === "not_allowed") {
+    return { domains, blocked: "not_allowed" };
+  }
   const member =
     view.status.group !== null &&
     peer.author !== null &&
