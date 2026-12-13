@@ -251,6 +251,36 @@ it.effect("two machines converge on policy edits both ways over one dialled dire
   ),
 );
 
+const offers = (machine: Machine, transport: string, domains: ReadonlyArray<FleetDomain>) =>
+  until(
+    machine,
+    machine.sync.status.pipe(
+      Effect.map((status) =>
+        status.peers.some(
+          (peer) =>
+            peer.transport === transport && JSON.stringify(peer.offers) === JSON.stringify(domains),
+        ),
+      ),
+    ),
+  );
+
+it.effect("status lists the domains a peer shares back once both machines turn them on", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b } = yield* pair(true);
+      const toB = FleetSync.serverTransport(INSTANCE_B);
+      const toA = FleetSync.controllerTransport(CONTROLLER_A);
+      yield* syncedWithB(a);
+      yield* offers(a, toB, ["fleet.policy"]);
+
+      yield* b.sync.setGrant({ transport: toA, domain: "fleet.accounts", granted: true });
+      yield* a.sync.setGrant({ transport: toB, domain: "fleet.accounts", granted: true });
+      yield* offers(a, toB, ["fleet.policy", "fleet.accounts"]);
+      yield* offers(b, toA, ["fleet.policy", "fleet.accounts"]);
+    }),
+  ),
+);
+
 it.effect("two solo journals joining keep a disagreement visible on both machines", () =>
   Effect.scoped(
     Effect.gen(function* () {

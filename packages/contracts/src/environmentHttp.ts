@@ -96,6 +96,7 @@ import {
   OrchestrationV2ThreadHistoryPage,
   OrchestrationV2ThreadTranscript,
 } from "./orchestrationV2.ts";
+import { FleetRpcError, FleetSetGrantInput, FleetView } from "./fleet.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import {
   PullRequestDiffInput,
@@ -691,6 +692,24 @@ class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").a
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+/** For `noli mesh share` on a machine with no screen; clients use the WebSocket RPCs. */
+class EnvironmentFleetHttpApi extends HttpApiGroup.make("fleet")
+  .add(
+    HttpApiEndpoint.get("view", "/api/fleet", {
+      headers: OptionalBearerHeaders,
+      success: FleetView,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("setGrant", "/api/fleet/grants", {
+      headers: OptionalBearerHeaders,
+      payload: FleetSetGrantInput,
+      success: HttpApiSchema.NoContent,
+      error: [FleetRpcError, ...EnvironmentScopedOperationErrors],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentVoiceBodyLimit extends HttpApiMiddleware.Service<EnvironmentVoiceBodyLimit>()(
   "EnvironmentVoiceBodyLimit",
   { error: EnvironmentRequestInvalidError },
@@ -977,5 +996,6 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
+  .add(EnvironmentFleetHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentWebhooksHttpApi) {}

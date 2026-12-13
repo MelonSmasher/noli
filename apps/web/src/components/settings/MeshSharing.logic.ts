@@ -9,6 +9,8 @@ import {
 export interface FleetDomainSharing {
   readonly domain: FleetDomain;
   readonly granted: boolean;
+  /** Whether the peer shares it back; null while unknown. Sharing needs both. */
+  readonly offered: boolean | null;
 }
 
 export interface FleetPeerSharing {
@@ -42,7 +44,16 @@ export function fleetPeerSharing(
       granted:
         view.grants.find((grant) => grant.transport === transport && grant.domain === domain)
           ?.granted ?? domain === FLEET_POLICY_DOMAIN,
+      offered: peer.offers === undefined ? null : peer.offers.includes(domain),
     })),
     canChange: canManage,
   };
 }
+
+/** Domains on here that the peer is known not to share back, so nothing flows yet. */
+export const fleetDomainsWaiting = (
+  domains: ReadonlyArray<FleetDomainSharing>,
+): ReadonlyArray<FleetDomain> =>
+  domains
+    .filter(({ granted, offered }) => granted && offered === false)
+    .map(({ domain }) => domain);

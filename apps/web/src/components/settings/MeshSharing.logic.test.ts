@@ -1,7 +1,7 @@
 import type { FleetPeerStatus, FleetView } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fleetPeerSharing } from "./MeshSharing.logic";
+import { fleetDomainsWaiting, fleetPeerSharing } from "./MeshSharing.logic";
 
 const transport = "server.peer";
 const peer: FleetPeerStatus = {
@@ -25,10 +25,10 @@ describe("fleetPeerSharing", () => {
   it("offers settings by default, and accounts, sign-ins and usage only by explicit grant", () => {
     expect(fleetPeerSharing(view(), transport, true)).toEqual({
       domains: [
-        { domain: "fleet.policy", granted: true },
-        { domain: "fleet.accounts", granted: false },
-        { domain: "fleet.secrets", granted: false },
-        { domain: "fleet.usage", granted: false },
+        { domain: "fleet.policy", granted: true, offered: null },
+        { domain: "fleet.accounts", granted: false, offered: null },
+        { domain: "fleet.secrets", granted: false, offered: null },
+        { domain: "fleet.usage", granted: false, offered: null },
       ],
       canChange: true,
     });
@@ -42,11 +42,34 @@ describe("fleetPeerSharing", () => {
       ],
     });
     expect(fleetPeerSharing(flipped, transport, true)?.domains).toEqual([
-      { domain: "fleet.policy", granted: false },
-      { domain: "fleet.accounts", granted: true },
-      { domain: "fleet.secrets", granted: true },
-      { domain: "fleet.usage", granted: true },
+      { domain: "fleet.policy", granted: false, offered: null },
+      { domain: "fleet.accounts", granted: true, offered: null },
+      { domain: "fleet.secrets", granted: true, offered: null },
+      { domain: "fleet.usage", granted: true, offered: null },
     ]);
+  });
+
+  it("reports a domain on here that the peer does not share back as waiting", () => {
+    const grants = [
+      { transport, domain: "fleet.accounts", granted: true },
+      { transport, domain: "fleet.usage", granted: true },
+    ] as const;
+    const onlySettings = fleetPeerSharing(
+      view({ grants }, { offers: ["fleet.policy"] }),
+      transport,
+      true,
+    );
+    expect(fleetDomainsWaiting(onlySettings!.domains)).toEqual(["fleet.accounts", "fleet.usage"]);
+    const both = fleetPeerSharing(
+      view({ grants }, { offers: ["fleet.policy", "fleet.accounts", "fleet.usage"] }),
+      transport,
+      true,
+    );
+    expect(fleetDomainsWaiting(both!.domains)).toEqual([]);
+    // An older server, or no exchange yet: nothing is known to wait.
+    expect(
+      fleetDomainsWaiting(fleetPeerSharing(view({ grants }), transport, true)!.domains),
+    ).toEqual([]);
   });
 
   it("shows no switch that could not take effect", () => {

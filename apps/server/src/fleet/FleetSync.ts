@@ -157,16 +157,25 @@ const make = Effect.gen(function* () {
     const recovering = yield* journal
       .signingPaused(authority)
       .pipe(Effect.orElseSucceed(() => false));
-    const list: Array<FleetPeerStatus> = [...states.values()]
-      .map((state) => ({
-        transport: state.transport,
-        direction: state.direction,
-        name: state.name,
-        author: pins.get(state.transport)?.author ?? null,
-        problem: pins.get(state.transport)?.keyChanged === true ? "key_changed" : state.problem,
-        lastExchangeMs: state.lastExchangeMs,
-      }))
-      .sort((a, b) => a.transport.localeCompare(b.transport));
+    const list: Array<FleetPeerStatus> = (yield* Effect.forEach(states.values(), (state) =>
+      // What a peer offers is stored at each exchange; before one this process saw, it is unknown.
+      (state.lastExchangeMs === null
+        ? Effect.succeedNone
+        : journal.peerAuthors(state.transport).pipe(Effect.option)
+      ).pipe(
+        Effect.map((offered): FleetPeerStatus => ({
+          transport: state.transport,
+          direction: state.direction,
+          name: state.name,
+          author: pins.get(state.transport)?.author ?? null,
+          problem: pins.get(state.transport)?.keyChanged === true ? "key_changed" : state.problem,
+          lastExchangeMs: state.lastExchangeMs,
+          ...(Option.isSome(offered)
+            ? { offers: FLEET_ACTIVE_DOMAINS.filter((domain) => domain in offered.value) }
+            : {}),
+        })),
+      ),
+    )).sort((a, b) => a.transport.localeCompare(b.transport));
     yield* SubscriptionRef.set(statusRef, {
       group: authority.group.startsWith("solo.") ? null : authority.group,
       recovering,

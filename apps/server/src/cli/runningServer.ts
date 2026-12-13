@@ -37,6 +37,15 @@ export class RunningServerNoReplyError extends Schema.TaggedError<RunningServerN
   }
 }
 
+export class RunningServerNotRunningError extends Schema.TaggedError<RunningServerNotRunningError>()(
+  "RunningServerNotRunningError",
+  {},
+) {
+  override get message(): string {
+    return "The Noli server is not running here, so nothing was changed. Start it, then retry.";
+  }
+}
+
 export type ServerClient = HttpApiClient.ForApi<typeof EnvironmentHttpApi>;
 
 // The scope revokes the session; the TTL bounds it if that never runs.
@@ -82,6 +91,28 @@ const neverConnected = (cause: unknown) => {
 const isUnanswered = (cause: unknown) =>
   Cause.isTimeoutError(cause) ||
   (HttpClientError.isHttpClientError(cause) && cause.response === undefined);
+
+/** Does what only the running server can do; with no server, fails and changes nothing. */
+export const askServer = Effect.fn("RunningServer.askServer")(function* <A, E, R>(
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+  run: (client: ServerClient) => Effect.Effect<A, E, R>,
+) {
+  const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
+  const running = yield* readLiveServerRuntimeState(serverRuntimeStatePath);
+  if (Option.isNone(running)) return yield* new RunningServerNotRunningError();
+  const { origin } = running.value;
+  return yield* serverClient(origin, scopes).pipe(
+    Effect.flatMap(run),
+    Effect.timeout(REQUEST_TIMEOUT),
+    Effect.scoped,
+    Effect.catchIf(neverConnected, (cause) =>
+      Effect.fail(new RunningServerUnreachableError({ origin, cause })),
+    ),
+    Effect.catchIf(isUnanswered, (cause) =>
+      Effect.fail(new RunningServerNoReplyError({ origin, cause })),
+    ),
+  );
+});
 
 /**
  * Makes a change through the running server, so the server applies it and its clients see it.

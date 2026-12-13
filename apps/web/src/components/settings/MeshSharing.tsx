@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FleetDomain, FleetView } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useGT, useLocale } from "gt-react";
 import { useId, useState } from "react";
 
 import { fleet } from "~/mesh/fleet";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { fleetPeerSharing } from "./MeshSharing.logic";
+import { fleetDomainsWaiting, fleetPeerSharing } from "./MeshSharing.logic";
 
 interface Requested {
   /** The view the switch was flipped against; a newer view carries the server's answer. */
@@ -31,6 +31,7 @@ export function MeshSharing({
   readonly transport: string;
 }) {
   const gt = useGT();
+  const locale = useLocale();
   const id = useId();
   const canManage = useAtomValue(fleet.setGrant.permissionAtom(environmentId));
   const setGrant = useAtomCommand(fleet.setGrant, { reportFailure: false });
@@ -83,15 +84,21 @@ export function MeshSharing({
     }
   };
 
+  // A switch flipped against this view shows its new state until the next view answers.
+  const domains = sharing.domains.map((entry) => {
+    const request = requested[entry.domain];
+    return request?.view === view ? { ...entry, granted: request.granted } : entry;
+  });
+  const waiting = fleetDomainsWaiting(domains).flatMap((domain) => describe(domain)?.label ?? []);
+
   return (
     <div className="mt-1.5 space-y-1">
       <p className="font-medium text-foreground">{gt`Share accounts and settings`}</p>
       <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-        {sharing.domains.map(({ domain, granted }) => {
+        {domains.map(({ domain, granted }) => {
           const copy = describe(domain);
           if (copy === null) return null;
           const request = requested[domain];
-          const shown = request?.view === view ? request : undefined;
           return (
             <Tooltip key={domain}>
               <TooltipTrigger
@@ -102,7 +109,7 @@ export function MeshSharing({
                   size="sm"
                   aria-label={copy.label}
                   aria-describedby={`${id}-${domain}`}
-                  checked={shown?.granted ?? granted}
+                  checked={granted}
                   disabled={!sharing.canChange || request?.pending === true}
                   onCheckedChange={(checked) => void change(domain, Boolean(checked))}
                 />
@@ -118,6 +125,11 @@ export function MeshSharing({
           );
         })}
       </div>
+      {waiting.length === 0 ? null : (
+        <p>
+          {gt`Waiting for that machine to turn on ${{ domains: new Intl.ListFormat(locale, { type: "conjunction" }).format(waiting) }} too.`}
+        </p>
+      )}
       {sharing.canChange ? null : <p>{gt`This device cannot change what is shared.`}</p>}
       {failed ? (
         <p role="alert" className="text-destructive">

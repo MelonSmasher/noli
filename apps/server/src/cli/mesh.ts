@@ -1,8 +1,22 @@
-import { type MeshControllerRole, type MeshError, meshOffersFleetSync } from "@noli/contracts";
+import {
+  AuthAccessReadScope,
+  AuthAccessWriteScope,
+  FLEET_ACCOUNTS_DOMAIN,
+  FLEET_POLICY_DOMAIN,
+  FLEET_SECRETS_DOMAIN,
+  FLEET_USAGE_DOMAIN,
+  type FleetDomain,
+  type FleetView,
+  type MeshControllerRole,
+  type MeshError,
+  fleetPeerProblemExcludes,
+  meshOffersFleetSync,
+} from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as References from "effect/References";
 import * as Option from "effect/Option";
 import * as Argument from "effect/cli/Argument";
 import * as CliError from "effect/cli/CliError";
@@ -10,12 +24,14 @@ import * as Command from "effect/cli/Command";
 import * as Flag from "effect/cli/Flag";
 import * as GlobalFlag from "effect/cli/GlobalFlag";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as MeshControl from "../mesh/MeshControl.ts";
 import * as MeshPaths from "../mesh/MeshPaths.ts";
 import * as MeshSsh from "../mesh/MeshSsh.ts";
 import { sshProxy } from "../mesh/sshProxy.ts";
 import { authLocationFlags, type CliAuthLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import * as RunningServer from "./runningServer.ts";
 
 /**
  * The running server owns the helper; these commands talk to that helper's private control
@@ -61,11 +77,18 @@ const comparisonLine = (code: string) =>
 const section = (title: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? [] : ["", title, ...lines.map((line) => `  ${line}`)];
 
+// A Map, not a record: the state is the helper's string, and `constructor` must not match.
+const STATE_SENTENCES = new Map([
+  ["needs_login", "Noli Mesh needs a Tailscale sign-in."],
+  ["starting", "Noli Mesh is starting."],
+  ["disabled", "Noli Mesh is off."],
+]);
+
 const formatStatus = (status: MeshControl.HelperStatus) =>
   [
     status.state === "online"
       ? `Noli Mesh is online. Other machines see this one as ${status.name}.`
-      : `Noli Mesh is ${status.state.replaceAll("_", " ")}.`,
+      : (STATE_SENTENCES.get(status.state) ?? `Noli Mesh is ${status.state.replaceAll("_", " ")}.`),
     ...(status.auth_url === null ? [] : [`Sign in to Tailscale: ${status.auth_url}`]),
     ...(status.error === null ? [] : [status.error]),
     ...section(
@@ -311,6 +334,194 @@ const sshProxyCommand = Command.make("ssh-proxy", {
   ),
 );
 
+const SHARE_CATEGORIES = [
+  { key: "settings", label: "Settings", domain: FLEET_POLICY_DOMAIN },
+  { key: "accounts", label: "Accounts", domain: FLEET_ACCOUNTS_DOMAIN },
+  { key: "signIns", label: "Sign-ins", domain: FLEET_SECRETS_DOMAIN },
+  { key: "usage", label: "Usage", domain: FLEET_USAGE_DOMAIN },
+] as const;
+
+type ShareFlags = {
+  readonly [Key in (typeof SHARE_CATEGORIES)[number]["key"]]: Option.Option<boolean>;
+};
+
+/** The grants `mesh share` flags ask for, in the order the categories are listed. */
+export const requestedGrants = (flags: ShareFlags) =>
+  SHARE_CATEGORIES.flatMap(({ key, domain }) =>
+    Option.match(flags[key], {
+      onNone: () => [],
+      onSome: (granted) => [{ domain, granted }],
+    }),
+  );
+
+export interface ShareMachine {
+  readonly name: string;
+  readonly id: string;
+  /** How fleet sync names the peer: `server.<instanceId>` or `controller.<controllerId>`. */
+  readonly transport: string;
+}
+
+/** Paired machines as `mesh status` lists them: the ones this machine uses, then the others. */
+export const shareCandidates = (
+  status: Pick<MeshControl.HelperStatus, "servers" | "controllers">,
+): ReadonlyArray<ShareMachine> => [
+  ...status.servers.map((server) => ({
+    name: server.name,
+    id: server.instance_id,
+    transport: `server.${server.instance_id}`,
+  })),
+  ...status.controllers.map((controller) => ({
+    name: controller.name,
+    id: controller.controller_id,
+    transport: `controller.${controller.controller_id}`,
+  })),
+];
+
+/** The machine named, or the only one whose id starts with `query`; otherwise why not. */
+export const resolveShareMachine = (
+  candidates: ReadonlyArray<ShareMachine>,
+  query: string,
+): ShareMachine | { readonly problem: string } => {
+  const named = candidates.filter((candidate) => candidate.name === query);
+  const matches =
+    named.length > 0 ? named : candidates.filter((candidate) => candidate.id.startsWith(query));
+  const [match] = matches;
+  if (match !== undefined && matches.length === 1) return match;
+  const listed = (machines: ReadonlyArray<ShareMachine>) =>
+    machines.map((machine) => `  ${machine.name}  ${machine.id}`);
+  if (matches.length > 1) {
+    return {
+      problem: [
+        `More than one paired machine matches ${query}. Name one by more of its id:`,
+        ...listed(matches),
+      ].join("\n"),
+    };
+  }
+  return {
+    problem:
+      candidates.length === 0
+        ? "No machine is paired with this one. Pair one with `mesh pair` first."
+        : [`No paired machine matches ${query}. Paired machines:`, ...listed(candidates)].join(
+            "\n",
+          ),
+  };
+};
+
+/**
+ * What this machine shares with `machine`, category by category. A category changed just now
+ * shows no answer from the other machine yet: that comes with their next exchange.
+ */
+export const formatSharing = (
+  machine: ShareMachine,
+  view: FleetView,
+  changed: ReadonlyArray<FleetDomain>,
+) => {
+  const offers = view.status.peers.find((peer) => peer.transport === machine.transport)?.offers;
+  return [
+    `Sharing with ${machine.name}. A category is shared only when both machines turn it on.`,
+    ...SHARE_CATEGORIES.map(({ label, domain }) => {
+      const granted = view.grants.some(
+        (grant) =>
+          grant.transport === machine.transport && grant.domain === domain && grant.granted,
+      );
+      if (!granted) return `  ${label}: off here.`;
+      if (offers === undefined || changed.includes(domain)) {
+        return `  ${label}: on here. Whether ${machine.name} has it on shows after they next sync.`;
+      }
+      return offers.includes(domain)
+        ? `  ${label}: on here and on ${machine.name}.`
+        : `  ${label}: on here, waiting for ${machine.name} to turn it on.`;
+    }),
+    "",
+  ].join("\n");
+};
+
+const onOffFlag = (name: string, what: string) =>
+  Flag.ChoiceWithValue(name, [
+    ["on", true],
+    ["off", false],
+  ]).pipe(
+    Flag.withDescription(`Share ${what} with that machine (on), or stop (off).`),
+    Flag.optional,
+  );
+
+const shareCommand = Command.make("share", {
+  ...authLocationFlags,
+  machine: Argument.String("machine").pipe(
+    Argument.withDescription(
+      "The paired machine's name, or the start of its id, as `mesh status` shows them.",
+    ),
+  ),
+  settings: onOffFlag("settings", "settings"),
+  accounts: onOffFlag("accounts", "provider accounts, without their sign-ins"),
+  signIns: onOffFlag("sign-ins", "sign-ins, sealed for the machines you share them with"),
+  usage: onOffFlag("usage", "tokens and costs of each turn"),
+}).pipe(
+  Command.withDescription(
+    "Show or change what this machine shares with a paired machine that syncs with it. Both machines must turn a category on.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const config = yield* resolveCliAuthConfig(flags, yield* GlobalFlag.LogLevel, {
+        quietLogs: true,
+      });
+      const grants = requestedGrants(flags);
+      const output = yield* RunningServer.askServer(
+        [AuthAccessReadScope, AuthAccessWriteScope],
+        Effect.fn("mesh.share")(function* (client) {
+          const view = yield* client.fleet.view({ headers: {} });
+          const machine = resolveShareMachine(
+            shareCandidates(yield* runWithHelper(flags, (control) => control.status)),
+            flags.machine,
+          );
+          if ("problem" in machine) {
+            return yield* new CliError.UserError({ cause: machine, userMessage: machine.problem });
+          }
+          const peer = view.status.peers.find(
+            (candidate) => candidate.transport === machine.transport,
+          );
+          if (
+            peer === undefined ||
+            view.status.group === null ||
+            peer.author === null ||
+            (peer.problem !== null && fleetPeerProblemExcludes(peer.problem))
+          ) {
+            return yield* new CliError.UserError({
+              cause: machine,
+              userMessage: `${machine.name} is paired but does not sync with this machine. Pair again and approve with \`mesh approve --fleet-sync\` to share with it.`,
+            });
+          }
+          for (const grant of grants) {
+            yield* client.fleet.setGrant({
+              headers: {},
+              payload: { transport: machine.transport, ...grant },
+            });
+          }
+          return formatSharing(
+            machine,
+            grants.length === 0 ? view : yield* client.fleet.view({ headers: {} }),
+            grants.map((grant) => grant.domain),
+          );
+        }),
+      ).pipe(
+        Effect.provide(
+          EnvironmentAuth.layerRuntime.pipe(
+            Layer.provideMerge(ServerConfig.layer(config)),
+            Layer.provide(Layer.succeed(References.MinimumLogLevel, config.logLevel)),
+          ),
+        ),
+      );
+      yield* Console.log(output);
+    }).pipe(
+      Effect.mapError((error) =>
+        CliError.isCliError(error)
+          ? error
+          : new CliError.UserError({ cause: error, userMessage: error.message }),
+      ),
+    ),
+  ),
+);
+
 export const meshCommand = Command.make("mesh").pipe(
   Command.withDescription(
     "Reach your other machines over Noli Mesh: sign in, pair by comparing emoji, and revoke.",
@@ -334,5 +545,6 @@ export const meshCommand = Command.make("mesh").pipe(
     forgetCommand,
     sshConfigCommand,
     sshProxyCommand,
+    shareCommand,
   ]),
 );

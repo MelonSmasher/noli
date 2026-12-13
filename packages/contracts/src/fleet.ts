@@ -796,6 +796,11 @@ export const FleetPeerStatus = Schema.Struct({
   author: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(FleetPeerProblem),
   lastExchangeMs: Schema.NullOr(Schema.Number),
+  /**
+   * The domains this machine shares that the peer shares back, as of the last exchange. Absent
+   * while unknown: before a first exchange, or from an older server.
+   */
+  offers: Schema.optional(Schema.Array(FleetDomain)),
 });
 export type FleetPeerStatus = typeof FleetPeerStatus.Type;
 
@@ -956,11 +961,15 @@ export const FleetSetClientSettingsInput = Schema.Struct({
 });
 export type FleetSetClientSettingsInput = typeof FleetSetClientSettingsInput.Type;
 
-export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()("FleetRpcError", {
-  reason: Schema.Literals(["not_member", "unknown_peer", "invalid", "recovering", "storage"]),
-  /** With `invalid`: a member holding the domain has not advertised this capability yet. */
-  capability: Schema.optional(FleetGatedCapability),
-}) {
+export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()(
+  "FleetRpcError",
+  {
+    reason: Schema.Literals(["not_member", "unknown_peer", "invalid", "recovering", "storage"]),
+    /** With `invalid`: a member holding the domain has not advertised this capability yet. */
+    capability: Schema.optional(FleetGatedCapability),
+  },
+  { httpApiStatus: 409 },
+) {
   override get message(): string {
     switch (this.reason) {
       case "not_member":
