@@ -44,6 +44,7 @@ import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@noli/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { UsageCredits } from "../../usageLedger/CreditBalances";
 
 const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof GaugeIcon }> = {
   ahead: {
@@ -433,5 +434,10 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  return <UsageLimitsPooled presentations={selected} now={now} />;
+  return (
+    <div className="flex flex-col gap-8">
+      <UsageLimitsPooled presentations={selected} now={now} />
+      <UsageCredits presentations={selected} now={now} />
+    </div>
+  );
 }

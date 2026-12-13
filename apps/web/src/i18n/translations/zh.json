@@ -19432,5 +19432,16 @@
   "3f8596f0b16c7d10": "已安装在此机器上。这里的每个智能体都可以使用。",
   "7b035f416731dfdb": "来自提供方",
   "3928d3db62491f54": "由智能体自行在其插件或项目文件夹中找到。",
-  "58458c71a1e6f9bc": "skill.md 技能 安装 上传 文件夹 链接 删除 启用 停用 关闭 内置 自定义 智能体 install upload folder link delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md 技能 安装 上传 文件夹 链接 删除 启用 停用 关闭 内置 自定义 智能体 install upload folder link delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "未报告时间",
+  "fe02cd6c19f0cab2": ["已过期 · 上次报告于 ", ["ago"]],
+  "b91945e0d4b3865b": ["报告于 ", ["ago"]],
+  "51b7a4502718bb66": "无限制",
+  "617bae43fefce648": ["剩余 ", ["amount"]],
+  "30813c599d67ccde": ["已用 ", ["amount"]],
+  "1169b596fdf97219": ["上限 ", ["amount"]],
+  "ef16db3f2d70ff0e": "未报告金额",
+  "450109362c117f68": "提供方额度",
+  "538be910e3d45829": "留作后用",
+  "98076be8f555edb2": "按节奏使用各套餐额度，直到额度重置。"
 }

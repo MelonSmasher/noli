@@ -22267,5 +22267,16 @@
   "3f8596f0b16c7d10": "Zainstalowane na tym komputerze. Każdy agent tutaj może z nich korzystać.",
   "7b035f416731dfdb": "Od dostawców",
   "3928d3db62491f54": "Znalezione przez agenta samodzielnie, w jego wtyczkach lub folderach projektu.",
-  "58458c71a1e6f9bc": "skill.md umiejętności zainstaluj prześlij folder link usuń włącz wyłącz dołączone własne agenci install upload delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md umiejętności zainstaluj prześlij folder link usuń włącz wyłącz dołączone własne agenci install upload delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "Nie podano czasu",
+  "fe02cd6c19f0cab2": ["Nieaktualne · ostatnio zgłoszono ", ["ago"]],
+  "b91945e0d4b3865b": ["Zgłoszono ", ["ago"]],
+  "51b7a4502718bb66": "Bez limitu",
+  "617bae43fefce648": ["Pozostało ", ["amount"]],
+  "30813c599d67ccde": ["Wykorzystano ", ["amount"]],
+  "1169b596fdf97219": ["Limit ", ["amount"]],
+  "ef16db3f2d70ff0e": "Nie podano kwoty",
+  "450109362c117f68": "Środki u dostawcy",
+  "538be910e3d45829": "Oszczędzaj na później",
+  "98076be8f555edb2": "Rozkłada użycie każdego planu do czasu odnowienia limitu."
 }

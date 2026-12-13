@@ -72,6 +72,19 @@ describe("applyUsageLimitsUpdate", () => {
       windows: [{ ...session, usedPercent: 55 }, weekly],
     });
   });
+
+  it("keeps the probed credit balances through a streamed window update", () => {
+    const credits = [
+      { label: "Credits", balance: 12.5, unit: "credits", enabled: true, observedAt: checkedAt },
+    ];
+    const next = applyUsageLimitsUpdate({
+      previous: { ...published, credits },
+      checkedAt: "2026-09-03T12:00:05.000Z",
+      update: { windows: [{ ...weekly, usedPercent: 30 }] },
+    });
+    expect(next?.windows[1]?.usedPercent).toBe(30);
+    expect(next?.credits).toEqual(credits);
+  });
 });
 
 describe("resolveUsageLimitsAfterProbe", () => {

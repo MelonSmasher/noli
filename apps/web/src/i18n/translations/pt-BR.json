@@ -20778,5 +20778,16 @@
   "3f8596f0b16c7d10": "Instaladas nesta máquina. Qualquer agente daqui pode usá-las.",
   "7b035f416731dfdb": "Dos provedores",
   "3928d3db62491f54": "Encontradas pelo próprio agente, nos plugins dele ou nas pastas do projeto.",
-  "58458c71a1e6f9bc": "skill.md instalar enviar pasta link excluir ativar desativar incluídas personalizadas agentes skills install upload folder delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md instalar enviar pasta link excluir ativar desativar incluídas personalizadas agentes skills install upload folder delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "Horário não informado",
+  "fe02cd6c19f0cab2": ["Desatualizado · último relato ", ["ago"]],
+  "b91945e0d4b3865b": ["Relatado ", ["ago"]],
+  "51b7a4502718bb66": "Ilimitado",
+  "617bae43fefce648": [["amount"], " restantes"],
+  "30813c599d67ccde": ["Usado ", ["amount"]],
+  "1169b596fdf97219": ["Limite ", ["amount"]],
+  "ef16db3f2d70ff0e": "Valor não informado",
+  "450109362c117f68": "Créditos do provedor",
+  "538be910e3d45829": "Guardar para depois",
+  "98076be8f555edb2": "Distribui o uso de cada plano até a cota ser renovada."
 }

@@ -20850,5 +20850,16 @@
   "3f8596f0b16c7d10": "Installés sur cette machine. Tous les agents ici peuvent les utiliser.",
   "7b035f416731dfdb": "Des fournisseurs",
   "3928d3db62491f54": "Trouvés par un agent lui-même, dans ses plugins ou les dossiers du projet.",
-  "58458c71a1e6f9bc": "skill.md installer téléverser dossier lien supprimer activer désactiver fournis personnalisés agents skills install upload folder link delete enable disable bundled custom"
+  "58458c71a1e6f9bc": "skill.md installer téléverser dossier lien supprimer activer désactiver fournis personnalisés agents skills install upload folder link delete enable disable bundled custom",
+  "a4be8d28bf20e685": "Heure non communiquée",
+  "fe02cd6c19f0cab2": ["Obsolète · dernier relevé ", ["ago"]],
+  "b91945e0d4b3865b": ["Relevé ", ["ago"]],
+  "51b7a4502718bb66": "Illimité",
+  "617bae43fefce648": [["amount"], " restants"],
+  "30813c599d67ccde": ["Utilisé ", ["amount"]],
+  "1169b596fdf97219": ["Limite ", ["amount"]],
+  "ef16db3f2d70ff0e": "Montant non communiqué",
+  "450109362c117f68": "Crédits du fournisseur",
+  "538be910e3d45829": "Garder pour plus tard",
+  "98076be8f555edb2": "Répartit l’usage de chaque forfait jusqu’à la réinitialisation de son quota."
 }

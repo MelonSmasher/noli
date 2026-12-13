@@ -1,8 +1,7 @@
 /**
  * Picks the account a turn runs on when its selection names "any account" for a harness. A port of
- * Noli's `router/modes.rs` and the affinity rule in `router/engine.rs`: drop the accounts that
- * cannot serve, let subscriptions lead with API keys as failover, keep the thread's last account
- * while it leads, and otherwise follow the schedule. Pure apart from the schedule's running scores.
+ * Noli's `router/modes.rs` and the affinity and pace rules in `router/engine.rs`. Pure apart from
+ * the schedule's running scores and the pace samples.
  */
 import {
   type AccountId,
@@ -17,6 +16,7 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageWindow,
 } from "@noli/contracts";
 import { exhaustedUsageWindow } from "@noli/shared/usageLimits";
 
@@ -49,6 +49,22 @@ export interface AccountRouteDecision {
 /** Smooth weighted round-robin credit per pool and account, kept across turns. */
 export type ScheduleScores = Map<string, Map<AccountId, number>>;
 
+/** The last reading of each account's usage window, keyed by account and window id. */
+export type PaceSamples = Map<string, PaceSample>;
+
+interface PaceSample {
+  /** Share of the window left, 0 to 1. */
+  readonly remaining: number;
+  readonly resetsMs: number | undefined;
+  readonly observedMs: number;
+  /** Share spent per millisecond between the last two readings of the same window. */
+  readonly rate: number | undefined;
+}
+
+/** A reading older than this, or from the future, no longer paces an account. */
+const PACE_FRESH_MS = 900_000;
+const PACE_FUTURE_MS = 60_000;
+
 interface Candidate {
   readonly account: AccountRecord;
   readonly instanceId: ProviderInstanceId;
@@ -57,13 +73,62 @@ interface Candidate {
   readonly headroom: number;
   /** Earliest future reset of a subscription window that still has room. */
   readonly expiresMs: number | undefined;
+  /** Spending faster than any window's remaining share over its time to reset, or unknown. */
+  readonly overPace: boolean;
 }
+
+/**
+ * A measured burn rate is compared with remaining allowance over time to reset, independently for
+ * every window. An unknown rate, a stale reading or an elapsed reset is not called under pace.
+ */
+const overPaceOf = (
+  accountId: AccountId,
+  checkedAt: string | undefined,
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+  now: number,
+  pace: PaceSamples,
+): boolean => {
+  const observedMs = checkedAt === undefined ? Number.NaN : Date.parse(checkedAt);
+  if (
+    windows.length === 0 ||
+    !Number.isFinite(observedMs) ||
+    now - observedMs > PACE_FRESH_MS ||
+    observedMs > now + PACE_FUTURE_MS
+  ) {
+    return true;
+  }
+  let over = false;
+  for (const window of windows) {
+    const parsedReset = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
+    const resetsMs = Number.isFinite(parsedReset) ? parsedReset : undefined;
+    if (resetsMs !== undefined && resetsMs <= now) {
+      over = true;
+      continue;
+    }
+    const remaining = Math.max(0, 100 - window.usedPercent) / 100;
+    const key = `${accountId}\u0000${window.id}`;
+    const prior = pace.get(key);
+    const rate =
+      prior === undefined || prior.resetsMs !== resetsMs || remaining > prior.remaining
+        ? undefined
+        : observedMs > prior.observedMs
+          ? (prior.remaining - remaining) / (observedMs - prior.observedMs)
+          : prior.rate;
+    if (prior === undefined || observedMs > prior.observedMs) {
+      pace.set(key, { remaining, resetsMs, observedMs, rate });
+    }
+    if (rate === undefined || resetsMs === undefined) over = true;
+    else over ||= rate > remaining / Math.max(1, resetsMs - now);
+  }
+  return over;
+};
 
 const candidateOf = (
   account: AccountRecord,
   provider: ServerProvider,
   model: string,
   now: number,
+  pace: PaceSamples,
 ): Candidate => {
   const subscription = !isApiKeyAccountKind(account.kind);
   const windows = (provider.usageLimits?.windows ?? []).filter(
@@ -81,16 +146,23 @@ const candidateOf = (
       ? Math.min(1, ...windows.map((window) => Math.max(0, 100 - window.usedPercent) / 100))
       : 1,
     expiresMs: subscription && resets.length > 0 ? Math.min(...resets) : undefined,
+    overPace:
+      subscription && overPaceOf(account.id, provider.usageLimits?.checkedAt, windows, now, pace),
   };
 };
 
 const withinTier = (schedule: AccountSchedule, candidate: Candidate) =>
-  schedule === "your_order" || schedule === "one_at_a_time" ? candidate.account.order : 0;
+  schedule === "your_order" || schedule === "one_at_a_time"
+    ? candidate.account.order
+    : schedule === "save_for_later"
+      ? Number(candidate.overPace)
+      : 0;
 
 /**
  * Within one tier: "One at a time" drains the first account in order, "Your order" rotates among
  * the accounts that share the lowest order by weight, "Balanced" spreads by weight times headroom,
- * and "Expiring soonest" spends the allowance that resets first.
+ * "Expiring soonest" spends the allowance that resets first, and "Save for later" spreads by
+ * weight times headroom among the plans under pace before those over it.
  */
 const chooseBySchedule = (
   schedule: AccountSchedule,
@@ -135,6 +207,7 @@ const chooseBySchedule = (
 export const routeAccount = (
   input: AccountRouteInput,
   scores: ScheduleScores,
+  pace: PaceSamples,
 ): AccountRouteDecision | undefined => {
   const members = input.accounts.filter(
     (account) => accountDriverKind(account.kind) === input.driver,
@@ -166,7 +239,7 @@ export const routeAccount = (
       skip("unavailable");
       continue;
     }
-    const candidate = candidateOf(account, provider, input.model, input.now);
+    const candidate = candidateOf(account, provider, input.model, input.now, pace);
     const cooling = input.coolingUntil(account.id, input.model);
     const limit = exhaustedUsageWindow(provider, input.now, input.model);
     if (cooling !== undefined || limit !== undefined) {

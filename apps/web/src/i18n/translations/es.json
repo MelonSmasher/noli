@@ -20760,5 +20760,16 @@
   "3f8596f0b16c7d10": "Instaladas en esta máquina. Cualquier agente de aquí puede usarlas.",
   "7b035f416731dfdb": "De los proveedores",
   "3928d3db62491f54": "Las encontró un agente por su cuenta, en sus plugins o en las carpetas del proyecto.",
-  "58458c71a1e6f9bc": "skill.md instalar subir carpeta enlace eliminar activar desactivar incluidas personalizadas agentes skills install upload folder link delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md instalar subir carpeta enlace eliminar activar desactivar incluidas personalizadas agentes skills install upload folder link delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "Hora no informada",
+  "fe02cd6c19f0cab2": ["Desactualizado · último informe ", ["ago"]],
+  "b91945e0d4b3865b": ["Informado ", ["ago"]],
+  "51b7a4502718bb66": "Ilimitado",
+  "617bae43fefce648": [["amount"], " restantes"],
+  "30813c599d67ccde": ["Usado ", ["amount"]],
+  "1169b596fdf97219": ["Límite ", ["amount"]],
+  "ef16db3f2d70ff0e": "Importe no informado",
+  "450109362c117f68": "Créditos del proveedor",
+  "538be910e3d45829": "Reservar para después",
+  "98076be8f555edb2": "Reparte el uso de cada plan hasta que se restablezca su asignación."
 }

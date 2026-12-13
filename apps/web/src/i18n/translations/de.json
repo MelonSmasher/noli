@@ -20792,5 +20792,16 @@
   "3f8596f0b16c7d10": "Auf diesem Rechner installiert. Jeder Agent hier kann sie nutzen.",
   "7b035f416731dfdb": "Von Anbietern",
   "3928d3db62491f54": "Von einem Agenten selbst gefunden, in seinen Plugins oder Projektordnern.",
-  "58458c71a1e6f9bc": "skill.md installieren hochladen ordner link löschen aktivieren deaktivieren ausschalten mitgeliefert eigene agenten skills install upload folder delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md installieren hochladen ordner link löschen aktivieren deaktivieren ausschalten mitgeliefert eigene agenten skills install upload folder delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "Zeitpunkt nicht gemeldet",
+  "fe02cd6c19f0cab2": ["Veraltet · zuletzt gemeldet ", ["ago"]],
+  "b91945e0d4b3865b": ["Gemeldet ", ["ago"]],
+  "51b7a4502718bb66": "Unbegrenzt",
+  "617bae43fefce648": [["amount"], " verbleibend"],
+  "30813c599d67ccde": [["amount"], " verbraucht"],
+  "1169b596fdf97219": ["Limit ", ["amount"]],
+  "ef16db3f2d70ff0e": "Betrag nicht gemeldet",
+  "450109362c117f68": "Guthaben beim Anbieter",
+  "538be910e3d45829": "Für später aufsparen",
+  "98076be8f555edb2": "Verteile die Nutzung jedes Plans so, dass sie bis zum Zurücksetzen reicht."
 }

@@ -46,11 +46,20 @@ export interface BenchmarkRecord {
   readonly deprecated: boolean;
 }
 
+/** A first-party model's published list price in USD per million tokens; null when unpublished. */
+export interface FeedPrice {
+  readonly model: string;
+  readonly inputPerMillion: number | null;
+  readonly outputPerMillion: number | null;
+}
+
 export interface BenchmarkSnapshot {
   readonly snapshotId: string;
   readonly records: ReadonlyArray<BenchmarkRecord>;
   /** Rows kept out of `records`, and why. */
   readonly exclusions: ReadonlyArray<{ readonly id: string; readonly reason: string }>;
+  /** Sorted by model; a model whose rows disagree on price is left out. */
+  readonly prices: ReadonlyArray<FeedPrice>;
 }
 
 export class BenchmarkDocumentError extends Schema.TaggedError<BenchmarkDocumentError>()(
@@ -88,6 +97,8 @@ const metric = (row: Row, key: string, max: number): number | null => {
     ? value
     : invalid(`benchmark metric ${key} is missing or out of bounds`);
 };
+
+const MAX_PRICE_PER_MILLION = 100_000;
 
 const canonical = (value: unknown): unknown =>
   Array.isArray(value)
@@ -139,6 +150,8 @@ export function decodeBenchmarkDocument(
   const ids = new Set<string>();
   const records: Array<BenchmarkRecord> = [];
   const exclusions: Array<{ id: string; reason: string }> = [];
+  // null marks a model whose rows disagree on price.
+  const prices = new Map<string, FeedPrice | null>();
   for (const raw of rows as ReadonlyArray<Row>) {
     const id = text(raw, "id", 256);
     if (!isIdentifier(id, 256) || ids.has(id)) invalid("benchmark duplicates or invalidates an id");
@@ -160,6 +173,24 @@ export function decodeBenchmarkDocument(
           ? (originalEffort as BenchmarkEffort)
           : undefined;
     const family = isIdentifier(datasetFamily, 256) ? LAB_FAMILIES[lab] : undefined;
+    const inputPerMillion =
+      raw.inputPrice === undefined ? null : metric(raw, "inputPrice", MAX_PRICE_PER_MILLION);
+    const outputPerMillion =
+      raw.outputPrice === undefined ? null : metric(raw, "outputPrice", MAX_PRICE_PER_MILLION);
+    if (family !== undefined && (inputPerMillion !== null || outputPerMillion !== null)) {
+      for (const model of upstreamModels(datasetFamily)) {
+        const held = prices.get(model);
+        prices.set(
+          model,
+          held === undefined
+            ? { model, inputPerMillion, outputPerMillion }
+            : held?.inputPerMillion === inputPerMillion &&
+                held.outputPerMillion === outputPerMillion
+              ? held
+              : null,
+        );
+      }
+    }
     const reason = deprecated
       ? "deprecated"
       : estimated
@@ -196,6 +227,9 @@ export function decodeBenchmarkDocument(
     snapshotId: `sha256-${NodeCrypto.createHash("sha256").update(bytes).digest("hex")}`,
     records: records.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     exclusions,
+    prices: [...prices.values()]
+      .filter((entry): entry is FeedPrice => entry !== null)
+      .toSorted((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0)),
   };
 }
 

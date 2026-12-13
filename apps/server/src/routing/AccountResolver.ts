@@ -28,7 +28,7 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AccountCooldowns from "./AccountCooldowns.ts";
-import { routeAccount, type ScheduleScores } from "./AccountRouter.ts";
+import { type PaceSamples, routeAccount, type ScheduleScores } from "./AccountRouter.ts";
 
 export class AccountRouteUnavailableError extends Schema.TaggedError<AccountRouteUnavailableError>()(
   "AccountRouteUnavailableError",
@@ -112,6 +112,7 @@ export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const cooldowns = yield* AccountCooldowns.AccountCooldowns;
   const scores: ScheduleScores = new Map();
+  const pace: PaceSamples = new Map();
   return AccountResolver.of({
     resolve: Effect.fn("AccountResolver.resolve")(function* (input) {
       const pinnedAccountId = accountIdOfInstance(input.selection.instanceId);
@@ -169,6 +170,7 @@ export const make = Effect.gen(function* () {
               ?.enabled !== false,
         },
         scores,
+        pace,
       );
       if (decision === undefined) return yield* new AccountRouteUnavailableError({ driver });
       return {

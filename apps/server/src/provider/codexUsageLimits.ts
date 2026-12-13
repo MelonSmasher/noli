@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import type * as CodexErrors from "effect-codex-app-server/errors";
 
 import { clampPercent, makeUsageLimits } from "@noli/provider-core/server/usageLimits";
+import { codexCredits } from "../accounts/credits.ts";
 
 interface CodexRateLimitWindow {
   readonly usedPercent: number;
@@ -130,6 +131,7 @@ export function codexRateLimitsToLimits(input: {
       windows,
     }),
     ...(resetCredits ? { resetCredits } : {}),
+    ...codexCredits(input.rateLimitsByLimitId?.codex ?? input.snapshot, input.checkedAt),
   };
 }
 

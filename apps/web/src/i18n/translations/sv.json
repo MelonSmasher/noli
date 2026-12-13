@@ -20652,5 +20652,16 @@
   "3f8596f0b16c7d10": "Installerade på den här datorn. Alla agenter här kan använda dem.",
   "7b035f416731dfdb": "Från leverantörer",
   "3928d3db62491f54": "Hittade av en agent själv, i dess tillägg eller projektmappar.",
-  "58458c71a1e6f9bc": "skill.md färdigheter installera ladda upp mapp länk ta bort aktivera inaktivera stäng av medföljande egna agenter install upload folder link delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md färdigheter installera ladda upp mapp länk ta bort aktivera inaktivera stäng av medföljande egna agenter install upload folder link delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "Tidpunkt inte rapporterad",
+  "fe02cd6c19f0cab2": ["Inaktuell · senast rapporterad ", ["ago"]],
+  "b91945e0d4b3865b": ["Rapporterad ", ["ago"]],
+  "51b7a4502718bb66": "Obegränsat",
+  "617bae43fefce648": [["amount"], " kvar"],
+  "30813c599d67ccde": ["Använt ", ["amount"]],
+  "1169b596fdf97219": ["Gräns ", ["amount"]],
+  "ef16db3f2d70ff0e": "Belopp inte rapporterat",
+  "450109362c117f68": "Leverantörskrediter",
+  "538be910e3d45829": "Spara till senare",
+  "98076be8f555edb2": "Fördelar användningen av varje plan tills dess tilldelning återställs."
 }

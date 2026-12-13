@@ -19705,5 +19705,16 @@
   "3f8596f0b16c7d10": "이 머신에 설치되어 있습니다. 여기 있는 모든 에이전트가 사용할 수 있습니다.",
   "7b035f416731dfdb": "제공자에서",
   "3928d3db62491f54": "에이전트가 자체 플러그인이나 프로젝트 폴더에서 직접 찾은 스킬입니다.",
-  "58458c71a1e6f9bc": "skill.md 스킬 설치 업로드 폴더 링크 삭제 사용 사용 안 함 끄기 기본 제공 사용자 지정 에이전트 install upload folder link delete enable disable bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md 스킬 설치 업로드 폴더 링크 삭제 사용 사용 안 함 끄기 기본 제공 사용자 지정 에이전트 install upload folder link delete enable disable bundled custom agents",
+  "a4be8d28bf20e685": "시간이 보고되지 않음",
+  "fe02cd6c19f0cab2": ["오래됨 · 마지막 보고 ", ["ago"]],
+  "b91945e0d4b3865b": ["보고됨 ", ["ago"]],
+  "51b7a4502718bb66": "무제한",
+  "617bae43fefce648": [["amount"], " 남음"],
+  "30813c599d67ccde": ["사용 ", ["amount"]],
+  "1169b596fdf97219": ["한도 ", ["amount"]],
+  "ef16db3f2d70ff0e": "금액이 보고되지 않음",
+  "450109362c117f68": "제공자 크레딧",
+  "538be910e3d45829": "나중을 위해 아끼기",
+  "98076be8f555edb2": "각 요금제의 한도가 초기화될 때까지 사용량을 나눠 씁니다."
 }

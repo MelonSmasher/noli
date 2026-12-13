@@ -61,6 +61,7 @@ describe("claudeUsageResponseToLimits", () => {
             resetsAt: "2026-07-24T08:59:00.000Z",
           },
         ],
+        credits: [{ label: "Extra usage", unit: "credits", enabled: false, observedAt: checkedAt }],
       },
     });
   });
@@ -98,6 +99,16 @@ describe("claudeUsageResponseToLimits", () => {
       {
         checkedAt,
         windows: [monthlyWindow],
+        credits: [
+          {
+            label: "Extra usage",
+            used: 46.31,
+            limit: 500,
+            unit: "USD",
+            enabled: true,
+            observedAt: checkedAt,
+          },
+        ],
       },
     );
     const response = {

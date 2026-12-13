@@ -101,6 +101,7 @@ const record = (
 const snapshot: Benchmarks.BenchmarkSnapshot = {
   snapshotId: "synthetic",
   exclusions: [],
+  prices: [],
   records: [
     record("claude-small-1", "low", 30_000, 10),
     record("claude-small-1", "high", 45_000, 40),

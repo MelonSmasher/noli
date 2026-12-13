@@ -6,9 +6,15 @@ import {
   ProviderDriverKind,
   type ServerProvider,
 } from "@noli/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { type AccountRouteInput, routeAccount, type ScheduleScores } from "./AccountRouter.ts";
+import {
+  type AccountRouteInput,
+  type PaceSamples,
+  routeAccount,
+  type ScheduleScores,
+} from "./AccountRouter.ts";
 import {
   classifyFailure,
   coolingUntil,
@@ -56,9 +62,25 @@ const window = (usedPercent: number, resetsAt: string) => ({
   windows: [{ id: "primary", kind: "session" as const, label: "5h", usedPercent, resetsAt }],
 });
 
+/** One usage reading taken `atMs` after NOW, for a window that resets `resetMs` after NOW. */
+const paced = (n: number, usedPercent: number, atMs: number, resetMs: number) =>
+  provider(n, {
+    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(NOW + atMs)),
+    windows: [
+      {
+        id: "primary",
+        kind: "session" as const,
+        label: "5h",
+        usedPercent,
+        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(NOW + resetMs)),
+      },
+    ],
+  });
+
 const route = (
   input: Partial<AccountRouteInput> & Pick<AccountRouteInput, "accounts" | "providers">,
   scores: ScheduleScores = new Map(),
+  pace: PaceSamples = new Map(),
 ) =>
   routeAccount(
     {
@@ -72,6 +94,7 @@ const route = (
       ...input,
     },
     scores,
+    pace,
   );
 
 describe("routeAccount", () => {
@@ -123,6 +146,63 @@ describe("routeAccount", () => {
     expect(route({ accounts, providers: expiring, schedule: "expiring_soonest" })?.accountId).toBe(
       id(2),
     );
+  });
+
+  it("Save for later paces plans by measured burn before API keys", () => {
+    // Noli's routing.rs `save_for_later_paces_plans_by_measured_burn_before_api_keys`.
+    const mixed = [account(1), account(2, { kind: "codex-api-key" }), account(3)];
+    const scores: ScheduleScores = new Map();
+    const pace: PaceSamples = new Map();
+    const pick = (
+      at: number,
+      used: readonly [number, number],
+      options: Partial<AccountRouteInput> = {},
+    ) =>
+      route(
+        {
+          accounts: mixed,
+          providers: [paced(1, used[0], at, 101_000), provider(2), paced(3, used[1], at, 101_000)],
+          schedule: "save_for_later",
+          apiKeyFallback: true,
+          now: NOW + at,
+          ...options,
+        },
+        scores,
+        pace,
+      );
+    expect(pick(1_000, [10, 10])?.accountId).not.toBe(id(2));
+    expect(pick(11_000, [11, 50])?.accountId).toBe(id(1));
+    expect(pick(21_000, [50, 51])?.accountId).toBe(id(3));
+    // Over pace is not exhausted: plans still beat the API key.
+    const overPace = [0, 1, 2, 3, 4, 5].map(() => pick(31_000, [90, 90])?.accountId);
+    expect(overPace).not.toContain(id(2));
+    expect(
+      pick(31_000, [90, 90], {
+        coolingUntil: (accountId: AccountId) => (accountId === id(2) ? undefined : NOW + 50_000),
+      }),
+    ).toMatchObject({ accountId: id(2), reason: "api_key_failover" });
+  });
+
+  it("Save for later counts an unknown rate, a moved reset or a stale reading as over pace", () => {
+    const pair = [account(1), account(2)];
+    const scores: ScheduleScores = new Map();
+    const pace: PaceSamples = new Map();
+    const reset = 3_600_000;
+    const pick = (now: number, providers: ReadonlyArray<ServerProvider>) =>
+      route({ accounts: pair, providers, schedule: "save_for_later", now: NOW + now }, scores, pace)
+        ?.accountId;
+    pick(0, [provider(1), paced(2, 50, 0, reset)]);
+    // Account 1's first reading gives no rate yet, so the measured account leads despite less room.
+    const measured = [paced(1, 10, 60_000, reset), paced(2, 50, 60_000, reset)];
+    expect([0, 1, 2].map(() => pick(60_000, measured))).toEqual([id(2), id(2), id(2)]);
+    // A new reset starts a new window, so account 2's rate is unknown again.
+    expect(
+      pick(120_000, [paced(1, 10, 120_000, reset), paced(2, 50, 120_000, reset + 1_000)]),
+    ).toBe(id(1));
+    // Account 1's last reading is over 15 minutes old.
+    expect(
+      pick(1_100_000, [paced(1, 10, 120_000, reset), paced(2, 50, 1_100_000, reset + 1_000)]),
+    ).toBe(id(2));
   });
 
   it("skips a disabled or cooling account and says why", () => {

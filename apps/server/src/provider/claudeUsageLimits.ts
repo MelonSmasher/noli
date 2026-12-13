@@ -15,6 +15,7 @@ import {
   makeUnavailableUsageLimits,
   makeUsageLimits,
 } from "@noli/provider-core/server/usageLimits";
+import { claudeExtraUsageCredits } from "../accounts/credits.ts";
 
 const SESSION_MINS = 5 * 60;
 const WEEK_MINS = 7 * 24 * 60;
@@ -227,6 +228,7 @@ export function claudeUsageResponseToLimits(input: {
     limits: {
       ...makeUsageLimits({ checkedAt, windows }),
       ...(extra?.is_enabled && extra.monthly_limit === 0 ? { zeroSpendCap: true } : {}),
+      ...claudeExtraUsageCredits(extra, checkedAt),
     },
     names: { overageIncluded },
   };

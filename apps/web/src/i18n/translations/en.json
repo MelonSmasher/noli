@@ -20528,5 +20528,16 @@
   "3f8596f0b16c7d10": "Installed on this machine. Every agent here can use them.",
   "7b035f416731dfdb": "From providers",
   "3928d3db62491f54": "Found by an agent on its own, in its plugins or project folders.",
-  "58458c71a1e6f9bc": "skill.md install upload folder link delete enable disable turn off bundled custom agents"
+  "58458c71a1e6f9bc": "skill.md install upload folder link delete enable disable turn off bundled custom agents",
+  "a4be8d28bf20e685": "Time not reported",
+  "fe02cd6c19f0cab2": ["Stale · last reported ", ["ago"]],
+  "b91945e0d4b3865b": ["Reported ", ["ago"]],
+  "51b7a4502718bb66": "Unlimited",
+  "617bae43fefce648": [["amount"], " remaining"],
+  "30813c599d67ccde": ["Used ", ["amount"]],
+  "1169b596fdf97219": ["Limit ", ["amount"]],
+  "ef16db3f2d70ff0e": "Amount not reported",
+  "450109362c117f68": "Provider credits",
+  "538be910e3d45829": "Save for later",
+  "98076be8f555edb2": "Pace plan usage until each allowance resets."
 }

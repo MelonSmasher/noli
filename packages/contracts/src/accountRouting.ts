@@ -40,6 +40,7 @@ export const AccountSchedule = Schema.Literals([
   "one_at_a_time",
   "balanced",
   "expiring_soonest",
+  "save_for_later",
 ]);
 export type AccountSchedule = typeof AccountSchedule.Type;
 

@@ -10,6 +10,7 @@ import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-fi
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { AccountCreditsRow } from "../../usageLedger/CreditBalances";
 
 const NO_GROUPING = { useGrouping: false } as const;
 
@@ -78,6 +79,7 @@ export function AccountSettingsSection({
         control={<span className="text-sm text-foreground">{stateLabels[account.state]}</span>}
       />
       {signIn}
+      <AccountCreditsRow environmentId={environmentId} accountId={account.id} />
       <SettingsRow
         {...lockedRow}
         title={gt`This machine only`}

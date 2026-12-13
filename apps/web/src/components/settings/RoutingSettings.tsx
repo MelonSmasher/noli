@@ -75,6 +75,10 @@ const SCHEDULES = {
     label: msg("Expiring soonest"),
     description: msg("Uses the allowance that resets soonest first."),
   },
+  save_for_later: {
+    label: msg("Save for later"),
+    description: msg("Pace plan usage until each allowance resets."),
+  },
 } as const satisfies Record<AccountSchedule, unknown>;
 
 const ROLES = {
