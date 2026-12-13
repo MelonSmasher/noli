@@ -30,6 +30,17 @@ describe("resolveEffortGlyph", () => {
     }
   });
 
+  it("keeps OpenAI's Persistent named above the scale like Max", () => {
+    const astra = descriptor(["low", "medium", "high", "xhigh", "persistent"]);
+    expect(resolveEffortGlyph(astra, "xhigh")).toMatchObject({ count: 4, filled: 4 });
+    expect(resolveEffortGlyph(astra, "persistent")).toEqual({
+      count: 4,
+      filled: 4,
+      special: "Persistent",
+      label: "Persistent",
+    });
+  });
+
   it("ranks the brain from empty at off to the rainbow at the top ordinary level", () => {
     const ranks = (ids: ReadonlyArray<string>) =>
       ids.map((id) => {

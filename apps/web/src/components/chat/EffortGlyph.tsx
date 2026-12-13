@@ -11,8 +11,9 @@ const GLYPH_HEIGHT_XS = 14;
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 
 // Older servers offer Ultracode as a level. It changes the workflow, so it keeps its name.
-// Max and Ultra sit above the glyph's scale. Default leaves the level to the agent.
-const NAMED_LEVELS = new Set(["ultracode", "max", "default", "ultra"]);
+// Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default leaves the
+// level to the agent.
+const NAMED_LEVELS = new Set(["ultracode", "max", "persistent", "default", "ultra"]);
 const OFF_LEVELS = new Set(["off", "none"]);
 // Longer scales show the level's name instead.
 const MAX_BARS = 7;

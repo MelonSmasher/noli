@@ -30,6 +30,9 @@ const LAB_FAMILIES: Readonly<Record<string, BenchmarkFamily>> = {
 
 export type BenchmarkEffort = "low" | "medium" | "high" | "xhigh";
 const EFFORTS: ReadonlyArray<string> = ["low", "medium", "high", "xhigh"];
+// OpenAI's `persistent` is its Max. Max is never an Auto candidate, so a row for either is
+// excluded the same way, and a model's `max` and `persistent` rows both stay out.
+const MAX_EFFORTS: ReadonlyArray<string> = ["max", "persistent"];
 
 /** One exact measured configuration. `effort` null is the publisher's nonreasoning `none`. */
 export interface BenchmarkRecord {
@@ -213,11 +216,13 @@ export function decodeBenchmarkDocument(
         ? "estimated_measurement"
         : intelligence === null || cost === null
           ? "missing_measurement"
-          : effort === undefined
-            ? "unsupported_or_ambiguous_effort"
-            : family === undefined
-              ? "unmapped_exact_identity"
-              : undefined;
+          : MAX_EFFORTS.includes(originalEffort)
+            ? "max_effort"
+            : effort === undefined
+              ? "unsupported_effort"
+              : family === undefined
+                ? "unmapped_exact_identity"
+                : undefined;
     if (
       reason !== undefined ||
       family === undefined ||

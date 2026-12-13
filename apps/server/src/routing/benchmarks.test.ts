@@ -16,6 +16,9 @@ describe("decodeBenchmarkDocument", () => {
         row({ id: "gpt-6-1-terra-none", family: "gpt-6-1-terra", lab: "openai", effort: "none" }),
         row({ id: "estimated", estimated: true }),
         row({ id: "max", effort: "max" }),
+        // OpenAI's level above xhigh is its Max, so it stays out of Auto the same way.
+        row({ id: "persistent", family: "gpt-6-3-astra", lab: "openai", effort: "persistent" }),
+        row({ id: "unknown-effort", effort: "ludicrous" }),
         row({ id: "other-lab", lab: "someone" }),
         row({ id: "unmeasured", cost: null }),
       ]),
@@ -41,7 +44,9 @@ describe("decodeBenchmarkDocument", () => {
     ]);
     expect(snapshot.exclusions).toEqual([
       { id: "estimated", reason: "estimated_measurement" },
-      { id: "max", reason: "unsupported_or_ambiguous_effort" },
+      { id: "max", reason: "max_effort" },
+      { id: "persistent", reason: "max_effort" },
+      { id: "unknown-effort", reason: "unsupported_effort" },
       { id: "other-lab", reason: "unmapped_exact_identity" },
       { id: "unmeasured", reason: "missing_measurement" },
     ]);

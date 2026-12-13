@@ -35,8 +35,9 @@ export const withAutoEffortChoice = (
 export const EFFORT_SCALE = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type EffortScaleLevel = (typeof EFFORT_SCALE)[number];
 
+/** OpenAI's `persistent` is its level above xhigh, so it ranks as max; harnesses still receive `persistent`. */
 export const effortRank = (level: string): number =>
-  EFFORT_SCALE.indexOf(level as EffortScaleLevel);
+  EFFORT_SCALE.indexOf((level === "persistent" ? "max" : level) as EffortScaleLevel);
 
 export const AutoEffortCap = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
 export type AutoEffortCap = typeof AutoEffortCap.Type;

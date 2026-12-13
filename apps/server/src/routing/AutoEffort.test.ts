@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { it } from "@effect/vitest";
 import {
   AUTO_EFFORT_CHOICE_ID,
+  effortRank,
   MessageId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
@@ -209,6 +210,35 @@ describe("resolveAutoEffort", () => {
       }).pipe(layer);
       expect(sent(result.selection, "reasoningEffort")).toBe("high");
       expect(result.record).toMatchObject({ level: "high", reason: "capped" });
+    }),
+  );
+
+  it.effect("ranks Codex's Persistent as its top level and sends it only under a Max cap", () =>
+    Effect.gen(function* () {
+      expect(effortRank("persistent")).toBe(effortRank("max"));
+      const astra = [
+        provider(codexInstance, "codex", "reasoningEffort", [
+          { id: "persistent" },
+          { id: "low" },
+          { id: "medium", isDefault: true },
+          { id: "high" },
+          { id: "xhigh" },
+        ]),
+      ];
+      const { asked, layer } = judging(opinion("persistent", 0.9));
+      const capped = yield* resolveAutoEffort(input(), astra, enabled).pipe(layer);
+      expect(JSON.parse(asked[0]!)).toMatchObject({
+        levels: ["low", "medium", "high", "xhigh", "persistent"],
+      });
+      expect(sent(capped.selection, "reasoningEffort")).toBe("xhigh");
+      expect(capped.record).toMatchObject({ level: "xhigh", reason: "capped" });
+
+      const uncapped = yield* resolveAutoEffort(input(), astra, {
+        enabled: true,
+        maxEffort: "max",
+      }).pipe(layer);
+      expect(sent(uncapped.selection, "reasoningEffort")).toBe("persistent");
+      expect(uncapped.record).toMatchObject({ level: "persistent", reason: "judged" });
     }),
   );
 

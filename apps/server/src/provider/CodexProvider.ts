@@ -182,6 +182,7 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
   high: "High",
   xhigh: "Extra High",
   max: "Max",
+  persistent: "Persistent",
   ultra: "Ultra",
 };
 
