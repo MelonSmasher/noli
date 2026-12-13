@@ -5,7 +5,10 @@ import {
   type McpServerConfig,
   type McpServers,
   ServerSettings,
+  type FleetOperation,
+  type TextGeneratorConfig,
   isMachineLocalMcpServer,
+  isMachineLocalTextGenerator,
   mcpServerMissingSecrets,
   portablePolicyValue,
 } from "@noli/contracts";
@@ -13,11 +16,12 @@ import {
 import { applyPolicySnapshot } from "./FleetPolicy.ts";
 import {
   PORTABLE_POLICY_FIELDS,
+  decodePolicySetting,
   encodePolicyPointer,
   encodePolicySetting,
   parsePolicyPointer,
   policyFieldClass,
-  validPolicyOperation,
+  validPolicyOperation as validPolicyOperationBy,
 } from "./policyFields.ts";
 
 const policyOp = (key: string, desired: unknown, profile = "fleet") => ({
@@ -25,6 +29,10 @@ const policyOp = (key: string, desired: unknown, profile = "fleet") => ({
   key,
   payload: { profile, desired } as never,
 });
+
+// Authored by machine `m1`.
+const validPolicyOperation = (op: Pick<FleetOperation, "domain" | "key" | "payload">) =>
+  validPolicyOperationBy(op, "m1");
 
 describe("policy field registry", () => {
   it("encodes JSON pointers canonically", () => {
@@ -58,6 +66,8 @@ describe("policy field registry", () => {
     };
     expect(validPolicyOperation(policyOp("/accountRouting", policy))).toBe(true);
     expect(validPolicyOperation(policyOp("/accountRouting", policy, "machine:m1"))).toBe(true);
+    // Only machine m2 writes its own profile.
+    expect(validPolicyOperation(policyOp("/accountRouting", policy, "machine:m2"))).toBe(false);
     expect(
       validPolicyOperation(
         policyOp("/accountRouting", { mode: "set", value: { switchBack: "sometimes" } }),
@@ -65,28 +75,110 @@ describe("policy field registry", () => {
     ).toBe(false);
   });
 
-  it("keeps paths, project keys, credentials, secret sources, proxies and grants on the machine", () => {
+  it("keeps paths, project keys, credentials, endpoints, devices and identity on the machine", () => {
     for (const name of [
       "worktreesDirectory",
       "previousWorktreesDirectories",
       "addProjectBaseDirectory",
       "projectSettingsOverrides",
       "projectScriptOverrides",
+      "projectAutoPullOverrides",
       "cloudSpeechCredentials",
       "secretProviders",
       "sourceControlHosts",
+      "usageLimitSources",
+      "useOwnForgeLogin",
       "providerInstances",
-      "textGenerators",
       "observability",
-      "enableAgentBrowserAccess",
+      "speechModelId",
+      "easDeviceHosts",
       "environmentName",
-      "usagePriceOverrides",
+      "environmentIcon",
+      "dismissedMcpSignIns",
+      "compactIdleThreads",
+      "defaultProjectScripts",
     ]) {
       expect(policyFieldClass(`/${name}`)).toBe("local_only");
       expect(validPolicyOperation(policyOp(`/${name}`, { mode: "default" }))).toBe(false);
       expect(validPolicyOperation(policyOp(`/${name}`, { mode: "default" }, "machine:m1"))).toBe(
         false,
       );
+    }
+  });
+
+  it("replicates the preferences that mean the same on every machine", () => {
+    const samples: Record<string, unknown> = {
+      defaultTheme: "solarized",
+      defaultThemeSetAt: "2026-12-01T00:00:00.000Z",
+      defaultAppearance: "dark",
+      defaultAppearanceSetAt: "2026-12-02T00:00:00.000Z",
+      fastWorktreeCheckout: true,
+      enableAgentBrowserAccess: false,
+      hiddenThreadTags: ["later"],
+      usageHistoryRetentionDays: "unlimited",
+      sidebarAutoSettleAfterDays: 1.5,
+      usagePriceOverrides: {
+        "gpt-5": { inputCostPerMillionTokens: 1.25, outputCostPerMillionTokens: 10 },
+      },
+      usageModelFilter: { exclude: [{ model: "replay" }] },
+    };
+    const defaults: Record<string, unknown> = DEFAULT_SERVER_SETTINGS;
+    for (const name of [
+      "worktreeCleanup",
+      "storageCleanup",
+      "fastWorktreeCheckout",
+      "worktreeSubmodules",
+      "ghqCloneLayout",
+      "defaultAutoPull",
+      "responseStreamingMode",
+      "continueThreadsAfterServerUpdate",
+      "enableAgentBrowserAccess",
+      "enablePreviewTunnel",
+      "keepAwakeWhileAgentsWork",
+      "sidebarAutoSettleAfterDays",
+      "sidebarAutoSettleOnMerge",
+      "sidebarAutoSettleKeepPullRequests",
+      "snoozePresets",
+      "hiddenThreadTags",
+      "hideTaggedThreads",
+      "threadGroupsEnabled",
+      "workflowsEnabled",
+      "workflowSkippedRunsKept",
+      "promptSuggestionsEnabled",
+      "backgroundCompactionEnabled",
+      "mcpGatewayEnabled",
+      "disabledAgentMcpServers",
+      "backgroundActivity",
+      "backgroundActivityProfile",
+      "automaticGitFetchInterval",
+      "providerHealthRefreshInterval",
+      "managedToolChecks",
+      "defaultTheme",
+      "defaultThemeSetAt",
+      "defaultAppearance",
+      "defaultAppearanceSetAt",
+      "offeredSourceControlProviders",
+      "forgeHostAccounts",
+      "usageHistoryRetentionDays",
+      "usagePriceOverrides",
+      "usageModelFilter",
+    ]) {
+      const field = `/${name}`;
+      expect(policyFieldClass(field)).toBe("portable");
+      const value = Object.hasOwn(samples, name) ? samples[name] : defaults[name];
+      const encoded = encodePolicySetting(field, value);
+      expect(encoded, name).toBeDefined();
+      expect(validPolicyOperation(policyOp(field, { mode: "set", value: encoded })), name).toBe(
+        true,
+      );
+      expect(decodePolicySetting(field, JSON.parse(JSON.stringify(encoded))), name).toEqual({
+        value,
+      });
+      const shown: Record<string, unknown> = applyPolicySnapshot(DEFAULT_SERVER_SETTINGS, {
+        fleet: new Map([[field, { mode: "set", value: encoded } as FleetDesiredValue]]),
+        machine: new Map(),
+      });
+      expect(shown[name], name).toEqual(value);
     }
   });
 
@@ -101,6 +193,23 @@ describe("policy field registry", () => {
     expect(
       validPolicyOperation(policyOp("/snoozeLimitedThreads", { mode: "default" }, "/home/x")),
     ).toBe(false);
+  });
+
+  it("carries fractions as JSON text and still checks what the text holds", () => {
+    const encoded = encodePolicySetting("/sidebarAutoSettleAfterDays", 2.25);
+    expect(encoded).toEqual({ $json: "2.25" });
+    expect(decodePolicySetting("/sidebarAutoSettleAfterDays", encoded)).toEqual({ value: 2.25 });
+    expect(encodePolicySetting("/sidebarAutoSettleAfterDays", 3)).toBe(3);
+    // A model alias may be named like the wrapper; it stays an alias.
+    const aliases = { $json: "7" };
+    expect(
+      decodePolicySetting("/usageModelAliases", encodePolicySetting("/usageModelAliases", aliases)),
+    ).toEqual({ value: aliases });
+    // A private address inside the text is as local as one outside it.
+    const tags = (values: ReadonlyArray<unknown>) =>
+      policyOp("/hiddenThreadTags", { mode: "set", value: { $json: JSON.stringify(values) } });
+    expect(validPolicyOperation(tags(["later", 0.5]))).toBe(true);
+    expect(validPolicyOperation(tags(["http://localhost:3000", 0.5]))).toBe(false);
   });
 
   it("keeps and forwards a well-formed unknown field without applying it", () => {
@@ -279,5 +388,80 @@ describe("harness settings in the fleet policy", () => {
         },
       } as McpServerConfig),
     ).toEqual([]);
+  });
+});
+
+const generator = (baseUrl: string, apiKey: string): TextGeneratorConfig => ({
+  kind: "openaiCompatible",
+  baseUrl,
+  apiKey,
+  enabled: true,
+});
+const generators = (entries: Record<string, TextGeneratorConfig>) =>
+  entries as ServerSettings["textGenerators"];
+const TEAM_URL = "https://llm.example.com/v1";
+
+describe("text generators in the fleet policy", () => {
+  it("journals generators without their keys or private-network generators", () => {
+    expect(policyFieldClass("/textGenerators")).toBe("portable");
+    expect(isMachineLocalTextGenerator(generator("http://localhost:11434/v1", ""))).toBe(true);
+    expect(isMachineLocalTextGenerator(generator("http://192.168.1.9:8000/v1", ""))).toBe(true);
+    expect(isMachineLocalTextGenerator(generator(TEAM_URL, "sk-team"))).toBe(false);
+
+    const encoded = encodePolicySetting(
+      "/textGenerators",
+      generators({
+        team: generator(TEAM_URL, "sk-team"),
+        ollama: generator("http://localhost:11434/v1", ""),
+      }),
+    );
+    expect(Object.keys(encoded as object)).toEqual(["team"]);
+    expect(JSON.stringify(encoded)).not.toContain("sk-team");
+    expect(validPolicyOperation(policyOp("/textGenerators", { mode: "set", value: encoded }))).toBe(
+      true,
+    );
+    // A changed key alone is no new journal value.
+    expect(
+      encodePolicySetting("/textGenerators", generators({ team: generator(TEAM_URL, "sk-new") })),
+    ).toEqual(encoded);
+  });
+
+  it("uses this machine's key for the same endpoint and keeps its private generators", () => {
+    const snapshot = {
+      fleet: new Map([
+        [
+          "/textGenerators",
+          {
+            mode: "set",
+            value: encodePolicySetting(
+              "/textGenerators",
+              generators({ team: generator(TEAM_URL, "sk-origin") }),
+            ),
+          } as FleetDesiredValue,
+        ],
+      ]),
+      machine: new Map<string, FleetDesiredValue>(),
+    };
+    const lan = generator("http://192.168.1.9:8000/v1", "lan-key");
+    const withKey = applyPolicySnapshot(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        textGenerators: generators({ team: generator(TEAM_URL, "sk-here"), lan }),
+      },
+      snapshot,
+    );
+    expect(withKey.textGenerators).toEqual(
+      generators({ team: generator(TEAM_URL, "sk-here"), lan }),
+    );
+
+    // A key saved for another endpoint is never sent to the replicated one.
+    const moved = applyPolicySnapshot(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        textGenerators: generators({ team: generator("https://old.example.com/v1", "sk-old") }),
+      },
+      snapshot,
+    );
+    expect(moved.textGenerators).toEqual(generators({ team: generator(TEAM_URL, "") }));
   });
 });

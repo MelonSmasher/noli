@@ -146,22 +146,63 @@ it.effect("appends a changed portable field and never a local-only one", () =>
         ...stored,
         branchNamePrefix: "team",
         worktreesDirectory: "/new/worktrees",
-        defaultAutoPull: true,
+        githubStarPromptDismissed: true,
       };
       const written = yield* a.policy.recordSettingsEdit({ before: stored, after, stored });
       assert.strictEqual(written.branchNamePrefix, "file");
       assert.strictEqual(written.worktreesDirectory, "/new/worktrees");
-      assert.isTrue(written.defaultAutoPull);
+      assert.isTrue(written.githubStarPromptDismissed);
       assert.deepEqual(yield* policyKeys(a), ["/branchNamePrefix"]);
       assert.deepEqual((yield* a.policy.snapshot).fleet.get("/branchNamePrefix"), set("team"));
 
       // Nothing portable changed: nothing is signed.
       yield* a.policy.recordSettingsEdit({
         before: stored,
-        after: { ...stored, defaultAutoPull: false },
+        after: { ...stored, githubStarPromptDismissed: false },
         stored,
       });
       assert.deepEqual(yield* policyKeys(a), ["/branchNamePrefix"]);
+    }),
+  ),
+);
+
+it.effect("shares a fractional value and shows it back as the number it was", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const stored: ServerSettings = DEFAULT_SERVER_SETTINGS;
+      const after: ServerSettings = { ...stored, sidebarAutoSettleAfterDays: 1.5 };
+      yield* a.policy.recordSettingsEdit({ before: stored, after, stored });
+      const shown = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+      assert.strictEqual(shown.sidebarAutoSettleAfterDays, 1.5);
+    }),
+  ),
+);
+
+it.effect("moves a theme and when it was set between layers together", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const shown: ServerSettings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        defaultTheme: "solarized",
+        defaultThemeSetAt: "2026-12-01T00:00:00.000Z",
+        defaultAppearance: "dark",
+        defaultAppearanceSetAt: "2026-12-02T00:00:00.000Z",
+      };
+      yield* a.policy.setScope({ setting: "defaultTheme", scope: "machine", shown });
+      const machine = (yield* a.policy.snapshot).machine;
+      assert.deepEqual(machine.get("/defaultTheme"), set("solarized"));
+      assert.deepEqual(machine.get("/defaultThemeSetAt"), set("2026-12-01T00:00:00.000Z"));
+      assert.isUndefined(machine.get("/defaultAppearance"));
+
+      yield* a.policy.setScope({ setting: "defaultAppearanceSetAt", scope: "machine", shown });
+      yield* a.policy.setScope({ setting: "defaultThemeSetAt", scope: "fleet", shown });
+      const after = (yield* a.policy.snapshot).machine;
+      assert.deepEqual(after.get("/defaultTheme"), { mode: "inherit" });
+      assert.deepEqual(after.get("/defaultThemeSetAt"), { mode: "inherit" });
+      assert.deepEqual(after.get("/defaultAppearance"), set("dark"));
+      assert.deepEqual(after.get("/defaultAppearanceSetAt"), set("2026-12-02T00:00:00.000Z"));
     }),
   ),
 );
@@ -229,14 +270,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("settings over th
       const config = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
 
-      yield* service.updateSettings({ branchNamePrefix: "team", defaultAutoPull: true });
+      yield* service.updateSettings({ branchNamePrefix: "team", githubStarPromptDismissed: true });
       const file = yield* fs.readFileString(config.settingsPath);
-      assert.include(file, '"defaultAutoPull"');
+      assert.include(file, '"githubStarPromptDismissed"');
       assert.notInclude(file, "branchNamePrefix");
       assert.deepEqual((yield* policy.snapshot).fleet.get("/branchNamePrefix"), set("team"));
       const settings = yield* service.getSettings;
       assert.strictEqual(settings.branchNamePrefix, "team");
-      assert.isTrue(settings.defaultAutoPull);
+      assert.isTrue(settings.githubStarPromptDismissed);
     }).pipe(Effect.provide(layerSettings())),
   );
 

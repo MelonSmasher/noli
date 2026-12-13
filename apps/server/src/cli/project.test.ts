@@ -28,6 +28,7 @@ import { Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as FleetPolicy from "../fleet/FleetPolicy.ts";
 import { cli } from "../binCli.ts";
 import * as ServerConfig from "../config.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -104,6 +105,7 @@ const withProjectService = <A, E>(
       Layer.provideMerge(WorkspacePaths.layer),
       Layer.provideMerge(
         ServerSettings.layer.pipe(
+          Layer.provide(Layer.fresh(FleetPolicy.layerTest)),
           Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
         ),
       ),

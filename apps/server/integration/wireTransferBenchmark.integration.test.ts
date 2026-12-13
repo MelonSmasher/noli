@@ -95,6 +95,7 @@ import * as WorkspacePreviewRevisions from "../src/assets/WorkspacePreviewRevisi
 import * as EnvironmentAuth from "../src/auth/EnvironmentAuth.ts";
 import * as PairingGrantStore from "../src/auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
+import * as FleetPolicy from "../src/fleet/FleetPolicy.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
@@ -1058,6 +1059,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const layerDesktopTelemetry = DesktopTelemetryReceiver.layerTest();
       const layerSettingsAndPower = Layer.mergeAll(
         ServerSettings.layer.pipe(
+          Layer.provide(Layer.fresh(FleetPolicy.layerTest)),
           Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layerTest())),
         ),
         HostPowerMonitor.layer.pipe(Layer.provide(layerDesktopTelemetry)),

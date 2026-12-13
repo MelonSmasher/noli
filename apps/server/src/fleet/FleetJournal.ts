@@ -267,7 +267,7 @@ const validOperation = (
 ): boolean => {
   switch (op.domain) {
     case FLEET_POLICY_DOMAIN:
-      return validPolicyOperation(op);
+      return validPolicyOperation(op, author);
     case FLEET_ACCOUNTS_DOMAIN:
       return (
         accountIdOfFleetKey(op.key) !== undefined &&

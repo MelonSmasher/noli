@@ -29,11 +29,13 @@ import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
 import {
+  LOCAL_PART_POLICY_FIELDS,
   PORTABLE_POLICY_FIELDS,
   decodePolicySetting,
   encodePolicySetting,
-  overlayReplicatedMcpServers,
+  overlayLocalParts,
   policyFieldClass,
+  policyScopeSettings,
 } from "./policyFields.ts";
 
 /** The replicated layers: per field, the value this machine's fleet and machine heads agree on. */
@@ -77,11 +79,8 @@ export const applyPolicySnapshot = (
         const decoded = decodePolicySetting(field, desired.value);
         if (decoded !== undefined) result[name] = decoded.value;
       }
-      if (name === "mcpServers") {
-        result.mcpServers = overlayReplicatedMcpServers(
-          settings.mcpServers,
-          result.mcpServers as ServerSettings["mcpServers"],
-        );
+      if (LOCAL_PART_POLICY_FIELDS.has(name)) {
+        result[name] = overlayLocalParts(name, settings, result[name]);
       }
     }
   }
@@ -118,8 +117,8 @@ const withStoredPortableFields = (
   const result: Record<string, unknown> = { ...after };
   const storedRecord: Record<string, unknown> = stored;
   for (const name of PORTABLE_POLICY_FIELDS) {
-    // Sensitive MCP values are stored per server in settings.json; the journal never holds them.
-    if (name === "mcpServers") continue;
+    // Their secrets are stored per entry in settings.json; the journal never holds them.
+    if (LOCAL_PART_POLICY_FIELDS.has(name)) continue;
     if (storedRecord[name] === undefined) delete result[name];
     else result[name] = storedRecord[name];
   }
@@ -388,24 +387,30 @@ const make = Effect.gen(function* () {
 
   const setScope: FleetPolicy["Service"]["setScope"] = Effect.fn("FleetPolicy.setScope")(
     function* ({ setting, scope, shown }) {
-      const field = `/${setting}`;
       const shownRecord: Record<string, unknown> = shown;
-      // Machine scope keeps the value as it shows now; fleet scope lets the fleet's apply again.
-      const desired: FleetDesiredValue =
-        scope === "fleet"
-          ? { mode: "inherit" }
-          : shownRecord[setting] === undefined
-            ? { mode: "default" }
-            : {
-                mode: "set",
-                value: encodePolicySetting(field, shownRecord[setting]) as Schema.Json,
-              };
-      if (desired.mode === "set" && desired.value === undefined) {
-        return yield* new FleetJournal.FleetInvalidOperationError();
+      const edits: Array<{ readonly field: string; readonly desired: FleetDesiredValue }> = [];
+      for (const name of policyScopeSettings(setting)) {
+        const field = `/${name}`;
+        // Machine scope keeps the value as it shows now; fleet scope lets the fleet's apply again.
+        const desired: FleetDesiredValue =
+          scope === "fleet"
+            ? { mode: "inherit" }
+            : shownRecord[name] === undefined
+              ? { mode: "default" }
+              : {
+                  mode: "set",
+                  value: encodePolicySetting(field, shownRecord[name]) as Schema.Json,
+                };
+        if (desired.mode === "set" && desired.value === undefined) {
+          return yield* new FleetJournal.FleetInvalidOperationError();
+        }
+        edits.push({ field, desired });
       }
       yield* lock.withPermits(1)(
         Effect.gen(function* () {
-          yield* appendLocked(machineProfile, field, desired);
+          for (const { field, desired } of edits) {
+            yield* appendLocked(machineProfile, field, desired);
+          }
           yield* refresh(false);
         }),
       );
@@ -486,3 +491,10 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(FleetPolicy, make);
+
+/** An unpaired machine over an in-memory journal, for tests of the services settings feed. */
+export const layerTest = layer.pipe(
+  Layer.provideMerge(FleetJournal.layer),
+  Layer.provideMerge(FleetDatabase.layerMemory),
+  Layer.provideMerge(FleetIdentity.layerFromSeed(new Uint8Array(32).fill(1))),
+);

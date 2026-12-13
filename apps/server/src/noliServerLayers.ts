@@ -54,6 +54,15 @@ export const layerFleetPolicy = FleetPolicy.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
+// The local policy store alone, for CLI commands that read or write settings: fleet.sqlite and
+// this machine's identity, with no replication, peers or sealing keys.
+export const layerFleetPolicyStore = FleetPolicy.layer.pipe(
+  Layer.provideMerge(FleetJournal.layer),
+  Layer.provideMerge(FleetDatabase.layer),
+  Layer.provideMerge(FleetIdentity.layer),
+  Layer.provide(ServerSecretStore.layer),
+);
+
 // Account records share the journal and its membership; the account store lays them over its file.
 // Their credentials travel sealed beside them, for the replica worker and the account store alike.
 const layerFleetAccounts = FleetSecretSync.layer.pipe(

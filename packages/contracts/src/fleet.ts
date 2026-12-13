@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import type { McpServerConfig, McpServers, McpServerVariable } from "./agentTools.ts";
-import type { ServerSettings } from "./settings.ts";
+import type { ServerSettings, TextGeneratorConfig } from "./settings.ts";
 
 /**
  * Settings that mean the same on every machine. Every other setting is local-only: paths,
@@ -37,6 +37,45 @@ export const FLEET_PORTABLE_SETTINGS = [
   "agentInstructions",
   "mcpServers",
   "disabledSkills",
+  "worktreeCleanup",
+  "storageCleanup",
+  "fastWorktreeCheckout",
+  "worktreeSubmodules",
+  "ghqCloneLayout",
+  "defaultAutoPull",
+  "responseStreamingMode",
+  "continueThreadsAfterServerUpdate",
+  "enableAgentBrowserAccess",
+  "enablePreviewTunnel",
+  "keepAwakeWhileAgentsWork",
+  "sidebarAutoSettleAfterDays",
+  "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleKeepPullRequests",
+  "snoozePresets",
+  "hiddenThreadTags",
+  "hideTaggedThreads",
+  "threadGroupsEnabled",
+  "workflowsEnabled",
+  "workflowSkippedRunsKept",
+  "promptSuggestionsEnabled",
+  "backgroundCompactionEnabled",
+  "mcpGatewayEnabled",
+  "disabledAgentMcpServers",
+  "backgroundActivity",
+  "backgroundActivityProfile",
+  "automaticGitFetchInterval",
+  "providerHealthRefreshInterval",
+  "managedToolChecks",
+  "defaultTheme",
+  "defaultThemeSetAt",
+  "defaultAppearance",
+  "defaultAppearanceSetAt",
+  "offeredSourceControlProviders",
+  "forgeHostAccounts",
+  "usageHistoryRetentionDays",
+  "usagePriceOverrides",
+  "usageModelFilter",
+  "textGenerators",
 ] as const satisfies ReadonlyArray<keyof ServerSettings>;
 export type FleetPortableSetting = (typeof FLEET_PORTABLE_SETTINGS)[number];
 
@@ -150,6 +189,20 @@ export const replicatedMcpServers = (servers: McpServers): McpServers =>
   Object.fromEntries(
     Object.entries(servers).flatMap(([name, config]) =>
       isMachineLocalMcpServer(config) ? [] : [[name, replicatedMcpServer(config)] as const],
+    ),
+  );
+
+/** A text generator whose endpoint names a private network host stays on this machine. */
+export const isMachineLocalTextGenerator = (config: TextGeneratorConfig): boolean =>
+  !portablePolicyValue({ ...config, apiKey: "" });
+
+/** `textGenerators` as the journal carries it: machine-local generators left out, keys blanked. */
+export const replicatedTextGenerators = (
+  generators: ServerSettings["textGenerators"],
+): ServerSettings["textGenerators"] =>
+  Object.fromEntries(
+    Object.entries(generators).flatMap(([id, config]) =>
+      isMachineLocalTextGenerator(config) ? [] : [[id, { ...config, apiKey: "" }] as const],
     ),
   );
 

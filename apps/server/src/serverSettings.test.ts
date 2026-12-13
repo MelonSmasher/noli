@@ -34,6 +34,7 @@ import * as SchemaAST from "effect/SchemaAST";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { sourceControlHostSecretName } from "./sourceControl/sourceControlHostSecrets.ts";
 import * as ServerConfig from "./config.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
@@ -59,6 +60,7 @@ const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch
 const layerServerSettings = (policy?: ManagedPolicyDocument) =>
   ServerSettingsModule.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
+    Layer.provideMerge(Layer.fresh(FleetPolicy.layerTest)),
     Layer.provide(ManagedPolicy.layerTest(policy)),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
@@ -73,6 +75,7 @@ const layerServerSettings = (policy?: ManagedPolicyDocument) =>
 const layerServerSettingsWithSecrets = () =>
   ServerSettingsModule.layer.pipe(
     Layer.provideMerge(ServerSecretStore.layer),
+    Layer.provide(Layer.fresh(FleetPolicy.layerTest)),
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
     Layer.provideMerge(
@@ -119,8 +122,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     Effect.scoped(
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;
-        const config = yield* ServerConfig.ServerConfig;
-        const fs = yield* FileSystem.FileSystem;
         const provider = ProviderInstanceId.make("codex_work");
         const patch = {
           favorites: [{ provider, model: "sol" }],
@@ -133,11 +134,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const received = Option.getOrThrow(yield* Stream.runHead(changes));
         assert.deepEqual(received.favorites, patch.favorites);
         assert.deepEqual(received.providerModelPreferences, patch.providerModelPreferences);
-        const saved = yield* decodeServerSettingsJson(
-          yield* fs.readFileString(config.settingsPath),
-        );
-        assert.deepEqual(saved.favorites, patch.favorites);
-        assert.deepEqual(saved.providerModelPreferences, patch.providerModelPreferences);
+        const fleet = (yield* FleetPolicy.FleetPolicy.pipe(Effect.flatMap((p) => p.snapshot)))
+          .fleet;
+        assert.deepEqual(fleet.get("/favorites"), { mode: "set", value: patch.favorites });
+        assert.deepEqual(fleet.get("/providerModelPreferences"), {
+          mode: "set",
+          value: patch.providerModelPreferences,
+        });
         const hidden = yield* service.updateSettings({
           setModelsHidden: [{ provider, model: "sol", hidden: true }],
         });
@@ -153,9 +156,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           modelOrder: ["sol"],
         });
         assert.deepEqual(
-          (yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath)))
-            .providerModelPreferences,
-          shown.providerModelPreferences,
+          (yield* FleetPolicy.FleetPolicy.pipe(Effect.flatMap((p) => p.snapshot))).fleet.get(
+            "/providerModelPreferences",
+          ),
+          { mode: "set", value: shown.providerModelPreferences },
         );
         yield* service.updateSettings({ favorites: [], providerModelPreferences: {} });
 
@@ -192,11 +196,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         [ProjectId.make("inherited")]: { defaultAutoPull: false },
       });
 
-      yield* service.updateSettings({ responseStreamingMode: "turn" });
+      // A replicated setting is journaled; the file keeps its migrated value.
+      yield* service.updateSettings({
+        responseStreamingMode: "turn",
+        githubStarPromptDismissed: true,
+      });
+      assert.equal((yield* service.getSettings).responseStreamingMode, "turn");
       const persisted = yield* decodeServerSettingsJson(
         yield* fs.readFileString(config.settingsPath),
       );
-      assert.equal(persisted.responseStreamingMode, "turn");
+      assert.equal(persisted.responseStreamingMode, "paragraph");
+      assert.isTrue(persisted.githubStarPromptDismissed);
       assert.deepEqual(persisted.projectSettingsOverrides, settings.projectSettingsOverrides);
     }).pipe(Effect.provide(layerServerSettings())),
   );
@@ -232,13 +242,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* fs.remove(config.settingsPath, { force: true });
       yield* fs.symlink(linkedSettingsPath, config.settingsPath);
 
-      yield* service.updateSettings({ responseStreamingMode: "paragraph" });
+      yield* service.updateSettings({ githubStarPromptDismissed: true });
 
       assert.equal(yield* fs.readLink(config.settingsPath), linkedSettingsPath);
       const persisted = yield* decodeServerSettingsJson(
         yield* fs.readFileString(linkedSettingsPath),
       );
-      assert.equal(persisted.responseStreamingMode, "paragraph");
+      assert.isTrue(persisted.githubStarPromptDismissed);
+      assert.equal(persisted.responseStreamingMode, "turn");
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -388,8 +399,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       Effect.scoped(
         Effect.gen(function* () {
           const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-          const serverConfig = yield* ServerConfig.ServerConfig;
-          const fileSystem = yield* FileSystem.FileSystem;
           const writerId = ProviderInstanceId.make("writer");
           const fallbackInstanceId = ProviderInstanceId.make(fallbackId);
           const selection = { instanceId: writerId, model: "claude-sonnet-4-6" };
@@ -434,12 +443,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           const change = Option.getOrUndefined(yield* Stream.runHead(changes));
           assert.deepEqual(change?.textGenerationModelSelection, fallbackSelection);
 
-          const persisted = yield* fileSystem
-            .readFileString(serverConfig.settingsPath)
-            .pipe(
-              Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings))),
-            );
-          assert.deepEqual(persisted.textGenerationModelSelection, selection);
+          // The stored selection is the one the user chose; the fallback only shows.
+          const stored = (yield* FleetPolicy.FleetPolicy.pipe(
+            Effect.flatMap((p) => p.snapshot),
+          )).fleet.get("/textGenerationModelSelection");
+          assert.deepEqual(stored, { mode: "set", value: selection });
 
           const restored = yield* serverSettings.updateSettings({ providerInstances });
           assert.deepEqual(restored.textGenerationModelSelection, selection);
@@ -559,6 +567,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     ).pipe(Layer.provide(ServerSecretStore.layer));
     const layerSettings = ServerSettingsModule.layer.pipe(
       Layer.provide(layerSecret),
+      Layer.provide(Layer.fresh(FleetPolicy.layerTest)),
       Layer.provide(ManagedPolicy.layerTest()),
       Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
       Layer.provideMerge(
@@ -1820,23 +1829,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
       },
     };
 
+    // A machine-only key: a replicated one is journaled, and settings.json keeps its own value.
     it.effect("uses policy defaults until the user picks something else", () =>
       Effect.gen(function* () {
         const service = yield* ServerSettingsModule.ServerSettingsService;
         const config = yield* ServerConfig.ServerConfig;
         const fs = yield* FileSystem.FileSystem;
 
-        assert.equal((yield* service.getSettings).defaultRuntimeMode, "approval-required");
+        assert.isTrue((yield* service.getSettings).useOwnForgeLogin);
 
         // The built-in default differs from the policy's, so choosing it must persist.
-        yield* service.updateSettings({ defaultRuntimeMode: "full-access" });
-        assert.equal((yield* service.getSettings).defaultRuntimeMode, "full-access");
-        assert.include(yield* fs.readFileString(config.settingsPath), '"full-access"');
+        yield* service.updateSettings({ useOwnForgeLogin: false });
+        assert.isFalse((yield* service.getSettings).useOwnForgeLogin);
+        assert.include(yield* fs.readFileString(config.settingsPath), '"useOwnForgeLogin"');
 
         // Choosing the policy's value leaves nothing in the file to outlive the policy.
-        yield* service.updateSettings({ defaultRuntimeMode: "approval-required" });
-        assert.notInclude(yield* fs.readFileString(config.settingsPath), "defaultRuntimeMode");
-      }).pipe(Effect.provide(layerServerSettings(policy))),
+        yield* service.updateSettings({ useOwnForgeLogin: true });
+        assert.notInclude(yield* fs.readFileString(config.settingsPath), "useOwnForgeLogin");
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            ...policy,
+            settings: { ...policy.settings, useOwnForgeLogin: { value: true, locked: false } },
+          }),
+        ),
+      ),
     );
 
     it.effect("lays locks over the user's own and per-project values without persisting them", () =>

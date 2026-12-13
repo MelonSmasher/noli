@@ -953,11 +953,9 @@ const make = Effect.gen(function* () {
     providers: managedProviders,
     summary: managedPolicy,
   } = yield* ManagedPolicy.ManagedPolicy;
-  // Replicated fleet values lie between the file and the locks; without the fleet the file is all.
-  const fleetPolicy = yield* Effect.serviceOption(FleetPolicy.FleetPolicy);
-  const readFleetSnapshot = Option.isSome(fleetPolicy)
-    ? fleetPolicy.value.snapshot
-    : Effect.succeed(FleetPolicy.EMPTY_POLICY_SNAPSHOT);
+  // Replicated fleet values lie between the file and the locks.
+  const fleetPolicy = yield* FleetPolicy.FleetPolicy;
+  const readFleetSnapshot = fleetPolicy.snapshot;
   // Locks are laid over every settings value that leaves this service, never persisted.
   const toEffective = (settings: ServerSettings, fleet: FleetPolicy.FleetPolicySnapshot) =>
     resolveTextGenerationProvider(
@@ -1544,24 +1542,22 @@ const make = Effect.gen(function* () {
             managedBy: managedPolicy?.organization,
           });
         }
-        const local = Option.isNone(fleetPolicy)
-          ? vettedProviders.settings
-          : yield* fleetPolicy.value
-              .recordSettingsEdit({
-                before: shown,
-                after: vettedProviders.settings,
-                stored: current,
-              })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new ServerSettingsError({
-                      settingsPath,
-                      operation: "write-fleet-setting",
-                      cause,
-                    }),
-                ),
-              );
+        const local = yield* fleetPolicy
+          .recordSettingsEdit({
+            before: shown,
+            after: vettedProviders.settings,
+            stored: current,
+          })
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new ServerSettingsError({
+                  settingsPath,
+                  operation: "write-fleet-setting",
+                  cause,
+                }),
+            ),
+          );
         // After vetting, which can keep stored variables a policy hides from clients.
         const persisted = yield* persistSettingsSecrets(
           current,
@@ -1677,13 +1673,11 @@ const make = Effect.gen(function* () {
 
     const revalidateAndEmitSafely = revalidateAndEmit.pipe(Effect.ignoreCause({ log: true }));
     // Operations applied from peers change what settings show without touching the file.
-    if (Option.isSome(fleetPolicy)) {
-      yield* fleetPolicy.value.changes.pipe(
-        Stream.filter((change) => !change.fromSettings),
-        Stream.runForEach(() => revalidateAndEmitSafely),
-        Effect.forkIn(watcherScope),
-      );
-    }
+    yield* fleetPolicy.changes.pipe(
+      Stream.filter((change) => !change.fromSettings),
+      Stream.runForEach(() => revalidateAndEmitSafely),
+      Effect.forkIn(watcherScope),
+    );
 
     // Watch symlink targets' directories for rewrites; re-resolve link changes to follow repointing.
     const watchLinkTarget = Effect.gen(function* () {

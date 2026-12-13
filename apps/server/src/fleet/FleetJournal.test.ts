@@ -180,6 +180,50 @@ it.effect("keeps an unauthorised author's operations apart", () =>
   ),
 );
 
+it.effect("applies a machine's own profile and refuses one written for another machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b } = yield* pair;
+      const forB = { profile: `machine:${b.identity.author}`, desired: { mode: "default" } };
+      const refusedLocally = yield* Effect.flip(append(a, "/branchNamePrefix", forB));
+      assert.strictEqual(refusedLocally._tag, "FleetInvalidOperationError");
+
+      const own = yield* append(a, "/branchNamePrefix", {
+        profile: `machine:${a.identity.author}`,
+        desired: { mode: "default" },
+      });
+      const forged = yield* signFleetOperation(fleetPrivateKeyFromSeed(a.seed), {
+        id: own.id,
+        group: own.group,
+        domain: own.domain,
+        key: own.key,
+        payload: forB,
+        context: own.context,
+      });
+      const envelope: FleetEnvelope = {
+        protocol: 1,
+        group: GROUP,
+        sender: a.identity.author,
+        frontier: { [POLICY]: {} },
+        authors: { [POLICY]: [a.identity.author] },
+        operations: [forged],
+        more: false,
+      };
+      const error = yield* Effect.flip(
+        b.journal.receive({ authority: b.authority, peer: a.transport, envelope }),
+      );
+      assert.strictEqual(error._tag, "FleetInvalidOperationError");
+      assert.deepEqual(yield* storedOps(b), []);
+
+      yield* send(a, b);
+      assert.deepEqual(
+        (yield* storedOps(b)).map((row) => JSON.parse(row.payload_json).profile),
+        [`machine:${a.identity.author}`],
+      );
+    }),
+  ),
+);
+
 it.effect("refuses a gap in an author's chain", () =>
   Effect.scoped(
     Effect.gen(function* () {

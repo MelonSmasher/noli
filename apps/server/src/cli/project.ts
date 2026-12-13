@@ -37,6 +37,7 @@ import { cutGraphemes } from "../project/WorktreeSetupTracker.ts";
 import { projectMutationOperation } from "../project/ProjectMutation.ts";
 import * as NoliProjectFileLoader from "../project/NoliProjectFileLoader.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { layerFleetPolicyStore } from "../noliServerLayers.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { discoverFolders, mergeProjectFolders } from "../workspace/WorkspaceFolders.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -264,6 +265,7 @@ const makeProjectCliRuntimeLayer = (layerProjectService: typeof RuntimeLayer.lay
     Layer.provideMerge(WorkspacePaths.layer),
     Layer.provideMerge(
       ServerSettings.layer.pipe(
+        Layer.provide(layerFleetPolicyStore),
         Layer.provide(Layer.merge(ServerSecretStore.layer, ManagedPolicy.layer)),
       ),
     ),

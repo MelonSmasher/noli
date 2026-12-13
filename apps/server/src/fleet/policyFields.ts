@@ -2,17 +2,22 @@ import {
   type FleetOperation,
   FLEET_POLICY_DOMAIN,
   FLEET_PORTABLE_SETTINGS,
+  type FleetPortableSetting,
   type McpServerConfig,
   type McpServers,
   type McpServerVariable,
   ServerSettings,
+  type TextGeneratorConfig,
   decodeFleetPolicyValue,
   isFleetPolicyProfile,
   isMachineLocalMcpServer,
+  isMachineLocalTextGenerator,
   portablePolicyValue,
   replicatedMcpServers,
+  replicatedTextGenerators,
 } from "@noli/contracts";
 import * as Exit from "effect/Exit";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 type SettingName = keyof typeof ServerSettings.fields;
@@ -60,12 +65,49 @@ export const policyFieldClass = (field: string): PolicyFieldClass | undefined =>
 
 type SettingCodec = Schema.Codec<unknown, unknown>;
 
+const hasUnsignableNumber = (value: unknown): boolean => {
+  if (typeof value === "number") return !Number.isSafeInteger(value);
+  if (Array.isArray(value)) return value.some(hasUnsignableNumber);
+  return Predicate.isObject(value) && Object.values(value).some(hasUnsignableNumber);
+};
+
+const JSON_TEXT_KEY = "$json";
+
+/**
+ * The journal signs only safe integers, so a value holding any other number, such as a
+ * fractional price or day count, travels as its JSON text in a one-key wrapper.
+ */
+const toJournal = (value: unknown): unknown =>
+  hasUnsignableNumber(value) ? { [JSON_TEXT_KEY]: JSON.stringify(value) } : value;
+
+/** The value a `toJournal` wrapper holds; `undefined` for anything else. */
+const fromJournalText = (value: unknown): { readonly value: unknown } | undefined => {
+  if (!Predicate.isObject(value) || Object.keys(value).length !== 1) return undefined;
+  const text = value[JSON_TEXT_KEY];
+  if (typeof text !== "string") return undefined;
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return undefined;
+  }
+};
+
 const portableCodecs = new Map(
   [...PORTABLE_POLICY_FIELDS].map((name) => {
     const codec = ServerSettings.fields[name] as SettingCodec;
+    const decode = Schema.decodeUnknownExit(codec);
+    const encode = Schema.encodeUnknownExit(codec);
     return [
       name,
-      { decode: Schema.decodeUnknownExit(codec), encode: Schema.encodeUnknownExit(codec) },
+      {
+        // A setting whose own value looks like a wrapper still decodes as itself.
+        decode: (value: unknown) => {
+          const wrapped = fromJournalText(value);
+          const unwrapped = wrapped === undefined ? undefined : decode(wrapped.value);
+          return unwrapped !== undefined && Exit.isSuccess(unwrapped) ? unwrapped : decode(value);
+        },
+        encode: (value: unknown) => Exit.map(encode(value), toJournal),
+      },
     ];
   }),
 );
@@ -75,16 +117,43 @@ const settingValueValid = (name: SettingName, value: unknown): boolean => {
   return codec !== undefined && Exit.isSuccess(codec.decode(value));
 };
 
+/**
+ * Settings whose journal form leaves out their secrets and their private-network entries;
+ * settings.json keeps the whole value, so a secret typed here has a stored entry to belong to.
+ */
+export const LOCAL_PART_POLICY_FIELDS: ReadonlySet<string> = new Set([
+  "mcpServers",
+  "textGenerators",
+]);
+
+const journalForm = (name: SettingName, value: unknown): unknown => {
+  if (value === undefined) return value;
+  if (name === "mcpServers") return replicatedMcpServers(value as McpServers);
+  if (name === "textGenerators") {
+    return replicatedTextGenerators(value as ServerSettings["textGenerators"]);
+  }
+  return value;
+};
+
 /** A portable setting's value as the journal carries it; `undefined` when it has no JSON form. */
 export const encodePolicySetting = (field: string, value: unknown): unknown => {
   const name = field.slice(1) as SettingName;
-  // MCP servers replicate without their secrets and without servers on a private network.
-  const replicated =
-    name === "mcpServers" && value !== undefined
-      ? replicatedMcpServers(value as McpServers)
-      : value;
-  const encoded = portableCodecs.get(name)?.encode(replicated);
+  const encoded = portableCodecs.get(name)?.encode(journalForm(name, value));
   return encoded !== undefined && Exit.isSuccess(encoded) ? encoded.value : undefined;
+};
+
+/** Settings read together: a theme or appearance is compared with when it was set. */
+const POLICY_SCOPE_PAIRS: Readonly<Record<string, FleetPortableSetting>> = {
+  defaultTheme: "defaultThemeSetAt",
+  defaultThemeSetAt: "defaultTheme",
+  defaultAppearance: "defaultAppearanceSetAt",
+  defaultAppearanceSetAt: "defaultAppearance",
+};
+
+/** The settings a scope switch for `setting` moves, so a pair never splits across layers. */
+export const policyScopeSettings = (setting: string): ReadonlyArray<string> => {
+  const pair = Object.hasOwn(POLICY_SCOPE_PAIRS, setting) ? POLICY_SCOPE_PAIRS[setting] : undefined;
+  return pair === undefined ? [setting] : [setting, pair];
 };
 
 const withLocalSecrets = (
@@ -151,6 +220,48 @@ export const overlayReplicatedMcpServers = (
   return result as McpServers;
 };
 
+/**
+ * `textGenerators` as this machine uses it: the replicated generators, each with the key this
+ * machine stores for its own generator of that id at the same endpoint, plus this machine's own
+ * generators on a private network, which never replicate.
+ */
+const overlayReplicatedTextGenerators = (
+  local: ServerSettings["textGenerators"],
+  replicated: ServerSettings["textGenerators"],
+): ServerSettings["textGenerators"] => {
+  const result: Record<string, TextGeneratorConfig> = {};
+  for (const [id, config] of Object.entries(replicated)) {
+    const own = Object.hasOwn(local, id) ? local[id as keyof typeof local] : undefined;
+    if (own !== undefined && isMachineLocalTextGenerator(own)) continue;
+    result[id] =
+      own !== undefined && config.apiKey === "" && own.baseUrl === config.baseUrl
+        ? { ...config, apiKey: own.apiKey }
+        : config;
+  }
+  for (const [id, config] of Object.entries(local)) {
+    if (isMachineLocalTextGenerator(config)) result[id] = config;
+  }
+  return result as ServerSettings["textGenerators"];
+};
+
+/** A `LOCAL_PART_POLICY_FIELDS` value as this machine uses it, given its settings.json value. */
+export const overlayLocalParts = (
+  name: string,
+  local: ServerSettings,
+  replicated: unknown,
+): unknown => {
+  if (name === "mcpServers") {
+    return overlayReplicatedMcpServers(local.mcpServers, replicated as McpServers);
+  }
+  if (name === "textGenerators") {
+    return overlayReplicatedTextGenerators(
+      local.textGenerators,
+      replicated as ServerSettings["textGenerators"],
+    );
+  }
+  return replicated;
+};
+
 /** A replicated value as this machine's setting; `undefined` when it does not decode here. */
 export const decodePolicySetting = (
   field: string,
@@ -161,17 +272,27 @@ export const decodePolicySetting = (
 };
 
 /**
- * The replicated shape check for one policy operation. A known field must be portable, canonical
- * and decode as its setting; an unknown field is checked for profile and portability only.
+ * The replicated shape check for one policy operation by `author`. A known field must be
+ * portable, canonical and decode as its setting; an unknown field is checked for profile and
+ * portability only. A machine profile is written only by that machine.
  */
 export const validPolicyOperation = (
   op: Pick<FleetOperation, "domain" | "key" | "payload">,
+  author: string,
 ): boolean => {
   if (op.domain !== FLEET_POLICY_DOMAIN) return false;
   const value = decodeFleetPolicyValue(op.payload);
   if (Exit.isFailure(value) || !isFleetPolicyProfile(value.value.profile)) return false;
+  const profile = value.value.profile;
+  if (profile !== "fleet" && profile !== `machine:${author}`) return false;
   const desired = value.value.desired;
-  if (desired.mode === "set" && !portablePolicyValue(desired.value)) return false;
+  if (
+    desired.mode === "set" &&
+    (!portablePolicyValue(desired.value) ||
+      !portablePolicyValue(fromJournalText(desired.value)?.value))
+  ) {
+    return false;
+  }
   const fieldClass = policyFieldClass(op.key);
   if (fieldClass === "unknown") return true;
   if (fieldClass !== "portable") return false;

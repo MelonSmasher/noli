@@ -26,6 +26,7 @@ import * as MeshForward from "../mesh/MeshForward.ts";
 import * as MeshPaths from "../mesh/MeshPaths.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { layerFleetPolicyStore } from "../noliServerLayers.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -60,6 +61,7 @@ const runWithPeerLinks = Effect.fn("environment.runWithPeerLinks")(function* <A,
         Layer.provide(ServerEnvironment.layer.pipe(Layer.provide(ServerSecretStore.layer))),
         Layer.provide(
           ServerSettings.layer.pipe(
+            Layer.provide(layerFleetPolicyStore),
             Layer.provide(
               Layer.mergeAll(
                 ServerSecretStore.layer,
