@@ -87,7 +87,7 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   ProviderInteractionMode,
   isRuntimeModeAbove,
-  resolveProviderInstanceEnabled,
+  resolveProviderInstanceEnabledFor,
   resolveProjectProviderInstanceEnabled,
   type ProviderSessionId,
   type ProviderThreadId,
@@ -1223,7 +1223,10 @@ function instanceDisabledForProject(
   const machineInstance = Object.hasOwn(settings.providerInstances, providerInstanceId)
     ? settings.providerInstances[providerInstanceId]
     : undefined;
-  return machineInstance !== undefined && !resolveProviderInstanceEnabled(machineInstance);
+  return (
+    machineInstance !== undefined &&
+    !resolveProviderInstanceEnabledFor(providerInstanceId, machineInstance)
+  );
 }
 
 /**

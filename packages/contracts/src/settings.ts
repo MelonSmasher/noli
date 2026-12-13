@@ -2020,6 +2020,22 @@ export const resolveProviderInstanceEnabled = (
   return instance.enabled ?? configEnabled ?? defaultEnabledForDriver(instance.driver);
 };
 
+/**
+ * `resolveProviderInstanceEnabled` for a named instance. An account's instance and a harness's
+ * any-account instance exist only while they can run, so a settings entry that holds only other
+ * fields, such as usage access, leaves them on instead of falling back to the driver's default.
+ */
+export const resolveProviderInstanceEnabledFor = (
+  instanceId: ProviderInstanceId,
+  instance: Pick<ProviderInstanceConfig, "driver" | "enabled" | "config">,
+): boolean => {
+  if (!isUnconfiguredDefaultInstanceEnabled(instanceId)) {
+    return resolveProviderInstanceEnabled(instance);
+  }
+  if (instance.driver === "grok") return false;
+  return instance.enabled !== false && providerInstanceConfigEnabledFlag(instance.config) !== false;
+};
+
 export const resolveProjectProviderInstanceEnabled = (
   settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
   projectId: ProjectId | null,
@@ -2035,7 +2051,7 @@ export const resolveProjectProviderInstanceEnabled = (
       : settings.projectSettingsOverrides[projectId]?.providerInstances?.[instanceId]?.enabled;
   if (override !== undefined) return override;
   return instanceConfig !== undefined
-    ? resolveProviderInstanceEnabled(instanceConfig)
+    ? resolveProviderInstanceEnabledFor(instanceId, instanceConfig)
     : isUnconfiguredDefaultInstanceEnabled(instanceId);
 };
 

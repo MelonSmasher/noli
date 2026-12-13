@@ -300,6 +300,26 @@ describe("resolveProjectProviderInstanceEnabled", () => {
     };
     expect(resolveProjectProviderInstanceEnabled(settings, projectId, accountInstance)).toBe(false);
   });
+
+  it("keeps an account's instance on when its settings entry only holds other fields", () => {
+    // Antigravity is off by default as a driver; turning on usage access writes such an entry.
+    const accountInstance = accountInstanceId(
+      AccountId.make("6f1c2d3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"),
+    );
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const withEntry = (enabled?: boolean): ServerSettings => ({
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        [accountInstance]: { driver: antigravity, ...(enabled === undefined ? {} : { enabled }) },
+      },
+    });
+    expect(resolveProjectProviderInstanceEnabled(withEntry(), projectId, accountInstance)).toBe(
+      true,
+    );
+    expect(
+      resolveProjectProviderInstanceEnabled(withEntry(false), projectId, accountInstance),
+    ).toBe(false);
+  });
 });
 
 describe("requiredScopesForProjectMutation", () => {
