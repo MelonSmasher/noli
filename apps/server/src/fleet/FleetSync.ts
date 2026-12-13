@@ -525,6 +525,7 @@ const make = Effect.gen(function* () {
       overrides: yield* policy.overrides,
       fleetSettings: agreedFleetSettings(snapshot.fleet),
       capabilities: yield* policy.capabilities,
+      clientSettings: FleetPolicy.appliedClientSettings(snapshot),
     };
     return view;
   });

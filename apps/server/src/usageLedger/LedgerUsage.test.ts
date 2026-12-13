@@ -1,7 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { FleetUsageGroupBy, FleetUsageOverview, FleetUsageSummary } from "@noli/contracts";
+import {
+  AccountId,
+  type FleetUsageGroupBy,
+  type FleetUsageOverview,
+  type FleetUsagePeriod,
+  type FleetUsageSummary,
+} from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
@@ -12,23 +19,31 @@ import {
   fleetPublicKeyBytes,
 } from "../fleet/fleetSignature.ts";
 import * as Prices from "../routing/prices.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as LedgerUsage from "./LedgerUsage.ts";
 import * as UsageLedger from "./UsageLedger.ts";
+import { planValueRatio } from "./planValue.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW_MS = 400 * DAY_MS;
+const decodeAccountId = Schema.decodeSync(AccountId);
+const PLAN_A = decodeAccountId("0a000000-0000-4000-8000-00000000000a");
+const PLAN_B = decodeAccountId("0b000000-0000-4000-8000-00000000000b");
 
-const layerTest = Layer.mergeAll(
-  FleetIdentity.layerFromSeed(new Uint8Array(32).fill(3)),
-  Layer.succeed(
-    Prices.Prices,
-    Prices.Prices.of({
-      priceAt: () => Effect.die("unused"),
-      setUserPrice: () => Effect.die("unused"),
-      status: Effect.die("unused"),
-    }),
-  ),
-).pipe(Layer.provideMerge(FleetDatabase.layerMemory));
+const layerWithPlanPrices = (accountPlanPrices: Record<AccountId, number>) =>
+  Layer.mergeAll(
+    FleetIdentity.layerFromSeed(new Uint8Array(32).fill(3)),
+    ServerSettings.layerTest({ accountPlanPrices }),
+    Layer.succeed(
+      Prices.Prices,
+      Prices.Prices.of({
+        priceAt: () => Effect.die("unused"),
+        setUserPrice: () => Effect.die("unused"),
+        status: Effect.die("unused"),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(FleetDatabase.layerMemory));
+const layerTest = layerWithPlanPrices({});
 
 const insertTurn = Effect.fn("insertTurn")(function* (
   fields: Partial<UsageLedger.UsageLedgerRow> & {
@@ -333,4 +348,144 @@ describe("LedgerUsage", () => {
         expect(sumSummaries(byMachine.points)).toEqual(totals);
       }).pipe(Effect.provide(layerTest)),
   );
+
+  describe("plan value", () => {
+    // At this price the plan costs one dollar a day.
+    const DOLLAR_A_DAY = 30.4375;
+
+    it.effect("has no ratio, and no total, for an account without a positive price", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const recent = NOW_MS - 3_600_000;
+        yield* insertTurn({
+          turn_id: "a",
+          finished_at_ms: recent,
+          account_id: PLAN_A,
+          cost_micros: 2_000_000,
+        });
+        yield* insertTurn({
+          turn_id: "b",
+          finished_at_ms: recent,
+          account_id: PLAN_B,
+          cost_micros: 1_000_000,
+        });
+        yield* insertTurn({
+          turn_id: "key",
+          finished_at_ms: recent,
+          account_id: "account-key",
+          cost_kind: "api_estimate",
+          cost_micros: 9_000_000,
+        });
+        const usage = yield* LedgerUsage.make;
+        const { planValues } = yield* usage.overview({
+          period: "7d",
+          groupBy: "model",
+          bucket: "day",
+        });
+        expect(planValues).toEqual({
+          accounts: [
+            {
+              accountId: PLAN_A,
+              turns: 1,
+              valueMicros: 2_000_000,
+              monthlyPriceUsd: DOLLAR_A_DAY,
+              ratio: expect.closeTo(2 / 7, 9),
+              partial: false,
+            },
+            {
+              accountId: PLAN_B,
+              turns: 1,
+              valueMicros: 1_000_000,
+              monthlyPriceUsd: null,
+              ratio: null,
+              partial: false,
+            },
+          ],
+          total: null,
+        });
+        expect(planValueRatio(2_000_000, 0, DAY_MS)).toBeNull();
+        expect(planValueRatio(2_000_000, -20, DAY_MS)).toBeNull();
+        expect(planValueRatio(2_000_000, Number.NaN, DAY_MS)).toBeNull();
+      }).pipe(Effect.provide(layerWithPlanPrices({ [PLAN_A]: DOLLAR_A_DAY }))),
+    );
+
+    it.effect("prorates the monthly price to the period", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        yield* insertTurn({
+          turn_id: "a",
+          finished_at_ms: NOW_MS - 3_600_000,
+          account_id: PLAN_A,
+          cost_micros: 2_000_000,
+        });
+        const usage = yield* LedgerUsage.make;
+        const ratioOver = (period: FleetUsagePeriod) =>
+          usage
+            .overview({ period, groupBy: "account", bucket: "day" })
+            .pipe(Effect.map(({ planValues }) => planValues?.total?.ratio));
+        expect(yield* ratioOver("24h")).toBeCloseTo(2, 9);
+        expect(yield* ratioOver("7d")).toBeCloseTo(2 / 7, 9);
+        expect(yield* ratioOver("30d")).toBeCloseTo(2 / 30, 9);
+      }).pipe(Effect.provide(layerWithPlanPrices({ [PLAN_A]: DOLLAR_A_DAY }))),
+    );
+
+    it.effect("counts only known costs and marks a ratio over unpriced turns partial", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const recent = NOW_MS - 3_600_000;
+        yield* insertTurn({
+          turn_id: "a-priced",
+          finished_at_ms: recent,
+          account_id: PLAN_A,
+          cost_micros: 2_000_000,
+        });
+        yield* insertTurn({
+          turn_id: "a-unpriced",
+          finished_at_ms: recent,
+          account_id: PLAN_A,
+          cost_micros: null,
+        });
+        yield* insertTurn({
+          turn_id: "b-unpriced",
+          finished_at_ms: recent,
+          account_id: PLAN_B,
+          cost_micros: null,
+        });
+        const usage = yield* LedgerUsage.make;
+        const { planValues } = yield* usage.overview({
+          period: "7d",
+          groupBy: "thread",
+          bucket: "day",
+        });
+        expect(planValues).toEqual({
+          accounts: [
+            {
+              accountId: PLAN_A,
+              turns: 2,
+              valueMicros: 2_000_000,
+              monthlyPriceUsd: DOLLAR_A_DAY,
+              ratio: expect.closeTo(2 / 7, 9),
+              partial: true,
+            },
+            {
+              accountId: PLAN_B,
+              turns: 1,
+              valueMicros: null,
+              monthlyPriceUsd: 2 * DOLLAR_A_DAY,
+              ratio: null,
+              partial: true,
+            },
+          ],
+          total: {
+            valueMicros: 2_000_000,
+            monthlyPriceUsd: 3 * DOLLAR_A_DAY,
+            ratio: expect.closeTo(2 / 21, 9),
+            partial: true,
+          },
+        });
+      }).pipe(
+        Effect.provide(layerWithPlanPrices({ [PLAN_A]: DOLLAR_A_DAY, [PLAN_B]: 2 * DOLLAR_A_DAY })),
+      ),
+    );
+  });
 });

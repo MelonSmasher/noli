@@ -73,6 +73,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.fleetApproveKey]: "fleet",
   [WS_METHODS.fleetSetScope]: "fleet",
   [WS_METHODS.fleetSetTargets]: "fleet",
+  [WS_METHODS.fleetSetClientSettings]: "fleet",
   [WS_METHODS.subscribeFleet]: "fleet",
   [WS_METHODS.accountsList]: "accounts",
   [WS_METHODS.accountsAdd]: "accounts",

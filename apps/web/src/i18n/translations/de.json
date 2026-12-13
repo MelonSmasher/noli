@@ -20861,5 +20861,14 @@
     "."
   ],
   "4811262c294ce7d5": "Modelle aktualisieren",
-  "0d514a08dec77d1b": "Liest die Token-Zahlen in seiner Nutzungsdatenbank, im Home-Verzeichnis, das Noli dafür verwaltet."
+  "0d514a08dec77d1b": "Liest die Token-Zahlen in seiner Nutzungsdatenbank, im Home-Verzeichnis, das Noli dafür verwaltet.",
+  "cba77c4627facf1f": "Monatlicher Planpreis",
+  "0f90fd428e5949d9": "Was dieser Plan im Monat kostet. Das Ledger vergleicht es damit, was die Turns des Kontos zu API-Preisen kosten würden. Leer lassen, um es zu überspringen.",
+  "f7b9c03424611476": "Kein Planpreis festgelegt",
+  "0cccc3907333bf4e": ["Unbekannter Wert von ", ["price"], "/Monat"],
+  "647d72a0e5696974": ["Mindestens ", ["ratio"], "x von ", ["price"], "/Monat"],
+  "e614061f408a4da2": [["ratio"], "x von ", ["price"], "/Monat"],
+  "cbe588a87da9d97f": "Planwert",
+  "b1d68b370c5682b7": "Alle Pläne",
+  "b2ca3def545a65c9": "Verwendet einen API-Schlüssel."
 }

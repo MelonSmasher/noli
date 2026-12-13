@@ -20847,5 +20847,14 @@
     "."
   ],
   "4811262c294ce7d5": "Atualizar modelos",
-  "0d514a08dec77d1b": "Lê as contagens de tokens no banco de dados de uso dele, na pasta que o Noli gerencia para ele."
+  "0d514a08dec77d1b": "Lê as contagens de tokens no banco de dados de uso dele, na pasta que o Noli gerencia para ele.",
+  "cba77c4627facf1f": "Preço mensal do plano",
+  "0f90fd428e5949d9": "Quanto este plano custa por mês. O registro compara com quanto os turnos da conta custariam a preços de API. Deixe vazio para ignorar.",
+  "f7b9c03424611476": "Nenhum preço de plano definido",
+  "0cccc3907333bf4e": ["Valor desconhecido de ", ["price"], "/mês"],
+  "647d72a0e5696974": ["Pelo menos ", ["ratio"], "x de ", ["price"], "/mês"],
+  "e614061f408a4da2": [["ratio"], "x de ", ["price"], "/mês"],
+  "cbe588a87da9d97f": "Valor do plano",
+  "b1d68b370c5682b7": "Todos os planos",
+  "b2ca3def545a65c9": "Usa uma chave de API."
 }

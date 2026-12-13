@@ -9,6 +9,8 @@ import {
   type FleetUsageGroupBy,
   type FleetUsageOverview,
   type FleetUsagePeriod,
+  type FleetUsagePlanValue,
+  type FleetUsagePlanValues,
   type FleetUsageSummary,
   ProviderDriverKind,
 } from "@noli/contracts";
@@ -76,6 +78,67 @@ function CostValue({ cost }: { readonly cost: FleetUsageCost | undefined }) {
 const costOf = (summary: FleetUsageSummary, kind: FleetUsageCostKind | null) =>
   summary.costs.find((cost) => cost.kind === kind);
 
+function PlanValueText({
+  value,
+}: {
+  readonly value: Pick<FleetUsagePlanValue, "monthlyPriceUsd" | "ratio" | "partial">;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  if (value.monthlyPriceUsd === null) {
+    return <span className="text-muted-foreground">{gt`No plan price set`}</span>;
+  }
+  const price = formatUsd(value.monthlyPriceUsd, locale);
+  if (value.ratio === null) {
+    return <span className="text-muted-foreground">{gt`Unknown value of ${{ price }}/mo`}</span>;
+  }
+  const ratio = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(value.ratio);
+  return (
+    <span>
+      {value.partial
+        ? gt`At least ${{ ratio }}x of ${{ price }}/mo`
+        : gt`${{ ratio }}x of ${{ price }}/mo`}
+    </span>
+  );
+}
+
+/** What each subscription's turns would have cost at API prices, against its plan price. */
+function PlanValues({
+  planValues,
+  accountLabelOf,
+}: {
+  readonly planValues: FleetUsagePlanValues;
+  readonly accountLabelOf: (accountId: string) => string;
+}) {
+  const gt = useGT();
+  return (
+    <section className="flex flex-col gap-1 text-sm tabular-nums" aria-label={gt`Plan value`}>
+      <h4 className="text-xs text-muted-foreground">{gt`Plan value`}</h4>
+      <ul className="flex flex-col">
+        {planValues.accounts.map((account) => (
+          <li key={account.accountId} className="flex gap-4 py-0.5">
+            <span className="min-w-0 truncate">{accountLabelOf(account.accountId)}</span>
+            <span className="ms-auto shrink-0">
+              <PlanValueText value={account} />
+            </span>
+          </li>
+        ))}
+        {planValues.total === null ? null : (
+          <li className="flex gap-4 border-t border-border py-0.5">
+            <span>{gt`All plans`}</span>
+            <span className="ms-auto shrink-0">
+              <PlanValueText value={planValues.total} />
+            </span>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * One machine's ledger: a totals strip, one row per group and turns per bucket. Unknown costs
  * read "Unknown" and partial ones "At least", never $0.
@@ -83,9 +146,11 @@ const costOf = (summary: FleetUsageSummary, kind: FleetUsageCostKind | null) =>
 export function LedgerUsageView({
   overview,
   labelOf,
+  accountLabelOf,
 }: {
   readonly overview: FleetUsageOverview;
   readonly labelOf: (key: string | null) => string;
+  readonly accountLabelOf: (accountId: string) => string;
 }) {
   const gt = useGT();
   const locale = useLocale();
@@ -154,6 +219,9 @@ export function LedgerUsageView({
         <p className="text-xs text-muted-foreground">
           {gt`${{ count: formatCount(totals.incompleteUsageTurns, locale) }} turns have incomplete token counts.`}
         </p>
+      ) : null}
+      {overview.planValues !== undefined && overview.planValues.accounts.length > 0 ? (
+        <PlanValues planValues={overview.planValues} accountLabelOf={accountLabelOf} />
       ) : null}
       <div className="flex h-10 items-end gap-px" aria-hidden="true">
         {overview.points.map((point) => (
@@ -238,6 +306,10 @@ function LedgerUsageEnvironment({
   }
   if (overview === null) return <Skeleton className="h-24 w-full" />;
 
+  const accountLabelOf = (key: string): string => {
+    const instanceId = isAccountId(key) ? accountInstanceId(key) : null;
+    return providers.find((provider) => provider.instanceId === instanceId)?.displayName ?? key;
+  };
   const labelOf = (key: string | null): string => {
     if (key === null) return gt`Not recorded`;
     switch (groupBy) {
@@ -253,17 +325,15 @@ function LedgerUsageEnvironment({
           threads.find((thread) => thread.environmentId === environmentId && thread.id === key)
             ?.title ?? key
         );
-      case "account": {
-        const instanceId = isAccountId(key) ? accountInstanceId(key) : null;
-        return providers.find((provider) => provider.instanceId === instanceId)?.displayName ?? key;
-      }
+      case "account":
+        return accountLabelOf(key);
       case "provider":
         return (isProviderDriverKind(key) ? providerClients.get(key)?.label : undefined) ?? key;
       case "model":
         return key;
     }
   };
-  return <LedgerUsageView overview={overview} labelOf={labelOf} />;
+  return <LedgerUsageView overview={overview} labelOf={labelOf} accountLabelOf={accountLabelOf} />;
 }
 
 /**

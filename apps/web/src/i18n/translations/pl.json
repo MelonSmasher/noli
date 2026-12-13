@@ -22338,5 +22338,14 @@
     "."
   ],
   "4811262c294ce7d5": "Odśwież modele",
-  "0d514a08dec77d1b": "Odczytuje liczby tokenów z bazy użycia w katalogu domowym zarządzanym przez Noli."
+  "0d514a08dec77d1b": "Odczytuje liczby tokenów z bazy użycia w katalogu domowym zarządzanym przez Noli.",
+  "cba77c4627facf1f": "Miesięczna cena planu",
+  "0f90fd428e5949d9": "Ile ten plan kosztuje miesięcznie. Rejestr porównuje to z kosztem tur konta według cen API. Pozostaw puste, aby pominąć.",
+  "f7b9c03424611476": "Nie ustawiono ceny planu",
+  "0cccc3907333bf4e": ["Nieznana wartość przy ", ["price"], "/mies."],
+  "647d72a0e5696974": ["Co najmniej ", ["ratio"], "x z ", ["price"], "/mies."],
+  "e614061f408a4da2": [["ratio"], "x z ", ["price"], "/mies."],
+  "cbe588a87da9d97f": "Wartość planu",
+  "b1d68b370c5682b7": "Wszystkie plany",
+  "b2ca3def545a65c9": "Używa klucza API."
 }

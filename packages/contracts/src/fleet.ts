@@ -2,7 +2,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import type { McpServerConfig, McpServers, McpServerVariable } from "./agentTools.ts";
-import type { ServerSettings, TextGeneratorConfig } from "./settings.ts";
+import type { ClientSettings, ServerSettings, TextGeneratorConfig } from "./settings.ts";
 
 /**
  * Settings that mean the same on every machine. Every other setting is local-only: paths,
@@ -75,10 +75,105 @@ export const FLEET_PORTABLE_SETTINGS = [
   "forgeHostAccounts",
   "usageHistoryRetentionDays",
   "usagePriceOverrides",
+  "accountPlanPrices",
   "usageModelFilter",
   "textGenerators",
 ] as const satisfies ReadonlyArray<keyof ServerSettings>;
 export type FleetPortableSetting = (typeof FLEET_PORTABLE_SETTINGS)[number];
+
+/**
+ * Client preferences that mean the same on every device, carried as `/client/<name>` by the
+ * primary server's journal. Every other client setting stays on the device: microphones, browser
+ * profiles, OS permissions, per-device state, maps keyed by project or environment, and the legacy
+ * copies of settings the server now owns.
+ */
+export const FLEET_PORTABLE_CLIENT_SETTINGS = [
+  "notificationMode",
+  "inAppNotificationsEnabled",
+  "diffColorScheme",
+  "chatWidth",
+  "htmlPreviewWidth",
+  "usageLimitsShowUsed",
+  "effortDisplay",
+  "appearanceContrast",
+  "panelAnimationDurationMs",
+  "glassOpacity",
+  "browserDefaultViewport",
+  "browserDefaultZoomFactor",
+  "browserDefaultAppearance",
+  "browserRecordingFrameRate",
+  "browserRecordingShowKeyPresses",
+  "browserRecordingShowMousePresses",
+  "browserLinkTarget",
+  "browserSearchEngine",
+  "browserCustomSearchUrl",
+  "browserAutoShowFloatingPreview",
+  "confirmQuit",
+  "confirmThreadArchive",
+  "confirmTerminalClose",
+  "confirmThreadDelete",
+  "confirmThreadUnpin",
+  "diffFilesCollapsed",
+  "diffIgnoreWhitespace",
+  "diffLayout",
+  "environmentIdentificationMode",
+  "fontSizeInterface",
+  "fontSizePrompt",
+  "fontSizeCode",
+  "fontSizeTerminal",
+  "fontFamilyCode",
+  "fontFamilyComposer",
+  "fontFamilySans",
+  "fontFamilyTerminal",
+  "fontSmoothing",
+  "persistComposerContextStrip",
+  "pullRequestLinksOpenInApp",
+  "composerRichTextEnabled",
+  "sendShortcut",
+  "followUpBehavior",
+  "sideThreadOpenTarget",
+  "proactivePanelsEnabled",
+  "showSkillsInSlashMenu",
+  "boringSidebarEnabled",
+  "boringSidebarMultilineRows",
+  "threadPopoutWindowsEnabled",
+  "toolCallVisibility",
+  "screenReaderAnnouncements",
+  "screenReaderWindowTitle",
+  "threadDetailsUsageEnabled",
+  "threadDetailsItems",
+  "threadDetailsOrder",
+  "sidebarRowLayout",
+  "sidebarWorkingShelfEnabled",
+  "sidebarProjectGroupingMode",
+  "sidebarProjectSortOrder",
+  "sidebarThreadSortOrder",
+  "timestampFormat",
+  "voiceShortcutMode",
+  "readAloud",
+  "speechLanguage",
+  "speechTranslateToEnglish",
+  "speechCustomWords",
+  "speechSilenceFiltering",
+  "speechStreaming",
+  "speechRemoveFillerWords",
+  "speechPostProcessingPrompt",
+  "speechCorrectionWord",
+  "language",
+  "snapShotPlaySound",
+  "snapShotSound",
+  "snapShotFlash",
+  "snapShotAnimations",
+  "snapShotShortcut",
+  "wordWrap",
+  "mathRenderingEnabled",
+  "loadBalancingEnabled",
+] as const satisfies ReadonlyArray<keyof ClientSettings>;
+export type FleetPortableClientSetting = (typeof FLEET_PORTABLE_CLIENT_SETTINGS)[number];
+
+/** How the view, conflicts and target sets name a client setting: `client/<name>`. */
+export const fleetClientSettingName = <Name extends FleetPortableClientSetting>(name: Name) =>
+  `client/${name}` as const;
 
 const PORTABLE_URL_PROTOCOLS = new Set(["http:", "https:", "socks5:", "socks5h:"]);
 // WHATWG URLs print every IPv4 host in dotted decimal and every IPv6 host in brackets.
@@ -760,8 +855,19 @@ export const FleetView = Schema.Struct({
   fleetSettings: Schema.optional(Schema.Array(Schema.String)),
   /** The gated policy paths this machine may author now. */
   capabilities: Schema.optional(Schema.Struct({ targets: Schema.Boolean, client: Schema.Boolean })),
+  /**
+   * The client settings the fleet sets for this machine, decoded from the journal; no value means
+   * the default. A client that keeps its own value for one ignores it.
+   */
+  clientSettings: Schema.optional(
+    Schema.Array(Schema.Struct({ setting: Schema.String, value: Schema.optionalKey(Schema.Json) })),
+  ),
 });
 export type FleetView = typeof FleetView.Type;
+
+/** Whether this machine may author a gated policy path now; an older server's view says no. */
+export const fleetViewCapable = (view: FleetView, capability: "targets" | "client"): boolean =>
+  view.capabilities?.[capability] === true;
 
 /** Where the value a setting shows on this machine comes from. */
 export type FleetSettingProvenance =
@@ -823,12 +929,32 @@ export const FleetSetScopeInput = Schema.Struct({
 });
 export type FleetSetScopeInput = typeof FleetSetScopeInput.Type;
 
+/** A replicated setting by name, or a client setting as `client/<name>`. */
+const FleetTargetSetting = Schema.Union([
+  Schema.Literals(FLEET_PORTABLE_SETTINGS),
+  Schema.Literals(FLEET_PORTABLE_CLIENT_SETTINGS.map(fleetClientSettingName)),
+]);
+
 /** The machines, by fleet author, that skip the fleet's value for `setting`; empty for every machine. */
 export const FleetSetTargetsInput = Schema.Struct({
-  setting: Schema.Literals(FLEET_PORTABLE_SETTINGS),
+  setting: FleetTargetSetting,
   except: FleetTargetExclusions,
 });
 export type FleetSetTargetsInput = typeof FleetSetTargetsInput.Type;
+
+/**
+ * Client settings shared from this client: each goes to the fleet, or to this machine's own
+ * profile where it keeps its own value or the fleet's skips it. No value means the default.
+ */
+export const FleetSetClientSettingsInput = Schema.Struct({
+  edits: Schema.Array(
+    Schema.Struct({
+      setting: Schema.Literals(FLEET_PORTABLE_CLIENT_SETTINGS),
+      value: Schema.optionalKey(Schema.Json),
+    }),
+  ).check(Schema.isMaxLength(FLEET_PORTABLE_CLIENT_SETTINGS.length)),
+});
+export type FleetSetClientSettingsInput = typeof FleetSetClientSettingsInput.Type;
 
 export class FleetRpcError extends Schema.TaggedError<FleetRpcError>()("FleetRpcError", {
   reason: Schema.Literals(["not_member", "unknown_peer", "invalid", "recovering", "storage"]),

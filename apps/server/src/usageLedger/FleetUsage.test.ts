@@ -17,6 +17,7 @@ import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
 import * as FleetSync from "../fleet/FleetSync.ts";
 import * as Prices from "../routing/prices.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as FleetUsage from "./FleetUsage.ts";
 import * as LedgerUsage from "./LedgerUsage.ts";
 import * as UsageLedger from "./UsageLedger.ts";
@@ -208,7 +209,7 @@ const overview = (machine: Machine) =>
   Effect.gen(function* () {
     const usage = yield* LedgerUsage.make;
     return yield* usage.overview({ period: "365d", groupBy: "machine", bucket: "day" });
-  }).pipe(Effect.provide(machine.base));
+  }).pipe(Effect.provide(machine.base), Effect.provide(ServerSettings.layerTest()));
 
 const turnsByMachine = (result: FleetUsageOverview) =>
   Object.fromEntries(result.rows.map((row) => [row.key, row.turns]));

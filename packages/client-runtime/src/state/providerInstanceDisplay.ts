@@ -1,4 +1,5 @@
 import {
+  accountIdOfInstance,
   defaultInstanceIdForDriver,
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,
@@ -20,7 +21,10 @@ export function resolveProviderInstanceDisplayName(
   const trimmedSnapshotName = snapshot.displayName?.trim();
   const kindLabel = PROVIDER_DISPLAY_NAMES[snapshot.driver] ?? humanizeSlug(snapshot.driver);
   if (trimmedSnapshotName && trimmedSnapshotName !== kindLabel) return trimmedSnapshotName;
-  if (snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver)) {
+  if (
+    snapshot.instanceId !== defaultInstanceIdForDriver(snapshot.driver) &&
+    accountIdOfInstance(snapshot.instanceId) === undefined
+  ) {
     const humanized = humanizeSlug(snapshot.instanceId);
     if (humanized.length > 0) return humanized;
   }

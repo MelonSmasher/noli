@@ -22,11 +22,11 @@ export const FIRST_RUN_HARNESSES = [
 }>;
 export type FirstRunHarness = (typeof FIRST_RUN_HARNESSES)[number];
 
-// OpenCode stays out until it is a qualified harness: a fresh machine would install it unasked.
 const CLIENT_TOOL_ORDER: ReadonlyArray<ManagedToolKey> = [
   "claude-code",
   "codex",
   "antigravity",
+  "opencode",
   "gh",
   "glab",
 ];
@@ -89,8 +89,9 @@ export interface FirstRunClientRow {
 }
 
 /**
- * The clients step's rows. Harness clients start selected; `gh` and `glab` start selected only
- * once a forge account of their kind exists, since only those accounts need them.
+ * The clients step's rows. The three sign-in harnesses' clients start selected; `gh` and `glab`
+ * start selected only once a forge account of their kind exists, since only those accounts need
+ * them. OpenCode (about 274 MB) installs only on request: its custom endpoints are added in Settings.
  */
 export function clientRows(
   state: ManagedToolsState | null,
@@ -100,7 +101,11 @@ export function clientRows(
   if (state === null) return [];
   const forgeKinds = new Set(accounts.map((account) => account.kind));
   const preselected = (tool: ManagedToolKey) =>
-    tool === "gh" ? forgeKinds.has("github") : tool === "glab" ? forgeKinds.has("gitlab") : true;
+    tool === "gh"
+      ? forgeKinds.has("github")
+      : tool === "glab"
+        ? forgeKinds.has("gitlab")
+        : tool !== "opencode";
   return CLIENT_TOOL_ORDER.flatMap((tool) => {
     const status = state.tools.find((entry) => entry.tool === tool);
     if (status === undefined || !status.supported) return [];

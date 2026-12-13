@@ -480,6 +480,7 @@ import {
   FleetResolveConflictInput,
   FleetRpcError,
   FleetSetGrantInput,
+  FleetSetClientSettingsInput,
   FleetSetScopeInput,
   FleetSetTargetsInput,
   FleetView,
@@ -659,6 +660,7 @@ export const WS_METHODS = {
   fleetApproveKey: "fleet.approveKey",
   fleetSetScope: "fleet.setScope",
   fleetSetTargets: "fleet.setTargets",
+  fleetSetClientSettings: "fleet.setClientSettings",
   subscribeFleet: "subscribeFleet",
   accountsList: "accounts.list",
   accountsAdd: "accounts.add",
@@ -1119,6 +1121,12 @@ const WsFleetSetScopeRpc = Rpc.make(WS_METHODS.fleetSetScope, {
 /** Chooses the machines that skip the fleet's value for one replicated setting. */
 const WsFleetSetTargetsRpc = Rpc.make(WS_METHODS.fleetSetTargets, {
   payload: FleetSetTargetsInput,
+  error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
+});
+
+/** Shares client settings through this server's journal. */
+const WsFleetSetClientSettingsRpc = Rpc.make(WS_METHODS.fleetSetClientSettings, {
+  payload: FleetSetClientSettingsInput,
   error: Schema.Union([FleetRpcError, EnvironmentAuthorizationError]),
 });
 
@@ -2884,6 +2892,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsFleetApproveKeyRpc,
   WsFleetSetScopeRpc,
   WsFleetSetTargetsRpc,
+  WsFleetSetClientSettingsRpc,
   WsAccountsAddRpc,
   WsAccountsUpdateRpc,
   WsAccountsRemoveRpc,

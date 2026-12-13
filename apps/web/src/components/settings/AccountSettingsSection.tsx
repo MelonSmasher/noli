@@ -1,5 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AccountRecord, AccountRenewer, AccountState, EnvironmentId } from "@noli/contracts";
+import {
+  isAccountApiKeyKind,
+  type AccountRecord,
+  type AccountRenewer,
+  type AccountState,
+  type EnvironmentId,
+} from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import type { ReactNode } from "react";
@@ -11,6 +17,7 @@ import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { AccountCreditsRow } from "../../usageLedger/CreditBalances";
+import { AccountPlanPriceRow } from "../../usageLedger/AccountPlanPrice";
 
 const NO_GROUPING = { useGrouping: false } as const;
 
@@ -54,6 +61,12 @@ export function AccountSettingsSection({
     withdrawn: gt({ context: "account state" })`Withdrawn`,
   };
   const identity = [account.identity.email, account.identity.plan].filter(Boolean).join(" · ");
+  // An API key has nothing to sign in to and no refresh lease to renew.
+  const statusDescription = isAccountApiKeyKind(account.kind)
+    ? identity || gt`Uses an API key.`
+    : [identity || gt`Sign in to see the account and its plan.`, renewedBy]
+        .filter(Boolean)
+        .join(" · ");
   const save = (patch: Omit<Parameters<typeof update>[0]["input"], "id">) =>
     void update({ environmentId, input: { id: account.id, ...patch } });
   const commitInteger =
@@ -73,9 +86,7 @@ export function AccountSettingsSection({
     <SettingsSection title={gt({ context: "noun, a signed-in provider account" })`Account`}>
       <SettingsRow
         title={gt`Status`}
-        description={[identity || gt`Sign in to see the account and its plan.`, renewedBy]
-          .filter(Boolean)
-          .join(" · ")}
+        description={statusDescription}
         control={<span className="text-sm text-foreground">{stateLabels[account.state]}</span>}
       />
       {signIn}
@@ -137,6 +148,7 @@ export function AccountSettingsSection({
           </NumberField>
         }
       />
+      <AccountPlanPriceRow environmentId={environmentId} account={account} readOnly={readOnly} />
     </SettingsSection>
   );
 }

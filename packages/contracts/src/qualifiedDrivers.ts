@@ -2,7 +2,7 @@
  * Drivers Noli registers and offers. Upstream's other drivers stay in the tree but out of every
  * registry, picker and scanner, and a driver upstream adds later stays out until it is named here.
  */
-export const QUALIFIED_DRIVERS = ["claudeAgent", "codex", "antigravity"] as const;
+export const QUALIFIED_DRIVERS = ["claudeAgent", "codex", "antigravity", "opencode"] as const;
 export type QualifiedDriver = (typeof QUALIFIED_DRIVERS)[number];
 
 /** Test-only drivers, registered only while test drivers are enabled. */

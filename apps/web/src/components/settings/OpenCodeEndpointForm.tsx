@@ -250,7 +250,7 @@ export function EndpointAccountSection({
           : null,
       ]
         .filter(Boolean)
-        .join(" ")}
+        .join(" · ")}
       status={
         error ? (
           <span role="alert" className="text-destructive">

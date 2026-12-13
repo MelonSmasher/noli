@@ -26,7 +26,9 @@ import * as Schema from "effect/Schema";
 
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { sharedUsageOrigins } from "./FleetUsage.ts";
+import { planValues } from "./planValue.ts";
 
 const encodeOrigins = Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)));
 
@@ -187,6 +189,7 @@ const groupRows = (rows: ReadonlyArray<SummedRow>) => {
 export const make = Effect.gen(function* () {
   const { sql } = yield* FleetDatabase.FleetDatabase;
   const { author } = yield* FleetIdentity.FleetIdentity;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   /**
    * Sums per key and cost kind; `key` names the expression each table groups by. `origins` is the
@@ -262,6 +265,23 @@ export const make = Effect.gen(function* () {
       const hidden = ranked.slice(FLEET_USAGE_MAX_ROWS);
       const rest = emptyAccumulator();
       for (const [, group] of hidden) addAccumulator(rest, group);
+      const byAccount =
+        query.groupBy === "account"
+          ? byGroup
+          : groupRows(yield* summed(GROUP_COLUMNS.account, sinceMs, untilMs, origins));
+      const subscriptions = [...byAccount].flatMap(([key, group]) => {
+        const cost = group.costs.get("subscription_equiv");
+        if (key === null || cost === undefined) return [];
+        return [
+          {
+            accountId: String(key),
+            turns: cost.turns,
+            valueMicros: cost.costMicros,
+            partial: cost.partialTurns > 0 || cost.unpricedTurns > 0,
+          },
+        ];
+      });
+      const { accountPlanPrices } = yield* serverSettings.getSettings;
 
       return {
         sinceMs,
@@ -279,11 +299,16 @@ export const make = Effect.gen(function* () {
             ...summaryOf(bucket),
           }))
           .toSorted((left, right) => left.startMs - right.startMs),
+        planValues: planValues(subscriptions, accountPlanPrices, untilMs - sinceMs),
       } satisfies FleetUsageOverview;
     },
     Effect.catchTags({
       SqlError: (cause) =>
         Effect.logWarning("usage-ledger.read-failed", { cause }).pipe(
+          Effect.andThen(Effect.fail(new FleetUsageError({ reason: "storage" }))),
+        ),
+      ServerSettingsError: (cause) =>
+        Effect.logWarning("usage-ledger.settings-read-failed", { cause }).pipe(
           Effect.andThen(Effect.fail(new FleetUsageError({ reason: "storage" }))),
         ),
     }),

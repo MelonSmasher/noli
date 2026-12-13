@@ -20597,5 +20597,14 @@
     "."
   ],
   "4811262c294ce7d5": "Refresh models",
-  "0d514a08dec77d1b": "Reads the token counts in its usage database, in the home Noli manages for it."
+  "0d514a08dec77d1b": "Reads the token counts in its usage database, in the home Noli manages for it.",
+  "cba77c4627facf1f": "Monthly plan price",
+  "0f90fd428e5949d9": "What this plan costs each month. The Ledger compares it with what the account's turns would cost at API prices. Leave empty to skip.",
+  "f7b9c03424611476": "No plan price set",
+  "0cccc3907333bf4e": ["Unknown value of ", ["price"], "/mo"],
+  "647d72a0e5696974": ["At least ", ["ratio"], "x of ", ["price"], "/mo"],
+  "e614061f408a4da2": [["ratio"], "x of ", ["price"], "/mo"],
+  "cbe588a87da9d97f": "Plan value",
+  "b1d68b370c5682b7": "All plans",
+  "b2ca3def545a65c9": "Uses an API key."
 }

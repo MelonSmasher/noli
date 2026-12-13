@@ -1,6 +1,6 @@
 # What an agent can reach
 
-An agent in Noli is the vendor's own client, Claude Code, Codex or Antigravity, running as your user. The commands it runs (shell commands, scripts, tests) run with your user's permissions. This page says which sign-in material those commands can see and how long it works.
+An agent in Noli is the vendor's own client, Claude Code, Codex, Antigravity or OpenCode, running as your user. The commands it runs (shell commands, scripts, tests) run with your user's permissions. This page says which sign-in material those commands can see and how long it works.
 
 ## What does Noli keep from agents?
 

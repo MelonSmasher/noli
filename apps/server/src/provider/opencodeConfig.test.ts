@@ -35,6 +35,7 @@ const HOST = {
   OPENCODE_API_KEY: "ambient",
   opencode_server_password: "ambient",
   NOLI_OC_KEY: KEY,
+  BUN_BE_BUN: "1",
 };
 
 const launch = (environment: NodeJS.ProcessEnv = HOST) =>
@@ -75,7 +76,7 @@ describe("opencodeLaunchConfig", () => {
     ]);
   });
 
-  it("drops ambient OpenCode variables and the key, keeps the rest, and isolates every home", () => {
+  it("drops ambient OpenCode variables, BUN_BE_BUN and the key, keeps the rest, and isolates every home", () => {
     const { env } = launch();
     expect(
       Object.keys(env)
@@ -93,6 +94,7 @@ describe("opencodeLaunchConfig", () => {
       expect(env[key]).toBe("1");
     }
     expect(env).not.toHaveProperty("NOLI_OC_KEY");
+    expect(env).not.toHaveProperty("BUN_BE_BUN");
     expect(Object.values(env)).not.toContain(KEY);
     expect(env).toMatchObject({
       PATH: "/usr/bin",

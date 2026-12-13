@@ -672,6 +672,8 @@ export const UsageModelPriceOverride = Schema.Struct({
 });
 export type UsageModelPriceOverride = typeof UsageModelPriceOverride.Type;
 
+export const AccountPlanPrice = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0));
+
 export const makeBinaryPathSetting = (fallback: string) =>
   TrimmedString.pipe(
     Schema.decodeTo(
@@ -1704,6 +1706,11 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
 
+  /** Monthly plan price in US dollars per subscription account, for the Ledger's plan value. */
+  accountPlanPrices: Schema.Record(AccountId, AccountPlanPrice).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
   /** MCP servers Noli adds to every provider session, keyed by server name. */
@@ -2366,6 +2373,8 @@ export const ServerSettingsPatch = Schema.Struct({
   usageModelAliases: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(TrimmedNonEmptyString)),
   ),
+  // Merge per account; null removes a price.
+  accountPlanPrices: Schema.optionalKey(Schema.Record(AccountId, Schema.NullOr(AccountPlanPrice))),
   /**
    * Each entry replaces one server; `null` removes it. A sensitive variable
    * sent back with `valueRedacted` and no value keeps its stored secret.

@@ -31,7 +31,7 @@ export function opencodeLaunchConfig(input: {
   readonly account: OpenCodeEndpointAccount;
   readonly model: string;
   readonly home: OpenCodeManagedHome;
-  /** The host environment; its `OPENCODE_*` variables are dropped. */
+  /** The host environment; its `OPENCODE_*` variables and `BUN_BE_BUN` are dropped. */
   readonly environment: NodeJS.ProcessEnv;
 }): OpenCodeLaunchConfig {
   const { account, model, home } = input;
@@ -58,7 +58,13 @@ export function opencodeLaunchConfig(input: {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(input.environment)) {
     const upper = key.toUpperCase();
-    if (value === undefined || upper.startsWith("OPENCODE_") || upper === OPENCODE_KEY_VARIABLE) {
+    // OpenCode ships as a compiled Bun binary; with BUN_BE_BUN set it runs as plain `bun` instead.
+    if (
+      value === undefined ||
+      upper.startsWith("OPENCODE_") ||
+      upper === OPENCODE_KEY_VARIABLE ||
+      key === "BUN_BE_BUN"
+    ) {
       continue;
     }
     env[key] = value;

@@ -47,7 +47,11 @@ it("shows an unpriced cost as unknown and a partly priced one as a floor, never 
     points: [{ startMs: 0, ...unpriced }],
   };
   await using screen = await render(
-    <LedgerUsageView overview={overview} labelOf={(key) => key ?? "Not recorded"} />,
+    <LedgerUsageView
+      overview={overview}
+      labelOf={(key) => key ?? "Not recorded"}
+      accountLabelOf={(id) => id}
+    />,
     { router: false },
   );
 
@@ -73,4 +77,74 @@ it("shows an unpriced cost as unknown and a partly priced one as a floor, never 
     "At least $1.25",
   ]);
   expect(screen.container.textContent).not.toContain("$0");
+});
+
+it("shows each plan's value against its price, a floor when partly priced, and the total", async () => {
+  const subscription = summary({
+    costs: [{ kind: "subscription_equiv", turns: 1, costMicros: 1_000_000, partial: false }],
+  });
+  const overview: FleetUsageOverview = {
+    sinceMs: 0,
+    untilMs: 30 * 24 * 60 * 60 * 1000,
+    localMachine: "author-1",
+    totals: subscription,
+    rows: [{ key: "author-1", ...subscription }],
+    rest: null,
+    points: [{ startMs: 0, ...subscription }],
+    planValues: {
+      accounts: [
+        {
+          accountId: "max",
+          turns: 4,
+          monthlyPriceUsd: 200,
+          valueMicros: 460_000_000,
+          ratio: 2.34,
+          partial: false,
+        },
+        {
+          accountId: "pro",
+          turns: 2,
+          monthlyPriceUsd: 20,
+          valueMicros: 10_000_000,
+          ratio: 0.51,
+          partial: true,
+        },
+        {
+          accountId: "plus",
+          turns: 1,
+          monthlyPriceUsd: 20,
+          valueMicros: null,
+          ratio: null,
+          partial: true,
+        },
+      ],
+      total: { monthlyPriceUsd: 240, valueMicros: 470_000_000, ratio: 1.96, partial: true },
+    },
+  };
+  const labels: Record<string, string> = {
+    max: "Claude Max",
+    pro: "Codex Pro",
+    plus: "Codex Plus",
+  };
+  await using screen = await render(
+    <LedgerUsageView
+      overview={overview}
+      labelOf={(key) => key ?? "Not recorded"}
+      accountLabelOf={(id) => labels[id] ?? id}
+    />,
+    { router: false },
+  );
+
+  const strip = screen.getByRole("region", { name: "Plan value" });
+  await expect.element(strip).toBeVisible();
+  expect(
+    Array.from(strip.element().querySelectorAll("li"), (item) =>
+      Array.from(item.children, (cell) => cell.textContent),
+    ),
+  ).toEqual([
+    ["Claude Max", "2.3x of $200.00/mo"],
+    ["Codex Pro", "At least 0.5x of $20.00/mo"],
+    ["Codex Plus", "Unknown value of $20.00/mo"],
+    ["All plans", "At least 2.0x of $240.00/mo"],
+  ]);
 });

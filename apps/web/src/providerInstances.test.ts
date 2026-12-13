@@ -342,3 +342,16 @@ describe("resolveDefaultProviderModelSelection", () => {
     ).toBeNull();
   });
 });
+
+describe("deriveProviderInstanceEntries", () => {
+  it("names an account's instance after the harness, never after its account id", () => {
+    const [entry] = deriveProviderInstanceEntries([
+      provider({
+        provider: ProviderDriverKind.make("opencode"),
+        instanceId: "account-bdcaadca-d0a7-41ac-bc63-7893fed88909",
+        displayName: "OpenCode",
+      }),
+    ]);
+    expect(entry?.displayName).toBe("OpenCode");
+  });
+});

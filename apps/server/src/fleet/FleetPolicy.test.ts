@@ -400,6 +400,63 @@ it.effect("a theme's machines move with when it was set", () =>
   ),
 );
 
+const clientOn = (machine: Machine) =>
+  machine.policy.snapshot.pipe(Effect.map(FleetPolicy.appliedClientSettings));
+
+it.effect(
+  "a client setting waits for every member to understand it, then follows the fleet's machines",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const a = yield* start("mesh-a", seedOf(1));
+        const b = yield* start("mesh-b", seedOf(2));
+        yield* join(a, [b]);
+        yield* a.policy.advertise("mesh-b", ["targets"]);
+        const refused = yield* Effect.flip(
+          a.policy.setClientSettings([{ setting: "confirmQuit", value: "hold" }]),
+        );
+        assert.strictEqual(refused.reason, "invalid");
+        assert.strictEqual(refused.capability, "client");
+        assert.deepEqual(yield* policyKeys(a), []);
+
+        yield* pairAll([a, b]);
+        yield* sync(a, b);
+        yield* a.policy.setClientSettings([
+          { setting: "confirmQuit", value: "hold" },
+          { setting: "browserDefaultZoomFactor", value: 1.25 },
+        ]);
+        // The value already in effect is not signed again.
+        yield* a.policy.setClientSettings([{ setting: "confirmQuit", value: "hold" }]);
+        assert.deepEqual(yield* policyKeys(a), [
+          "/client/confirmQuit",
+          "/client/browserDefaultZoomFactor",
+        ]);
+        yield* sync(a, b);
+        assert.deepEqual(yield* clientOn(b), [
+          { setting: "browserDefaultZoomFactor", value: 1.25 },
+          { setting: "confirmQuit", value: "hold" },
+        ]);
+
+        // A value that is not the setting's is refused before anything is signed.
+        const invalid = yield* Effect.flip(
+          a.policy.setClientSettings([{ setting: "confirmQuit", value: "sometimes" }]),
+        );
+        assert.strictEqual(invalid.reason, "invalid");
+
+        yield* a.policy.setTargets({ setting: "client/confirmQuit", except: [b.identity.author] });
+        yield* sync(a, b);
+        assert.deepEqual(yield* clientOn(b), [
+          { setting: "browserDefaultZoomFactor", value: 1.25 },
+        ]);
+        // An excluded machine's edit stays its own.
+        yield* b.policy.setClientSettings([{ setting: "confirmQuit", value: "direct" }]);
+        yield* sync(a, b);
+        assert.deepEqual((yield* clientOn(b)).at(-1), { setting: "confirmQuit", value: "direct" });
+        assert.deepEqual((yield* clientOn(a)).at(-1), { setting: "confirmQuit", value: "hold" });
+      }),
+    ),
+);
+
 it.effect("concurrent target edits stay a visible conflict and leave every machine included", () =>
   Effect.scoped(
     Effect.gen(function* () {

@@ -242,6 +242,7 @@ const offered = (state: ManagedToolsState) =>
 describe("ManagedTools", () => {
   it.effect("leaves out a tool whose driver is not qualified, and refuses to install it", () => {
     const harness = makeHarness({ published: release("0.177.3") });
+    const qualified = (driver: string) => isQualifiedDriver(driver) && driver !== "opencode";
     return Effect.gen(function* () {
       const tools = yield* ManagedTools.ManagedTools;
       yield* TestClock.adjust("1 minute");
@@ -255,12 +256,11 @@ describe("ManagedTools", () => {
         code: "unsupported",
       });
       expect(harness.installs).toBe(0);
-    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: true })));
+    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: true }, qualified)));
   });
 
   it.effect("lists and checks the tool once its driver is qualified", () => {
     const harness = makeHarness();
-    const qualified = (driver: string) => isQualifiedDriver(driver) || driver === "opencode";
     return Effect.gen(function* () {
       const tools = yield* ManagedTools.ManagedTools;
       const state = yield* tools.snapshot;
@@ -273,7 +273,7 @@ describe("ManagedTools", () => {
         current.tools.some((tool) => tool.tool === "opencode" && tool.checkedAt !== null),
       );
       expect(harness.opencodeChecks).toBe(1);
-    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: false }, qualified)));
+    }).pipe(Effect.provide(layerFor(harness, { managedToolChecks: false })));
   });
 
   it.effect("with automatic checks off, nothing reaches the publishers", () => {

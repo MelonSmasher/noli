@@ -8465,11 +8465,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       projection = applyToProjection(projection, event);
     }
-    const ownSelection = yield* unpinRoutedThreadPick(
-      command,
-      command.modelSelection ?? projection.thread.modelSelection,
-      projection.thread,
-    );
+    const requestedSelection = command.modelSelection ?? projection.thread.modelSelection;
+    // A thread created by this command is not stored yet, and has no first run to read.
+    const ownSelection =
+      projection.runs.length === 0
+        ? requestedSelection
+        : yield* unpinRoutedThreadPick(command, requestedSelection, projection.thread);
     const runPrewalk =
       command.prewalk ??
       (command.planFirst === true && preRouted === undefined

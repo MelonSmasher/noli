@@ -3,8 +3,13 @@ import {
   type EnvironmentId,
   FLEET_PORTABLE_SETTINGS,
   type FleetConflictView,
+  type FleetPortableClientSetting,
   type FleetPortableSetting,
+  type FleetSetTargetsInput,
+  type FleetSettingProvenance,
+  fleetClientSettingName,
   fleetSettingProvenance,
+  fleetViewCapable,
   type FleetView,
   type ServerSettings,
 } from "@noli/contracts";
@@ -13,7 +18,15 @@ import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 
+import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { fleet, fleetViewAtomFor } from "~/mesh/fleet";
+import {
+  FLEET_CLIENT_PINS_STORAGE_KEY,
+  FleetClientPins,
+  NO_FLEET_CLIENT_PINS,
+  fleetClientSettingsOfRow,
+  setClientSettingsPinned,
+} from "~/mesh/fleetClientSettings";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -69,6 +82,47 @@ function MachineOnlyMarker({ environmentId }: { readonly environmentId: Environm
   );
 }
 
+/**
+ * The marker for a settings row that edits shared client settings, found by the row's search id.
+ * Keeping this machine's value pins it on this device; the fleet's value never replaces it.
+ */
+export function FleetClientScopeMarker({ rowId }: { readonly rowId: string | undefined }) {
+  const environmentId = usePrimaryEnvironmentId();
+  const settings = fleetClientSettingsOfRow(rowId);
+  if (environmentId === null || settings === undefined) return null;
+  return <ClientScopeMarker environmentId={environmentId} settings={settings} />;
+}
+
+function ClientScopeMarker({
+  environmentId,
+  settings,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly settings: readonly FleetPortableClientSetting[];
+}) {
+  const view = useFleetView(environmentId);
+  const [pins] = useLocalStorage(
+    FLEET_CLIENT_PINS_STORAGE_KEY,
+    NO_FLEET_CLIENT_PINS,
+    FleetClientPins,
+  );
+  const [first] = settings;
+  if (view === null || view.status.group === null || first === undefined) return null;
+  const setting = fleetClientSettingName(first);
+  const pinned = settings.some((name) => pins.pinned.includes(name));
+  return (
+    <ScopeMenu
+      environmentId={environmentId}
+      view={view}
+      setting={setting}
+      provenance={pinned ? "override" : fleetSettingProvenance(view, setting, UNKNOWN_LOCAL_STATE)}
+      capable={fleetViewCapable(view, "targets") && fleetViewCapable(view, "client")}
+      switchDisabled={false}
+      onSwitch={(overridden) => setClientSettingsPinned(settings, !overridden)}
+    />
+  );
+}
+
 function ScopeMarker({
   environmentId,
   setting,
@@ -76,16 +130,53 @@ function ScopeMarker({
   readonly environmentId: EnvironmentId;
   readonly setting: FleetPortableSetting;
 }) {
-  const gt = useGT();
   const view = useFleetView(environmentId);
   const canSwitch = useAtomValue(fleet.setScope.permissionAtom(environmentId));
   const setScope = useAtomCommand(fleet.setScope);
   const [pending, setPending] = useState(false);
+  if (view === null || view.status.group === null) return null;
+  return (
+    <ScopeMenu
+      environmentId={environmentId}
+      view={view}
+      setting={setting}
+      provenance={fleetSettingProvenance(view, setting, UNKNOWN_LOCAL_STATE)}
+      capable={view.capabilities?.targets === true}
+      switchDisabled={pending || !canSwitch}
+      onSwitch={async (overridden) => {
+        setPending(true);
+        await setScope({
+          environmentId,
+          input: { setting, scope: overridden ? "fleet" : "machine" },
+        });
+        setPending(false);
+      }}
+    />
+  );
+}
+
+function ScopeMenu({
+  environmentId,
+  view,
+  setting,
+  provenance,
+  capable,
+  switchDisabled,
+  onSwitch,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly view: FleetView;
+  readonly setting: FleetSetTargetsInput["setting"];
+  readonly provenance: FleetSettingProvenance;
+  /** Whether the machines a value applies to can be chosen now. */
+  readonly capable: boolean;
+  readonly switchDisabled: boolean;
+  /** Keeps this machine's value, or with `overridden` returns to the fleet's. */
+  readonly onSwitch: (overridden: boolean) => void;
+}) {
+  const gt = useGT();
   const [machinesOpen, setMachinesOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  if (view === null || view.status.group === null) return null;
-  const provenance = fleetSettingProvenance(view, setting, UNKNOWN_LOCAL_STATE);
-  const capable = view.capabilities?.targets === true;
   const conflict =
     provenance === "conflict"
       ? view.conflicts.find(
@@ -133,17 +224,7 @@ function ScopeMarker({
         <MenuPopup align="start">
           {conflict === undefined ? null : <ConflictLink conflict={conflict} />}
           {provenance === "not-applied" ? null : (
-            <MenuItem
-              disabled={pending || !canSwitch}
-              onClick={async () => {
-                setPending(true);
-                await setScope({
-                  environmentId,
-                  input: { setting, scope: overridden ? "fleet" : "machine" },
-                });
-                setPending(false);
-              }}
-            >
+            <MenuItem disabled={switchDisabled} onClick={() => onSwitch(overridden)}>
               {overridden ? gt`Use fleet value` : gt`Keep this machine's value`}
             </MenuItem>
           )}

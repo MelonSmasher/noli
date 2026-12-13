@@ -108,13 +108,14 @@ const drivers = (harnesses: ReadonlyArray<{ readonly driver: string }>) =>
   harnesses.map((harness) => harness.driver);
 
 describe("a fresh machine", () => {
-  it("adds an account for every harness and selects every agent client, but not gh, glab or OpenCode", () => {
+  it("adds an account for the three sign-in harnesses and selects their clients, but not OpenCode, gh or glab", () => {
     expect(drivers(harnessesToAdd([], allowAll))).toEqual(["claudeAgent", "codex", "antigravity"]);
     const rows = clientRows({ automaticChecks: true, tools: ALL_TOOLS }, [], NO_FIRST_RUN_CHOICES);
     expect(rows.map((row) => [row.tool, row.selected])).toEqual([
       ["claude-code", true],
       ["codex", true],
       ["antigravity", true],
+      ["opencode", false],
       ["gh", false],
       ["glab", false],
     ]);
@@ -123,6 +124,15 @@ describe("a fresh machine", () => {
       "codex",
       "antigravity",
     ]);
+  });
+
+  it("installs OpenCode only when checked, and never offers an OpenCode account", () => {
+    const rows = clientRows({ automaticChecks: true, tools: ALL_TOOLS }, [], {
+      meshSkipped: false,
+      tools: { opencode: true },
+    });
+    expect(clientsToInstall(rows).map((row) => row.tool)).toContain("opencode");
+    expect(harnessToAddFor("opencode", harnessesToAdd([], allowAll))).toBeNull();
   });
 
   it("waits for the provider list before offering any account", () => {

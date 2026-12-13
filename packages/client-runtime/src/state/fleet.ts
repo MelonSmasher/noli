@@ -38,5 +38,9 @@ export function createFleetEnvironmentAtoms<R, E>(
       label: "environment-data:fleet:set-targets",
       tag: WS_METHODS.fleetSetTargets,
     }),
+    setClientSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:fleet:set-client-settings",
+      tag: WS_METHODS.fleetSetClientSettings,
+    }),
   };
 }

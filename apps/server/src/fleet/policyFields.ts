@@ -1,6 +1,8 @@
 import {
+  ClientSettingsSchema,
   type FleetOperation,
   FLEET_POLICY_DOMAIN,
+  FLEET_PORTABLE_CLIENT_SETTINGS,
   FLEET_PORTABLE_SETTINGS,
   type FleetPortableSetting,
   type McpServerConfig,
@@ -22,8 +24,12 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 type SettingName = keyof typeof ServerSettings.fields;
+type ClientSettingName = keyof typeof ClientSettingsSchema.fields;
 
 export const PORTABLE_POLICY_FIELDS: ReadonlySet<SettingName> = new Set(FLEET_PORTABLE_SETTINGS);
+const PORTABLE_CLIENT_FIELDS: ReadonlySet<ClientSettingName> = new Set(
+  FLEET_PORTABLE_CLIENT_SETTINGS,
+);
 
 const MAX_POINTER_PARTS = 3;
 const MAX_POINTER_PART_BYTES = 512;
@@ -47,25 +53,57 @@ export const encodePolicyPointer = (parts: ReadonlyArray<string>): string =>
 const isSettingName = (name: string): name is SettingName =>
   Object.hasOwn(ServerSettings.fields, name);
 
-export type PolicyFieldClass = "portable" | "local_only" | "targets" | "unknown";
+const isClientSettingName = (name: string): name is ClientSettingName =>
+  Object.hasOwn(ClientSettingsSchema.fields, name);
+
+export type PolicyFieldClass =
+  | "portable"
+  | "local_only"
+  | "targets"
+  | "client"
+  | "client_targets"
+  | "unknown";
 
 /**
- * `unknown` is a well-formed canonical pointer this version does not know, such as a setting a
- * newer machine added: its operations are kept and forwarded, never applied or authored here.
- * `targets` is `/targets/<portable setting>`, the machines that skip the fleet's value.
- * `undefined` is a malformed or non-canonical pointer.
+ * `unknown` is a well-formed pointer this version does not know: kept and forwarded, never applied
+ * or authored here. `targets` is `/targets/<portable setting>`; `client` is `/client/<portable
+ * client setting>` and `client_targets` its `/targets/client/<name>`. `undefined` is malformed.
  */
 export const policyFieldClass = (field: string): PolicyFieldClass | undefined => {
   const parts = parsePolicyPointer(field);
   if (parts === undefined || encodePolicyPointer(parts) !== field) return undefined;
-  const [name, setting] = parts;
+  const [name, setting, clientSetting] = parts;
   if (parts.length === 1 && name !== undefined && isSettingName(name)) {
     return PORTABLE_POLICY_FIELDS.has(name) ? "portable" : "local_only";
   }
   if (parts.length === 2 && name === "targets" && setting !== undefined && isSettingName(setting)) {
     return PORTABLE_POLICY_FIELDS.has(setting) ? "targets" : "local_only";
   }
+  if (
+    parts.length === 2 &&
+    name === "client" &&
+    setting !== undefined &&
+    isClientSettingName(setting)
+  ) {
+    return PORTABLE_CLIENT_FIELDS.has(setting) ? "client" : "local_only";
+  }
+  if (
+    parts.length === 3 &&
+    name === "targets" &&
+    setting === "client" &&
+    clientSetting !== undefined &&
+    isClientSettingName(clientSetting)
+  ) {
+    return PORTABLE_CLIENT_FIELDS.has(clientSetting) ? "client_targets" : "local_only";
+  }
   return "unknown";
+};
+
+/** The client setting a `client` or `client_targets` field names. */
+export const clientSettingOfField = (field: string): string | undefined => {
+  const fieldClass = policyFieldClass(field);
+  if (fieldClass !== "client" && fieldClass !== "client_targets") return undefined;
+  return parsePolicyPointer(field)?.at(-1);
 };
 
 type SettingCodec = Schema.Codec<unknown, unknown>;
@@ -97,29 +135,63 @@ const fromJournalText = (value: unknown): { readonly value: unknown } | undefine
   }
 };
 
+interface JournalCodec {
+  readonly decode: (value: unknown) => Exit.Exit<unknown, Schema.SchemaError>;
+  readonly encode: (value: unknown) => Exit.Exit<unknown, Schema.SchemaError>;
+  /** The setting's own JSON form of a journal value, without the text wrapper. */
+  readonly unwrap: (value: unknown) => unknown;
+}
+
+const journalCodec = (codec: SettingCodec): JournalCodec => {
+  const decode = Schema.decodeUnknownExit(codec);
+  const encode = Schema.encodeUnknownExit(codec);
+  // A setting whose own value looks like a wrapper still decodes as itself.
+  const unwrap = (value: unknown): unknown => {
+    const wrapped = fromJournalText(value);
+    return wrapped !== undefined && Exit.isSuccess(decode(wrapped.value)) ? wrapped.value : value;
+  };
+  return {
+    decode: (value) => decode(unwrap(value)),
+    encode: (value) => Exit.map(encode(value), toJournal),
+    unwrap,
+  };
+};
+
 const portableCodecs = new Map(
-  [...PORTABLE_POLICY_FIELDS].map((name) => {
-    const codec = ServerSettings.fields[name] as SettingCodec;
-    const decode = Schema.decodeUnknownExit(codec);
-    const encode = Schema.encodeUnknownExit(codec);
-    return [
-      name,
-      {
-        // A setting whose own value looks like a wrapper still decodes as itself.
-        decode: (value: unknown) => {
-          const wrapped = fromJournalText(value);
-          const unwrapped = wrapped === undefined ? undefined : decode(wrapped.value);
-          return unwrapped !== undefined && Exit.isSuccess(unwrapped) ? unwrapped : decode(value);
-        },
-        encode: (value: unknown) => Exit.map(encode(value), toJournal),
-      },
-    ];
-  }),
+  [...PORTABLE_POLICY_FIELDS].map((name) => [
+    name,
+    journalCodec(ServerSettings.fields[name] as SettingCodec),
+  ]),
+);
+
+const clientCodecs = new Map<string, JournalCodec>(
+  [...PORTABLE_CLIENT_FIELDS].map((name) => [
+    name,
+    journalCodec(ClientSettingsSchema.fields[name] as SettingCodec),
+  ]),
 );
 
 const settingValueValid = (name: SettingName, value: unknown): boolean => {
   const codec = portableCodecs.get(name);
   return codec !== undefined && Exit.isSuccess(codec.decode(value));
+};
+
+/** A client setting's JSON value as the journal carries it; `undefined` when it does not decode. */
+export const encodeClientPolicySetting = (name: string, value: unknown): unknown =>
+  clientPolicyJson(name, value) === undefined ? undefined : toJournal(value);
+
+/**
+ * A replicated client value as clients store it, the client setting's JSON form; `undefined`
+ * when it does not decode as that setting here.
+ */
+export const clientPolicyJson = (
+  name: string,
+  value: unknown,
+): { readonly value: unknown } | undefined => {
+  const codec = clientCodecs.get(name);
+  if (codec === undefined) return undefined;
+  const json = codec.unwrap(value);
+  return Exit.isSuccess(codec.decode(json)) ? { value: json } : undefined;
 };
 
 /**
@@ -277,10 +349,9 @@ export const decodePolicySetting = (
 };
 
 /**
- * The replicated shape check for one policy operation by `author`. A known field must be
- * portable, canonical and decode as its setting; an unknown field is checked for profile and
- * portability only. A machine profile is written only by that machine. A target set lives only
- * in the fleet profile and is either a set of machines or `default`, every machine.
+ * The replicated shape check for one policy operation by `author`. A known field must be portable
+ * and decode as its setting or client setting; a machine profile is written only by its machine;
+ * a target set lives only in the fleet profile. An unknown field is checked for portability only.
  */
 export const validPolicyOperation = (
   op: Pick<FleetOperation, "domain" | "key" | "payload">,
@@ -301,11 +372,18 @@ export const validPolicyOperation = (
   }
   const fieldClass = policyFieldClass(op.key);
   if (fieldClass === "unknown") return true;
-  if (fieldClass === "targets") {
+  if (fieldClass === "targets" || fieldClass === "client_targets") {
     return (
       profile === "fleet" &&
       (desired.mode === "default" ||
         (desired.mode === "set" && Exit.isSuccess(decodeFleetTargetsValue(desired.value))))
+    );
+  }
+  if (fieldClass === "client") {
+    const name = clientSettingOfField(op.key);
+    return (
+      desired.mode !== "set" ||
+      (name !== undefined && clientPolicyJson(name, desired.value) !== undefined)
     );
   }
   if (fieldClass !== "portable") return false;

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, FleetPortableSetting, FleetView } from "@noli/contracts";
+import type { EnvironmentId, FleetSetTargetsInput, FleetView } from "@noli/contracts";
 import { useGT } from "gt-react";
 import { type RefObject, useState } from "react";
 
@@ -41,7 +41,7 @@ export function FleetTargetsPopover({
 }: {
   readonly environmentId: EnvironmentId;
   readonly view: FleetView;
-  readonly setting: FleetPortableSetting;
+  readonly setting: FleetSetTargetsInput["setting"];
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly anchor: RefObject<HTMLElement | null>;

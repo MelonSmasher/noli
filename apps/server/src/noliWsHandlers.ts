@@ -55,6 +55,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
         Effect.flatMap((shown) => fleetSync.setScope(input, shown)),
       ),
     [WS_METHODS.fleetSetTargets]: (input) => fleetPolicy.setTargets(input),
+    [WS_METHODS.fleetSetClientSettings]: ({ edits }) => fleetPolicy.setClientSettings(edits),
     [WS_METHODS.accountsAdd]: (input) =>
       accountStore.add(input).pipe(
         Effect.catchTags({

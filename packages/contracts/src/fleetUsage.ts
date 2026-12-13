@@ -100,6 +100,36 @@ export const FleetUsagePoint = Schema.Struct({
 });
 export type FleetUsagePoint = typeof FleetUsagePoint.Type;
 
+const PlanValueFields = {
+  /** The monthly plan price set in settings, in US dollars; null when none is set. */
+  monthlyPriceUsd: Schema.NullOr(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0))),
+  /** Known subscription value over the period, in millionths of a dollar; null if none is known. */
+  valueMicros: Schema.NullOr(NonNegativeInt),
+  /**
+   * The known value over the monthly price prorated to the period; null without a price or a
+   * known value.
+   */
+  ratio: Schema.NullOr(Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0))),
+  /** Some turns are unpriced or priced from incomplete counts: the true value and ratio are higher. */
+  partial: Schema.Boolean,
+};
+
+/** What one subscription account's turns over the period would have cost at API prices. */
+export const FleetUsagePlanValue = Schema.Struct({
+  accountId: Schema.String.check(Schema.isMaxLength(512)),
+  turns: NonNegativeInt,
+  ...PlanValueFields,
+});
+export type FleetUsagePlanValue = typeof FleetUsagePlanValue.Type;
+
+export const FleetUsagePlanValues = Schema.Struct({
+  /** Accounts with subscription turns in the period, by known value, largest first. */
+  accounts: Schema.Array(FleetUsagePlanValue),
+  /** Over every account; null unless every account has a price. */
+  total: Schema.NullOr(Schema.Struct(PlanValueFields)),
+});
+export type FleetUsagePlanValues = typeof FleetUsagePlanValues.Type;
+
 export const FLEET_USAGE_MAX_ROWS = 200;
 
 export const FleetUsageOverview = Schema.Struct({
@@ -113,6 +143,8 @@ export const FleetUsageOverview = Schema.Struct({
   /** The groups past the cap, summed, so the rows and this add up to the totals. */
   rest: Schema.NullOr(Schema.Struct({ groups: NonNegativeInt, ...summaryFields })),
   points: Schema.Array(FleetUsagePoint),
+  /** Absent from servers older than plan prices. */
+  planValues: Schema.optionalKey(FleetUsagePlanValues),
 });
 export type FleetUsageOverview = typeof FleetUsageOverview.Type;
 

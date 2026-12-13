@@ -18,7 +18,7 @@ import { WorkspacePageContainer, type WorkspacePageWidth } from "../WorkspacePag
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { FleetScopeMarker } from "./FleetScopeMarker";
+import { FleetClientScopeMarker, FleetScopeMarker } from "./FleetScopeMarker";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import {
@@ -532,7 +532,11 @@ export function SettingsRow({
                 {renderedInheritance}
               </span>
             ) : null}
-            {showsFleetScope ? <FleetScopeMarker settingKeys={settingKeys} /> : null}
+            {showsFleetScope ? (
+              <FleetScopeMarker settingKeys={settingKeys} />
+            ) : isProjectScope ? null : (
+              <FleetClientScopeMarker rowId={rowProps.id} />
+            )}
           </div>
           {description ? (
             <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">

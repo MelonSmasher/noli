@@ -16,7 +16,9 @@ import {
 import { applyPolicySnapshot } from "./FleetPolicy.ts";
 import {
   PORTABLE_POLICY_FIELDS,
+  clientPolicyJson,
   decodePolicySetting,
+  encodeClientPolicySetting,
   encodePolicyPointer,
   encodePolicySetting,
   parsePolicyPointer,
@@ -29,6 +31,8 @@ const policyOp = (key: string, desired: unknown, profile = "fleet") => ({
   key,
   payload: { profile, desired } as never,
 });
+
+const set = (value: unknown) => ({ mode: "set", value });
 
 // Authored by machine `m1`.
 const validPolicyOperation = (op: Pick<FleetOperation, "domain" | "key" | "payload">) =>
@@ -248,8 +252,56 @@ describe("policy field registry", () => {
     // A local-only setting has no fleet value to target.
     expect(policyFieldClass("/targets/worktreesDirectory")).toBe("local_only");
     expect(validPolicyOperation(policyOp("/targets/worktreesDirectory", except([])))).toBe(false);
-    // Client targets belong to a later version: kept and forwarded.
-    expect(policyFieldClass("/targets/client/confirmQuit")).toBe("unknown");
+  });
+
+  it("decodes a client setting against the client schema and keeps device settings local", () => {
+    expect(policyFieldClass("/client/confirmQuit")).toBe("client");
+    expect(validPolicyOperation(policyOp("/client/confirmQuit", set("hold")))).toBe(true);
+    expect(validPolicyOperation(policyOp("/client/confirmQuit", set("hold"), "machine:m1"))).toBe(
+      true,
+    );
+    expect(validPolicyOperation(policyOp("/client/confirmQuit", set("hold"), "machine:m2"))).toBe(
+      false,
+    );
+    expect(validPolicyOperation(policyOp("/client/confirmQuit", set("sometimes")))).toBe(false);
+    expect(validPolicyOperation(policyOp("/client/confirmQuit", { mode: "default" }))).toBe(true);
+    // A fractional zoom travels as text and comes back as the number clients store.
+    const zoom = encodeClientPolicySetting("browserDefaultZoomFactor", 1.25);
+    expect(zoom).toEqual({ $json: "1.25" });
+    expect(validPolicyOperation(policyOp("/client/browserDefaultZoomFactor", set(zoom)))).toBe(
+      true,
+    );
+    expect(clientPolicyJson("browserDefaultZoomFactor", zoom)).toEqual({ value: 1.25 });
+    expect(encodeClientPolicySetting("browserDefaultZoomFactor", 1.3)).toBeUndefined();
+    // Hardware, browser data, OS permissions, device state and project-keyed maps stay local.
+    for (const name of [
+      "voiceMicrophone",
+      "browserProfiles",
+      "snapShotEnabled",
+      "onboardingCompletedAt",
+      "pullRequestMergeMethodOverrides",
+      "loadBalancingWeights",
+      "favorites",
+    ]) {
+      expect(policyFieldClass(`/client/${name}`)).toBe("local_only");
+      expect(policyFieldClass(`/targets/client/${name}`)).toBe("local_only");
+      expect(validPolicyOperation(policyOp(`/client/${name}`, { mode: "default" }))).toBe(false);
+    }
+    // A client setting a newer version added is kept and forwarded.
+    expect(policyFieldClass("/client/newerClientSetting")).toBe("unknown");
+    expect(validPolicyOperation(policyOp("/client/newerClientSetting", set(true)))).toBe(true);
+  });
+
+  it("accepts a client target set only in the fleet profile", () => {
+    const except = { mode: "set", value: { except: ["m1"] } };
+    expect(policyFieldClass("/targets/client/confirmQuit")).toBe("client_targets");
+    expect(validPolicyOperation(policyOp("/targets/client/confirmQuit", except))).toBe(true);
+    expect(
+      validPolicyOperation(policyOp("/targets/client/confirmQuit", except, "machine:m1")),
+    ).toBe(false);
+    expect(
+      validPolicyOperation(policyOp("/targets/client/confirmQuit", set({ except: "m1" }))),
+    ).toBe(false);
   });
 
   it("keeps private endpoints local", () => {

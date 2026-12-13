@@ -501,7 +501,8 @@ const make = Effect.gen(function* () {
     const fieldClass = domain === FLEET_POLICY_DOMAIN ? policyFieldClass(key) : undefined;
     if (
       !FLEET_ACTIVE_DOMAINS.includes(domain) ||
-      (domain === FLEET_POLICY_DOMAIN && fieldClass !== "portable" && fieldClass !== "targets") ||
+      (domain === FLEET_POLICY_DOMAIN &&
+        (fieldClass === "unknown" || fieldClass === "local_only")) ||
       !validOperation({ domain, key, payload }, identity.author)
     ) {
       return yield* new FleetInvalidOperationError();

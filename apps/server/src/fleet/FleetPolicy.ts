@@ -3,6 +3,7 @@ import {
   FLEET_MAX_PAGE_OPS,
   FLEET_POLICY_DOMAIN,
   type FleetDesiredValue,
+  type FleetPortableClientSetting,
   FleetDesiredValue as FleetDesiredValueSchema,
   type FleetDomain,
   type FleetGatedCapability,
@@ -35,7 +36,11 @@ import * as FleetJournal from "./FleetJournal.ts";
 import {
   LOCAL_PART_POLICY_FIELDS,
   PORTABLE_POLICY_FIELDS,
+  clientPolicyJson,
+  clientSettingOfField,
   decodePolicySetting,
+  encodeClientPolicySetting,
+  encodePolicyPointer,
   encodePolicySetting,
   overlayLocalParts,
   policyFieldClass,
@@ -152,6 +157,50 @@ const profileOf = (op: FleetOperation): string | undefined => {
   return Exit.isSuccess(value) ? value.value.profile : undefined;
 };
 
+/**
+ * The client settings this machine's clients apply, as their JSON values: the fleet's unless its
+ * target set leaves this machine out, then this machine's own. No value means the default.
+ */
+export const appliedClientSettings = (
+  snapshot: FleetPolicySnapshot,
+): Array<{ readonly setting: string; readonly value?: Schema.Json }> => {
+  const applied = new Map<string, FleetDesiredValue>();
+  for (const [field, desired] of snapshot.fleet) {
+    if (desired.mode === "inherit" || snapshot.excluded.has(field)) continue;
+    if (policyFieldClass(field) === "client") applied.set(field, desired);
+  }
+  for (const [field, desired] of snapshot.machine) {
+    if (desired.mode !== "inherit" && policyFieldClass(field) === "client") {
+      applied.set(field, desired);
+    }
+  }
+  return [...applied]
+    .flatMap(([field, desired]) => {
+      const setting = clientSettingOfField(field);
+      if (setting === undefined) return [];
+      if (desired.mode !== "set") return [{ setting }];
+      const json = clientPolicyJson(setting, desired.value);
+      return json === undefined ? [] : [{ setting, value: json.value as Schema.Json }];
+    })
+    .sort((a, b) => a.setting.localeCompare(b.setting));
+};
+
+const asFleetRpcError = (
+  error: FleetJournal.JournalError | FleetRpcError | SqlError.SqlError,
+): FleetRpcError =>
+  error._tag === "FleetRpcError"
+    ? error
+    : new FleetRpcError({
+        reason:
+          error._tag === "SqlError"
+            ? "storage"
+            : error._tag === "FleetRecoveringError"
+              ? "recovering"
+              : error._tag === "FleetUnauthorizedError"
+                ? "not_member"
+                : "invalid",
+      });
+
 export class FleetPolicy extends Context.Service<
   FleetPolicy,
   {
@@ -203,6 +252,16 @@ export class FleetPolicy extends Context.Service<
       readonly setting: string;
       readonly except: ReadonlyArray<string>;
     }) => Effect.Effect<void, FleetRpcError>;
+    /**
+     * Client settings a client shared, each to the profile it shows from, as `recordSettingsEdit`
+     * routes them; a value already in effect there is not signed again.
+     */
+    readonly setClientSettings: (
+      edits: ReadonlyArray<{
+        readonly setting: FleetPortableClientSetting;
+        readonly value?: Schema.Json;
+      }>,
+    ) => Effect.Effect<void, FleetRpcError>;
     /** Per replicated setting, the machines that keep their own value, this one included. */
     readonly overrides: Effect.Effect<
       ReadonlyArray<{ readonly setting: string; readonly machines: ReadonlyArray<string> }>,
@@ -524,21 +583,44 @@ const make = Effect.gen(function* () {
         }),
       );
     },
-    Effect.mapError((error) =>
-      error._tag === "FleetRpcError"
-        ? error
-        : new FleetRpcError({
-            reason:
-              error._tag === "SqlError"
-                ? "storage"
-                : error._tag === "FleetRecoveringError"
-                  ? "recovering"
-                  : error._tag === "FleetUnauthorizedError"
-                    ? "not_member"
-                    : "invalid",
-          }),
-    ),
+    Effect.mapError(asFleetRpcError),
   );
+
+  const setClientSettings: FleetPolicy["Service"]["setClientSettings"] = Effect.fn(
+    "FleetPolicy.setClientSettings",
+  )(function* (edits) {
+    const prepared: Array<{ readonly field: string; readonly desired: FleetDesiredValue }> = [];
+    for (const { setting, value } of edits) {
+      const field = encodePolicyPointer(["client", setting]);
+      if (value === undefined) {
+        prepared.push({ field, desired: { mode: "default" } });
+        continue;
+      }
+      const encoded = encodeClientPolicySetting(setting, value);
+      if (encoded === undefined) return yield* new FleetJournal.FleetInvalidOperationError();
+      prepared.push({ field, desired: { mode: "set", value: encoded as Schema.Json } });
+    }
+    if (prepared.length === 0) return;
+    yield* lock.withPermits(1)(
+      Effect.gen(function* () {
+        for (const { field } of prepared) yield* requireCapabilities(field);
+        const snapshot = yield* Ref.get(snapshotRef);
+        let appended = false;
+        for (const { field, desired } of prepared) {
+          const own = snapshot.machine.get(field);
+          const here =
+            (own !== undefined && own.mode !== "inherit") || snapshot.excluded.has(field);
+          const current = here ? own : snapshot.fleet.get(field);
+          if (current !== undefined && canonicalJson(current) === canonicalJson(desired)) {
+            continue;
+          }
+          yield* appendLocked(here ? machineProfile : "fleet", field, desired);
+          appended = true;
+        }
+        if (appended) yield* refresh(false);
+      }),
+    );
+  }, Effect.mapError(asFleetRpcError));
 
   const overrides: FleetPolicy["Service"]["overrides"] = NodeSqliteClient.readOnly(
     sql<{ readonly profile: string; readonly key: string; readonly payload_json: string }>`
@@ -550,7 +632,8 @@ const make = Effect.gen(function* () {
     Effect.map((rows) => {
       const machines = new Map<string, Set<string>>();
       for (const row of rows) {
-        if (policyFieldClass(row.key) !== "portable") continue;
+        const fieldClass = policyFieldClass(row.key);
+        if (fieldClass !== "portable" && fieldClass !== "client") continue;
         const value = decodePolicyValueJson(row.payload_json);
         if (Exit.isFailure(value) || value.value.desired.mode === "inherit") continue;
         const setting = row.key.slice(1);
@@ -637,6 +720,7 @@ const make = Effect.gen(function* () {
     join,
     setScope,
     setTargets,
+    setClientSettings,
     overrides,
     advertise: Effect.fn("FleetPolicy.advertise")((transport, gated) =>
       Effect.sync(() => {

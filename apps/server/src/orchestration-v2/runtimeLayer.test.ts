@@ -6461,4 +6461,37 @@ it.layer(layerAnyAccountTest)("any account across turns", (it) => {
       );
     }),
   );
+
+  it.effect("starts a new thread pinned to one account with its first message", () =>
+    Effect.gen(function* () {
+      setClaudeAccounts(true);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("any-account:pinned-launch");
+      const pinned = { ...anyClaude, instanceId: accountInstanceId(homeAccount) };
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Pinned",
+        modelSelection: pinned,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+        initialMessage: {
+          messageId: MessageId.make(`${threadId}:1`),
+          text: "Turn 1.",
+          attachments: [],
+        },
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(projection.runs.length, 1);
+      assert.equal(projection.runs[0]?.providerInstanceId, accountInstanceId(homeAccount));
+      assert.equal(projection.thread.modelSelection.instanceId, pinned.instanceId);
+    }),
+  );
 });

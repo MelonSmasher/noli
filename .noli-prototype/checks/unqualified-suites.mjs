@@ -15,7 +15,6 @@ const DRIVER_PACKAGES = {
   fx: "packages/provider-fx",
   kiro: "packages/provider-kiro",
   muse: "packages/provider-muse",
-  opencode: "packages/provider-opencode",
   pi: "packages/provider-pi",
 };
 

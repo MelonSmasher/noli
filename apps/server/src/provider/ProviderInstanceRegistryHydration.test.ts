@@ -191,7 +191,7 @@ describe("deriveProviderInstanceConfigMap", () => {
     ];
 
     it("each run their own instance pinned to their endpoint, with no settings-made OpenCode", () => {
-      const merged = deriveProviderInstanceConfigMap(settings, accounts, () => true);
+      const merged = deriveProviderInstanceConfigMap(settings, accounts);
 
       expect(merged).toEqual({
         [accountInstanceId(workId)]: {
@@ -210,7 +210,9 @@ describe("deriveProviderInstanceConfigMap", () => {
     });
 
     it("hold no instance while OpenCode is not a qualified harness", () => {
-      expect(deriveProviderInstanceConfigMap(settings, accounts)).toEqual({});
+      expect(
+        deriveProviderInstanceConfigMap(settings, accounts, (driver) => driver !== opencode),
+      ).toEqual({});
     });
   });
 
