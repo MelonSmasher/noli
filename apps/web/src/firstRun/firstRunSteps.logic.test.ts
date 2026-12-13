@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  awaitsReleaseCheck,
   clientRows,
   clientSettleBudgetMs,
   clientsToInstall,
@@ -19,6 +20,7 @@ import {
   harnessToAddFor,
   meshStep,
   NO_FIRST_RUN_CHOICES,
+  releaseCheckAnswered,
   waitingFleetAccounts,
 } from "./firstRunSteps.logic";
 
@@ -236,6 +238,39 @@ describe("the clients step", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.failed).toBe(failed);
     expect(rows[0]?.running).toBeNull();
+  });
+
+  it("waits on a release check until one has answered, and only then reports no release", () => {
+    const [unchecked, running, answered] = clientRows(
+      {
+        automaticChecks: false,
+        tools: [
+          tool("claude-code", { offer: null }),
+          tool("codex", { offer: null, checking: true, checkedAt: 5 }),
+          tool("antigravity", { offer: null, checkedAt: 5, checkError: "Feed unreachable" }),
+        ],
+      },
+      [],
+      NO_FIRST_RUN_CHOICES,
+    );
+    expect(unchecked).toMatchObject({ offerId: null, checkedAt: null, checking: false });
+    expect(running).toMatchObject({ checkedAt: 5, checking: true });
+    expect(answered).toMatchObject({ checkedAt: 5, checkError: "Feed unreachable" });
+    expect([unchecked, running, answered].map((row) => row && awaitsReleaseCheck(row))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+
+    // A check that was running at 5 has answered only once it finishes again.
+    const codex = (overrides: Partial<ManagedToolStatus>) =>
+      tool("codex", { offer: null, checkedAt: 5, ...overrides });
+    expect(releaseCheckAnswered(codex({ checking: true }), 5)).toBe(false);
+    expect(releaseCheckAnswered(codex({}), 5)).toBe(false);
+    expect(releaseCheckAnswered(codex({ checkedAt: 9 }), 5)).toBe(true);
+    expect(releaseCheckAnswered(tool("codex", { checkedAt: null }), null)).toBe(true);
+    expect(releaseCheckAnswered(tool("codex", { offer: null, checkedAt: null }), null)).toBe(false);
+    expect(releaseCheckAnswered(undefined, null)).toBe(true);
   });
 
   it("gives Antigravity's slow first start a longer budget than the other tools", () => {

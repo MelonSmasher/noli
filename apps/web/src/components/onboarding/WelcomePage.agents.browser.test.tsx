@@ -42,6 +42,7 @@ const state = vi.hoisted(() => ({
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
   installManagedTool: vi.fn(),
+  checkManagedTools: vi.fn(),
   cancelManagedTool: vi.fn(),
   startProviderAuth: vi.fn(),
   respondProviderAuth: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock(import("../../state/server"), async (original) => {
       refreshProviders: "refreshProviders" as never,
       mutateProviderInstance: "mutateProviderInstance" as never,
       installManagedTool: "installManagedTool" as never,
+      checkManagedTools: "checkManagedTools" as never,
       cancelManagedTool: "cancelManagedTool" as never,
       startProviderAuth: "startProviderAuth" as never,
       respondProviderAuth: "respondProviderAuth" as never,
@@ -331,6 +333,7 @@ function setup(
     state.refreshProviders,
     state.mutateProviderInstance,
     state.cancelManagedTool,
+    state.checkManagedTools,
     state.respondProviderAuth,
     state.completeProviderAuth,
     state.cancelProviderAuth,
@@ -476,13 +479,49 @@ it("installs the release each agent's machine offers now", async () => {
   expect(pageText()).toContain("Preparing…");
 });
 
-it("installs nothing while the machine offers no release, and says where to check", async () => {
+it("checks for a release no check has found yet, and installs the one it finds", async () => {
   setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
   setTool("claude-code", { offer: null });
   await using _screen = await mountWelcome();
 
   await click("Set up Claude Code");
+  await vi.waitFor(() =>
+    expect(state.checkManagedTools).toHaveBeenCalledWith({
+      environmentId: primaryId,
+      input: { tool: "claude-code" },
+    }),
+  );
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+  await act(async () => {
+    setTool("claude-code", {
+      checkedAt: 10,
+      offer: { id: OFFERS["claude-code"], version: "1.0.0" },
+    });
+  });
+  await vi.waitFor(() =>
+    expect(state.installManagedTool).toHaveBeenCalledWith({
+      environmentId: primaryId,
+      input: {
+        tool: "claude-code",
+        offerId: OFFERS["claude-code"],
+        operationId: expect.any(String),
+      },
+    }),
+  );
+});
+
+it("installs nothing once a check finds no release, and says where to check", async () => {
+  setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
+  setTool("claude-code", { offer: null });
+  await using _screen = await mountWelcome();
+
+  await click("Set up Claude Code");
+  await vi.waitFor(() => expect(state.checkManagedTools).toHaveBeenCalledOnce());
+  await act(async () => {
+    setTool("claude-code", { checkedAt: 10 });
+  });
   await vi.waitFor(() => expect(pageText()).toContain("Settings → About → Tools"));
+  expect(state.checkManagedTools).toHaveBeenCalledOnce();
   expect(state.installManagedTool).not.toHaveBeenCalled();
 });
 

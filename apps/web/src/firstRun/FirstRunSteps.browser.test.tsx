@@ -19,6 +19,7 @@ import {
   ProviderInstanceId,
   type ServerProvider,
 } from "@noli/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -43,6 +44,8 @@ const state = vi.hoisted(() => ({
         readonly input: { tool: ManagedToolKey; offerId: string; operationId: string };
       }) => Promise<unknown>
     >(),
+  checkManagedTools:
+    vi.fn<(request: { readonly input: { readonly tool?: ManagedToolKey } }) => Promise<unknown>>(),
   refreshProviders: vi.fn(),
   addAccount: vi.fn(),
   startProviderAuth: vi.fn(),
@@ -90,6 +93,7 @@ vi.mock(import("../state/server"), async (original) => {
       configValueAtom: (() => state.config) as never,
       managedToolsState: (() => state.tools) as never,
       installManagedTool: "installManagedTool" as never,
+      checkManagedTools: "checkManagedTools" as never,
       refreshProviders: "refreshProviders" as never,
       startProviderAuth: "startProviderAuth" as never,
     },
@@ -310,6 +314,7 @@ function setup({
         return AsyncResult.success(started);
       },
     );
+  state.checkManagedTools.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.addAccount
     .mockReset()
     .mockImplementation(async ({ input }: { input: { kind: AccountRecord["kind"] } }) =>
@@ -486,6 +491,97 @@ it("keeps a failed install's message on its row", async () => {
     }),
   );
   await expect.element(page.getByText("The download was interrupted.")).toBeVisible();
+});
+
+it("checks a tool no check has answered yet, then installs the release it finds with one press", async () => {
+  setup();
+  setTool("claude-code", { offer: null });
+  // An automatic check of Codex is already running, so nothing asks for another.
+  setTool("codex", { offer: null, checking: true });
+  setTool("antigravity", { offer: null });
+  await using _screen = await mount();
+
+  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  expect(state.checkManagedTools.mock.calls.map(([request]) => request)).toEqual([
+    { environmentId: primaryId, input: { tool: "claude-code" } },
+    { environmentId: primaryId, input: { tool: "antigravity" } },
+  ]);
+  await expect.element(page.getByText("Checking for updates…").first()).toBeVisible();
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+
+  await act(() => {
+    setTool("claude-code", {
+      checkedAt: 10,
+      offer: { id: OFFERS["claude-code"], version: "1.0.0" },
+    });
+    setTool("codex", {
+      checking: false,
+      checkedAt: 10,
+      offer: { id: OFFERS.codex, version: "1.0.0" },
+    });
+  });
+  await vi.waitFor(() =>
+    expect(
+      state.installManagedTool.mock.calls.map(([request]) => [
+        request.input.tool,
+        request.input.offerId,
+      ]),
+    ).toEqual([
+      ["claude-code", OFFERS["claude-code"]],
+      ["codex", OFFERS.codex],
+    ]),
+  );
+  expect(state.checkManagedTools).toHaveBeenCalledTimes(2);
+});
+
+it("says no release is available only once a check answered with none, and asks once", async () => {
+  setup();
+  setTool("codex", { offer: null });
+  await using _screen = await mount();
+  await userEvent.click(page.getByRole("checkbox", { name: "Install Claude Code" }));
+  await userEvent.click(page.getByRole("checkbox", { name: "Install Antigravity" }));
+
+  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await act(() => setTool("codex", { checkedAt: 10 }));
+  const noRelease =
+    "No release of Codex is available. Check for updates in Settings → About → Tools.";
+  await expect.element(page.getByText(noRelease)).toBeVisible();
+
+  // Pressing again reports the answered check instead of asking for another.
+  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await expect.element(page.getByText(noRelease)).toBeVisible();
+  expect(state.checkManagedTools).toHaveBeenCalledOnce();
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+});
+
+it("shows why a release check failed, whether the server's check or the request", async () => {
+  setup();
+  setTool("claude-code", { offer: null });
+  setTool("codex", { offer: null });
+  setTool("antigravity", { offer: null });
+  state.checkManagedTools.mockImplementation(async ({ input }) =>
+    input.tool === "antigravity"
+      ? AsyncResult.failure(Cause.fail(new Error("This connection cannot check for updates.")))
+      : AsyncResult.success(undefined),
+  );
+  await using _screen = await mount();
+
+  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await expect.element(page.getByText("This connection cannot check for updates.")).toBeVisible();
+  await act(() => {
+    setTool("claude-code", { checkedAt: 10, checkError: "The release feed did not answer." });
+    setTool("codex", { checkedAt: 10 });
+  });
+  await expect.element(page.getByText("The release feed did not answer.")).toBeVisible();
+  await expect
+    .element(
+      page.getByText(
+        "No release of Codex is available. Check for updates in Settings → About → Tools.",
+      ),
+    )
+    .toBeVisible();
+  expect(state.checkManagedTools).toHaveBeenCalledTimes(3);
+  expect(state.installManagedTool).not.toHaveBeenCalled();
 });
 
 it("adds a Claude account on a fresh machine, then hands its sign-in to the agents below", async () => {

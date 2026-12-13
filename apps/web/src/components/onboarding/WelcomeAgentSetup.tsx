@@ -23,6 +23,7 @@ import { isWebUrl } from "../../browser/webUrl";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
 import { cn, randomUUID } from "../../lib/utils";
+import { awaitsReleaseCheck, releaseCheckAnswered } from "../../firstRun/firstRunSteps.logic";
 import {
   agentSetupSteps,
   enqueueSetup,
@@ -158,6 +159,7 @@ export function useWelcomeSetup({
 }) {
   const gt = useGT();
   const installTool = useAtomCommand(serverEnvironment.installManagedTool, QUIET);
+  const checkTools = useAtomCommand(serverEnvironment.checkManagedTools, QUIET);
   const cancelTool = useAtomCommand(serverEnvironment.cancelManagedTool, QUIET);
   const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, QUIET);
   const cancelAuth = useAtomCommand(serverEnvironment.cancelProviderAuth, QUIET);
@@ -284,7 +286,7 @@ export function useWelcomeSetup({
     };
     if (tool === null) return fail(gt`Could not install.`);
     // The release this machine offers now; another machine's offer would be refused.
-    const status = await waitForQuerySettled({
+    let status = await waitForQuerySettled({
       registry: appAtomRegistry,
       atom: toolsAtom,
       settle: (state) =>
@@ -292,6 +294,29 @@ export function useWelcomeSetup({
       signal,
     });
     if (signal.aborted) return false;
+    // No release yet because no check has answered (the first runs up to a minute after the
+    // server starts): check now, unless one is running, and wait for its answer.
+    if (status?.offer === null && awaitsReleaseCheck(status)) {
+      if (!status.checking) {
+        const checked = await checkTools({ environmentId, input: { tool } });
+        if (signal.aborted || isAtomCommandInterrupted(checked)) return false;
+        if (checked._tag !== "Success") {
+          return fail(commandFailureMessage(checked) ?? gt`Could not install.`);
+        }
+      }
+      const since = status.checkedAt;
+      status = await waitForQuerySettled({
+        registry: appAtomRegistry,
+        atom: toolsAtom,
+        settle: (state) => {
+          if (state === null) return undefined;
+          const current = state.tools.find((entry) => entry.tool === tool);
+          return releaseCheckAnswered(current, since) ? (current ?? null) : undefined;
+        },
+        signal,
+      });
+      if (signal.aborted) return false;
+    }
     const offer = status?.offer ?? null;
     if (offer === null) {
       return fail(

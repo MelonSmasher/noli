@@ -3,6 +3,7 @@ import {
   type AccountSignInKind,
   type ManagedToolKey,
   type ManagedToolOperation,
+  type ManagedToolStatus,
   type ManagedToolsState,
   type MeshStatus,
   ProviderDriverKind,
@@ -83,8 +84,12 @@ export interface FirstRunClientRow {
   readonly running: ManagedToolOperation | null;
   /** The latest install that failed or went stale, which keeps its message. */
   readonly failed: ManagedToolOperation | null;
-  /** The release this machine offers now; null when it offers none. */
+  /** The release this machine offers now; null when it offers none or no check has found one yet. */
   readonly offerId: string | null;
+  /** When the latest release check finished; null until one has. */
+  readonly checkedAt: number | null;
+  /** Whether a release check is running now. */
+  readonly checking: boolean;
   readonly checkError: string | null;
 }
 
@@ -123,6 +128,8 @@ export function clientRows(
             ? operation
             : null,
         offerId: status.offer?.id ?? null,
+        checkedAt: status.checkedAt,
+        checking: status.checking,
         checkError: status.checkError,
       },
     ];
@@ -132,6 +139,26 @@ export function clientRows(
 /** Selected clients that still need an install this machine can start now. */
 export const clientsToInstall = (rows: ReadonlyArray<FirstRunClientRow>) =>
   rows.filter((row) => row.selected && row.version === null && row.running === null);
+
+/**
+ * Whether a tool that offers no release has yet to answer a release check: none has finished,
+ * or one is running. The first automatic check runs up to a minute after the server starts, and
+ * never while automatic checks are off.
+ */
+export const awaitsReleaseCheck = (tool: {
+  readonly checkedAt: number | null;
+  readonly checking: boolean;
+}) => tool.checkedAt === null || tool.checking;
+
+/**
+ * Whether the release check a tool awaited has answered: it found a release, or a check that had
+ * not finished at `since` (the tool's `checkedAt` then) has finished with an error or none. A tool
+ * the state no longer lists has nothing left to wait for.
+ */
+export const releaseCheckAnswered = (status: ManagedToolStatus | undefined, since: number | null) =>
+  status === undefined ||
+  status.offer !== null ||
+  (!status.checking && status.checkedAt !== null && status.checkedAt !== since);
 
 /**
  * Harnesses with no provider instance yet, which the first run adds an account for. Harness
