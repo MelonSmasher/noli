@@ -5,6 +5,7 @@ import {
   anyAccountInstanceId,
   AUTO_MODEL_SELECTION,
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
   type ModelSelection,
   type OrchestrationV2Command,
@@ -24,6 +25,7 @@ import {
   AutoModel,
   type AutoModelCandidate,
   benchmarkIdentityOf,
+  defaultSelectionFor,
   eligibility,
   frontier,
   judgeRepresentation,
@@ -225,6 +227,26 @@ describe("Auto model selection logic", () => {
       now: NOW,
     });
     expect(result).toEqual({ candidates: [], exclusions: [] });
+  });
+
+  it("starts on a custom endpoint account when no harness account can take the thread", () => {
+    const opencode = ProviderDriverKind.make("opencode");
+    const endpoint = accountProvider(3, opencode, [
+      { slug: "qwen-coder", name: "Qwen", isCustom: false, capabilities: null },
+    ]);
+    const settings = { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: AUTO_MODEL_SELECTION };
+    expect(defaultSelectionFor(settings, [endpoint], null)).toEqual({
+      instanceId: endpoint.instanceId,
+      model: "qwen-coder",
+    });
+    const anyCodex = accountProvider(1, codex, [
+      { slug: "gpt-plain", name: "Plain", isCustom: false, capabilities: null },
+    ]);
+    const anyCodexInstance = { ...anyCodex, instanceId: anyAccountInstanceId(codex) };
+    expect(defaultSelectionFor(settings, [endpoint, anyCodexInstance], null)).toEqual({
+      instanceId: anyAccountInstanceId(codex),
+      model: "gpt-plain",
+    });
   });
 
   it("maps harness slugs to the benchmark's labs and ids", () => {

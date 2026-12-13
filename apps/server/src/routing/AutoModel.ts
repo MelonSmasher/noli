@@ -339,7 +339,11 @@ export interface AutoModelTask {
   readonly projectId: ProjectId | null;
 }
 
-/** The selection a new thread starts with: the project's default, else a harness's default model. */
+/**
+ * The selection a new thread starts with: the project's default, else a harness's default model,
+ * else the first usable instance's, so Auto still lands somewhere on a machine whose only accounts
+ * are custom endpoints.
+ */
 export const defaultSelectionFor = (
   settings: ServerSettingsValue,
   providers: ReadonlyArray<ServerProvider>,
@@ -347,13 +351,14 @@ export const defaultSelectionFor = (
 ): ModelSelection | undefined => {
   const configured = resolveProjectSettings(settings, projectId).settings.defaultModelSelection;
   if (configured !== null && !isAutoModelSelection(configured)) return configured;
-  const provider = providers.find(
+  const usable = providers.filter(
     (candidate) =>
-      ANY_ACCOUNT_DRIVERS.some((driver) => anyAccountInstanceId(driver) === candidate.instanceId) &&
-      candidate.enabled &&
-      isProviderAvailable(candidate) &&
-      candidate.models.length > 0,
+      candidate.enabled && isProviderAvailable(candidate) && candidate.models.length > 0,
   );
+  const provider =
+    usable.find((candidate) =>
+      ANY_ACCOUNT_DRIVERS.some((driver) => anyAccountInstanceId(driver) === candidate.instanceId),
+    ) ?? usable[0];
   const model = provider?.models.find((candidate) => candidate.isDefault) ?? provider?.models[0];
   return provider === undefined || model === undefined
     ? undefined
