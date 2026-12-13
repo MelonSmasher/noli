@@ -1,6 +1,7 @@
-// oxlint-disable effecttsgo/node-builtin-import -- X25519, HKDF and ChaCha20-Poly1305 come from node:crypto; Effect has none of them.
+// oxlint-disable effecttsgo/node-builtin-import -- X25519 and HKDF come from node:crypto; Effect has neither.
 import * as NodeCrypto from "node:crypto";
 
+import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import type * as Brand from "effect/Brand";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -159,24 +160,15 @@ const wrappingKey = (
   return Buffer.from(NodeCrypto.hkdfSync("sha256", shared, Buffer.alloc(0), info, KEY_BYTES));
 };
 
-/** ChaCha20-Poly1305 with the tag appended, as the `aead` crate writes it. */
-const encrypt = (key: Uint8Array, nonce: Uint8Array, plaintext: Uint8Array, aad: Buffer) => {
-  const cipher = NodeCrypto.createCipheriv("chacha20-poly1305", key, nonce, {
-    authTagLength: TAG_BYTES,
-  });
-  cipher.setAAD(aad, { plaintextLength: plaintext.byteLength });
-  return Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
-};
+// The desktop app runs this server on Electron's BoringSSL, which has no ChaCha20-Poly1305
+// cipher for `createCipheriv`, so the cipher is not node:crypto's. Tag appended, as the `aead`
+// crate writes it.
+const encrypt = (key: Uint8Array, nonce: Uint8Array, plaintext: Uint8Array, aad: Buffer) =>
+  chacha20poly1305(key, nonce, aad).encrypt(plaintext);
 
 const decrypt = (key: Uint8Array, nonce: Uint8Array, sealed: Uint8Array, aad: Buffer) => {
   if (sealed.byteLength < TAG_BYTES) throw new Error("Ciphertext is shorter than its tag.");
-  const body = sealed.subarray(0, sealed.byteLength - TAG_BYTES);
-  const decipher = NodeCrypto.createDecipheriv("chacha20-poly1305", key, nonce, {
-    authTagLength: TAG_BYTES,
-  });
-  decipher.setAuthTag(sealed.subarray(body.byteLength));
-  decipher.setAAD(aad, { plaintextLength: body.byteLength });
-  return Buffer.concat([decipher.update(body), decipher.final()]);
+  return chacha20poly1305(key, nonce, aad).decrypt(sealed);
 };
 
 export interface FleetSealInput {
