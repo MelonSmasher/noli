@@ -54,6 +54,8 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
       accountStore.add(input).pipe(
         Effect.catchTags({
           AccountStorePersistError: () => Effect.fail(new AccountsRpcError({ reason: "storage" })),
+          AccountEndpointError: ({ detail }) =>
+            Effect.fail(new AccountsRpcError({ reason: "endpoint", detail })),
         }),
       ),
     [WS_METHODS.accountsUpdate]: (input) =>
@@ -61,6 +63,9 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
         Effect.catchTags({
           AccountNotFoundError: () => Effect.fail(new AccountsRpcError({ reason: "not_found" })),
           AccountStorePersistError: () => Effect.fail(new AccountsRpcError({ reason: "storage" })),
+          AccountEndpointError: ({ detail }) =>
+            Effect.fail(new AccountsRpcError({ reason: "endpoint", detail })),
+          AccountScopeRefusedError: ({ reason }) => Effect.fail(new AccountsRpcError({ reason })),
         }),
       ),
     [WS_METHODS.accountsRemove]: ({ id }) =>

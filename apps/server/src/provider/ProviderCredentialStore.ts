@@ -21,6 +21,8 @@ export const ANTIGRAVITY_API_KEY_NAMESPACE = "antigravity-api-key";
 export const CLAUDE_API_KEY_NAMESPACE = "claude-api-key";
 /** The OpenAI API key of a Codex API-key account. */
 export const CODEX_API_KEY_NAMESPACE = "codex-api-key";
+/** The key of an OpenCode endpoint account, for the endpoint its record names. */
+export const OPENCODE_API_KEY_NAMESPACE = "opencode-api-key";
 /** A GitHub account's token pair, the full pair on every machine that holds it. */
 export const GITHUB_CREDENTIAL_NAMESPACE = "github";
 /** A GitLab account's token pair, the full pair on every machine that holds it. */
@@ -34,6 +36,7 @@ const ACCOUNT_CREDENTIAL_NAMESPACES = [
   ANTIGRAVITY_API_KEY_NAMESPACE,
   CLAUDE_API_KEY_NAMESPACE,
   CODEX_API_KEY_NAMESPACE,
+  OPENCODE_API_KEY_NAMESPACE,
   GITHUB_CREDENTIAL_NAMESPACE,
   GITLAB_CREDENTIAL_NAMESPACE,
 ];

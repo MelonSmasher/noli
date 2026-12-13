@@ -4,15 +4,18 @@
  * lays over the file. Reads come from memory; each write lands on disk before it is published.
  */
 import {
+  ACCOUNT_ENDPOINT_MAX_MODELS,
   AccountId,
   type AccountAddInput,
   type AccountApiKeyKind,
+  type AccountEndpoint,
   type AccountForgeKind,
   type AccountIdentity,
   type AccountKind,
   type AccountRecord,
   AccountRecords,
   type AccountUpdateInput,
+  type AccountVendorApiKeyKind,
   FORGE_DEFAULT_HOSTS,
   type FleetAccountFields,
   PROVIDER_DISPLAY_NAMES,
@@ -21,6 +24,7 @@ import {
   canonicalJson,
   isAccountApiKeyKind,
   isAccountForgeKind,
+  isMachineLocalAccountEndpoint,
 } from "@noli/contracts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import * as Context from "effect/Context";
@@ -36,6 +40,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import { HttpClient } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -44,6 +49,7 @@ import { FLEET_SECRET_ACCOUNT_KINDS, FleetSecretSync } from "../fleet/FleetSecre
 import { forgeProfile, forgeSignInProfile } from "../forge/ForgeProfiles.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
+import { TEXT_GENERATOR_DRIVERS } from "../textGeneration/textGeneratorDrivers.ts";
 
 export class AccountNotFoundError extends Schema.TaggedError<AccountNotFoundError>()(
   "AccountNotFoundError",
@@ -60,6 +66,28 @@ export class AccountStorePersistError extends Schema.TaggedError<AccountStorePer
 ) {
   override get message(): string {
     return "The account list could not be written.";
+  }
+}
+
+/** An endpoint account's endpoint could not list its models. */
+export class AccountEndpointError extends Schema.TaggedError<AccountEndpointError>()(
+  "AccountEndpointError",
+  { detail: Schema.String, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+/** An endpoint account cannot be shared with the fleet. */
+export class AccountScopeRefusedError extends Schema.TaggedError<AccountScopeRefusedError>()(
+  "AccountScopeRefusedError",
+  { accountId: Schema.String, reason: Schema.Literals(["fleet_outdated", "machine_local"]) },
+) {
+  override get message(): string {
+    return this.reason === "machine_local"
+      ? "This endpoint is on a private network, so its account stays on this machine."
+      : "A paired machine needs updating before this account can be shared.";
   }
 }
 
@@ -88,10 +116,16 @@ export class AccountApiKeyUnavailableError extends Schema.TaggedError<AccountApi
   }
 }
 
-export interface AccountApiKey {
-  readonly kind: AccountApiKeyKind;
-  readonly apiKey: Redacted.Redacted<string>;
-}
+export type AccountApiKey =
+  | {
+      readonly kind: AccountVendorApiKeyKind;
+      readonly apiKey: Redacted.Redacted<string>;
+    }
+  | {
+      readonly kind: "opencode-api-key";
+      readonly apiKey: Redacted.Redacted<string>;
+      readonly endpoint: AccountEndpoint;
+    };
 
 /** What a harness reports about its sign-in, from its provider status, or a forge client's check. */
 export interface AccountSignInReport {
@@ -112,10 +146,20 @@ export class AccountStore extends Context.Service<
     readonly changes: Stream.Stream<ReadonlyArray<AccountRecord>>;
     readonly add: (
       input: AccountAddInput,
-    ) => Effect.Effect<AccountRecord, AccountStorePersistError>;
+    ) => Effect.Effect<AccountRecord, AccountStorePersistError | AccountEndpointError>;
+    /**
+     * Edits an account; `refreshModels` lists an endpoint account's models again. An endpoint
+     * account is shared only where its endpoint is public and every member reads endpoints.
+     */
     readonly update: (
       input: AccountUpdateInput,
-    ) => Effect.Effect<AccountRecord, AccountNotFoundError | AccountStorePersistError>;
+    ) => Effect.Effect<
+      AccountRecord,
+      | AccountNotFoundError
+      | AccountStorePersistError
+      | AccountEndpointError
+      | AccountScopeRefusedError
+    >;
     /** Removes the account and every credential the vault holds for it. */
     readonly remove: (
       id: AccountId,
@@ -154,6 +198,7 @@ const API_KEY_NAMESPACES: Record<AccountApiKeyKind, string> = {
   "claude-api-key": ProviderCredentialStore.CLAUDE_API_KEY_NAMESPACE,
   "codex-api-key": ProviderCredentialStore.CODEX_API_KEY_NAMESPACE,
   "antigravity-api-key": ProviderCredentialStore.ANTIGRAVITY_API_KEY_NAMESPACE,
+  "opencode-api-key": ProviderCredentialStore.OPENCODE_API_KEY_NAMESPACE,
 };
 
 const sameIdentity = (a: AccountIdentity, b: AccountIdentity) =>
@@ -204,6 +249,7 @@ const fleetFieldsOf = (account: AccountRecord): FleetAccountFields => ({
   enabled: account.enabled,
   order: account.order,
   weight: account.weight,
+  ...(account.endpoint === undefined ? {} : { endpoint: account.endpoint }),
 });
 
 /**
@@ -273,6 +319,7 @@ const make = Effect.gen(function* () {
   );
   const fleet = yield* FleetAccounts.FleetAccounts;
   const secretSync = yield* FleetSecretSync;
+  const http = yield* HttpClient.HttpClient;
   const local = yield* Ref.make<ReadonlyArray<AccountRecord>>(loaded);
   const view = yield* SubscriptionRef.make(
     overlayFleetAccounts(loaded, yield* fleet.snapshot, fleet.author),
@@ -330,6 +377,38 @@ const make = Effect.gen(function* () {
     return account ?? (yield* new AccountNotFoundError({ accountId: id }));
   });
 
+  /** The endpoint's model ids from its `/models`, asked only when the user adds or refreshes. */
+  const listEndpointModels = Effect.fnUntraced(function* (baseUrl: string, apiKey: string) {
+    const models = yield* TEXT_GENERATOR_DRIVERS.openaiCompatible
+      .listModels({ baseUrl, apiKey, label: new URL(baseUrl).host })
+      .pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.mapError((cause) => new AccountEndpointError({ detail: cause.detail, cause })),
+      );
+    return models
+      .map((model) => model.id)
+      .filter((model) => model.length <= 256)
+      .slice(0, ACCOUNT_ENDPOINT_MAX_MODELS);
+  });
+
+  /** Why an endpoint account cannot be shared with the fleet now, if it cannot. */
+  const endpointShareRefusal = Effect.fnUntraced(function* (endpoint: AccountEndpoint) {
+    if (isMachineLocalAccountEndpoint(endpoint)) return "machine_local" as const;
+    return (yield* fleet.endpointsShared) ? undefined : ("fleet_outdated" as const);
+  });
+
+  /** Shares a new or newly shared account's credential where its kind replicates. */
+  const publishCredential = (account: AccountRecord) =>
+    account.scope === "fleet" && FLEET_SECRET_ACCOUNT_KINDS[account.kind] !== undefined
+      ? secretSync
+          .publish(account.id)
+          .pipe(
+            Effect.catch((cause) =>
+              Effect.logError("Could not share an account's credential with the fleet", cause),
+            ),
+          )
+      : Effect.void;
+
   const add: AccountStore["Service"]["add"] = Effect.fn("AccountStore.add")(function* (input) {
     const id = AccountId.make(yield* random.uuidV4().pipe(Effect.orDie));
     const keyed = "apiKey" in input ? input : undefined;
@@ -338,7 +417,15 @@ const make = Effect.gen(function* () {
         ? input.host
         : FORGE_DEFAULT_HOSTS[input.kind]
       : undefined;
-    return yield* writer.withPermits(1)(
+    const endpoint: AccountEndpoint | undefined =
+      input.kind === "opencode-api-key"
+        ? {
+            api: "openaiCompatible",
+            baseUrl: input.baseUrl,
+            models: yield* listEndpointModels(input.baseUrl, Redacted.value(input.apiKey)),
+          }
+        : undefined;
+    const account = yield* writer.withPermits(1)(
       persisted(
         Effect.gen(function* () {
           // The key goes to the vault before the record, so the account's instance starts with it.
@@ -350,17 +437,20 @@ const make = Effect.gen(function* () {
             );
           }
           const current = yield* SubscriptionRef.get(view);
+          const shared =
+            endpoint === undefined || (yield* endpointShareRefusal(endpoint)) === undefined;
           const account: AccountRecord = {
             id,
             kind: input.kind,
             label: defaultLabel(input.kind),
             identity: forgeHost === undefined ? {} : { host: forgeHost },
             state: keyed === undefined ? "needs_sign_in" : "ready",
-            scope: "fleet",
+            scope: shared ? "fleet" : "this_machine",
             enabled: true,
             order: current.reduce((max, candidate) => Math.max(max, candidate.order + 1), 0),
             weight: 1,
             credentialGeneration: keyed === undefined ? 0 : 1,
+            ...(endpoint === undefined ? {} : { endpoint }),
           };
           yield* Effect.gen(function* () {
             yield* share(undefined, account);
@@ -377,36 +467,53 @@ const make = Effect.gen(function* () {
         }).pipe(Effect.provideService(ServerSecretStore.ServerSecretStore, secrets)),
       ),
     );
+    if (keyed !== undefined) yield* publishCredential(account);
+    return account;
+  });
+
+  const refreshedModels = Effect.fnUntraced(function* (id: AccountId) {
+    const account = yield* find(id);
+    if (account.endpoint === undefined) {
+      return yield* new AccountEndpointError({
+        detail: "This account has no endpoint to list models from.",
+      });
+    }
+    const key = yield* apiKey(id).pipe(
+      Effect.mapError((cause) => new AccountEndpointError({ detail: cause.message, cause })),
+    );
+    return yield* listEndpointModels(account.endpoint.baseUrl, Redacted.value(key.apiKey));
   });
 
   const update: AccountStore["Service"]["update"] = Effect.fn("AccountStore.update")(function* ({
     id,
+    refreshModels,
     ...patch
   }) {
+    const models = refreshModels === true ? yield* refreshedModels(id) : undefined;
     return yield* writer.withPermits(1)(
       Effect.gen(function* () {
         const previous = yield* find(id);
-        const next: AccountRecord = { ...previous, ...patch };
+        const next: AccountRecord = {
+          ...previous,
+          ...patch,
+          ...(models !== undefined && previous.endpoint !== undefined
+            ? { endpoint: { ...previous.endpoint, models } }
+            : {}),
+        };
         if (canonicalJson(next) === canonicalJson(previous)) return previous;
+        if (next.scope === "fleet" && next.endpoint !== undefined) {
+          const refusal = yield* persisted(endpointShareRefusal(next.endpoint));
+          if (refusal !== undefined) {
+            return yield* new AccountScopeRefusedError({ accountId: id, reason: refusal });
+          }
+        }
         yield* persisted(
           Effect.gen(function* () {
             yield* share(previous, next);
             if (previous.scope !== next.scope && next.scope === "this_machine") {
               yield* secretSync.withdraw(id, true);
-            } else if (
-              previous.scope !== next.scope &&
-              FLEET_SECRET_ACCOUNT_KINDS[next.kind] !== undefined
-            ) {
-              yield* secretSync
-                .publish(id)
-                .pipe(
-                  Effect.catch((cause) =>
-                    Effect.logError(
-                      "Could not share an account's credential with the fleet",
-                      cause,
-                    ),
-                  ),
-                );
+            } else if (previous.scope !== next.scope) {
+              yield* publishCredential(next);
             }
             yield* saveRecord(next);
             yield* recompute;
@@ -544,15 +651,7 @@ const make = Effect.gen(function* () {
     yield* followCredential(id, { replaced: true });
     const account = (yield* SubscriptionRef.get(view)).find((candidate) => candidate.id === id);
     // Sealed for the fleet only where the kind replicates; a this-machine account never leaves.
-    if (account?.scope === "fleet" && FLEET_SECRET_ACCOUNT_KINDS[account.kind] !== undefined) {
-      yield* secretSync
-        .publish(id)
-        .pipe(
-          Effect.catch((cause) =>
-            Effect.logError("Could not share an account's credential with the fleet", cause),
-          ),
-        );
-    }
+    if (account !== undefined) yield* publishCredential(account);
   });
 
   const apiKey: AccountStore["Service"]["apiKey"] = Effect.fn("AccountStore.apiKey")(
@@ -571,10 +670,10 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => unavailable("storage", cause)),
       );
       if (Option.isNone(stored)) return yield* unavailable("missing");
-      return {
-        kind: account.kind,
-        apiKey: Redacted.make(new TextDecoder().decode(stored.value)),
-      };
+      const key = Redacted.make(new TextDecoder().decode(stored.value));
+      if (account.kind !== "opencode-api-key") return { kind: account.kind, apiKey: key };
+      if (account.endpoint === undefined) return yield* unavailable("missing");
+      return { kind: account.kind, apiKey: key, endpoint: account.endpoint };
     },
   );
 

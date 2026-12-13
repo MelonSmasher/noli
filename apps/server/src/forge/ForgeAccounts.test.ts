@@ -7,6 +7,7 @@ import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -162,7 +163,7 @@ const layerProfiles = Layer.mock(ForgeProfiles)({
 });
 
 const layerUnderTest = ForgeAccounts.layer.pipe(
-  Layer.provideMerge(AccountStore.layer),
+  Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(FetchHttpClient.layer))),
   Layer.provideMerge(layerProfiles),
   Layer.provideMerge(layerFleetAccounts),
   Layer.provideMerge(layerManagedCli),

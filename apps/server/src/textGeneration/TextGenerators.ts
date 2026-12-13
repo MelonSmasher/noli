@@ -1,5 +1,5 @@
 import {
-  type AccountApiKeyKind,
+  type AccountVendorApiKeyKind,
   type ListTextGeneratorModelsInput,
   type ListTextGeneratorModelsResult,
   type ProviderInstanceId,
@@ -66,7 +66,7 @@ const generatorLabel = (config: TextGeneratorConfig) => {
  * endpoint, which takes the key as a bearer token, so no Gemini driver is needed.
  */
 const ACCOUNT_ENDPOINTS: Record<
-  AccountApiKeyKind,
+  AccountVendorApiKeyKind,
   { readonly kind: TextGeneratorKind; readonly baseUrl: string }
 > = {
   "claude-api-key": { kind: "anthropic", baseUrl: "https://api.anthropic.com/v1" },
@@ -120,7 +120,13 @@ export const make = Effect.gen(function* () {
             }),
         ),
       );
-      const resolved = { ...config, ...ACCOUNT_ENDPOINTS[account.kind] };
+      // An endpoint account reaches its own endpoint, with the API it named.
+      const resolved = {
+        ...config,
+        ...(account.kind === "opencode-api-key"
+          ? { kind: account.endpoint.api, baseUrl: account.endpoint.baseUrl }
+          : ACCOUNT_ENDPOINTS[account.kind]),
+      };
       return {
         driver: TEXT_GENERATOR_DRIVERS[resolved.kind],
         connection: {

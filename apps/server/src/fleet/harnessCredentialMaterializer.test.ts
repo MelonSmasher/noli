@@ -17,6 +17,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -250,7 +251,7 @@ const start = (transport: string, seed: number, renews = true) =>
     ).pipe(
       Layer.provideMerge(layerHost),
       Layer.provideMerge(layerFleetSync),
-      Layer.provideMerge(AccountStore.layer),
+      Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(FetchHttpClient.layer))),
       Layer.provideMerge(
         FleetSecretSync.layer.pipe(
           Layer.provideMerge(FleetAccounts.layer),

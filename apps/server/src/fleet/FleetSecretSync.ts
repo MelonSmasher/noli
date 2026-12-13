@@ -60,6 +60,10 @@ export const FLEET_SECRET_ACCOUNT_KINDS: Partial<Record<AccountKind, string>> = 
   claude: ProviderCredentialStore.CLAUDE_CREDENTIAL_NAMESPACE,
   codex: ProviderCredentialStore.CODEX_CREDENTIAL_NAMESPACE,
   antigravity: ProviderCredentialStore.ANTIGRAVITY_CREDENTIAL_NAMESPACE,
+  "claude-api-key": ProviderCredentialStore.CLAUDE_API_KEY_NAMESPACE,
+  "codex-api-key": ProviderCredentialStore.CODEX_API_KEY_NAMESPACE,
+  "antigravity-api-key": ProviderCredentialStore.ANTIGRAVITY_API_KEY_NAMESPACE,
+  "opencode-api-key": ProviderCredentialStore.OPENCODE_API_KEY_NAMESPACE,
   github: ProviderCredentialStore.GITHUB_CREDENTIAL_NAMESPACE,
   gitlab: ProviderCredentialStore.GITLAB_CREDENTIAL_NAMESPACE,
 };
@@ -95,6 +99,12 @@ export const accessOnlyFleetCredential = (
     case "github":
     case "gitlab":
       return accessOnlyForgeCredential(credential);
+    // An API key has no refresh token: every machine keeps the same key.
+    case "claude-api-key":
+    case "codex-api-key":
+    case "antigravity-api-key":
+    case "opencode-api-key":
+      return credential.byteLength === 0 ? undefined : credential.slice();
     default:
       return undefined;
   }

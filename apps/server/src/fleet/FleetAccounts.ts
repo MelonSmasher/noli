@@ -46,6 +46,16 @@ export interface FleetSharedAccount {
   readonly tombstone: boolean;
 }
 
+/** An endpoint account offered to a fleet where some member predates endpoint accounts. */
+export class FleetAccountsOutdatedError extends Schema.TaggedError<FleetAccountsOutdatedError>()(
+  "FleetAccountsOutdatedError",
+  { accountId: Schema.String },
+) {
+  override get message(): string {
+    return "A paired machine needs updating before this account can be shared.";
+  }
+}
+
 export class FleetAccounts extends Context.Service<
   FleetAccounts,
   {
@@ -54,11 +64,13 @@ export class FleetAccounts extends Context.Service<
     readonly snapshot: Effect.Effect<ReadonlyMap<AccountId, FleetSharedAccount>>;
     /** Fires after the snapshot changed. */
     readonly changes: Stream.Stream<void>;
+    /** Whether every member that takes `fleet.accounts` reads an account's endpoint. */
+    readonly endpointsShared: Effect.Effect<boolean, SqlError.SqlError>;
     /** Shares the account's fields, or shares it again after this machine withdrew it. */
     readonly publish: (
       accountId: AccountId,
       fields: FleetAccountFields,
-    ) => Effect.Effect<void, FleetJournal.JournalError>;
+    ) => Effect.Effect<void, FleetJournal.JournalError | FleetAccountsOutdatedError>;
     /** `retainLocal` keeps the account on this machine only; without it the removal is permanent. */
     readonly withdraw: (
       accountId: AccountId,
@@ -252,6 +264,8 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const endpointsShared = policy.supports("accounts.endpoint", FLEET_ACCOUNTS_DOMAIN);
+
   // Solo operations are never offered to peers; once paired, this machine's solo heads are signed
   // again in the group. Restart-safe: a solo head is dropped in the transaction that republishes it.
   const promoteLocked = Effect.fnUntraced(function* () {
@@ -263,13 +277,21 @@ const make = Effect.gen(function* () {
       WHERE o.group_id = ${solo} AND o.author = ${identity.author}
       ORDER BY h.account_id
     `;
+    // An endpoint account waits in solo until every member reads endpoints.
+    let shareEndpoints: boolean | undefined;
+    let promoted = false;
     for (const head of soloHeads) {
       const accountId = accountIdOfFleetKey(fleetAccountKey(head.account_id as AccountId));
       const value = valueOf(parseStored(head.payload_json));
       if (accountId === undefined || value === undefined) continue;
+      if (value.op === "upsert" && value.account.endpoint !== undefined) {
+        shareEndpoints ??= yield* endpointsShared;
+        if (!shareEndpoints) continue;
+      }
       yield* appendLocked(accountId, value, [head]);
+      promoted = true;
     }
-    return soloHeads.length > 0;
+    return promoted;
   });
 
   const publish: FleetAccounts["Service"]["publish"] = Effect.fn("FleetAccounts.publish")(
@@ -278,6 +300,9 @@ const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const current = (yield* Ref.get(snapshotRef)).get(accountId);
           if (current?.tombstone) return;
+          if (fields.endpoint !== undefined && !(yield* endpointsShared)) {
+            return yield* new FleetAccountsOutdatedError({ accountId });
+          }
           if (
             current !== undefined &&
             current.withdrawnBy === undefined &&
@@ -338,6 +363,7 @@ const make = Effect.gen(function* () {
     author: identity.author,
     snapshot: Ref.get(snapshotRef),
     changes: Stream.fromPubSub(changes),
+    endpointsShared,
     publish,
     withdraw,
     applyReceived,

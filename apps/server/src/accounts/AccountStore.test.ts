@@ -1,4 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a real model API on loopback proves the private endpoint is reached and listed
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { AccountId, type AccountRecord, accountInstanceId } from "@noli/contracts";
@@ -7,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 
@@ -60,12 +64,49 @@ const layerFleetAccounts = Layer.fresh(
 
 /** A fresh store over the same state directory and journal, as after a restart. */
 const openStore = Layer.build(
-  Layer.fresh(AccountStore.layer).pipe(Layer.provideMerge(layerFleetAccounts)),
+  Layer.fresh(AccountStore.layer).pipe(
+    Layer.provideMerge(layerFleetAccounts),
+    Layer.provide(FetchHttpClient.layer),
+  ),
 ).pipe(Effect.map((context) => Context.get(context, AccountStore.AccountStore)));
 
 const openFleet = Layer.build(layerFleetAccounts).pipe(
   Effect.map((context) => Context.get(context, FleetAccounts.FleetAccounts)),
 );
+
+interface LoopbackRequest {
+  readonly path: string | undefined;
+  readonly auth: string | undefined;
+}
+
+/** A model API on this machine's loopback that lists `models` and records each request. */
+const loopbackModels = (models: ReadonlyArray<string>) =>
+  Effect.acquireRelease(
+    Effect.promise(() => {
+      const requests: Array<LoopbackRequest> = [];
+      const server = NodeHttp.createServer((request, response) => {
+        requests.push({ path: request.url, auth: request.headers.authorization });
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ data: models.map((id) => ({ id })) }));
+      });
+      const listening = Promise.withResolvers<{
+        readonly server: NodeHttp.Server;
+        readonly baseUrl: string;
+        readonly requests: ReadonlyArray<LoopbackRequest>;
+      }>();
+      server.listen(0, "127.0.0.1", () => {
+        const { port } = server.address() as NodeNet.AddressInfo;
+        listening.resolve({ server, baseUrl: `http://127.0.0.1:${port}/v1`, requests });
+      });
+      return listening.promise;
+    }),
+    ({ server }) =>
+      Effect.promise(() => {
+        const closed = Promise.withResolvers<void>();
+        server.close(() => closed.resolve());
+        return closed.promise;
+      }),
+  );
 
 it.layer(layerDeps)("AccountStore", (it) => {
   it.effect("adds an account waiting for its sign-in and keeps it across a restart", () =>
@@ -346,6 +387,112 @@ it.layer(layerDeps)("AccountStore", (it) => {
       yield* store.remove(added.id);
       assert.isFalse(vault.has(ref));
       for (const root of roots) assert.isFalse(yield* fileSystem.exists(root));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adds an endpoint account with its listed models, shared without its key", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      let listed = ["zeta-coder", "alpha-chat"];
+      const requests: Array<{ url: string; auth: string | null }> = [];
+      const upstream: typeof fetch = async (url, init) => {
+        requests.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
+        return Response.json({ data: listed.map((id) => ({ id })) });
+      };
+      const viaEndpoint = Effect.provideService(FetchHttpClient.Fetch, upstream);
+      const baseUrl = "https://models.example.com/v1";
+
+      const added = yield* store
+        .add({ kind: "opencode-api-key", apiKey: Redacted.make("sk-endpoint-key"), baseUrl })
+        .pipe(viaEndpoint);
+      assert.deepStrictEqual(requests, [
+        { url: `${baseUrl}/models`, auth: "Bearer sk-endpoint-key" },
+      ]);
+      assert.deepStrictEqual(added.endpoint, {
+        api: "openaiCompatible",
+        baseUrl,
+        models: ["alpha-chat", "zeta-coder"],
+      });
+      assert.strictEqual(added.state, "ready");
+      assert.strictEqual(added.scope, "fleet");
+      assert.strictEqual(
+        new TextDecoder().decode(vault.get(`account:${added.id}:opencode-api-key`)),
+        "sk-endpoint-key",
+      );
+
+      const config = yield* ServerConfig.ServerConfig;
+      const file = (yield* Path.Path).join(config.stateDir, "accounts.json");
+      assert.notInclude(yield* (yield* FileSystem.FileSystem).readFileString(file), "sk-endpoint");
+      const shared = (yield* (yield* openFleet).snapshot).get(added.id);
+      assert.deepStrictEqual(shared?.fields?.endpoint, added.endpoint);
+      assert.notInclude(JSON.stringify(shared), "sk-endpoint");
+
+      const reopened = yield* openStore;
+      assert.deepStrictEqual(
+        (yield* reopened.list).find((account) => account.id === added.id),
+        added,
+      );
+      const lent = yield* reopened.apiKey(added.id);
+      assert.strictEqual(Redacted.value(lent.apiKey), "sk-endpoint-key");
+      assert.deepStrictEqual("endpoint" in lent ? lent.endpoint : undefined, added.endpoint);
+
+      listed = ["new-model"];
+      const refreshed = yield* reopened
+        .update({ id: added.id, refreshModels: true })
+        .pipe(viaEndpoint);
+      assert.deepStrictEqual(refreshed.endpoint?.models, ["new-model"]);
+      assert.notProperty(refreshed, "refreshModels");
+      assert.deepStrictEqual(
+        (yield* (yield* openFleet).snapshot).get(added.id)?.fields?.endpoint?.models,
+        ["new-model"],
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps an endpoint on a private network on this machine", () =>
+    Effect.gen(function* () {
+      const endpoint = yield* loopbackModels(["local-model"]);
+      const store = yield* openStore;
+      const added = yield* store.add({
+        kind: "opencode-api-key",
+        apiKey: Redacted.make("sk-local-key"),
+        baseUrl: endpoint.baseUrl,
+      });
+      assert.deepStrictEqual(endpoint.requests, [
+        { path: "/v1/models", auth: "Bearer sk-local-key" },
+      ]);
+      assert.deepStrictEqual(added.endpoint?.models, ["local-model"]);
+      assert.strictEqual(added.scope, "this_machine");
+      assert.isUndefined((yield* (yield* openFleet).snapshot).get(added.id));
+
+      const refused = yield* store.update({ id: added.id, scope: "fleet" }).pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "AccountScopeRefusedError");
+      assert.strictEqual("reason" in refused ? refused.reason : undefined, "machine_local");
+      assert.isUndefined((yield* (yield* openFleet).snapshot).get(added.id));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adds no endpoint account, and keeps no key, when its endpoint refuses the key", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const before = yield* store.list;
+      const vaultBefore = [...vault.keys()];
+      const failure = yield* store
+        .add({
+          kind: "opencode-api-key",
+          apiKey: Redacted.make("sk-wrong-key"),
+          baseUrl: "https://models.example.com/v1",
+        })
+        .pipe(
+          Effect.provideService(FetchHttpClient.Fetch, async () =>
+            Response.json({ error: { message: "Invalid key" } }, { status: 401 }),
+          ),
+          Effect.flip,
+        );
+      assert.strictEqual(failure._tag, "AccountEndpointError");
+      assert.include(failure.message, "rejected the API key");
+      assert.deepStrictEqual(yield* store.list, before);
+      assert.deepStrictEqual([...vault.keys()], vaultBefore);
     }).pipe(Effect.scoped),
   );
 });

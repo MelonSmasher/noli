@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { portablePolicyValue } from "./fleet.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const ACCOUNT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -18,6 +19,7 @@ export const AccountKind = Schema.Literals([
   "claude-api-key",
   "codex-api-key",
   "antigravity-api-key",
+  "opencode-api-key",
   "github",
   "gitlab",
 ]);
@@ -59,6 +61,7 @@ const HARNESS_DRIVERS: Partial<Record<AccountKind, string>> = {
   "codex-api-key": "codex",
   antigravity: "antigravity",
   "antigravity-api-key": "antigravity",
+  "opencode-api-key": "opencode",
 };
 
 /** The harness an account runs on; forge accounts run none. */
@@ -94,6 +97,41 @@ const AccountWeight = Schema.Int.check(
   Schema.isLessThanOrEqualTo(100),
 );
 
+const AccountEndpointBaseUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2048),
+  Schema.makeFilter((value: string) => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.username === "" &&
+      url.password === "" &&
+      url.search === "" &&
+      url.hash === ""
+    );
+  }),
+);
+
+/** The most model ids an endpoint account keeps from its `/models` list. */
+export const ACCOUNT_ENDPOINT_MAX_MODELS = 500;
+
+/**
+ * The model API an endpoint account (`opencode-api-key`) reaches, and the models it listed when
+ * added or last refreshed. Its key stays in the vault.
+ */
+export const AccountEndpoint = Schema.Struct({
+  api: Schema.Literals(["openaiCompatible"]),
+  baseUrl: AccountEndpointBaseUrl,
+  models: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(256))).check(
+    Schema.isMaxLength(ACCOUNT_ENDPOINT_MAX_MODELS),
+  ),
+});
+export type AccountEndpoint = typeof AccountEndpoint.Type;
+
+/** An endpoint on a private network means something else on another machine, so it stays here. */
+export const isMachineLocalAccountEndpoint = (endpoint: AccountEndpoint): boolean =>
+  !portablePolicyValue(endpoint.baseUrl);
+
 export const AccountRecord = Schema.Struct({
   id: AccountId,
   kind: AccountKind,
@@ -110,6 +148,7 @@ export const AccountRecord = Schema.Struct({
   credentialGeneration: NonNegativeInt,
   /** Why the account needs a sign-in, from this machine's last check; never shared. */
   stateDetail: Schema.optionalKey(AccountStateDetail),
+  endpoint: Schema.optionalKey(AccountEndpoint),
 });
 export type AccountRecord = typeof AccountRecord.Type;
 
@@ -123,6 +162,8 @@ export const FleetAccountFields = Schema.Struct({
   enabled: Schema.Boolean,
   order: NonNegativeInt,
   weight: AccountWeight,
+  /** Newer than the first fleet codec: authored only once every member advertises `accounts.endpoint`. */
+  endpoint: Schema.optionalKey(AccountEndpoint),
 });
 export type FleetAccountFields = typeof FleetAccountFields.Type;
 
@@ -188,19 +229,28 @@ export const AccountsView = Schema.Struct({
 });
 export type AccountsView = typeof AccountsView.Type;
 
-/** Kinds whose credential is an API key the user enters. */
-export const AccountApiKeyKind = Schema.Literals([
+/** API-key kinds whose vendor fixes the endpoint. */
+export const AccountVendorApiKeyKind = Schema.Literals([
   "claude-api-key",
   "codex-api-key",
   "antigravity-api-key",
+]);
+export type AccountVendorApiKeyKind = typeof AccountVendorApiKeyKind.Type;
+
+/** Kinds whose credential is an API key the user enters. */
+export const AccountApiKeyKind = Schema.Literals([
+  ...AccountVendorApiKeyKind.literals,
+  "opencode-api-key",
 ]);
 export type AccountApiKeyKind = typeof AccountApiKeyKind.Type;
 
 export const isAccountApiKeyKind = Schema.is(AccountApiKeyKind);
 
-/** The API-key kind a harness accepts, if it takes one. */
-export const apiKeyKindForDriver = (driver: ProviderDriverKind): AccountApiKeyKind | undefined =>
-  AccountApiKeyKind.literals.find((kind) => HARNESS_DRIVERS[kind] === driver);
+/** The key-only API-key kind a harness accepts, if it takes one; an endpoint kind also needs its URL. */
+export const apiKeyKindForDriver = (
+  driver: ProviderDriverKind,
+): AccountVendorApiKeyKind | undefined =>
+  AccountVendorApiKeyKind.literals.find((kind) => HARNESS_DRIVERS[kind] === driver);
 
 const AccountApiKey = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4096),
@@ -209,11 +259,17 @@ const AccountApiKey = TrimmedNonEmptyString.check(
 
 /**
  * Adds an account. A sign-in kind waits for its sign-in; an API-key kind carries its key, which the
- * server keeps only in its vault. A forge kind names its host, GitLab only: GitHub is github.com.
+ * server keeps only in its vault; an endpoint kind also names the endpoint, whose models the server
+ * lists. A forge kind names its host, GitLab only: GitHub is github.com.
  */
 export const AccountAddInput = Schema.Union([
   Schema.Struct({ kind: AccountSignInKind }),
-  Schema.Struct({ kind: AccountApiKeyKind, apiKey: Schema.RedactedFromValue(AccountApiKey) }),
+  Schema.Struct({ kind: AccountVendorApiKeyKind, apiKey: Schema.RedactedFromValue(AccountApiKey) }),
+  Schema.Struct({
+    kind: Schema.Literal("opencode-api-key"),
+    apiKey: Schema.RedactedFromValue(AccountApiKey),
+    baseUrl: AccountEndpointBaseUrl,
+  }),
   Schema.Struct({ kind: Schema.Literal("github") }),
   Schema.Struct({ kind: Schema.Literal("gitlab"), host: Schema.optionalKey(ForgeHost) }),
 ]);
@@ -267,6 +323,8 @@ export const AccountUpdateInput = Schema.Struct({
   order: Schema.optionalKey(NonNegativeInt),
   weight: Schema.optionalKey(AccountWeight),
   scope: Schema.optionalKey(AccountScope),
+  /** An endpoint account lists its endpoint's models again. */
+  refreshModels: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AccountUpdateInput = typeof AccountUpdateInput.Type;
 
@@ -296,11 +354,21 @@ export const ForgeActingAccount = Schema.Struct({
 export type ForgeActingAccount = typeof ForgeActingAccount.Type;
 
 export class AccountsRpcError extends Schema.TaggedError<AccountsRpcError>()("AccountsRpcError", {
-  reason: Schema.Literals(["not_found", "storage"]),
+  reason: Schema.Literals(["not_found", "storage", "endpoint", "fleet_outdated", "machine_local"]),
+  detail: Schema.optionalKey(Schema.String),
 }) {
   override get message(): string {
-    return this.reason === "not_found"
-      ? "That account no longer exists."
-      : "The account list could not be read or written.";
+    switch (this.reason) {
+      case "not_found":
+        return "That account no longer exists.";
+      case "storage":
+        return "The account list could not be read or written.";
+      case "endpoint":
+        return this.detail ?? "Couldn't list the endpoint's models.";
+      case "fleet_outdated":
+        return "A paired machine needs updating before this account can be shared.";
+      case "machine_local":
+        return "This endpoint is on a private network, so its account stays on this machine.";
+    }
   }
 }

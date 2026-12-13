@@ -463,3 +463,45 @@ it.effect("keeps leases and received credentials across a restart, and installs 
     }),
   ),
 );
+
+it.effect("shares an endpoint account only once every member reads endpoints, key unchanged", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const [a, b] = yield* fleetOf(2);
+      yield* grantBoth(a!, b!);
+      yield* exchange(a!, b!);
+      const fields = {
+        ...fieldsOf("opencode-api-key"),
+        endpoint: {
+          api: "openaiCompatible" as const,
+          baseUrl: "https://models.example.com/v1",
+          models: ["big-model"],
+        },
+      };
+      // B has not advertised `accounts.endpoint`: an older machine would drop the upsert.
+      const refused = yield* a!.accounts.publish(HARNESS, fields).pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "FleetAccountsOutdatedError");
+
+      yield* a!.policy.advertise(b!.transport, ["accounts.endpoint"]);
+      yield* a!.accounts.publish(HARNESS, fields);
+      yield* ProviderCredentialStore.saveAccountCredential(
+        HARNESS,
+        ProviderCredentialStore.OPENCODE_API_KEY_NAMESPACE,
+        new TextEncoder().encode("sk-endpoint-key"),
+      ).pipe(Effect.provide(a!.base));
+      assert.isTrue(yield* a!.sync.publish(HARNESS));
+      yield* exchange(a!, b!);
+
+      // B does not hold the lease, yet launches with the whole key: an API key has no refresh half.
+      assert.notStrictEqual((yield* b!.sync.leases).get(HARNESS)?.holder, b!.identity.author);
+      assert.strictEqual(
+        yield* vaultOf(b!, HARNESS, ProviderCredentialStore.OPENCODE_API_KEY_NAMESPACE),
+        "sk-endpoint-key",
+      );
+      assert.deepStrictEqual(
+        (yield* b!.accounts.snapshot).get(HARNESS)?.fields?.endpoint,
+        fields.endpoint,
+      );
+    }),
+  ),
+);
