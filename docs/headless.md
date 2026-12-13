@@ -19,6 +19,17 @@ tar -xzf noli-<version>-linux-x64.tar.gz
 
 Put `~/.local/bin` on your `PATH` if it is not there already. Running `install.sh` from a newer archive installs that version the same way.
 
+### With the `.deb` on Debian or Ubuntu
+
+Linux releases also include `noli-server_<version>_amd64.deb`, the same server packaged for apt. `SHA256SUMS` in the release lists its checksum.
+
+```sh
+sudo apt install ./noli-server_<version>_amd64.deb
+noli service install
+```
+
+It installs Noli to `/usr/lib/noli` and the `noli` command to `/usr/bin`, and starts nothing by itself: run `noli service install` as your normal user, as below. To update, install the newer `.deb` with apt, then run `noli service restart`. `noli update` does not update a `.deb` install and says so.
+
 ## How do I keep it running?
 
 `noli service install` runs `noli serve` as a service for your user, started at login and restarted if it stops. It writes one file, which it marks as its own, and refuses to touch a file of the same name that you wrote:
@@ -28,7 +39,7 @@ Put `~/.local/bin` on your `PATH` if it is not there already. Running `install.s
 
 `noli service status` shows whether the service is installed, starts at login and runs. `noli service restart` restarts it. `noli service uninstall` stops it and removes the file, and leaves Noli and its data in place.
 
-The service runs `~/.local/lib/noli/current/noli`, so it keeps working across updates.
+The service runs `~/.local/lib/noli/current/noli`, or `/usr/bin/noli` for a `.deb` install, so it keeps working across updates.
 
 ## How do I reach it from my other machines?
 
