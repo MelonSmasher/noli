@@ -6,7 +6,7 @@ The port of Noli's features onto this codebase follows [the port plan](.noli-pro
 
 ## What Noli does not compromise on
 
-1. **Performance.** Follow [Noli's rules](#noli-rules) below. Too much data over WebSockets, CSS animations that repaint, unbounded lists and polling are the usual regressions.
+1. **Performance.** Follow [Noli's rules](#noli-rules) below. Too much data over WebSockets, timers or animations that keep running on hidden surfaces, unbounded lists and polling are the usual regressions.
 2. **Keep work moving.** A provider running out moves the turn to the next account or model with a quiet notice; it never ends in an error and a halt.
 3. **Remote over Mesh.** Every feature works for a thread on a paired machine, reached through Noli Mesh. There is no other remote route.
 4. **Two surfaces.** **Desktop** (Electron, bundles the server) and **web** (served by the `noli` command). Mobile is built outside this repository.
@@ -123,7 +123,8 @@ Read the matching doc before changing code in that area; code review enforces th
 - Inferred types over annotations. `any` is the enemy.
 - Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; `noli/no-low-value-comments` enforces this).
 - React effects are only for synchronizing with external systems. Derive in render and act in handlers; any remaining effect states its reason via `// oxlint-disable-next-line noli/no-unreasoned-state-sync -- <why>`.
-- No continuously repainting animations; they peg the GPU on high-refresh displays.
+- Motion follows Noli, not upstream (owner, 2026-12-13): continuous animation is allowed when it is optimized the way Noli's is. Motion is CSS keyframes with no per-frame JavaScript (frame swaps such as the braille spinner step); it pauses on hidden or offscreen surfaces and holds a still frame under reduced motion; keyframe timings come from shared constants that a test pins.
+- Upstream's UI stays intact; Noli's style goes into it (owner, 2026-12-13). Restyle the elements upstream already shows (theme, icons, glyphs, logo, motion) in the places and states it shows them. Never add an element or change when something displays to match Noli, unless the owner asks for that feature.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
 
