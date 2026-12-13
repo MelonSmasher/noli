@@ -249,6 +249,7 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
+import { useCommandPaletteRoleActions } from "../roles/commandPaletteRoleActions";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -919,6 +920,9 @@ function OpenCommandPaletteDialog(props: {
     threadRef: activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
     projectCwd: currentProjectCwd,
   });
+  const currentThreadRoleActionItems = useCommandPaletteRoleActions(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  );
   const currentProjectCwdForBrowse =
     workspaceFolder === null &&
     browseEnvironmentId &&
@@ -1764,6 +1768,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+  actionItems.push(...currentThreadRoleActionItems);
 
   actionItems.push({
     kind: "action",

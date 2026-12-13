@@ -49,6 +49,7 @@ import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
@@ -244,6 +245,7 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
     Layer.mergeAll(
       McpHttpServer.layerOrchestratorToolkit.pipe(
         Layer.provide(ThreadReferencesTestkit.layerUnavailable),
+        Layer.provide(RoleThreads.layerTest()),
       ),
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerThreadToolkit,
@@ -309,6 +311,7 @@ const makeLaptop = Effect.gen(function* () {
   const layerHere = Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(ThreadReferencesTestkit.layerUnavailable),
+      Layer.provide(RoleThreads.layerTest()),
     ),
     McpHttpServer.layerProjectRegistration,
     McpHttpServer.layerThreadToolkit,

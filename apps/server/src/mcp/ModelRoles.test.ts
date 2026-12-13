@@ -1,4 +1,4 @@
-import { ProviderInstanceId, RoutingPolicy } from "@noli/contracts";
+import { AUTO_MODEL_SELECTION, ProviderInstanceId, RoutingPolicy } from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
@@ -15,14 +15,26 @@ const providers = [
   { instanceId: codex, displayName: "Any Codex account", models: [{ slug: "gpt", name: "GPT" }] },
 ] as unknown as Parameters<typeof roleView>[1];
 
-const policy = Schema.decodeSync(RoutingPolicy)({
+const decodePolicy = Schema.decodeSync(RoutingPolicy);
+const policy = decodePolicy({
   fallbackModels: [{ instanceId: "codex", model: "gpt-mini" }],
   roles: { review: { instanceId: "claudeAgent", model: "claude-opus" } },
 });
 
+const gptMini = {
+  providerInstanceId: codex,
+  model: "gpt-mini",
+  providerName: "Any Codex account",
+  modelName: null,
+};
+
 describe("roleView", () => {
   const view = roleView(
-    { fallbackModelSelection: { instanceId: codex, model: "gpt" }, accountRouting: policy },
+    {
+      defaultModelSelection: { instanceId: claude, model: "claude-opus" },
+      fallbackModelSelection: { instanceId: codex, model: "gpt" },
+      accountRouting: policy,
+    },
     providers,
   );
   const role = (name: string) => view.roles.find((entry) => entry.name === name)!;
@@ -45,12 +57,7 @@ describe("roleView", () => {
           providerName: "Any Codex account",
           modelName: "GPT",
         },
-        {
-          providerInstanceId: codex,
-          model: "gpt-mini",
-          providerName: "Any Codex account",
-          modelName: null,
-        },
+        gptMini,
       ],
     });
   });
@@ -71,18 +78,68 @@ describe("roleView", () => {
   it("leaves the role's own model out of its fallbacks", () => {
     const own = roleView(
       {
+        defaultModelSelection: null,
         fallbackModelSelection: { instanceId: claude, model: "claude-opus" },
         accountRouting: policy,
       },
       providers,
     );
-    expect(own.roles.find((entry) => entry.name === "review")?.fallbacks).toEqual([
+    expect(own.roles.find((entry) => entry.name === "review")?.fallbacks).toEqual([gptMini]);
+  });
+
+  it("runs an unset review on the main model, unless the main model is Auto", () => {
+    const unset = decodePolicy({
+      fallbackModels: [{ instanceId: "codex", model: "gpt-mini" }],
+    });
+    const inherited = roleView(
       {
-        providerInstanceId: codex,
-        model: "gpt-mini",
-        providerName: "Any Codex account",
-        modelName: null,
+        defaultModelSelection: { instanceId: codex, model: "gpt" },
+        fallbackModelSelection: null,
+        accountRouting: unset,
       },
-    ]);
+      providers,
+    );
+    expect(inherited.roles.find((entry) => entry.name === "review")).toEqual({
+      name: "review",
+      label: "Review",
+      configured: true,
+      inheritedFrom: "default",
+      selection: {
+        providerInstanceId: codex,
+        model: "gpt",
+        providerName: "Any Codex account",
+        modelName: "GPT",
+      },
+      fallbacks: [gptMini],
+    });
+    const auto = roleView(
+      {
+        defaultModelSelection: AUTO_MODEL_SELECTION,
+        fallbackModelSelection: null,
+        accountRouting: unset,
+      },
+      providers,
+    );
+    expect(auto.roles.find((entry) => entry.name === "review")).toMatchObject({
+      configured: false,
+      selection: null,
+    });
+  });
+
+  it("gives a set council seat no fallbacks, so two seats never share a model", () => {
+    const seated = roleView(
+      {
+        defaultModelSelection: null,
+        fallbackModelSelection: { instanceId: codex, model: "gpt" },
+        accountRouting: decodePolicy({
+          fallbackModels: [{ instanceId: "codex", model: "gpt-mini" }],
+          roles: { "council-1": { instanceId: "claudeAgent", model: "claude-opus" } },
+        }),
+      },
+      providers,
+    );
+    const seat = seated.roles.find((entry) => entry.name === "council-1");
+    expect(seat).toMatchObject({ configured: true, fallbacks: [] });
+    expect(seat).not.toHaveProperty("inheritedFrom");
   });
 });

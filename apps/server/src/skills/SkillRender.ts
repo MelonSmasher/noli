@@ -1,7 +1,8 @@
 /**
  * Copies bundled and custom skills into the Claude home, the shared Codex home (account shadow
- * homes link it) and every Antigravity profile. Claude and Codex hide a disabled skill per
- * session; Antigravity cannot, so its profiles leave out the skills the settings disable.
+ * homes link it), every OpenCode instance home and every Antigravity profile. Claude, Codex and
+ * OpenCode hide a disabled skill per session; Antigravity cannot, so its profiles leave out the
+ * skills the settings disable.
  */
 import { isSkillDisabled } from "@noli/shared/agentTools";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
@@ -15,6 +16,7 @@ import {
   antigravityManagedProfiles,
   claudeManagedHome,
   codexManagedSharedHome,
+  opencodeManagedHomes,
 } from "../provider/managedHomes.ts";
 import { SKILL_DOCUMENT } from "./SkillPrepare.ts";
 
@@ -121,18 +123,16 @@ const writeSkills = Effect.fn("SkillRender.writeSkills")(function* (
   }
 });
 
-const antigravityProfiles = Effect.fn("SkillRender.antigravityProfiles")(function* (
-  stateDir: string,
-) {
+/** The directories directly under `root`: one per Antigravity profile or OpenCode instance. */
+const subdirectories = Effect.fn("SkillRender.subdirectories")(function* (root: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const profilesDirectory = antigravityManagedProfiles(path, stateDir);
   const entries = yield* fs
-    .readDirectoryEntries(profilesDirectory)
+    .readDirectoryEntries(root)
     .pipe(Effect.orElseSucceed((): ReadonlyArray<FileSystem.DirectoryEntry> => []));
   return entries
     .filter((entry) => entry.type === "Directory")
-    .map((entry) => path.join(profilesDirectory, entry.name));
+    .map((entry) => path.join(root, entry.name));
 });
 
 /**
@@ -160,7 +160,10 @@ export const renderSkills = Effect.fn("SkillRender.render")(function* (
   };
   yield* writeSkills(path.join(claudeManagedHome(path, stateDir), "skills"), set, []);
   yield* writeSkills(path.join(codexManagedSharedHome(path, stateDir), "skills"), set, []);
-  for (const profile of yield* antigravityProfiles(stateDir)) {
+  for (const instance of yield* subdirectories(opencodeManagedHomes(path, stateDir))) {
+    yield* writeSkills(opencodeSkillsPath(path, path.join(instance, "config")), set, []);
+  }
+  for (const profile of yield* subdirectories(antigravityManagedProfiles(path, stateDir))) {
     yield* writeSkills(antigravitySkillsPath(path, profile), set, disabledSkills);
   }
   if (previous.length !== custom.length || previous.some((name, i) => name !== custom[i])) {
@@ -187,5 +190,32 @@ export const renderAntigravityProfileSkills = Effect.fn("SkillRender.renderAntig
         }
       : { store: "", custom: [], stale: [] };
     yield* writeSkills(antigravitySkillsPath(path, profile), set, disabledSkills);
+  },
+);
+
+// OpenCode 2.5.1 reads `skills/` under each config directory; with project config off the only one
+// is `$XDG_CONFIG_HOME/opencode`, which each instance points at its own `config`.
+const opencodeSkillsPath = (path: Path.Path, configDirectory: string) =>
+  path.join(configDirectory, "opencode", "skills");
+
+/**
+ * Renders into one OpenCode instance as its driver creates the home, so an account added while
+ * the server runs gets the skills. Disabled skills keep their files: the adapter hides them per
+ * session. A config directory outside the managed homes gets the bundled skills only.
+ */
+export const renderOpenCodeInstanceSkills = Effect.fn("SkillRender.renderOpenCodeInstance")(
+  function* (configDirectory: string) {
+    const path = yield* Path.Path;
+    const instance = path.resolve(configDirectory, "..");
+    const stateDir = path.resolve(instance, "..", "..", "..");
+    const managed = opencodeManagedHomes(path, stateDir) === path.dirname(instance);
+    const set: RenderSet = managed
+      ? {
+          store: customSkillsDirectory(path, stateDir),
+          custom: yield* readCustomSkillNames(stateDir),
+          stale: [],
+        }
+      : { store: "", custom: [], stale: [] };
+    yield* writeSkills(opencodeSkillsPath(path, configDirectory), set, []);
   },
 );

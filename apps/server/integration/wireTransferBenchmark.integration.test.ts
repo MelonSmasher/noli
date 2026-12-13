@@ -121,6 +121,7 @@ import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as EventStore from "../src/orchestration-v2/EventStore.ts";
 import * as OrchestrationHttp from "../src/orchestration-v2/http.ts";
 import * as Mesh from "../src/mesh/Mesh.ts";
+import * as MeshPresence from "../src/mesh/MeshPresence.ts";
 import * as FleetSync from "../src/fleet/FleetSync.ts";
 import * as ThreadReferences from "../src/references/ThreadReferences.ts";
 import * as AccountStore from "../src/accounts/AccountStore.ts";
@@ -1379,6 +1380,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(StorageCleanup.StorageCleanup)({}),
         Layer.mock(DatabaseStorage.DatabaseStorage)({}),
         Layer.mock(Mesh.Mesh)({}),
+        Layer.mock(MeshPresence.MeshPresence)({}),
         Layer.mock(FleetSync.FleetSync)({}),
         Layer.mock(FleetPolicy.FleetPolicy)({}),
         Layer.mock(ThreadReferences.ThreadReferences)({}),

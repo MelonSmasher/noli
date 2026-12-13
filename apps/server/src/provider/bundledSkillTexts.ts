@@ -28,8 +28,10 @@ target provider or model. Keep each \`taskId\` and \`childThreadId\`.
 
 A delegate sees only its \`task\`, never this conversation. Put the request and
 the relevant context in it: repository path, base, the diff command, intent and
-what is out of scope. For review or feedback, say in the task that the work is
-read-only: no edits, commits, pushes, PR comments or delegation of its own.
+what is out of scope. Noli runs each delegate read-only: it reads files and runs
+\`git diff\`, \`git status\`, \`git log\` and \`git show\`, and cannot edit, commit,
+push, comment or delegate. A delegate on Antigravity has no shell, so paste
+the diff into its task. Delegates return findings to you; you act on them.
 
 Completion wakes this thread. Do not poll; read each result with
 \`task_status\`. Collect the responses and summarize the useful findings,
@@ -123,8 +125,14 @@ model. Start the reviewer with \`delegate_task\`, \`modelRole: "review"\`,
 with Noli's fallbacks. Do not pass a target provider or model. Save the
 \`taskId\` and \`childThreadId\`.
 
-If the review role is not configured, or the user named a model the review role
-does not resolve to, report the blocker. Do not substitute a model.
+An unset review role uses the main model (\`inheritedFrom: "default"\`). If it is
+still not configured, or the user named a model the review role does not
+resolve to, report the blocker. Do not substitute a model.
+
+Noli runs the reviewer read-only: it reads files and runs \`git diff\`,
+\`git status\`, \`git log\` and \`git show\`; it cannot edit or call write tools.
+If the review role's provider is Antigravity, which has no shell, paste the
+diff output into the brief in place of the \`See:\` line.
 
 Do not edit scoped files while review runs. Completion wakes this thread; read
 the result with \`task_status\`. Do not poll or start a second reviewer.

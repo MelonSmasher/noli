@@ -68,6 +68,7 @@ import * as ThreadReferencesTestkit from "../../references/ThreadReferences.test
 const layerOrchestratorToolkitReferencing = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provide(RoleThreads.layerTest()),
 );
 const layerOrchestratorToolkit = layerOrchestratorToolkitReferencing.pipe(
   Layer.provide(ThreadReferencesTestkit.layerUnavailable),
@@ -78,6 +79,7 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
   return result.isError === true && text?.type === "text" ? JSON.parse(text.text) : undefined;
 };
 import { htmlRenderFromToolItem } from "@noli/shared/toolOutput";
+import * as RoleThreads from "../../roles/RoleThreads.ts";
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);

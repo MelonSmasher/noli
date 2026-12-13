@@ -6,7 +6,15 @@ A skill is a folder of instructions, led by a `SKILL.md`, that an agent loads wh
 - **Custom** skills are the ones you installed on this machine.
 - **From providers** are skills an agent's own client found, for example in a project's folders or a plugin.
 
-Claude Code, Codex and Antigravity on that machine all see the same bundled and custom skills.
+Claude Code, Codex, OpenCode and Antigravity on that machine all see the same bundled and custom skills.
+
+## Review and council
+
+The bundled `review-loop` and `council` skills hand the work to separate agents that run on the models you chose for the review role and the three council seats in Settings → Providers. Start one by typing `$review-loop` or `$council` in a message, or with **Review changes** or **Council review** in the composer's review menu or the command palette. From the composer's menu, text already in the composer goes along as a note.
+
+- Review and council agents only read, on the model of their role. They can look at files and run `git diff`, `git status`, `git log` and `git show`, but cannot edit, commit, push, comment or start other tasks. Antigravity has no shell, so an agent there gets the diff in its task instead. They report back to the thread that started them, which acts on what they found.
+- If no review model is set, review uses your main model. If your main model is Auto, choose a review model.
+- A council needs all three seats set, each on a different provider. An empty seat is never filled with another model.
 
 ## Install a skill
 

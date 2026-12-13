@@ -73,6 +73,7 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 
 // The laptop's agent delegates a task to the box through a link. The box is
 // its real /mcp behind real OAuth, with one thread the test finishes; the
@@ -669,6 +670,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(ThreadReferencesTestkit.layerUnavailable),
+      Layer.provide(RoleThreads.layerTest()),
     ),
     McpHttpServer.layerThreadToolkit,
     McpHttpServer.layerProjectRegistration,
@@ -816,6 +818,7 @@ const makeLaptop = (
     );
     const layerHere = McpHttpServer.layerOrchestratorToolkit.pipe(
       Layer.provide(ThreadReferencesTestkit.layerUnavailable),
+      Layer.provide(RoleThreads.layerTest()),
       Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
       Layer.provideMerge(
         RemoteDelegation.layer.pipe(

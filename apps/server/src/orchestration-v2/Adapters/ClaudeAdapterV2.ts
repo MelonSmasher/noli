@@ -294,6 +294,7 @@ import {
   makeSubagentConversationArtifacts,
   subagentThreadTitle,
 } from "@noli/provider-core/server/subagentProjection";
+import { claudeRoleReadTools } from "../../roles/roleLimits.ts";
 
 export const CLAUDE_PROVIDER = ProviderDriverKind.make("claudeAgent");
 /** The query exited before the turn attached, so the prompt was never offered. */
@@ -4266,13 +4267,15 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
       ? "default"
       : "auto"
     : requestedMode;
+  // A role child may also run the read-only git commands its policy names (`roles/roleLimits.ts`).
+  const roleReadTools = claudeRoleReadTools(runtimePolicy.sandboxPolicy);
   const readOnlyTools =
     sandboxPolicyKindForClaudeRuntimePolicy(runtimePolicy) === "readOnly"
-      ? CLAUDE_READ_ONLY_ALLOWED_TOOLS
+      ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, ...roleReadTools.tools]
       : undefined;
   const allowedTools =
     readOnlyTools !== undefined && readOnlyPolicyAllowsGlobalReads(runtimePolicy)
-      ? readOnlyTools
+      ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, ...roleReadTools.allowedTools]
       : undefined;
   // acceptEdits approves edits before the callback; the callback must ask for everything else.
   // Auto sends back what its review leaves open, and every tool where Claude cannot run in Auto.

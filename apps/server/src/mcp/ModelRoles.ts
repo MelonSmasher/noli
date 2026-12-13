@@ -2,6 +2,7 @@ import {
   fallbackModelChain,
   type ModelSelection,
   type OrchestratorMcpModelRolesResult,
+  resolveRoutingRole,
   ROUTING_ROLES,
   type RoutingPolicy,
   type RoutingRole,
@@ -18,10 +19,12 @@ const ROLE_LABELS: Record<RoutingRole, string> = {
 
 /**
  * Port of `role_view` (`noli:crates/noli-server/src/model_roles.rs`): every routing role as this
- * machine resolves it. An unset role stays unconfigured, with no fallbacks, never the default model.
+ * machine resolves it. An unset review uses the main model; any other unset role stays
+ * unconfigured. A council seat has no fallbacks, so two seats never end up on one model.
  */
 export const roleView = (
   settings: {
+    readonly defaultModelSelection: ModelSelection | null;
     readonly fallbackModelSelection: ModelSelection | null;
     readonly accountRouting: RoutingPolicy;
   },
@@ -39,8 +42,12 @@ export const roleView = (
   const chain = fallbackModelChain(settings);
   return {
     roles: ROUTING_ROLES.map((name) => {
-      const selection = settings.accountRouting.roles[name];
-      if (selection === undefined) {
+      const resolved = resolveRoutingRole(
+        settings.accountRouting,
+        settings.defaultModelSelection,
+        name,
+      );
+      if (resolved === undefined) {
         return {
           name,
           label: ROLE_LABELS[name],
@@ -49,20 +56,25 @@ export const roleView = (
           fallbacks: [],
         };
       }
+      const { selection } = resolved;
       return {
         name,
         label: ROLE_LABELS[name],
         configured: true,
+        ...(resolved.inherited ? { inheritedFrom: "default" as const } : {}),
         selection: {
           ...describe(selection),
           ...(selection.options === undefined ? {} : { options: [...selection.options] }),
         },
-        fallbacks: chain
-          .filter(
-            (fallback) =>
-              fallback.instanceId !== selection.instanceId || fallback.model !== selection.model,
-          )
-          .map(describe),
+        fallbacks: name.startsWith("council-")
+          ? []
+          : chain
+              .filter(
+                (fallback) =>
+                  fallback.instanceId !== selection.instanceId ||
+                  fallback.model !== selection.model,
+              )
+              .map(describe),
       };
     }),
   };

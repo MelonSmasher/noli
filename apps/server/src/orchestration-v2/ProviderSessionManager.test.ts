@@ -67,6 +67,7 @@ import { layerRealGit } from "./ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 
@@ -758,6 +759,8 @@ function layerTest(input: {
       ).pipe(Layer.provideMerge(layerRealGit)),
     ),
   );
+  // One instance, shared by the manager and the test that marks a thread.
+  const layerRoleThreads = RoleThreads.layerTest();
   return Layer.mergeAll(
     layerTestStores,
     layerConfiguredEventSink,
@@ -767,6 +770,7 @@ function layerTest(input: {
     layerConfiguredMcpRegistry,
     McpProviderSessions.layer,
     ThreadCommandExecutor.layer,
+    layerRoleThreads,
     ProviderSessionManager.layerWithOptions({
       ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),
       ...(input.maxIdlePinMs === undefined ? {} : { maxIdlePinMs: input.maxIdlePinMs }),
@@ -784,6 +788,7 @@ function layerTest(input: {
           layerTestStores,
           input.installationGateLayer ?? ProviderInstallationGate.layer,
           ThreadCommandExecutor.layer,
+          layerRoleThreads,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           layerTestProjectService,
           ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
@@ -1746,6 +1751,61 @@ it.effect(
         ),
       );
     }),
+);
+
+it.effect("ProviderSessionManagerV2 marks a role child's MCP credential on every session", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const roleThreads = yield* RoleThreads.RoleThreads;
+      const now = yield* DateTime.now;
+      const parentThreadId = ThreadId.make("thread-provider-session-manager-role-parent");
+      const threadId = ThreadId.make("thread-provider-session-manager-role-child");
+      const roleOfLatestToken = Effect.gen(function* () {
+        const issued = (yield* Ref.get(mcpConfigs)).at(-1);
+        const token = issued?.authorizationHeader.replace(/^Bearer\s+/, "");
+        assert.isDefined(token);
+        return (yield* registry.resolve(token!))?.thread.role;
+      });
+      const openSession = Effect.gen(function* () {
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        return providerSessionId;
+      });
+
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({
+            idAllocator,
+            threadId,
+            now,
+            delegatedBy: parentThreadId,
+          }),
+        ],
+      });
+      const plain = yield* openSession;
+      assert.isUndefined(yield* roleOfLatestToken);
+      yield* manager.close(plain);
+
+      // A session opened after the mark gets a role token, even if an earlier one had none.
+      yield* roleThreads.mark({ threadId, role: "council-2", parentThreadId });
+      const resumed = yield* openSession;
+      assert.equal(yield* roleOfLatestToken, "council-2");
+      yield* manager.close(resumed);
+    });
+
+    yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
+  }),
 );
 
 it.effect(

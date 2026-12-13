@@ -58,11 +58,13 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ThreadReferencesTestkit from "../references/ThreadReferences.testkit.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 
 const layerOrchestratorToolkit = McpHttpServer.layerOrchestratorToolkit.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
   Layer.provide(ThreadReferencesTestkit.layerUnavailable),
+  Layer.provide(RoleThreads.layerTest()),
 );
 
 /** A task delegated here always has a local child thread. */

@@ -25,6 +25,7 @@ import { fallbackCommand, fallbackSource, planFallback } from "./FallbackPlan.ts
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 
 /** A dispatch the orchestrator refused is tried again on the thread's next events, this often. */
 const MAX_DISPATCH_ATTEMPTS = 5;
@@ -37,6 +38,7 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettings.ServerSettingsService;
     const accountResolver = yield* AccountResolver.AccountResolver;
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+    const roleThreads = yield* RoleThreads.RoleThreads;
     // Threads whose failed run waits on background work or on another try.
     const waiting = new Map<ThreadId, { readonly runId: RunId; readonly attempts: number }>();
     const queued = new Set<ThreadId>();
@@ -84,7 +86,10 @@ export const layer = Layer.effectDiscard(
       const target = yield* planFallback({
         source,
         runs: head.runs,
-        chain: fallbackModelChain(preferences),
+        chain: RoleThreads.roleFallbackChain(
+          yield* roleThreads.roleOf(threadId),
+          fallbackModelChain(preferences),
+        ),
         driverOf: (instanceId) =>
           providers.find((provider) => provider.instanceId === instanceId && provider.enabled)
             ?.driver ?? anyAccountDriverOf(instanceId),

@@ -21,6 +21,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as Git from "../vcs/GitVcsDriver.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 
 const dependencies = Layer.mergeAll(
   NodeCrypto.layer,
@@ -81,7 +82,7 @@ it.effect("an MCP edit cannot recreate a concurrently deleted schedule", () =>
       Effect.flatMap((mcp) =>
         mcp.updateScheduledTask(client, { scheduledTaskId: id, enabled: false }),
       ),
-      Effect.provide(Mcp.layer),
+      Effect.provide(Mcp.layer.pipe(Layer.provide(RoleThreads.layerTest()))),
       Effect.provideService(Schedules.ScheduledTaskService, editing),
       Effect.result,
     );

@@ -43,13 +43,17 @@ export interface OpenCodeManagedHome {
   readonly cache: string;
 }
 
+/** The directory holding one private OpenCode home per instance. */
+export const opencodeManagedHomes = (path: Path.Path, stateDir: string) =>
+  path.join(stateDir, "providers", "opencode");
+
 /** One OpenCode instance's home; instances share nothing (D11). */
 export const opencodeManagedHome = (
   path: Path.Path,
   stateDir: string,
   instanceId: ProviderInstanceId,
 ): OpenCodeManagedHome => {
-  const root = path.join(stateDir, "providers", "opencode", instanceId);
+  const root = path.join(opencodeManagedHomes(path, stateDir), instanceId);
   return {
     home: path.join(root, "home"),
     config: path.join(root, "config"),

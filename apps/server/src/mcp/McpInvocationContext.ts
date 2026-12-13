@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   McpCapabilityUnavailableError,
   OrchestratorMcpFailure,
+  type OrchestratorMcpDelegationModelRole,
   PreviewAutomationUnavailableError,
   type ProviderInstanceId,
   type ProviderInteractionMode,
@@ -34,6 +35,8 @@ export interface McpThreadCaller {
   readonly providerInstanceId: ProviderInstanceId;
   /** A delegated child task; its parent owns the work it hands back. */
   readonly subagent?: boolean;
+  /** A delegated child on a routing role, which runs read-only (`roles/RoleAccess.ts`). */
+  readonly role?: OrchestratorMcpDelegationModelRole;
 }
 
 export interface McpClientCaller {

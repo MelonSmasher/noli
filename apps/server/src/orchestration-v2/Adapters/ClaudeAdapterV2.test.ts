@@ -417,6 +417,30 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     });
   });
 
+  it("gives a read-only role child Bash for the git reads its policy names, nothing else", () => {
+    const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
+      ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: "/workspace",
+        approvalPolicy: "never",
+        sandboxPolicy: {
+          type: "readOnly",
+          access: { type: "fullAccess" },
+          readCommands: ["git diff", "git log"],
+        },
+      }),
+    );
+
+    // dontAsk refuses every tool use the allow rules do not name, so only these commands run.
+    assert.deepEqual(queryPolicy, {
+      permissionMode: "dontAsk",
+      tools: ["Read", "Glob", "Grep", "Bash"],
+      allowedTools: ["Read", "Glob", "Grep", "Bash(git diff:*)", "Bash(git log:*)"],
+      installPermissionCallback: false,
+    });
+  });
+
   it("does not auto-allow reads for canonical restricted read-only never policy", () => {
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({

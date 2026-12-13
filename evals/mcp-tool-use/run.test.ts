@@ -785,6 +785,29 @@ it("requires a successful managed open for DEL-02", () => {
   assert.isFalse(gradeSample(c.expect, run).every((c) => c.pass));
 });
 
+it("decodes every case and compiles every regex it grades with", () => {
+  const casesDir = new URL("./cases/", import.meta.url);
+  const decode = Schema.decodeUnknownSync(McpToolUseCase);
+  // JavaScript regexes take no inline flags such as (?i): a bad pattern crashes a paid run mid-way.
+  const patterns = (value: unknown, key = ""): ReadonlyArray<string> =>
+    Array.isArray(value)
+      ? value.flatMap((entry) =>
+          typeof entry === "string" && /Must(Not)?$/.test(key) ? [entry] : patterns(entry),
+        )
+      : value !== null && typeof value === "object"
+        ? Object.entries(value).flatMap(([field, entry]) => patterns(entry, field))
+        : [];
+  for (const file of NodeFS.readdirSync(casesDir).filter((name) => name.endsWith(".ndjson"))) {
+    for (const line of NodeFS.readFileSync(new URL(file, casesDir), "utf8").split("\n")) {
+      if (line.trim() === "") continue;
+      const testCase = decode(JSON.parse(line));
+      for (const pattern of patterns(testCase.expect)) {
+        expect(() => new RegExp(pattern), `${testCase.id}: /${pattern}/`).not.toThrow();
+      }
+    }
+  }
+});
+
 it("leaves errored samples out of pass rates and lists them in the summary", () => {
   const usage = { input: 10, output: 0, cacheWrite: 0, cacheRead: 0 };
   const row = (id: string, pass: boolean, error?: string) => ({

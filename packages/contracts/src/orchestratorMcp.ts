@@ -209,7 +209,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   modelRole: Schema.optional(
     OrchestratorMcpDelegationModelRole.annotate({
       description:
-        "Run on this routing role's model from `noli_model_roles`. Replaces target provider and model. Not configured: error.",
+        "Run on this routing role's model from `noli_model_roles`. Replaces target provider and model. Not configured: error. The child is read-only: it reads files and git history, never edits or calls write tools.",
     }),
   ),
   isolation: Schema.optional(
@@ -935,7 +935,9 @@ export const OrchestratorMcpModelRole = Schema.Struct({
   name: Schema.Literals(ROUTING_ROLES),
   label: Schema.String,
   configured: Schema.Boolean,
-  /** Null when the role is not configured; it never inherits another model. */
+  /** Set when an unset role uses another model; review inherits the main (`default`) model. */
+  inheritedFrom: Schema.optionalKey(Schema.Literal("default")),
+  /** Null when the role is not configured and inherits nothing. */
   selection: Schema.NullOr(
     Schema.Struct({
       ...OrchestratorMcpModelRoleModel.fields,

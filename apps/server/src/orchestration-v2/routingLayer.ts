@@ -2,6 +2,7 @@ import * as Layer from "effect/Layer";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
+import * as RoleThreadCleanup from "../roles/RoleThreadCleanup.ts";
 import * as AccountCooldownFeed from "../routing/AccountCooldownFeed.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
 import * as AutoEffort from "../routing/AutoEffort.ts";
@@ -43,8 +44,8 @@ export const layerRoutingLeaves = <A, E, R>(eventSink: Layer.Layer<A, E, R>) => 
 };
 
 /**
- * The workers that move turns between accounts and models, feed the resolver's cooldowns and keep
- * the benchmark snapshot fresh.
+ * The workers that move turns between accounts and models, feed the resolver's cooldowns, keep
+ * the benchmark snapshot fresh and drop the role marks of deleted threads.
  */
 export const layerRoutingWorkers = <OA, OE, OR, TA, TE, TR>(
   orchestrator: Layer.Layer<OA, OE, OR>,
@@ -55,4 +56,5 @@ export const layerRoutingWorkers = <OA, OE, OR, TA, TE, TR>(
     FallbackWorker.layer.pipe(Layer.provide(Layer.merge(threadManagement, orchestrator))),
     PrewalkWorker.layer.pipe(Layer.provide(Layer.merge(threadManagement, orchestrator))),
     BenchmarkFeed.layerRefresh,
+    RoleThreadCleanup.layer.pipe(Layer.provide(orchestrator)),
   );

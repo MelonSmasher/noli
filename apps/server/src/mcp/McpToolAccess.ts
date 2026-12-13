@@ -43,6 +43,7 @@ import {
   readCaller,
   unavailable,
 } from "./threadAccess.ts";
+import { refuseRoleThreadWrites } from "../roles/roleLimits.ts";
 
 /** Private constructors only enforce types; the token also blocks runtime construction. */
 const builtHere: unique symbol = Symbol("noli/mcp/McpToolAccess/builtHere");
@@ -122,6 +123,7 @@ export class Declaration<out Handler> {
 }
 
 const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
+  Effect.tap(refuseRoleThreadWrites),
   Effect.flatMap((scope) =>
     scope.client?.access === "read-only"
       ? Effect.fail(

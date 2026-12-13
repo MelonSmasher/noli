@@ -78,6 +78,7 @@ import {
 import * as ManagedToolStore from "../../managedTools/ManagedToolStore.ts";
 import { readAccountApiKey } from "../accountApiKey.ts";
 import { opencodeManagedHome } from "../managedHomes.ts";
+import { renderOpenCodeInstanceSkills } from "../../skills/SkillRender.ts";
 import { OPENCODE_API_KEY_NAMESPACE } from "../ProviderCredentialStore.ts";
 import { openCodeLaunchEnvironment, withEndpointFailures } from "./OpenCodeLaunch.ts";
 import { OpenCodeManagedSettings } from "./OpenCodeSettings.ts";
@@ -169,6 +170,9 @@ export const OpenCodeDriver: ProviderDriver<
     yield* Effect.forEach(Object.values(home), (directory) =>
       fileSystem.makeDirectory(directory, { recursive: true }),
     ).pipe(Effect.mapError((cause) => driverError("Could not create OpenCode's home.", cause)));
+    yield* renderOpenCodeInstanceSkills(home.config).pipe(
+      Effect.mapError((cause) => driverError("Could not write OpenCode's skills.", cause)),
+    );
 
     const binaryPath = currentExecutablePath(store, "opencode");
     // Upstream's status helpers read its settings shape; Noli always runs its own server.

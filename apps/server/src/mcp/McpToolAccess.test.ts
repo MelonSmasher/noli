@@ -260,6 +260,8 @@ const atCeilingClient: McpInvocationContext.McpInvocationScope = {
   },
 };
 const previewOnly = { ...fullAccess, capabilities: new Set(["preview"] as const) };
+// A delegated review child: reads stay open, every write is refused, full access or not.
+const reviewChild = { ...fullAccess, thread: { ...fullAccess.thread!, role: "review" as const } };
 
 it.effect.each([
   ["reads", ended, {}, "ran"],
@@ -329,6 +331,16 @@ it.effect.each([
   ["writes_owner_work", linkedClient, {}, "capability_denied"],
   ["writes_owner_work", atCeilingClient, {}, "ran"],
   ["writes_environment", atCeilingClient, {}, "capability_denied"],
+
+  ["reads", reviewChild, {}, "ran"],
+  ["reads_as_caller", reviewChild, {}, "ran"],
+  ["acts_as_caller", reviewChild, {}, "capability_denied"],
+  ["writes", reviewChild, {}, "capability_denied"],
+  ["writes_with_capability", reviewChild, {}, "capability_denied"],
+  ["writes_threads", reviewChild, { threadId: supervisedThreadId }, "capability_denied"],
+  ["starts_threads", reviewChild, {}, "capability_denied"],
+  ["writes_environment", reviewChild, {}, "capability_denied"],
+  ["writes_owner_work", reviewChild, {}, "capability_denied"],
 ] as const)("%s from %o with %o: %s", ([tool, scope, args, expected]) =>
   call(tool, scope, args).pipe(
     Effect.map((outcome) => expect(outcome).toBe(expected)),

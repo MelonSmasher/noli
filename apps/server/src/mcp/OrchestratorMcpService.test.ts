@@ -79,12 +79,15 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
+import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
+import * as RoleThreads from "../roles/RoleThreads.ts";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
 const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
+  Layer.provideMerge(RoleThreads.layerTest()),
 );
 
 describe("OrchestratorMcpService", () => {
@@ -2363,6 +2366,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             detail: "fatal: not a git repository (or any of the parent directories): .git",
           });
         const layerService = OrchestratorMcpService.layer.pipe(
+          Layer.provide(RoleThreads.layerTest()),
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               isNonGitProject: () => Effect.succeed(true),
@@ -2490,7 +2494,14 @@ describe("OrchestratorMcpService provider resolution", () => {
             "release",
             "the child's workspace names only the parent's commit, so other repositories fall back to their default branch",
           );
-        }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+        }).pipe(
+          Effect.provide(
+            OrchestratorMcpService.layer.pipe(
+              Layer.provide(RoleThreads.layerTest()),
+              Layer.provide(dependencies),
+            ),
+          ),
+        );
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -2696,11 +2707,22 @@ describe("OrchestratorMcpService provider resolution", () => {
         });
         assert.equal(result.status, "running");
         const [request] = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+          commandId: CommandId;
+          title?: string;
           modelSelection: { instanceId: string; model: string };
         }>;
         assert.deepEqual(
           { instanceId: request?.modelSelection.instanceId, model: request?.modelSelection.model },
           { instanceId: reviewInstanceId, model: "gpt-5.5" },
+        );
+        assert.equal(request?.title, "Review · gpt-5.5");
+        // Marked before dispatch, so the child's first turn already runs read-only.
+        const roles = yield* RoleThreads.RoleThreads;
+        assert.equal(
+          yield* roles.roleOf(
+            IdAllocator.derive.delegatedTaskThread({ commandId: request!.commandId }),
+          ),
+          "review",
         );
 
         const unconfigured = yield* service
@@ -2799,6 +2821,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           ServerSettings.layerTest(),
         );
         const layerService = OrchestratorMcpService.layer.pipe(
+          Layer.provide(RoleThreads.layerTest()),
           Layer.provide(
             Layer.mock(ThreadLaunchService.ThreadLaunchService)({
               prepareRun: (input) =>
@@ -3541,6 +3564,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       created?: Ref.Ref<ReadonlyArray<ScheduledTask>>,
     ) =>
       OrchestratorMcpService.layer.pipe(
+        Layer.provide(RoleThreads.layerTest()),
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(
           Layer.mock(GitVcsDriver.GitVcsDriver)({
@@ -3769,6 +3793,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       } = { project: existing.modelSelection },
     ) =>
       OrchestratorMcpService.layer.pipe(
+        Layer.provide(RoleThreads.layerTest()),
         Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)(git)),
         Layer.provide(

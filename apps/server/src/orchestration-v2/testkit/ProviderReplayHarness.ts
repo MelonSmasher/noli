@@ -52,6 +52,7 @@ import type * as ProviderSessionManager from "../ProviderSessionManager.ts";
 import * as ProviderTurnStartServiceTestkit from "../ProviderTurnStartService.testkit.ts";
 import * as RuntimeLayer from "../runtimeLayer.ts";
 import * as RuntimePolicy from "../RuntimePolicy.ts";
+import * as RoleThreads from "../../roles/RoleThreads.ts";
 import * as ThreadCommandExecutor from "../ThreadCommandExecutor.ts";
 import * as CommandOutputRecorder from "./CommandOutputRecorder.ts";
 import {
@@ -381,6 +382,8 @@ export function layerWithRegistry<Error>(
     // A replay renews no sign-in, so a turn that fails one never waits for another machine's.
     Layer.mock(AccountStore.AccountStore)({ list: Effect.succeed([]) }),
     layerSoloFleet,
+    // Replays start no role children.
+    RoleThreads.layerTest(),
   );
   const layerReplayRuntime = Layer.mergeAll(
     RuntimeLayer.layerCore,

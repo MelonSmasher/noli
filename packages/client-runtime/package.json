@@ -97,6 +97,10 @@
       "types": "./src/handoff.ts",
       "default": "./src/handoff.ts"
     },
+    "./role-actions": {
+      "types": "./src/roleActions.ts",
+      "default": "./src/roleActions.ts"
+    },
     "./device/stream": {
       "types": "./src/device/stream.ts",
       "default": "./src/device/stream.ts"

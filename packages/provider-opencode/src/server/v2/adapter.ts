@@ -413,7 +413,7 @@ type TurnTerminal =
 type Rule = Permission.Rule;
 type RulesPolicy = Pick<
   ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-  "runtimeMode" | "interactionMode" | "workspace"
+  "runtimeMode" | "interactionMode" | "workspace" | "approvalPolicy" | "sandboxPolicy"
 >;
 type NativeForm = EventOf<"form.created">["data"]["form"];
 
@@ -499,6 +499,41 @@ interface UserToolRules {
   readonly disabledSkills: ReadonlyArray<string>;
 }
 
+/**
+ * Noli's role children run read-only and never ask (`sandboxPolicy` readOnly, `approvalPolicy`
+ * never): no edits, subagents or the user's MCP servers, and a shell only for the commands the
+ * policy's `readCommands` names. They follow every allow, so a parent's mode never widens them.
+ */
+export const readOnlyRoleRules = (policy: RulesPolicy): ReadonlyArray<Rule> => {
+  const sandbox = policy.sandboxPolicy;
+  if (
+    policy.approvalPolicy !== "never" ||
+    typeof sandbox !== "object" ||
+    sandbox === null ||
+    !("type" in sandbox) ||
+    sandbox.type !== "readOnly"
+  ) {
+    return [];
+  }
+  const commands =
+    "readCommands" in sandbox && Array.isArray(sandbox.readCommands)
+      ? sandbox.readCommands.filter(
+          (command): command is string => typeof command === "string" && !/[*?]/.test(command),
+        )
+      : [];
+  return [
+    rule("edit", "deny"),
+    rule("task", "deny"),
+    rule("noliu-*", "deny"),
+    rule("external_directory", "allow"),
+    rule("shell", "deny"),
+    ...commands.flatMap((command): ReadonlyArray<Rule> => [
+      { action: "shell", resource: command, effect: "allow" },
+      { action: "shell", resource: `${command} *`, effect: "allow" },
+    ]),
+  ];
+};
+
 const sessionRules = (
   policy: RulesPolicy,
   paths: ReadonlyArray<Rule>,
@@ -527,6 +562,7 @@ const sessionRules = (
   ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
   ...paths,
   ...mcpRules(mcpServerName, userTools.mcpServers, userTools.staleMcpServers),
+  ...readOnlyRoleRules(policy),
   // Skills the user switched off follow every allow, including saved grants.
   ...userTools.disabledSkills.map((name): Rule => ({
     action: "skill",
