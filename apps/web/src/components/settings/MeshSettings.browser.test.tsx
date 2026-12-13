@@ -172,10 +172,10 @@ describe("MeshSettings presence", () => {
   it("says this machine's Mesh is off rather than blaming the servers", async () => {
     setup(meshStatus({ state: "disabled", enabled: false }));
     await using _screen = await render(<MeshSettings />);
-    await expect
-      .element(page.getByText("Offline. Noli Mesh is off on this machine.").first())
-      .toBeVisible();
-    expect(page.getByText("Offline. Noli Mesh is off on this machine.").elements()).toHaveLength(3);
+    const meshOff = page.getByText(/^Offline\. Noli Mesh is off on this machine\./);
+    await expect.element(meshOff.first()).toBeVisible();
+    // Rack, Studio and the server not yet discovered; Box is connected and stays online.
+    expect(meshOff.elements()).toHaveLength(3);
   });
 
   it("shows a phone as controller only and last seen, a laptop as connected now", async () => {
