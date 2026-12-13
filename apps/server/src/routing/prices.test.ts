@@ -111,6 +111,16 @@ describe("Prices", () => {
     }).pipe(Effect.provide(layerPrices())),
   );
 
+  it.effect("prices a dated slug at its model's card, but not a long-context one", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(1_000);
+      const prices = yield* Prices.Prices;
+      const feed = yield* prices.priceAt(MODEL, 1_000);
+      expect(yield* prices.priceAt(`${MODEL}-20261101`, 1_000)).toEqual(feed);
+      expect(yield* prices.priceAt(`${MODEL}[1m]`, 1_000)).toBeUndefined();
+    }).pipe(Effect.provide(layerPrices())),
+  );
+
   it.effect("an unknown input or output price, or a disputed one, leaves the cost unknown", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(1_000);

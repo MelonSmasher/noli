@@ -117,6 +117,9 @@ const upstreamModels = (datasetFamily: string): ReadonlyArray<string> => {
   return dotted === datasetFamily ? [datasetFamily] : [datasetFamily, dotted];
 };
 
+/** A model slug without its release date: `claude-opus-4-5-20251101` is `claude-opus-4-5`. */
+export const undatedModelOf = (slug: string): string => slug.toLowerCase().replace(/-\d{8}$/u, "");
+
 /** Decodes and authenticates a publisher document; throws `BenchmarkDocumentError`. */
 export function decodeBenchmarkDocument(
   bytes: Uint8Array,

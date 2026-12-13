@@ -83,10 +83,7 @@ export const benchmarkIdentityOf = (
   driver: ProviderDriverKind,
   slug: string,
 ): { readonly family: Benchmarks.BenchmarkFamily; readonly model: string } | undefined => {
-  const model = slug
-    .toLowerCase()
-    .replace(/\[[^\]]*\]$/u, "")
-    .replace(/-\d{8}$/u, "");
+  const model = Benchmarks.undatedModelOf(slug.replace(/\[[^\]]*\]$/u, ""));
   const prefixFamily = model.startsWith("gemini-")
     ? "gemini"
     : model.startsWith("claude-")

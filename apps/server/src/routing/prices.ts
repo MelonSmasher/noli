@@ -105,7 +105,11 @@ interface VersionRow {
 export class Prices extends Context.Service<
   Prices,
   {
-    /** The card in force for `model` at `atMs`: a user card from its effective time, else the feed's. */
+    /**
+     * The card in force for `model` at `atMs`: a user card from its effective time, else the feed's.
+     * A dated slug also finds its undated model's card; a context-suffixed one (`[1m]`) does not,
+     * since long-context turns are billed at rates the feed does not carry.
+     */
     readonly priceAt: (
       model: string,
       atMs: number,
@@ -210,8 +214,10 @@ export const make = Effect.gen(function* () {
         SELECT v.card_id, v.model, v.source, v.effective_from_ms,
           c.input, c.output, c.cache_read, c.cache_write
         FROM price_versions AS v JOIN price_cards AS c ON c.card_id = v.card_id
-        WHERE v.model = ${model} AND v.effective_from_ms <= ${atMs}
-        ORDER BY (v.source = 'user') DESC, v.effective_from_ms DESC, v.version_id DESC
+        WHERE v.model IN ${sql.in([model, Benchmarks.undatedModelOf(model)])}
+          AND v.effective_from_ms <= ${atMs}
+        ORDER BY (v.source = 'user') DESC, (v.model = ${model}) DESC,
+          v.effective_from_ms DESC, v.version_id DESC
         LIMIT 1
       `,
     );
