@@ -8506,7 +8506,7 @@
   "d3d4906c67de01ee": "Explorer",
   "3a046338454e5d36": "Dateien",
   "ea98a12c39166c5e": "Volle Kontrolle und Teilen",
-  "6cfd65d3801fbfff": "Er kann diesen Rechner nutzen, und beide können Einstellungen, Konten, Anmeldungen und Nutzung teilen. Was geteilt wird, wählst du danach.",
+  "9c880b904a6ab2f3": "Er kann diesen Rechner nutzen, und beide können Einstellungen, Konten, Anmeldungen und Nutzung teilen. Geteilt wird jeweils erst, wenn beide Rechner es einschalten.",
   "b6148e17248a68bd": "Volle Kontrolle",
   "e8f84cf1508574ca": "Er kann diesen Rechner nutzen. Nichts wird geteilt. Um später zu teilen, kopple erneut.",
   "161e6289c701ee68": "Nur Chat",
@@ -9839,6 +9839,8 @@
   "d0caab10e0d663f5": ["Modell ", ["label"]],
   "fb5da2e7b41533ea": [["provider"], " einrichten"],
   "b89a621d9a9fe022": "Anbietereinrichtung öffnen",
+  "12b8e144d5c412b7": "Automatisch",
+  "2257cf88c274374d": "Konto",
   "d410bd202b803e05": "Favoriten",
   "d7ed4bbe19b84933": ["Modell: ", ["name"]],
   "2ca3de6595dfc9f1": [
@@ -16274,6 +16276,11 @@
   "5c8d06e35dc84672": "Nutzung",
   "90f735d9b5e6a8de": "Tokens und Kosten jedes Turns, ohne Prompts oder Antworten.",
   "4d3f4841355b39a1": "Konten und Einstellungen teilen",
+  "ed81b09955e87868": [
+    "Wartet darauf, dass der andere Rechner ",
+    ["domains"],
+    " ebenfalls einschaltet."
+  ],
   "3f06553ad50ef5c2": "Dieses Gerät kann nicht ändern, was geteilt wird.",
   "c0eaa784499b3bef": "Die Freigabe wurde nicht geändert. Versuche es erneut.",
   "cf6dd5eb5d624b4b": "Mikrofone, bevorzugte zuerst",
