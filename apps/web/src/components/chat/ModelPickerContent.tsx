@@ -1,7 +1,9 @@
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { useLegendListRef } from "~/hooks/useLegendListRef";
 import {
+  accountIdOfInstance,
   ANTIGRAVITY_DEFAULT_MODEL,
+  anyAccountDriverOf,
   type ProviderInstanceId,
   type EnvironmentId,
   type ProviderDriverKind,
@@ -29,6 +31,7 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
+import { composerFloatingLayerProps } from "./composerEventScope";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -68,9 +71,11 @@ import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import { TooltipProvider } from "../ui/tooltip";
 import { InlineButton } from "../ui/button";
 import { Badge } from "../ui/badge";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import {
   isProviderInstancePickerReady,
   isProviderInstancePickerVisible,
+  pickerProviderInstanceEntries,
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
@@ -346,6 +351,55 @@ function WindowKeyDownListener({ onKeyDown }: { onKeyDown: (event: KeyboardEvent
   return null;
 }
 
+/** Pins the selected harness to one account; Automatic hands each turn back to the schedule. */
+function ModelPickerAccountSelect(props: {
+  automatic: ProviderInstanceEntry;
+  accounts: ReadonlyArray<ProviderInstanceEntry>;
+  value: ProviderInstanceId;
+  isDisabled: (entry: ProviderInstanceEntry) => boolean;
+  onPick: (instanceId: ProviderInstanceId) => void;
+}) {
+  const gt = useGT();
+  const automaticLabel = gt({
+    context: "account choice where the schedule picks an account for each turn",
+  })`Automatic`;
+  const accountLabel = gt({ context: "which account of a provider runs the thread" })`Account`;
+  const selectedLabel =
+    props.accounts.find((entry) => entry.instanceId === props.value)?.displayName ?? automaticLabel;
+  return (
+    <div className="flex items-center gap-2 border-t border-border/70 px-3 py-1.5 text-muted-foreground text-xs">
+      <span aria-hidden="true">{accountLabel}</span>
+      <Select
+        value={props.value}
+        onValueChange={(value) => {
+          if (value) props.onPick(value);
+        }}
+      >
+        <SelectTrigger size="compact" variant="ghost" aria-label={accountLabel}>
+          <SelectValue>{selectedLabel}</SelectValue>
+        </SelectTrigger>
+        <SelectPopup {...composerFloatingLayerProps}>
+          <SelectItem
+            value={props.automatic.instanceId}
+            disabled={props.isDisabled(props.automatic)}
+          >
+            {automaticLabel}
+          </SelectItem>
+          {props.accounts.map((entry) => (
+            <SelectItem
+              key={entry.instanceId}
+              value={entry.instanceId}
+              disabled={props.isDisabled(entry)}
+            >
+              {entry.displayName}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </div>
+  );
+}
+
 export const ModelPickerContent = memo(function ModelPickerContent(props: {
   environmentId: EnvironmentId | null;
   /** Keeps the open provider tab's catalog fresh for this directory. */
@@ -381,13 +435,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     searchInputRef,
     keybindings: providedKeybindings,
     modelOptionsByInstance,
-    instanceEntries,
     getModelDisabledReason,
     onInstanceModelChange,
     onToggleModel,
     onRequestClose,
     onOpenProviderSetup,
   } = props;
+  const instanceEntries = pickerProviderInstanceEntries(props.instanceEntries, [
+    props.activeInstanceId,
+    ...(props.selectedModels?.map((selection) => selection.instanceId) ?? []),
+  ]);
   const [searchQuery, setSearchQuery] = useState("");
   const modelListRef = useRef<LegendListRef | null>(null);
   const pickerContentRef = useRef<HTMLDivElement>(null);
@@ -396,9 +453,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   useLayoutEffect(() => registerModelPickerContent(view.document), [view]);
   const highlightedModelKeyRef = useRef<string | null>(null);
   const { favorites } = useEnvironmentModelPreferences(props.environmentId);
-  const activeEntry = props.instanceEntries.find(
-    (entry) => entry.instanceId === props.activeInstanceId,
-  );
+  const activeEntry = instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId);
   const activeModel = resolveModelPickerSelectedModel({
     driverKind: activeEntry?.driverKind,
     model: props.model,
@@ -541,7 +596,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     if (!options) {
       return null;
     }
-    const entry = instanceEntries.find((candidate) => candidate.instanceId === instanceId);
+    // Account instances the rail hides stay pickable from the Account select.
+    const entry = props.instanceEntries.find((candidate) => candidate.instanceId === instanceId);
     if (!entry) {
       return null;
     }
@@ -645,6 +701,43 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   );
   const isLocked = lockedProvider !== null;
   const isSearching = searchQuery.trim().length > 0;
+  const accountSelect = (() => {
+    // Only on the tab of the harness the thread uses, so the choice names what it changes.
+    if (props.selectedModels !== undefined || activeEntry === undefined) return null;
+    if (isSearching || selectedInstanceId !== activeEntry.instanceId) return null;
+    const ofHarness = props.instanceEntries.filter(
+      (entry) => entry.driverKind === activeEntry.driverKind,
+    );
+    const automatic = ofHarness.find(
+      (entry) => anyAccountDriverOf(entry.instanceId) === entry.driverKind,
+    );
+    const accounts = ofHarness.filter(
+      (entry) =>
+        accountIdOfInstance(entry.instanceId) !== undefined &&
+        isProviderInstancePickerVisible(entry),
+    );
+    if (automatic === undefined || accounts.length < 2) return null;
+    const isDisabled = (entry: ProviderInstanceEntry) =>
+      !matchesLockedProvider(entry) || !isProviderInstancePickerReady(entry);
+    const canChange = [automatic, ...accounts].some(
+      (entry) => entry.instanceId !== activeEntry.instanceId && !isDisabled(entry),
+    );
+    return canChange ? { automatic, accounts, isDisabled } : null;
+  })();
+  const pinAccount = (instanceId: ProviderInstanceId) => {
+    if (instanceId === props.activeInstanceId) return;
+    const options = (modelOptionsByInstance.get(instanceId) ?? []).filter(
+      (option) => !option.isUnavailable,
+    );
+    const model =
+      options.find((option) => option.slug === activeModelSlug) ??
+      options.find((option) => option.isDefault) ??
+      options[0];
+    if (model && handleModelSelect(model.slug, instanceId) !== null) {
+      setSelectedInstanceId(instanceId);
+    }
+  };
+
   // Fit the tallest tab so switching tabs never resizes the popup and moves the rail under the cursor.
   const tallestTabUnits = (() => {
     const unitsByTab = new Map<ProviderInstanceId | "favorites", number>();
@@ -1260,6 +1353,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}
             />
+            {accountSelect ? (
+              <ModelPickerAccountSelect
+                automatic={accountSelect.automatic}
+                accounts={accountSelect.accounts}
+                value={props.activeInstanceId}
+                isDisabled={accountSelect.isDisabled}
+                onPick={pinAccount}
+              />
+            ) : null}
             {props.listFooter}
           </div>
         </Combobox>

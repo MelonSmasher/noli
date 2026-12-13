@@ -325,6 +325,7 @@ import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
+import { pickerProviderInstanceEntries } from "../../providerInstances";
 import { readHostEnvironmentId } from "../../state/primaryEnvironment";
 import {
   readEnvironmentScope,
@@ -1460,7 +1461,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     showSkillsInSlashMenu: settings.showSkillsInSlashMenu,
     workspaceSkillsScanning,
     questionAttachmentTarget,
-    modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
+    modelMentions: {
+      instanceEntries: pickerProviderInstanceEntries(providerInstanceEntries, [selectedInstanceId]),
+      modelOptionsByInstance,
+    },
   });
 
   const composerMenuOpen = Boolean(composerTrigger);

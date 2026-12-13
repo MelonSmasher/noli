@@ -5,6 +5,8 @@ import {
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
   isProviderInstancePickerReady,
+  pickerProviderInstanceEntries,
+  pickerShowsInstanceBadge,
   resolveDefaultProviderModelSelection,
   resolveSelectableProviderInstance,
 } from "./providerInstances";
@@ -353,5 +355,58 @@ describe("deriveProviderInstanceEntries", () => {
       }),
     ]);
     expect(entry?.displayName).toBe("OpenCode");
+  });
+});
+
+describe("pickerProviderInstanceEntries", () => {
+  const claude = ProviderDriverKind.make("claudeAgent");
+  const opencode = ProviderDriverKind.make("opencode");
+  const claudeAccounts = [
+    "account-00000000-0000-4000-8000-00000000000a",
+    "account-00000000-0000-4000-8000-00000000000b",
+    "account-00000000-0000-4000-8000-00000000000c",
+  ];
+  const opencodeAccounts = [
+    "account-00000000-0000-4000-8000-00000000000d",
+    "account-00000000-0000-4000-8000-00000000000e",
+  ];
+  const entries = deriveProviderInstanceEntries([
+    provider({ provider: claude, instanceId: "claudeAgent", displayName: "Any Claude account" }),
+    ...claudeAccounts.map((instanceId, index) =>
+      provider({ provider: claude, instanceId, displayName: `Claude ${index + 1}` }),
+    ),
+    ...opencodeAccounts.map((instanceId) => provider({ provider: opencode, instanceId })),
+  ]);
+
+  it("offers only the any-account entry of a routed harness, under its plain name", () => {
+    const offered = pickerProviderInstanceEntries(entries, []);
+    expect(
+      offered
+        .filter((entry) => entry.driverKind === claude)
+        .map(({ instanceId, displayName }) => ({ instanceId, displayName })),
+    ).toEqual([{ instanceId: "claudeAgent", displayName: "Claude" }]);
+  });
+
+  it("shows a pinned account in its harness's place", () => {
+    const pinned = ProviderInstanceId.make(claudeAccounts[1]!);
+    const offered = pickerProviderInstanceEntries(entries, [pinned]);
+    expect(offered.map((entry) => entry.instanceId)).toEqual([pinned, ...opencodeAccounts]);
+    expect(pickerShowsInstanceBadge(offered[0]!, entries)).toBe(true);
+    expect(pickerShowsInstanceBadge(entries[0]!, entries)).toBe(false);
+  });
+
+  it("keeps the harness beside its account when both are selected", () => {
+    const pinned = ProviderInstanceId.make(claudeAccounts[1]!);
+    const offered = pickerProviderInstanceEntries(entries, [entries[0]!.instanceId, pinned]);
+    expect(
+      offered.filter((entry) => entry.driverKind === claude).map((entry) => entry.instanceId),
+    ).toEqual(["claudeAgent", pinned]);
+  });
+
+  it("keeps every account of a harness without an any-account entry", () => {
+    const offered = pickerProviderInstanceEntries(entries, []);
+    expect(
+      offered.filter((entry) => entry.driverKind === opencode).map((entry) => entry.instanceId),
+    ).toEqual(opencodeAccounts);
   });
 });

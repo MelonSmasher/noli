@@ -15,7 +15,11 @@ import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPick
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
-import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import {
+  pickerProviderInstanceEntries,
+  pickerShowsInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -135,8 +139,13 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
 
+  // The same entries the rail shows, so the trigger's name and badge match the list.
+  const pickerEntries = pickerProviderInstanceEntries(props.instanceEntries, [
+    props.activeInstanceId,
+    ...(props.selectedModels?.map((selection) => selection.instanceId) ?? []),
+  ]);
   const activeEntry =
-    props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
+    pickerEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
 
   const activeInstanceId = props.activeInstanceId;
   const selectedInstanceOptions = props.modelOptionsByInstance.get(activeInstanceId) ?? [];
@@ -161,7 +170,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? withUnavailable(getDisplayModelName(selectedModel), selectedModel.isUnavailable)
     : triggerTitle;
   const showInstanceBadge =
-    activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
+    activeEntry !== null && pickerShowsInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -215,9 +224,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? shortcutLabelForCommand(props.keybindings, "modelPicker.toggle")
     : null;
   const selectedEntries = props.selectedModels?.map((selection) => {
-    const entry = props.instanceEntries.find(
-      (candidate) => candidate.instanceId === selection.instanceId,
-    );
+    const entry = pickerEntries.find((candidate) => candidate.instanceId === selection.instanceId);
     const model = resolveModelPickerSelectedModel({
       driverKind: entry?.driverKind,
       model: selection.model,

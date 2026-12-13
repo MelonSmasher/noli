@@ -1,5 +1,7 @@
 import { pipe } from "effect/Function";
 import {
+  accountIdOfInstance,
+  anyAccountDriverOf,
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   resolveProjectProviderInstanceEnabled,
@@ -83,6 +85,53 @@ export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boo
 
 export function isProviderInstancePickerVisible(entry: ProviderInstanceEntry): boolean {
   return entry.enabled;
+}
+
+/**
+ * The composer offers a routed harness once. Its "any account" entry, under the harness's plain
+ * name, routes each turn by the schedule; an account the thread is pinned to takes its place.
+ */
+export function pickerProviderInstanceEntries(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  selectedInstanceIds: ReadonlyArray<ProviderInstanceId>,
+): ReadonlyArray<ProviderInstanceEntry> {
+  const isAccount = (entry: ProviderInstanceEntry) =>
+    accountIdOfInstance(entry.instanceId) !== undefined;
+  const routesAccounts = (entry: ProviderInstanceEntry) =>
+    anyAccountDriverOf(entry.instanceId) === entry.driverKind;
+  return entries.flatMap((entry) => {
+    if (isAccount(entry)) {
+      const routed = entries.some(
+        (candidate) => candidate.driverKind === entry.driverKind && routesAccounts(candidate),
+      );
+      return routed ? [] : [entry];
+    }
+    if (!routesAccounts(entry)) return [entry];
+    const accounts = entries.filter(
+      (candidate) => candidate.driverKind === entry.driverKind && isAccount(candidate),
+    );
+    if (accounts.length === 0) return [entry];
+    const pinned = accounts.filter((account) => selectedInstanceIds.includes(account.instanceId));
+    if (pinned.length > 0 && !selectedInstanceIds.includes(entry.instanceId)) return pinned;
+    const displayName = resolveProviderInstanceDisplayName({
+      instanceId: entry.instanceId,
+      driver: entry.driverKind,
+    });
+    return [{ ...entry, displayName }, ...pinned];
+  });
+}
+
+/** A pinned account's badge tells it from its harness, which needs none for its own accounts. */
+export function pickerShowsInstanceBadge(
+  entry: ProviderInstanceEntry,
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): boolean {
+  return shouldShowInstanceBadge(
+    entry,
+    accountIdOfInstance(entry.instanceId) === undefined
+      ? entries.filter((candidate) => accountIdOfInstance(candidate.instanceId) === undefined)
+      : entries,
+  );
 }
 
 export function deriveProviderInstanceEntries(

@@ -268,9 +268,9 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   NO_PROVIDER_MODEL_SELECTION,
+  pickerShowsInstanceBadge,
   providerInstanceEntriesFor,
   resolveProjectDefaultProviderModelSelection,
-  shouldShowInstanceBadge,
 } from "../providerInstances";
 import {
   useClientSettings,
@@ -4238,7 +4238,7 @@ export default function ChatView(props: ChatViewProps) {
                                 provider={selectedProviderEntry ?? null}
                                 showInstanceBadge={
                                   selectedProviderEntry !== undefined &&
-                                  shouldShowInstanceBadge(
+                                  pickerShowsInstanceBadge(
                                     selectedProviderEntry,
                                     providerInstanceEntries,
                                   )
