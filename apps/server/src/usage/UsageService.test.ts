@@ -34,6 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as CodexUsageHistory from "./CodexUsageHistory.ts";
@@ -223,9 +224,10 @@ const layerService = (input: {
     Layer.provideMerge(MuseUsageHome.layer),
     Layer.provideMerge(ProviderHostLive.layer),
     Layer.provideMerge(
-      Layer.merge(CodexUsageHistory.layer, JudgeUsage.layer).pipe(
-        Layer.provideMerge(Sqlite.layerMemory),
-      ),
+      Layer.merge(
+        CodexUsageHistory.layer,
+        JudgeUsage.layer.pipe(Layer.provide(FleetDatabase.layerMemory)),
+      ).pipe(Layer.provideMerge(Sqlite.layerMemory)),
     ),
     Layer.provideMerge(Layer.mock(BackgroundPolicy.BackgroundPolicy)({})),
     Layer.provideMerge(

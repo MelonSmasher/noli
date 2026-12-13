@@ -84,6 +84,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { createAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
@@ -432,6 +433,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(ServerSettings.layerTest()),
@@ -445,6 +447,7 @@ const layerLegacyImportTest = Layer.merge(RuntimeLayer.layer, layerProjectionRep
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provide(ServerSettings.layerTest()),
@@ -572,6 +575,7 @@ const layerProjectDeletionTest = Layer.mergeAll(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   // Exposed so tests can reach the attachments directory that resource cleanup removes from.
   Layer.provideMerge(layerServerConfig),
@@ -1211,6 +1215,7 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provide(ServerSettings.layerTest()),
@@ -5404,6 +5409,7 @@ const layerQueueResumeDisabledInstanceTest = Layer.mergeAll(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provide(
@@ -5964,6 +5970,7 @@ const layerPrewalkTest = PrewalkWorker.layer.pipe(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provideMerge(
@@ -6275,6 +6282,7 @@ const layerAnyAccountTest = Layer.mergeAll(
   Layer.provide(McpSessionRegistryTestkit.layer),
   Layer.provide(Layer.merge(McpProviderSessions.layer, ForgeAgentReach.layerNone)),
   Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(FleetDatabase.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
   Layer.provide(ServerSettings.layerTest()),

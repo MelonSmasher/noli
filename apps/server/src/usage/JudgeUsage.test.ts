@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { ProviderInstanceId, UsageDay } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 
-import * as Sqlite from "../persistence/Sqlite.ts";
+import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as JudgeUsage from "./JudgeUsage.ts";
 
 const day = UsageDay.make("1970-01-01");
@@ -79,5 +79,5 @@ it.effect("keeps each judge call's source, outcome, latency and tokens for the u
     expect(
       yield* usage.summarize({ sinceDay: nextDay, untilDay: nextDay, timeZone: "UTC" }),
     ).toEqual([]);
-  }).pipe(Effect.scoped, Effect.provide(Sqlite.layerMemory)),
+  }).pipe(Effect.scoped, Effect.provide(FleetDatabase.layerMemory)),
 );

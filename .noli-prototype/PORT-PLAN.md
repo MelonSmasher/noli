@@ -924,7 +924,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
 
 - **Starting point.** The first `next/upstream-noli` commit is the script applied to v0.1.15. The fork's first commit on top of it is the script applied to the prototype's tree; it also has the prototype's last commit as a parent, so the prototype's history stays reachable.
 - **Deletions are in the rename.** The script deletes every path the fork removed (section 5.7, `REMOVED_PATHS`), so an upstream edit to a removed file never reaches a merge. A new upstream file that calls removed code shows up as a type error in the merge's audit. When the fork restores a removed file, take it off the list in the same commit.
-- **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managed}`, `apps/web/src/{mesh,radio}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
+- **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managedTools,references,skills,usageLedger}`, `apps/web/src/{mesh,radio,firstRun,references,skills,usageLedger}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
 - **Own storage.** A separate SQLite file for fork tables (section 5.5).
 - **Contracts.** Prefer optional fields to new variants in shared schemas.
 - **At each stable release:** import the tag, run the script, merge, run the audit below, raise the client ceilings (section 5.4), release. Keep `git rerere` on.

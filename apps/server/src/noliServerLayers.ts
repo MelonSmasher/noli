@@ -34,12 +34,14 @@ import * as AgentInstructions from "./provider/AgentInstructions.ts";
 import * as CodexTokenSharingRetirement from "./provider/CodexTokenSharingRetirement.ts";
 import * as ProviderHostLive from "./provider/ProviderHostLive.ts";
 import * as AccountResolver from "./routing/AccountResolver.ts";
+import * as Prices from "./routing/prices.ts";
 import * as ReferenceStore from "./references/ReferenceStore.ts";
 import * as ThreadReferenceHost from "./references/ThreadReferenceHost.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as UserService from "./service/UserService.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
+import * as UsageLedger from "./usageLedger/UsageLedger.ts";
 
 // Noli's layers, which server.ts provides from single hook lines. Layers memoize by reference,
 // so each constant here is the one instance every hook shares, and each hook keeps its place
@@ -98,6 +100,8 @@ export const layerServices = Layer.mergeAll(
   HarnessCredentialMaterializer.layer.pipe(Layer.provide(ProviderHostLive.layer)),
   AgentInstructions.layer,
   Skills.layer,
+  // Prices read the benchmark snapshot the routing leaves keep fresh.
+  UsageLedger.layerWorker.pipe(Layer.provide(UsageLedger.layer), Layer.provide(Prices.layer)),
 );
 
 // Between the server environment and auth.

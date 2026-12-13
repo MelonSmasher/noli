@@ -9,12 +9,13 @@ import {
   type UsageSummaryInput,
   type UsageTokenTotals,
 } from "@noli/contracts";
+import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as SqlClient from "effect/sql/SqlClient";
 
+import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import { usageTimestampFilter } from "./usageAggregation.ts";
 
 /** Judge calls older than this are deleted. */
@@ -135,7 +136,7 @@ export class JudgeUsage extends Context.Service<
 
 /** Also returns `write`, the record a test can wait for. */
 export const make = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
+  const { sql } = yield* FleetDatabase.FleetDatabase;
   const scope = yield* Effect.scope;
   let prunedAtMs = Number.NEGATIVE_INFINITY;
 
@@ -187,13 +188,15 @@ export const make = Effect.gen(function* () {
         hourly?.sinceTimeMs ?? Date.parse(`${input.sinceDay}T00:00:00Z`) - ZONE_SLACK_MS;
       const untilMs =
         hourly?.untilTimeMs ?? Date.parse(`${input.untilDay}T00:00:00Z`) + DAY_MS + ZONE_SLACK_MS;
-      const rows = yield* sql<JudgeCallRow>`
-        SELECT recorded_at_ms, instance_id, account_id, model, outcome, latency_ms,
-          uncached_input_tokens, cached_input_tokens, cache_creation_tokens, output_tokens,
-          reasoning_tokens
-        FROM usage_judge_calls
-        WHERE recorded_at_ms >= ${fromMs} AND recorded_at_ms < ${untilMs}
-      `;
+      const rows = yield* NodeSqliteClient.readOnly(
+        sql<JudgeCallRow>`
+          SELECT recorded_at_ms, instance_id, account_id, model, outcome, latency_ms,
+            uncached_input_tokens, cached_input_tokens, cache_creation_tokens, output_tokens,
+            reasoning_tokens
+          FROM usage_judge_calls
+          WHERE recorded_at_ms >= ${fromMs} AND recorded_at_ms < ${untilMs}
+        `,
+      );
       return summarizeJudgeCalls(rows, usageTimestampFilter({ ...input, ...hourly }));
     },
     Effect.catchCause((cause) =>
