@@ -1,20 +1,25 @@
-import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   AuthAccessWriteScope,
   type EnvironmentId,
   type MeshCommand,
   type MeshPairedServer,
+  type MeshStatus,
 } from "@noli/contracts";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ensureLocalApi } from "~/localApi";
-import * as MeshApi from "~/mesh/api";
-import { meshSshStatusAtom, meshStatusAtomFor } from "~/mesh/state";
+import { MeshSshAliases } from "~/mesh/MeshSshAliases";
+import {
+  MeshControllerPresenceText,
+  MeshServerMachineIcon,
+  MeshServerPresenceText,
+} from "~/mesh/MeshPresenceText";
+import { useMeshPresence, useMeshServerEnvironments } from "~/mesh/presence";
+import { meshControllerPresence } from "~/mesh/presence.logic";
+import { meshStatusAtomFor } from "~/mesh/state";
 import {
   MeshPairingRequests,
   MeshPeerRows,
@@ -31,19 +36,34 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 function PairedServerRow({
+  status,
   server,
   update,
   control,
 }: {
+  readonly status: MeshStatus;
   readonly server: MeshPairedServer;
   readonly update?: ReactNode;
   readonly control: ReactNode;
 }) {
-  const gt = useGT();
+  const presence = useMeshPresence();
+  const environment = useMeshServerEnvironments().get(server.instanceId);
   return (
     <SettingsRow
-      title={server.name}
-      description={gt`This machine can use it.`}
+      title={
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <MeshServerMachineIcon environment={environment} />
+          {server.name}
+        </span>
+      }
+      description={
+        <MeshServerPresenceText
+          status={status}
+          presence={presence}
+          instanceId={server.instanceId}
+          environment={environment}
+        />
+      }
       status={
         <>
           {update}
@@ -57,32 +77,38 @@ function PairedServerRow({
 
 /** Paired servers, with Update for each that can update itself when this session may ask. */
 function PairedServers({
-  servers,
+  status,
   forget,
 }: {
-  readonly servers: ReadonlyArray<MeshPairedServer>;
+  readonly status: MeshStatus;
   readonly forget: (server: MeshPairedServer) => ReactNode;
 }) {
   const environmentId = usePrimaryEnvironmentId();
   const allowed = useAtomValue(meshRequestUpdate.permissionAtom(environmentId));
   if (environmentId === null || !allowed) {
-    return servers.map((server) => (
-      <PairedServerRow key={server.instanceId} server={server} control={forget(server)} />
+    return status.servers.map((server) => (
+      <PairedServerRow
+        key={server.instanceId}
+        status={status}
+        server={server}
+        control={forget(server)}
+      />
     ));
   }
-  return <UpdatablePairedServers environmentId={environmentId} servers={servers} forget={forget} />;
+  return <UpdatablePairedServers environmentId={environmentId} status={status} forget={forget} />;
 }
 
 function UpdatablePairedServers({
   environmentId,
-  servers,
+  status,
   forget,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly servers: ReadonlyArray<MeshPairedServer>;
+  readonly status: MeshStatus;
   readonly forget: (server: MeshPairedServer) => ReactNode;
 }) {
   const gt = useGT();
+  const servers = status.servers;
   const updates = useAtomValue(
     meshServerUpdatesAtom(
       environmentId,
@@ -114,6 +140,7 @@ function UpdatablePairedServers({
         return (
           <PairedServerRow
             key={server.instanceId}
+            status={status}
             server={server}
             update={
               result === undefined && failure === undefined ? undefined : (
@@ -149,65 +176,6 @@ function UpdatablePairedServers({
   );
 }
 
-/** The OpenSSH aliases `ssh` and remote editors use to reach paired servers over the Mesh. */
-function MeshSshAliases({
-  servers,
-  canManage,
-}: {
-  readonly servers: ReadonlyArray<MeshPairedServer>;
-  readonly canManage: boolean;
-}) {
-  const gt = useGT();
-  const atom = meshSshStatusAtom(servers.map((server) => server.instanceId).join(","));
-  const status = AsyncResult.getOrElse(useAtomValue(atom), () => null);
-  const refresh = useAtomRefresh(atom);
-  const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  if (status === null || !status.supported) return null;
-
-  const write = async () => {
-    setPending(true);
-    setFailure(null);
-    const exit = await Effect.runPromiseExit(MeshApi.refreshSsh);
-    if (Exit.isFailure(exit)) {
-      const error = Cause.squash(exit.cause);
-      setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
-    }
-    refresh();
-    setPending(false);
-  };
-  const hosts = status.aliases.map((alias) => alias.host).join(", ");
-  return (
-    <SettingsRow
-      title={gt`SSH aliases`}
-      description={
-        status.aliases.length === 0
-          ? gt`Write an OpenSSH alias for each paired server, so SSH and remote editors reach it over Noli Mesh.`
-          : status.included
-            ? gt`${{ hosts }}: SSH and remote editors reach them over Noli Mesh.`
-            : gt`Written as ${{ hosts }}, but ${{ file: "~/.ssh/config" }} does not include them yet.`
-      }
-      status={
-        failure ? (
-          <span role="alert" className="block text-destructive">
-            {failure}
-          </span>
-        ) : null
-      }
-      control={
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={pending || !canManage}
-          onClick={() => void write()}
-        >
-          {status.aliases.length === 0 ? gt`Write aliases` : gt`Refresh aliases`}
-        </Button>
-      }
-    />
-  );
-}
-
 /**
  * Pairing is the whole of access: the two people compare the emoji, the server approves, and
  * the paired device needs no code or sign-in after that.
@@ -221,6 +189,7 @@ export function MeshSettings() {
     () => null,
   );
   const canManage = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const presence = useMeshPresence();
   const { pending, failure, run } = useMeshCommand();
   const describeState = useDescribeMeshState();
   const disabled = pending || !canManage;
@@ -283,7 +252,7 @@ export function MeshSettings() {
       />
       <MeshPairingRequests status={status} action={action} row={SettingsRow} />
       <PairedServers
-        servers={status.servers}
+        status={status}
         forget={(server) =>
           action(gt`Forget`, { _tag: "forgetServer", instanceId: server.instanceId }, true)
         }
@@ -303,9 +272,14 @@ export function MeshSettings() {
                 : gt`Chat only. No terminals, files, previews or SSH on this machine.`
           }
           status={
-            controller.role === "control_fleet_sync" ? (
-              <FleetPeerSync transport={`controller.${controller.controllerId}`} />
-            ) : null
+            <>
+              <MeshControllerPresenceText
+                device={meshControllerPresence(status, presence, controller.controllerId)}
+              />
+              {controller.role === "control_fleet_sync" ? (
+                <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+              ) : null}
+            </>
           }
           control={action(
             gt`Revoke`,

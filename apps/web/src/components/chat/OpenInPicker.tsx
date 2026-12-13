@@ -15,8 +15,10 @@ import { OPEN_FAVORITE_EDITOR_ATTRIBUTE } from "./OpenInPickerShortcut";
 import { usePreferredEditor } from "../../editorPreferences";
 import { editorLabelForPlatform } from "../../editorLabels";
 import type { MessageResolver } from "../../i18n/messages";
-import { useOpenInEditors, useRemoteOpenState } from "../../remoteOpen";
+import { useRemoteOpenState } from "../../remoteOpen";
 import { openInEditorOverMesh } from "../../mesh/editor";
+import { MeshTerminalMenuItem } from "../../mesh/MeshTerminalMenuItem";
+import { useOpenInEditors } from "../../mesh/remoteOpen";
 import { ChevronDownIcon, SquareArrowOutUpRightIcon } from "lucide-react";
 
 import { Group, GroupSeparator } from "../ui/group";
@@ -191,6 +193,12 @@ export const OpenInPicker = memo(function OpenInPicker({
               )}
             </MenuItem>
           ))}
+          <MeshTerminalMenuItem
+            remote={remote}
+            path={openInCwd}
+            density={presentation === "menu" ? "touch" : "default"}
+            disabled={!canOpenEditor}
+          />
         </>
       )}
     </>

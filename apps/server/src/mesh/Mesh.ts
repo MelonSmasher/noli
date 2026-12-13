@@ -28,6 +28,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import packageJson from "../../package.json" with { type: "json" };
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshForward from "./MeshForward.ts";
+import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
 
@@ -96,6 +97,7 @@ const decodeUpdateStatus = Schema.decodeUnknownEffect(Schema.fromJsonString(Mesh
 const SESSION_REQUEST_BODY = Schema.encodeSync(Schema.fromJsonString(MeshSessionRequest))({
   protocol: MESH_PROTOCOL_RANGE,
   clientVersion: packageJson.version,
+  clientKind: "desktop",
 });
 
 /**
@@ -197,6 +199,7 @@ const make = Effect.gen(function* () {
   const forward = yield* MeshForward.MeshForward;
   const sessions = yield* MeshSessions.MeshSessions;
   const ssh = yield* MeshSsh.MeshSsh;
+  const presence = yield* MeshPresence.MeshPresence;
 
   const status = control.status.pipe(
     Effect.map(toStatus),
@@ -206,6 +209,21 @@ const make = Effect.gen(function* () {
   // Unavailable is published as sequence 0: the helper's own sequences start above it, and
   // asking it for sequence 0 answers at once once it is back.
   const latest = yield* SubscriptionRef.make<MeshStatusUpdate | null>(null);
+  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  // A pairing the host revoked or this device forgot elsewhere leaves with its SSH alias.
+  let pairedServers: string | undefined;
+  const publish = (seq: number, helper: MeshControl.HelperStatus) =>
+    Effect.suspend(() => {
+      const servers = helper.servers
+        .map((server) => server.instance_id)
+        .toSorted()
+        .join(",");
+      if (servers !== pairedServers) {
+        pairedServers = servers;
+        runFork(ssh.prune);
+      }
+      return SubscriptionRef.set(latest, { seq, status: toStatus(helper) });
+    });
   const follow = Effect.gen(function* () {
     let retryMs = 1_000;
     while (true) {
@@ -213,10 +231,9 @@ const make = Effect.gen(function* () {
       retryMs = yield* control.statusWait(current?.seq ?? 0, MeshControl.MAX_STATUS_WAIT_MS).pipe(
         Effect.matchEffect({
           onSuccess: (answer) =>
-            (answer.status === null
-              ? Effect.void
-              : SubscriptionRef.set(latest, { seq: answer.seq, status: toStatus(answer.status) })
-            ).pipe(Effect.as(1_000)),
+            (answer.status === null ? Effect.void : publish(answer.seq, answer.status)).pipe(
+              Effect.as(1_000),
+            ),
           onFailure: () =>
             (current?.status.available === false
               ? Effect.void
@@ -230,7 +247,8 @@ const make = Effect.gen(function* () {
       );
     }
   });
-  const runFork = Effect.runForkWith(yield* Effect.context<never>());
+  // The launcher in each alias's ProxyCommand may have moved since the last run.
+  yield* Effect.forkScoped(ssh.rewrite);
   let followers = 0;
   let following: Fiber.Fiber<never> | undefined;
   const startFollowing = Effect.sync(() => {
@@ -323,6 +341,7 @@ const make = Effect.gen(function* () {
                 }),
               ),
           }),
+          Effect.tap(() => presence.serverReached(instanceId)),
           Effect.ensuring(Effect.sync(() => socket.destroy())),
         ),
       ),

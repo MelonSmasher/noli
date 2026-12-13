@@ -15,7 +15,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { EDITORS, type EditorId, MESH_SSH_EDITOR_IDS } from "@noli/contracts";
+import { EDITORS } from "@noli/contracts";
 import { resolveEditorCommand } from "@noli/shared/editor";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
@@ -1265,56 +1265,3 @@ it.effect("opens JetBrains IDEs on Windows through idea64.exe when bin is on PAT
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
-
-it("opens a paired machine's folder over its SSH alias in each remote-SSH editor", () => {
-  const remote = (editor: EditorId) =>
-    ExternalLauncher.remoteEditorArgs({
-      editor,
-      host: "noli-build-box",
-      path: "/home/me/my project#1",
-    });
-  for (const editor of ["vscode", "vscode-insiders", "cursor"] as const) {
-    assert.deepEqual(remote(editor), [
-      "--new-window",
-      "--remote",
-      "ssh-remote+noli-build-box",
-      "/home/me/my project#1",
-    ]);
-  }
-  assert.deepEqual(remote("zed"), ["ssh://noli-build-box/home/me/my%20project%231"]);
-  // Every editor offered for a remote workspace can open one; any other is never offered.
-  for (const editor of MESH_SSH_EDITOR_IDS) assert.isDefined(remote(editor));
-  assert.isUndefined(remote("idea"));
-});
-
-it("opens a paired machine's file at a line, unless its path holds a numeric segment", () => {
-  const remote = (path: string) =>
-    ExternalLauncher.remoteEditorArgs({
-      editor: "cursor",
-      host: "noli-build-box",
-      path,
-      position: { line: 12, column: 3 },
-    });
-  assert.deepEqual(remote("/srv/app/main.ts"), [
-    "--new-window",
-    "--remote",
-    "ssh-remote+noli-build-box",
-    "--goto",
-    "/srv/app/main.ts:12:3",
-  ]);
-  assert.deepEqual(remote("/srv/logs/run:2026"), [
-    "--new-window",
-    "--remote",
-    "ssh-remote+noli-build-box",
-    "/srv/logs/run:2026",
-  ]);
-  assert.deepEqual(
-    ExternalLauncher.remoteEditorArgs({
-      editor: "zed",
-      host: "noli-build-box",
-      path: "/srv/app/main.ts",
-      position: { line: 12 },
-    }),
-    ["ssh://noli-build-box/srv/app/main.ts"],
-  );
-});

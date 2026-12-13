@@ -4,6 +4,7 @@ import type * as NodeNet from "node:net";
 
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshPaths from "./MeshPaths.ts";
@@ -35,22 +36,39 @@ export const parseSshProxyArgs = (args: ReadonlyArray<string>) => {
     : undefined;
 };
 
+/** The SSH stream broke before the paired server closed it. */
+export class SshProxyStreamError extends Schema.TaggedError<SshProxyStreamError>()(
+  "SshProxyStreamError",
+  { code: Schema.String },
+) {
+  override get message(): string {
+    return `The Noli Mesh SSH stream to the paired machine broke (${this.code}).`;
+  }
+}
+
 /**
  * Bridges this process's standard input and output to a dialled SSH stream until the stream
  * closes. End of input half-closes the stream so the server still sends what it owes; the
- * stream closing ends the process even while input stays open.
+ * stream closing ends the process even while input stays open, once its output is flushed.
  */
 const relayStdio = (socket: NodeNet.Socket) =>
-  Effect.callback<void>((resume) => {
+  Effect.callback<void, SshProxyStreamError>((resume) => {
     const { stdin, stdout } = process;
+    let broken: SshProxyStreamError | undefined;
     socket.pipe(stdout, { end: false });
     stdin.pipe(socket);
+    socket.on("error", (error: NodeJS.ErrnoException) => {
+      broken ??= new SshProxyStreamError({ code: error.code ?? error.name });
+      socket.destroy();
+    });
+    // OpenSSH closed its end: nothing more can be delivered.
+    stdout.on("error", () => socket.destroy());
     socket.once("close", () => {
       stdin.unpipe(socket);
       stdin.destroy();
-      resume(Effect.void);
+      // An empty write's callback runs once everything written before it is flushed.
+      stdout.write("", () => resume(broken === undefined ? Effect.void : Effect.fail(broken)));
     });
-    socket.once("error", () => socket.destroy());
     // The dial hands the socket over paused.
     socket.resume();
     return Effect.sync(() => socket.destroy());

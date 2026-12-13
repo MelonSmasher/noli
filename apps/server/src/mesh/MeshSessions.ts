@@ -11,7 +11,7 @@ import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
 } from "@noli/contracts";
-import type { AuthSessionId } from "@noli/contracts";
+import type { AuthSessionId, MeshClientKind } from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -65,9 +65,13 @@ export class MeshSessions extends Context.Service<
   {
     /**
      * The session this server keeps for a paired controller, issued on first use. The Mesh
-     * pairing is the only pairing: the controller never presents a code of its own.
+     * pairing is the only pairing: the controller never presents a code of its own. `kind`, what
+     * the controller says it is, only labels the session; the grant's role alone sets its scopes.
      */
-    readonly tokenFor: (peer: MeshIngress.MeshPeer) => Effect.Effect<string, MeshSessionError>;
+    readonly tokenFor: (
+      peer: MeshIngress.MeshPeer,
+      kind?: MeshClientKind,
+    ) => Effect.Effect<string, MeshSessionError>;
     /** Ends a controller's session and closes its live connections now. Its grant is the caller's business. */
     readonly end: (controllerId: string) => Effect.Effect<void>;
   }
@@ -105,7 +109,7 @@ const make = Effect.gen(function* () {
     });
 
   const tokenFor: MeshSessions["Service"]["tokenFor"] = Effect.fn("MeshSessions.tokenFor")(
-    function* (peer) {
+    function* (peer, kind) {
       const { controllerId } = peer;
       // The helper only hands in granted controllers; the name for the session list comes from
       // the same grant, and a grant that vanished meanwhile gets no session.
@@ -130,7 +134,7 @@ const make = Effect.gen(function* () {
           scopes: meshControllerScopes(grant.role),
           client: {
             label: `${grant.name.trim() || "Paired device"} (Mesh)`,
-            deviceType: "desktop",
+            deviceType: kind === "mobile" ? "mobile" : "desktop",
           },
           // One row per controller, also across restarts of this server.
           replaceActiveForSubjectAndMethod: true,

@@ -465,6 +465,7 @@ import {
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { MeshError, MeshServerInput, MeshStatus, MeshUpdateStatus } from "./mesh.ts";
+import { MeshPresence } from "./meshPresence.ts";
 import {
   ThreadReferenceActivateInput,
   ThreadReferenceDelegateInput,
@@ -683,6 +684,7 @@ export const WS_METHODS = {
   skillsRemove: "skills.remove",
   usageLedgerOverview: "usageLedger.overview",
   subscribeMeshStatus: "subscribeMeshStatus",
+  subscribeMeshPresence: "subscribeMeshPresence",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -2827,6 +2829,14 @@ const WsSubscribeMeshStatusRpc = Rpc.make(WS_METHODS.subscribeMeshStatus, {
   stream: true,
 });
 
+/** What this machine sees of its paired devices: the whole snapshot, then each change. */
+const WsSubscribeMeshPresenceRpc = Rpc.make(WS_METHODS.subscribeMeshPresence, {
+  payload: Schema.Struct({}),
+  success: MeshPresence,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
 const WsSubscribeAuthAccessRpc = Rpc.make(WS_METHODS.subscribeAuthAccess, {
   payload: Schema.Struct({}),
   success: AuthAccessStreamEvent,
@@ -3111,6 +3121,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,
   WsSubscribeMeshStatusRpc,
+  WsSubscribeMeshPresenceRpc,
   WsSubscribeFleetRpc,
   WsAccountsListRpc,
   WsSubscribeResourceTelemetryRpc,

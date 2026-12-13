@@ -13,6 +13,7 @@ import {
   type ManagedToolStatus,
   type ManagedToolsState,
   type MeshCommand,
+  type MeshPresence,
   type MeshStatus,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -33,6 +34,7 @@ const state = vi.hoisted(() => ({
   tools: null as unknown,
   accounts: null as unknown,
   mesh: null as unknown,
+  presence: null as MeshPresence | null,
   fleet: null as unknown,
   meshCommands: [] as Array<unknown>,
   installManagedTool:
@@ -109,6 +111,12 @@ vi.mock(import("../mesh/state"), async (original) => ({
   ...(await original()),
   meshStatusAtomFor: ((environmentId: string | null) =>
     environmentId === null ? Atom.make(AsyncResult.initial()) : state.mesh) as never,
+}));
+// oxlint-disable-next-line noli/no-mock-soup-in-tests -- what this machine's server saw of its paired devices; no route is registered.
+vi.mock(import("../mesh/presence"), async (original) => ({
+  ...(await original()),
+  useMeshPresence: (() => state.presence) as never,
+  useMeshServerEnvironments: (() => new Map()) as never,
 }));
 // oxlint-disable-next-line noli/no-mock-soup-in-tests -- records the Mesh commands the step sends.
 vi.mock(import("../mesh/api"), async (original) => ({
@@ -234,11 +242,13 @@ function setup({
   accountList = [],
   mesh = meshStatus(),
   fleetGroup = null,
+  presence = null,
 }: {
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly accountList?: ReadonlyArray<AccountRecord>;
   readonly mesh?: MeshStatus;
   readonly fleetGroup?: string | null;
+  readonly presence?: MeshPresence | null;
 } = {}) {
   localStorage.clear();
   const session: AuthSessionState = {
@@ -269,6 +279,7 @@ function setup({
   ).pipe(Atom.keepAlive);
   state.accounts = Atom.make(AsyncResult.success({ accounts: accountList })).pipe(Atom.keepAlive);
   state.mesh = Atom.make(AsyncResult.success(mesh)).pipe(Atom.keepAlive);
+  state.presence = presence;
   const view: FleetView = {
     status: { group: fleetGroup, recovering: false, peers: [] },
     grants: [],
@@ -382,6 +393,54 @@ it("finds machines once online, and offers fleet sync only to a machine it disco
   await expect
     .element(page.getByRole("button", { name: "Only this machine for now" }))
     .not.toBeInTheDocument();
+});
+
+it("shows each paired machine's presence: a server's reason, a phone as controller only", async () => {
+  setup({
+    mesh: meshStatus({
+      state: "online",
+      authUrl: null,
+      peers: [{ peerId: "peer-box", instanceId: "box", name: "box", online: false, paired: true }],
+      servers: [
+        { instanceId: "box", peerId: "peer-box", name: "build box" },
+        { instanceId: "new", peerId: "peer-new", name: "new box" },
+      ],
+      controllers: [
+        { controllerId: "phone", name: "pixel", createdMs: 1, role: "control_fleet_sync" },
+        { controllerId: "laptop", name: "laptop", createdMs: 1, role: "control_fleet_sync" },
+      ],
+    }),
+    presence: {
+      controllers: [
+        {
+          controllerId: "phone",
+          role: "client_only",
+          kind: "mobile",
+          app: "Noli 0.2.0",
+          connected: false,
+          lastSeenMs: Date.UTC(2026, 0, 1),
+        },
+        {
+          controllerId: "laptop",
+          role: "server_capable",
+          kind: "desktop",
+          app: null,
+          connected: true,
+          lastSeenMs: null,
+        },
+      ],
+      servers: [],
+    },
+  });
+  await using _screen = await mount();
+  await expect
+    .element(page.getByText("Offline. It is not answering on the tailnet."))
+    .toBeVisible();
+  await expect.element(page.getByText("Not in the latest discovery.")).toBeVisible();
+  await expect.element(page.getByText("Controller only")).toBeVisible();
+  await expect.element(page.getByText(/Last seen/)).toBeVisible();
+  await expect.element(page.getByText("Connected now")).toBeVisible();
+  await expect.element(page.getByText("Server", { exact: true })).toBeVisible();
 });
 
 it("installs each selected client with its own offer, and never asks for a provider refresh", async () => {

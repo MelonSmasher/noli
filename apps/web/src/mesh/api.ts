@@ -2,6 +2,7 @@ import {
   type MeshCommand,
   MeshError,
   type MeshOpenInEditorInput,
+  type MeshOpenTerminalInput,
   MeshRoute,
   MeshSshStatus,
   MeshStatus,
@@ -67,7 +68,7 @@ export const waitStatus = (afterSeq: number) =>
     call(
       MeshStatusUpdate,
       HttpClientRequest.get(
-        resolvePrimaryEnvironmentHttpUrl(`/api/mesh/status/wait?after=${afterSeq}`),
+        resolvePrimaryEnvironmentHttpUrl("/api/mesh/status/wait", { after: String(afterSeq) }),
       ),
     ),
   );
@@ -88,3 +89,7 @@ export const refreshSsh = Effect.suspend(() => call(MeshSshStatus, post("/api/me
 /** Opens a folder on a paired machine in an editor on this one, over its SSH alias. */
 export const openInEditor = (input: MeshOpenInEditorInput) =>
   Effect.suspend(() => call(Schema.Struct({}), post("/api/mesh/editor", input)));
+
+/** Opens a terminal on this machine with a login shell in a folder on a paired machine. */
+export const openTerminal = (input: MeshOpenTerminalInput) =>
+  Effect.suspend(() => call(Schema.Struct({}), post("/api/mesh/terminal", input)));

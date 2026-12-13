@@ -19,6 +19,7 @@ import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshControlTestkit from "./MeshControl.testkit.ts";
 import * as MeshForward from "./MeshForward.ts";
+import * as MeshPresenceTestkit from "./MeshPresence.testkit.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
 
@@ -66,6 +67,7 @@ const unreached = (name: string) => () => Effect.die(`${name} is not reached by 
 
 /** Mesh's forwards, sessions and SSH aliases, which these tests never reach. */
 const layerUnreached = Layer.mergeAll(
+  MeshPresenceTestkit.layerTemp,
   Layer.succeed(
     MeshForward.MeshForward,
     MeshForward.MeshForward.of({ portFor: unreached("portFor"), close: () => Effect.void }),
@@ -81,6 +83,7 @@ const layerUnreached = Layer.mergeAll(
       refresh: unreached("refresh")(),
       aliasFor: unreached("aliasFor"),
       prune: Effect.void,
+      rewrite: Effect.void,
     }),
   ),
 );
@@ -209,6 +212,73 @@ describe("Mesh status push", () => {
         yield* Deferred.await(stopped);
       }).pipe(Effect.provide(layer));
     }),
+  );
+
+  it.effect(
+    "rewrites SSH aliases at start, and prunes them whenever the paired servers change",
+    () =>
+      Effect.gen(function* () {
+        const calls = yield* Ref.make<ReadonlyArray<string>>([]);
+        const prunedTwice = yield* Deferred.make<void>();
+        const record = (call: string) =>
+          Ref.updateAndGet(calls, (all) => [...all, call]).pipe(
+            Effect.flatMap((all) =>
+              all.filter((entry) => entry === "prune").length === 2
+                ? Deferred.succeed(prunedTwice, undefined)
+                : Effect.void,
+            ),
+          );
+        const paired = {
+          ...helperStatus,
+          servers: [{ instance_id: SERVER, peer_id: "p", name: "s" }],
+        };
+        // The same servers twice, then the pairing gone.
+        const answers = [paired, paired, helperStatus];
+        const layer = Mesh.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              MeshControlTestkit.layer(Effect.succeed(helperStatus), {
+                statusWait: (afterSeq) =>
+                  afterSeq < answers.length
+                    ? Effect.succeed({ seq: afterSeq + 1, status: answers[afterSeq]! })
+                    : Effect.never,
+              }),
+              MeshPresenceTestkit.layerTemp,
+              Layer.succeed(
+                MeshForward.MeshForward,
+                MeshForward.MeshForward.of({
+                  portFor: unreached("portFor"),
+                  close: () => Effect.void,
+                }),
+              ),
+              Layer.succeed(
+                MeshSessions.MeshSessions,
+                MeshSessions.MeshSessions.of({
+                  tokenFor: unreached("tokenFor"),
+                  end: () => Effect.void,
+                }),
+              ),
+              Layer.succeed(
+                MeshSsh.MeshSsh,
+                MeshSsh.MeshSsh.of({
+                  status: unreached("status")(),
+                  refresh: unreached("refresh")(),
+                  aliasFor: unreached("aliasFor"),
+                  prune: record("prune"),
+                  rewrite: record("rewrite"),
+                }),
+              ),
+            ),
+          ),
+        );
+        yield* Effect.gen(function* () {
+          const mesh = yield* Mesh.Mesh;
+          const subscriber = yield* mesh.statusChanges.pipe(Stream.runDrain, Effect.forkChild);
+          yield* Deferred.await(prunedTwice);
+          yield* Fiber.interrupt(subscriber);
+          expect((yield* Ref.get(calls)).toSorted()).toEqual(["prune", "prune", "rewrite"]);
+        }).pipe(Effect.provide(layer));
+      }),
   );
 });
 

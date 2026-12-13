@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { EditorId, LaunchEditorInput } from "./editor.ts";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "./environment.ts";
+import { MeshClientKind } from "./meshPresence.ts";
 
 /** A Noli application the Mesh helper found on the tailnet. */
 export const MeshPeer = Schema.Struct({
@@ -145,10 +146,14 @@ export const selectMeshProtocolVersion = (
     : "server_update_required";
 };
 
-/** What a controller sends on `POST /api/mesh/session`. An older controller sends no body. */
+/**
+ * What a controller sends on `POST /api/mesh/session`. An older controller sends no body, or
+ * one without `clientKind`.
+ */
 export const MeshSessionRequest = Schema.Struct({
   protocol: MeshProtocolRange,
   clientVersion: Schema.String,
+  clientKind: Schema.optionalKey(MeshClientKind),
 });
 export type MeshSessionRequest = typeof MeshSessionRequest.Type;
 
@@ -198,12 +203,21 @@ export type MeshServerInput = typeof MeshServerInput.Type;
 export const MeshSshAlias = Schema.Struct({ instanceId: Schema.String, host: Schema.String });
 export type MeshSshAlias = typeof MeshSshAlias.Type;
 
+/**
+ * Whether `~/.ssh/config` reads the aliases. `absent`: Noli adds its block only after the user
+ * agrees. `moved` (the block is not first) and `linked` (the file is a link): Noli leaves the
+ * file alone, and the user puts `includeLines` at its top.
+ */
+export const MeshSshConfigState = Schema.Literals(["included", "absent", "moved", "linked"]);
+export type MeshSshConfigState = typeof MeshSshConfigState.Type;
+
 /** This machine's managed OpenSSH aliases for its paired servers. */
 export const MeshSshStatus = Schema.Struct({
   /** False where this machine cannot use them (Windows). */
   supported: Schema.Boolean,
-  /** `~/.ssh/config` includes the managed file. */
-  included: Schema.Boolean,
+  config: MeshSshConfigState,
+  /** The block that goes first in `~/.ssh/config`. */
+  includeLines: Schema.String,
   aliases: Schema.Array(MeshSshAlias),
 });
 export type MeshSshStatus = typeof MeshSshStatus.Type;
@@ -218,6 +232,14 @@ export const MeshOpenInEditorInput = Schema.Struct({
 });
 export type MeshOpenInEditorInput = typeof MeshOpenInEditorInput.Type;
 
+/** Opens a terminal on this machine with a login shell in a folder on a paired server, over SSH. */
+export const MeshOpenTerminalInput = Schema.Struct({
+  instanceId: Schema.String,
+  /** Absolute and exact, on the paired server. */
+  path: Schema.String,
+});
+export type MeshOpenTerminalInput = typeof MeshOpenTerminalInput.Type;
+
 /**
  * What a server answers a paired controller on `/api/mesh/update`. The route is unversioned so an
  * older server can still be told to update: keep this tiny, add only optional fields, and never
@@ -227,9 +249,12 @@ export const MeshUpdateStatus = Schema.Struct({
   v: Schema.Number,
   version: Schema.String,
   canUpdate: Schema.Boolean,
-  /** Why it cannot: `desktop`, `not_installed`, `no_service`, `unsupported_platform`, `unresolved`. */
+  /**
+   * Why it cannot: `desktop`, `not_installed`, `package_manager` (the `.deb`; apt replaces it),
+   * `no_service`, `unsupported_platform`, `unresolved`.
+   */
   reason: Schema.optionalKey(Schema.String),
-  /** A newer release this server can install. */
+  /** A newer release: this server can install it, or with `reason`, it is what it is missing. */
   offer: Schema.optionalKey(Schema.Struct({ version: Schema.String })),
   /**
    * The update running or last left over: `starting`, `downloading`, `swapping`, `restarting`,
@@ -254,12 +279,15 @@ export class MeshError extends Schema.TaggedError<MeshError>()("MeshError", {
   /**
    * `denied`: the paired server no longer holds a grant for this device; only pairing again helps.
    * `chat_only`: its grant for this device is chat only, so it refuses SSH.
+   * `ssh_config_consent`: the aliases need Noli's block in `~/.ssh/config`, which the user has
+   * not agreed to add yet.
    */
   reason: Schema.Literals([
     "unavailable",
     "rejected",
     "denied",
     "chat_only",
+    "ssh_config_consent",
     "protocol",
     "not_local",
   ]),

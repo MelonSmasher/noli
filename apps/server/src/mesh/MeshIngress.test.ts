@@ -5,12 +5,16 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import type { MeshStatus } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import * as MeshIngress from "./MeshIngress.ts";
 import * as MeshPaths from "./MeshPaths.ts";
+import * as MeshPresence from "./MeshPresence.ts";
 
 const REVOKED = "a".repeat(64);
 const KEPT = "b".repeat(64);
@@ -30,6 +34,36 @@ const layerPaths = Layer.effect(
     ),
   ),
 );
+
+const layerIngress = MeshIngress.layer.pipe(
+  Layer.provideMerge(
+    Layer.unwrap(
+      Effect.map(MeshPaths.MeshPaths, (paths) =>
+        MeshPresence.layerAt(NodePath.join(paths.stateDir, "mesh-presence.json")),
+      ),
+    ).pipe(Layer.provide(NodeServices.layer)),
+  ),
+  Layer.provideMerge(layerPaths),
+);
+
+const pairedStatus: MeshStatus = {
+  available: true,
+  enabled: true,
+  state: "online",
+  authUrl: null,
+  error: null,
+  instanceId: "this-machine",
+  name: "this-machine",
+  peers: [],
+  servers: [],
+  controllers: [REVOKED, KEPT].map((controllerId) => ({
+    controllerId,
+    name: "Same name",
+    createdMs: 0,
+    role: "control",
+  })),
+  pairings: [],
+};
 
 /** A connection the helper hands in for `controllerId`, after one request answered on it. */
 const connectAs = (ingressPath: string, controllerId: string) =>
@@ -69,5 +103,37 @@ it.live("revoking a controller closes its live connections at once, and no one e
       expect(revoked.destroyed || revoked.readableEnded).toBe(true);
       expect(kept.destroyed).toBe(false);
     }),
-  ).pipe(Effect.provide(MeshIngress.layer.pipe(Layer.provideMerge(layerPaths)))),
+  ).pipe(Effect.provide(layerIngress)),
+);
+
+it.live("an ingress connection is presence until it closes, then last seen", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const ingress = yield* MeshIngress.MeshIngress;
+      const paths = yield* MeshPaths.MeshPaths;
+      const presence = yield* MeshPresence.MeshPresence;
+      const server = NodeHttp.createServer({ keepAlive: true }, (_request, response) =>
+        response.end("ok"),
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(() => server.closeAllConnections()));
+      ingress.attach(server);
+
+      const leaving = yield* connectAs(paths.ingressPath, REVOKED);
+      const staying = yield* connectAs(paths.ingressPath, KEPT);
+      yield* Effect.addFinalizer(() => Effect.sync(() => staying.destroy()));
+      const connected = (yield* presence.snapshot(pairedStatus)).controllers;
+      expect(connected.map((controller) => controller.connected)).toEqual([true, true]);
+
+      leaving.destroy();
+      const [gone, kept] = yield* presence.changes.pipe(
+        Stream.mapEffect(() => presence.snapshot(pairedStatus)),
+        Stream.map((snapshot) => snapshot.controllers),
+        Stream.filter((controllers) => controllers[0]?.connected === false),
+        Stream.runHead,
+        Effect.map((found) => (found._tag === "Some" ? found.value : [])),
+      );
+      expect(gone).toMatchObject({ connected: false, lastSeenMs: expect.any(Number) });
+      expect(kept).toMatchObject({ connected: true, lastSeenMs: null });
+    }),
+  ).pipe(Effect.provide(layerIngress)),
 );

@@ -155,12 +155,8 @@ import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { hostEnvironmentIdAtom, primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { cn } from "../lib/utils";
-import {
-  resolveRemoteOpenState,
-  useCanOpenOverMesh,
-  useOpenInEditors,
-  useRemoteOpenResolution,
-} from "../remoteOpen";
+import { useCanOpenOverMesh, useOpenInEditors } from "../mesh/remoteOpen";
+import { resolveRemoteOpenState, useRemoteOpenResolution } from "../remoteOpen";
 import { rightPanelHostRef, useRightPanelStore } from "../rightPanelStore";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { repositoryFilePath } from "@noli/client-runtime/state/thread-repositories";

@@ -11,6 +11,7 @@ import * as FleetSync from "./fleet/FleetSync.ts";
 import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
 import * as ManagedTools from "./managedTools/ManagedTools.ts";
 import * as Mesh from "./mesh/Mesh.ts";
+import * as MeshPresence from "./mesh/MeshPresence.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
@@ -22,6 +23,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
 ) {
   const mesh = yield* Mesh.Mesh;
+  const meshPresence = yield* MeshPresence.MeshPresence;
   const fleetSync = yield* FleetSync.FleetSync;
   const fleetPolicy = yield* FleetPolicy.FleetPolicy;
   const accountStore = yield* AccountStore.AccountStore;
@@ -100,6 +102,8 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.skillsRemove]: (input) => skills.remove(input),
     [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
+    [WS_METHODS.subscribeMeshPresence]: (_input) =>
+      MeshPresence.snapshots(meshPresence, mesh.statusChanges),
     [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
     [WS_METHODS.accountsList]: (_input) =>
       accountsViewChanges({

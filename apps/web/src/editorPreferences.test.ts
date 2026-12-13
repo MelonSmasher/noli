@@ -32,8 +32,8 @@ vi.mock("./state/session", () => ({
     ),
 }));
 vi.mock("./state/environments", () => ({ readPrimaryEnvironmentId: () => "primary" }));
-vi.mock("./remoteOpen", () => ({
-  useRemoteOpenState: () => state.remote,
+vi.mock("./remoteOpen", () => ({ useRemoteOpenState: () => state.remote }));
+vi.mock("./mesh/remoteOpen", () => ({
   useOpenInEditors: (remote: typeof state.remote, editors: ReadonlyArray<EditorId>) =>
     remote.mode === "mesh-ssh" ? state.meshEditors : editors,
 }));

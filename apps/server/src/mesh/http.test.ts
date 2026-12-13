@@ -1,11 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { MESH_PROTOCOL_RANGE } from "@noli/contracts";
+import {
+  AuthAccessWriteScope,
+  AuthSessionId,
+  MESH_PROTOCOL_RANGE,
+  MeshError,
+} from "@noli/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as UserService from "../service/UserService.ts";
@@ -14,7 +20,10 @@ import * as MeshHttp from "./http.ts";
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshControlTestkit from "./MeshControl.testkit.ts";
 import * as MeshIngressTestkit from "./MeshIngress.testkit.ts";
+import * as MeshPresence from "./MeshPresence.ts";
+import * as MeshPresenceTestkit from "./MeshPresence.testkit.ts";
 import * as MeshSessions from "./MeshSessions.ts";
+import * as MeshSsh from "./MeshSsh.ts";
 
 const GRANTED = "a".repeat(64);
 const STRANGER = "b".repeat(64);
@@ -54,16 +63,34 @@ const layerDesktopConfig = Layer.effect(
 
 const unreached = (name: string) => Effect.die(`${name} is not reached by these tests`);
 
+// What the session route told presence, and the kind each session was issued for.
+const observed: Array<{ readonly controllerId: string } & MeshPresence.MeshClientInfo> = [];
+const issuedKinds: Array<string | undefined> = [];
+
 const layerServices = Layer.mergeAll(
   MeshIngressTestkit.layerHeader(PEER_HEADER),
   MeshControlTestkit.layer(Effect.succeed(helperStatus)),
   Layer.succeed(
     MeshSessions.MeshSessions,
     MeshSessions.MeshSessions.of({
-      tokenFor: () => Effect.succeed("session-token"),
+      tokenFor: (_peer, kind) =>
+        Effect.sync(() => issuedKinds.push(kind)).pipe(Effect.as("session-token")),
       end: () => Effect.void,
     }),
   ),
+  // The real record, with the session route's observations also written down here.
+  Layer.effect(
+    MeshPresence.MeshPresence,
+    Effect.map(MeshPresence.MeshPresence, (presence) =>
+      MeshPresence.MeshPresence.of({
+        ...presence,
+        observe: (controllerId, info) =>
+          Effect.sync(() => observed.push({ controllerId, ...info })).pipe(
+            Effect.andThen(presence.observe(controllerId, info)),
+          ),
+      }),
+    ),
+  ).pipe(Layer.provide(MeshPresenceTestkit.layerTemp)),
   HeadlessUpdate.layer().pipe(
     // A desktop server never installs or restarts a user service.
     Layer.provide(
@@ -128,13 +155,16 @@ describe("/api/mesh/update", () => {
   );
 });
 
-const sessionRequest = (protocol?: { readonly min: number; readonly max: number }) =>
+const sessionRequest = (
+  protocol?: { readonly min: number; readonly max: number },
+  clientKind?: string,
+) =>
   new Request("http://mesh.invalid/api/mesh/session", {
     method: "POST",
     headers: { [PEER_HEADER]: GRANTED, "content-type": "application/json" },
     ...(protocol === undefined
       ? {}
-      : { body: JSON.stringify({ protocol, clientVersion: "9.9.9" }) }),
+      : { body: JSON.stringify({ protocol, clientVersion: "9.9.9", clientKind }) }),
   });
 
 describe("/api/mesh/session", () => {
@@ -150,6 +180,24 @@ describe("/api/mesh/session", () => {
       });
       // An older controller names no versions; the descriptor check is left to decide.
       expect((await handler(sessionRequest())).status).toBe(200);
+    }),
+  );
+
+  it.live("records what a controller says it is, and labels its session with it alone", () =>
+    withHandler(async (handler) => {
+      observed.length = 0;
+      issuedKinds.length = 0;
+      expect((await handler(sessionRequest({ min: served, max: served }, "mobile"))).status).toBe(
+        200,
+      );
+      // An older controller's body names no kind; one with no body presents nothing.
+      expect((await handler(sessionRequest({ min: served, max: served }))).status).toBe(200);
+      expect((await handler(sessionRequest())).status).toBe(200);
+      expect(observed).toEqual([
+        { controllerId: GRANTED, kind: "mobile", app: "Noli 9.9.9" },
+        { controllerId: GRANTED, kind: undefined, app: "Noli 9.9.9" },
+      ]);
+      expect(issuedKinds).toEqual(["mobile", undefined, undefined]);
     }),
   );
 
@@ -170,6 +218,110 @@ describe("/api/mesh/session", () => {
       const body = await refused.json();
       expect(body).toMatchObject({ code: "client_update_required", protocolVersions: [served] });
       expect(body).not.toHaveProperty("bearerToken");
+    }),
+  );
+});
+
+const CONSENT_PENDING = "e".repeat(64);
+const SESSION_HEADER = "x-test-session";
+
+/** A local browser session (write scope only with the header) and a stand-in alias manager. */
+const layerOpenServices = Layer.mergeAll(
+  MeshIngressTestkit.layerHeader(PEER_HEADER),
+  // oxlint-disable-next-line noli/no-mock-soup-in-tests -- the real auth needs the session store and server secrets; these cases are about who may reach the routes, which only the session's scopes decide.
+  Layer.mock(EnvironmentAuth.EnvironmentAuth, {
+    authenticateHttpRequest: (request) =>
+      Effect.succeed({
+        sessionId: AuthSessionId.make("mesh-open-test"),
+        subject: "mesh-open-test",
+        method: "browser-session-cookie",
+        scopes: request.headers[SESSION_HEADER] === undefined ? [] : [AuthAccessWriteScope],
+      }),
+  }),
+  Layer.succeed(
+    MeshSsh.MeshSsh,
+    MeshSsh.MeshSsh.of({
+      status: Effect.die("status is not reached by these tests"),
+      refresh: Effect.die("refresh is not reached by these tests"),
+      aliasFor: (instanceId) =>
+        instanceId === CONSENT_PENDING
+          ? Effect.fail(new MeshError({ reason: "ssh_config_consent", detail: "add the lines" }))
+          : Effect.succeed("noli-build-box"),
+      prune: Effect.void,
+      rewrite: Effect.void,
+    }),
+  ),
+  NodeServices.layer,
+);
+
+const openRequest = (
+  route: "editor" | "terminal",
+  body: object,
+  headers: Record<string, string> = { [SESSION_HEADER]: "1" },
+) =>
+  new Request(`http://mesh.invalid/api/mesh/${route}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
+describe("/api/mesh/editor and /api/mesh/terminal", () => {
+  const withOpenHandler = <A>(
+    use: (handler: (request: Request) => Promise<Response>) => Promise<A>,
+  ) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() =>
+        HttpRouter.toWebHandler(
+          MeshHttp.layerOpenRoutes.pipe(Layer.provideMerge(layerOpenServices)),
+          { disableLogger: true },
+        ),
+      ),
+      ({ handler }) => Effect.promise(() => use((request) => handler(request))),
+      ({ dispose }) => Effect.promise(dispose),
+    );
+
+  it.live("open only for a person at this machine, never a controller over the Mesh", () =>
+    withOpenHandler(async (handler) => {
+      const body = { instanceId: GRANTED, path: "/srv/app" };
+      expect((await handler(openRequest("terminal", body, {}))).status).toBe(401);
+      expect(
+        (
+          await handler(
+            openRequest("terminal", body, { [SESSION_HEADER]: "1", [PEER_HEADER]: GRANTED }),
+          )
+        ).status,
+      ).toBe(401);
+      expect(
+        (await handler(openRequest("terminal", { instanceId: GRANTED, path: "srv/app" }))).status,
+      ).toBe(400);
+      expect(
+        (await handler(openRequest("terminal", { instanceId: GRANTED, path: "/srv/a\nb" }))).status,
+      ).toBe(400);
+    }),
+  );
+
+  it.live("tells the client to ask before the first change to ~/.ssh/config", () =>
+    withOpenHandler(async (handler) => {
+      for (const route of ["editor", "terminal"] as const) {
+        const response = await handler(
+          openRequest(route, { instanceId: CONSENT_PENDING, path: "/srv/app", editor: "vscode" }),
+        );
+        expect(response.status).toBe(409);
+        expect(await response.json()).toEqual({
+          reason: "ssh_config_consent",
+          detail: "add the lines",
+        });
+      }
+    }),
+  );
+
+  it.live("refuses an editor that cannot open a folder on another machine", () =>
+    withOpenHandler(async (handler) => {
+      const response = await handler(
+        openRequest("editor", { instanceId: GRANTED, path: "/srv/app", editor: "idea" }),
+      );
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ reason: "rejected" });
     }),
   );
 });

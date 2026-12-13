@@ -26,6 +26,7 @@ import * as MeshForward from "./mesh/MeshForward.ts";
 import * as MeshHelper from "./mesh/MeshHelper.ts";
 import * as MeshIngress from "./mesh/MeshIngress.ts";
 import * as MeshPaths from "./mesh/MeshPaths.ts";
+import * as MeshPresence from "./mesh/MeshPresence.ts";
 import * as MeshSessions from "./mesh/MeshSessions.ts";
 import * as MeshSsh from "./mesh/MeshSsh.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
@@ -77,8 +78,10 @@ const layerFleetAccounts = FleetSecretSync.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
 );
 
-// One helper per home: its control socket, and the ingress it hands paired controllers to.
+// One helper per home: its control socket, and the ingress it hands paired controllers to,
+// which records what it sees of them.
 export const layerMeshTransport = Layer.mergeAll(MeshControl.layer, MeshIngress.layer).pipe(
+  Layer.provideMerge(MeshPresence.layer),
   Layer.provideMerge(MeshPaths.layer),
 );
 

@@ -14,6 +14,7 @@ import * as Stream from "effect/Stream";
 import type { HttpServerRequest } from "effect/http";
 
 import * as MeshPaths from "./MeshPaths.ts";
+import * as MeshPresence from "./MeshPresence.ts";
 
 const PREFACE_LIMIT_BYTES = 1024;
 const PREFACE_TIMEOUT_MS = 3_000;
@@ -96,6 +97,7 @@ export class MeshIngress extends Context.Service<
 
 const make = Effect.gen(function* () {
   const paths = yield* MeshPaths.MeshPaths;
+  const presence = yield* MeshPresence.MeshPresence;
   const peers = new WeakMap<NodeNet.Socket, MeshPeer>();
   const live = new Map<string, Set<NodeNet.Socket>>();
   const disconnects = yield* PubSub.sliding<MeshPeer>(64);
@@ -124,12 +126,14 @@ const make = Effect.gen(function* () {
       peers.set(socket, peer);
       const sockets = live.get(peer.controllerId) ?? new Set();
       live.set(peer.controllerId, sockets.add(socket));
+      publish(presence.connected(peer.controllerId));
       socket.once("close", () => {
         sockets.delete(socket);
         if (sockets.size === 0 && live.get(peer.controllerId) === sockets) {
           live.delete(peer.controllerId);
         }
         publish(PubSub.publish(disconnects, peer));
+        publish(presence.disconnected(peer.controllerId));
       });
       // Only the preface is consumed here: the bytes after it are already the controller's
       // HTTP request and go back in front of the stream for the HTTP parser.

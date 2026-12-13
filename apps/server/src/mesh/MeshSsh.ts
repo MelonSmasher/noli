@@ -1,30 +1,42 @@
-// oxlint-disable effecttsgo/node-builtin-import -- a random marker id from node:crypto; Effect has no UUID helper here.
+// oxlint-disable effecttsgo/node-builtin-import -- random temporary names and the home key from node:crypto; Effect has neither.
 import * as NodeCrypto from "node:crypto";
 
-import { MeshError, type MeshSshStatus } from "@noli/contracts";
+import { MeshError, type MeshSshConfigState, type MeshSshStatus } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { resolveSelfInvocation, selfInvocationArgs } from "@noli/shared/nodeRuntime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Semaphore from "effect/Semaphore";
+import { lock as lockFile } from "proper-lockfile";
 
 import * as MeshControl from "./MeshControl.ts";
 import * as MeshPaths from "./MeshPaths.ts";
 import { sshProxyArgs } from "./sshProxy.ts";
 
-/** Marks the lines this app adds to `~/.ssh/config`; found anywhere, nothing is added again. */
+/** Starts the block this app keeps first in `~/.ssh/config`. */
 export const MESH_SSH_INCLUDE_MARKER = "# Noli Mesh SSH aliases (managed; paired machines only)";
 
 const INSTANCE_ID = /^[0-9a-f]{64}$/;
 const PIN_LINE = /^noli-([0-9a-f]{64}) (ssh-ed25519 [A-Za-z0-9+/]+=*)$/;
+// The alias chosen when the key was first pinned; `off` while the server refuses this device SSH.
+const ALIAS_LINE = /^# noli-alias ([0-9a-f]{64}) (noli-[a-z0-9-]+)( off)?$/;
+const HOST_LINE = /^Host (\S+)$/gm;
 // SSH string "ssh-ed25519" then the length of exactly one 32-byte public key.
 const ED25519_BLOB_PREFIX = Buffer.from("\0\0\0\x0bssh-ed25519\0\0\0\x20", "latin1");
 const CONTROL_CHARACTER = /[\0-\x1f\x7f]/;
 // ssh_config expands these in file paths; a path holding one is refused, not escaped.
 const CONFIG_PATH_UNSAFE = /[%$~*?[\]{}"\\]/;
+// Another process (`noli mesh ssh-config`, a second home's server) may hold the lock for a write.
+const LOCK_OPTIONS = {
+  realpath: false,
+  stale: 10_000,
+  retries: { retries: 50, factor: 1, minTimeout: 100, maxTimeout: 100 },
+} as const;
 
 const isEd25519HostKey = (key: string) => {
   if (!key.startsWith("ssh-ed25519 ")) return false;
@@ -38,38 +50,37 @@ const isEd25519HostKey = (key: string) => {
 };
 
 /**
- * `noli-<name>` for each paired server, from its name in lowercase letters, digits and dashes.
- * A name two servers share also carries the start of each one's instance id.
+ * `noli-<name>` from the server's name in lowercase letters, digits and dashes, unless another
+ * alias has it: then with the start of the instance id, and last with this home's key.
  */
-export const meshSshHosts = (
-  servers: ReadonlyArray<{ readonly instance_id: string; readonly name: string }>,
+export const chooseMeshSshHost = (
+  server: { readonly instanceId: string; readonly name: string },
+  taken: ReadonlySet<string>,
+  homeKey: string,
 ) => {
-  const slugs = servers.map((server) => {
-    const slug = server.name
+  const slug =
+    server.name
       .normalize("NFKD")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 40);
-    return slug === "" ? server.instance_id.slice(0, 12) : slug;
-  });
-  return new Map(
-    servers.map((server, index) => {
-      const slug = slugs[index]!;
-      const shared = slugs.indexOf(slug) !== slugs.lastIndexOf(slug);
-      return [
-        server.instance_id,
-        `noli-${shared ? `${slug}-${server.instance_id.slice(0, 8)}` : slug}`,
-      ] as const;
-    }),
-  );
+      .slice(0, 40) || server.instanceId.slice(0, 12);
+  const candidates = [
+    `noli-${slug}`,
+    `noli-${slug}-${server.instanceId.slice(0, 8)}`,
+    `noli-${slug}-${server.instanceId.slice(0, 8)}-${homeKey.slice(0, 6)}`,
+  ];
+  return candidates.find((candidate) => !taken.has(candidate)) ?? candidates.at(-1)!;
 };
 
 // OpenSSH expands `%` tokens in ProxyCommand before the shell sees it, so a literal one doubles.
 const proxyArgument = (value: string) =>
   `'${value.replaceAll("%", "%%").replaceAll("'", `'\\''`)}'`;
 
-/** One alias. Every way to authenticate other than the helper's pinned pairing is off. */
+/**
+ * One alias. Every way to authenticate other than the helper's pinned pairing is off, and every
+ * option a user's `Host *` could set to break a remote editor is set first here.
+ */
 const renderHost = (input: {
   readonly host: string;
   readonly instanceId: string;
@@ -78,7 +89,9 @@ const renderHost = (input: {
 }) =>
   [
     `Host ${input.host}`,
+    `    HostName noli-${input.instanceId}`,
     "    User noli",
+    "    Port 22",
     `    ProxyCommand ${input.proxyCommand}`,
     "    ProxyJump none",
     `    HostKeyAlias noli-${input.instanceId}`,
@@ -86,6 +99,7 @@ const renderHost = (input: {
     "    StrictHostKeyChecking yes",
     `    UserKnownHostsFile "${input.knownHostsFile}"`,
     "    GlobalKnownHostsFile /dev/null",
+    "    KnownHostsCommand none",
     "    VerifyHostKeyDNS no",
     "    CheckHostIP no",
     "    UpdateHostKeys no",
@@ -104,6 +118,8 @@ const renderHost = (input: {
     "    ForwardX11 no",
     "    PermitLocalCommand no",
     "    LocalCommand none",
+    "    RemoteCommand none",
+    "    RequestTTY no",
     "    ControlMaster no",
     "    ControlPath none",
     "    ControlPersist no",
@@ -111,18 +127,88 @@ const renderHost = (input: {
     "",
   ].join("\n");
 
+interface Entry {
+  /** Undefined only for a pin written before aliases were stored. */
+  readonly host: string | undefined;
+  readonly key: string;
+  readonly enabled: boolean;
+}
+type Pins = Map<string, Entry>;
+
+const parsePins = (text: string): Pins => {
+  const aliases = new Map<string, { host: string; enabled: boolean }>();
+  const keys = new Map<string, string>();
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    const alias = ALIAS_LINE.exec(line);
+    if (alias !== null)
+      aliases.set(alias[1]!, { host: alias[2]!, enabled: alias[3] === undefined });
+    const pin = PIN_LINE.exec(line);
+    if (pin !== null) keys.set(pin[1]!, pin[2]!);
+  }
+  return new Map(
+    [...keys].map(([instanceId, key]) => {
+      const alias = aliases.get(instanceId);
+      return [instanceId, { host: alias?.host, key, enabled: alias?.enabled ?? true }] as const;
+    }),
+  );
+};
+
+/** `current` and `outdated` (an earlier build's block, still first) both count as agreed to. */
+type ConfigState = "current" | "outdated" | "absent" | "moved" | "linked";
+
+const STATUS_CONFIG: Record<ConfigState, MeshSshConfigState> = {
+  current: "included",
+  outdated: "included",
+  absent: "absent",
+  moved: "moved",
+  linked: "linked",
+};
+
+/** Where an earlier build's four-line block ends, or -1 when the file does not start with one. */
+const outdatedBlockEnd = (bytes: Buffer) => {
+  const lines = bytes.toString("utf8").split("\n", 5);
+  if (
+    lines.length < 5 ||
+    lines[0] !== MESH_SSH_INCLUDE_MARKER ||
+    lines[1] !== "Host noli-*" ||
+    !lines[2]!.trimStart().startsWith("Include ") ||
+    lines[3] !== "Host *"
+  ) {
+    return -1;
+  }
+  let end = 0;
+  for (let line = 0; line < 4; line += 1) end = bytes.indexOf(0x0a, end) + 1;
+  return end;
+};
+
 export class MeshSsh extends Context.Service<
   MeshSsh,
   {
     readonly status: Effect.Effect<MeshSshStatus>;
-    /** Writes an alias for every paired server whose SSH host key the helper serves now. */
+    /**
+     * Writes an alias for every paired server whose SSH host key the helper serves now, and adds
+     * the block to `~/.ssh/config`: the user asked for this, so it is their agreement.
+     */
     readonly refresh: Effect.Effect<MeshSshStatus, MeshError>;
-    /** The OpenSSH alias of one paired server, written first if needed. */
+    /**
+     * The OpenSSH alias of one paired server, written first if needed. Fails with
+     * `ssh_config_consent` until the user has agreed to the block in `~/.ssh/config`.
+     */
     readonly aliasFor: (instanceId: string) => Effect.Effect<string, MeshError>;
     /** Drops the aliases of servers that are no longer paired. Never fails. */
     readonly prune: Effect.Effect<void>;
+    /**
+     * Rewrites this home's aliases from what is stored, with no helper: the launcher in their
+     * ProxyCommand may have moved since the last run. Never fails.
+     */
+    readonly rewrite: Effect.Effect<void>;
   }
 >()("noli/mesh/MeshSsh") {}
+
+type PairedServer = { readonly instance_id: string; readonly name: string };
+/** `add`: the user agreed. `require`: fail without the block. `keep`: never add one. */
+type IncludeMode = "add" | "require" | "keep";
 
 const make = Effect.gen(function* () {
   const control = yield* MeshControl.MeshControl;
@@ -130,25 +216,33 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
+  const userId = yield* HostProcess.UserId;
+  const environment = yield* HostProcess.Environment;
   const supported = (yield* HostProcess.Platform) !== "win32";
   const invocation = yield* resolveSelfInvocation();
-  const lock = yield* Semaphore.make(1);
+  const semaphore = yield* Semaphore.make(1);
 
+  // Each home keeps its own aliases and pins, so two homes of one user never drop each other's.
+  const homeKey = NodeCrypto.createHash("sha256").update(paths.stateDir).digest("hex").slice(0, 16);
   const sshDirectory = path.join(home, ".ssh");
-  const managedDirectory = path.join(sshDirectory, "noli");
-  const managedConfig = path.join(managedDirectory, "config");
-  const knownHostsFile = path.join(managedDirectory, "known_hosts");
+  const managedRoot = path.join(sshDirectory, "noli");
+  const homeDirectory = path.join(managedRoot, homeKey);
+  const hostsFile = path.join(homeDirectory, "hosts.conf");
+  const knownHostsFile = path.join(homeDirectory, "known_hosts");
   const userConfig = path.join(sshDirectory, "config");
   const includeBlock = [
     MESH_SSH_INCLUDE_MARKER,
     // Scoped to the aliases, then back to the top-level context the user's lines start in.
     "Host noli-*",
-    `    Include "${managedConfig}"`,
+    `    Include "${path.join(managedRoot, "*", "hosts.conf")}"`,
     "Host *",
     "",
   ].join("\n");
+  const includeBytes = Buffer.from(includeBlock, "utf8");
 
   const rejected = (detail: string) => new MeshError({ reason: "rejected", detail });
+  const unsafe = (detail: string) =>
+    rejected(`Noli did not change the SSH configuration: ${detail}`);
   const storageError = (cause: { readonly message: string }) =>
     rejected(`Could not write the SSH configuration for paired machines: ${cause.message}`);
 
@@ -160,116 +254,267 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  const replaceFile = Effect.fnUntraced(function* (file: string, content: Uint8Array) {
-    const temporary = `${file}.${NodeCrypto.randomUUID()}.tmp`;
-    const mode = yield* fs.stat(file).pipe(
-      Effect.map((info) => info.mode & 0o777),
-      Effect.orElseSucceed(() => 0o600),
+  const lstat = (file: string) =>
+    fs.lstat(file).pipe(
+      Effect.asSome,
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeed(Option.none<FileSystem.File.Info>()),
+      ),
     );
+
+  const ownedByUser = (info: FileSystem.File.Info) =>
+    userId === undefined || Option.getOrElse(info.uid, () => userId) === userId;
+
+  /** A folder of the user's own; Noli's own folders are also kept owner-only. */
+  const ensureDirectory = Effect.fnUntraced(function* (directory: string, managed: boolean) {
+    // Another home or process may create it at the same moment.
+    yield* fs.makeDirectory(directory, { mode: 0o700 }).pipe(
+      Effect.catchIf(
+        (error) => error.reason._tag === "AlreadyExists",
+        () => Effect.void,
+      ),
+    );
+    const info = yield* fs.lstat(directory);
+    if (info.type !== "Directory") {
+      return yield* unsafe(`${directory} is not a folder, or is a link.`);
+    }
+    if (!ownedByUser(info)) return yield* unsafe(`${directory} belongs to another user.`);
+    if (managed) {
+      // Created under the user's umask.
+      if ((info.mode & 0o777) !== 0o700) yield* fs.chmod(directory, 0o700);
+    } else if ((info.mode & 0o022) !== 0) {
+      return yield* unsafe(`others can write to ${directory}.`);
+    }
+  });
+
+  /** Replacing by rename would cut a link or a second hard link loose, and a foreign file is not ours. */
+  const replaceableFile = Effect.fnUntraced(function* (file: string) {
+    const info = yield* lstat(file);
+    if (Option.isNone(info)) return Option.none<number>();
+    if (info.value.type !== "File") return yield* unsafe(`${file} is not a plain file.`);
+    if (!ownedByUser(info.value)) return yield* unsafe(`${file} belongs to another user.`);
+    if (Option.getOrElse(info.value.nlink, () => 1n) > 1n) {
+      return yield* unsafe(`${file} has another hard link.`);
+    }
+    return Option.some(info.value.mode & 0o777);
+  });
+
+  const replaceFile = Effect.fnUntraced(function* (
+    file: string,
+    content: Uint8Array,
+    mode: number,
+  ) {
+    const temporary = `${file}.${NodeCrypto.randomUUID()}.tmp`;
     yield* Effect.gen(function* () {
-      yield* fs.writeFile(temporary, content, { mode });
+      yield* fs.writeFile(temporary, content, { flag: "wx", mode });
       yield* fs.chmod(temporary, mode);
       yield* fs.rename(temporary, file);
     }).pipe(Effect.tapError(() => fs.remove(temporary).pipe(Effect.ignore)));
   });
 
-  const readPins = readText(knownHostsFile).pipe(
-    Effect.map(
-      (text) =>
-        new Map(
-          text.split("\n").flatMap((line) => {
-            const match = PIN_LINE.exec(line.trim());
-            return match === null ? [] : [[match[1]!, match[2]!] as const];
-          }),
-        ),
-    ),
-  );
+  const writeManaged = Effect.fnUntraced(function* (file: string, content: string) {
+    yield* replaceableFile(file);
+    // No write when nothing changed.
+    if ((yield* readText(file)) !== content) {
+      yield* replaceFile(file, new TextEncoder().encode(content), 0o600);
+    }
+  });
 
-  const proxyArguments = [invocation.command, ...selfInvocationArgs(invocation, [])];
+  const readPins = Effect.map(readText(knownHostsFile), parsePins);
+
+  const readConfig = Effect.gen(function* () {
+    const info = yield* lstat(userConfig);
+    const bytes = Option.isNone(info)
+      ? Buffer.alloc(0)
+      : Buffer.from(
+          yield* fs.readFile(userConfig).pipe(
+            Effect.catchIf(
+              // A dangling link reads as missing.
+              (error) => error.reason._tag === "NotFound",
+              () => Effect.succeed(new Uint8Array()),
+            ),
+          ),
+        );
+    const linked = Option.exists(info, (value) => value.type === "SymbolicLink");
+    const state: ConfigState = bytes.subarray(0, includeBytes.length).equals(includeBytes)
+      ? "current"
+      : !bytes.includes(MESH_SSH_INCLUDE_MARKER)
+        ? linked
+          ? "linked"
+          : "absent"
+        : outdatedBlockEnd(bytes) < 0
+          ? "moved"
+          : linked
+            ? "linked"
+            : "outdated";
+    return { state, bytes };
+  });
+
+  const configRefusal = (state: "absent" | "moved" | "linked") =>
+    state === "absent"
+      ? new MeshError({
+          reason: "ssh_config_consent",
+          detail:
+            "Noli needs to add a few lines to ~/.ssh/config before editors and terminals can reach paired machines.",
+        })
+      : state === "moved"
+        ? rejected(
+            `Noli's lines in ~/.ssh/config are no longer at its top, so Noli left the file alone. Move these lines to its top:\n${includeBlock}`,
+          )
+        : rejected(
+            `~/.ssh/config is a link, so Noli did not change it. Add these lines at its top:\n${includeBlock}`,
+          );
+
+  /** Before anything else is written: OpenSSH keeps the first value it reads. */
+  const ensureInclude = Effect.fnUntraced(function* (mode: IncludeMode) {
+    const { state, bytes } = yield* readConfig;
+    if (state === "current") return;
+    if (state !== "outdated") {
+      if (mode === "keep") return;
+      if (mode === "require" || state !== "absent") return yield* configRefusal(state);
+    }
+    const kept = yield* replaceableFile(userConfig);
+    const rest = state === "outdated" ? bytes.subarray(outdatedBlockEnd(bytes)) : bytes;
+    // The user's own bytes follow as they were.
+    yield* replaceFile(
+      userConfig,
+      Buffer.concat([includeBytes, rest]),
+      Option.getOrElse(kept, () => 0o600),
+    );
+  });
+
+  /** Hosts other homes of this user wrote, so a new alias never shadows one of theirs. */
+  const otherHomesHosts = Effect.gen(function* () {
+    const entries = yield* fs.readDirectory(managedRoot);
+    const texts = yield* Effect.forEach(
+      entries.filter((entry) => entry !== homeKey && entry !== "lock"),
+      (entry) =>
+        fs
+          .readFileString(path.join(managedRoot, entry, "hosts.conf"))
+          .pipe(Effect.orElseSucceed(() => "")),
+    );
+    return texts.flatMap((text) => [...text.matchAll(HOST_LINE)].map((match) => match[1]!));
+  });
+
+  const launcher = environment.NOLI_CLI_PATH?.trim();
+  // The desktop's `noli` shim outlives the AppImage mount a running build sits in.
+  const stableLauncher =
+    launcher !== undefined &&
+    path.isAbsolute(launcher) &&
+    (yield* fs.exists(launcher).pipe(Effect.orElseSucceed(() => false)))
+      ? launcher
+      : undefined;
+  const proxyWords = (instanceId: string) =>
+    stableLauncher === undefined
+      ? [
+          invocation.command,
+          ...selfInvocationArgs(invocation, sshProxyArgs(paths.controlPath, instanceId)),
+        ]
+      : [stableLauncher, ...sshProxyArgs(paths.controlPath, instanceId)];
   const proxyCommand = (instanceId: string) =>
-    [
-      // Desktop builds run the CLI with the Electron binary, which needs this to act as Node.
-      "/usr/bin/env",
-      "ELECTRON_RUN_AS_NODE=1",
-      ...[
-        invocation.command,
-        ...selfInvocationArgs(invocation, sshProxyArgs(paths.controlPath, instanceId)),
-      ].map(proxyArgument),
-    ].join(" ");
+    stableLauncher === undefined
+      ? // Desktop builds run the CLI with the Electron binary, which needs this to act as Node.
+        [
+          "/usr/bin/env",
+          "ELECTRON_RUN_AS_NODE=1",
+          ...proxyWords(instanceId).map(proxyArgument),
+        ].join(" ")
+      : proxyWords(instanceId).map(proxyArgument).join(" ");
   // ssh_config reads each line raw, and expands tokens in file paths: refused, never escaped.
   const unwritable =
-    [...proxyArguments, paths.controlPath, managedConfig].some((value) =>
-      CONTROL_CHARACTER.test(value),
-    ) || CONFIG_PATH_UNSAFE.test(managedDirectory);
+    [...proxyWords("0".repeat(64)), homeDirectory].some((value) => CONTROL_CHARACTER.test(value)) ||
+    CONFIG_PATH_UNSAFE.test(managedRoot);
+
+  /** One writer at a time across processes and homes: they share `~/.ssh/config`. */
+  const locked = <A>(effect: Effect.Effect<A, MeshError | PlatformError.PlatformError>) =>
+    semaphore
+      .withPermits(1)(
+        Effect.gen(function* () {
+          yield* ensureDirectory(sshDirectory, false);
+          yield* ensureDirectory(managedRoot, true);
+          return yield* Effect.acquireUseRelease(
+            Effect.tryPromise({
+              try: () =>
+                lockFile(managedRoot, {
+                  ...LOCK_OPTIONS,
+                  lockfilePath: path.join(managedRoot, "lock"),
+                  // Losing the lock mid-write is harmless: every write is one rename.
+                  onCompromised: () => {},
+                }),
+              catch: () =>
+                rejected("Another Noli is writing the SSH configuration. Try again in a moment."),
+            }),
+            () => effect,
+            (release) => Effect.promise(() => release().catch(() => undefined)),
+          );
+        }),
+      )
+      .pipe(
+        Effect.mapError((error) => (error._tag === "PlatformError" ? storageError(error) : error)),
+      );
 
   /**
-   * Rewrites the managed files from the paired servers and their pins, and adds the Include to
-   * `~/.ssh/config` once. A server that is no longer paired loses its alias and its pin.
+   * Rewrites this home's managed files from `pins`, keeping only paired servers (all of them
+   * when `servers` is undefined). A server that is no longer paired loses its alias and pin.
    */
   const write = Effect.fnUntraced(function* (
-    servers: ReadonlyArray<{ readonly instance_id: string; readonly name: string }>,
-    pins: ReadonlyMap<string, string>,
+    servers: ReadonlyArray<PairedServer> | undefined,
+    pins: Pins,
+    include: IncludeMode,
   ) {
     if (unwritable) {
       return yield* rejected(
         "Noli's install or home folder path has characters an SSH configuration cannot hold.",
       );
     }
-    const usable = servers
-      .filter((server) => INSTANCE_ID.test(server.instance_id) && pins.has(server.instance_id))
-      .toSorted((a, b) => a.instance_id.localeCompare(b.instance_id));
-    const hosts = meshSshHosts(usable);
-    const config = [
+    yield* ensureInclude(include);
+    const paired =
+      servers === undefined
+        ? undefined
+        : new Map(servers.map((server) => [server.instance_id, server.name] as const));
+    const kept = [...pins]
+      .filter(([instanceId]) => INSTANCE_ID.test(instanceId) && (paired?.has(instanceId) ?? true))
+      .toSorted(([a], [b]) => a.localeCompare(b));
+    const taken = new Set(yield* otherHomesHosts);
+    for (const [, entry] of kept) if (entry.host !== undefined) taken.add(entry.host);
+    const next: Pins = new Map();
+    for (const [instanceId, entry] of kept) {
+      const host =
+        entry.host ??
+        chooseMeshSshHost({ instanceId, name: paired?.get(instanceId) ?? "" }, taken, homeKey);
+      taken.add(host);
+      next.set(instanceId, { ...entry, host });
+    }
+
+    const hosts = [
       "# Written by Noli: an alias for each paired machine, reached only through Noli Mesh.",
       "# Rewritten whenever pairings change; edits here are lost.",
       "",
-      ...usable.map((server) =>
-        renderHost({
-          host: hosts.get(server.instance_id)!,
-          instanceId: server.instance_id,
-          proxyCommand: proxyCommand(server.instance_id),
-          knownHostsFile,
-        }),
-      ),
+      ...[...next]
+        .filter(([, entry]) => entry.enabled)
+        .map(([instanceId, entry]) =>
+          renderHost({
+            host: entry.host!,
+            instanceId,
+            proxyCommand: proxyCommand(instanceId),
+            knownHostsFile,
+          }),
+        ),
     ].join("\n");
-    const knownHosts = usable
-      .map((server) => `noli-${server.instance_id} ${pins.get(server.instance_id)!}\n`)
+    const knownHosts = [...next]
+      .map(
+        ([instanceId, entry]) =>
+          `# noli-alias ${instanceId} ${entry.host!}${entry.enabled ? "" : " off"}\n` +
+          `noli-${instanceId} ${entry.key}\n`,
+      )
       .join("");
 
-    for (const directory of [sshDirectory, managedDirectory]) {
-      if (!(yield* fs.exists(directory))) {
-        yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
-      }
-    }
-    const encoder = new TextEncoder();
-    // No write when nothing changed.
-    if ((yield* readText(knownHostsFile)) !== knownHosts) {
-      yield* replaceFile(knownHostsFile, encoder.encode(knownHosts));
-    }
-    if ((yield* readText(managedConfig)) !== config) {
-      yield* replaceFile(managedConfig, encoder.encode(config));
-    }
-
-    const existing = yield* fs.readFile(userConfig).pipe(
-      Effect.catchIf(
-        (error) => error.reason._tag === "NotFound",
-        () => Effect.succeed(new Uint8Array()),
-      ),
-    );
-    if (Buffer.from(existing).includes(MESH_SSH_INCLUDE_MARKER)) return hosts;
-    // A linked config belongs to whoever manages it; replacing the link would cut it loose.
-    const linked = yield* fs.readLink(userConfig).pipe(Effect.isSuccess);
-    if (linked) {
-      return yield* rejected(
-        `~/.ssh/config is a link, so Noli did not change it. Add these lines at its top:\n${includeBlock}`,
-      );
-    }
-    // First, because OpenSSH keeps the first value it reads; the user's own bytes follow as they were.
-    yield* replaceFile(userConfig, Buffer.concat([encoder.encode(includeBlock), existing]));
-    return hosts;
+    yield* ensureDirectory(homeDirectory, true);
+    yield* writeManaged(knownHostsFile, knownHosts);
+    yield* writeManaged(hostsFile, hosts);
+    return next;
   });
-
-  const locked = <A, E>(effect: Effect.Effect<A, E>) => lock.withPermits(1)(effect);
 
   const unsupported = () =>
     rejected("Mesh SSH aliases need OpenSSH on macOS or Linux; this machine runs Windows.");
@@ -280,37 +525,63 @@ const make = Effect.gen(function* () {
   );
 
   const status: MeshSsh["Service"]["status"] = Effect.gen(function* () {
-    if (!supported) return { supported, included: false, aliases: [] };
-    const included = (yield* readText(userConfig)).includes(MESH_SSH_INCLUDE_MARKER);
+    if (!supported) {
+      return { supported, config: "absent" as const, includeLines: includeBlock, aliases: [] };
+    }
+    const { state } = yield* readConfig;
     const pins = yield* readPins;
-    const servers = yield* pairedServers;
-    const pinned = servers
-      .filter((server) => pins.has(server.instance_id))
-      .toSorted((a, b) => a.instance_id.localeCompare(b.instance_id));
+    // While the helper is down, what was written still stands.
+    const servers = yield* Effect.option(pairedServers);
+    const paired = Option.map(servers, (list) => new Set(list.map((server) => server.instance_id)));
     return {
       supported,
-      included,
-      aliases: [...meshSshHosts(pinned)].map(([instanceId, host]) => ({ instanceId, host })),
+      config: STATUS_CONFIG[state],
+      includeLines: includeBlock,
+      aliases: [...pins]
+        .filter(
+          ([instanceId, entry]) =>
+            entry.enabled &&
+            entry.host !== undefined &&
+            Option.getOrElse(
+              Option.map(paired, (set) => set.has(instanceId)),
+              () => true,
+            ),
+        )
+        .toSorted(([a], [b]) => a.localeCompare(b))
+        .map(([instanceId, entry]) => ({ instanceId, host: entry.host! })),
     };
-  }).pipe(Effect.orElseSucceed(() => ({ supported, included: false, aliases: [] })));
+  }).pipe(
+    Effect.orElseSucceed(() => ({
+      supported,
+      config: "absent" as const,
+      includeLines: includeBlock,
+      aliases: [],
+    })),
+  );
 
-  /** A host key for each server that serves one now; the others keep what they had. */
-  const pinFresh = Effect.fnUntraced(function* (
-    pins: Map<string, string>,
-    instanceId: string,
-    hostKey: string,
-  ) {
+  /** A host key for a server that serves one now; a pin is never replaced. */
+  const pinFresh = Effect.fnUntraced(function* (pins: Pins, instanceId: string, hostKey: string) {
     if (!isEd25519HostKey(hostKey)) {
       return yield* rejected("The paired machine served an SSH host key Noli cannot pin.");
     }
     const pinned = pins.get(instanceId);
-    if (pinned !== undefined && pinned !== hostKey) {
+    if (pinned !== undefined && pinned.key !== hostKey) {
       return yield* rejected(
         "The paired machine's SSH host key changed. Forget the machine and pair with it again.",
       );
     }
-    pins.set(instanceId, hostKey);
+    pins.set(instanceId, { host: pinned?.host, key: hostKey, enabled: true });
   });
+
+  /** A server that refuses this device SSH loses its alias; its pin stays, so a new key is still refused. */
+  const disable = (pins: Pins, instanceId: string) => {
+    const entry = pins.get(instanceId);
+    if (entry !== undefined) pins.set(instanceId, { ...entry, enabled: false });
+    return entry !== undefined;
+  };
+
+  const refusesSsh = (error: MeshControl.MeshControlError) =>
+    error._tag === "MeshHelperChatOnlyError" || error._tag === "MeshHelperDeniedError";
 
   const aliasFor: MeshSsh["Service"]["aliasFor"] = Effect.fn("MeshSsh.aliasFor")(
     function* (instanceId) {
@@ -319,57 +590,80 @@ const make = Effect.gen(function* () {
       if (!servers.some((server) => server.instance_id === instanceId)) {
         return yield* rejected("This machine is not paired with that machine.");
       }
-      const hostKey = yield* control
-        .sshInfo(instanceId)
-        .pipe(Effect.mapError(MeshControl.toMeshError));
-      const hosts = yield* locked(
+      const { state } = yield* readConfig.pipe(Effect.mapError(storageError));
+      if (state === "absent" || state === "moved" || state === "linked") {
+        return yield* configRefusal(state);
+      }
+      const hostKey = yield* control.sshInfo(instanceId).pipe(
+        Effect.tapError((error) =>
+          refusesSsh(error)
+            ? locked(
+                Effect.flatMap(readPins, (pins) =>
+                  disable(pins, instanceId) ? write(servers, pins, "keep") : Effect.void,
+                ),
+              ).pipe(Effect.ignore)
+            : Effect.void,
+        ),
+        Effect.mapError(MeshControl.toMeshError),
+      );
+      const pins = yield* locked(
         Effect.gen(function* () {
           const pins = new Map(yield* readPins);
           yield* pinFresh(pins, instanceId, hostKey);
-          return yield* write(servers, pins);
+          return yield* write(servers, pins, "require");
         }),
-      ).pipe(Effect.catchTags({ PlatformError: (error) => Effect.fail(storageError(error)) }));
-      return hosts.get(instanceId)!;
+      );
+      return pins.get(instanceId)!.host!;
     },
   );
 
   const refresh: MeshSsh["Service"]["refresh"] = Effect.gen(function* () {
     if (!supported) return yield* unsupported();
     const servers = yield* pairedServers;
-    // An offline server or a chat-only grant keeps its earlier alias, or gets none.
     const served = yield* Effect.forEach(
       servers,
       (server) =>
         control.sshInfo(server.instance_id).pipe(
-          Effect.map((hostKey) => [server.instance_id, hostKey] as const),
-          Effect.option,
+          Effect.result,
+          Effect.map((result) => [server.instance_id, result] as const),
         ),
       { concurrency: 4 },
     );
     yield* locked(
       Effect.gen(function* () {
         const pins = new Map(yield* readPins);
-        for (const entry of served) {
-          if (entry._tag === "Some") yield* pinFresh(pins, ...entry.value);
+        for (const [instanceId, result] of served) {
+          if (result._tag === "Success") yield* pinFresh(pins, instanceId, result.success);
+          // An offline server keeps the alias it had, or gets none.
+          else if (refusesSsh(result.failure)) disable(pins, instanceId);
         }
-        yield* write(servers, pins);
+        yield* write(servers, pins, "add");
       }),
-    ).pipe(Effect.catchTags({ PlatformError: (error) => Effect.fail(storageError(error)) }));
+    );
     return yield* status;
   }).pipe(Effect.withSpan("MeshSsh.refresh"));
 
+  const written = fs.exists(knownHostsFile).pipe(Effect.orElseSucceed(() => false));
+
   const prune: MeshSsh["Service"]["prune"] = Effect.gen(function* () {
-    if (!supported) return;
     // Nothing to remove when no alias was ever written.
-    if (!(yield* fs.exists(managedConfig))) return;
+    if (!supported || !(yield* written)) return;
     const servers = yield* pairedServers;
-    yield* locked(Effect.flatMap(readPins, (pins) => write(servers, pins)));
+    yield* locked(Effect.flatMap(readPins, (pins) => write(servers, pins, "keep")));
   }).pipe(
     Effect.catch((cause) => Effect.logWarning("Could not remove a Mesh SSH alias", { cause })),
     Effect.withSpan("MeshSsh.prune"),
   );
 
-  return MeshSsh.of({ status, refresh, aliasFor, prune });
+  const rewrite: MeshSsh["Service"]["rewrite"] = Effect.gen(function* () {
+    if (!supported || !(yield* written)) return;
+    yield* locked(Effect.flatMap(readPins, (pins) => write(undefined, pins, "keep")));
+  }).pipe(
+    Effect.catch((cause) => Effect.logWarning("Could not rewrite the Mesh SSH aliases", { cause })),
+    Effect.withSpan("MeshSsh.rewrite"),
+  );
+
+  return MeshSsh.of({ status, refresh, aliasFor, prune, rewrite });
 });
 
 export const layer = Layer.effect(MeshSsh, make);

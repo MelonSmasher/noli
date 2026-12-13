@@ -505,7 +505,7 @@ const resolveBrowserLaunch = Effect.fn("externalLauncher.resolveBrowserLaunch")(
 
 // Editors and the file manager open on the desktop session, so a boot-started
 // server discovers and launches them with that session's display.
-const readEditorEnv = Effect.fn("externalLauncher.readEditorEnv")(function* () {
+export const readEditorEnv = Effect.fn("externalLauncher.readEditorEnv")(function* () {
   const env = { ...(yield* readBrowserLaunchEnv), ...(yield* readCommandLookupEnv) };
   return hasGraphicalLinuxSession(env) ? env : { ...env, ...(yield* readGraphicalSessionEnv()) };
 });
@@ -539,75 +539,8 @@ export class ExternalLauncher extends Context.Service<
     >;
     readonly launchBrowser: (target: string) => Effect.Effect<void, ExternalLauncherError>;
     readonly launchEditor: (input: LaunchEditorInput) => Effect.Effect<void, ExternalLauncherError>;
-    /** Opens `path` on the machine behind the OpenSSH alias `host`, in an editor on this one. */
-    readonly launchRemoteEditor: (
-      input: RemoteEditorInput,
-    ) => Effect.Effect<void, ExternalLauncherError>;
   }
 >()("noli/process/externalLauncher") {}
-
-export interface RemoteEditorInput {
-  readonly editor: EditorId;
-  readonly host: string;
-  /** Absolute and exact, on the remote machine. */
-  readonly path: string;
-  readonly position?: LaunchEditorInput["position"];
-}
-
-/**
- * The editor arguments that open a remote file or folder over OpenSSH, or undefined for an editor
- * with no remote-SSH support. VS Code and Cursor take Remote-SSH's authority; Zed takes an ssh://
- * URL, which carries no position.
- */
-export const remoteEditorArgs = (input: RemoteEditorInput): ReadonlyArray<string> | undefined => {
-  switch (input.editor) {
-    case "vscode":
-    case "vscode-insiders":
-    case "cursor": {
-      const line = input.position?.line;
-      const column = input.position?.column;
-      // VS Code splits every numeric colon segment, so such a path opens without its position.
-      const goto =
-        line !== undefined &&
-        input.path.split(":").every((segment) => Number.isNaN(Number(segment)));
-      return [
-        "--new-window",
-        "--remote",
-        `ssh-remote+${input.host}`,
-        ...(goto
-          ? ["--goto", `${input.path}:${line}${column === undefined ? "" : `:${column}`}`]
-          : [input.path]),
-      ];
-    }
-    case "zed":
-      return [`ssh://${input.host}${input.path.split("/").map(encodeURIComponent).join("/")}`];
-    default:
-      return undefined;
-  }
-};
-
-const launchRemoteEditor = Effect.fn("externalLauncher.launchRemoteEditor")(function* (
-  input: RemoteEditorInput,
-) {
-  const editorDef = EDITORS.find((editor) => editor.id === input.editor);
-  const args = remoteEditorArgs(input);
-  if (editorDef === undefined || args === undefined) {
-    return yield* new ExternalLauncherUnsupportedEditorError({ editor: input.editor });
-  }
-  const resolved = yield* resolveEditorCommand(editorDef, yield* readEditorEnv());
-  if (Option.isNone(resolved)) {
-    return yield* new ExternalLauncherCommandNotFoundError({
-      editor: input.editor,
-      command: editorDef.commands?.[0] ?? input.editor,
-    });
-  }
-  yield* launchEditorProcess({
-    editor: input.editor,
-    target: `${input.host}:${input.path}`,
-    command: resolved.value.command,
-    args: [...resolved.value.baseArgs, ...args],
-  });
-});
 
 const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
   input: LaunchEditorInput,
@@ -1235,12 +1168,6 @@ export const make = Effect.gen(function* () {
         return yield* provideCommandResolutionServices(
           launchEditor(input, cachedWindowsFolderHandlers, revealInDesktopApp, openFolder),
         );
-      },
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-    ),
-    launchRemoteEditor: Effect.fnUntraced(
-      function* (input) {
-        return yield* provideCommandResolutionServices(launchRemoteEditor(input));
       },
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     ),

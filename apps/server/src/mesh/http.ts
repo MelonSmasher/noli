@@ -4,8 +4,9 @@ import {
   AuthEnvironmentMaintainScope,
   type AuthEnvironmentScope,
   MeshCommand,
-  MeshError,
+  type MeshError,
   MeshOpenInEditorInput,
+  MeshOpenTerminalInput,
   MeshOpenRouteInput,
   type MeshSessionGrant,
   type MeshSessionRefusal,
@@ -24,13 +25,15 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import packageJson from "../../package.json" with { type: "json" };
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as ExternalLauncher from "../process/externalLauncher.ts";
 import * as HeadlessUpdate from "../update/HeadlessUpdate.ts";
 import * as Mesh from "./Mesh.ts";
 import * as MeshControl from "./MeshControl.ts";
+import * as MeshEditorLaunch from "./MeshEditorLaunch.ts";
 import * as MeshIngress from "./MeshIngress.ts";
+import * as MeshPresence from "./MeshPresence.ts";
 import * as MeshSessions from "./MeshSessions.ts";
 import * as MeshSsh from "./MeshSsh.ts";
+import * as MeshTerminalLaunch from "./MeshTerminalLaunch.ts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const notFound = HttpServerResponse.empty({ status: 404 });
@@ -109,6 +112,11 @@ export const layerSessionRoute = HttpRouter.add(
     const protocolVersions = meshServedProtocolVersions();
     const asked = yield* request.json.pipe(Effect.flatMap(decodeSessionRequest), Effect.option);
     if (Option.isSome(asked)) {
+      // Presentation only: the kind never changes what the session may do.
+      yield* (yield* MeshPresence.MeshPresence).observe(peer.value.controllerId, {
+        kind: asked.value.clientKind,
+        app: `Noli ${asked.value.clientVersion}`,
+      });
       const selected = selectMeshProtocolVersion(protocolVersions, asked.value.protocol);
       if (typeof selected === "string") {
         return HttpServerResponse.jsonUnsafe(
@@ -121,7 +129,8 @@ export const layerSessionRoute = HttpRouter.add(
         );
       }
     }
-    return yield* sessions.tokenFor(peer.value).pipe(
+    const kind = Option.isSome(asked) ? asked.value.clientKind : undefined;
+    return yield* sessions.tokenFor(peer.value, kind).pipe(
       Effect.map((bearerToken) =>
         HttpServerResponse.jsonUnsafe(
           {
@@ -302,46 +311,57 @@ const layerSshRoutes = Layer.mergeAll(
 );
 
 const decodeOpenInEditor = Schema.decodeUnknownEffect(MeshOpenInEditorInput);
+const decodeOpenTerminal = Schema.decodeUnknownEffect(MeshOpenTerminalInput);
 
 /**
- * Opens a folder on a paired server in an editor on this machine. It runs here, never on that
- * server: the editor reaches the folder over the server's managed OpenSSH alias.
+ * Opens a folder on a paired server in an editor or terminal on this machine. It runs here,
+ * never on that server: the program reaches the folder over the server's managed OpenSSH alias.
  */
-const layerEditorRoute = HttpRouter.add(
-  "POST",
-  "/api/mesh/editor",
-  Effect.gen(function* () {
-    if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const input = yield* request.json.pipe(Effect.flatMap(decodeOpenInEditor), Effect.option);
-    if (
-      Option.isNone(input) ||
-      !input.value.path.startsWith("/") ||
-      /[\0-\x1f\x7f]/.test(input.value.path)
-    ) {
-      return badRequest;
-    }
-    const { instanceId, path, editor, position } = input.value;
-    const launcher = yield* ExternalLauncher.ExternalLauncher;
-    return yield* (yield* MeshSsh.MeshSsh).aliasFor(instanceId).pipe(
-      Effect.flatMap((host) =>
-        launcher
-          .launchRemoteEditor({
-            editor,
-            host,
-            path,
-            ...(position === undefined ? {} : { position }),
-          })
-          .pipe(
-            Effect.mapError(
-              (error) => new MeshError({ reason: "rejected", detail: error.message }),
-            ),
-          ),
-      ),
-      Effect.map(() => HttpServerResponse.jsonUnsafe({}, { headers: NO_STORE })),
-      Effect.catch((error) => Effect.succeed(meshFailure(error))),
-    );
-  }),
+const openOverSsh = Effect.fn("MeshHttp.openOverSsh")(function* <
+  A extends { readonly instanceId: string; readonly path: string },
+  R,
+>(
+  decode: (input: unknown) => Effect.Effect<A, unknown>,
+  open: (host: string, input: A) => Effect.Effect<void, MeshError, R>,
+) {
+  if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const input = yield* request.json.pipe(Effect.flatMap(decode), Effect.option);
+  // An exact absolute path on the paired server, which reaches it as one argument.
+  if (
+    Option.isNone(input) ||
+    !input.value.path.startsWith("/") ||
+    /[\0-\x1f\x7f]/.test(input.value.path)
+  ) {
+    return badRequest;
+  }
+  return yield* (yield* MeshSsh.MeshSsh).aliasFor(input.value.instanceId).pipe(
+    Effect.flatMap((host) => open(host, input.value)),
+    Effect.map(() => HttpServerResponse.jsonUnsafe({}, { headers: NO_STORE })),
+    Effect.catch((error) => Effect.succeed(meshFailure(error))),
+  );
+});
+
+export const layerOpenRoutes = Layer.mergeAll(
+  HttpRouter.add(
+    "POST",
+    "/api/mesh/editor",
+    openOverSsh(decodeOpenInEditor, (host, { path, editor, position }) =>
+      MeshEditorLaunch.openRemoteEditor({
+        editor,
+        host,
+        path,
+        ...(position === undefined ? {} : { position }),
+      }),
+    ),
+  ),
+  HttpRouter.add(
+    "POST",
+    "/api/mesh/terminal",
+    openOverSsh(decodeOpenTerminal, (host, { path }) =>
+      MeshTerminalLaunch.openRemoteTerminal({ host, path }),
+    ),
+  ),
 );
 
 export const layerRoutes = Layer.mergeAll(
@@ -352,5 +372,5 @@ export const layerRoutes = Layer.mergeAll(
   layerCommandRoute,
   layerRouteRoute,
   layerSshRoutes,
-  layerEditorRoute,
+  layerOpenRoutes,
 );

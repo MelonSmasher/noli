@@ -12,6 +12,13 @@ import {
   useDescribeMeshState,
   useMeshCommand,
 } from "../mesh/MeshPairingRows";
+import {
+  MeshControllerPresenceText,
+  MeshServerMachineIcon,
+  MeshServerPresenceText,
+} from "../mesh/MeshPresenceText";
+import { useMeshPresence, useMeshServerEnvironments } from "../mesh/presence";
+import { meshControllerPresence } from "../mesh/presence.logic";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentScope } from "../state/session";
 import { FirstRunBand, FirstRunNote, FirstRunRow } from "./FirstRunLayout";
@@ -50,6 +57,8 @@ export function MeshStep({
   const canManage = useEnvironmentScope(usePrimaryEnvironmentId(), AuthAccessWriteScope);
   const { pending, failure, run } = useMeshCommand();
   const describeState = useDescribeMeshState();
+  const presence = useMeshPresence();
+  const serverEnvironments = useMeshServerEnvironments();
   const action = (label: string, command: MeshCommand, destructive = false) => (
     <Button
       size="xs"
@@ -106,16 +115,26 @@ export function MeshStep({
         </p>
       ) : null}
       <MeshPairingRequests status={status} action={action} row={MeshRow} />
-      {status.servers.map((server) => (
-        <MeshRow
-          key={server.instanceId}
-          title={server.name}
-          description={gt`This machine can use it.`}
-          control={null}
-        >
-          <FleetPeerSync transport={`server.${server.instanceId}`} />
-        </MeshRow>
-      ))}
+      {status.servers.map((server) => {
+        const environment = serverEnvironments.get(server.instanceId);
+        return (
+          <FirstRunRow
+            key={server.instanceId}
+            icon={<MeshServerMachineIcon environment={environment} />}
+            title={server.name}
+            detail={
+              <MeshServerPresenceText
+                status={status}
+                presence={presence}
+                instanceId={server.instanceId}
+                environment={environment}
+              />
+            }
+          >
+            <FleetPeerSync transport={`server.${server.instanceId}`} />
+          </FirstRunRow>
+        );
+      })}
       {fleetControllers.map((controller) => (
         <MeshRow
           key={controller.controllerId}
@@ -123,6 +142,9 @@ export function MeshStep({
           description={gt`Full control. It can use this machine and sync with it.`}
           control={null}
         >
+          <MeshControllerPresenceText
+            device={meshControllerPresence(status, presence, controller.controllerId)}
+          />
           <FleetPeerSync transport={`controller.${controller.controllerId}`} />
         </MeshRow>
       ))}

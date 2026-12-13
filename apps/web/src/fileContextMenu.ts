@@ -16,7 +16,8 @@ import {
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { readLocalApi } from "./localApi";
 import { openInEditorOverMesh } from "./mesh/editor";
-import { useCanOpenOverMesh, useOpenInEditors, useRemoteOpenResolution } from "./remoteOpen";
+import { useCanOpenOverMesh, useOpenInEditors } from "./mesh/remoteOpen";
+import { useRemoteOpenResolution } from "./remoteOpen";
 import { serverEnvironment } from "./state/server";
 import { useEnvironmentScope } from "./state/session";
 import { shellEnvironment } from "./state/shell";

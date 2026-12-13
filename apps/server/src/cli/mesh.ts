@@ -253,7 +253,7 @@ const forgetCommand = Command.make("forget", {
 
 const sshConfigCommand = Command.make("ssh-config", { ...authLocationFlags }).pipe(
   Command.withDescription(
-    "Write or refresh an OpenSSH alias, noli-<name>, for each paired machine: `ssh noli-<name>`.",
+    "Write or refresh an OpenSSH alias, noli-<name>, for each paired machine (`ssh noli-<name>`), adding Noli's lines at the top of ~/.ssh/config.",
   ),
   Command.withHandler((flags) =>
     runWithHelper(flags, (_control, ssh) => ssh.refresh).pipe(
