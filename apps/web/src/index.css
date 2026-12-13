@@ -669,10 +669,21 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   }
 }
 
-@utility visible-animate-spin {
-  animation: var(--animate-spin);
+@keyframes noli-logo-trail {
+  0% {
+    opacity: 1;
+  }
+  35%,
+  100% {
+    opacity: 0.25;
+  }
+}
+
+/* Delays are negative fractions of a cycle, so the far dot trails the near one. */
+@utility noli-logo-trail {
+  animation: noli-logo-trail var(--noli-logo-speed, 800ms) linear infinite;
+  animation-delay: calc(var(--noli-logo-speed, 800ms) * var(--noli-logo-trail-phase, -1));
   animation-play-state: var(--visible-animation-state, paused);
-  will-change: var(--visible-animation-will-change, auto);
 }
 
 @keyframes live-activity-focus {
@@ -1844,6 +1855,9 @@ html[data-theme-id="noli-chat"] [data-app-sidebar] {
     color-mix(in srgb, var(--sidebar-row-selected) var(--appearance-contrast-base), transparent),
     var(--sidebar-foreground) var(--appearance-contrast-border-boost)
   );
+  --noli-logo-body: var(--contrast-foreground);
+  --noli-logo-accent: var(--primary);
+  --noli-logo-speed: 800ms;
 }
 
 body {

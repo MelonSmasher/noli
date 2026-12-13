@@ -43,6 +43,7 @@ import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { RadioTool } from "~/radio/RadioTool";
+import { NoliLogo } from "../brand/NoliLogo";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
@@ -186,16 +187,7 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
-  return (
-    <span
-      className={cn(
-        "truncate text-sm font-medium tracking-tight",
-        onBackdrop ? "text-white" : "text-foreground",
-      )}
-    >
-      {"Noli"}
-    </span>
-  );
+  return <NoliLogo variant="wordmark" size={16} tone={onBackdrop ? "white" : "theme"} />;
 }
 
 function SidebarUtilityItem({
