@@ -415,19 +415,20 @@ if (step === "helper-stop") {
   const pid = helperPid(side);
   const stoppedAt = Date.now();
   process.kill(pid, "SIGTERM");
-  // Ping as the client does (packages/client-runtime/src/rpc/session.ts: every 5 s). A flow the
-  // dead helper held then fails on the next write; without traffic it can stay half-open.
-  const pinger = setInterval(() => {
-    if (socket.readyState === WebSocket.OPEN) socket.send('{"_tag":"Ping"}');
-  }, 5000);
-  const closedAt = await Promise.race([closed, sleep(30000).then(() => null)]);
-  clearInterval(pinger);
+  const running = () => {
+    try {
+      return !/^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"));
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 100 && running(); i++) await sleep(100);
   assert(
-    closedAt !== null,
-    closedAt === null
-      ? `the WebSocket closed within 30 s after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`
-      : `the WebSocket closed ${closedAt - stoppedAt} ms after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`,
+    !running(),
+    `${side.toUpperCase()}'s helper exited ${Date.now() - stoppedAt} ms after SIGTERM`,
   );
+  // Probe before waiting for the socket: B's server restarts its helper after 5 s, and a socket
+  // that only notices the stop on its next ping could outlast that, so a later probe races it.
   const during = await fetch(`${httpBaseUrl}/api/auth/session`, {
     headers: auth,
     signal: AbortSignal.timeout(3000),
@@ -440,6 +441,19 @@ if (step === "helper-stop") {
   assert(
     down.available === false || down.state !== "online",
     `${side.toUpperCase()} reports Mesh as ${down.available ? down.state : "unavailable"}`,
+  );
+  // Ping as the client does (packages/client-runtime/src/rpc/session.ts: every 5 s). A flow the
+  // dead helper held then fails on the next write; without traffic it can stay half-open.
+  const pinger = setInterval(() => {
+    if (socket.readyState === WebSocket.OPEN) socket.send('{"_tag":"Ping"}');
+  }, 5000);
+  const closedAt = await Promise.race([closed, sleep(30000).then(() => null)]);
+  clearInterval(pinger);
+  assert(
+    closedAt !== null,
+    closedAt === null
+      ? `the WebSocket closed within 30 s after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`
+      : `the WebSocket closed ${closedAt - stoppedAt} ms after ${side.toUpperCase()}'s helper (pid ${pid}) stopped`,
   );
   const refused = await api("a", "POST", "/api/mesh/route", { instanceId: b.instanceId });
   // B's own server restarts its helper after 5 s, so on that side this can already succeed.
