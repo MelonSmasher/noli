@@ -1,11 +1,12 @@
 import type { OrchestrationV2PlanStep } from "@noli/contracts";
-import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
+import { ChevronDownIcon } from "lucide-react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
 import { formatDuration } from "@noli/shared/orchestrationTimingCopy";
 import { type TaskListPlan } from "../../session-logic";
+import { TaskGlyph } from "../motion/TaskGlyph";
 import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 
@@ -101,13 +102,7 @@ export function ThreadDetailsTasks({
                     : "text-muted-foreground/40",
               )}
             >
-              {step.status === "completed" ? (
-                <CheckIcon />
-              ) : step.status === "running" ? (
-                <CircleDotIcon />
-              ) : (
-                <CircleIcon />
-              )}
+              <TaskGlyph status={step.status} />
             </span>
             <span
               className={cn(

@@ -1,8 +1,8 @@
 import { RefreshCwIcon } from "lucide-react";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { BrailleSpinner } from "~/components/motion/BrailleSpinner";
 import { cn } from "~/lib/utils";
-import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 
 // No default size: inside a Button the parent's svg rule sizes the glyph.
 const refreshIconVariants = cva("", {
@@ -21,18 +21,8 @@ export function RefreshIcon({
   className,
   size,
   ...props
-}: React.ComponentPropsWithoutRef<typeof RefreshCwIcon> &
+}: React.ComponentPropsWithoutRef<"svg"> &
   VariantProps<typeof refreshIconVariants> & { refreshing?: boolean }) {
-  return (
-    <RefreshCwIcon
-      aria-hidden
-      ref={refreshing ? observeVisibleAnimation : undefined}
-      className={cn(
-        refreshIconVariants({ size }),
-        refreshing && "motion-safe:visible-animate-spin",
-        className,
-      )}
-      {...props}
-    />
-  );
+  const Icon = refreshing ? BrailleSpinner : RefreshCwIcon;
+  return <Icon aria-hidden className={cn(refreshIconVariants({ size }), className)} {...props} />;
 }

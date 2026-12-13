@@ -69,6 +69,7 @@ import {
 import type { SidebarThreadSummary } from "../types";
 import { formatWorktreePathForDisplay } from "../worktreeCleanup";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { BrailleSpinner } from "./motion/BrailleSpinner";
 import {
   PULL_REQUEST_STATE_PRESENTATION,
   PullRequestGlyph,
@@ -1162,11 +1163,11 @@ function ThreadStatusLabel({
         }
         label={label}
       >
-        <span
-          className={`size-[9px] rounded-full ${status.dotClass} ${
-            status.pulse ? "motion-safe:animate-status-pulse" : ""
-          }`}
-        />
+        {status.pulse ? (
+          <BrailleSpinner running aria-hidden className="size-3.5 text-primary" />
+        ) : (
+          <span className={`size-[9px] rounded-full ${status.dotClass}`} />
+        )}
       </SharedTooltipTrigger>
     );
   }
@@ -1182,11 +1183,11 @@ function ThreadStatusLabel({
       }
       label={label}
     >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${status.dotClass} ${
-          status.pulse ? "motion-safe:animate-status-pulse" : ""
-        }`}
-      />
+      {status.pulse ? (
+        <BrailleSpinner running aria-hidden className="size-3 text-primary" />
+      ) : (
+        <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+      )}
       <span className="hidden md:inline">{label}</span>
     </SharedTooltipTrigger>
   );
