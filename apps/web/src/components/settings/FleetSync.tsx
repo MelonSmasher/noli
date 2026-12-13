@@ -23,7 +23,10 @@ function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
     case "key_changed":
       return gt`Its fleet key changed. Approve the new key to keep syncing.`;
     case "not_allowed":
-      return gt`It does not share its settings with this machine.`;
+      // A server chose that when it approved this machine; here the choice was this machine's.
+      return peer.direction === "server"
+        ? gt`To share with it, pair again and choose "Full control and sharing" on that machine.`
+        : gt`It does not share its settings with this machine.`;
     case "probe_failed":
       return gt`It needs a newer Noli to share settings.`;
     case "group_mismatch":

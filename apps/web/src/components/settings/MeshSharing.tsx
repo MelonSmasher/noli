@@ -2,11 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, FleetDomain, FleetView } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { fleet } from "~/mesh/fleet";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Switch } from "../ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { fleetPeerSharing } from "./MeshSharing.logic";
 
 interface Requested {
@@ -16,7 +17,10 @@ interface Requested {
   readonly pending: boolean;
 }
 
-/** One switch per fleet domain this machine shares with a paired machine. */
+/**
+ * One switch per fleet domain this machine shares with a paired machine, in one row. What each
+ * shares is in its tooltip, so the list of machines stays short.
+ */
 export function MeshSharing({
   environmentId,
   view,
@@ -27,6 +31,7 @@ export function MeshSharing({
   readonly transport: string;
 }) {
   const gt = useGT();
+  const id = useId();
   const canManage = useAtomValue(fleet.setGrant.permissionAtom(environmentId));
   const setGrant = useAtomCommand(fleet.setGrant, { reportFailure: false });
   const [requested, setRequested] = useState<Partial<Record<FleetDomain, Requested>>>({});
@@ -81,34 +86,39 @@ export function MeshSharing({
   return (
     <div className="mt-1.5 space-y-1">
       <p className="font-medium text-foreground">{gt`Share accounts and settings`}</p>
-      {sharing.domains.map(({ domain, granted }) => {
-        const copy = describe(domain);
-        if (copy === null) return null;
-        const request = requested[domain];
-        const shown = request?.view === view ? request : undefined;
-        return (
-          <label key={domain} className="flex items-center gap-2">
-            <Switch
-              size="sm"
-              checked={shown?.granted ?? granted}
-              disabled={sharing.blocked !== null || request?.pending === true}
-              onCheckedChange={(checked) => void change(domain, Boolean(checked))}
-            />
-            <span className="min-w-0">
-              <span className="text-foreground">{copy.label}</span>
-              {" · "}
-              {copy.description}
-            </span>
-          </label>
-        );
-      })}
-      {sharing.blocked === "not_allowed" ? (
-        <p>{gt`To share with it, pair again and choose "Full control and sharing" on that machine.`}</p>
-      ) : sharing.blocked === "not_in_fleet" ? (
-        <p>{gt`You can change these once it syncs with this machine's fleet.`}</p>
-      ) : sharing.blocked === "no_access" ? (
-        <p>{gt`This device cannot change what is shared.`}</p>
-      ) : null}
+      <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+        {sharing.domains.map(({ domain, granted }) => {
+          const copy = describe(domain);
+          if (copy === null) return null;
+          const request = requested[domain];
+          const shown = request?.view === view ? request : undefined;
+          return (
+            <Tooltip key={domain}>
+              <TooltipTrigger
+                delay={200}
+                render={<label className="flex items-center gap-1.5 text-foreground" />}
+              >
+                <Switch
+                  size="sm"
+                  aria-label={copy.label}
+                  aria-describedby={`${id}-${domain}`}
+                  checked={shown?.granted ?? granted}
+                  disabled={!sharing.canChange || request?.pending === true}
+                  onCheckedChange={(checked) => void change(domain, Boolean(checked))}
+                />
+                {copy.label}
+              </TooltipTrigger>
+              <span id={`${id}-${domain}`} className="sr-only">
+                {copy.description}
+              </span>
+              <TooltipPopup side="bottom" className="max-w-72">
+                {copy.description}
+              </TooltipPopup>
+            </Tooltip>
+          );
+        })}
+      </div>
+      {sharing.canChange ? null : <p>{gt`This device cannot change what is shared.`}</p>}
       {failed ? (
         <p role="alert" className="text-destructive">
           {gt`Sharing did not change. Try again.`}

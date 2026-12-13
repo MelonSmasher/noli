@@ -30,7 +30,7 @@ describe("fleetPeerSharing", () => {
         { domain: "fleet.secrets", granted: false },
         { domain: "fleet.usage", granted: false },
       ],
-      blocked: null,
+      canChange: true,
     });
     const flipped = view({
       grants: [
@@ -49,37 +49,24 @@ describe("fleetPeerSharing", () => {
     ]);
   });
 
-  it("blocks changes outside the fleet or without access, and hides peers without fleet sync", () => {
+  it("shows no switch that could not take effect", () => {
     expect(fleetPeerSharing(view(), "server.unknown", true)).toBeNull();
-    expect(fleetPeerSharing(view({}, { problem: "key_changed" }), transport, true)?.blocked).toBe(
-      "not_in_fleet",
-    );
-    expect(fleetPeerSharing(view({}, { author: null }), transport, true)?.blocked).toBe(
-      "not_in_fleet",
-    );
+    // A server that approved this machine without sharing, a changed key, no fleet yet.
+    expect(fleetPeerSharing(view({}, { problem: "not_allowed" }), transport, true)).toBeNull();
+    expect(fleetPeerSharing(view({}, { problem: "key_changed" }), transport, true)).toBeNull();
+    expect(fleetPeerSharing(view({}, { author: null }), transport, true)).toBeNull();
     expect(
       fleetPeerSharing(
         view({ status: { group: null, recovering: false, peers: [peer] } }),
         transport,
         true,
-      )?.blocked,
-    ).toBe("not_in_fleet");
-    expect(fleetPeerSharing(view({}, { problem: "unreachable" }), transport, false)?.blocked).toBe(
-      "no_access",
-    );
+      ),
+    ).toBeNull();
   });
 
-  it("says a server that approved this machine without sharing refused it, not that it is pending", () => {
-    expect(fleetPeerSharing(view({}, { problem: "not_allowed" }), transport, true)?.blocked).toBe(
-      "not_allowed",
-    );
-    // On a controller this machine approved, the choice was made here: no pairing again to suggest.
-    expect(
-      fleetPeerSharing(
-        view({}, { transport: "controller.peer", direction: "controller", problem: "not_allowed" }),
-        "controller.peer",
-        true,
-      )?.blocked,
-    ).toBe("not_in_fleet");
+  it("keeps the switches for a fleet member that is offline, read-only without access", () => {
+    const offline = view({}, { problem: "unreachable" });
+    expect(fleetPeerSharing(offline, transport, true)?.canChange).toBe(true);
+    expect(fleetPeerSharing(offline, transport, false)?.canChange).toBe(false);
   });
 });
