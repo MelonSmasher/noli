@@ -355,6 +355,30 @@ const make = Effect.gen(function* () {
     );
   };
 
+  // A server that did not answer is asked again sooner than the fallback, each time after twice
+  // as long: after a start its route needs some seconds, and until then it would read as offline.
+  let retryMs = Duration.toMillis(RETRY_DELAY);
+  let retrying = false;
+  const retryUnreachable = Effect.suspend(() => {
+    const unreachable = [...states.values()].some(
+      (state) => state.direction === "server" && state.problem === "unreachable",
+    );
+    if (!unreachable) {
+      retryMs = Duration.toMillis(RETRY_DELAY);
+      return Effect.void;
+    }
+    if (retrying || retryMs >= Duration.toMillis(FALLBACK_INTERVAL)) return Effect.void;
+    retrying = true;
+    const delay = retryMs;
+    retryMs *= 2;
+    return Effect.sleep(delay).pipe(
+      Effect.andThen(Effect.sync(() => (retrying = false))),
+      Effect.andThen(wake),
+      Effect.forkIn(scope),
+      Effect.asVoid,
+    );
+  });
+
   const exchangeAll = exchangeLock.withPermits(1)(
     Effect.gen(function* () {
       // Ledger rows wait for the next exchange; usage is not worth a wake of its own.
@@ -371,6 +395,7 @@ const make = Effect.gen(function* () {
           state.watcher = yield* watchServer(state).pipe(Effect.forkIn(scope));
         }
       }
+      yield* retryUnreachable;
       yield* publishStatus;
     }),
   );

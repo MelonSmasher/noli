@@ -147,6 +147,26 @@ describe("Mesh roles", () => {
       }),
     ),
   );
+
+  it.effect("looks for a requester it had not found before deciding on fleet sync", () =>
+    Effect.gen(function* () {
+      const sent = yield* Ref.make<ReadonlyArray<MeshControl.HelperRequest>>([]);
+      const control = yield* MeshControl.MeshControl.pipe(
+        Effect.provide(
+          MeshControlTestkit.layer(Effect.succeed({ ...helperStatus, peers: [] }), {
+            // Looking finds the server.
+            statusAfter: () => Effect.succeed(helperStatus),
+            request: (request) =>
+              Ref.update(sent, (all) => [...all, request]).pipe(Effect.as(null)),
+          }),
+        ),
+      );
+      yield* MeshControl.approvePairing(control, "from-server", "control_fleet_sync");
+      expect(yield* Ref.get(sent)).toEqual([
+        { op: "pair_approve", request_id: "from-server", role: "control_fleet_sync" },
+      ]);
+    }),
+  );
 });
 
 describe("Mesh refusals", () => {
@@ -214,6 +234,34 @@ describe("Mesh status push", () => {
     }),
   );
 
+  it.effect("publishes a request from a machine it had not found only after looking for it", () =>
+    Effect.gen(function* () {
+      const looks = yield* Ref.make(0);
+      const layer = Mesh.layer.pipe(
+        Layer.provide(
+          Layer.merge(
+            MeshControlTestkit.layer(Effect.succeed(helperStatus), {
+              statusWait: (afterSeq) =>
+                afterSeq === 0
+                  ? Effect.succeed({ seq: 3, status: { ...helperStatus, peers: [] } })
+                  : Effect.never,
+              statusAfter: () =>
+                Ref.update(looks, (count) => count + 1).pipe(Effect.as(helperStatus)),
+            }),
+            layerUnreached,
+          ),
+        ),
+      );
+      yield* Effect.gen(function* () {
+        const mesh = yield* Mesh.Mesh;
+        const { status } = yield* mesh.waitStatus(0);
+        // What a client first sees already says whether approving may offer sharing.
+        expect(status.peers.map((peer) => peer.instanceId)).toEqual([SERVER]);
+        expect(yield* Ref.get(looks)).toBe(1);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect(
     "rewrites SSH aliases at start, and prunes them whenever the paired servers change",
     () =>
@@ -228,12 +276,14 @@ describe("Mesh status push", () => {
                 : Effect.void,
             ),
           );
+        // No open request: one from a machine not found yet would make Mesh look for it.
+        const unpaired = { ...helperStatus, pairings: [] };
         const paired = {
-          ...helperStatus,
+          ...unpaired,
           servers: [{ instance_id: SERVER, peer_id: "p", name: "s" }],
         };
         // The same servers twice, then the pairing gone.
-        const answers = [paired, paired, helperStatus];
+        const answers = [paired, paired, unpaired];
         const layer = Mesh.layer.pipe(
           Layer.provide(
             Layer.mergeAll(

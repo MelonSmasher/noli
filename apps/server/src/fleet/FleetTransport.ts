@@ -17,8 +17,15 @@ import * as Stream from "effect/Stream";
 import * as Mesh from "../mesh/Mesh.ts";
 
 export interface FleetTransportPeers {
-  /** Servers this machine paired with and dials. */
-  readonly servers: ReadonlyArray<{ readonly instanceId: string; readonly name: string }>;
+  /**
+   * Servers this machine paired with and dials. `pairedBy` changes when it pairs with one again:
+   * the server may allow fleet sync only since then.
+   */
+  readonly servers: ReadonlyArray<{
+    readonly instanceId: string;
+    readonly name: string;
+    readonly pairedBy?: string;
+  }>;
   /** Controllers that dial this machine and hold `control_fleet_sync` here. */
   readonly controllers: ReadonlyArray<{ readonly controllerId: string; readonly name: string }>;
 }
@@ -53,17 +60,33 @@ export class FleetTransport extends Context.Service<
   }
 >()("noli/fleet/FleetTransport") {}
 
-const toPeers = (status: MeshStatus): FleetTransportPeers => ({
-  servers: status.servers.map((server) => ({ instanceId: server.instanceId, name: server.name })),
+export const peersOf = (status: MeshStatus): FleetTransportPeers => ({
+  servers: status.servers.map((server) => ({
+    instanceId: server.instanceId,
+    name: server.name,
+    pairedBy: status.pairings
+      .filter(
+        (pairing) =>
+          pairing.direction === "outgoing" &&
+          pairing.state === "complete" &&
+          pairing.instanceId === server.instanceId,
+      )
+      .map((pairing) => pairing.requestId)
+      .join(","),
+  })),
   controllers: status.controllers
     .filter((controller) => controller.role === "control_fleet_sync")
     .map((controller) => ({ controllerId: controller.controllerId, name: controller.name })),
 });
 
-const samePeers = (a: FleetTransportPeers, b: FleetTransportPeers) =>
+export const samePeers = (a: FleetTransportPeers, b: FleetTransportPeers) =>
   a.servers.length === b.servers.length &&
   a.controllers.length === b.controllers.length &&
-  a.servers.every((server, index) => server.instanceId === b.servers[index]?.instanceId) &&
+  a.servers.every(
+    (server, index) =>
+      server.instanceId === b.servers[index]?.instanceId &&
+      server.pairedBy === b.servers[index]?.pairedBy,
+  ) &&
   a.controllers.every(
     (controller, index) => controller.controllerId === b.controllers[index]?.controllerId,
   );
@@ -75,8 +98,8 @@ export const layerMesh = Layer.effect(
   Effect.gen(function* () {
     const mesh = yield* Mesh.Mesh;
     return FleetTransport.of({
-      peers: mesh.status.pipe(Effect.map(toPeers)),
-      peerChanges: mesh.statusChanges.pipe(Stream.map(toPeers), Stream.changesWith(samePeers)),
+      peers: mesh.status.pipe(Effect.map(peersOf)),
+      peerChanges: mesh.statusChanges.pipe(Stream.map(peersOf), Stream.changesWith(samePeers)),
       post: Effect.fn("FleetTransport.post")(function* (instanceId, frame, timeout) {
         const response = yield* mesh
           .post(instanceId, FLEET_REPLICA_PATH, encodeRequest(frame), {

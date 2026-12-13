@@ -343,8 +343,9 @@ const make = Effect.gen(function* () {
 export const layer = Layer.effect(MeshControl, make);
 
 /**
- * Approves an incoming pairing. Fleet sync is granted only to a requester this machine discovered
- * on the tailnet, which makes it a server: a phone never listens, so it is never discovered.
+ * Approves an incoming pairing. Fleet sync is granted only to a requester this machine finds on
+ * the tailnet, which makes it a server: a phone never listens, so it is never found. One not
+ * found yet is looked for first, so nobody has to run discovery before approving.
  */
 export const approvePairing = Effect.fn("MeshControl.approvePairing")(function* (
   control: MeshControl["Service"],
@@ -352,15 +353,19 @@ export const approvePairing = Effect.fn("MeshControl.approvePairing")(function* 
   role: MeshControllerRole = "control",
 ) {
   if (role === "control_fleet_sync") {
-    const status = yield* control.status;
-    const pairing = status.pairings.find((entry) => entry.request_id === requestId);
-    const peers = status.peers.map((peer) => ({ instanceId: peer.instance_id }));
+    const offered = (status: HelperStatus) => {
+      const pairing = status.pairings.find((entry) => entry.request_id === requestId);
+      return (
+        pairing !== undefined &&
+        meshOffersFleetSync(
+          { peers: status.peers.map((peer) => ({ instanceId: peer.instance_id })) },
+          { direction: pairing.direction, instanceId: pairing.instance_id },
+        )
+      );
+    };
     if (
-      pairing === undefined ||
-      !meshOffersFleetSync(
-        { peers },
-        { direction: pairing.direction, instanceId: pairing.instance_id },
-      )
+      !offered(yield* control.status) &&
+      !offered(yield* control.statusAfter({ op: "discover" }))
     ) {
       return yield* new MeshHelperRejectedError({
         detail:

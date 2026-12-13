@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -523,3 +524,62 @@ it.effect(
       }),
     ),
 );
+
+it.effect("asks a server that did not answer again soon, not only at the fallback", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const toA = yield* makeLink({
+        servers: [],
+        controllers: [{ controllerId: CONTROLLER_A, name: "A" }],
+      });
+      const b = yield* start(seedOf(2), toA);
+      // B does not answer yet, as right after a start.
+      const fromA = yield* makeLink({
+        servers: [{ instanceId: INSTANCE_B, name: "B" }],
+        controllers: [],
+      });
+      const a = yield* start(seedOf(1), fromA);
+      yield* until(
+        a,
+        a.sync.status.pipe(
+          Effect.map((status) => status.peers.some((peer) => peer.problem === "unreachable")),
+        ),
+      );
+      fromA.target = b.sync;
+      yield* TestClock.adjust("30 seconds");
+      yield* syncedWithB(a);
+    }),
+  ),
+);
+
+it("counts pairing again with a server as a change, so it is asked again at once", () => {
+  const status = (completed: ReadonlyArray<string>) => ({
+    available: true,
+    enabled: true,
+    state: "online",
+    authUrl: null,
+    error: null,
+    instanceId: "instance-a",
+    name: "A",
+    peers: [],
+    servers: [{ instanceId: INSTANCE_B, peerId: "peer-b", name: "B" }],
+    controllers: [],
+    pairings: completed.map((requestId) => ({
+      requestId,
+      peerId: "peer-b",
+      instanceId: INSTANCE_B,
+      name: "B",
+      direction: "outgoing" as const,
+      code: "",
+      state: "complete",
+      expiresMs: 0,
+      error: null,
+    })),
+  });
+  const paired = FleetTransport.peersOf(status(["first"]));
+  assert.isTrue(FleetTransport.samePeers(paired, FleetTransport.peersOf(status(["first"]))));
+  // The server may have refused fleet sync before and allow it since this pairing.
+  assert.isFalse(
+    FleetTransport.samePeers(paired, FleetTransport.peersOf(status(["first", "second"]))),
+  );
+});

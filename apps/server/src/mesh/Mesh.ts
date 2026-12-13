@@ -212,18 +212,40 @@ const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   // A pairing the host revoked or this device forgot elsewhere leaves with its SSH alias.
   let pairedServers: string | undefined;
-  const publish = (seq: number, helper: MeshControl.HelperStatus) =>
+  // Approving offers sharing only to a requester this machine found on the tailnet. A request
+  // from one it has not looked for is published after looking, so the offer never changes on
+  // screen and nobody has to run discovery before a machine asks.
+  let lookedFor: ReadonlySet<string> = new Set();
+  const withRequestersFound = (helper: MeshControl.HelperStatus) =>
     Effect.suspend(() => {
-      const servers = helper.servers
-        .map((server) => server.instance_id)
-        .toSorted()
-        .join(",");
-      if (servers !== pairedServers) {
-        pairedServers = servers;
-        runFork(ssh.prune);
-      }
-      return SubscriptionRef.set(latest, { seq, status: toStatus(helper) });
+      const unfound = helper.pairings
+        .filter(
+          (pairing) =>
+            pairing.direction === "incoming" &&
+            pairing.state === "pending" &&
+            !helper.peers.some((peer) => peer.instance_id === pairing.instance_id),
+        )
+        .map((pairing) => pairing.request_id);
+      const fresh = unfound.some((requestId) => !lookedFor.has(requestId));
+      lookedFor = new Set(unfound);
+      return fresh
+        ? control.statusAfter({ op: "discover" }).pipe(Effect.orElseSucceed(() => helper))
+        : Effect.succeed(helper);
     });
+  const publish = (seq: number, reported: MeshControl.HelperStatus) =>
+    withRequestersFound(reported).pipe(
+      Effect.flatMap((helper) => {
+        const servers = helper.servers
+          .map((server) => server.instance_id)
+          .toSorted()
+          .join(",");
+        if (servers !== pairedServers) {
+          pairedServers = servers;
+          runFork(ssh.prune);
+        }
+        return SubscriptionRef.set(latest, { seq, status: toStatus(helper) });
+      }),
+    );
   const follow = Effect.gen(function* () {
     let retryMs = 1_000;
     while (true) {

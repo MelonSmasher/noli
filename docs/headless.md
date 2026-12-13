@@ -46,8 +46,8 @@ The service runs `~/.local/lib/noli/current/noli`, or `/usr/bin/noli` for a `.de
 Over Noli Mesh, and only after you pair. With the service running:
 
 1. On the server, run `noli mesh login`. It turns Noli Mesh on and, the first time, prints a Tailscale sign-in link to open in any browser.
-2. On the machine you work from, open **Settings → Connections**, choose **Find machines** under **Noli Mesh**, then **Pair** next to the server.
-3. On the server, run `noli mesh status`. It lists the pairing request with its id and emoji. Run `noli mesh approve <request id>` only if both machines show the same emoji in the same order.
+2. On the machine you work from, open **Settings → Environments**, choose **Find machines** under **Noli Mesh**, then **Pair** next to the server.
+3. On the server, run `noli mesh status`. It lists the pairing request with its id and emoji. Run `noli mesh approve <request id>` only if both machines show the same emoji in the same order. Add `--fleet-sync` to also let the two machines share settings, accounts, sign-ins and usage; adding it later means pairing again.
 4. Confirm on the machine you work from. The server then appears under your connections. No code or sign-in is needed after that.
 
 `noli mesh status` also lists the devices that may use this server. `noli mesh revoke <device id>` stops one and ends its session. `noli mesh disconnect` turns Noli Mesh off on the server.
@@ -76,7 +76,7 @@ The service logs, above, show why the new version did not start.
 
 ## Can I update it from another machine?
 
-Yes, from any machine paired to it. In **Settings → Connections**, each paired server under **Noli Mesh** says when a newer Noli is available and shows **Update**. **Update all** appears when more than one can update. When a connection fails because the server runs an older Noli, the notice under that machine offers **Update** as well.
+Yes, from any machine paired to it. In **Settings → Environments**, each paired server under **Noli Mesh** says when a newer Noli is available and shows **Update**. **Update all** appears when more than one can update. When a connection fails because the server runs an older Noli, the notice under that machine offers **Update** as well.
 
 The server starts `noli update --yes` on its own, outside the service, so restarting the service does not stop it: on Linux as a systemd user unit named `noli-update-<id>`, on macOS as a one-shot launch agent `codes.noli.update.<id>`. The row then shows the update until it ends. Logs: `journalctl --user -u 'noli-update-*'` on Linux, `~/Library/Logs/codes.noli.update.log` on macOS.
 

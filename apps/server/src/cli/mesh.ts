@@ -152,7 +152,7 @@ const approveCommand = Command.make("approve", {
   requestId: requestIdArgument,
   fleetSync: Flag.Boolean("fleet-sync").pipe(
     Flag.withDescription(
-      "Also let it sync with this machine. Only for a server this machine found with `mesh discover`, never a phone.",
+      "Also let it sync with this machine. Only for a server on your tailnet, never a phone.",
     ),
     Flag.withDefault(false),
   ),
