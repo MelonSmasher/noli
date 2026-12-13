@@ -149,21 +149,19 @@ describe("a fresh machine", () => {
 });
 
 describe("a machine joining a fleet", () => {
-  const shared = account({ kind: "codex", label: "Work Codex" });
+  const shared = account({ kind: "codex", label: "Work Codex", awaitingFleetCredential: true });
 
-  it("shows the fleet's accounts as waiting for their sign-in, and none it added itself", () => {
+  it("waits only on accounts the server marks, never an unsigned or expired one kept here", () => {
     const added = account({ kind: "claude" });
-    expect(waitingFleetAccounts([shared, added], true, new Set([added.id]))).toEqual([shared]);
-  });
-
-  it("needs a fresh sign-in for a shared account whose credential stopped working", () => {
     const expired = account({ kind: "codex", credentialGeneration: 3 });
-    expect(waitingFleetAccounts([expired], true, new Set())).toEqual([]);
+    expect(waitingFleetAccounts([shared, added, expired], true)).toEqual([shared]);
   });
 
   it("treats nothing as shared on a machine outside a fleet, and skips forge accounts", () => {
-    expect(waitingFleetAccounts([shared], false, new Set())).toEqual([]);
-    expect(waitingFleetAccounts([account({ kind: "github" })], true, new Set())).toEqual([]);
+    expect(waitingFleetAccounts([shared], false)).toEqual([]);
+    expect(
+      waitingFleetAccounts([account({ kind: "github", awaitingFleetCredential: true })], true),
+    ).toEqual([]);
   });
 
   it("preselects gh and glab once a forge account of their kind exists", () => {

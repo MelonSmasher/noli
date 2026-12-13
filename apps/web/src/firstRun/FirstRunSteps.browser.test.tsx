@@ -24,7 +24,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { act, render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 
 const state = vi.hoisted(() => ({
   session: null as unknown,
@@ -186,7 +186,7 @@ const meshStatus = (overrides: Partial<MeshStatus> = {}): MeshStatus => ({
 });
 
 const SHARED = AccountId.make("00000000-0000-4000-8000-000000000001");
-const sharedCodex: AccountRecord = {
+const unsignedCodex: AccountRecord = {
   id: SHARED,
   kind: "codex",
   label: "Work Codex",
@@ -198,6 +198,7 @@ const sharedCodex: AccountRecord = {
   weight: 1,
   credentialGeneration: 0,
 };
+const sharedCodex: AccountRecord = { ...unsignedCodex, awaitingFleetCredential: true };
 
 const accountInstance = (id: string, driver: string): ServerProvider => ({
   instanceId: ProviderInstanceId.make(`account-${id}`),
@@ -302,7 +303,7 @@ function setup({
     .mockReset()
     .mockImplementation(async ({ input }: { input: { kind: AccountRecord["kind"] } }) =>
       AsyncResult.success({
-        ...sharedCodex,
+        ...unsignedCodex,
         id: AccountId.make("00000000-0000-4000-8000-0000000000aa"),
         kind: input.kind,
         scope: "fleet",
@@ -310,20 +311,20 @@ function setup({
     );
 }
 
-function mount(setupInstanceId?: string) {
-  return render(
-    <RegistryContext.Provider value={appAtomRegistry}>
-      <FirstRunSteps
-        environmentId={primaryId}
-        isPrimary
-        setupInstanceId={
-          setupInstanceId === undefined ? undefined : ProviderInstanceId.make(setupInstanceId)
-        }
-        onImportSourceEnabled={() => {}}
-      />
-    </RegistryContext.Provider>,
-  );
-}
+const steps = (setupInstanceId?: string) => (
+  <RegistryContext.Provider value={appAtomRegistry}>
+    <FirstRunSteps
+      environmentId={primaryId}
+      isPrimary
+      setupInstanceId={
+        setupInstanceId === undefined ? undefined : ProviderInstanceId.make(setupInstanceId)
+      }
+      onImportSourceEnabled={() => {}}
+    />
+  </RegistryContext.Provider>
+);
+
+const mount = (setupInstanceId?: string) => render(steps(setupInstanceId));
 
 it("signs this machine in to Noli Mesh, and can leave it at this machine for now", async () => {
   setup();
@@ -430,7 +431,7 @@ it("keeps a failed install's message on its row", async () => {
 
 it("adds a Claude account on a fresh machine, then hands its sign-in to the agents below", async () => {
   setup();
-  await using _screen = await mount();
+  await using screen = await mount();
   await userEvent.click(page.getByRole("button", { name: "Add Claude Code account" }));
   expect(state.addAccount).toHaveBeenCalledWith({
     environmentId: primaryId,
@@ -448,6 +449,14 @@ it("adds a Claude account on a fresh machine, then hands its sign-in to the agen
     .not.toBeInTheDocument();
   await expect.element(page.getByRole("button", { name: "Add Codex account" })).toBeVisible();
   expect(state.startProviderAuth).not.toHaveBeenCalled();
+  // The agents below start the setup this names, so the new account's sign-in begins there.
+  await vi.waitFor(() =>
+    expect(screen.router?.state.location.search).toEqual({
+      setup: "account-00000000-0000-4000-8000-0000000000aa",
+    }),
+  );
+  expect(screen.router?.state.location.pathname).toBe("/welcome");
+  expect(screen.router?.state.location.hash).toBe("agents:primary");
 });
 
 it("shows a fleet's shared account as waiting for its sign-in and adds none in its place", async () => {
@@ -466,6 +475,32 @@ it("shows a fleet's shared account as waiting for its sign-in and adds none in i
     .not.toBeInTheDocument();
   expect(state.addAccount).not.toHaveBeenCalled();
   expect(state.startProviderAuth).not.toHaveBeenCalled();
+});
+
+it("keeps one clock for a shared sign-in across a remount, then offers signing in here", async () => {
+  const late: AccountRecord = {
+    ...sharedCodex,
+    id: AccountId.make("00000000-0000-4000-8000-000000000002"),
+  };
+  setup({ providers: [accountInstance(late.id, "codex")], fleetGroup: "fleet-1" });
+  await using screen = await mount();
+  using _timers = fakeTimers();
+  await act(() =>
+    appAtomRegistry.set(
+      state.accounts as Atom.Writable<AsyncResult.AsyncResult<{ accounts: AccountRecord[] }>>,
+      AsyncResult.success({ accounts: [late] }),
+    ),
+  );
+  expect(screen.container.textContent).toContain("Shared from your fleet, waiting for its sign-in");
+
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  await screen.rerender(<div />);
+  await screen.rerender(steps());
+  expect(screen.container.textContent).toContain("Shared from your fleet, waiting for its sign-in");
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(screen.container.textContent).toContain(
+    "Its sign-in has not arrived yet, so you can sign in here instead.",
+  );
 });
 
 it("adds the account a provider setup link names, once", async () => {

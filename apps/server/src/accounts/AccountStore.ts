@@ -290,6 +290,7 @@ export const overlayFleetAccounts = (
       state: "needs_sign_in",
       scope: "fleet",
       credentialGeneration: 0,
+      awaitingFleetCredential: true,
     });
   }
   return result;
@@ -348,11 +349,16 @@ const make = Effect.gen(function* () {
     yield* Ref.set(local, next);
   });
 
-  /** Keeps `record` in accounts.json; a received account enters the file on its first local change. */
+  /**
+   * Keeps `record` in accounts.json; a received account enters the file on its first local change,
+   * after which it no longer awaits its credential.
+   */
   const saveRecord = Effect.fnUntraced(function* (record: AccountRecord) {
+    const { awaitingFleetCredential: _awaiting, ...stored } = record;
     const current = yield* Ref.get(local);
-    const index = current.findIndex((account) => account.id === record.id);
-    yield* saveLocal(index === -1 ? [...current, record] : current.with(index, record));
+    const index = current.findIndex((account) => account.id === stored.id);
+    yield* saveLocal(index === -1 ? [...current, stored] : current.with(index, stored));
+    return stored;
   });
 
   const isAccountStorePersistError = Schema.is(AccountStorePersistError);
@@ -507,7 +513,7 @@ const make = Effect.gen(function* () {
             return yield* new AccountScopeRefusedError({ accountId: id, reason: refusal });
           }
         }
-        yield* persisted(
+        return yield* persisted(
           Effect.gen(function* () {
             yield* share(previous, next);
             if (previous.scope !== next.scope && next.scope === "this_machine") {
@@ -515,11 +521,11 @@ const make = Effect.gen(function* () {
             } else if (previous.scope !== next.scope) {
               yield* publishCredential(next);
             }
-            yield* saveRecord(next);
+            const saved = yield* saveRecord(next);
             yield* recompute;
+            return saved;
           }),
         );
-        return next;
       }),
     );
   });

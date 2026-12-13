@@ -1,5 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
+  AccountId,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -7,7 +9,9 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  type AccountRecord,
   type AuthSessionState,
+  type FleetView,
   type ManagedToolKey,
   type ManagedToolOperation,
   type ManagedToolStatus,
@@ -15,13 +19,14 @@ import {
   type ProviderAuthState,
   type ServerProvider,
 } from "@noli/contracts";
+import { useLocation } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 type Live<A> = Atom.Writable<AsyncResult.AsyncResult<A | null, never>>;
@@ -30,6 +35,9 @@ const state = vi.hoisted(() => ({
   providers: null as unknown,
   config: null as unknown,
   tools: null as unknown,
+  accounts: null as unknown,
+  fleet: null as unknown,
+  addAccount: vi.fn(),
   auths: new Map<string, unknown>(),
   refreshProviders: vi.fn(),
   mutateProviderInstance: vi.fn(),
@@ -121,6 +129,20 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       ? state[command as keyof typeof state]
       : vi.fn().mockResolvedValue(AsyncResult.success(undefined))) as never,
 }));
+vi.mock(import("../../state/accounts"), async (original) => {
+  const actual = await original();
+  return {
+    accounts: {
+      ...actual.accounts,
+      list: (() => state.accounts) as never,
+      add: "addAccount" as never,
+    },
+  };
+});
+vi.mock(import("../../mesh/fleet"), async (original) => {
+  const actual = await original();
+  return { ...actual, fleet: { ...actual.fleet, view: (() => state.fleet) as never } };
+});
 
 import { createLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -276,6 +298,7 @@ function setup(
       AuthOrchestrationOperateScope,
       AuthProvidersManageScope,
       AuthTerminalOperateScope,
+      AuthAccessWriteScope,
     ],
     auth: {
       policy: "remote-reachable",
@@ -298,6 +321,10 @@ function setup(
       tools: (["claude-code", "codex", "antigravity"] as const).map(toolStatus),
     }),
   ).pipe(Atom.keepAlive);
+  state.accounts = Atom.make(
+    AsyncResult.success<{ readonly accounts: ReadonlyArray<AccountRecord> }>({ accounts: [] }),
+  ).pipe(Atom.keepAlive);
+  state.fleet = Atom.make(AsyncResult.success(fleetView(null))).pipe(Atom.keepAlive);
   state.auths.clear();
   const ok = AsyncResult.success(undefined);
   for (const command of [
@@ -320,6 +347,7 @@ function setup(
       setTool(input.tool, { operation: started });
       return AsyncResult.success(started);
     });
+  state.addAccount.mockReset();
   state.startProviderAuth.mockReset();
   state.openExternal.mockReset().mockResolvedValue(undefined);
 }
@@ -342,6 +370,42 @@ async function mountWelcome() {
     </RegistryContext.Provider>,
   );
 }
+
+// The route hands `?setup=` to the page, as routes/welcome.tsx does.
+function RoutedWelcome() {
+  const setup = useLocation({
+    select: ({ search }) =>
+      "setup" in search && typeof search.setup === "string" ? search.setup : undefined,
+  });
+  return (
+    <WelcomePage
+      environmentId={primaryId}
+      setupInstanceId={setup === undefined ? undefined : ProviderInstanceId.make(setup)}
+      onDone={() => {}}
+    />
+  );
+}
+
+const fleetView = (group: string | null): FleetView => ({
+  status: { group, recovering: false, peers: [] },
+  grants: [],
+  conflicts: [],
+  machineSettings: [],
+});
+
+const fleetAccount = (id: string, overrides: Partial<AccountRecord> = {}): AccountRecord => ({
+  id: AccountId.make(id),
+  kind: "codex",
+  label: "Work Codex",
+  identity: {},
+  state: "needs_sign_in",
+  scope: "fleet",
+  enabled: true,
+  order: 0,
+  weight: 1,
+  credentialGeneration: 0,
+  ...overrides,
+});
 
 const claudeBrowser = (acceptsCallback: boolean): Partial<ProviderAuthState> => ({
   methods: [
@@ -770,4 +834,95 @@ it("signs in through the terminal on a server that cannot sign in for the user",
   await vi.waitFor(() => expect(state.writeTerminal).toHaveBeenCalledOnce());
   expect(state.writeTerminal.mock.calls[0]![0].input.data).toBe("claude auth login");
   expect(state.startProviderAuth).not.toHaveBeenCalled();
+});
+
+it("offers no sign-in for a fleet account whose shared sign-in is on its way, until it is overdue", async () => {
+  const waitingId = "00000000-0000-4000-8000-0000000000b1";
+  setup([
+    agent("claudeAgent", "Claude Code"),
+    agent("codex", "Work Codex", {
+      ...signedOut,
+      instanceId: ProviderInstanceId.make(`account-${waitingId}`),
+    }),
+  ]);
+  await using _screen = await mountWelcome();
+  using _timers = fakeTimers();
+  await act(async () => {
+    appAtomRegistry.set(
+      state.fleet as Atom.Writable<AsyncResult.AsyncResult<FleetView>>,
+      AsyncResult.success(fleetView("fleet-1")),
+    );
+    appAtomRegistry.set(
+      state.accounts as Atom.Writable<
+        AsyncResult.AsyncResult<{ readonly accounts: ReadonlyArray<AccountRecord> }>
+      >,
+      AsyncResult.success({
+        accounts: [fleetAccount(waitingId, { awaitingFleetCredential: true })],
+      }),
+    );
+  });
+  expect(pageText()).toContain("Shared from your fleet, waiting for its sign-in");
+  expect(() => button("Set up Work Codex")).toThrow("Missing button");
+  expect(() => button("Sign in: Work Codex")).toThrow("Missing button");
+
+  await act(() => vi.advanceTimersByTimeAsync(120_000));
+  // The first run and the agents agree: signing in here is offered once the wait is overdue.
+  expect(pageText()).toContain("so you can sign in here instead");
+  expect(button("Set up Work Codex").disabled).toBe(false);
+  expect(state.startProviderAuth).not.toHaveBeenCalled();
+});
+
+it("starts each new account's sign-in once its instance appears, without pressing Set up", async () => {
+  const ids = {
+    codex: "00000000-0000-4000-8000-0000000000c1",
+    claude: "00000000-0000-4000-8000-0000000000c2",
+  } as const;
+  const instance = (kind: keyof typeof ids) => ProviderInstanceId.make(`account-${ids[kind]}`);
+  setup([agent("antigravity", "Antigravity")]);
+  signInsStartWith({});
+  state.addAccount.mockImplementation(async ({ input }: { input: { kind: keyof typeof ids } }) =>
+    AsyncResult.success(fleetAccount(ids[input.kind], { kind: input.kind })),
+  );
+  await using screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <RoutedWelcome />
+    </RegistryContext.Provider>,
+    { router: "/welcome" },
+  );
+
+  await click("Add Codex account");
+  expect(state.addAccount).toHaveBeenCalledWith({
+    environmentId: primaryId,
+    input: { kind: "codex" },
+  });
+  const codex = agent("codex", "Codex", { ...signedOut, instanceId: instance("codex") });
+  await act(async () => setProviders([agent("antigravity", "Antigravity"), codex]));
+  await vi.waitFor(() =>
+    expect(state.startProviderAuth.mock.calls.map(([call]) => call.input.instanceId)).toEqual([
+      instance("codex"),
+    ]),
+  );
+  expect(screen.router?.state.location.hash).toBe("agents:primary");
+
+  // A second account added in the same visit starts too.
+  const signedInCodex = agent("codex", "Codex", { instanceId: instance("codex") });
+  await act(async () => {
+    setAuth(instance("codex"), signIn(instance("codex"), { phase: "succeeded" }));
+    setProviders([agent("antigravity", "Antigravity"), signedInCodex]);
+  });
+  await click("Add Claude Code account");
+  await act(async () =>
+    setProviders([
+      agent("antigravity", "Antigravity"),
+      signedInCodex,
+      agent("claudeAgent", "Claude Code", { ...signedOut, instanceId: instance("claude") }),
+    ]),
+  );
+  await vi.waitFor(() =>
+    expect(state.startProviderAuth.mock.calls.map(([call]) => call.input.instanceId)).toEqual([
+      instance("codex"),
+      instance("claude"),
+    ]),
+  );
+  expect(state.installManagedTool).not.toHaveBeenCalled();
 });

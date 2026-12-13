@@ -150,28 +150,20 @@ export function harnessesToAdd(
 }
 
 /**
- * Accounts another machine shared whose sealed sign-in has not reached this one yet. A fleet
- * account received without a local record arrives as `needs_sign_in` with generation 0; one with
- * a later generation had a credential that stopped working, so it needs a fresh sign-in instead.
+ * Accounts another machine shared whose sealed sign-in has not reached this one yet: the server
+ * marks a fleet account it has no record of until its credential arrives.
  */
 export function waitingFleetAccounts(
   accounts: ReadonlyArray<AccountRecord>,
   inFleet: boolean,
-  addedHere: ReadonlySet<string>,
 ): ReadonlyArray<AccountRecord> {
   if (!inFleet) return [];
   return accounts.filter(
     (account) =>
-      account.scope === "fleet" &&
-      account.state === "needs_sign_in" &&
-      account.credentialGeneration === 0 &&
-      FIRST_RUN_HARNESSES.some((harness) => harness.kind === account.kind) &&
-      !addedHere.has(account.id),
+      account.awaitingFleetCredential === true &&
+      FIRST_RUN_HARNESSES.some((harness) => harness.kind === account.kind),
   );
 }
-
-/** How long a shared sign-in may take to arrive before the first run suggests signing in here. */
-export const FLEET_SIGN_IN_PATIENCE_MS = 120_000;
 
 /**
  * What `/welcome?setup=` asks the first run to do: add an account for a harness that has no

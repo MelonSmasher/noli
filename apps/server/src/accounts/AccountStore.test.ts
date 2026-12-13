@@ -325,6 +325,42 @@ it.layer(layerDeps)("AccountStore", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("marks only a received account with no record here as awaiting its credential", () =>
+    Effect.gen(function* () {
+      const store = yield* openStore;
+      const added = yield* store.add({ kind: "codex" });
+      const received = AccountId.make("2b3c4d5e-6f70-4a81-9b2c-3d4e5f607182");
+      yield* (yield* openFleet).publish(received, {
+        kind: "antigravity",
+        label: "From the laptop",
+        identity: {},
+        enabled: true,
+        order: 7,
+        weight: 1,
+      });
+
+      const reopened = yield* openStore;
+      const shown = yield* reopened.list;
+      const waiting = shown.find((account) => account.id === received);
+      assert.strictEqual(waiting?.awaitingFleetCredential, true);
+      assert.strictEqual(waiting?.state, "needs_sign_in");
+      const local = shown.find((account) => account.id === added.id);
+      assert.isDefined(local);
+      assert.notProperty(local, "awaitingFleetCredential");
+      assert.notProperty(added, "awaitingFleetCredential");
+
+      // Its credential arriving gives it a record here, which a restart keeps unmarked.
+      yield* reopened.noteCredentialReplaced(received);
+      const arrived = (yield* reopened.list).find((account) => account.id === received);
+      assert.strictEqual(arrived?.credentialGeneration, 1);
+      assert.isDefined(arrived);
+      assert.notProperty(arrived, "awaitingFleetCredential");
+      const restarted = (yield* (yield* openStore).list).find((account) => account.id === received);
+      assert.isDefined(restarted);
+      assert.notProperty(restarted, "awaitingFleetCredential");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("adds GitHub and GitLab accounts on their host, waiting for a sign-in", () =>
     Effect.gen(function* () {
       const store = yield* openStore;

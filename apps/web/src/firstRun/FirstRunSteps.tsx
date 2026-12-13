@@ -8,10 +8,8 @@ import {
 } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";
-import { useState } from "react";
 
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { fleet } from "../mesh/fleet";
 import { meshStatusAtomFor } from "../mesh/state";
 import { welcomeAgentState } from "../onboarding/welcomePage.logic";
 import { accounts } from "../state/accounts";
@@ -22,15 +20,10 @@ import { managedToolsStateAtom } from "../updates/useManagedTool";
 import { AccountsStep } from "./AccountsStep";
 import { ClientsStep } from "./ClientsStep";
 import { FirstRunNote } from "./FirstRunLayout";
-import {
-  clientRows,
-  harnessesToAdd,
-  meshStep,
-  NO_FIRST_RUN_CHOICES,
-  waitingFleetAccounts,
-} from "./firstRunSteps.logic";
+import { clientRows, harnessesToAdd, meshStep, NO_FIRST_RUN_CHOICES } from "./firstRunSteps.logic";
 import { firstRunChoicesKey, StoredFirstRunChoices } from "./firstRunState";
 import { MeshStep } from "./MeshStep";
+import { useWaitingFleetAccounts } from "./useWaitingFleetAccounts";
 
 const NO_ACCOUNTS: ReadonlyArray<AccountRecord> = [];
 
@@ -59,10 +52,6 @@ export function FirstRunSteps({
     useAtomValue(meshStatusAtomFor(isPrimary ? environmentId : null)),
     () => null,
   );
-  const fleetView = AsyncResult.getOrElse(
-    useAtomValue(fleet.view({ environmentId, input: {} })),
-    () => null,
-  );
   const accountList =
     AsyncResult.getOrElse(useAtomValue(accounts.list({ environmentId, input: {} })), () => null)
       ?.accounts ?? NO_ACCOUNTS;
@@ -80,18 +69,13 @@ export function FirstRunSteps({
     StoredFirstRunChoices,
   );
   const choices = stored ?? NO_FIRST_RUN_CHOICES;
-  const [addedHere, setAddedHere] = useState<ReadonlySet<string>>(() => new Set());
 
   const mesh = meshStep(meshStatus, isPrimary, choices);
   const clients = clientRows(tools ?? null, accountList, choices);
   const toAdd = harnessesToAdd(providers, (driver) =>
     isManagedDriverAllowed(serverConfig?.managedPolicy, driver),
   );
-  const waiting = waitingFleetAccounts(
-    accountList,
-    (fleetView?.status.group ?? null) !== null,
-    addedHere,
-  );
+  const waiting = useWaitingFleetAccounts(environmentId);
   const antigravityStarting = (providers ?? []).some(
     (provider) =>
       provider.driver === "antigravity" &&
@@ -131,8 +115,6 @@ export function FirstRunSteps({
         toAdd={toAdd}
         waiting={waiting}
         setupDriver={setupInstanceId}
-        addedHere={addedHere}
-        onAccountAdded={(account) => setAddedHere((current) => new Set(current).add(account.id))}
         onImportSourceEnabled={onImportSourceEnabled}
       />
       {antigravityStarting ? (

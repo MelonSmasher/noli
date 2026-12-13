@@ -149,6 +149,11 @@ export const AccountRecord = Schema.Struct({
   /** Why the account needs a sign-in, from this machine's last check; never shared. */
   stateDetail: Schema.optionalKey(AccountStateDetail),
   endpoint: Schema.optionalKey(AccountEndpoint),
+  /**
+   * A fleet account this machine has no record of yet, whose credential is expected from
+   * another machine.
+   */
+  awaitingFleetCredential: Schema.optionalKey(Schema.Literal(true)),
 });
 export type AccountRecord = typeof AccountRecord.Type;
 

@@ -44,6 +44,7 @@ import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSe
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import { FirstRunSteps } from "../../firstRun/FirstRunSteps";
+import { useWithoutWaitingFleetAgents } from "../../firstRun/useWaitingFleetAccounts";
 import {
   groupOnboardingProjects,
   partitionOnboardingProjects,
@@ -462,7 +463,7 @@ function AgentsSection({
   readonly onImportSourceEnabled: () => void;
 }) {
   const { serverConfig, checking, readyCount, firstClass, found, available } =
-    useWelcomeAgents(environmentId);
+    useWithoutWaitingFleetAgents(environmentId, useWelcomeAgents(environmentId));
   const gt = useGT();
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -576,13 +577,13 @@ function AgentsSection({
   const openId = openSetupAgent(setup.queue, needsWork);
 
   // A chat banner's Set up opens this page to set up its agent; that waits for the agent's status.
-  const bannerSetupStartedRef = useRef(false);
+  const bannerSetupStartedRef = useRef<ProviderInstanceId | undefined>(undefined);
   const bannerAgentListed = firstClass.some((provider) => provider.instanceId === setupInstanceId);
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- starts the Set up a chat banner asked for once the agent's status has loaded
   useEffect(() => {
-    if (bannerSetupStartedRef.current || setupInstanceId === undefined) return;
+    if (bannerSetupStartedRef.current === setupInstanceId || setupInstanceId === undefined) return;
     if (!canSetUp || !bannerAgentListed) return;
-    bannerSetupStartedRef.current = true;
+    bannerSetupStartedRef.current = setupInstanceId;
     setup.start([setupInstanceId]);
   }, [bannerAgentListed, canSetUp, setup, setupInstanceId]);
 

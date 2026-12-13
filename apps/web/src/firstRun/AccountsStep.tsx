@@ -1,5 +1,4 @@
 import {
-  type AccountRecord,
   AuthAccessWriteScope,
   accountDriverKind,
   accountInstanceId,
@@ -13,6 +12,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -25,12 +25,8 @@ import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { FirstRunBand, FirstRunNote, FirstRunRow } from "./FirstRunLayout";
-import {
-  clientSettleBudgetMs,
-  FLEET_SIGN_IN_PATIENCE_MS,
-  type FirstRunHarness,
-  harnessToAddFor,
-} from "./firstRunSteps.logic";
+import { clientSettleBudgetMs, type FirstRunHarness, harnessToAddFor } from "./firstRunSteps.logic";
+import type { WaitingFleetAccount } from "./useWaitingFleetAccounts";
 
 type AddState =
   | { readonly status: "adding" }
@@ -79,25 +75,22 @@ export function AccountsStep({
   toAdd,
   waiting,
   setupDriver,
-  onAccountAdded,
   onImportSourceEnabled,
-  addedHere,
 }: {
   readonly environmentId: EnvironmentId;
   readonly toAdd: ReadonlyArray<FirstRunHarness>;
-  readonly waiting: ReadonlyArray<AccountRecord>;
+  readonly waiting: ReadonlyArray<WaitingFleetAccount>;
   // A harness `/welcome?setup=` asked for, added once on arrival.
   readonly setupDriver: string | undefined;
-  readonly onAccountAdded: (account: AccountRecord) => void;
   // The project scan reads only agents that are on; a new Claude or Codex account can find more.
   readonly onImportSourceEnabled: () => void;
-  readonly addedHere: ReadonlySet<string>;
 }) {
   const gt = useGT();
+  const navigate = useNavigate();
   const addAccount = useAtomCommand(accounts.add, { reportFailure: false });
   const canAdd = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const [adding, setAdding] = useState<ReadonlyMap<string, AddState>>(() => new Map());
-  const [patienceOver, setPatienceOver] = useState(false);
+  const [addedAny, setAddedAny] = useState(false);
   const controllersRef = useRef(new Set<AbortController>());
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- ends the waits on the providers stream when the page unmounts
@@ -107,14 +100,6 @@ export function AccountsStep({
       for (const controller of controllers) controller.abort();
     };
   }, []);
-
-  const hasWaiting = waiting.length > 0;
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- time-based: a shared sign-in that has not arrived after two minutes is worth signing in here instead
-  useEffect(() => {
-    if (!hasWaiting || patienceOver) return;
-    const timer = setTimeout(() => setPatienceOver(true), FLEET_SIGN_IN_PATIENCE_MS);
-    return () => clearTimeout(timer);
-  }, [hasWaiting, patienceOver]);
 
   const setAddState = (driver: string, state: AddState | null) =>
     setAdding((current) => {
@@ -143,18 +128,28 @@ export function AccountsStep({
       });
       return;
     }
-    onAccountAdded(result.value);
+    setAddedAny(true);
+    const instanceId = accountInstanceId(result.value.id);
     const controller = new AbortController();
     controllersRef.current.add(controller);
     const listed = await waitForInstance(
       environmentId,
-      accountInstanceId(result.value.id),
+      instanceId,
       AbortSignal.any([controller.signal, AbortSignal.timeout(clientSettleBudgetMs(harness.tool))]),
     );
     controllersRef.current.delete(controller);
     if (controller.signal.aborted) return;
     if (listed && (harness.driver === "claudeAgent" || harness.driver === "codex")) {
       onImportSourceEnabled();
+    }
+    // The agents below start the setup `?setup=` names, so the new account's sign-in begins.
+    if (listed) {
+      void navigate({
+        to: "/welcome",
+        search: { setup: instanceId },
+        hash: `agents:${environmentId}`,
+        replace: true,
+      });
     }
     setAddState(
       harness.driver,
@@ -223,7 +218,7 @@ export function AccountsStep({
           />
         );
       })}
-      {waiting.map((account) => {
+      {waiting.map(({ account, patienceOver }) => {
         const driver = accountDriverKind(account.kind);
         return (
           <FirstRunRow
@@ -249,7 +244,7 @@ export function AccountsStep({
       {canAdd || toAdd.length === 0 ? null : (
         <FirstRunNote>{gt`This connection cannot add accounts.`}</FirstRunNote>
       )}
-      {addedHere.size > 0 ? (
+      {addedAny ? (
         <FirstRunNote>{gt`Each account you add signs in under Agents below.`}</FirstRunNote>
       ) : null}
     </FirstRunBand>
