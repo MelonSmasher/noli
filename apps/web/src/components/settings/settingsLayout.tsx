@@ -247,15 +247,19 @@ export function SettingsSection({
       ) : (
         <div
           data-settings-scroll-target
-          className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4"
+          className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-4"
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
+            <h2 className="flex min-h-7 items-center gap-2 font-chrome text-xs font-medium tracking-wide text-muted-foreground">
               {icon}
               {title}
             </h2>
             {titleAction}
           </div>
+          <span
+            aria-hidden
+            className={cn("h-px min-w-6 flex-1 bg-border", !headerAction && "-me-3 sm:-me-4")}
+          />
           {headerAction ? (
             <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
           ) : null}
@@ -264,7 +268,11 @@ export function SettingsSection({
           ) : null}
         </div>
       )}
-      <SettingsGroup data-settings-scroll-target={hideTitle ? "" : undefined} variant={variant}>
+      <SettingsGroup
+        data-settings-scroll-target={hideTitle ? "" : undefined}
+        variant={variant}
+        className={hideTitle ? undefined : "border-t-0"}
+      >
         {children}
       </SettingsGroup>
     </section>

@@ -53,6 +53,7 @@ import {
   previewColorsOf,
   ThemePreviewCircles,
   ThemePreviewCircle,
+  LIT_SELECTION_STYLE,
   type ThemeCardDefinition,
   type ThemeMode,
 } from "./ThemePreviewCircles";
@@ -163,11 +164,10 @@ function ThemeLibraryCard({
         <div
           className={cn(
             "cursor-pointer overflow-hidden rounded-xl border border-border/70 bg-card/60 transition-colors hover:bg-accent/10",
-            isActive && "bg-accent/30",
           )}
           data-theme-library-card={theme.id}
           onClick={onUse}
-          style={isActive ? { boxShadow: "inset 0 0 0 1px var(--ring)" } : undefined}
+          style={isActive ? LIT_SELECTION_STYLE : undefined}
         >
           <div className="relative">
             {variantNavigation ? (
@@ -214,7 +214,7 @@ function ThemeLibraryCard({
                                 : gt`Use dark variant, currently ${{ label: selected.option.label }}`
                           }
                           aria-pressed={isActive}
-                          className="absolute left-1/2 top-2 z-20 flex size-14 items-center justify-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-5 focus-visible:outline-foreground/60"
+                          className="absolute left-1/2 top-2 z-20 flex size-14 items-center justify-center rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-5 focus-visible:outline-foreground/60"
                           data-radial-trigger={mode}
                           style={{
                             transform: `translateX(calc(-50% + ${rootOffsetX}px))`,
@@ -234,11 +234,12 @@ function ThemeLibraryCard({
                           {isActive ? (
                             <span
                               aria-hidden
-                              className="pointer-events-none absolute inset-0 rounded-full ring-2 ring-inset ring-ring"
+                              className="pointer-events-none absolute inset-0 rounded-xl border"
+                              style={LIT_SELECTION_STYLE}
                             />
                           ) : null}
                           {isActive ? (
-                            <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full border border-border/70 bg-background text-foreground shadow-sm">
+                            <span className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-sm border border-border/70 bg-background text-foreground">
                               {mode === "light" ? (
                                 <SunIcon className="size-2.5" />
                               ) : (
@@ -249,12 +250,12 @@ function ThemeLibraryCard({
                         </button>
                       </ThemeVariantTooltip>
                       <span
-                        className="pointer-events-none absolute bottom-0 left-1/2 inline-flex max-w-24 -translate-x-1/2 items-center gap-1 text-2xs font-medium text-foreground"
+                        className="pointer-events-none absolute bottom-0 left-1/2 inline-flex max-w-24 -translate-x-1/2 items-center gap-1 font-chrome text-2xs font-medium text-foreground"
                         style={{ marginLeft: rootOffsetX }}
                       >
                         <span className="truncate">{selected.option.label}</span>
                         {options.length > 1 ? (
-                          <span className="shrink-0 rounded-full bg-muted px-1 text-3xs text-muted-foreground">
+                          <span className="shrink-0 rounded-xs bg-muted px-1 font-chrome text-3xs text-muted-foreground">
                             +{options.length - 1}
                           </span>
                         ) : null}
@@ -287,9 +288,9 @@ function ThemeLibraryCard({
                                   }
                                   aria-pressed={optionIsActive}
                                   className={cn(
-                                    "absolute left-1/2 top-1 z-30 flex size-7 items-center justify-center rounded-full bg-background shadow-sm outline-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                    "absolute left-1/2 top-1 z-30 flex size-7 items-center justify-center rounded-sm bg-background shadow-sm outline-none transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                                     optionIsActive
-                                      ? "ring-2 ring-inset ring-ring"
+                                      ? "ring-2 ring-inset ring-(--instrument-lit)"
                                       : "ring-1 ring-border/70",
                                   )}
                                   style={{
@@ -344,7 +345,7 @@ function ThemeLibraryCard({
                         : gt`Use ${{ label: theme.label }} theme`
                   }
                   aria-pressed={isActive}
-                  className="min-w-0 cursor-pointer truncate rounded-sm text-left text-sm font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
+                  className="min-w-0 cursor-pointer truncate rounded-sm text-left font-chrome text-chrome font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card"
                   type="button"
                   onClick={(event) => {
                     event.stopPropagation();
@@ -751,11 +752,10 @@ export function ThemeLibrary({
             aria-pressed={isActive}
             className={cn(
               // The accent ring marks the picked tile; focus is a neutral ring set inside it with a gap.
-              "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-7 focus-visible:outline-foreground/60",
-              isActive
-                ? "border-transparent bg-accent/30 ring-2 ring-inset ring-ring forced-colors:bg-[Highlight]"
-                : "border-border/70 bg-card/60 hover:bg-accent/10",
+              "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border bg-card/60 p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-7 focus-visible:outline-foreground/60",
+              isActive ? "forced-colors:bg-[Highlight]" : "border-border/70 hover:bg-accent/10",
             )}
+            style={isActive ? LIT_SELECTION_STYLE : undefined}
             key={mode}
             onClick={() => setMode(mode)}
             type="button"
@@ -763,7 +763,7 @@ export function ThemeLibrary({
             {renderWireframe(mode)}
             <span
               className={cn(
-                "flex items-center justify-center text-xs font-medium",
+                "flex items-center justify-center font-chrome text-2xs font-medium",
                 isActive ? "text-foreground" : "text-muted-foreground",
               )}
             >
