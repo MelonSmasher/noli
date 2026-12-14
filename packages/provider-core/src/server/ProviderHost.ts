@@ -26,7 +26,11 @@ export interface ProviderCredentials {
   /** Instances whose bindings are equal share these credentials. */
   readonly binding: { readonly owner: "noli"; readonly key: string };
   readonly get: Effect.Effect<Option.Option<Uint8Array>, ProviderCredentialError>;
-  readonly set: (credentials: Uint8Array) => Effect.Effect<void, ProviderCredentialError>;
+  /** `signIn`: the user just signed in on this machine; anything else renews what is stored. */
+  readonly set: (
+    credentials: Uint8Array,
+    options?: { readonly signIn?: boolean },
+  ) => Effect.Effect<void, ProviderCredentialError>;
   readonly remove: Effect.Effect<void, ProviderCredentialError>;
 }
 

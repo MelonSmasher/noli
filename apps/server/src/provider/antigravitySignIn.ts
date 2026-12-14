@@ -308,7 +308,7 @@ export const startAntigravityCodeLogin = Effect.fn("startAntigravityCodeLogin")(
   const store = Effect.fn("startAntigravityCodeLogin.store")(function* (token: AntigravityToken) {
     if (input.vault !== undefined) {
       yield* input.vault
-        .set(encodeAntigravityCredential(token.data))
+        .set(encodeAntigravityCredential(token.data), { signIn: true })
         .pipe(
           Effect.mapError((cause) =>
             failed("Could not save the Antigravity sign-in to this server's vault.", cause),

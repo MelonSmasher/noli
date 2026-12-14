@@ -86,7 +86,7 @@ export const layer = Layer.effect(
             ),
             // A changed credential for an account raises the account's credential generation.
             set: Effect.fn("ProviderHost.credentials.set")(
-              function* (credentials: Uint8Array) {
+              function* (credentials: Uint8Array, options?: { readonly signIn?: boolean }) {
                 const previous = yield* store.get;
                 yield* store.set(credentials);
                 const accountId = accountIdOfInstance(bindingId);
@@ -100,7 +100,7 @@ export const layer = Layer.effect(
                   return;
                 }
                 yield* accounts.value
-                  .noteCredentialReplaced(accountId)
+                  .noteCredentialReplaced(accountId, { signedIn: options?.signIn === true })
                   .pipe(
                     Effect.catch((cause) =>
                       Effect.logError("Could not record an account's new credential", cause),

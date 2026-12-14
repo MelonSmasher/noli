@@ -126,7 +126,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
       if (auth === undefined || !holdsCodexRefreshToken(auth))
         return yield* failure("verify", "Codex did not save the ChatGPT sign-in. Start again.");
       const credentials = yield* host.credentials(CODEX_CREDENTIAL_NAMESPACE, options.instanceId);
-      yield* credentials.set(encodeCodexCredential(auth));
+      yield* credentials.set(encodeCodexCredential(auth), { signIn: true });
       yield* fileSystem.remove(filePath);
       yield* syncCodexAccountAuth(options.instanceId, options.launch.homePath);
     },

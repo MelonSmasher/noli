@@ -130,7 +130,7 @@ export const syncCodexAccountAuth = Effect.fn("syncCodexAccountAuth")(function* 
     Effect.orElseSucceed(() => undefined),
   );
   if (onDisk !== undefined && holdsCodexRefreshToken(onDisk)) {
-    yield* credentials.set(encodeCodexCredential(onDisk));
+    yield* credentials.set(encodeCodexCredential(onDisk), { signIn: true });
   }
   const stored = yield* credentials.get;
   const auth = Option.isSome(stored) ? decodeCodexCredential(stored.value) : undefined;

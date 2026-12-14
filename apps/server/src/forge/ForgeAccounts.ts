@@ -366,10 +366,13 @@ const make = Effect.gen(function* () {
     yield* local(writeForgeProfile(forgeProfile(path, config.stateDir, id), record)).pipe(
       Effect.mapError(storageFailed),
     );
+    // The lease moves here before the account turns ready and its refresher starts.
+    yield* store
+      .noteCredentialReplaced(id, { signedIn: true })
+      .pipe(Effect.mapError(storageFailed));
     yield* store
       .reportSignIn(id, { status: "authenticated", login, host })
       .pipe(Effect.mapError(storageFailed));
-    yield* store.noteCredentialReplaced(id).pipe(Effect.mapError(storageFailed));
     // As the Settings "Default" switch does, for a host that has no default yet.
     yield* settings.getSettings.pipe(
       Effect.flatMap((current) =>
