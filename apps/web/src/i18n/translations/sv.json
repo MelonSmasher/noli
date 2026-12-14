@@ -8419,6 +8419,7 @@
   "3c508acf751e65ff": "Inspelat innehåll efter",
   "d3d4906c67de01ee": "Utforskaren",
   "3a046338454e5d36": "Filer",
+  "45968526e8d37a62": "Den här förfrågan har gått ut. Parkoppla igen från den andra datorn.",
   "ea98a12c39166c5e": "Full kontroll och delning",
   "9c880b904a6ab2f3": "Den kan använda den här datorn, och de två kan dela inställningar, konton, inloggningar och användning. Var och en delas när båda datorerna har slagit på den.",
   "b6148e17248a68bd": "Full kontroll",
@@ -8441,7 +8442,10 @@
   "d8a66cb95279c57c": "Logga in på Tailscale för att gå med i ditt tailnet.",
   "de37531e5e4e1c50": "Av. Slå på för att nå dina andra datorer och låta dem nå den här.",
   "380b0e32c67c5458": "Noli Mesh stoppades med ett fel.",
+  "f56c524c63c61066": ["Öppen till ", ["time"], "."],
   "190c037fea07de2f": "Jämförelseemoji",
+  "1018f7f30eaffa8b": "Den här förfrågan har gått ut.",
+  "23a96c11e07eb8af": "Parkoppla",
   "80eea8bf570080ab": "Granskning",
   "322216b8e675261b": "Godkänd. Väntar på att den andra datorn bekräftar.",
   "4bfabb97a67736e5": "Kontrollera att båda datorerna visar samma emoji och godkänn sedan på den andra datorn.",
@@ -8449,7 +8453,6 @@
   "1d0d61833a79934f": "De stämmer, bekräfta",
   "7bfc46a97cf993ed": "I ditt tailnet, inte parkopplad.",
   "7b8eac4c9dbc0c15": "Offline.",
-  "23a96c11e07eb8af": "Parkoppla",
   "504983b5ef21a39f": [
     "Parkopplar med ",
     {

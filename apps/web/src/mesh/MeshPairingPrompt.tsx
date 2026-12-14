@@ -24,26 +24,44 @@ import {
 import { Radio, RadioGroup } from "~/components/ui/radio-group";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
-import { Comparison, isIncomingPending, useMeshCommand } from "./MeshPairingRows";
-import { meshPairingsSetAsideAtom, meshStatusAtomFor } from "./state";
+import {
+  Comparison,
+  isIncomingPending,
+  useDismissPairing,
+  useMeshCommand,
+  useOpenUntil,
+} from "./MeshPairingRows";
+import { meshIncomingDecisionsAtomFor, meshPairingsSetAsideAtom, meshStatusAtomFor } from "./state";
 
 /**
- * Asks, wherever the user is, about the oldest incoming pairing request they have not set aside.
- * Only a session that may approve subscribes to Mesh status for it.
+ * Asks, wherever the user is, about the oldest incoming pairing request they have not set aside,
+ * and says so when it expires before they decide. Only a session that may approve subscribes to
+ * Mesh status for it.
  */
 export function MeshPairingPromptHost() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const canApprove = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
-  const status = AsyncResult.getOrElse(
-    useAtomValue(meshStatusAtomFor(canApprove ? primaryEnvironmentId : null)),
-    () => null,
-  );
+  const subscribedId = canApprove ? primaryEnvironmentId : null;
+  const status = AsyncResult.getOrElse(useAtomValue(meshStatusAtomFor(subscribedId)), () => null);
+  const { expiredUndecided } = useAtomValue(meshIncomingDecisionsAtomFor(subscribedId));
   const [setAside, setSetAside] = useAtom(meshPairingsSetAsideAtom);
+  const dismiss = useDismissPairing();
   const pairing = status?.pairings
-    .filter((candidate) => isIncomingPending(candidate) && !setAside.has(candidate.requestId))
-    .toSorted((a, b) => a.expiresMs - b.expiresMs)[0];
+    .filter(
+      (candidate) =>
+        (isIncomingPending(candidate) || expiredUndecided.has(candidate.requestId)) &&
+        !setAside.has(candidate.requestId),
+    )
+    // A live request comes before an expired notice.
+    .toSorted(
+      (a, b) =>
+        Number(a.state === "expired") - Number(b.state === "expired") || a.expiresMs - b.expiresMs,
+    )[0];
   if (status === null || pairing === undefined) return null;
-  const close = () => setSetAside((current) => new Set([...current, pairing.requestId]));
+  const close =
+    pairing.state === "expired"
+      ? () => dismiss(pairing.requestId)
+      : () => setSetAside((current) => new Set([...current, pairing.requestId]));
   return (
     <DialogWindow key={pairing.requestId} onWindowClosed={close}>
       <MeshPairingPrompt status={status} pairing={pairing} onClose={close} />
@@ -67,6 +85,35 @@ function MeshPairingPrompt({
     offersSharing ? "control_fleet_sync" : "control",
   );
   const { pending, failure, run } = useMeshCommand();
+  const openUntil = useOpenUntil();
+  if (pairing.state === "expired") {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogPopup className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              <T>
+                <Var>{pairing.name}</Var> wants to use this machine
+              </T>
+            </DialogTitle>
+            <DialogDescription>
+              {gt`This request expired. Pair again from the other machine.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button size="sm" variant="outline" onClick={onClose}>
+              {gt`Dismiss`}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+    );
+  }
   const options: ReadonlyArray<{
     readonly role: MeshControllerRole;
     readonly title: string;
@@ -108,7 +155,8 @@ function MeshPairingPrompt({
             </T>
           </DialogTitle>
           <DialogDescription>
-            {gt`Approve only if both machines show the same emoji in the same order.`}
+            {gt`Approve only if both machines show the same emoji in the same order.`}{" "}
+            {openUntil(pairing)}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

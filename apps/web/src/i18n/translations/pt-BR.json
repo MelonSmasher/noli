@@ -8501,6 +8501,7 @@
   "3c508acf751e65ff": "Conteúdo gravado depois",
   "d3d4906c67de01ee": "Explorador de Arquivos",
   "3a046338454e5d36": "Arquivos",
+  "45968526e8d37a62": "Esta solicitação expirou. Pareie novamente a partir da outra máquina.",
   "ea98a12c39166c5e": "Controle total e compartilhamento",
   "9c880b904a6ab2f3": "Pode usar esta máquina, e as duas podem compartilhar configurações, contas, logins e uso. Cada item é compartilhado quando as duas máquinas o ativam.",
   "b6148e17248a68bd": "Controle total",
@@ -8523,7 +8524,10 @@
   "d8a66cb95279c57c": "Entre no Tailscale para participar da sua tailnet.",
   "de37531e5e4e1c50": "Desativado. Ative para acessar suas outras máquinas e permitir que elas acessem esta.",
   "380b0e32c67c5458": "O Noli Mesh parou com um erro.",
+  "f56c524c63c61066": ["Aberta até ", ["time"], "."],
   "190c037fea07de2f": "Emoji de comparação",
+  "1018f7f30eaffa8b": "Esta solicitação expirou.",
+  "23a96c11e07eb8af": "Parear",
   "80eea8bf570080ab": "Revisão",
   "322216b8e675261b": "Aprovado. Aguardando a confirmação da outra máquina.",
   "4bfabb97a67736e5": "Verifique se as duas máquinas mostram os mesmos emojis e depois aprove na outra máquina.",
@@ -8531,7 +8535,6 @@
   "1d0d61833a79934f": "Coincidem, confirmar",
   "7bfc46a97cf993ed": "Na sua tailnet, não pareada.",
   "7b8eac4c9dbc0c15": "Offline.",
-  "23a96c11e07eb8af": "Parear",
   "504983b5ef21a39f": [
     "Pareando com ",
     {

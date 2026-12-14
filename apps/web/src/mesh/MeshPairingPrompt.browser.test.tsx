@@ -1,5 +1,11 @@
-import { RegistryContext } from "@effect/atom-react";
-import { type MeshCommand, MeshError, type MeshPairing, type MeshStatus } from "@noli/contracts";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import {
+  EnvironmentId,
+  type MeshCommand,
+  MeshError,
+  type MeshPairing,
+  type MeshStatus,
+} from "@noli/contracts";
 import { comparisonEmoji } from "@noli/shared/meshComparison";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
@@ -12,6 +18,8 @@ import { act, render } from "../../test/render";
 
 const state = vi.hoisted(() => ({
   status: null as unknown,
+  shown: null as unknown,
+  decisions: null as unknown,
   canApprove: true,
   subscribedFor: [] as Array<string | null>,
   commands: [] as Array<unknown>,
@@ -19,13 +27,24 @@ const state = vi.hoisted(() => ({
 }));
 
 // oxlint-disable-next-line noli/no-mock-soup-in-tests -- this machine's Mesh helper, without a helper process.
-vi.mock(import("./state"), async (original) => ({
-  ...(await original()),
-  meshStatusAtomFor: ((environmentId: string | null) => {
-    state.subscribedFor.push(environmentId);
-    return environmentId === null ? Atom.make(AsyncResult.initial()) : state.status;
-  }) as never,
-}));
+vi.mock(import("./state"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    meshStatusAtomFor: ((environmentId: string | null) => {
+      state.subscribedFor.push(environmentId);
+      if (environmentId === null) return Atom.make(AsyncResult.initial());
+      state.shown ??= actual.keepingExpiredPairings(state.status as never);
+      return state.shown;
+    }) as never,
+    meshIncomingDecisionsAtomFor: ((environmentId: string | null) => {
+      if (environmentId === null) return actual.meshIncomingDecisionsAtomFor(null);
+      state.shown ??= actual.keepingExpiredPairings(state.status as never);
+      state.decisions ??= actual.incomingDecisions(state.shown as never);
+      return state.decisions;
+    }) as never,
+  };
+});
 // oxlint-disable-next-line noli/no-mock-soup-in-tests -- records the Mesh commands the prompt sends.
 vi.mock(import("./api"), async (original) => ({
   ...(await original()),
@@ -49,6 +68,7 @@ vi.mock(import("~/state/session"), async (original) => ({
 
 import { MeshPairingPromptHost } from "./MeshPairingPrompt";
 import { MeshPairingRequests, type MeshRowProps } from "./MeshPairingRows";
+import { meshStatusAtomFor } from "./state";
 
 const CODE = "0123-4567-89ab-cdef";
 
@@ -85,6 +105,8 @@ const statusAtom = () => state.status as Atom.Writable<AsyncResult.AsyncResult<M
 
 function setup(status: MeshStatus, { canApprove = true, failure = null as string | null } = {}) {
   state.status = Atom.make(AsyncResult.success(status)).pipe(Atom.keepAlive);
+  state.shown = null;
+  state.decisions = null;
   state.canApprove = canApprove;
   state.failure = failure;
   state.subscribedFor.length = 0;
@@ -192,6 +214,178 @@ it("closes by itself once the request is no longer pending", async () => {
     registry.set(statusAtom(), AsyncResult.success(meshStatus([incoming({ state: "approved" })]))),
   );
   await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+it("says a request expired, after the helper forgets it, until dismissed", async () => {
+  const registry = setup(meshStatus([incoming()]));
+  await using _screen = await mount(registry);
+  await expect.element(dialog().getByText(/Open until /)).toBeInTheDocument();
+
+  const update = (pairings: ReadonlyArray<MeshPairing>) =>
+    act(() => registry.set(statusAtom(), AsyncResult.success(meshStatus(pairings))));
+  await update([incoming({ state: "expired", code: "" })]);
+  await update([]);
+  // The helper restarts: its status is unavailable for a moment.
+  await act(() =>
+    registry.set(
+      statusAtom(),
+      AsyncResult.success({ ...meshStatus([], false), available: false, enabled: false }),
+    ),
+  );
+  await update([]);
+  await expect
+    .element(dialog().getByText("This request expired. Pair again from the other machine."))
+    .toBeVisible();
+
+  await userEvent.click(page.getByRole("button", { name: "Dismiss" }));
+  await expect.element(dialog()).not.toBeInTheDocument();
+  await update([]);
+  await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+const LATER = 4_102_445_000_000;
+const LATEST = 4_102_445_200_000;
+
+it("shows no expired request it never saw, nor one a newer request replaced", async () => {
+  const old = incoming({ state: "expired", code: "" });
+  const registry = setup(meshStatus([old]));
+  await using _screen = await mount(registry);
+  await expect.element(dialog()).not.toBeInTheDocument();
+
+  const update = (pairings: ReadonlyArray<MeshPairing>) =>
+    act(() => registry.set(statusAtom(), AsyncResult.success(meshStatus(pairings))));
+  const expired = incoming({
+    requestId: "request-new",
+    expiresMs: LATER,
+    state: "expired",
+    code: "",
+  });
+  await update([old, incoming({ requestId: "request-new", expiresMs: LATER })]);
+  await update([old, expired]);
+  await expect.element(dialog().getByText(/This request expired/)).toBeVisible();
+  // The helper still reports the expired request while the newer one runs and completes.
+  await update([old, expired, incoming({ requestId: "request-newest", expiresMs: LATEST })]);
+  await update([
+    old,
+    expired,
+    incoming({ requestId: "request-newest", expiresMs: LATEST, state: "complete", code: "" }),
+  ]);
+  await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+it("drops an expired notice when a newer request completes within one update", async () => {
+  const registry = setup(meshStatus([incoming()]));
+  await using _screen = await mount(registry);
+  await act(() =>
+    registry.set(
+      statusAtom(),
+      AsyncResult.success(
+        meshStatus([
+          incoming({ state: "expired", code: "" }),
+          incoming({ requestId: "request-new", expiresMs: LATER, state: "complete", code: "" }),
+        ]),
+      ),
+    ),
+  );
+  await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+it("does not call a request that left without expiring expired", async () => {
+  const registry = setup(meshStatus([incoming()]));
+  await using _screen = await mount(registry);
+  await expect.element(dialog()).toBeVisible();
+  // A request that completed or was rejected while this client was away.
+  await act(() => registry.set(statusAtom(), AsyncResult.success(meshStatus([]))));
+  await expect.element(dialog()).not.toBeInTheDocument();
+});
+
+/** The Settings rows, reading the same kept status as the popup. */
+function ShownRows() {
+  const status = AsyncResult.getOrElse(
+    useAtomValue(meshStatusAtomFor(EnvironmentId.make("primary"))),
+    () => null,
+  );
+  return status === null ? null : (
+    <MeshPairingRequests status={status} action={() => null} canReview buttonSize="sm" row={Row} />
+  );
+}
+
+it("opens no expired popup for a request approved anywhere; its row says it expired", async () => {
+  const registry = setup(meshStatus([incoming()]));
+  await using _screen = await render(
+    <RegistryContext.Provider value={registry}>
+      <MeshPairingPromptHost />
+      <ShownRows />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(dialog()).toBeVisible();
+  // Approved in another client, or here with the answer lost: only the status says so.
+  const update = (pairings: ReadonlyArray<MeshPairing>) =>
+    act(() => registry.set(statusAtom(), AsyncResult.success(meshStatus(pairings))));
+  await update([incoming({ state: "approved" })]);
+  await update([incoming({ state: "expired", code: "" })]);
+  await update([]);
+  const notice = page.getByText("This request expired. Pair again from the other machine.");
+  await expect.element(dialog()).not.toBeInTheDocument();
+  await expect.element(notice).toBeVisible();
+
+  await userEvent.click(page.getByRole("button", { name: "Dismiss" }));
+  await expect.element(notice).not.toBeInTheDocument();
+});
+
+it("asks about a live request before saying another one expired", async () => {
+  const laptop = incoming({
+    requestId: "request-laptop",
+    peerId: "peer-laptop",
+    name: "laptop",
+    expiresMs: LATER,
+  });
+  // Seen under way first, so the expired one is shown.
+  const registry = setup(meshStatus([incoming(), laptop]));
+  await using _screen = await mount(registry);
+  await act(() =>
+    registry.set(
+      statusAtom(),
+      AsyncResult.success(meshStatus([incoming({ state: "expired", code: "" }), laptop])),
+    ),
+  );
+  await expect.element(dialog().getByText("laptop wants to use this machine")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect
+    .element(dialog().getByText("This request expired. Pair again from the other machine."))
+    .toBeVisible();
+});
+
+it("offers Pair on an expired outgoing row only for an online machine that is not paired", async () => {
+  const outgoing = incoming({ direction: "outgoing", state: "expired", code: "" });
+  const rows = (paired: boolean, online = true): MeshStatus => ({
+    ...meshStatus([outgoing]),
+    peers: [{ peerId: "peer-box", instanceId: "box", name: "build box", online, paired }],
+  });
+  const registry = setup(meshStatus([]));
+  const renderRows = (status: MeshStatus) =>
+    render(
+      <RegistryContext.Provider value={registry}>
+        <MeshPairingRequests
+          status={status}
+          action={(label) => <button type="button">{label}</button>}
+          canReview
+          buttonSize="sm"
+          row={Row}
+        />
+      </RegistryContext.Provider>,
+    );
+  {
+    await using _screen = await renderRows(rows(false));
+    await expect.element(page.getByText("This request expired.", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Pair" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
+  }
+  for (const status of [rows(true), rows(false, false)]) {
+    await using _screen = await renderRows(status);
+    await expect.element(page.getByRole("button", { name: "Dismiss" })).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Pair" })).not.toBeInTheDocument();
+  }
 });
 
 it("shows nothing, and does not subscribe, for a session that may not approve", async () => {

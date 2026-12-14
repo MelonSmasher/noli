@@ -9392,6 +9392,7 @@
   "3c508acf751e65ff": "Zarejestrowana treść po",
   "d3d4906c67de01ee": "Eksplorator plików",
   "3a046338454e5d36": "Pliki",
+  "45968526e8d37a62": "Ta prośba wygasła. Sparuj ponownie z drugiego komputera.",
   "ea98a12c39166c5e": "Pełna kontrola i udostępnianie",
   "9c880b904a6ab2f3": "Może używać tej maszyny, a obie mogą udostępniać sobie ustawienia, konta, logowania i użycie. Każda z tych rzeczy jest udostępniana, gdy włączą ją obie maszyny.",
   "b6148e17248a68bd": "Pełna kontrola",
@@ -9414,7 +9415,10 @@
   "d8a66cb95279c57c": "Zaloguj się do Tailscale, aby dołączyć do swojego tailnetu.",
   "de37531e5e4e1c50": "Wyłączone. Włącz, aby łączyć się z innymi komputerami i pozwolić im łączyć się z tym.",
   "380b0e32c67c5458": "Noli Mesh zatrzymał się z błędem.",
+  "f56c524c63c61066": ["Otwarta do ", ["time"], "."],
   "190c037fea07de2f": "Emoji do porównania",
+  "1018f7f30eaffa8b": "Ta prośba wygasła.",
+  "23a96c11e07eb8af": "Sparuj",
   "80eea8bf570080ab": "Przegląd",
   "322216b8e675261b": "Zatwierdzono. Oczekiwanie na potwierdzenie z drugiego komputera.",
   "4bfabb97a67736e5": "Sprawdź, czy oba komputery pokazują te same emoji, a następnie zatwierdź na drugim komputerze.",
@@ -9422,7 +9426,6 @@
   "1d0d61833a79934f": "Zgadzają się, potwierdź",
   "7bfc46a97cf993ed": "W Twoim tailnecie, niesparowany.",
   "7b8eac4c9dbc0c15": "Offline.",
-  "23a96c11e07eb8af": "Sparuj",
   "504983b5ef21a39f": [
     "Parowanie z ",
     {

@@ -8,9 +8,11 @@ import { T, useGT, Var } from "gt-react";
 import { type ComponentType, type ReactNode, useState } from "react";
 
 import { Button, type ButtonSize } from "~/components/ui/button";
+import { useClientSettings } from "~/hooks/useSettings";
 import { cn } from "~/lib/utils";
+import { formatShortTimestamp } from "~/timestampFormat";
 import * as MeshApi from "./api";
-import { meshPairingsSetAsideAtom } from "./state";
+import { meshPairingsDismissedAtom, meshPairingsSetAsideAtom } from "./state";
 
 /** One row as the surface showing Mesh lays it out: Settings rows, or the Welcome page's. */
 export interface MeshRowProps {
@@ -59,12 +61,28 @@ export function useDescribeMeshState() {
   };
 }
 
-const isOpen = (pairing: MeshPairing) =>
-  pairing.state === "pending" || pairing.state === "approved";
+const isShown = (pairing: MeshPairing) =>
+  pairing.state === "pending" || pairing.state === "approved" || pairing.state === "expired";
 
 /** An incoming request waiting for this machine's decision, which the pairing prompt asks for. */
 export const isIncomingPending = (pairing: MeshPairing) =>
   pairing.direction === "incoming" && pairing.state === "pending";
+
+/** "Open until 14:52.": a fixed time needs no timer. */
+export function useOpenUntil() {
+  const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  return (pairing: MeshPairing) => {
+    const time = formatShortTimestamp(new Date(pairing.expiresMs).toISOString(), timestampFormat);
+    return gt`Open until ${{ time }}.`;
+  };
+}
+
+/** Removes an expired request from the prompt and the rows. */
+export function useDismissPairing() {
+  const setDismissed = useAtomSet(meshPairingsDismissedAtom);
+  return (requestId: string) => setDismissed((current) => new Set([...current, requestId]));
+}
 
 // The same shape on both machines, 6 over a centred 5. Where the longest name ("Headphones")
 // would not fit a sixth of the width, 4, 4 and a centred 3.
@@ -125,7 +143,49 @@ export function MeshPairingRequests({
 }) {
   const gt = useGT();
   const setSetAside = useAtomSet(meshPairingsSetAsideAtom);
-  return status.pairings.filter(isOpen).map((pairing) => {
+  const openUntil = useOpenUntil();
+  const dismiss = useDismissPairing();
+  return status.pairings.filter(isShown).map((pairing) => {
+    if (pairing.state === "expired") {
+      const canPairAgain =
+        pairing.direction === "outgoing" &&
+        status.peers.some((peer) => peer.peerId === pairing.peerId && peer.online && !peer.paired);
+      return (
+        <Row
+          key={pairing.requestId}
+          title={
+            pairing.direction === "incoming" ? (
+              <T>
+                <Var>{pairing.name}</Var> wants to use this machine
+              </T>
+            ) : (
+              <T>
+                Pairing with <Var>{pairing.name}</Var>
+              </T>
+            )
+          }
+          description={
+            pairing.direction === "incoming"
+              ? gt`This request expired. Pair again from the other machine.`
+              : gt`This request expired.`
+          }
+          control={
+            <div className="flex flex-wrap justify-end gap-2">
+              {canPairAgain
+                ? action(gt`Pair`, { _tag: "startPairing", peerId: pairing.peerId })
+                : null}
+              <Button
+                size={buttonSize}
+                variant="outline"
+                onClick={() => dismiss(pairing.requestId)}
+              >
+                {gt`Dismiss`}
+              </Button>
+            </div>
+          }
+        />
+      );
+    }
     if (isIncomingPending(pairing)) {
       return (
         <Row
@@ -135,7 +195,7 @@ export function MeshPairingRequests({
               <Var>{pairing.name}</Var> wants to use this machine
             </T>
           }
-          description={gt`Approve only if both machines show the same emoji in the same order.`}
+          description={`${gt`Approve only if both machines show the same emoji in the same order.`} ${openUntil(pairing)}`}
           control={
             <Button
               size={buttonSize}
@@ -169,13 +229,13 @@ export function MeshPairingRequests({
             </T>
           )
         }
-        description={
+        description={`${
           pairing.direction === "incoming"
             ? gt`Approved. Waiting for the other machine to confirm.`
             : pairing.state === "pending"
               ? gt`Check that both machines show the same emoji, then approve on the other machine.`
               : gt`The other machine approved. Confirm that the emoji match.`
-        }
+        } ${openUntil(pairing)}`}
         // The actions sit under the emoji: beside the text, buttons leave it a one-word column.
         control={null}
       >
@@ -202,7 +262,7 @@ export function MeshPairingRequests({
   });
 }
 
-/** Machines on the tailnet that are not paired and have no pairing under way, with Pair. */
+/** Machines on the tailnet that are not paired and have no pairing shown, with Pair. */
 export function MeshPeerRows({
   status,
   action,
@@ -214,7 +274,7 @@ export function MeshPeerRows({
 }) {
   const gt = useGT();
   const outgoing = status.pairings.filter(
-    (pairing) => isOpen(pairing) && pairing.direction === "outgoing",
+    (pairing) => isShown(pairing) && pairing.direction === "outgoing",
   );
   return status.peers
     .filter((peer) => !peer.paired && !outgoing.some((pairing) => pairing.peerId === peer.peerId))
