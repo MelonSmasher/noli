@@ -9,10 +9,58 @@ import {
 import { getDescriptorStringValue, isReasoningSelect } from "@noli/client-runtime/model-traits";
 import { getProviderOptionCurrentLabel, getProviderOptionDescriptors } from "@noli/shared/model";
 
-import { EFFORT_RAINBOW_RANK, type EffortRank, effortRankForLevels } from "~/brand/effort";
+import {
+  EFFORT_RAINBOW_RANK,
+  type EffortRank,
+  effortRankForLevels,
+  effortRankForName,
+} from "~/brand/effort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getProviderModelCapabilities } from "../../providerModels";
-import { resolveEffortGlyph } from "./EffortGlyph";
+
+type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
+
+// Older servers offer Ultracode as a level. It changes the workflow, so it keeps its name.
+// Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default leaves the
+// level to the agent.
+const NAMED_LEVELS = new Set(["ultracode", "max", "persistent", "default", "ultra"]);
+const NOT_ABOVE_SCALE = new Set(["ultracode", "default"]);
+const OFF_LEVELS = new Set(["off", "none"]);
+// Longer scales show the level's name instead.
+const MAX_BARS = 7;
+
+/**
+ * Maps a reasoning select to a scale: one step per ordinary level, filled up to the current one,
+ * with an off level as none filled, and the brain's rank there. Max, Default, Ultra,
+ * prompt-injected and workflow levels keep their names; Max and its kin rank at the rainbow.
+ */
+export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string | null) {
+  const special = new Set([...(descriptor.promptInjectedValues ?? []), ...NAMED_LEVELS]);
+  const listed = descriptor.options.filter((option) => !special.has(option.id));
+  if (listed.length < 2 || listed.length > MAX_BARS || current === null) return null;
+  const namedAbove = descriptor.options.some(
+    (option) => special.has(option.id) && !NOT_ABOVE_SCALE.has(option.id),
+  );
+  // ACP agents may list levels high to low; an off level last marks that order.
+  const levels = OFF_LEVELS.has(listed.at(-1)!.id) ? listed.toReversed() : listed;
+  const startsAtOff = OFF_LEVELS.has(levels[0]!.id);
+  const count = startsAtOff ? levels.length - 1 : levels.length;
+  if (special.has(current)) {
+    const label = descriptor.options.find((option) => option.id === current)?.label ?? current;
+    const rank: EffortRank = NOT_ABOVE_SCALE.has(current) ? 0 : EFFORT_RAINBOW_RANK;
+    return { count, filled: count, rank, special: label, label };
+  }
+  const index = levels.findIndex((option) => option.id === current);
+  if (index < 0) return null;
+  const filled = startsAtOff ? index : index + 1;
+  return {
+    count,
+    filled,
+    rank: effortRankForLevels(count, filled, namedAbove),
+    special: null,
+    label: levels[index]!.label,
+  };
+}
 
 export type EffortRun = Pick<OrchestrationV2Run, "providerInstanceId" | "modelSelection"> &
   Partial<Pick<OrchestrationV2Run, "autoEffort">>;
@@ -78,61 +126,86 @@ export function resolveRunEffort(run: EffortRun, entry: ProviderInstanceEntry): 
   };
 }
 
-/**
- * How full the brain draws for a level. Levels named above the scale (Max, Ultra, Ultracode,
- * Ultrathink) are its top; Default and unreadable levels leave the brain empty.
- */
+/** How full the brain draws for a run's level; Default and unreadable levels leave it empty. */
 export function runEffortRank(effort: RunEffort | null): EffortRank {
   if (effort === null) return 0;
-  const glyph = resolveEffortGlyph(effort.descriptor, effort.current);
-  if (glyph === null) return 0;
-  if (glyph.special !== null) return effort.current === "default" ? 0 : EFFORT_RAINBOW_RANK;
-  return effortRankForLevels(glyph.count, glyph.filled);
+  return resolveEffortGlyph(effort.descriptor, effort.current)?.rank ?? 0;
+}
+
+const EFFORT_OPTION_ID = /effort|reason|think|thought/i;
+
+/** Without the run's account (a linked environment's thread), read the level by its name. */
+function rankByName(run: EffortRun): EffortRank {
+  const level =
+    run.autoEffort?.level ??
+    run.modelSelection.options?.find(
+      (option) => typeof option.value === "string" && EFFORT_OPTION_ID.test(option.id),
+    )?.value;
+  return typeof level === "string" ? (effortRankForName(level) ?? 0) : 0;
 }
 
 type RankedRun = EffortRun & Pick<OrchestrationV2Run, "id">;
 
-const EMPTY_RANKS: ReadonlyMap<RunId, EffortRank> = new Map();
+/** What the timeline's brains read: each run's rank, and the run that is thinking now. */
+export interface TimelineEffort {
+  readonly ranks: ReadonlyMap<RunId, EffortRank>;
+  readonly liveRunId: RunId | null;
+}
 
-function effortSignature(runs: ReadonlyArray<RankedRun>): string {
-  let signature = "";
-  for (const run of runs) {
-    signature += `${run.id}\u0000${run.providerInstanceId}\u0000${run.modelSelection.model}\u0000`;
-    for (const option of run.modelSelection.options ?? []) {
-      signature += `${option.id}=${String(option.value)};`;
-    }
-    signature += `\u0000${run.autoEffort?.optionId ?? ""}=${run.autoEffort?.level ?? ""}\u0001`;
+function runEffortKey(run: RankedRun): string {
+  let key = `${run.id}\u0000${run.providerInstanceId}\u0000${run.modelSelection.model}\u0000`;
+  for (const option of run.modelSelection.options ?? []) {
+    key += `${option.id}=${String(option.value)};`;
   }
-  return signature;
+  return `${key}\u0000${run.autoEffort?.optionId ?? ""}=${run.autoEffort?.level ?? ""}`;
 }
 
 /**
- * Each run's brain rank. Runs are republished on every stream event, so the map keeps its identity
- * until a run's model, options or Auto's level change, and rows reading it stay put.
+ * The timeline's effort state. Runs are republished on every stream event; a run object seen
+ * before reuses its cached key, so an event costs one pointer check per run, and the state keeps
+ * its identity until a run's model, options or Auto's level change, or another run goes live.
  */
-export function createRunEffortRanksProjector() {
+export function createTimelineEffortProjector() {
+  const keys = new WeakMap<RankedRun, string>();
+  const previousKeys: string[] = [];
   let sourceRuns: ReadonlyArray<RankedRun> | null = null;
   let sourceEntries: ReadonlyArray<ProviderInstanceEntry> | null = null;
-  let signature = "";
-  let value = EMPTY_RANKS;
+  let value: TimelineEffort = { ranks: new Map(), liveRunId: null };
   return (
     runs: ReadonlyArray<RankedRun>,
     entries: ReadonlyArray<ProviderInstanceEntry>,
-  ): ReadonlyMap<RunId, EffortRank> => {
-    if (runs === sourceRuns && entries === sourceEntries) return value;
-    const nextSignature = effortSignature(runs);
-    if (entries !== sourceEntries || nextSignature !== signature) {
-      const ranks = new Map<RunId, EffortRank>();
-      for (const run of runs) {
-        const entry = entries.find((candidate) => candidate.instanceId === run.providerInstanceId);
-        const rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : 0;
-        if (rank > 0) ranks.set(run.id, rank);
+    liveRunId: RunId | null,
+  ): TimelineEffort => {
+    let ranks = value.ranks;
+    if (runs !== sourceRuns || entries !== sourceEntries) {
+      let changed = entries !== sourceEntries || runs.length !== previousKeys.length;
+      for (const [index, run] of runs.entries()) {
+        let key = keys.get(run);
+        if (key === undefined) {
+          key = runEffortKey(run);
+          keys.set(run, key);
+        }
+        if (previousKeys[index] !== key) {
+          previousKeys[index] = key;
+          changed = true;
+        }
       }
-      value = ranks.size === 0 ? EMPTY_RANKS : ranks;
-      signature = nextSignature;
+      previousKeys.length = runs.length;
+      if (changed) {
+        const next = new Map<RunId, EffortRank>();
+        for (const run of runs) {
+          const entry = entries.find(
+            (candidate) => candidate.instanceId === run.providerInstanceId,
+          );
+          const rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : rankByName(run);
+          if (rank > 0) next.set(run.id, rank);
+        }
+        ranks = next;
+      }
+      sourceRuns = runs;
+      sourceEntries = entries;
     }
-    sourceRuns = runs;
-    sourceEntries = entries;
+    if (ranks !== value.ranks || liveRunId !== value.liveRunId) value = { ranks, liveRunId };
     return value;
   };
 }

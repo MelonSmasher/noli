@@ -7,12 +7,34 @@ export type EffortRank = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 const TOP_RANK = 6;
 
 /**
- * Spreads a select's ordinary levels over ranks 1-6 by position: off is 0 and the top ordinary
- * level is the rainbow, because named levels such as Max keep their names instead of a glyph.
+ * Spreads a select's ordinary levels over the ranks by position, off as 0. A named level above the
+ * scale, such as Max, owns the rainbow, so the ordinary levels stop at sparkles; without one, the
+ * top ordinary level is the rainbow.
  */
-export function effortRankForLevels(count: number, filled: number): EffortRank {
+export function effortRankForLevels(count: number, filled: number, namedAbove = false): EffortRank {
   if (filled <= 0 || count <= 0) return 0;
-  return Math.min(TOP_RANK, Math.max(1, Math.round((filled * TOP_RANK) / count))) as EffortRank;
+  const top = namedAbove ? TOP_RANK - 1 : TOP_RANK;
+  return Math.min(top, Math.max(1, Math.round((filled * top) / count))) as EffortRank;
+}
+
+/** Old Noli's ranks by level name, for a run whose model's scale can't be read. */
+const EFFORT_RANK_BY_NAME: Readonly<Record<string, EffortRank>> = {
+  off: 0,
+  none: 0,
+  minimal: 1,
+  low: 2,
+  medium: 3,
+  high: 4,
+  xhigh: 5,
+  max: 6,
+  ultra: 6,
+  persistent: 6,
+  ultrathink: 6,
+};
+
+/** The rank of a level by its name, or undefined for a name off the table. */
+export function effortRankForName(level: string): EffortRank | undefined {
+  return EFFORT_RANK_BY_NAME[level.toLowerCase()];
 }
 
 /** Filled fraction of the brain by rank. */

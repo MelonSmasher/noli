@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
-import { createRunEffortRanksProjector } from "./runEffort";
+import { createTimelineEffortProjector } from "./runEffort";
 
 const opus: ServerProviderModel = {
   slug: "claude-opus",
@@ -270,7 +270,7 @@ describe("formatStatusBarClock", () => {
   });
 });
 
-describe("createRunEffortRanksProjector", () => {
+describe("createTimelineEffortProjector", () => {
   const run = (id: string, effort: string | null, auto?: string) => ({
     id: RunId.make(id),
     providerInstanceId: work.instanceId,
@@ -284,25 +284,37 @@ describe("createRunEffortRanksProjector", () => {
       : { autoEffort: { optionId: "effort", level: auto, reason: "judged" as const } }),
   });
 
-  it("ranks each run's level, Auto's choice included, and keeps the map while efforts hold", () => {
-    const project = createRunEffortRanksProjector();
+  it("ranks each run's level, Auto's choice included, and keeps its state while efforts hold", () => {
+    const project = createTimelineEffortProjector();
     const first = [run("low", "low"), run("default", null), run("judged", "auto", "high")];
-    const ranks = project(first, [work]);
-    expect(Object.fromEntries(ranks)).toEqual({ low: 2, default: 4, judged: 6 });
+    const effort = project(first, [work], null);
+    expect(Object.fromEntries(effort.ranks)).toEqual({ low: 2, default: 4, judged: 6 });
 
-    // Runs are republished on every stream event; only an effort change makes a new map.
+    // Runs are republished on every stream event; only an effort change makes new state.
     expect(
       project(
         first.map((source) => ({ ...source })),
         [work],
+        null,
       ),
-    ).toBe(ranks);
-    const rejudged = project([...first.slice(0, 2), run("judged", "auto", "low")], [work]);
-    expect(rejudged).not.toBe(ranks);
-    expect(rejudged.get(RunId.make("judged"))).toBe(2);
+    ).toBe(effort);
+    const second = [...first.slice(0, 2), run("judged", "auto", "low")];
+    const rejudged = project(second, [work], null);
+    expect(rejudged.ranks).not.toBe(effort.ranks);
+    expect(rejudged.ranks.get(RunId.make("judged"))).toBe(2);
+
+    // A run going live changes only which brains move.
+    const live = project(second, [work], RunId.make("judged"));
+    expect(live.ranks).toBe(rejudged.ranks);
+    expect(live.liveRunId).toBe(RunId.make("judged"));
   });
 
-  it("leaves the brain empty for an account it cannot read", () => {
-    expect(createRunEffortRanksProjector()([run("low", "low")], []).size).toBe(0);
+  it("reads a linked environment's runs by level name when it has no account to read them with", () => {
+    const ranks = createTimelineEffortProjector()(
+      [run("high", "high"), run("judged", "auto", "xhigh"), run("unknown", "turbo")],
+      [],
+      null,
+    ).ranks;
+    expect(Object.fromEntries(ranks)).toEqual({ high: 4, judged: 5 });
   });
 });

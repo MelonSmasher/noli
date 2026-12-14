@@ -24,7 +24,7 @@ import { GhostIcon } from "../brand/GhostIcon";
 import { EffortBrain } from "../motion/EffortBrain";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
-import { TimelineEffortCtx, TimelineRowActivityCtx, TimelineRowCtx } from "./timelineRowContext";
+import { TimelineEffortCtx, TimelineRowCtx } from "./timelineRowContext";
 
 export const failedToolIconClassName = "text-tool-error-icon/40";
 
@@ -77,10 +77,9 @@ function BrowserAppIcon({ className }: { className: string }) {
 
 /** A run's thinking brain, filled to the effort the run used. It moves only while the run works. */
 export function TimelineEffortBrain(props: { runId: RunId | null | undefined; className: string }) {
-  const ranks = use(TimelineEffortCtx);
-  const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
+  const { ranks, liveRunId } = use(TimelineEffortCtx);
   const rank = props.runId ? (ranks.get(props.runId) ?? 0) : 0;
-  const live = isWorking && props.runId != null && props.runId === latestRunId;
+  const live = props.runId != null && props.runId === liveRunId;
   return <EffortBrain rank={rank} still={!live} className={props.className} />;
 }
 

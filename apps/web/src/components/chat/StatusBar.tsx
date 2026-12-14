@@ -4,7 +4,6 @@ import { use } from "react";
 import { ChevronUpIcon, ClockIcon, FootprintsIcon } from "lucide-react";
 
 import { brailleDots, BRAILLE_CELL } from "~/brand/braille";
-import { effortRankForLevels } from "~/brand/effort";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { tickTextContent } from "~/lib/tickTextContent";
@@ -14,7 +13,7 @@ import { HiddenThreadContext } from "./backgroundThread";
 import { EffortBrain } from "../motion/EffortBrain";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { resolveEffortGlyph } from "./EffortGlyph";
+import { resolveEffortGlyph } from "./runEffort";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { formatStatusBarClock, type StatusBarModel } from "./StatusBar.logic";
 
@@ -116,7 +115,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
       }
     >
       {glyph && glyph.special === null ? (
-        <EffortBrain rank={effortRankForLevels(glyph.count, glyph.filled)} size={14} />
+        <EffortBrain rank={glyph.rank} size={14} />
       ) : (
         <span>{effort.label}</span>
       )}

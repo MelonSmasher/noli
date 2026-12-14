@@ -135,7 +135,7 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { createRunEffortRanksProjector, type EffortRun } from "./runEffort";
+import { createTimelineEffortProjector, type EffortRun } from "./runEffort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
@@ -826,8 +826,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const [projectEffortRanks] = useState(createRunEffortRanksProjector);
-  const effortRanks = projectEffortRanks(runsProp, providerEntries);
+  const [projectEffort] = useState(createTimelineEffortProjector);
+  // A send counts as working before its run exists; the previous run's brains stay still.
+  const thinkingRun =
+    isWorking && (latestRun?.status === "starting" || latestRun?.status === "running")
+      ? latestRun.runId
+      : null;
+  const timelineEffort = projectEffort(runsProp, providerEntries, thinkingRun);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex =
@@ -1731,7 +1736,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
         <TimelineRowActivityCtx value={activityState}>
-          <TimelineEffortCtx value={effortRanks}>
+          <TimelineEffortCtx value={timelineEffort}>
             <TooltipScrollDismissArea
               ref={attachTimelineViewportElement}
               className="relative h-full min-h-0"

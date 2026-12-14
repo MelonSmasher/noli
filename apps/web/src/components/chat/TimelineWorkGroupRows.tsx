@@ -36,6 +36,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@noli/contracts/settings";
 import {
+  TimelineEffortCtx,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
@@ -449,8 +450,8 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     liveAnswerPreview,
     providerStartingLabel,
     providerStarting,
-    latestRunId,
   } = use(TimelineRowActivityCtx);
+  const { liveRunId } = use(TimelineEffortCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
@@ -463,7 +464,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
         gt`Thinking`
       }
       iconName="brain"
-      runId={latestRunId}
+      runId={liveRunId}
       iconNode={
         providerStarting === null ? undefined : (
           <ProviderStartingIcon
