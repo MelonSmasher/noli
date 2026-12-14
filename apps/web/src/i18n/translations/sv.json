@@ -15674,6 +15674,19 @@
   "ef9a0b664f081c98": "Väntar på den första synkningen av inställningar.",
   "54a828a16d37dd06": "Inställningar synkade",
   "f5c87b5c5fb18b76": "Godkänn ny nyckel",
+  "e8041ebed553f929": [
+    ["machine"],
+    " har konton som lagts till på ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "en dator",
+        "other": [["count"], " datorer"]
+      }
+    ],
+    " som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med dem för att få deras konton."
+  ],
   "759d53c4b1485702": ["Datorerna är oense om ", ["setting"]],
   "6e27ccd2bc95b648": ["Datorerna är oense om vilka datorer som använder ", ["setting"]],
   "0a4e181022bfbe3d": "Var och en behåller sitt eget värde tills du väljer ett för alla datorer.",
@@ -15685,6 +15698,21 @@
   "30744965b7824336": "Av",
   "3ae55cf41a080097": "Alla datorer",
   "1b4e58dfba10b7cd": ["Alla datorer utom ", ["machines"]],
+  "4e1a459f1e96a3c9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " har konton som lagts till på en dator som den här inte är parkopplad med. Parkoppla med den under",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Anslutningar"
+    },
+    " ",
+    "för att få dess konton."
+  ],
   "bd51d18266dff3e7": "Datorer som använder flottans värde",
   "b700919b0b439148": "Online",
   "476e727d41780ebe": "Inte ansluten nu",
@@ -16170,9 +16198,9 @@
   "90cf510e0f6a16f2": "Inställningar",
   "5d460607485d6770": "Inställningar som du delar mellan datorer.",
   "23c65abeefc99805": "Konton",
-  "6e77e3dccb81f136": "Leverantörskontona du har lagt till, utan deras inloggningar.",
+  "837936a02dba91d7": "Leverantörskontona som lagts till på den här datorn, utan deras inloggningar. Konton den har fått från andra datorer skickas inte vidare.",
   "ea7e5f102c65dd5c": "Inloggningar",
-  "ff39c7079c9aafdf": "Inloggningar till Claude, Codex, Antigravity, GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. En dator förnyar varje inloggning och de andra följer den.",
+  "21a634b339db3aa4": "Inloggningar för Claude, Codex, Antigravity, GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. En dator förnyar varje inloggning och de andra följer den. Bara inloggningar som lagts till på den här datorn skickas vidare.",
   "5c8d06e35dc84672": "Användning",
   "90f735d9b5e6a8de": "Tokens och kostnader för varje tur, utan prompter eller svar.",
   "4d3f4841355b39a1": "Dela konton och inställningar",

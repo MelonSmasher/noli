@@ -5,7 +5,8 @@ import {
   type FleetPeerStatus,
   type FleetView,
 } from "@noli/contracts";
-import { useGT } from "gt-react";
+import { Link } from "@tanstack/react-router";
+import { part, plural, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { fleet } from "~/mesh/fleet";
@@ -105,7 +106,46 @@ function PeerSync({
         ) : null}
       </div>
       <MeshSharing environmentId={environmentId} view={view} transport={transport} />
+      <UnpairedSourcesText peer={peer} />
     </>
+  );
+}
+
+function UnpairedSourcesText({ peer }: { readonly peer: FleetPeerStatus }) {
+  const gt = useGT();
+  const count = peer.unpairedAccountSources ?? 0;
+  if (count === 0) return null;
+  return (
+    <p className="mt-1.5">
+      {gt`${{ machine: peer.name }} holds accounts added on ${plural({ count }, { one: "a machine", other: part`${{ count }} machines` })} this one is not paired with. A machine shares only what was added on it, so pair with those machines to receive their accounts.`}
+    </p>
+  );
+}
+
+/**
+ * Why this machine has no accounts when a paired machine holds some: they were added on a machine
+ * this one is not paired with, and sharing never passes on what a machine received.
+ */
+export function FleetUnpairedAccountsHint({
+  environmentId,
+}: {
+  readonly environmentId: EnvironmentId;
+}) {
+  const isPrimary = usePrimaryEnvironmentId() === environmentId;
+  const view = useFleetView(isPrimary ? environmentId : null);
+  const holder = view?.status.peers.find((peer) => (peer.unpairedAccountSources ?? 0) > 0);
+  if (holder === undefined) return null;
+  return (
+    <p className="mt-2">
+      <T>
+        <Var>{holder.name}</Var> holds accounts added on a machine this one is not paired with. Pair
+        with that machine in{" "}
+        <Link to="/settings/connections" className="underline underline-offset-2">
+          Connections
+        </Link>{" "}
+        to receive its accounts.
+      </T>
+    </p>
   );
 }
 

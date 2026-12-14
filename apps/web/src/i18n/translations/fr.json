@@ -15802,6 +15802,19 @@
   "ef9a0b664f081c98": "En attente de la première synchronisation des réglages.",
   "54a828a16d37dd06": "Réglages synchronisés",
   "f5c87b5c5fb18b76": "Approuver la nouvelle clé",
+  "e8041ebed553f929": [
+    ["machine"],
+    " détient des comptes ajoutés sur ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "une machine",
+        "other": [["count"], " machines"]
+      }
+    ],
+    " non appairées avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez cette machine avec elles pour recevoir leurs comptes."
+  ],
   "759d53c4b1485702": ["Les machines ne sont pas d'accord sur ", ["setting"]],
   "6e27ccd2bc95b648": ["Les machines ne s’accordent pas sur celles qui utilisent ", ["setting"]],
   "0a4e181022bfbe3d": "Chacune garde sa propre valeur jusqu'à ce que vous en choisissiez une pour toutes les machines.",
@@ -15813,6 +15826,21 @@
   "30744965b7824336": "Désactivé",
   "3ae55cf41a080097": "Toutes les machines",
   "1b4e58dfba10b7cd": ["Toutes les machines sauf ", ["machines"]],
+  "4e1a459f1e96a3c9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " détient des comptes ajoutés sur une machine non appairée avec celle-ci. Appairez-la dans",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Connexions"
+    },
+    " ",
+    "pour recevoir ses comptes."
+  ],
   "bd51d18266dff3e7": "Machines qui utilisent la valeur de la flotte",
   "b700919b0b439148": "En ligne",
   "476e727d41780ebe": "Pas connecté actuellement",
@@ -16299,9 +16327,9 @@
   "90cf510e0f6a16f2": "Réglages",
   "5d460607485d6770": "Les réglages que vous partagez entre les machines.",
   "23c65abeefc99805": "Comptes",
-  "6e77e3dccb81f136": "Les comptes de fournisseur que vous avez ajoutés, sans leurs connexions.",
+  "837936a02dba91d7": "Les comptes de fournisseur ajoutés sur cette machine, sans leurs connexions. Les comptes qu’elle a reçus d’autres machines ne sont pas transmis.",
   "ea7e5f102c65dd5c": "Connexions",
-  "ff39c7079c9aafdf": "Connexions Claude, Codex, Antigravity, GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Une machine renouvelle chaque connexion et les autres la suivent.",
+  "21a634b339db3aa4": "Connexions Claude, Codex, Antigravity, GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Une machine renouvelle chaque connexion et les autres la suivent. Seules les connexions ajoutées sur cette machine sont transmises.",
   "5c8d06e35dc84672": "Utilisation",
   "90f735d9b5e6a8de": "Tokens et coûts de chaque tour, sans les prompts ni les réponses.",
   "4d3f4841355b39a1": "Partager comptes et réglages",

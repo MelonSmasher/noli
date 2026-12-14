@@ -17085,6 +17085,21 @@
   "ef9a0b664f081c98": "Czekam na pierwszą synchronizację ustawień.",
   "54a828a16d37dd06": "Ustawienia zsynchronizowane",
   "f5c87b5c5fb18b76": "Zatwierdź nowy klucz",
+  "e8041ebed553f929": [
+    ["machine"],
+    " ma konta dodane na ",
+    [
+      "count",
+      "plural",
+      {
+        "one": "komputerze",
+        "few": [["count"], " komputerach"],
+        "many": [["count"], " komputerach"],
+        "other": [["count"], " komputerach"]
+      }
+    ],
+    ", z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z nimi, aby otrzymać ich konta."
+  ],
   "759d53c4b1485702": ["Komputery nie zgadzają się co do ", ["setting"]],
   "6e27ccd2bc95b648": ["Komputery różnią się co do tego, które komputery używają ", ["setting"]],
   "0a4e181022bfbe3d": "Każdy zachowuje własną wartość, dopóki nie wybierzesz jednej dla wszystkich komputerów.",
@@ -17096,6 +17111,20 @@
   "30744965b7824336": "Wyłączone",
   "3ae55cf41a080097": "Każdy komputer",
   "1b4e58dfba10b7cd": ["Każdy komputer oprócz ", ["machines"]],
+  "4e1a459f1e96a3c9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ma konta dodane na komputerze, z którym ten nie jest sparowany. Sparuj go w sekcji",
+    " ",
+    {
+      "t": "Link",
+      "i": 2,
+      "c": "Połączenia"
+    },
+    ", aby otrzymać jego konta."
+  ],
   "bd51d18266dff3e7": "Komputery używające wartości floty",
   "b700919b0b439148": "Online",
   "476e727d41780ebe": "Teraz niepołączony",
@@ -17583,9 +17612,9 @@
   "90cf510e0f6a16f2": "Ustawienia",
   "5d460607485d6770": "Ustawienia, które udostępniasz między komputerami.",
   "23c65abeefc99805": "Konta",
-  "6e77e3dccb81f136": "Dodane przez Ciebie konta dostawców, bez ich logowań.",
+  "837936a02dba91d7": "Konta dostawców dodane na tym komputerze, bez ich logowań. Konta otrzymane od innych komputerów nie są przekazywane dalej.",
   "ea7e5f102c65dd5c": "Logowania",
-  "ff39c7079c9aafdf": "Logowania do Claude, Codex, Antigravity, GitHub i GitLab, zapieczętowane tak, by mogły je odczytać tylko komputery, którym je udostępniasz. Każde logowanie odnawia jeden komputer, a pozostałe za nim podążają.",
+  "21a634b339db3aa4": "Logowania Claude, Codex, Antigravity, GitHub i GitLab, zapieczętowane tak, by mogły je odczytać tylko komputery, którym je udostępniasz. Jeden komputer odnawia każde logowanie, a pozostałe za nim podążają. Przekazywane są tylko logowania dodane na tym komputerze.",
   "5c8d06e35dc84672": "Użycie",
   "90f735d9b5e6a8de": "Tokeny i koszty każdej tury, bez promptów i odpowiedzi.",
   "4d3f4841355b39a1": "Udostępniaj konta i ustawienia",

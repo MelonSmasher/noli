@@ -802,6 +802,11 @@ export const FleetPeerStatus = Schema.Struct({
    * while unknown: before a first exchange, or from an older server.
    */
   offers: Schema.optional(Schema.Array(FleetDomain)),
+  /**
+   * Machines whose accounts or sign-ins the peer holds that this machine is not paired with. A
+   * machine passes on only what was added on it, so those reach here only by pairing with them.
+   */
+  unpairedAccountSources: Schema.optional(Schema.Number),
 });
 export type FleetPeerStatus = typeof FleetPeerStatus.Type;
 

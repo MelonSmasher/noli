@@ -67,12 +67,12 @@ export function MeshSharing({
       case "fleet.accounts":
         return {
           label: gt({ context: "fleet sharing switch" })`Accounts`,
-          description: gt`The provider accounts you added, without their sign-ins.`,
+          description: gt`The provider accounts added on this machine, without their sign-ins. Accounts it received from other machines are not passed on.`,
         };
       case "fleet.secrets":
         return {
           label: gt({ context: "fleet sharing switch" })`Sign-ins`,
-          description: gt`Claude, Codex, Antigravity, GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. One machine renews each sign-in and the others follow it.`,
+          description: gt`Claude, Codex, Antigravity, GitHub and GitLab sign-ins, sealed so only the machines you share them with can read them. One machine renews each sign-in and the others follow it. Only sign-ins added on this machine are passed on.`,
         };
       case "fleet.usage":
         return {
