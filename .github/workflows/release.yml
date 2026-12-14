@@ -232,6 +232,8 @@ jobs:
           path: ${{ runner.temp }}/in
       - name: Build the Flatpak
         run: |
+          # Artifacts drop file modes, and package-flatpak.ts runs the AppImage to extract it.
+          chmod +x "$RUNNER_TEMP/in/Noli_${VERSION}_amd64.AppImage"
           node scripts/package-flatpak.ts --appimage "$RUNNER_TEMP/in/Noli_${VERSION}_amd64.AppImage" \
             --archive "$RUNNER_TEMP/in/noli-${VERSION}-linux-x64.tar.gz" --version "$VERSION" \
             --date "$(date -u +%Y-%m-%d)" --output-dir "$RUNNER_TEMP/out"
