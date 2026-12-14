@@ -1,4 +1,5 @@
 import {
+  anyAccountDriverOf,
   AUTO_EFFORT_CHOICE_ID,
   type EnvironmentId,
   type ModelSelection,
@@ -75,6 +76,9 @@ function resolveActivity(input: StatusBarInput): StatusBarActivity {
   return input.backgroundPending ? "waiting" : "idle";
 }
 
+const isAnyAccount = (entry: ProviderInstanceEntry) =>
+  anyAccountDriverOf(entry.instanceId) === entry.driverKind;
+
 /** The other reasons mean the model's default stood in, not a level Auto chose. */
 const AUTO_CHOSE = new Set(["judged", "capped", "auto_model_first_turn"]);
 
@@ -135,7 +139,14 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
     model = {
       label: known ? getTriggerDisplayModelName(known, entry?.driverKind) : selection.model,
       entry,
-      showAccount: entry !== null && shouldShowInstanceBadge(entry, input.entries),
+      // The "any account" router is not an account, so it neither counts nor gets named.
+      showAccount:
+        entry !== null &&
+        !isAnyAccount(entry) &&
+        shouldShowInstanceBadge(
+          entry,
+          input.entries.filter((candidate) => !isAnyAccount(candidate)),
+        ),
       // A plan run whose implementation never ran stays the latest run; idle, it plans nothing.
       prewalk: activity === "idle" ? null : (input.run?.prewalk?.phase ?? null),
       fallback: input.run?.fallback !== undefined,

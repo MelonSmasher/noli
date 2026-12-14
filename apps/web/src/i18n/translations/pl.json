@@ -10996,15 +10996,7 @@
   "1795b3f7dabce86d": ["Model: ", ["model"], ", przełączony tu przez awaryjne przełączenie"],
   "9133aab202ae40be": ["Model: ", ["model"]],
   "53faf725d414144f": [["label"], " (", ["account"], ")"],
-  "2a5e62e47560af33": [
-    "Kontekst: ",
-    ["percent"],
-    "% użyte, ",
-    ["used"],
-    " z ",
-    ["max"],
-    " tokenów"
-  ],
+  "aa53203015118fe1": ["Kontekst: ", ["percent"], " użyte, ", ["used"], " z ", ["max"], " tokenów"],
   "39baa54ba2d58d5a": ["Kontekst: użyte tokeny: ", ["used"]],
   "ac9e27b4a8e712ab": "Kompaktuj",
   "691c261e2502fbfc": "Podsumuj rozmowę, aby zwolnić kontekst",

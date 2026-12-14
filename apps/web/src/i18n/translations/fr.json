@@ -10084,10 +10084,10 @@
   "1795b3f7dabce86d": ["Modèle : ", ["model"], ", basculé ici par repli"],
   "9133aab202ae40be": ["Modèle : ", ["model"]],
   "53faf725d414144f": [["label"], " (", ["account"], ")"],
-  "2a5e62e47560af33": [
+  "aa53203015118fe1": [
     "Contexte : ",
     ["percent"],
-    " % utilisé, ",
+    " utilisé, ",
     ["used"],
     " sur ",
     ["max"],

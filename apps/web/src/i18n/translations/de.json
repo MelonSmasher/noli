@@ -10098,10 +10098,10 @@
   "1795b3f7dabce86d": ["Modell: ", ["model"], ", per Fallback hierher gewechselt"],
   "9133aab202ae40be": ["Modell: ", ["model"]],
   "53faf725d414144f": [["label"], " (", ["account"], ")"],
-  "2a5e62e47560af33": [
+  "aa53203015118fe1": [
     "Kontext: ",
     ["percent"],
-    "% belegt, ",
+    " belegt, ",
     ["used"],
     " von ",
     ["max"],

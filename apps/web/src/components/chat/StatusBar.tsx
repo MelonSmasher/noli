@@ -230,10 +230,10 @@ function ContextSegment(props: {
   const used = context.usedTokens.toLocaleString(locale);
   const tooltip =
     context.maxTokens !== null && context.percent !== null
-      ? gt`Context: ${{ percent: context.percent }}% used, ${{ used }} of ${{ max: context.maxTokens.toLocaleString(locale) }} tokens`
+      ? gt`Context: ${{ percent: (context.percent / 100).toLocaleString(locale, { style: "percent" }) }} used, ${{ used }} of ${{ max: context.maxTokens.toLocaleString(locale) }} tokens`
       : gt`Context: ${{ used }} tokens used`;
   const className = cn(
-    "relative flex h-full max-w-80 min-w-0 flex-1 items-center gap-2 px-2.5 whitespace-nowrap @max-[40rem]:gap-1.5 @max-[40rem]:px-1.5",
+    "relative flex h-full max-w-80 min-w-0 flex-auto items-center gap-2 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:gap-1.5 @max-[40rem]:px-1.5",
     context.tone === "error"
       ? "text-error-foreground"
       : context.tone === "warning"
@@ -264,7 +264,7 @@ function ContextSegment(props: {
                 data-status-bar-context
                 className={cn(
                   className,
-                  "cursor-pointer outline-none hover:bg-accent focus-visible:bg-accent data-popup-open:bg-accent",
+                  "cursor-pointer hover:bg-accent data-popup-open:bg-accent",
                 )}
               />
             }
@@ -301,7 +301,7 @@ export function StatusBar(props: {
     <footer
       aria-label={gt`Thread status bar`}
       data-status-bar
-      className="@container box-content flex h-7 shrink-0 items-center pb-safe overflow-hidden border-t border-border/60 bg-background font-mono text-xs font-medium text-muted-foreground tabular-nums"
+      className="@container box-content flex h-7 shrink-0 items-center pr-safe pb-safe pl-safe overflow-hidden border-t border-border/60 bg-background font-mono text-xs font-medium text-muted-foreground tabular-nums"
     >
       <ActivitySegment
         activity={model.activity}

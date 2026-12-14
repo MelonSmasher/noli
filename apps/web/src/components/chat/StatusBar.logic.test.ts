@@ -99,6 +99,34 @@ describe("deriveStatusBarModel", () => {
     ]);
   });
 
+  it("names no account when the only other entry is the any-account router", () => {
+    const router = deriveProviderInstanceEntries([
+      {
+        driver: ProviderDriverKind.make("claudeAgent"),
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        enabled: true,
+        installed: true,
+        status: "ready",
+        auth: { status: "authenticated" },
+        version: null,
+        checkedAt: "2026-12-14T00:00:00.000Z",
+        models: [opus],
+        slashCommands: [],
+        skills: [],
+      },
+    ])[0]!;
+    const model = deriveStatusBarModel(
+      input({
+        entries: [router, work],
+        run: {
+          providerInstanceId: work.instanceId,
+          modelSelection: { instanceId: router.instanceId, model: "claude-opus" },
+        },
+      }),
+    );
+    expect(model.model?.showAccount).toBe(false);
+  });
+
   it("credits Auto only when it chose the level", () => {
     const run = (reason: "judged" | "disabled") => ({
       providerInstanceId: work.instanceId,

@@ -10026,15 +10026,7 @@
   "1795b3f7dabce86d": ["Modelo: ", ["model"], ", cambiado aquí por respaldo"],
   "9133aab202ae40be": ["Modelo: ", ["model"]],
   "53faf725d414144f": [["label"], " (", ["account"], ")"],
-  "2a5e62e47560af33": [
-    "Contexto: ",
-    ["percent"],
-    "% usado, ",
-    ["used"],
-    " de ",
-    ["max"],
-    " tokens"
-  ],
+  "aa53203015118fe1": ["Contexto: ", ["percent"], " usado, ", ["used"], " de ", ["max"], " tokens"],
   "39baa54ba2d58d5a": ["Contexto: ", ["used"], " tokens usados"],
   "ac9e27b4a8e712ab": "Compactar",
   "691c261e2502fbfc": "Resumir la conversación para liberar contexto",
