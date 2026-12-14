@@ -464,6 +464,55 @@ it.effect("keeps leases and received credentials across a restart, and installs 
   ),
 );
 
+it.effect(
+  "seals a credential left unsealed by an earlier failure once the machine starts again",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const [a, b] = yield* fleetOf(2);
+        yield* grantBoth(a!, b!);
+        yield* exchange(a!, b!);
+        // Shared and in the vault but never sealed: what a failed seal leaves behind.
+        yield* a!.accounts.publish(FORGE, fieldsOf("github"));
+        yield* ProviderCredentialStore.saveAccountCredential(
+          FORGE,
+          NAMESPACE,
+          new TextEncoder().encode("token-1"),
+        ).pipe(Effect.provide(a!.base));
+        yield* exchange(a!, b!);
+        assert.isUndefined(yield* vaultOf(b!));
+
+        const restarted = yield* a!.reopen;
+        yield* join(restarted, [b!]);
+        yield* exchange(restarted, b!);
+        assert.strictEqual(yield* vaultOf(b!), "token-1");
+      }),
+    ),
+);
+
+it.effect("opens again after a restart a credential that did not open before", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const [a, b] = yield* fleetOf(2);
+      yield* grantBoth(a!, b!);
+      yield* exchange(a!, b!);
+      yield* signIn(a!, "token-1");
+      yield* exchange(a!, b!);
+      // What a build that cannot open leaves: the head marked done, nothing received.
+      const { sql } = Context.get(b!.base, FleetDatabase.FleetDatabase);
+      yield* sql`DELETE FROM secret_received`;
+      yield* ProviderCredentialStore.removeAccountCredential(FORGE, NAMESPACE).pipe(
+        Effect.provide(b!.base),
+      );
+
+      const restarted = yield* b!.reopen;
+      yield* join(restarted, [a!]);
+      yield* restarted.sync.applyReceived;
+      assert.strictEqual(yield* vaultOf(b!), "token-1");
+    }),
+  ),
+);
+
 it.effect("shares an endpoint account only once every member reads endpoints, key unchanged", () =>
   Effect.scoped(
     Effect.gen(function* () {

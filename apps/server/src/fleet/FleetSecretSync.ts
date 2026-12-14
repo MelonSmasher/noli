@@ -20,6 +20,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -245,8 +246,17 @@ const make = Effect.gen(function* () {
   const me = identity.author;
   const publicKey = base64(secrets.publicKey);
   const lock = yield* Semaphore.make(1);
+  // A seal that failed (a vault error, a build that could not seal) is tried again once per start.
+  const resealedSinceStart = yield* Ref.make(false);
   const changes = yield* PubSub.unbounded<FleetSecretChange>();
   const inVault = Effect.provideService(ServerSecretStore.ServerSecretStore, vault);
+  // A head marked done with nothing received (a build that could not open it) is opened again
+  // once per start.
+  yield* sql`
+    UPDATE secret_heads SET installed = 0
+    WHERE installed = 1 AND author <> ${me}
+      AND account_id NOT IN (SELECT account_id FROM secret_received)
+  `;
 
   const shareable = (authority: FleetJournal.FleetAuthority) =>
     authority.group.startsWith("solo.") || authority.members.size === 0
@@ -667,7 +677,7 @@ const make = Effect.gen(function* () {
   /** Seals again where the recipients moved, and seals accounts this machine shared before pairing. */
   const resealLocked = Effect.gen(function* () {
     const authority = yield* policy.authority;
-    if (!(yield* shareable(authority))) return;
+    if (!(yield* shareable(authority))) return false;
     const recipients = [...(yield* recipientsOf(authority)).keys()].sort();
     const heads = yield* sql<{ readonly account_id: string; readonly envelope_json: string }>`
       SELECT account_id, envelope_json FROM secret_heads WHERE group_id = ${authority.group} AND author = ${me}
@@ -700,6 +710,7 @@ const make = Effect.gen(function* () {
         ),
       );
     }
+    return true;
   });
 
   const dropReceived = Effect.fnUntraced(function* (accountId: AccountId) {
@@ -888,7 +899,9 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const total = yield* applyLocked;
         const keyed = yield* ensureKey(yield* policy.authority);
-        if (total > 0 || keyed) yield* resealLocked;
+        if (total > 0 || keyed || !(yield* Ref.get(resealedSinceStart))) {
+          if (yield* resealLocked) yield* Ref.set(resealedSinceStart, true);
+        }
         yield* installPending;
         return total;
       }),
