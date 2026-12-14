@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { PRESETS } from "./core";
-import { createPlayer, DICTATION_RECORDING_EVENT, type RadioPlayer } from "./player";
+import { DICTATION_RECORDING_EVENT } from "./dictation";
+import { createPlayer, type RadioPlayer } from "./player";
 
 class FakeAudio extends EventTarget {
   dataset: Record<string, string> = {};

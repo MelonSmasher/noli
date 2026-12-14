@@ -9,6 +9,10 @@ import {
   type RadioStorage,
   type Station,
 } from "./core";
+import {
+  DICTATION_RECORDING_EVENT,
+  dictationRecording as dictationRecordingNow,
+} from "./dictation";
 
 export type RadioStatus = "paused" | "connecting" | "live" | "error" | "elsewhere";
 /** `activity` when the stream cannot be read for levels (no CORS, or WebKit). */
@@ -41,7 +45,6 @@ export interface RadioPlayerContext {
   readonly onChange: (state: RadioPlayerState) => void;
 }
 
-export const DICTATION_RECORDING_EVENT = "noli:dictation-recording";
 const PLAYBACK_CHANNEL = "noli:radio:playback";
 const CONNECT_TIMEOUT_MS = 15_000;
 // A gain that jumps in one sample clicks; every change ramps, the duck quickly, the restore slowly.
@@ -87,9 +90,10 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let lastVolume = state.volume || DEFAULT_VOLUME;
-  let dictationRecording = false;
+  let dictationRecording = dictationRecordingNow();
   // Ducking changes only the output level; the chosen volume and the stream stay as they are.
-  let fade = { from: state.volume / 100, to: state.volume / 100, started: 0, duration: 0 };
+  const initialLevel = duckedVolume(state.volume, dictationRecording);
+  let fade = { from: initialLevel, to: initialLevel, started: 0, duration: 0 };
   let volumeFade: ReturnType<typeof setTimeout> | undefined;
   const bus = new BroadcastChannel(PLAYBACK_CHANNEL);
   // Any value unique to this window will do; `crypto.randomUUID` is missing over plain http.
@@ -121,7 +125,9 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
 
   function applyVolume(target: number, duration: number) {
     const started = performance.now();
-    fade = { from: playbackLevel(started), to: target, started, duration: audio ? duration : 0 };
+    // A stalled timer leaves `audio.volume` behind the record; start from what is audible.
+    const from = !output && audio ? audio.volume : playbackLevel(started);
+    fade = { from, to: target, started, duration: audio ? duration : 0 };
     renderVolume();
   }
 
