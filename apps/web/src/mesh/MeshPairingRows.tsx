@@ -29,7 +29,6 @@ export function useMeshCommand() {
   const gt = useGT();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  /** Resolves to whether the helper took the command. */
   const run = async (command: MeshCommand) => {
     setPending(true);
     setFailure(null);
@@ -39,7 +38,6 @@ export function useMeshCommand() {
       setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
     }
     setPending(false);
-    return Exit.isSuccess(exit);
   };
   return { pending, failure, run };
 }

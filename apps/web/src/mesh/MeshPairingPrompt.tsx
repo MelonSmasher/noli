@@ -31,7 +31,7 @@ import {
   useMeshCommand,
   useOpenUntil,
 } from "./MeshPairingRows";
-import { meshPairingsSetAsideAtom, meshStatusAtomFor } from "./state";
+import { meshIncomingDecisionsAtomFor, meshPairingsSetAsideAtom, meshStatusAtomFor } from "./state";
 
 /**
  * Asks, wherever the user is, about the oldest incoming pairing request they have not set aside,
@@ -41,17 +41,15 @@ import { meshPairingsSetAsideAtom, meshStatusAtomFor } from "./state";
 export function MeshPairingPromptHost() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const canApprove = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
-  const status = AsyncResult.getOrElse(
-    useAtomValue(meshStatusAtomFor(canApprove ? primaryEnvironmentId : null)),
-    () => null,
-  );
+  const subscribedId = canApprove ? primaryEnvironmentId : null;
+  const status = AsyncResult.getOrElse(useAtomValue(meshStatusAtomFor(subscribedId)), () => null);
+  const { expiredUndecided } = useAtomValue(meshIncomingDecisionsAtomFor(subscribedId));
   const [setAside, setSetAside] = useAtom(meshPairingsSetAsideAtom);
   const dismiss = useDismissPairing();
   const pairing = status?.pairings
     .filter(
       (candidate) =>
-        (isIncomingPending(candidate) ||
-          (candidate.direction === "incoming" && candidate.state === "expired")) &&
+        (isIncomingPending(candidate) || expiredUndecided.has(candidate.requestId)) &&
         !setAside.has(candidate.requestId),
     )
     // A live request comes before an expired notice.
@@ -209,14 +207,7 @@ function MeshPairingPrompt({
           <Button
             size="sm"
             disabled={pending}
-            // Once approved, the row follows the request: its expiry opens no popup.
-            onClick={() =>
-              void run({ _tag: "approvePairing", requestId: pairing.requestId, role }).then(
-                (approved) => {
-                  if (approved) onClose();
-                },
-              )
-            }
+            onClick={() => void run({ _tag: "approvePairing", requestId: pairing.requestId, role })}
           >
             {gt`They match, approve`}
           </Button>

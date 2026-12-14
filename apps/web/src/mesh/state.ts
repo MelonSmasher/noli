@@ -84,6 +84,56 @@ const meshStatusShownAtom = Atom.family((environmentId: EnvironmentId) =>
   keepingExpiredPairings(meshStatusAtom({ environmentId, input: {} })),
 );
 
+interface IncomingDecisions {
+  readonly waiting: ReadonlySet<string>;
+  /** Expired while waiting for this machine's decision, not after it approved. */
+  readonly expiredUndecided: ReadonlySet<string>;
+}
+
+const NO_DECISIONS: IncomingDecisions = { waiting: new Set(), expiredUndecided: new Set() };
+
+/**
+ * Follows `source` for incoming requests that expired undecided, wherever the approval came from
+ * (this tab, another client, or one whose answer was lost).
+ */
+export const incomingDecisions = (
+  source: Atom.Atom<AsyncResult.AsyncResult<MeshStatus, unknown>>,
+) =>
+  Atom.make((get): IncomingDecisions => {
+    const prior = Option.getOrElse(get.self<IncomingDecisions>(), () => NO_DECISIONS);
+    const status = Option.getOrNull(AsyncResult.value(get(source)));
+    if (status === null) return prior;
+    const incoming = status.pairings.filter((pairing) => pairing.direction === "incoming");
+    return {
+      waiting: new Set(
+        incoming.filter((pairing) => pairing.state === "pending").map((p) => p.requestId),
+      ),
+      expiredUndecided: new Set(
+        incoming
+          .filter(
+            (pairing) =>
+              pairing.state === "expired" &&
+              (prior.waiting.has(pairing.requestId) ||
+                prior.expiredUndecided.has(pairing.requestId)),
+          )
+          .map((pairing) => pairing.requestId),
+      ),
+    };
+  }).pipe(Atom.withLabel("mesh:pairings:decisions"));
+
+const meshIncomingDecisionsAtom = Atom.family((environmentId: EnvironmentId) =>
+  incomingDecisions(meshStatusShownAtom(environmentId)),
+);
+
+const NO_INCOMING_DECISIONS = Atom.make(NO_DECISIONS).pipe(Atom.withLabel("mesh:decisions:none"));
+
+export const meshIncomingDecisionsAtomFor = (
+  primaryEnvironmentId: EnvironmentId | null,
+): Atom.Atom<IncomingDecisions> =>
+  primaryEnvironmentId === null
+    ? NO_INCOMING_DECISIONS
+    : meshIncomingDecisionsAtom(primaryEnvironmentId);
+
 /** The status from this machine's own server, the primary environment. */
 export const meshStatusAtomFor = (
   primaryEnvironmentId: EnvironmentId | null,

@@ -19,6 +19,7 @@ import { act, render } from "../../test/render";
 const state = vi.hoisted(() => ({
   status: null as unknown,
   shown: null as unknown,
+  decisions: null as unknown,
   canApprove: true,
   subscribedFor: [] as Array<string | null>,
   commands: [] as Array<unknown>,
@@ -35,6 +36,12 @@ vi.mock(import("./state"), async (original) => {
       if (environmentId === null) return Atom.make(AsyncResult.initial());
       state.shown ??= actual.keepingExpiredPairings(state.status as never);
       return state.shown;
+    }) as never,
+    meshIncomingDecisionsAtomFor: ((environmentId: string | null) => {
+      if (environmentId === null) return actual.meshIncomingDecisionsAtomFor(null);
+      state.shown ??= actual.keepingExpiredPairings(state.status as never);
+      state.decisions ??= actual.incomingDecisions(state.shown as never);
+      return state.decisions;
     }) as never,
   };
 });
@@ -99,6 +106,7 @@ const statusAtom = () => state.status as Atom.Writable<AsyncResult.AsyncResult<M
 function setup(status: MeshStatus, { canApprove = true, failure = null as string | null } = {}) {
   state.status = Atom.make(AsyncResult.success(status)).pipe(Atom.keepAlive);
   state.shown = null;
+  state.decisions = null;
   state.canApprove = canApprove;
   state.failure = failure;
   state.subscribedFor.length = 0;
@@ -294,7 +302,7 @@ function ShownRows() {
   );
 }
 
-it("opens no expired popup for a request the user approved; its row says it expired", async () => {
+it("opens no expired popup for a request approved anywhere; its row says it expired", async () => {
   const registry = setup(meshStatus([incoming()]));
   await using _screen = await render(
     <RegistryContext.Provider value={registry}>
@@ -302,7 +310,8 @@ it("opens no expired popup for a request the user approved; its row says it expi
       <ShownRows />
     </RegistryContext.Provider>,
   );
-  await userEvent.click(page.getByRole("button", { name: "They match, approve" }));
+  await expect.element(dialog()).toBeVisible();
+  // Approved in another client, or here with the answer lost: only the status says so.
   const update = (pairings: ReadonlyArray<MeshPairing>) =>
     act(() => registry.set(statusAtom(), AsyncResult.success(meshStatus(pairings))));
   await update([incoming({ state: "approved" })]);
