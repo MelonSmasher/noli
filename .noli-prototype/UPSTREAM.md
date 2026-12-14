@@ -72,7 +72,7 @@ One command, `scripts/upstream-sync.ts <tag>`, does steps 2 to 6. Spike S6 did t
 
 8. **Check.** Typecheck the whole repository; a merge is the one change that touches every package. Run the audit: removal gates, identity check, outbound capture against the allowed list, and the registry of Noli's calls. A new upstream file that calls removed code shows up as a type error. Fix it at the boundary, not in the new file.
 9. **Decide** the new features (section 5) and write each decision down.
-10. **Land** on `staging` and promote through the `staging → main` PR. This is where the tests run (port plan, section 18).
+10. **Land** on `staging` with a merge commit, since a squash loses the rename the next sync merges from, then promote through the `staging → main` PR. This is where the tests run (port plan, section 18).
 11. **Raise the client ceilings** for the three harnesses when upstream moved them and the qualification profiles pass (port plan, section 5.4).
 12. **Release** when the owner releases. The release notes and the About screen name the upstream release it contains.
 
