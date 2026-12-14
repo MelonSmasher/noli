@@ -44,7 +44,10 @@ export interface RadioPlayerContext {
 export const DICTATION_RECORDING_EVENT = "noli:dictation-recording";
 const PLAYBACK_CHANNEL = "noli:radio:playback";
 const CONNECT_TIMEOUT_MS = 15_000;
-const FADE_MS = 3000;
+// A gain that jumps in one sample clicks; every change ramps, the duck quickly, the restore slowly.
+const DUCK_MS = 150;
+const RESTORE_MS = 3000;
+const ADJUST_MS = 40;
 const DEFAULT_VOLUME = 25;
 
 function duckedVolume(volume: number, recording: boolean): number {
@@ -86,29 +89,46 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
   let lastVolume = state.volume || DEFAULT_VOLUME;
   let dictationRecording = false;
   // Ducking changes only the output level; the chosen volume and the stream stay as they are.
-  let playbackVolume = state.volume / 100;
+  let fade = { from: state.volume / 100, to: state.volume / 100, started: 0, duration: 0 };
   let volumeFade: ReturnType<typeof setTimeout> | undefined;
   const bus = new BroadcastChannel(PLAYBACK_CHANNEL);
   // Any value unique to this window will do; `crypto.randomUUID` is missing over plain http.
   const sender = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-  function applyVolume(target: number, fade = false) {
+  function playbackLevel(time = performance.now()) {
+    const progress = fade.duration ? Math.min(1, (time - fade.started) / fade.duration) : 1;
+    return progress === 1 ? fade.to : fade.from + (fade.to - fade.from) * progress;
+  }
+
+  // Web Audio ramps on the audio thread. A stream without CORS has only `audio.volume`, so a
+  // timer steps it; steps every 16 ms are too small to hear.
+  function renderVolume() {
     clearTimeout(volumeFade);
-    const initial = playbackVolume;
+    const time = performance.now();
+    const level = playbackLevel(time);
+    const remaining = Math.max(0, fade.started + fade.duration - time) / 1000;
+    if (output && audioContext) {
+      const at = audioContext.currentTime;
+      output.gain.cancelScheduledValues(at);
+      // Holds the level from our own clock; the param's `value` can lag mid-ramp and snap back.
+      output.gain.setValueAtTime(level, at);
+      if (remaining) output.gain.linearRampToValueAtTime(fade.to, at + remaining);
+    } else if (audio) {
+      audio.volume = level;
+      if (remaining) volumeFade = setTimeout(renderVolume, Math.min(16, remaining * 1000));
+    }
+  }
+
+  function applyVolume(target: number, duration: number) {
     const started = performance.now();
-    const step = () => {
-      const progress = fade && audio ? Math.min(1, (performance.now() - started) / FADE_MS) : 1;
-      playbackVolume = progress === 1 ? target : initial + (target - initial) * progress;
-      if (output) output.gain.value = playbackVolume;
-      else if (audio) audio.volume = playbackVolume;
-      volumeFade = progress < 1 ? setTimeout(step, 25) : undefined;
-    };
-    step();
+    fade = { from: playbackLevel(started), to: target, started, duration: audio ? duration : 0 };
+    renderVolume();
   }
 
   function stop(nextStatus: RadioStatus = "paused") {
     generation++;
     clearTimeout(timeout);
+    clearTimeout(volumeFade);
     source?.disconnect();
     analyser?.disconnect();
     output?.disconnect();
@@ -142,8 +162,8 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
     const metered = !webkit && analyse && !plainStreams.has(next.url);
     update({ station: next, status: "connecting", meterMode: metered ? "levels" : "activity" });
     if (metered) element.crossOrigin = "anonymous";
-    element.volume = metered ? 1 : playbackVolume;
     document.body.append(element);
+    if (!metered) renderVolume();
     const current = () => !disposed && token === generation;
     const fail = () => {
       if (!current()) return;
@@ -180,12 +200,14 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
         analyser.fftSize = waveformData.length;
         source = audioContext.createMediaElementSource(element);
         output = audioContext.createGain();
-        output.gain.value = playbackVolume;
+        renderVolume();
         source.connect(analyser);
         analyser.connect(output);
         output.connect(audioContext.destination);
         await audioContext.resume();
         if (!current()) return;
+        // The clock stood still while suspended; restart the ramp on the running one.
+        renderVolume();
       }
       await element.play();
     } catch {
@@ -228,7 +250,7 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
   function setVolume(value: number) {
     const volume = Math.max(0, Math.min(100, value));
     update({ volume });
-    applyVolume(duckedVolume(volume, dictationRecording));
+    applyVolume(duckedVolume(volume, dictationRecording), ADJUST_MS);
     ctx.storage.set("local.volume", volume);
   }
 
@@ -266,7 +288,7 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
     const recording = event instanceof CustomEvent && event.detail === true;
     if (recording === dictationRecording) return;
     dictationRecording = recording;
-    applyVolume(duckedVolume(state.volume, recording), !recording);
+    applyVolume(duckedVolume(state.volume, recording), recording ? DUCK_MS : RESTORE_MS);
   };
   document.addEventListener("paste", onPaste);
   window.addEventListener(DICTATION_RECORDING_EVENT, onDictationRecording);
@@ -298,7 +320,6 @@ export function createPlayer(ctx: RadioPlayerContext): RadioPlayer {
     if (disposed) return;
     stop();
     disposed = true;
-    clearTimeout(volumeFade);
     document.removeEventListener("paste", onPaste);
     window.removeEventListener(DICTATION_RECORDING_EVENT, onDictationRecording);
     bus.close();
