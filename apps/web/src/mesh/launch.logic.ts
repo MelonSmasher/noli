@@ -55,7 +55,7 @@ export function pairedMachinesShown(input: {
 
 /**
  * Resolves once `subscribe` reports true, or after `capMs`, with a release that ends the
- * subscription. The caller renders first, then releases, so what it waited for stays mounted.
+ * subscription. The caller renders, then releases.
  */
 export function waitUntilShown(
   subscribe: (onChange: (shown: boolean) => void) => () => void,

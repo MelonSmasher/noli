@@ -149,6 +149,8 @@ interface Opening {
   wake: Deferred.Deferred<void> | undefined;
   /** The server became reachable during a dial: retry without waiting if it fails. */
   retryNow: boolean;
+  /** The follower's `epoch` when this attempt started. */
+  readonly epoch: number;
 }
 
 /**
@@ -163,14 +165,28 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
   const opening = new Map<string, Opening>();
   let paired: ReadonlySet<string> = new Set();
   let previous: MeshStatus | null = null;
+  // Moves whenever routes may have gone stale: this machine's server stopped answering, or its
+  // helper is not online. An attempt's late write from before then is dropped.
+  let epoch = 0;
 
   const isCurrent = (instanceId: string, attempt: Opening) =>
     paired.has(instanceId) && opening.get(instanceId) === attempt;
 
-  // Checked in the write itself: a status that forgets the server can land just before it.
-  const setRoute = (instanceId: string, entry: MeshRouteEntry) =>
+  // Checked inside each write: a status that ends this attempt's world can land just before it.
+  const stillValid = (instanceId: string, attempt: Opening) =>
+    paired.has(instanceId) && attempt.epoch === epoch;
+
+  const setRoute = (
+    instanceId: string,
+    attempt: Opening,
+    entry: MeshRouteEntry,
+    replacing?: BearerConnectionRegistration,
+  ) =>
     SubscriptionRef.update(routes, (current) =>
-      paired.has(instanceId) ? new Map(current).set(instanceId, entry) : current,
+      stillValid(instanceId, attempt) &&
+      (replacing === undefined || current.get(instanceId)?.registration === replacing)
+        ? new Map(current).set(instanceId, entry)
+        : current,
     );
 
   /** Opens one server's route, retrying until the attempt's `burstUntil`. */
@@ -191,12 +207,12 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       };
       if (Exit.isSuccess(result)) {
         settle();
-        yield* setRoute(instanceId, {
+        yield* setRoute(instanceId, attempt, {
           registration: result.value.registration,
           refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
         });
         yield* source.updateLaunchServers((current) =>
-          paired.has(instanceId)
+          stillValid(instanceId, attempt)
             ? rememberLaunchServer(current, instanceId, result.value.alwaysOn)
             : current,
         );
@@ -214,15 +230,22 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         // for at the next launch; it is remembered again when its route opens.
         if (denied || burstUntil !== undefined) {
           yield* source.updateLaunchServers((current) =>
-            keepLaunchServers(current, (id) => id !== instanceId),
+            stillValid(instanceId, attempt)
+              ? keepLaunchServers(current, (id) => id !== instanceId)
+              : current,
           );
         }
         // A failed reopen keeps the route it had until the next one is due.
         if (cached !== undefined) {
-          yield* setRoute(instanceId, {
-            registration: cached.registration,
-            refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
-          });
+          yield* setRoute(
+            instanceId,
+            attempt,
+            {
+              registration: cached.registration,
+              refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
+            },
+            cached.registration,
+          );
         }
         return;
       }
@@ -234,8 +257,11 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         );
         attempt.wake = undefined;
       }
+      // A server that just became reachable starts the backoff again.
+      retryMs = attempt.retryNow
+        ? MESH_ROUTE_BURST_RETRY_MIN_MS
+        : Math.min(retryMs * 2, MESH_ROUTE_BURST_RETRY_MAX_MS);
       attempt.retryNow = false;
-      retryMs = Math.min(retryMs * 2, MESH_ROUTE_BURST_RETRY_MAX_MS);
     }
   });
 
@@ -243,7 +269,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     server: MeshPairedServer,
     burstUntil: number | undefined,
   ) {
-    const attempt: Opening = { burstUntil, wake: undefined, retryNow: false };
+    const attempt: Opening = { burstUntil, wake: undefined, retryNow: false, epoch };
     opening.set(server.instanceId, attempt);
     attempt.fiber = yield* open(server, attempt).pipe(
       Effect.ensuring(
@@ -266,6 +292,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
   const follow = Effect.fnUntraced(function* (status: MeshStatus) {
     // A helper that is restarting lists no servers; that is not the pairings being forgotten.
     if (!status.available) {
+      epoch += 1;
       yield* stop(() => false);
       previous = status;
       return;
@@ -283,6 +310,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       keepLaunchServers(current, (instanceId) => canConnect && paired.has(instanceId)),
     );
     if (!helperOnline(status)) {
+      epoch += 1;
       previous = status;
       return;
     }
@@ -323,6 +351,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       const update = yield* Effect.exit(source.waitStatus(afterSeq));
       if (Exit.isFailure(update)) {
         // An open in flight would write its old route back after this.
+        epoch += 1;
         yield* stop(() => false);
         // This machine's server may have restarted with new forward ports: reopen every route.
         yield* SubscriptionRef.update(
@@ -347,7 +376,9 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     /** The registrations to show now. */
     registrations: SubscriptionRef.get(routes).pipe(Effect.map(registrationsOf)),
     /** Each time the registrations change. */
+    // The first emission replays the current routes, which the caller's own poll reads.
     changes: SubscriptionRef.changes(routes).pipe(
+      Stream.drop(1),
       Stream.map(registrationsOf),
       Stream.changesWith(Equal.equals),
       Stream.as(undefined),
