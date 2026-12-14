@@ -692,31 +692,32 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Seals again where the recipients moved, and seals accounts this machine shared before pairing. */
+  /** Seals again where the recipients moved, and seals accounts this machine holds but never sealed. */
   const resealLocked = Effect.gen(function* () {
     const authority = yield* policy.authority;
     if (!(yield* shareable(authority))) return false;
     const recipients = [...(yield* recipientsOf(authority)).keys()].sort();
-    // A head from another machine means the account is already sealed; only its holder reseals it.
-    const heads = yield* sql<{
-      readonly account_id: string;
-      readonly author: string;
-      readonly envelope_json: string;
-    }>`
-      SELECT account_id, author, envelope_json FROM secret_heads WHERE group_id = ${authority.group}
+    const heads = yield* sql<{ readonly account_id: string; readonly envelope_json: string }>`
+      SELECT account_id, envelope_json FROM secret_heads WHERE group_id = ${authority.group} AND author = ${me}
     `;
     const sealed = new Set<string>();
     const due: Array<AccountId> = [];
     for (const head of heads) {
       sealed.add(head.account_id);
-      if (head.author !== me) continue;
       const envelope = decodeEnvelopeJson(head.envelope_json);
       if (!isAccountId(head.account_id) || Exit.isFailure(envelope)) continue;
       const current = envelope.value.recipients.map((recipient) => recipient.instanceId).sort();
       if (canonicalJson(current) !== canonicalJson(recipients)) due.push(head.account_id);
     }
+    const holders = new Map(
+      (yield* sql<{ readonly account_id: string; readonly lease_json: string }>`
+        SELECT account_id, lease_json FROM secret_leases WHERE group_id = ${authority.group}
+      `).map((row) => [row.account_id, parseStored<FleetLease>(row.lease_json).holder]),
+    );
     for (const entry of (yield* accounts.snapshot).values()) {
-      if (entry.origin !== me || sealed.has(entry.accountId)) continue;
+      // Only the lease holder seals; before any lease is known, the machine the account came from.
+      if ((holders.get(entry.accountId) ?? entry.origin) !== me || sealed.has(entry.accountId))
+        continue;
       if (entry.fields === undefined || FLEET_SECRET_ACCOUNT_KINDS[entry.fields.kind] === undefined)
         continue;
       if ((yield* withdrawalOf(authority.group, entry.accountId)) !== undefined) continue;

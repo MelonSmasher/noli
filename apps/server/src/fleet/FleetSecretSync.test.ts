@@ -456,6 +456,21 @@ it.effect("a sign-in on a non-holder takes the lease, and the old holder keeps a
       assert.deepStrictEqual(received.data.tokens, { access_token: "access-b", refresh_token: "" });
       // The old holder's renewal no longer seals.
       assert.isFalse(yield* a!.sync.publish(HARNESS));
+
+      // A takes the lease back over; the head is still B's, so A seals it again as the holder.
+      assert.isTrue(
+        yield* a!.sync.takeOver(HARNESS, {
+          expiresMs: 60_000,
+          unreachableSince: new Map([[b!.identity.author, 0]]),
+          monotonicMs: FleetLease.FLEET_LEASE_TTL_MS + 1,
+        }),
+      );
+      const restarted = yield* a!.reopen;
+      yield* join(restarted, [b!]);
+      yield* exchange(restarted, b!);
+      const head = yield* headEnvelope(b!, HARNESS);
+      assert.strictEqual(head.author, a!.identity.author);
+      assert.strictEqual(head.version.epoch, 3);
     }),
   ),
 );
