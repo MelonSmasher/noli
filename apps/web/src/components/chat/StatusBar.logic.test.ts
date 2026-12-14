@@ -89,6 +89,29 @@ describe("deriveStatusBarModel", () => {
     expect(model.model?.entry?.instanceId).toBe(personal.instanceId);
     expect(model.model?.label).toBe("Claude Opus");
     expect(model.effort).toMatchObject({ current: "high", label: "High", auto: true });
+    // Two accounts of one provider: the bar names the one that ran.
+    expect(model.model?.showAccount).toBe(true);
+    // Auto on the scale would shift every level's fill.
+    expect(model.effort?.descriptor.options.map((option) => option.id)).toEqual([
+      "low",
+      "medium",
+      "high",
+    ]);
+  });
+
+  it("credits Auto only when it chose the level", () => {
+    const run = (reason: "judged" | "disabled") => ({
+      providerInstanceId: work.instanceId,
+      modelSelection: {
+        instanceId: work.instanceId,
+        model: "claude-opus",
+        options: [{ id: "effort", value: "auto" }],
+      },
+      autoEffort: { optionId: "effort", level: "medium", reason },
+    });
+    expect(deriveStatusBarModel(input({ run: run("judged") })).effort?.auto).toBe(true);
+    // Auto effort off for the harness: the default stood in.
+    expect(deriveStatusBarModel(input({ run: run("disabled") })).effort?.auto).toBe(false);
   });
 
   it("puts a question for the user ahead of work, and drops the clock once idle", () => {
@@ -102,10 +125,17 @@ describe("deriveStatusBarModel", () => {
         run: {
           providerInstanceId: work.instanceId,
           modelSelection: { instanceId: work.instanceId, model: "claude-opus" },
+          // A plan run whose implementation never ran stays the latest run.
+          prewalk: {
+            phase: "plan",
+            from: { instanceId: work.instanceId, model: "claude-opus" },
+            into: { instanceId: work.instanceId, model: "claude-opus" },
+          },
         },
       }),
     );
     expect(idle.activity).toBe("idle");
+    expect(idle.model?.prewalk).toBeNull();
     expect(idle.workStartedAt).toBeNull();
     // The last run still names the model, at its default effort.
     expect(idle.model?.entry?.instanceId).toBe(work.instanceId);

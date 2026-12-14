@@ -283,7 +283,7 @@ const KEYBINDING_GROUPS = [
   {
     id: "appearance",
     title: msg("Appearance"),
-    prefixes: ["theme", "appearance", "themeEditor"],
+    prefixes: ["theme", "appearance", "themeEditor", "statusBar"],
   },
   { id: "scripts", title: msg("Project scripts"), prefixes: ["script"] },
 ] as const;

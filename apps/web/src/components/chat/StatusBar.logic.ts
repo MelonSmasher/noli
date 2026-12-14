@@ -8,9 +8,13 @@ import type {
 import { toServerClock } from "@noli/client-runtime/clock";
 import type { ContextWindowSnapshot } from "@noli/client-runtime/state/context-window";
 import { getDescriptorStringValue, isReasoningSelect } from "@noli/client-runtime/model-traits";
-import { getProviderOptionCurrentLabel, getProviderOptionDescriptors } from "@noli/shared/model";
+import {
+  getProviderOptionCurrentLabel,
+  getProviderOptionDescriptors,
+  resolveSelectableModel,
+} from "@noli/shared/model";
 
-import type { ProviderInstanceEntry } from "../../providerInstances";
+import { type ProviderInstanceEntry, shouldShowInstanceBadge } from "../../providerInstances";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 
@@ -43,6 +47,8 @@ export interface StatusBarModel {
   readonly model: {
     readonly label: string;
     readonly entry: ProviderInstanceEntry | null;
+    /** Another account of the same provider exists, so the bar names this one. */
+    readonly showAccount: boolean;
     readonly prewalk: "plan" | "implement" | null;
     readonly fallback: boolean;
   } | null;
@@ -67,6 +73,10 @@ function resolveActivity(input: StatusBarInput): StatusBarActivity {
   if (input.isWorking) return "working";
   return input.backgroundPending ? "waiting" : "idle";
 }
+
+const AUTO_LEVEL = "auto";
+/** The other reasons mean the model's default stood in, not a level Auto chose. */
+const AUTO_CHOSE = new Set(["judged", "capped", "auto_model_first_turn"]);
 
 /** Auto effort is sent as the level the judge chose; show that level, not "auto". */
 function effectiveOptions(
@@ -118,14 +128,16 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
   let model: StatusBarModel["model"] = null;
   let effort: StatusBarModel["effort"] = null;
   if (selection) {
-    const known = entry?.models.find(
-      (candidate) =>
-        candidate.slug === selection.model || candidate.aliases?.includes(selection.model),
-    );
+    const slug = entry
+      ? resolveSelectableModel(entry.driverKind, selection.model, entry.models)
+      : null;
+    const known = entry?.models.find((candidate) => candidate.slug === slug);
     model = {
       label: known ? getTriggerDisplayModelName(known, entry?.driverKind) : selection.model,
       entry,
-      prewalk: input.run?.prewalk?.phase ?? null,
+      showAccount: entry !== null && shouldShowInstanceBadge(entry, input.entries),
+      // A plan run whose implementation never ran stays the latest run; idle, it plans nothing.
+      prewalk: activity === "idle" ? null : (input.run?.prewalk?.phase ?? null),
       fallback: input.run?.fallback !== undefined,
     };
     if (entry) {
@@ -138,10 +150,17 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
       const current = getDescriptorStringValue(descriptor);
       if (descriptor && current !== null) {
         effort = {
-          descriptor,
+          // Auto is not a step on the scale; leaving it in would shift every level's fill.
+          descriptor: {
+            ...descriptor,
+            options: descriptor.options.filter((option) => option.id !== AUTO_LEVEL),
+          },
           current,
           label: getProviderOptionCurrentLabel(descriptor) ?? current,
-          auto: autoEffort?.level !== undefined,
+          auto:
+            autoEffort?.level !== undefined &&
+            AUTO_CHOSE.has(autoEffort.reason) &&
+            current !== AUTO_LEVEL,
         };
       }
     }

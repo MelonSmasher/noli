@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@noli/contracts";
 import { useGT } from "gt-react";
+import { use } from "react";
 import { ChevronUpIcon, ClockIcon, FootprintsIcon } from "lucide-react";
 
 import { brailleDots, BRAILLE_CELL } from "~/brand/braille";
@@ -9,6 +10,7 @@ import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { BrailleSpinner } from "../motion/BrailleSpinner";
+import { HiddenThreadContext } from "./backgroundThread";
 import { EffortBrain } from "../motion/EffortBrain";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -53,15 +55,18 @@ function ActivitySegment(props: {
         ? gt({ context: "thread status" })`Waiting`
         : gt({ context: "thread status" })`Idle`;
   const startedAt = props.workStartedAt;
+  // A thread kept mounted behind another view holds its clock still, like its spinner.
+  const hidden = use(HiddenThreadContext);
   return (
     <SharedTooltipTrigger
       label={label}
       render={
         <span
-          role="status"
+          role="group"
+          tabIndex={0}
           aria-label={label}
           data-status-bar-activity={props.activity}
-          className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap text-primary @max-[40rem]:px-1.5"
+          className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap text-primary outline-none focus-visible:bg-accent @max-[40rem]:px-1.5"
         />
       }
     >
@@ -77,11 +82,12 @@ function ActivitySegment(props: {
       )}
       {startedAt !== null ? (
         <span
+          role="timer"
           data-status-bar-clock
           className="text-foreground/80"
           ref={tickTextContent(
             (nowMs) => formatStatusBarClock(startedAt, props.environmentId, nowMs),
-            true,
+            !hidden,
           )}
         />
       ) : null}
@@ -100,6 +106,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
       label={tooltip}
       render={
         <span
+          role="group"
           tabIndex={0}
           aria-label={tooltip}
           className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:px-1.5"
@@ -123,13 +130,24 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
       : model.fallback
         ? gt`Model: ${{ model: model.label }}, moved here by fallback`
         : gt`Model: ${{ model: model.label }}`;
+  const account = model.showAccount ? (model.entry?.displayName ?? null) : null;
   return (
     <SharedTooltipTrigger
-      label={tooltip}
+      label={
+        account === null ? (
+          tooltip
+        ) : (
+          <span className="flex flex-col">
+            <span>{tooltip}</span>
+            <span className="text-muted-foreground">{account}</span>
+          </span>
+        )
+      }
       render={
         <span
+          role="group"
           tabIndex={0}
-          aria-label={tooltip}
+          aria-label={account === null ? tooltip : `${tooltip} (${account})`}
           data-status-bar-model
           className={cn(
             "relative flex h-full min-w-0 shrink items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:px-1.5",
@@ -146,8 +164,11 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
           accentColor={model.entry.accentColor}
           acpRegistryAgentId={model.entry.acpRegistryAgentId}
           acpRegistryIconUrl={model.entry.acpRegistryIconUrl}
+          showBadge={model.showAccount}
           className="size-3.5"
           iconClassName="size-3.5"
+          indicatorBackground="var(--background)"
+          badgeClassName="right-[-0.25rem] bottom-[-0.25rem] h-2.5 min-w-2.5 px-0.5 text-5xs"
         />
       ) : null}
       <span className="min-w-0 truncate">{model.label}</span>
@@ -159,11 +180,13 @@ function ContextMeter({ context }: { readonly context: NonNullable<StatusBarMode
   const locale = useFormattingLocale();
   return (
     <>
-      {context.percent !== null ? <span>{context.percent}%</span> : null}
+      {context.percent !== null ? (
+        <span>{(context.percent / 100).toLocaleString(locale, { style: "percent" })}</span>
+      ) : null}
       {context.percent !== null ? (
         <span
           aria-hidden
-          className="relative h-[3px] max-w-48 min-w-12 flex-1 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
+          className="relative h-[3px] max-w-48 min-w-12 flex-1 rounded-full @max-[30rem]:hidden bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
         >
           {context.percent > 0 ? (
             <span
@@ -186,7 +209,7 @@ function ContextMeter({ context }: { readonly context: NonNullable<StatusBarMode
           ) : null}
         </span>
       ) : null}
-      <span>
+      <span className="min-w-0 truncate">
         {formatContextWindowTokens(context.usedTokens, locale)}
         {context.maxTokens !== null
           ? ` / ${formatContextWindowTokens(context.maxTokens, locale)}`
@@ -221,7 +244,7 @@ function ContextSegment(props: {
     return (
       <SharedTooltipTrigger
         label={tooltip}
-        render={<span tabIndex={0} aria-label={tooltip} className={className} />}
+        render={<span role="group" tabIndex={0} aria-label={tooltip} className={className} />}
       >
         <ContextMeter context={context} />
       </SharedTooltipTrigger>
@@ -278,7 +301,7 @@ export function StatusBar(props: {
     <footer
       aria-label={gt`Thread status bar`}
       data-status-bar
-      className="@container flex h-7 shrink-0 items-center overflow-hidden border-t border-border/60 bg-background font-mono text-xs font-medium text-muted-foreground tabular-nums"
+      className="@container box-content flex h-7 shrink-0 items-center pb-safe overflow-hidden border-t border-border/60 bg-background font-mono text-xs font-medium text-muted-foreground tabular-nums"
     >
       <ActivitySegment
         activity={model.activity}
