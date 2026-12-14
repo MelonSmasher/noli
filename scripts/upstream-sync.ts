@@ -165,14 +165,26 @@ const openSync = (): string | undefined => {
   return current.startsWith("refs/heads/next/sync-") ? current : undefined;
 };
 
-/** Step 6: merges `ref` into a new branch cut from staging in the sync worktree. */
-const mergeIntoBranch = (branch: string, ref: string, tag: string, rerere: boolean) => {
+const refuseOpenSync = () => {
   const open = openSync();
   if (open !== undefined) {
     throw new Error(
       `${SYNC_TREE} holds ${open}, a sync in progress; land it, then \`git checkout --detach\` there and delete the branch`,
     );
   }
+};
+
+/** True when stable tag `a` names an older release than `b`. */
+const olderThan = (a: string, b: string) => {
+  const parts = (tag: string) => tag.slice(1).split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  const at = x.findIndex((part, index) => part !== y[index]);
+  return at !== -1 && (x[at] ?? 0) < (y[at] ?? 0);
+};
+
+/** Step 6: merges `ref` into a new branch cut from staging in the sync worktree. */
+const mergeIntoBranch = (branch: string, ref: string, tag: string, rerere: boolean) => {
+  refuseOpenSync();
   if (gitSucceeds(["rev-parse", "-q", "--verify", `refs/heads/${branch}`])) {
     throw new Error(`branch ${branch} already exists; finish it or delete it first`);
   }
@@ -333,6 +345,7 @@ const requirePromoted = (anyway: boolean) => {
 
 const syncStable = async (tag: string, options: { promote: boolean; anyway: boolean }) => {
   if (!isStableTag(tag)) throw new Error(`${tag} is not a stable tag (vX.Y.Z)`);
+  refuseOpenSync();
   fetchFork();
   // Step 5 first, so that a stop leaves both upstream branches where they were.
   if (options.promote) requirePromoted(options.anyway);
@@ -348,6 +361,7 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
     );
   }
   const tip = tagOf(STABLE);
+  if (olderThan(tag, tip)) throw new Error(`${tag} is older than ${tip}, the last release taken`);
   const previous = tip === tag ? tagOf(`${STABLE}^`) : tip;
 
   // Step 2: import.
