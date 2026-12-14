@@ -1,7 +1,8 @@
 /**
  * Renews sign-ins before their access tokens expire, the one place a refresh token is used. A
  * replicated account is renewed only by its refresh lease holder (plan §6.2); the others keep an
- * access-only copy and take the lease over only under the §6.2 rule.
+ * access-only copy and take the lease over only from a holder that fails them for longer than the
+ * lease: unreachable, or letting their copy expire.
  */
 import {
   type AccountId,
@@ -111,6 +112,12 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
   const transient = (detail: string) => (cause: unknown) =>
     new AccountRefreshError({ reason: "transient", detail, cause });
 
+  // When this machine first found each account's copy expired, for that holder and expiry.
+  const expiredCopies = new Map<
+    AccountId,
+    { readonly holder: string; readonly expiresMs: number; readonly since: number }
+  >();
+
   /**
    * For an account another machine holds the lease of: when to look again, or undefined once this
    * machine took the lease over and the vault holds the full record to renew.
@@ -127,29 +134,41 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
     const expiresAt = harness.expiresAt(sealed.value);
     sealed.value.fill(0);
     if (expiresAt === null) return { _tag: "idle" } satisfies Attempt;
-    const untilPull = expiresAt - FleetLease.FLEET_LEASE_PULL_MS - (yield* Clock.currentTimeMillis);
+    const wallNow = yield* Clock.currentTimeMillis;
+    const untilPull = expiresAt - FleetLease.FLEET_LEASE_PULL_MS - wallNow;
     if (untilPull > 0) return { _tag: "wait", millis: untilPull } satisfies Attempt;
     const now = yield* monotonicMs;
     // A holder never reached since this process started counts as unreachable from now.
     if (!lastExchange.has(holder)) {
       reachability = FleetLease.markFleetHolderUnreachable(reachability, holder, now);
     }
-    const since = reachability.unreachableSince.get(holder);
-    if (since === undefined) {
-      return { _tag: "wait", millis: Duration.toMillis(MAX_BACKOFF) } satisfies Attempt;
+    // A reachable holder that let this copy expire is failing too. The count starts at this
+    // process's first look, so a machine back from sleep gives the renewal time to arrive.
+    let expiredSince: number | undefined;
+    if (expiresAt <= wallNow) {
+      const seen = expiredCopies.get(accountId);
+      expiredSince = seen?.holder === holder && seen.expiresMs === expiresAt ? seen.since : now;
+      expiredCopies.set(accountId, { holder, expiresMs: expiresAt, since: expiredSince });
     }
+    const since = FleetLease.fleetHolderFailingSince(reachability, holder, {
+      expiresMs: expiresAt,
+      now: wallNow,
+      expiredSince,
+    });
+    if (since === undefined) return { _tag: "wait", millis: expiresAt - wallNow } satisfies Attempt;
     const untilTakeover = since + FleetLease.FLEET_LEASE_TTL_MS + 1 - now;
     if (untilTakeover > 0) return { _tag: "wait", millis: untilTakeover } satisfies Attempt;
     const claimed = yield* secretSync
       .takeOver(accountId, {
         expiresMs: expiresAt,
         unreachableSince: reachability.unreachableSince,
+        expiredSince,
         monotonicMs: now,
       })
       .pipe(Effect.mapError(transient("Could not take over the account's refresh lease.")));
-    return claimed
-      ? undefined
-      : ({ _tag: "wait", millis: Duration.toMillis(MAX_BACKOFF) } satisfies Attempt);
+    if (!claimed) return { _tag: "wait", millis: Duration.toMillis(MAX_BACKOFF) } satisfies Attempt;
+    expiredCopies.delete(accountId);
+    return undefined;
   });
 
   /** One look at the account's record: refresh it if due, else say when it will be. */
@@ -250,14 +269,18 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
   const eligible = (account: AccountRecord) =>
     account.state === "ready" ? byKind.get(account.kind) : undefined;
 
-  const reconcile = Effect.fnUntraced(function* (list: ReadonlyArray<AccountRecord>) {
+  const reconcile = Effect.fnUntraced(function* (
+    list: ReadonlyArray<AccountRecord>,
+    group: string | null,
+  ) {
     const seen = new Set<AccountId>();
     for (const account of list) {
       const harness = eligible(account);
       if (harness === undefined) continue;
       seen.add(account.id);
-      // A new credential (a sign-in, a rotation, a fleet install) is re-read from the start.
-      const key = `${account.kind}:${account.credentialGeneration}`;
+      // A new credential (a sign-in, a rotation, a fleet install) is re-read from the start, and
+      // so is every account when the fleet changes: until it joins, each reads as this machine's.
+      const key = `${account.kind}:${account.credentialGeneration}:${group ?? ""}`;
       if (followed.get(account.id) === key) continue;
       followed.set(account.id, key);
       yield* FiberMap.run(fibers, account.id, follow(account.id, harness));
@@ -269,7 +292,24 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
     }
   });
 
-  yield* accounts.changes.pipe(Stream.runForEach(reconcile), Effect.forkScoped);
+  let latest: { list: ReadonlyArray<AccountRecord>; group: string | null } = {
+    list: [],
+    group: null,
+  };
+  yield* Stream.merge(
+    accounts.changes.pipe(Stream.map((list) => ({ list }))),
+    fleetSync.statusChanges.pipe(
+      Stream.map((status) => status.group),
+      Stream.changes,
+      Stream.map((group) => ({ group })),
+    ),
+  ).pipe(
+    Stream.runForEach((change) => {
+      latest = { ...latest, ...change };
+      return reconcile(latest.list, latest.group);
+    }),
+    Effect.forkScoped,
+  );
 
   const refreshIfDue: AccountRefresher["Service"]["refreshIfDue"] = Effect.fn(
     "AccountRefresher.refreshIfDue",

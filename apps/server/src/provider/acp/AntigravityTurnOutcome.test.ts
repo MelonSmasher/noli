@@ -141,6 +141,10 @@ const STREAM_UNEXPECTED_EOF_ERROR = Buffer.from(
 const STREAM_IDLE_TIMEOUT_ERROR = Buffer.from(
   "API error (attempt 1): request failed: stream idle timeout (5m0s): context deadline exceeded2(5a73b415-4a99-488e-8134-6f9bbc556d6f-213",
 );
+// A session whose access-only token expired before a renewed one reached it.
+const EXPIRED_TOKEN_ERROR = errorPayload(
+  'generating and executing: request failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse": oauth2: token expired and refresh token is not set',
+);
 const UNKNOWN_INTERNAL_ERROR = errorPayload("unexpected planner state transition");
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
@@ -412,6 +416,21 @@ describe("watchAntigravityPromptOutcome", () => {
           }),
           resumeWith: "continue",
         },
+      );
+      // An expired access token is the account's sign-in, so renewal resume and fallback take it.
+      assert.deepEqual(
+        yield* turn([
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, EXPIRED_TOKEN_ERROR],
+        ]),
+        reusable({
+          class: "permission_error",
+          reason: "auth",
+          message:
+            "Antigravity's Google sign-in expired before it was renewed. Retry, or sign in again.",
+          code: "TOKEN_EXPIRED",
+          retryable: true,
+        }),
       );
       // Unrecognized non-HTTP errors still fall back to a generic non-auto-resuming provider error.
       assert.deepEqual(

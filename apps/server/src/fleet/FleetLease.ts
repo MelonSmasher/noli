@@ -84,9 +84,28 @@ export const markFleetHolderUnreachable = (
     : { ...book, unreachableSince: new Map(book.unreachableSince).set(holder, monotonicMs) };
 
 /**
+ * Since when `holder` has failed this machine, on the monotonic clock: unreachable, or reachable
+ * but leaving this machine's copy of the credential expired, unrenewed since `expiredSince`.
+ */
+export const fleetHolderFailingSince = (
+  book: FleetLeaseBook,
+  holder: string,
+  input: {
+    readonly expiresMs: number;
+    readonly now: number;
+    readonly expiredSince?: number | undefined;
+  },
+): number | undefined => {
+  const unreachable = book.unreachableSince.get(holder);
+  const expired = input.expiresMs <= input.now ? input.expiredSince : undefined;
+  if (unreachable === undefined) return expired;
+  return expired === undefined ? unreachable : Math.min(unreachable, expired);
+};
+
+/**
  * The next-epoch lease `local` may claim, or `undefined`. Allowed only when another machine holds
- * the lease, it has been unreachable for strictly more than the lease duration, and the credential
- * expires within the pull window (inclusive).
+ * the lease, it has failed this machine for strictly more than the lease duration, and the
+ * credential expires within the pull window (inclusive).
  */
 export const fleetLeaseTakeover = (
   book: FleetLeaseBook,
@@ -96,11 +115,12 @@ export const fleetLeaseTakeover = (
     readonly expiresMs: number;
     readonly now: number;
     readonly monotonicMs: number;
+    readonly expiredSince?: number | undefined;
   },
 ): FleetLease | undefined => {
   const lease = book.leases.get(input.accountId);
   if (lease === undefined) return undefined;
-  const since = book.unreachableSince.get(lease.holder);
+  const since = fleetHolderFailingSince(book, lease.holder, input);
   if (
     since === undefined ||
     lease.holder === input.local ||

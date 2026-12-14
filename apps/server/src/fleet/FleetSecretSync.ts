@@ -174,14 +174,16 @@ export class FleetSecretSync extends Context.Service<
       accountId: AccountId,
     ) => Effect.Effect<Option.Option<Uint8Array>, SqlError.SqlError>;
     /**
-     * Claims the lease from a holder unreachable for longer than the lease (§6.2), with the
-     * credential this close to expiry, and keeps the full record in the vault to renew it.
+     * Claims the lease from a holder that failed this machine for longer than the lease (§6.2):
+     * unreachable, or leaving its copy expired since `expiredSince`. The credential must be this
+     * close to expiry; the full record goes into the vault to renew it.
      */
     readonly takeOver: (
       accountId: AccountId,
       input: {
         readonly expiresMs: number;
         readonly unreachableSince: ReadonlyMap<string, number>;
+        readonly expiredSince?: number | undefined;
         readonly monotonicMs: number;
       },
     ) => Effect.Effect<boolean, FleetSecretSyncError>;
@@ -1061,6 +1063,7 @@ const make = Effect.gen(function* () {
               expiresMs: input.expiresMs,
               now: yield* Clock.currentTimeMillis,
               monotonicMs: input.monotonicMs,
+              expiredSince: input.expiredSince,
             },
           );
           if (claim === undefined) return false;
