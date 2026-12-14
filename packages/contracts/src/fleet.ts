@@ -141,6 +141,7 @@ export const FLEET_PORTABLE_CLIENT_SETTINGS = [
   "toolCallVisibility",
   "screenReaderAnnouncements",
   "screenReaderWindowTitle",
+  "statusBarEnabled",
   "threadDetailsUsageEnabled",
   "threadDetailsItems",
   "threadDetailsOrder",

@@ -382,6 +382,8 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+import { StatusBar } from "./chat/StatusBar";
+import { deriveStatusBarModel } from "./chat/StatusBar.logic";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -1799,6 +1801,28 @@ export default function ChatView(props: ChatViewProps) {
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
     runlessWorkStartedAt;
+  const statusBarEnabled = useClientSettings((settings) => settings.statusBarEnabled);
+  const statusBarRunId = activeActivityRun?.runId ?? null;
+  const statusBarModel =
+    statusBarEnabled && !embedded
+      ? deriveStatusBarModel({
+          isWorking,
+          // Secret requests and user-action waits only show on the shell.
+          needsUser:
+            pendingApprovals.length > 0 ||
+            pendingUserInputs.length > 0 ||
+            activeThreadShell?.hasPendingUserInput === true,
+          backgroundPending: pendingBackgroundTasks.length > 0,
+          workStartedAt: activeWorkStartedAt,
+          run:
+            statusBarRunId === null
+              ? null
+              : (serverProjection?.runs.findLast((run) => run.id === statusBarRunId) ?? null),
+          entries: providerInstanceEntries,
+          contextWindow: activeContextWindow,
+        })
+      : null;
+  const statusBarShown = statusBarModel !== null;
   // Until the server has the run, a send shows the provider it is starting, not the thinking brain.
   const dispatchedProviderEntry =
     providerInstanceEntries.find((entry) => entry.instanceId === localDispatchProviderInstanceId) ??
@@ -4537,7 +4561,12 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     <div
                       aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      className={
+                        // The status bar below takes the bottom safe area when it shows.
+                        statusBarShown
+                          ? "h-4 sm:h-5"
+                          : "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      }
                     />
                   </div>
                 </div>
@@ -4665,6 +4694,15 @@ export default function ChatView(props: ChatViewProps) {
         )}
         {activeThreadRef && !embedded ? (
           <RightPanelTerminalReconciler threadRef={activeThreadRef} />
+        ) : null}
+        {statusBarShown && statusBarModel ? (
+          <StatusBar
+            model={statusBarModel}
+            environmentId={environmentId}
+            onCompact={compactThreadUnavailable ? null : onComposerCompactContextStable}
+            compactDisabled={compactDisabled}
+            offscreen={rightPanelMaximized}
+          />
         ) : null}
       </div>
 

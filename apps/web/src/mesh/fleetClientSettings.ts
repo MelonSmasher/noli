@@ -211,6 +211,7 @@ const CLIENT_SETTING_ROWS: Readonly<Record<string, readonly FleetPortableClientS
   "tool-call-visibility": ["toolCallVisibility"],
   "screen-reader-announcements": ["screenReaderAnnouncements"],
   "screen-reader-window-title": ["screenReaderWindowTitle"],
+  "status-bar": ["statusBarEnabled"],
   "thread-details-items": ["threadDetailsItems", "threadDetailsOrder", "threadDetailsUsageEnabled"],
   "sidebar-row-layout": ["sidebarRowLayout"],
   "working-shelf": ["sidebarWorkingShelfEnabled"],

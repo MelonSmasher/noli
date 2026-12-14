@@ -10,6 +10,7 @@ import { ComposerHandleContext } from "../composerHandleContext";
 import { OwnerWindowContext } from "../lib/ownerWindow";
 import { moveWorkspaceFocus, startWorkspaceFocusIn } from "../lib/workspaceFocus";
 import { usePanelAnimationSettings } from "../panelAnimations";
+import { toggleStatusBarCommand } from "../shortcuts/commandPaletteCommands";
 import type { AppRouter } from "../router";
 import {
   type CommandHandlers,
@@ -90,6 +91,8 @@ function startPopoutWindow(view: Window): () => void {
     event.stopPropagation();
     dispatchPreviewAction("toggle-panel", view);
   };
+  // A setting, not a main-window place, so it toggles here without raising the main window.
+  commands["statusBar.toggle"] = toggleStatusBarCommand;
   const moveFocus = (direction: 1 | -1) => (event: KeyboardEvent) => {
     if (event.isComposing) return false;
     event.preventDefault();
