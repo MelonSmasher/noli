@@ -46,7 +46,7 @@ export function meshLastSeen(
 
 /**
  * Whether a paired server is reachable. Its server's presence counts an answer that came after
- * the latest discovery pass; without it (loading, or an older server) only discovery decides.
+ * discovery last saw it online; without it (loading, or an older server) only discovery decides.
  */
 export function meshServerReachOf(
   status: MeshStatus,
@@ -54,7 +54,7 @@ export function meshServerReachOf(
   instanceId: string,
 ): MeshServerReach {
   const reach = meshServerReach(status, instanceId);
-  if (reach !== "offline") return reach;
+  if (reach !== "offline" && reach !== "unknown") return reach;
   return presence?.servers.find((server) => server.instanceId === instanceId)?.reachable ?? reach;
 }
 

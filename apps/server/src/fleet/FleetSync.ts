@@ -389,8 +389,25 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // A pass's own requests reach the servers it asks, so reaches during one are only noted, and
+  // a server still unreachable after it was reached meanwhile by another request is asked again.
+  let exchanging = false;
+  const reachedDuringPass = new Set<string>();
+  const onReached = (instanceId: string) =>
+    Effect.suspend(() => {
+      if (exchanging) {
+        reachedDuringPass.add(instanceId);
+        return Effect.void;
+      }
+      return states.get(serverTransport(instanceId))?.problem === "unreachable"
+        ? wake
+        : Effect.void;
+    });
+
   const exchangeAll = exchangeLock.withPermits(1)(
     Effect.gen(function* () {
+      exchanging = true;
+      reachedDuringPass.clear();
       // Ledger rows wait for the next exchange; usage is not worth a wake of its own.
       const published = yield* usage.publishPending.pipe(
         Effect.catchCause((cause) =>
@@ -405,9 +422,15 @@ const make = Effect.gen(function* () {
           state.watcher = yield* watchServer(state).pipe(Effect.forkIn(scope));
         }
       }
-      yield* retryUnreachable;
+      exchanging = false;
+      const missed = [...reachedDuringPass].some(
+        (instanceId) => states.get(serverTransport(instanceId))?.problem === "unreachable",
+      );
+      reachedDuringPass.clear();
+      if (missed) yield* wake;
+      else yield* retryUnreachable;
       yield* publishStatus;
-    }),
+    }).pipe(Effect.ensuring(Effect.sync(() => (exchanging = false)))),
   );
 
   const serve: FleetSync["Service"]["serve"] = Effect.fn("FleetSync.serve")(
@@ -497,12 +520,7 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkIn(scope),
   );
-  yield* transport.reached.pipe(
-    Stream.runForEach((instanceId) =>
-      states.get(serverTransport(instanceId))?.problem === "unreachable" ? wake : Effect.void,
-    ),
-    Effect.forkIn(scope),
-  );
+  yield* transport.reached.pipe(Stream.runForEach(onReached), Effect.forkIn(scope));
   yield* wake.pipe(Effect.repeat(Schedule.spaced(FALLBACK_INTERVAL)), Effect.forkIn(scope));
   yield* Queue.take(wakes).pipe(
     Effect.andThen(exchangeAll),

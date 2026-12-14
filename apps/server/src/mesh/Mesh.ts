@@ -243,7 +243,10 @@ const make = Effect.gen(function* () {
           pairedServers = servers;
           runFork(ssh.prune);
         }
-        return SubscriptionRef.set(latest, { seq, status: toStatus(helper) });
+        const next = toStatus(helper);
+        return presence
+          .discovered(next)
+          .pipe(Effect.andThen(SubscriptionRef.set(latest, { seq, status: next })));
       }),
     );
   const follow = Effect.gen(function* () {

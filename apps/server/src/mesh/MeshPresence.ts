@@ -85,14 +85,12 @@ export class MeshPresence extends Context.Service<
      */
     readonly reconcile: (status: MeshStatus, since: number) => Effect.Effect<void>;
     /**
-     * Every controller and paired server in `status`, in its order, with what was observed.
-     * `statusMs` is when `status` arrived: a server that answered since is reachable, whatever
-     * that older discovery pass said.
+     * The helper published `status`. Notes since when each paired server has not been online in
+     * discovery: one that answered after that is reachable, whatever that pass said.
      */
-    readonly snapshot: (
-      status: MeshStatus,
-      statusMs: number,
-    ) => Effect.Effect<MeshPresenceSnapshot>;
+    readonly discovered: (status: MeshStatus) => Effect.Effect<void>;
+    /** Every controller and paired server in `status`, in its order, with what was observed. */
+    readonly snapshot: (status: MeshStatus) => Effect.Effect<MeshPresenceSnapshot>;
     /** Ticks after each change a snapshot could show. */
     readonly changes: Stream.Stream<number>;
     /** Waits for the saves queued so far. */
@@ -131,6 +129,11 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
   const version = yield* SubscriptionRef.make(0);
   const changed = SubscriptionRef.update(version, (current) => current + 1);
   const reachedHub = yield* PubSub.unbounded<string>();
+  // The helper's first status may hold a discovery pass from before this process started, so
+  // servers it lists as not online count from the start: an answer since then still wins.
+  const startedMs = yield* Clock.currentTimeMillis;
+  const notOnlineSince = new Map<string, number>();
+  let discoveredOnce = false;
 
   // Saves coalesce: one queued save writes every change made before it runs. The lock keeps
   // writes in order and lets shutdown wait for the one in flight.
@@ -270,7 +273,26 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
       return changed;
     });
 
-  const snapshot: MeshPresence["Service"]["snapshot"] = (status, statusMs) =>
+  const discovered: MeshPresence["Service"]["discovered"] = (status) =>
+    Effect.map(Clock.currentTimeMillis, (now) => {
+      if (!status.available || status.state !== "online") return;
+      const since = discoveredOnce ? now : startedMs;
+      discoveredOnce = true;
+      const paired = new Set<string>();
+      for (const server of status.servers) {
+        paired.add(server.instanceId);
+        if (meshServerReach(status, server.instanceId) === "online") {
+          notOnlineSince.delete(server.instanceId);
+        } else if (!notOnlineSince.has(server.instanceId)) {
+          notOnlineSince.set(server.instanceId, since);
+        }
+      }
+      for (const id of notOnlineSince.keys()) {
+        if (!paired.has(id)) notOnlineSince.delete(id);
+      }
+    });
+
+  const snapshot: MeshPresence["Service"]["snapshot"] = (status) =>
     Effect.sync(() => ({
       controllers: status.controllers.map((controller) => {
         const entry = entries.get(controller.controllerId);
@@ -290,7 +312,9 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
         return {
           instanceId: server.instanceId,
           reachable:
-            reach === "offline" && lastReachedMs !== null && lastReachedMs > statusMs
+            (reach === "offline" || reach === "unknown") &&
+            lastReachedMs !== null &&
+            lastReachedMs > (notOnlineSince.get(server.instanceId) ?? startedMs)
               ? "online"
               : reach,
           lastReachedMs,
@@ -326,6 +350,7 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
     reached: Stream.fromPubSub(reachedHub),
     revision: Effect.sync(() => revision),
     reconcile,
+    discovered,
     snapshot,
     changes: SubscriptionRef.changes(version),
     flush,
@@ -354,14 +379,13 @@ export const snapshots = (
     Stream.mapEffect((status) =>
       presence.revision.pipe(
         Effect.flatMap((since) => presence.reconcile(status, since)),
-        Effect.andThen(Clock.currentTimeMillis),
-        Effect.map((statusMs) => [status, statusMs] as const),
+        Effect.as(status),
       ),
     ),
     Stream.zipLatest(presence.changes),
     // Ingress connections come in bursts: a fleet POST opens and closes one.
     Stream.debounce("250 millis"),
-    Stream.mapEffect(([[status, statusMs]]) => presence.snapshot(status, statusMs)),
+    Stream.mapEffect(([status]) => presence.snapshot(status)),
     // The whole snapshot rather than deltas: at most 256 controllers keep it near 40 KB, and
     // it is sent only when a field changed.
     Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),

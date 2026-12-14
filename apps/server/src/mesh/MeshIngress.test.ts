@@ -121,12 +121,12 @@ it.live("an ingress connection is presence until it closes, then last seen", () 
       const leaving = yield* connectAs(paths.ingressPath, REVOKED);
       const staying = yield* connectAs(paths.ingressPath, KEPT);
       yield* Effect.addFinalizer(() => Effect.sync(() => staying.destroy()));
-      const connected = (yield* presence.snapshot(pairedStatus, 0)).controllers;
+      const connected = (yield* presence.snapshot(pairedStatus)).controllers;
       expect(connected.map((controller) => controller.connected)).toEqual([true, true]);
 
       leaving.destroy();
       const [gone, kept] = yield* presence.changes.pipe(
-        Stream.mapEffect(() => presence.snapshot(pairedStatus, 0)),
+        Stream.mapEffect(() => presence.snapshot(pairedStatus)),
         Stream.map((snapshot) => snapshot.controllers),
         Stream.filter((controllers) => controllers[0]?.connected === false),
         Stream.runHead,

@@ -138,7 +138,7 @@ describe("MeshPresence", () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const presence = yield* open;
-            const first = yield* presence.snapshot(status(), 0);
+            const first = yield* presence.snapshot(status());
             expect(
               first.controllers.every(
                 (controller) =>
@@ -155,7 +155,7 @@ describe("MeshPresence", () => {
 
             yield* presence.connected(PHONE);
             yield* presence.observe(PHONE, PIXEL);
-            expect(controllerIn(yield* presence.snapshot(status(), 0), PHONE)).toMatchObject({
+            expect(controllerIn(yield* presence.snapshot(status()), PHONE)).toMatchObject({
               role: "client_only",
               kind: "mobile",
               app: "Noli 1",
@@ -163,14 +163,14 @@ describe("MeshPresence", () => {
             });
             yield* presence.disconnected(PHONE);
             yield* presence.flush;
-            const closed = controllerIn(yield* presence.snapshot(status(), 0), PHONE);
+            const closed = controllerIn(yield* presence.snapshot(status()), PHONE);
             expect(closed?.connected).toBe(false);
             expect(closed?.lastSeenMs).not.toBeNull();
           }),
         );
 
         const restarted = yield* open;
-        const phone = controllerIn(yield* restarted.snapshot(status(), 0), PHONE);
+        const phone = controllerIn(yield* restarted.snapshot(status()), PHONE);
         expect(phone).toMatchObject({ role: "client_only", kind: "mobile", connected: false });
         expect(phone?.lastSeenMs).not.toBeNull();
       }),
@@ -186,7 +186,7 @@ describe("MeshPresence", () => {
         yield* visit(presence, PHONE);
         // An older client names its version but no kind.
         yield* visit(presence, PHONE, { kind: undefined, app: "Noli 1" });
-        expect(controllerIn(yield* presence.snapshot(status(), 0), PHONE)).toMatchObject({
+        expect(controllerIn(yield* presence.snapshot(status()), PHONE)).toMatchObject({
           role: "client_only",
           kind: "mobile",
           app: "Noli 1",
@@ -208,7 +208,7 @@ describe("MeshPresence", () => {
         yield* presence.observe(PHONE, PIXEL);
         yield* presence.flush;
         expect(yield* fs.exists(file)).toBe(false);
-        yield* presence.snapshot(status(), 0);
+        yield* presence.snapshot(status());
         yield* presence.reconcile(status(), yield* presence.revision);
         yield* presence.flush;
         expect(yield* fs.exists(file)).toBe(false);
@@ -239,7 +239,7 @@ describe("MeshPresence", () => {
         expect((yield* saved)?.controllers).toEqual({});
         const restarted = yield* open;
         expect(
-          (yield* restarted.snapshot(status(), 0)).controllers.every(
+          (yield* restarted.snapshot(status())).controllers.every(
             (controller) => controller.kind === null && controller.lastSeenMs === null,
           ),
         ).toBe(true);
@@ -256,7 +256,7 @@ describe("MeshPresence", () => {
           status({ available: false, controllers: [], servers: [], peers: [] }),
           yield* presence.revision,
         );
-        expect(controllerIn(yield* presence.snapshot(status(), 0), PHONE)?.kind).toBe("mobile");
+        expect(controllerIn(yield* presence.snapshot(status()), PHONE)?.kind).toBe("mobile");
       }),
     ),
   );
@@ -270,7 +270,7 @@ describe("MeshPresence", () => {
         yield* presence.reconcile(revoked(), yield* presence.revision);
         yield* presence.disconnected(PHONE);
         yield* presence.flush;
-        expect(controllerIn(yield* presence.snapshot(status(), 0), PHONE)).toMatchObject({
+        expect(controllerIn(yield* presence.snapshot(status()), PHONE)).toMatchObject({
           kind: null,
           lastSeenMs: null,
         });
@@ -290,7 +290,7 @@ describe("MeshPresence", () => {
           ),
         });
         yield* presence.reconcile(repaired, yield* presence.revision);
-        const phone = controllerIn(yield* presence.snapshot(repaired, 0), PHONE);
+        const phone = controllerIn(yield* presence.snapshot(repaired), PHONE);
         expect(phone).toMatchObject({ role: "client_only", kind: "mobile", app: "Noli 1" });
         expect(phone?.lastSeenMs).not.toBeNull();
       }),
@@ -307,7 +307,7 @@ describe("MeshPresence", () => {
         yield* presence.connected(PHONE);
         yield* presence.observe(PHONE, PIXEL);
         yield* presence.reconcile(beforePairing, since);
-        expect(controllerIn(yield* presence.snapshot(status(), 0), PHONE)).toMatchObject({
+        expect(controllerIn(yield* presence.snapshot(status()), PHONE)).toMatchObject({
           role: "client_only",
           kind: "mobile",
           connected: true,
@@ -315,7 +315,7 @@ describe("MeshPresence", () => {
 
         // Revoked later: a status read after the admission prunes it.
         yield* presence.reconcile(revoked(), yield* presence.revision);
-        expect(controllerIn(yield* presence.snapshot(status(), 0), PHONE)).toMatchObject({
+        expect(controllerIn(yield* presence.snapshot(status()), PHONE)).toMatchObject({
           kind: null,
           connected: false,
         });
@@ -378,7 +378,6 @@ describe("MeshPresence", () => {
               role: "control",
             })),
           }),
-          0,
         );
         expect(listed.controllers.map((controller) => controller.kind)).toEqual([
           null,
@@ -396,9 +395,9 @@ describe("MeshPresence", () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const presence = yield* open;
-            const reach = (overrides: Partial<MeshStatus>, statusMs = 5_000) =>
+            const reach = (overrides: Partial<MeshStatus>) =>
               presence
-                .snapshot(status(overrides), statusMs)
+                .snapshot(status(overrides))
                 .pipe(Effect.map((snapshot) => snapshot.servers[0]));
             // Not found by a discovery pass yet: never called offline.
             expect(yield* reach({})).toEqual({
@@ -416,19 +415,50 @@ describe("MeshPresence", () => {
             expect((yield* reach({ peers: [{ ...peer, online: false }] }))?.reachable).toBe(
               "offline",
             );
-            // It answered after that discovery pass reported it: reachable after all.
-            expect((yield* reach({ peers: [{ ...peer, online: false }] }, 4_999))?.reachable).toBe(
-              "online",
-            );
             expect((yield* reach({ state: "needs_login" }))?.reachable).toBe("helper_offline");
           }),
         );
 
         const restarted = yield* open;
-        expect((yield* restarted.snapshot(status(), 0)).servers[0]?.lastReachedMs).toBe(5_000);
+        expect((yield* restarted.snapshot(status())).servers[0]?.lastReachedMs).toBe(5_000);
         // Forgotten: its record goes with the pairing.
         yield* restarted.reconcile(status({ servers: [] }), yield* restarted.revision);
-        expect((yield* restarted.snapshot(status(), 0)).servers[0]?.lastReachedMs).toBeNull();
+        expect((yield* restarted.snapshot(status())).servers[0]?.lastReachedMs).toBeNull();
+      }),
+    ),
+  );
+
+  it.effect("counts an answer since discovery last saw a server online as reachable", () =>
+    withRecord(({ open }) =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("5 seconds");
+        const presence = yield* open;
+        const peer = { peerId: "node-s", instanceId: SERVER, name: "Rack", paired: true };
+        const offline = status({ peers: [{ ...peer, online: false }] });
+        const reach = (current: MeshStatus) =>
+          presence.snapshot(current).pipe(Effect.map((snapshot) => snapshot.servers[0]?.reachable));
+
+        // Answered before the helper's first status arrived, which still held a pass from
+        // before the start: the answer wins.
+        yield* TestClock.adjust("1 second");
+        yield* presence.serverReached(SERVER);
+        yield* TestClock.adjust("1 second");
+        yield* presence.discovered(offline);
+        expect(yield* reach(offline)).toBe("online");
+
+        // Online, then gone in a later pass: an older answer no longer counts.
+        yield* presence.discovered(status({ peers: [{ ...peer, online: true }] }));
+        yield* TestClock.adjust("1 second");
+        yield* presence.discovered(offline);
+        expect(yield* reach(offline)).toBe("offline");
+
+        // A status that changed something else does not restart the count.
+        yield* TestClock.adjust("1 second");
+        yield* presence.serverReached(SERVER);
+        yield* TestClock.adjust("1 second");
+        const unrelated = status({ peers: [{ ...peer, online: false }], name: "renamed" });
+        yield* presence.discovered(unrelated);
+        expect(yield* reach(unrelated)).toBe("online");
       }),
     ),
   );
