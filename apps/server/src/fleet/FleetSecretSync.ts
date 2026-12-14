@@ -367,6 +367,13 @@ const make = Effect.gen(function* () {
         AND withdrawal_author = ${withdrawal.author} AND withdrawal_seq = ${withdrawal.seq}
     `.pipe(Effect.map((rows): FleetOpId | undefined => rows[0]));
 
+  /** The account's withdrawal until its author shares it again; the row stays for envelope checks. */
+  const activeWithdrawalOf = Effect.fnUntraced(function* (group: string, accountId: string) {
+    const barrier = yield* withdrawalOf(group, accountId);
+    if (barrier === undefined) return undefined;
+    return (yield* reenabledOf(group, accountId, barrier.id)) === undefined ? barrier : undefined;
+  });
+
   const isApplied = (id: FleetOpId) =>
     sql<{ readonly applied: number }>`
       SELECT EXISTS (
@@ -650,7 +657,7 @@ const make = Effect.gen(function* () {
     // Logged once the transaction stands, so a rolled-back move is never reported.
     let moved:
       | {
-          readonly cause: "sign-in" | "shared again" | "withdrawal barrier";
+          readonly cause: "sign-in" | "shared again";
           readonly from: string;
           readonly epoch: number;
         }
@@ -658,26 +665,21 @@ const make = Effect.gen(function* () {
     const sealed = yield* sql.withTransaction(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
-        const barrier = yield* withdrawalOf(group, accountId);
+        const barrier = yield* activeWithdrawalOf(group, accountId);
         if (barrier !== undefined && (!barrier.retainLocal || barrier.id.author !== me)) {
           return false;
         }
         const current = yield* leaseOf(group, accountId);
         let lease = current ?? initialFleetLease(accountId, entry.origin, now);
         if (barrier !== undefined) {
-          // Sharing a kept credential again takes an epoch past the withdrawal.
-          const reenabling = (yield* reenabledOf(group, accountId, barrier.id)) === undefined;
-          if (reenabling) {
-            yield* append(authority, { kind: "reenable", accountId, withdrawal: barrier.id });
-          }
+          // Sharing a kept credential again takes an epoch past the withdrawal, once.
+          yield* append(authority, { kind: "reenable", accountId, withdrawal: barrier.id });
           lease = {
             ...initialFleetLease(accountId, me, now),
             epoch: Math.max(lease.epoch, barrier.version.epoch) + 1,
           };
           if (current !== undefined && current.holder !== me) {
-            // The barrier still moves the lease after the re-share has landed.
-            const cause = reenabling ? "shared again" : signedIn ? "sign-in" : "withdrawal barrier";
-            moved = { cause, from: current.holder, epoch: lease.epoch };
+            moved = { cause: "shared again", from: current.holder, epoch: lease.epoch };
           }
         }
         // The newest sign-in is the one renewed: the holder could not renew it, so the lease moves.
@@ -743,7 +745,7 @@ const make = Effect.gen(function* () {
         continue;
       if (entry.fields === undefined || FLEET_SECRET_ACCOUNT_KINDS[entry.fields.kind] === undefined)
         continue;
-      if ((yield* withdrawalOf(authority.group, entry.accountId)) !== undefined) continue;
+      if ((yield* activeWithdrawalOf(authority.group, entry.accountId)) !== undefined) continue;
       due.push(entry.accountId);
     }
     for (const accountId of due) {

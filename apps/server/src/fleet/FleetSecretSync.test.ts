@@ -360,6 +360,38 @@ it.effect("never seals a this-machine account, and a kept account leaves the oth
       yield* exchange(a!, b!);
       assert.strictEqual(yield* vaultOf(b!), "token-2");
       assert.strictEqual((yield* b!.sync.leases).get(FORGE)?.epoch, 2);
+
+      // Once shared again, the withdrawal no longer decides: a renewal keeps the epoch, a sign-in
+      // elsewhere takes the lease, and A's next renewal leaves it there.
+      yield* ProviderCredentialStore.saveAccountCredential(
+        FORGE,
+        NAMESPACE,
+        new TextEncoder().encode("token-2-renewed"),
+      ).pipe(Effect.provide(a!.base));
+      assert.isTrue(yield* a!.sync.publish(FORGE));
+      yield* exchange(a!, b!);
+      assert.strictEqual(yield* vaultOf(b!), "token-2-renewed");
+      assert.deepEqual((yield* headEnvelope(b!)).version, { epoch: 2, sequence: 2 });
+      yield* ProviderCredentialStore.saveAccountCredential(
+        FORGE,
+        NAMESPACE,
+        new TextEncoder().encode("token-b"),
+      ).pipe(Effect.provide(b!.base));
+      assert.isTrue(yield* b!.sync.publish(FORGE, { signedIn: true }));
+      yield* exchange(a!, b!);
+      assert.strictEqual(yield* vaultOf(a!), "token-b");
+      yield* ProviderCredentialStore.saveAccountCredential(
+        FORGE,
+        NAMESPACE,
+        new TextEncoder().encode("token-a-renewed"),
+      ).pipe(Effect.provide(a!.base));
+      assert.isFalse(yield* a!.sync.publish(FORGE));
+      yield* exchange(a!, b!);
+      for (const machine of [a!, b!]) {
+        const lease = (yield* machine.sync.leases).get(FORGE);
+        assert.strictEqual(lease?.holder, b!.identity.author);
+        assert.strictEqual(lease?.epoch, 3);
+      }
     }),
   ),
 );
