@@ -2113,8 +2113,8 @@ body {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  /* Lifted toward white so any theme accent reads at 4.5:1 or better on the near-black glass. */
-  color: color-mix(in oklab, var(--instrument-lit) 55%, white);
+  /* Lifted so any theme accent reads at 4.5:1 or better on the near-black glass. */
+  color: oklch(from var(--instrument-lit) max(l, 0.78) c h);
 }
 
 [data-radio-vfd][data-live] [data-radio-vfd-station] {
@@ -2130,14 +2130,21 @@ body {
 }
 
 [data-radio-vfd-lamp] {
+  flex-shrink: 0;
+  margin-top: 0.25rem;
   width: 0.375rem;
   height: 0.375rem;
   border-radius: 9999px;
   background: rgb(255 255 255 / 25%);
 }
 
+/* Lamps are lifted to read on the dark glass whatever the theme. */
 [data-radio-vfd][data-live] [data-radio-vfd-lamp] {
-  background: var(--success);
+  background: oklch(from var(--success) max(l, 0.74) c h);
+}
+
+[data-radio-vfd][data-status="connecting"] [data-radio-vfd-lamp] {
+  background: oklch(from var(--instrument-warn) max(l, 0.76) c h);
 }
 
 [data-radio-row][data-selected] {
@@ -2151,7 +2158,23 @@ body {
 }
 
 [data-radio-vfd][data-status="error"] [data-radio-vfd-lamp] {
-  background: var(--instrument-hot);
+  background: oklch(from var(--instrument-hot) max(l, 0.72) c h);
+}
+
+@media (forced-colors: active) {
+  [data-radio-vfd-lamp] {
+    border: 1px solid GrayText;
+  }
+
+  [data-radio-vfd][data-live] [data-radio-vfd-lamp] {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+
+  [data-radio-volume]:has(:focus-visible) {
+    outline-color: Highlight;
+  }
 }
 
 [data-radio-vfd][data-status="error"] [data-radio-vfd-status] {

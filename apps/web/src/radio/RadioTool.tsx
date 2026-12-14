@@ -114,9 +114,15 @@ function RadioToolButton({ view }: { view: RadioView }) {
             {live ? (
               <span
                 aria-hidden
-                className="flex items-center font-chrome text-3xs leading-none text-(--instrument-lit)"
+                className="flex items-center font-chrome text-3xs leading-none text-(--instrument-lit-ink)"
               >
-                {activityOnly ? "LIVE" : <MiniTrace player={view.player} drawing={drawing} />}
+                {activityOnly ? (
+                  "LIVE"
+                ) : (
+                  <span className="text-(--instrument-lit)">
+                    <MiniTrace player={view.player} drawing={drawing} />
+                  </span>
+                )}
               </span>
             ) : (
               <RadioIcon />
@@ -158,7 +164,11 @@ function useTraces(
       const frame = { id: sequence++, cells: brailleTrace(scaled, rows) };
       setTraces((previous) => [...previous.slice(previous.length - depth + 1), frame]);
     }, FRAME_MS);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      // Resuming starts from a flat trace, not the last station's frames.
+      setTraces([]);
+    };
   }, [player, drawing, samples, rows, depth]);
   return drawing ? traces : [];
 }
@@ -214,7 +224,13 @@ function Scope({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
   const shown = traces.length ? traces : [{ id: -1, cells: FLAT_SCOPE }];
   const width = SCOPE_SAMPLES / 2;
   return (
-    <div aria-hidden className="relative h-8 text-(--instrument-lit)">
+    <div
+      aria-hidden
+      className={cn(
+        "relative h-8",
+        traces.length ? "text-(--instrument-lit)" : "text-(--instrument-dim)",
+      )}
+    >
       {shown.map((trace, index) => (
         <TraceDots
           key={trace.id}
@@ -353,10 +369,13 @@ function RadioPicker({
       </div>
       <div data-radio-vfd="" data-live={live || undefined} data-status={state.status}>
         <p data-radio-vfd-station="" className="truncate">
-          {state.station.provider ? `${state.station.provider} · ` : ""}
+          {state.station.provider &&
+          !state.station.name.toLowerCase().includes(state.station.provider.toLowerCase())
+            ? `${state.station.provider} · `
+            : ""}
           {state.station.name}
         </p>
-        <p data-radio-vfd-status="" className="flex items-center gap-1.5">
+        <p data-radio-vfd-status="" className="flex items-start gap-1.5">
           <span aria-hidden data-radio-vfd-lamp="" />
           {statusLabels[state.status]}
         </p>
@@ -374,13 +393,13 @@ function RadioPicker({
               credit.artistUrl ? (
                 <button
                   type="button"
-                  className="shrink-0 underline-offset-2 hover:underline"
+                  className="min-w-0 max-w-1/2 truncate underline-offset-2 hover:underline"
                   onClick={() => credit.artistUrl && openLink(credit.artistUrl)}
                 >
                   {credit.artist} ↗
                 </button>
               ) : (
-                <span className="shrink-0">{credit.artist}</span>
+                <span className="min-w-0 max-w-1/2 truncate">{credit.artist}</span>
               )
             ) : null}
             {credit.artist ? <span aria-hidden>·</span> : null}
@@ -452,7 +471,11 @@ function RadioPicker({
               >
                 <PinIcon
                   className={cn(
-                    selected ? "text-current" : pinned ? "text-primary" : "text-muted-foreground",
+                    selected
+                      ? "text-current"
+                      : pinned
+                        ? "text-(--instrument-lit-ink)"
+                        : "text-muted-foreground",
                   )}
                 />
               </Button>
@@ -500,7 +523,7 @@ function RadioPicker({
         </Button>
         {/* The volume reads as a braille meter; the real slider sits over it for input. */}
         <span data-radio-volume="" className="relative inline-flex h-4 w-fit items-center">
-          <BrailleMeter value={state.volume} cells={8} className="h-3.5" />
+          <BrailleMeter value={state.volume} cells={10} className="h-3.5" />
           <input
             type="range"
             min={0}
