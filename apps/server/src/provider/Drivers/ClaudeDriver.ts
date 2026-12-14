@@ -75,6 +75,7 @@ import {
 } from "@noli/provider-core/server/snapshotSettings";
 import {
   CLAUDE_SIGNED_OUT_MESSAGE,
+  type ClaudeAccount,
   claudeLaunchAccess,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
@@ -98,6 +99,9 @@ const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
 // The usage endpoint answers 429 quickly, and until one machine reads for the fleet every machine
 // reads every account, so reads stay at least as far apart as the probes that carried them were.
 const USAGE_READ_MIN_INTERVAL = Duration.minutes(5);
+const USAGE_BACKOFF_MAX = Duration.hours(1);
+// Identifies the read before the first status check has named the installed version.
+const USAGE_FALLBACK_VERSION = "2.1.273";
 const USAGE_SCOPE = "user:profile";
 // Sign-ins that report no subscription limits through the account's own usage endpoint.
 const NO_SUBSCRIPTION_LIMITS: ReadonlySet<string> = new Set([
@@ -106,16 +110,25 @@ const NO_SUBSCRIPTION_LIMITS: ReadonlySet<string> = new Set([
   "customEndpoint",
 ]);
 
-/** A redemption shows in a reading with fewer resets left, or with a window that came back. */
+/** A redemption shows in a full reading with fewer resets left, or a window that came back. */
 const resetShows = (
   before: ServerProvider["usageLimits"],
   after: NonNullable<ServerProvider["usageLimits"]>,
 ) =>
-  (after.resetCredits?.availableCount ?? 0) < (before?.resetCredits?.availableCount ?? 0) ||
-  after.windows.some((window) => {
-    const previous = before?.windows.find((candidate) => candidate.id === window.id);
-    return previous !== undefined && window.usedPercent < previous.usedPercent;
-  });
+  after.unavailable === undefined &&
+  ((after.resetCredits !== undefined &&
+    before?.resetCredits !== undefined &&
+    after.resetCredits.availableCount < before.resetCredits.availableCount) ||
+    after.windows.some((window) => {
+      const previous = before?.windows.find((candidate) => candidate.id === window.id);
+      return previous !== undefined && window.usedPercent < previous.usedPercent;
+    }));
+
+/** The login a sign-in belongs to; a renewed token keeps it, another sign-in changes it. */
+const credentialIdentity = (account: ClaudeAccount | undefined) =>
+  [account?.accountUuid, account?.organizationUuid, account?.emailAddress?.toLowerCase()]
+    .map((part) => part?.trim() ?? "")
+    .join("\0");
 
 export type ClaudeDriverEnv =
   | ClaudeAdapterV2DriverEnv
@@ -441,54 +454,75 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       ) {
         return unsupported;
       }
-      // The status check names the version the request identifies itself with.
-      const version = current?.version ?? undefined;
-      if (version === undefined) return undefined;
-      const nowMs = yield* Clock.currentTimeMillis;
-      if (nowMs < (yield* Ref.get(usageBackoffUntil))) return undefined;
+      if ((yield* Clock.currentTimeMillis) < (yield* Ref.get(usageBackoffUntil))) return undefined;
       const credential = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
       // Signed out: the status check reports it, and the limits go with it.
       if (credential === undefined) return undefined;
+      // Every outcome names the sign-in it read, so a failure after a switch never keeps the
+      // previous login's windows.
+      const workspaceId = credential.account?.organizationUuid?.trim() || undefined;
+      const email = credential.account?.emailAddress?.trim() || undefined;
+      const answer = (usageLimits: NonNullable<ServerProvider["usageLimits"]>) => ({
+        usageLimits,
+        ...(email || workspaceId
+          ? { auth: { ...(email ? { email } : {}), ...(workspaceId ? { workspaceId } : {}) } }
+          : {}),
+      });
+      const switched =
+        (workspaceId !== undefined &&
+          current?.auth.workspaceId !== undefined &&
+          workspaceId !== current.auth.workspaceId) ||
+        (email !== undefined &&
+          current?.auth.email !== undefined &&
+          email.toLowerCase() !== current.auth.email.toLowerCase());
+      if (switched) {
+        // A cached probe would bring the previous login's identity back at the next check.
+        yield* Ref.set(lastGoodCapabilities, undefined);
+        yield* Cache.invalidateAll(capabilitiesProbeCache);
+      }
       const { accessToken, scopes } = credential.oauth;
       if (
         (scopes !== undefined && !scopes.includes(USAGE_SCOPE)) ||
         (yield* Ref.get(usageScopeRefused)) === accessToken
       ) {
-        return unsupported;
+        return answer(unsupported);
       }
-      const read = yield* ClaudeResetCredits.readClaudeOauthUsage(accessToken, version);
-      // A sign-in replaced during the read makes the reading another sign-in's.
+      const read = yield* ClaudeResetCredits.readClaudeOauthUsage(
+        accessToken,
+        current?.version ?? USAGE_FALLBACK_VERSION,
+      );
+      // Another sign-in replaced this one during the read: the reading is not this account's.
       const after = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
-      if (after?.oauth.accessToken !== accessToken) return undefined;
+      if (credentialIdentity(after?.account) !== credentialIdentity(credential.account)) {
+        return undefined;
+      }
+      const answeredAt = yield* Clock.currentTimeMillis;
       switch (read._tag) {
         case "InsufficientScope":
           yield* Ref.set(usageScopeRefused, accessToken);
-          return unsupported;
+          return answer(unsupported);
         case "RateLimited": {
-          const waitMs = read.retryAfterMs ?? Duration.toMillis(USAGE_READ_MIN_INTERVAL);
-          yield* Ref.set(usageBackoffUntil, nowMs + waitMs);
+          const minimum = Duration.toMillis(USAGE_READ_MIN_INTERVAL);
+          const waitMs = Math.min(
+            Math.max(read.retryAfterMs ?? minimum, minimum),
+            Duration.toMillis(USAGE_BACKOFF_MAX),
+          );
+          yield* Ref.set(usageBackoffUntil, answeredAt + waitMs);
           yield* Effect.logWarning("Claude's usage endpoint is rate limiting this account.", {
             retryAfterMs: waitMs,
           });
-          return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+          return answer(makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }));
         }
         case "Failed":
-          return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+          return answer(makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }));
         case "Read": {
           const { limits, names } = claudeOauthUsageToLimits({ body: read.body, checkedAt });
           yield* Ref.set(scopedLimitNames, names);
           const resetCredits = ClaudeResetCredits.claudeResetCreditsToContract(
             read.body.cedar_ember,
-            nowMs,
+            answeredAt,
           );
-          const workspaceId = credential.account?.organizationUuid?.trim() || undefined;
-          const email = credential.account?.emailAddress?.trim() || undefined;
-          return {
-            usageLimits: resetCredits ? { ...limits, resetCredits } : limits,
-            ...(email || workspaceId
-              ? { auth: { ...(email ? { email } : {}), ...(workspaceId ? { workspaceId } : {}) } }
-              : {}),
-          };
+          return answer(resetCredits ? { ...limits, resetCredits } : limits);
         }
       }
     }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
@@ -593,7 +627,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
         ResetCreditCoordinator.refreshAfterRedemption({
           outcome,
           getSnapshot: snapshot.getSnapshot,
-          refresh: (snapshot.refreshUsage?.() ?? Effect.void).pipe(
+          refresh: (snapshot.refreshUsage?.({ fresh: true }) ?? Effect.void).pipe(
             Effect.ignoreCause({ log: true }),
             Effect.andThen(snapshot.getSnapshot),
           ),

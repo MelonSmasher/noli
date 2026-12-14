@@ -20113,7 +20113,6 @@
   "4e63492cde35cd3a": "Noli liest das systemweit von jedem Agenten. Wähle, welche Agenten du erlaubst.",
   "d0eb90f0a42166b7": "Nicht erlauben",
   "c23c1f8ee3808edb": "Erlauben",
-  "bdce0ad68690fdc1": "Liest den Sitzungsverlauf und die Anmeldung, um Limits deinem Konto zuzuordnen und bei Anthropic deine Reset-Guthaben abzufragen.",
   "0d514a08dec77d1b": "Liest die Token-Zahlen in seiner Nutzungsdatenbank, im Home-Verzeichnis, das Noli dafür verwaltet.",
   "642b2fc0473884a4": "Liest den Gesprächsverlauf und die Anmeldung, um bei Google deine Limits abzufragen.",
   "98d5f4e34282fb0e": "Fragt bei Grok Build die Nutzung deines Kontos ab, mit dem API-Schlüssel, den du Noli gegeben hast.",

@@ -21612,7 +21612,6 @@
   "4e63492cde35cd3a": "Noli odczytuje te dane z każdego agenta w całym systemie. Wybierz, którym agentom na to pozwolić.",
   "d0eb90f0a42166b7": "Nie zezwalaj",
   "c23c1f8ee3808edb": "Zezwól",
-  "bdce0ad68690fdc1": "Odczytuje historię sesji oraz dane logowania, aby przypisać limity do Twojego konta i zapytać Anthropic o Twoje kredyty resetu.",
   "0d514a08dec77d1b": "Odczytuje liczby tokenów z bazy użycia w katalogu domowym zarządzanym przez Noli.",
   "642b2fc0473884a4": "Odczytuje historię konwersacji oraz dane logowania, aby zapytać Google o Twoje limity.",
   "98d5f4e34282fb0e": "Pyta Grok Build o użycie Twojego konta przy użyciu klucza API podanego w Noli.",

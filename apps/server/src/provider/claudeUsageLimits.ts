@@ -239,49 +239,49 @@ const OauthUsageWindow = Schema.Struct({
   resets_at: Schema.NullOr(Schema.String),
 });
 
-/** The `/api/oauth/usage` body: the fields Claude Code's `get_usage` passes through, and resets. */
+const OauthExtraUsage = Schema.Struct({
+  is_enabled: Schema.Boolean,
+  monthly_limit: Schema.NullOr(Schema.Number),
+  used_credits: Schema.NullOr(Schema.Number),
+  utilization: Schema.NullOr(Schema.Number),
+  currency: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  decimal_places: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+});
+const decodeOauthExtraUsage = Schema.decodeUnknownOption(OauthExtraUsage);
+const OauthLimit = Schema.Struct({
+  kind: Schema.String,
+  percent: Schema.optional(Schema.NullOr(Schema.Number)),
+  resets_at: Schema.optional(Schema.NullOr(Schema.String)),
+  scope: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        model: Schema.optional(Schema.NullOr(Schema.Struct({ display_name: Schema.String }))),
+      }),
+    ),
+  ),
+});
+const decodeOauthLimit = Schema.decodeUnknownOption(OauthLimit);
+
+/**
+ * The `/api/oauth/usage` body: the fields Claude Code's `get_usage` passes through, and resets.
+ * Only the two windows are strict; a malformed extra field or `limits[]` entry is dropped alone.
+ */
 export const ClaudeOauthUsage = Schema.Struct({
   five_hour: Schema.optional(Schema.NullOr(OauthUsageWindow)),
   seven_day: Schema.optional(Schema.NullOr(OauthUsageWindow)),
   spend: Schema.optional(Schema.Unknown),
-  extra_usage: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        is_enabled: Schema.Boolean,
-        monthly_limit: Schema.NullOr(Schema.Number),
-        used_credits: Schema.NullOr(Schema.Number),
-        utilization: Schema.NullOr(Schema.Number),
-        currency: Schema.optionalKey(Schema.NullOr(Schema.String)),
-        decimal_places: Schema.optionalKey(Schema.NullOr(Schema.Number)),
-      }),
-    ),
-  ),
-  limits: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        kind: Schema.String,
-        percent: Schema.optional(Schema.NullOr(Schema.Number)),
-        resets_at: Schema.optional(Schema.NullOr(Schema.String)),
-        scope: Schema.optional(
-          Schema.NullOr(
-            Schema.Struct({
-              model: Schema.optional(Schema.NullOr(Schema.Struct({ display_name: Schema.String }))),
-            }),
-          ),
-        ),
-      }),
-    ),
-  ),
+  extra_usage: Schema.optional(Schema.Unknown),
+  limits: Schema.optional(Schema.Array(Schema.Unknown)),
   cedar_ember: Schema.optional(Schema.NullOr(Schema.Unknown)),
 });
 export type ClaudeOauthUsage = typeof ClaudeOauthUsage.Type;
 
 /**
- * A body with neither window key is an in-band error, not an account without windows: Claude Code
- * treats a fieldless body the same way.
+ * Every answer names both windows, if only as null; a body naming neither is an in-band error,
+ * not an account without windows, as Claude Code treats a fieldless body.
  */
 export const isFieldlessClaudeOauthUsage = (body: ClaudeOauthUsage) =>
-  body.five_hour === undefined && body.seven_day === undefined && body.limits === undefined;
+  body.five_hour === undefined && body.seven_day === undefined;
 
 /** Maps the raw endpoint body as Claude Code does: weekly_scoped `limits[]` become `model_scoped`. */
 export function claudeOauthUsageToLimits(input: {
@@ -289,8 +289,11 @@ export function claudeOauthUsageToLimits(input: {
   readonly checkedAt: string;
 }): ReturnType<typeof claudeUsageResponseToLimits> {
   const { body, checkedAt } = input;
-  const modelScoped = (body.limits ?? []).flatMap((limit) =>
-    limit.kind === "weekly_scoped" && limit.scope?.model && typeof limit.percent === "number"
+  const modelScoped = (body.limits ?? []).flatMap((raw) => {
+    const limit = Option.getOrUndefined(decodeOauthLimit(raw));
+    return limit?.kind === "weekly_scoped" &&
+      limit.scope?.model &&
+      typeof limit.percent === "number"
       ? [
           {
             display_name: limit.scope.model.display_name,
@@ -298,14 +301,14 @@ export function claudeOauthUsageToLimits(input: {
             resets_at: limit.resets_at ?? null,
           },
         ]
-      : [],
-  );
+      : [];
+  });
   const rateLimits = {
     five_hour: body.five_hour ?? null,
     seven_day: body.seven_day ?? null,
     model_scoped: modelScoped,
     spend: body.spend,
-    extra_usage: body.extra_usage ?? null,
+    extra_usage: Option.getOrNull(decodeOauthExtraUsage(body.extra_usage)),
   };
   return claudeUsageResponseToLimits({
     checkedAt,

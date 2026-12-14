@@ -222,10 +222,10 @@ export const readClaudeOauthUsage = Effect.fn("readClaudeOauthUsage")(
     const token = accessToken.trim();
     if (!token) return { _tag: "Failed", status: undefined } satisfies ClaudeOauthUsageRead;
     const client = yield* HttpClient.HttpClient;
-    // The same request Claude Code makes for its resets; spend falls back to `extra_usage`.
+    // Claude Code's reset read, keeping `spend`: some budgets arrive only there.
     const response = yield* client.execute(
       HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
-        urlParams: { cedar_ember: "1", skip_spend: "1" },
+        urlParams: { cedar_ember: "1" },
       }).pipe(withClaudeHeaders(token, version)),
     );
     if (response.status === 429) {

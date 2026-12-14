@@ -111,7 +111,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   /**
    * Limits come only from `checkUsageLimits`: a check carries none, and keeps the published limits
    * unless the account signed out, changed or was turned off. Limits are read after the first
-   * check and each explicit refresh, and on the interval at most once per `minInterval`.
+   * check, each explicit refresh and each `fresh` usage refresh; on the interval and other usage
+   * refreshes at most once per `minInterval`. A read that finished after a request answers it.
    */
   readonly usageReads?: { readonly minInterval: Duration.Input };
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
@@ -147,6 +148,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
+  // When the last read the driver actually made finished; a probe that returned nothing is no read.
   const lastUsageReadAt = yield* Ref.make<number | undefined>(undefined);
   const changesPubSub = yield* Effect.acquireRelease(
     PubSub.unbounded<ServerProvider>(),
@@ -530,11 +532,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   ) {
     const { snapshot: before } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(before)) return;
-    yield* Ref.set(lastUsageReadAt, yield* Clock.currentTimeMillis);
     const { usageLimits: probed, auth: probedAuth } = unpackUsageLimitsProbe(
       yield* checkUsageLimits,
     );
     if (probed === undefined) return;
+    yield* Ref.set(lastUsageReadAt, yield* Clock.currentTimeMillis);
     const next = yield* Ref.modify(snapshotStateRef, (state) => {
       if (!state.snapshot.enabled || state.snapshot.auth.status === "unauthenticated") {
         return [null, state] as const;
@@ -605,9 +607,27 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     }
   });
 
+  // One read at a time; a read that finished after this request answers it, so callers join one
+  // in flight. A redemption still confirms only on a reading that shows it, and asks again.
+  const readUsageNow = Effect.fn("ManagedServerProvider.readUsageNow")(function* (
+    checkUsageLimits: Effect.Effect<UsageLimitsProbeResult>,
+  ) {
+    const requestedAt = yield* Clock.currentTimeMillis;
+    yield* usageRefreshSemaphore.withPermits(1)(
+      Effect.gen(function* () {
+        const last = yield* Ref.get(lastUsageReadAt);
+        if (last !== undefined && last > requestedAt) return;
+        yield* applyUsageLimitsProbe(checkUsageLimits);
+      }),
+    );
+  });
+
   const refreshUsage = Effect.fn("ManagedServerProvider.refreshUsage")(function* () {
     const { snapshot } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(snapshot)) return;
+    if (input.usageReads !== undefined && input.checkUsageLimits !== undefined) {
+      return yield* readUsageNow(input.checkUsageLimits);
+    }
     // An in-flight refresh may have read cached usage, so one refresh waits behind it.
     const claim = Symbol();
     const release = Ref.update(usageRefreshQueued, (queued) => (queued === claim ? null : queued));
@@ -784,7 +804,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       .resolveMaintenance({ fresh: true })
       .pipe(Effect.andThen(refreshSnapshot), Effect.tapError(Effect.logError), Effect.orDie),
     applyUsageLimits,
-    refreshUsage: () => refreshUsage(),
+    refreshUsage: (options) =>
+      input.usageReads !== undefined && options?.fresh !== true ? readUsageIfDue : refreshUsage(),
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);
     },

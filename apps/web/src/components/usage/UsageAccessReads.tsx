@@ -4,13 +4,7 @@ import { T } from "gt-react";
 /** What turning on usage access lets Noli read for this agent. Keep in step with its usage reader. */
 export function UsageAccessReads({ driver }: { readonly driver: ProviderDriverKind }) {
   switch (driver) {
-    case "claudeAgent":
-      return (
-        <T>
-          Reads its session history, and its sign-in to match limits to your account and ask
-          Anthropic for your reset credits.
-        </T>
-      );
+    // Claude's limits and resets are read with Noli's own sign-in, which needs no access.
     case "opencode":
       return <T>Reads the token counts in its usage database, in the home Noli manages for it.</T>;
     case "antigravity":

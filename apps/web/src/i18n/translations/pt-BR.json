@@ -20087,7 +20087,6 @@
   "4e63492cde35cd3a": "O Noli lê isso de cada agente em todo o sistema. Escolha quais agentes permitir.",
   "d0eb90f0a42166b7": "Não permitir",
   "c23c1f8ee3808edb": "Permitir",
-  "bdce0ad68690fdc1": "Lê o histórico de sessões e o login para associar os limites à sua conta e consultar na Anthropic seus créditos de redefinição.",
   "0d514a08dec77d1b": "Lê as contagens de tokens no banco de dados de uso dele, na pasta que o Noli gerencia para ele.",
   "642b2fc0473884a4": "Lê o histórico de conversas e o login para consultar no Google seus limites.",
   "98d5f4e34282fb0e": "Consulta no Grok Build o uso da sua conta com a chave de API que você deu ao Noli.",

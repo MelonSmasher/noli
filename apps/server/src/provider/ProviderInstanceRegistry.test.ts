@@ -526,6 +526,21 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       let probeCount = 0;
       let successfulProbeCount = 0;
       let failProbe = false;
+      let failUsage = false;
+      const client = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            failUsage
+              ? Response.json({}, { status: 500 })
+              : Response.json(
+                  request.url.endsWith("/api/oauth/usage")
+                    ? claudeOauthUsage(100)
+                    : { version: "0.0.0" },
+                ),
+          ),
+        ),
+      );
       const query = vi.spyOn(ClaudeSdk, "query").mockImplementation(
         () =>
           ({
@@ -565,13 +580,15 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           [claudeId]: {
             driver: ProviderDriverKind.make("claudeAgent"),
             enabled: true,
-            usageAccess: "allowed",
             config: makeClaudeConfig({
               enabled: true,
             }),
           },
         },
-      }).pipe(Effect.provide(fixtures.managedTools));
+      }).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+        Effect.provide(fixtures.managedTools),
+      );
       const claude = yield* registry.getInstance(claudeId);
       expect(claude).toBeDefined();
 
@@ -588,6 +605,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       yield* account.signIn("org-b");
       yield* claude!.invalidateCaches ?? Effect.void;
       failProbe = true;
+      failUsage = true;
       const accountChangedFailure = yield* claude!.snapshot.refresh;
 
       expect(accountChangedFailure).toMatchObject({
@@ -596,8 +614,10 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         message: "Claude Agent CLI failed while checking account status.",
       });
       expect(accountChangedFailure.checkedAt).not.toBe(first.checkedAt);
-      // The new sign-in's limits are its own read, never the previous organization's.
-      expect(accountChangedFailure.usageLimits?.checkedAt).not.toBe(first.usageLimits?.checkedAt);
+      // The new sign-in's failed read names it, so the previous organization's windows go.
+      expect(accountChangedFailure.auth.workspaceId).toBe("org-b");
+      expect(accountChangedFailure.usageLimits?.unavailable?.reason).toBe("probeFailed");
+      expect(accountChangedFailure.usageLimits?.windows).toEqual([]);
       expect(accountChangedFailure.slashCommands).not.toEqual(
         expect.arrayContaining([expect.objectContaining({ name: "last-good" })]),
       );
@@ -605,6 +625,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(failedProbeCount).toBeGreaterThan(1);
 
       failProbe = false;
+      failUsage = false;
       const recovered = yield* claude!.snapshot.refresh;
       expect(recovered).toMatchObject({
         status: "ready",
@@ -642,7 +663,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  const makeClaudeResetRegistry = (claim: { result: string }) =>
+  const makeClaudeResetRegistry = (claim: { result: string; shows?: boolean }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -655,7 +676,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         Effect.gen(function* () {
           if (request.url.endsWith("/api/oauth/usage")) {
             usageReads += 1;
-            const redeemed = yield* fs.exists(marker);
+            const redeemed = (yield* fs.exists(marker)) && claim.shows !== false;
             return HttpClientResponse.fromWeb(
               request,
               Response.json({
@@ -693,7 +714,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       return { registry, instanceId, usageReads: () => usageReads };
     });
 
-  const redeemClaudeReset = (claim: { result: string }) =>
+  const redeemClaudeReset = (claim: { result: string; shows?: boolean }) =>
     Effect.gen(function* () {
       const { registry, instanceId } = yield* makeClaudeResetRegistry(claim);
       const instance = yield* registry.getInstance(instanceId);
@@ -731,6 +752,80 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(outcome).toMatchObject({ _tag: "Success", success: "reset" });
       expect(after.usageLimits?.windows[0]?.usedPercent).toBe(0);
     }),
+  );
+
+  it.live.skipIf(windowsHost)("confirms a Claude reset only from a reading that shows it", () =>
+    Effect.gen(function* () {
+      // Newer readings arrive, but none shows the reset: a fresher timestamp confirms nothing.
+      const { outcome, after } = yield* redeemClaudeReset({ result: "reset", shows: false });
+      expect(outcome._tag).toBe("Failure");
+      expect(after.usageLimits?.windows[0]?.usedPercent).toBe(100);
+    }),
+  );
+
+  it.live.skipIf(windowsHost)(
+    "never shows another sign-in's Claude reading, nor reads again while backing off",
+    () =>
+      Effect.gen(function* () {
+        const fixtures = yield* makeManagedProviderFixtures();
+        const account = claudeAccount("00000000-0000-4000-8000-00000000c006");
+        yield* account.signIn("org-fence");
+        let reads = 0;
+        let mode: "ok" | "replaced" | "limited" = "ok";
+        const client = HttpClient.make((request) =>
+          Effect.gen(function* () {
+            if (!request.url.endsWith("/api/oauth/usage")) {
+              return HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }));
+            }
+            reads += 1;
+            if (mode === "limited") {
+              return HttpClientResponse.fromWeb(
+                request,
+                new Response("{}", { status: 429, headers: { "retry-after": "0" } }),
+              );
+            }
+            // Another sign-in lands in the vault while this read is in flight.
+            if (mode === "replaced") yield* account.signIn("org-other");
+            return HttpClientResponse.fromWeb(
+              request,
+              Response.json(claudeOauthUsage(mode === "replaced" ? 7 : 100)),
+            );
+          }),
+        );
+        const { registry } = yield* makeProviderInstanceRegistry({
+          drivers: [ClaudeDriver],
+          configMap: {
+            [account.instanceId]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              enabled: true,
+              config: makeClaudeConfig({ enabled: true }),
+            },
+          },
+        }).pipe(
+          Effect.provideService(HttpClient.HttpClient, client),
+          Effect.provide(fixtures.managedTools),
+        );
+        const instance = yield* registry.getInstance(account.instanceId);
+        const first = yield* instance!.snapshot.refresh;
+        expect(first.usageLimits?.windows[0]?.usedPercent).toBe(100);
+
+        mode = "replaced";
+        yield* instance!.snapshot.refreshUsage!({ fresh: true });
+        const replaced = yield* instance!.snapshot.getSnapshot;
+        expect(replaced.usageLimits?.windows[0]?.usedPercent).toBe(100);
+        expect(replaced.usageLimits?.checkedAt).toBe(first.usageLimits?.checkedAt);
+
+        yield* account.signIn("org-fence");
+        mode = "limited";
+        yield* instance!.snapshot.refreshUsage!({ fresh: true });
+        const limited = yield* instance!.snapshot.getSnapshot;
+        // A refused read keeps the last good reading at its own age.
+        expect(limited.usageLimits?.checkedAt).toBe(first.usageLimits?.checkedAt);
+        const readsWhenLimited = reads;
+        // Even "retry-after: 0" backs off for the minimum interval.
+        yield* instance!.snapshot.refreshUsage!({ fresh: true });
+        expect(reads).toBe(readsWhenLimited);
+      }).pipe(Effect.provideService(HostProcess.Platform, "linux"), Effect.provide(layerTest)),
   );
 
   const makeClaudeCacheFixture = Effect.fnUntraced(function* (
