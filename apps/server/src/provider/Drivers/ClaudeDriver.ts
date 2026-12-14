@@ -1,5 +1,6 @@
 import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@noli/contracts";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -29,7 +30,7 @@ import {
 import { ClaudeSignInUnreadableError } from "../../orchestration-v2/Adapters/claudeLaunchAccess.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { claudeUsageReader, type ClaudeUsageEnv } from "./claudeUsage.ts";
-import { makeClaudeScopedLimitNames, recordClaudeUsageResponse } from "../claudeUsageLimits.ts";
+import { claudeOauthUsageToLimits, makeClaudeScopedLimitNames } from "../claudeUsageLimits.ts";
 import * as ClaudeResetCredits from "../claudeResetCredits.ts";
 import * as ResetCreditCoordinator from "../resetCreditCoordinator.ts";
 import {
@@ -38,7 +39,6 @@ import {
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
   type ClaudeCapabilitiesProbe,
-  hasApiKey,
   resolveClaudeBaseUrl,
   withClaudeSignInIdentity,
 } from "../ClaudeProvider.ts";
@@ -75,6 +75,7 @@ import {
 } from "@noli/provider-core/server/snapshotSettings";
 import {
   CLAUDE_SIGNED_OUT_MESSAGE,
+  type ClaudeAccount,
   claudeLaunchAccess,
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
@@ -95,12 +96,39 @@ const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const CAPABILITIES_PROBE_TTL = Duration.minutes(5);
+// The usage endpoint answers 429 quickly, and until one machine reads for the fleet every machine
+// reads every account, so reads stay at least as far apart as the probes that carried them were.
+const USAGE_READ_MIN_INTERVAL = Duration.minutes(5);
+const USAGE_BACKOFF_MAX = Duration.hours(1);
+// Identifies the read before the first status check has named the installed version.
+const USAGE_FALLBACK_VERSION = "2.1.273";
+const USAGE_SCOPE = "user:profile";
+// Sign-ins that report no subscription limits through the account's own usage endpoint.
+const NO_SUBSCRIPTION_LIMITS: ReadonlySet<string> = new Set([
+  "apiKey",
+  "bedrock",
+  "customEndpoint",
+]);
 
-const withoutUsage = (capabilities: ClaudeCapabilitiesProbe): ClaudeCapabilitiesProbe => {
-  const result = { ...capabilities };
-  delete result.usage;
-  return result;
-};
+/** A redemption shows in a full reading with fewer resets left, or a window that came back. */
+const resetShows = (
+  before: ServerProvider["usageLimits"],
+  after: NonNullable<ServerProvider["usageLimits"]>,
+) =>
+  after.unavailable === undefined &&
+  ((after.resetCredits !== undefined &&
+    before?.resetCredits !== undefined &&
+    after.resetCredits.availableCount < before.resetCredits.availableCount) ||
+    after.windows.some((window) => {
+      const previous = before?.windows.find((candidate) => candidate.id === window.id);
+      return previous !== undefined && window.usedPercent < previous.usedPercent;
+    }));
+
+/** The login a sign-in belongs to; a renewed token keeps it, another sign-in changes it. */
+const credentialIdentity = (account: ClaudeAccount | undefined) =>
+  [account?.accountUuid, account?.organizationUuid, account?.emailAddress?.toLowerCase()]
+    .map((part) => part?.trim() ?? "")
+    .join("\0");
 
 export type ClaudeDriverEnv =
   | ClaudeAdapterV2DriverEnv
@@ -131,7 +159,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
     displayName,
     accentColor,
     enabled,
-    usageAccess = Effect.succeed(false),
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -275,18 +302,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       readableLaunchAccess,
     );
 
-    // The organization ID is kept with the account's sign-in; Noli reads it only with usage access.
-    const readOrganizationId = usageAccess.pipe(
-      Effect.flatMap((allowed) => (allowed ? readCredential : Effect.undefined)),
+    // The organization ID is kept with the account's sign-in in Noli's vault.
+    const readOrganizationId = readCredential.pipe(
       Effect.map((credential) => credential?.account?.organizationUuid?.trim() || undefined),
       Effect.orElseSucceed(() => undefined),
     );
     const withSignInIdentity = Effect.fn("ClaudeDriver.withSignInIdentity")(function* (
       capabilities: ClaudeCapabilitiesProbe,
     ) {
-      if (capabilities.email !== undefined && capabilities.subscriptionType !== undefined) {
-        return capabilities;
-      }
       const credential = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
       if (credential === undefined) return capabilities;
       // A usage-only probe skips Claude's merged settings, so the settings files are read here.
@@ -296,21 +319,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       );
       return withClaudeSignInIdentity(capabilities, credential, baseUrl);
     });
-    // Reset credits need the account's access token, which Noli lends only with usage access.
-    const readResetCredits = (version: string) =>
-      usageAccess.pipe(
-        Effect.flatMap((allowed) => (allowed ? readCredential : Effect.undefined)),
-        Effect.orElseSucceed(() => undefined),
-        Effect.flatMap((credential) =>
-          credential === undefined
-            ? Effect.undefined
-            : ClaudeResetCredits.readClaudeResetCredits(credential.oauth.accessToken, version),
-        ),
-        Effect.provideService(HttpClient.HttpClient, httpClient),
-      );
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
     // account-specific probes never share auth metadata across instances.
-    // A transient miss may reuse the last account once, but its usage windows keep their age.
+    // A transient miss may reuse the last account once.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
@@ -338,10 +349,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
                   : readOrganizationId.pipe(
                       Effect.flatMap((workspaceId) =>
                         workspaceId === capabilities.workspaceId
-                          ? Effect.succeed({
-                              _tag: "fallback" as const,
-                              capabilities: withoutUsage(capabilities),
-                            })
+                          ? Effect.succeed({ _tag: "fallback" as const, capabilities })
                           : Effect.fail(error),
                       ),
                     ),
@@ -354,20 +362,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       {
         capacity: 1,
         timeToLive: (exit) =>
-          // Only fresh usage earns the TTL; failures, fallbacks and usage-less probes retry.
-          Exit.isSuccess(exit) &&
-          exit.value._tag === "fresh" &&
-          exit.value.capabilities.usage !== undefined
+          // Only a fresh probe earns the TTL; failures and fallbacks retry.
+          Exit.isSuccess(exit) && exit.value._tag === "fresh"
             ? CAPABILITIES_PROBE_TTL
             : Duration.zero,
       },
     );
     const capabilitiesCacheKey = makeClaudeCapabilitiesCacheKey(effectiveConfig, stateDir);
-    // A probe holds the organization ID only if access was allowed, so a changed answer probes again.
-    const resolveCapabilities = usageAccess.pipe(
-      Effect.flatMap((allowed) =>
-        Cache.get(capabilitiesProbeCache, `${capabilitiesCacheKey}\0${allowed}`),
-      ),
+    const resolveCapabilities = Cache.get(capabilitiesProbeCache, capabilitiesCacheKey).pipe(
       Effect.map((result) => result.capabilities),
     );
 
@@ -379,8 +381,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
           environment,
           stateDir,
           catalog,
-          scopedLimitNames,
-          readResetCredits,
         ),
       ),
       // With no sign-in in the vault the account is signed out, whatever an older sign-in left
@@ -436,69 +436,102 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
     );
 
     let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
+    // The account's own read: Claude Code's `get_usage` answers from one cache in the home every
+    // account shares, so it can return another account's limits as this one's.
+    // A 429 holds off reads for the login that got it, never for one that replaced it.
+    const usageBackoff = yield* Ref.make<
+      { readonly login: string; readonly until: number } | undefined
+    >(undefined);
+    const usageScopeRefused = yield* Ref.make<string | undefined>(undefined);
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return undefined;
       const current = yield* readCurrentSnapshot;
-      const version = current?.version ?? undefined;
       const checkedAt = DateTime.formatIso(yield* DateTime.now);
-      const access = yield* readableLaunchAccess;
-      const probed = yield* probeClaudeCapabilities(
-        effectiveConfig,
-        withClaudeLaunchAccess(processEnv, access),
-        stateDir,
-        "usageOnly",
-      ).pipe(Effect.result);
-      if (probed._tag === "Failure") {
-        return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
+      const unsupported = makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+      if (
+        accountApiKey !== undefined ||
+        (current?.auth.type !== undefined && NO_SUBSCRIPTION_LIMITS.has(current.auth.type))
+      ) {
+        return unsupported;
       }
-      const capabilities = yield* withSignInIdentity(probed.success);
-      const usesSubscription =
-        access !== undefined &&
-        Boolean(capabilities.subscriptionType) &&
-        !hasApiKey(capabilities.apiKeySource);
-      const workspaceId = usesSubscription ? yield* readOrganizationId : undefined;
-      const auth =
-        capabilities.email || workspaceId
-          ? {
-              ...(capabilities.email ? { email: capabilities.email } : {}),
-              ...(workspaceId ? { workspaceId } : {}),
-            }
-          : undefined;
-      const switchedAccount =
-        (capabilities.email !== undefined &&
-          current?.auth.email !== undefined &&
-          capabilities.email.toLowerCase() !== current.auth.email.toLowerCase()) ||
+      const credential = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
+      // Signed out: the status check reports it, and the limits go with it.
+      if (credential === undefined) return undefined;
+      // Every outcome names the sign-in it read, so a failure after a switch never keeps the
+      // previous login's windows.
+      const workspaceId = credential.account?.organizationUuid?.trim() || undefined;
+      const email = credential.account?.emailAddress?.trim() || undefined;
+      const answer = (usageLimits: NonNullable<ServerProvider["usageLimits"]>) => ({
+        usageLimits,
+        ...(email || workspaceId
+          ? { auth: { ...(email ? { email } : {}), ...(workspaceId ? { workspaceId } : {}) } }
+          : {}),
+      });
+      const switched =
         (workspaceId !== undefined &&
           current?.auth.workspaceId !== undefined &&
-          workspaceId !== current.auth.workspaceId);
-      if (switchedAccount) {
+          workspaceId !== current.auth.workspaceId) ||
+        (email !== undefined &&
+          current?.auth.email !== undefined &&
+          email.toLowerCase() !== current.auth.email.toLowerCase());
+      if (switched) {
+        // A cached probe would bring the previous login's identity back at the next check.
         yield* Ref.set(lastGoodCapabilities, undefined);
         yield* Cache.invalidateAll(capabilitiesProbeCache);
+        yield* Ref.set(scopedLimitNames, { overageIncluded: undefined });
       }
-      if (!capabilities.usage) {
-        return {
-          usageLimits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
-          ...(auth ? { auth } : {}),
-        };
-      }
-      const usageLimits = yield* recordClaudeUsageResponse(scopedLimitNames, {
-        response: capabilities.usage,
-        checkedAt: capabilities.usageCheckedAt ?? checkedAt,
-      });
-      const resetCredits =
-        usesSubscription && !usageLimits.unavailable && version
-          ? yield* readResetCredits(version)
+      const login = credentialIdentity(credential.account);
+      const backoff = yield* Ref.get(usageBackoff);
+      if (backoff?.login === login && (yield* Clock.currentTimeMillis) < backoff.until) {
+        // Back to a login still backing off: its failure replaces the other login's windows.
+        return switched
+          ? answer(makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }))
           : undefined;
-      return {
-        usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
-        ...(auth ? { auth } : {}),
-      };
-    }).pipe(
-      Effect.provideService(HttpClient.HttpClient, httpClient),
-      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.provideService(Path.Path, path),
-    );
+      }
+      const { accessToken, scopes } = credential.oauth;
+      if (
+        (scopes !== undefined && !scopes.includes(USAGE_SCOPE)) ||
+        (yield* Ref.get(usageScopeRefused)) === accessToken
+      ) {
+        return answer(unsupported);
+      }
+      const read = yield* ClaudeResetCredits.readClaudeOauthUsage(
+        accessToken,
+        current?.version ?? USAGE_FALLBACK_VERSION,
+      );
+      // Another sign-in replaced this one during the read: the reading is not this account's.
+      const after = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
+      if (credentialIdentity(after?.account) !== login) return undefined;
+      const answeredAt = yield* Clock.currentTimeMillis;
+      switch (read._tag) {
+        case "InsufficientScope":
+          yield* Ref.set(usageScopeRefused, accessToken);
+          return answer(unsupported);
+        case "RateLimited": {
+          const minimum = Duration.toMillis(USAGE_READ_MIN_INTERVAL);
+          const waitMs = Math.min(
+            Math.max(read.retryAfterMs ?? minimum, minimum),
+            Duration.toMillis(USAGE_BACKOFF_MAX),
+          );
+          yield* Ref.set(usageBackoff, { login, until: answeredAt + waitMs });
+          yield* Effect.logWarning("Claude's usage endpoint is rate limiting this account.", {
+            retryAfterMs: waitMs,
+          });
+          return answer(makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }));
+        }
+        case "Failed":
+          return answer(makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }));
+        case "Read": {
+          const { limits, names } = claudeOauthUsageToLimits({ body: read.body, checkedAt });
+          yield* Ref.set(scopedLimitNames, names);
+          const resetCredits = ClaudeResetCredits.claudeResetCreditsToContract(
+            read.body.cedar_ember,
+            answeredAt,
+          );
+          return answer(resetCredits ? { ...limits, resetCredits } : limits);
+        }
+      }
+    }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<
@@ -515,7 +548,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
         ),
       checkProvider,
       checkUsageLimits,
-      invalidateUsageCache: Cache.invalidateAll(capabilitiesProbeCache),
+      usageReads: { minInterval: USAGE_READ_MIN_INTERVAL },
       enrichSnapshot: ({ snapshot, publishSnapshot }) =>
         modelCatalog.pipe(
           Effect.map((catalog) => scopeClaudeUpgradeMessageToChannel(catalog, snapshot)),
@@ -560,9 +593,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             : credits?.options?.some((option) => option.creditId === creditId)
               ? creditId
               : undefined;
-        if (!grantId || !current.version) return "noCredit" as const;
+        if (!grantId || !current.version) {
+          return { outcome: "noCredit" as const, login: "", before: current };
+        }
         const version = current.version;
-        return yield* resetCreditCoordinator.redeem(
+        const login = credentialIdentity(
+          (yield* readCredential.pipe(Effect.orElseSucceed(() => undefined)))?.account,
+        );
+        const outcome = yield* resetCreditCoordinator.redeem(
           instanceId,
           (requestId) =>
             ClaudeResetCredits.consumeClaudeResetCredit({
@@ -582,6 +620,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             }),
           ClaudeResetCredits.isSettledClaudeResetCreditFailure,
         );
+        return { outcome, login, before: current };
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.mapError(
@@ -596,13 +635,27 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             cause,
           }),
       ),
-      Effect.tap((outcome) =>
+      Effect.tap(({ outcome, login, before }) =>
         ResetCreditCoordinator.refreshAfterRedemption({
           outcome,
-          getSnapshot: snapshot.getSnapshot,
-          refresh: Cache.invalidateAll(capabilitiesProbeCache).pipe(
-            Effect.andThen(snapshot.refresh),
+          // The reading from before the claim: a refresh may already show the reset by now.
+          getSnapshot: Effect.succeed(before),
+          // Only a reading of the login that redeemed can show its reset.
+          refresh: (snapshot.refreshUsage?.({ fresh: true }) ?? Effect.void).pipe(
+            Effect.ignoreCause({ log: true }),
+            Effect.andThen(
+              Effect.all([
+                snapshot.getSnapshot,
+                readCredential.pipe(Effect.orElseSucceed(() => undefined)),
+              ]),
+            ),
+            Effect.map(([latest, credential]) =>
+              credentialIdentity(credential?.account) === login
+                ? latest
+                : { ...latest, usageLimits: undefined },
+            ),
           ),
+          shows: resetShows,
         }).pipe(
           Effect.filterOrFail(
             (confirmed) => confirmed,
@@ -616,6 +669,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
           ),
         ),
       ),
+      Effect.map(({ outcome }) => outcome),
     );
 
     return {

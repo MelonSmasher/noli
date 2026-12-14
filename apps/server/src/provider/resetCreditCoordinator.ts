@@ -83,13 +83,20 @@ export const refreshAfterRedemption = Effect.fn("resetCreditCoordinator.refreshA
     readonly outcome: ProviderConsumeResetCreditOutcome;
     readonly getSnapshot: Effect.Effect<UsageSnapshot>;
     readonly refresh: Effect.Effect<UsageSnapshot, never, R>;
+    /** Whether a fresh reading shows the reset itself; by default any fresh reading does. */
+    readonly shows?: (
+      before: UsageSnapshot["usageLimits"],
+      after: NonNullable<UsageSnapshot["usageLimits"]>,
+    ) => boolean;
   }) {
-    const before = (yield* input.getSnapshot).usageLimits?.checkedAt;
+    const beforeLimits = (yield* input.getSnapshot).usageLimits;
+    const before = beforeLimits?.checkedAt;
     const confirmed = ({ usageLimits }: UsageSnapshot) =>
       input.outcome !== "reset" ||
       (usageLimits !== undefined &&
         usageLimits.checkedAt !== before &&
-        usageLimits.unavailable?.reason !== "probeFailed");
+        usageLimits.unavailable?.reason !== "probeFailed" &&
+        (input.shows === undefined || input.shows(beforeLimits, usageLimits)));
     return yield* input.refresh.pipe(
       Effect.map(confirmed),
       Effect.repeat({

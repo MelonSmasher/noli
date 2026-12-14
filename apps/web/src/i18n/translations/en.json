@@ -19851,7 +19851,6 @@
   "4e63492cde35cd3a": "Noli reads these from each agent, system-wide. Pick which agents to allow.",
   "d0eb90f0a42166b7": "Don't allow",
   "c23c1f8ee3808edb": "Allow",
-  "bdce0ad68690fdc1": "Reads its session history, and its sign-in to match limits to your account and ask Anthropic for your reset credits.",
   "0d514a08dec77d1b": "Reads the token counts in its usage database, in the home Noli manages for it.",
   "642b2fc0473884a4": "Reads its conversation history, and its sign-in to ask Google for your limits.",
   "98d5f4e34282fb0e": "Asks Grok Build for your account's usage, using the API key you gave Noli.",

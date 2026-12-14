@@ -19989,7 +19989,6 @@
   "4e63492cde35cd3a": "Noli läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "d0eb90f0a42166b7": "Tillåt inte",
   "c23c1f8ee3808edb": "Tillåt",
-  "bdce0ad68690fdc1": "Läser sessionshistoriken och inloggningen för att koppla gränserna till ditt konto och fråga Anthropic om dina återställningskrediter.",
   "0d514a08dec77d1b": "Läser tokenantalen i dess användningsdatabas, i hemkatalogen som Noli hanterar åt den.",
   "642b2fc0473884a4": "Läser konversationshistoriken och inloggningen för att fråga Google om dina gränser.",
   "98d5f4e34282fb0e": "Frågar Grok Build om kontots användning med API-nyckeln du gav Noli.",

@@ -20157,7 +20157,6 @@
   "4e63492cde35cd3a": "Noli lit ces données pour chaque agent, sur tout le système. Choisissez les agents à autoriser.",
   "d0eb90f0a42166b7": "Ne pas autoriser",
   "c23c1f8ee3808edb": "Autoriser",
-  "bdce0ad68690fdc1": "Lit son historique de sessions, ainsi que sa connexion pour rattacher les limites à votre compte et demander à Anthropic vos crédits de réinitialisation.",
   "0d514a08dec77d1b": "Lit le nombre de tokens dans sa base d’utilisation, dans le dossier que Noli gère pour lui.",
   "642b2fc0473884a4": "Lit son historique de conversations, ainsi que sa connexion pour demander à Google vos limites.",
   "98d5f4e34282fb0e": "Demande à Grok Build l’utilisation de votre compte, avec la clé d’API fournie à Noli.",

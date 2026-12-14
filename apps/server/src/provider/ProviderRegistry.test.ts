@@ -2999,6 +2999,13 @@ it.layer(
       );
       assert.strictEqual(filled.email, "work@example.com");
       assert.strictEqual(filled.subscriptionType, "max");
+      // The vault names the launched sign-in, whatever account Claude Code's shared home records.
+      const reported = withClaudeSignInIdentity(
+        { ...tokenMode, apiKeySource: "none", email: "shared@example.com" },
+        credential,
+        undefined,
+      );
+      assert.strictEqual(reported.email, "work@example.com");
       for (const [servedOtherwise, baseUrl] of [
         [{ apiKeySource: "ANTHROPIC_API_KEY" }, undefined],
         [{ tokenSource: "ANTHROPIC_AUTH_TOKEN" }, undefined],

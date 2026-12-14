@@ -32,14 +32,8 @@ lines.on("line", (line) => {
     return;
   }
   if (message.request?.subtype === "get_usage") {
-    const marker = process.env.NOLI_CLAUDE_RESET_MARKER;
-    const usageFailsUntil = process.env.NOLI_CLAUDE_USAGE_FAILS_UNTIL;
-    if (
-      (usageFailsUntil && !NodeFS.existsSync(usageFailsUntil)) ||
-      (process.env.NOLI_CLAUDE_USAGE_FAILS_AFTER_CLAIM && marker && NodeFS.existsSync(marker)) ||
-      // Like the real client, which skips its usage read as nonessential traffic.
-      process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
-    ) {
+    // Like the real client, which skips its usage read as nonessential traffic.
+    if (process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) {
       process.stdout.write(
         JSON.stringify({
           type: "control_response",
@@ -59,10 +53,7 @@ lines.on("line", (line) => {
             subscription_type: "pro",
             rate_limits_available: true,
             rate_limits: {
-              five_hour: {
-                utilization: marker && NodeFS.existsSync(marker) ? 0 : 100,
-                resets_at: null,
-              },
+              five_hour: { utilization: 100, resets_at: null },
             },
           },
         },

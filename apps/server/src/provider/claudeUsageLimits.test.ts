@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { claudeRateLimitEventToUpdate, claudeUsageResponseToLimits } from "./claudeUsageLimits.ts";
+import * as Schema from "effect/Schema";
+
+import {
+  ClaudeOauthUsage,
+  claudeOauthUsageToLimits,
+  claudeRateLimitEventToUpdate,
+  claudeUsageResponseToLimits,
+} from "./claudeUsageLimits.ts";
 
 const checkedAt = "2026-07-18T10:00:00.000Z";
 const noNames = { overageIncluded: undefined } as const;
@@ -133,6 +140,56 @@ describe("claudeUsageResponseToLimits", () => {
       },
       monthlyWindow,
     ]);
+  });
+});
+
+// The shape `/api/oauth/usage` returned for a subscription account, trimmed to the mapped fields.
+const capturedOauthUsage = {
+  five_hour: null,
+  seven_day: { utilization: 57, utilization_precise: 56.6, resets_at: "2026-12-18T22:59:59+00:00" },
+  seven_day_opus: null,
+  extra_usage: {
+    is_enabled: false,
+    monthly_limit: 10000,
+    used_credits: 0,
+    utilization: 0,
+    currency: "USD",
+    decimal_places: 2,
+    disabled_reason: "out_of_credits",
+  },
+  limits: [
+    {
+      kind: "weekly_all",
+      group: "weekly",
+      percent: 57,
+      resets_at: "2026-12-18T22:59:59+00:00",
+      scope: null,
+      is_active: true,
+    },
+    {
+      kind: "weekly_scoped",
+      group: "weekly",
+      percent: 12,
+      resets_at: "2026-12-18T23:00:00+00:00",
+      scope: { model: { id: null, display_name: "Fable" }, surface: null },
+      is_active: false,
+    },
+  ],
+};
+
+const decodeOauthUsage = Schema.decodeSync(ClaudeOauthUsage);
+
+describe("claudeOauthUsageToLimits", () => {
+  it("maps the endpoint's own body onto the ids get_usage used", () => {
+    const body = decodeOauthUsage(capturedOauthUsage);
+    const { limits, names } = claudeOauthUsageToLimits({ body, checkedAt });
+    expect(limits.windows.map((window) => [window.id, window.label, window.usedPercent])).toEqual([
+      ["seven_day", "Weekly", 57],
+      ["seven_day_fable", "Weekly · Fable", 12],
+    ]);
+    // A null five_hour is an account with no 5-hour window, never an unreadable one.
+    expect(limits.unavailable).toBeUndefined();
+    expect(names).toEqual({ overageIncluded: "Fable" });
   });
 });
 

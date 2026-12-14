@@ -717,7 +717,9 @@ export const AntigravityDriver: ProviderDriver<
       canInstall: true,
       probe,
       probeUsage: usage.probe,
-      usageAccess,
+      // A fleet account's sign-in is Noli's own, from its vault: reading its limits needs no
+      // usage access, which covers the files of a sign-in Noli doesn't hold.
+      usageAccess: accountBound ? Effect.succeed(true) : usageAccess,
       clearUsage: usage.clear,
       readAccountEmail: usage.accountEmail,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
