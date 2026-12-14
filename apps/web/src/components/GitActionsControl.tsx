@@ -140,6 +140,7 @@ import { sourceControlClients } from "@noli/client-runtime/source-control-client
 import { scopeProjectRef } from "@noli/client-runtime/environment";
 import { formatDiffCount } from "@noli/client-runtime/diff-count";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
+import { DiffStatBar } from "./motion/DiffStatBar";
 import { useOpenLink } from "~/browser/useOpenLink";
 
 /** The folder a Git actions control acts on: a thread's own folder or a tracked repository. */
@@ -1825,6 +1826,10 @@ function CheckoutGitActionsControl({
                 >
                   -{formatDiffCount(changesTotals.deletions)}
                 </span>
+                <DiffStatBar
+                  additions={changesTotals.insertions}
+                  deletions={changesTotals.deletions}
+                />
               </span>
             </span>
           </TooltipTrigger>

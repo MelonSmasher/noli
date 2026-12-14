@@ -45,6 +45,7 @@ import { formatResetsIn, resetCreditChoices } from "@noli/shared/usageLimitsCopy
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { UsageCredits } from "../../usageLedger/CreditBalances";
+import { BrailleMeter, useFitCells } from "../motion/BrailleMeter";
 
 const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof GaugeIcon }> = {
   ahead: {
@@ -138,9 +139,7 @@ function WindowBar({
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
-  const [barRef, paceMark] = usePaceMark(
-    timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed),
-  );
+  const [fitRef, cells] = useFitCells();
   const resetsIn = formatResetsIn(window, now, m);
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
@@ -166,11 +165,10 @@ function WindowBar({
     <SharedTooltipTrigger
       render={
         <div
-          ref={barRef}
           role="img"
           aria-label={summary}
           tabIndex={0}
-          className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="relative flex h-6 cursor-default items-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
       }
       label={
@@ -201,23 +199,15 @@ function WindowBar({
         </>
       }
     >
-      {/* Clip both layers so the gap exposes even a translucent composer surface. */}
-      <div className="absolute inset-0" style={paceMark?.gap}>
-        <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        {displayed > 0 ? (
-          <div
-            className="absolute inset-y-1.5 left-0 rounded-full"
-            style={{ width: `${displayed}%`, backgroundColor: color }}
-          />
-        ) : null}
-      </div>
-      {paceMark ? (
-        <span
-          aria-hidden
-          className="absolute inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-          style={paceMark.tick}
+      <span ref={fitRef} className="flex h-3 min-w-0 flex-1">
+        <BrailleMeter
+          value={displayed}
+          cells={cells}
+          color={color}
+          mark={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
+          className="h-full w-auto"
         />
-      ) : null}
+      </span>
     </SharedTooltipTrigger>
   );
 }

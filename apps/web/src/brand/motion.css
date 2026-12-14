@@ -261,7 +261,113 @@
   }
 }
 
+/* The effort picker's top level: each row of its meter cycles the brain's rainbow, a quarter
+   cycle behind the row below. Each dot's fill attribute holds its still colour. */
+[data-effort-meter="rainbow"] [data-effort-meter-row] {
+  animation: effort-rainbow 6s linear infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+}
+
+[data-effort-meter="rainbow"] [data-effort-meter-row="1"] {
+  animation-delay: -1.5s;
+}
+
+[data-effort-meter="rainbow"] [data-effort-meter-row="2"] {
+  animation-delay: -3s;
+}
+
+[data-effort-meter="rainbow"] [data-effort-meter-row="3"] {
+  animation-delay: -4.5s;
+}
+
+/* Loading skeletons: an unlit dot matrix on the braille pitch, hidden until loading has lasted
+   150ms, with a band of lit dots stepping across it. The band is a mask moving over a fixed lit
+   grid, so lit dots land exactly on the unlit ones. */
+[data-skeleton] {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle, var(--instrument-unlit) 1px, transparent 1.25px) 0 0 / 5px 4px;
+  animation: skeleton-reveal 0s 150ms both;
+}
+
+[data-skeleton]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--instrument-lit) 1px, transparent 1.25px) 0 0 / 5px 4px;
+  opacity: 0.5;
+  -webkit-mask: linear-gradient(90deg, transparent 40%, #000 45% 55%, transparent 60%) 100% 0 / 300%
+    100% no-repeat;
+  mask: linear-gradient(90deg, transparent 40%, #000 45% 55%, transparent 60%) 100% 0 / 300% 100%
+    no-repeat;
+  animation: skeleton-sweep 2.4s steps(24) 150ms infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+}
+
+@keyframes skeleton-reveal {
+  0% {
+    visibility: hidden;
+  }
+  100% {
+    visibility: visible;
+  }
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  100% {
+    -webkit-mask-position: 0% 0;
+    mask-position: 0% 0;
+  }
+}
+
+/* Streaming text ends in 0.1.x's braille cursor, the left column of a cell, blinking once a
+   second while the reply streams. */
+:is(
+  .chat-markdown[data-streaming] > :last-child:not(ul, ol, pre, table, div),
+  .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child
+)::after {
+  content: "";
+  display: inline-block;
+  width: 0.45em;
+  height: 1em;
+  margin-inline-start: 0.15em;
+  vertical-align: -0.12em;
+  background: var(--instrument-lit);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E")
+    center / contain no-repeat;
+  animation: stream-cursor-blink 1s step-end infinite;
+}
+
+@keyframes stream-cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Instruments keep their lit dots and marks legible when the system forces its colours. */
+@media (forced-colors: active) {
+  [data-braille-columns] [data-lit],
+  [data-meter-mark],
+  [data-status-bar-trace] [data-lit] {
+    fill: CanvasText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  [data-effort-meter="rainbow"] [data-effort-meter-row] {
+    animation: none;
+  }
+  [data-skeleton]::after {
+    animation: none;
+    opacity: 0;
+  }
   [data-braille-spinner] {
     animation: none;
   }

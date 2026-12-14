@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, brailleFrameSvg, type LitDot } from "./braille";
+import { BRAILLE_CELL, brailleFrameSvg, brailleSvg, type LitDot } from "./braille";
 import {
   EFFORT_RAINBOW_COLORS,
   EFFORT_RAINBOW_CYCLE,
@@ -10,7 +10,8 @@ import {
   EFFORT_TWINKLE,
 } from "./effort";
 import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
-import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS } from "./glyphs";
+import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, STREAM_CURSOR } from "./glyphs";
+import { SKELETON_REVEAL_DELAY_MS, SKELETON_SWEEP_MS, SKELETON_SWEEP_STEPS } from "./meter";
 import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
@@ -118,6 +119,20 @@ describe("held glyph", () => {
     expect(lastBeat.opacity).toBe("1");
     expect(frames.filter(({ opacity }) => opacity !== "1").length).toBeGreaterThan(0);
     expect(reduced['[data-braille-glyph="held"]']).toEqual({ animation: "none" });
+  });
+});
+
+describe("streaming cursor", () => {
+  const selector =
+    ":is( .chat-markdown[data-streaming] > :last-child:not(ul, ol, pre, table, div), .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child )::after";
+  it("draws STREAM_CURSOR's cell and blinks it every STREAM_CURSOR.blinkMs", () => {
+    const cursor = all[selector]!;
+    expect(cursor.animation).toBe(
+      `stream-cursor-blink ${seconds(STREAM_CURSOR.blinkMs)} step-end infinite`,
+    );
+    const mask = `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleSvg(STREAM_CURSOR.pattern)))}") center / contain no-repeat`;
+    expect([cursor["-webkit-mask"], cursor.mask]).toEqual([mask, mask]);
+    expect(reduced[selector]).toEqual({ animation: "none" });
   });
 });
 
@@ -244,5 +259,40 @@ describe("effort brain", () => {
       ).toEqual({
         fill: sparkle.stillColor,
       });
+  });
+});
+
+describe("effort picker meter", () => {
+  it("cycles the top level's rows through the brain's rainbow, a stop phase per row", () => {
+    expect(all['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
+      animation: `effort-rainbow ${seconds(EFFORT_RAINBOW_CYCLE.durationMs)} linear infinite`,
+      "animation-play-state": visiblePlayState,
+    });
+    for (const [row, delay] of EFFORT_RAINBOW_CYCLE.stopDelaysMs.entries())
+      if (row > 0)
+        expect(
+          all[`[data-effort-meter="rainbow"] [data-effort-meter-row="${row}"]`]!["animation-delay"],
+        ).toBe(seconds(delay));
+    expect(reduced['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
+      animation: "none",
+    });
+  });
+});
+
+describe("skeleton", () => {
+  it("stays hidden for SKELETON_REVEAL_DELAY_MS, then sweeps in SKELETON_SWEEP_STEPS steps per SKELETON_SWEEP_MS", () => {
+    expect(all["[data-skeleton]"]!.animation).toBe(
+      `skeleton-reveal 0s ${SKELETON_REVEAL_DELAY_MS}ms both`,
+    );
+    expect(keyframes("skeleton-reveal")).toEqual([
+      { offset: 0, visibility: "hidden" },
+      { offset: 1, visibility: "visible" },
+    ]);
+    expect(all["[data-skeleton]::after"]).toMatchObject({
+      animation: `skeleton-sweep ${seconds(SKELETON_SWEEP_MS)} steps(${SKELETON_SWEEP_STEPS}) ${SKELETON_REVEAL_DELAY_MS}ms infinite`,
+      "animation-play-state": visiblePlayState,
+    });
+    expect(keyframes("skeleton-sweep").map(({ offset }) => offset)).toEqual([0, 1]);
+    expect(reduced["[data-skeleton]::after"]).toEqual({ animation: "none", opacity: "0" });
   });
 });

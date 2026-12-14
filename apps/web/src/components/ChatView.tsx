@@ -4700,6 +4700,7 @@ export default function ChatView(props: ChatViewProps) {
           <StatusBar
             model={statusBarModel}
             environmentId={environmentId}
+            threadRef={activeThreadRef}
             onCompact={compactThreadUnavailable ? null : onComposerCompactContextStable}
             compactDisabled={compactDisabled}
             offscreen={rightPanelMaximized}

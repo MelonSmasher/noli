@@ -22,6 +22,15 @@ import {
 } from "./effort";
 import { DOT_MARK } from "./dotMark";
 import { IDLE_PAIR, STATUS_GLYPHS, TOOL_GLYPHS } from "./glyphs";
+import {
+  EFFORT_METER_PATTERNS,
+  diffStatSplit,
+  effortMeterStep,
+  meterLitColumns,
+  meterMarkColumn,
+  meterShareColumns,
+  sparklineLevels,
+} from "./meter";
 import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
 import { svgMarkup, type SvgNode } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
@@ -206,5 +215,49 @@ describe("dot mark", () => {
     for (const path of [DOT_MARK.far, DOT_MARK.near, DOT_MARK.body])
       expect(html).toContain(`d="${path}"`);
     expect(html).toContain(`viewBox="${DOT_MARK.viewBox}"`);
+  });
+});
+
+describe("braille meter", () => {
+  it("lights one column for any use and leaves the last dark short of full", () => {
+    expect([0, 0.1, 1.5, 50, 98.5, 99.9, 100, 140].map((v) => meterLitColumns(v, 32))).toEqual([
+      0, 1, 1, 16, 31, 31, 32, 32,
+    ]);
+    expect(meterLitColumns(Number.NaN, 32)).toBe(0);
+  });
+
+  it("puts the mark in the column holding its percent, inside the row", () => {
+    expect([0, 80, 99.9, 100].map((v) => meterMarkColumn(v, 32))).toEqual([0, 25, 31, 31]);
+  });
+
+  it("splits columns by share and keeps a column for every positive share", () => {
+    expect(meterShareColumns([3, 1], 8)).toEqual([6, 2]);
+    expect(meterShareColumns([1000, 1, 0], 10)).toEqual([9, 1, 0]);
+    expect(meterShareColumns([0, 0], 10)).toEqual([0, 0]);
+  });
+
+  it("splits the diff stat between additions and deletions", () => {
+    expect(diffStatSplit(0, 0)).toEqual({ additions: 0, deletions: 0 });
+    expect(diffStatSplit(12, 0)).toEqual({ additions: 10, deletions: 0 });
+    expect(diffStatSplit(0, 7)).toEqual({ additions: 0, deletions: 10 });
+    expect(diffStatSplit(500, 1)).toEqual({ additions: 9, deletions: 1 });
+    expect(diffStatSplit(1, 500)).toEqual({ additions: 1, deletions: 9 });
+  });
+
+  it("steps the effort meter up a row per level, xhigh and max full", () => {
+    expect([0, 2, 3, 4, 5, 6].map((rank) => EFFORT_METER_PATTERNS[effortMeterStep(rank)])).toEqual([
+      "⠀",
+      "⣀",
+      "⣤",
+      "⣶",
+      "⣿",
+      "⣿",
+    ]);
+  });
+
+  it("keeps every sparkline peak when values outnumber columns, and gaps values when there is room", () => {
+    expect(sparklineLevels([0, 10, 0, 0, 0, 40, 0, 0], 4, 4, 40)).toEqual([1, 0, 4, 0]);
+    expect(sparklineLevels([20, 40], 6, 4, 40, true)).toEqual([2, 2, 0, 4, 4, 0]);
+    expect(sparklineLevels([5], 2, 4, 0)).toEqual([0, 0]);
   });
 });

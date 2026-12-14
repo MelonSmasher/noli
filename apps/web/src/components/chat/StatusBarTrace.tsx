@@ -1,0 +1,110 @@
+import { scopedThreadKey } from "@noli/client-runtime/environment";
+import type { ScopedThreadRef } from "@noli/contracts";
+import { useRef } from "react";
+
+import { BRAILLE_CELL } from "~/brand/braille";
+import { TRACE_CELLS, TRACE_WINDOW_MS } from "~/brand/meter";
+import { appAtomRegistry, subscribeAtomChanges } from "~/rpc/atomRegistry";
+import { environmentThreadDetails } from "~/state/threads";
+import {
+  TRACE_COLUMNS,
+  countNewText,
+  emptyTrace,
+  shiftTrace,
+  tracePath,
+} from "./StatusBarTrace.logic";
+
+interface TraceState {
+  readonly key: string;
+  levels: number[];
+  readonly lengths: Map<string, number>;
+}
+
+const UNLIT_PATH = tracePath(Array.from({ length: TRACE_COLUMNS }, () => BRAILLE_CELL.rows.length));
+const isFlat = (levels: readonly number[]) => levels.every((level) => level === 0);
+
+/**
+ * Counts the thread's streamed assistant text per window from the store that applies its deltas,
+ * outside React. The window timer runs only while text arrives or the trace is still decaying,
+ * and never while the page is hidden; new text while hidden only moves the baseline.
+ */
+function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: TraceState) {
+  const atom = environmentThreadDetails.threadAtom(threadRef);
+  const visible = () => document.visibilityState === "visible";
+  let pending = 0;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const stop = () => {
+    if (timer === null) return;
+    clearInterval(timer);
+    timer = null;
+  };
+  const tick = () => {
+    state.levels = shiftTrace(state.levels, pending);
+    pending = 0;
+    path.setAttribute("d", tracePath(state.levels));
+    if (isFlat(state.levels)) stop();
+  };
+  const start = () => {
+    if (timer === null && visible()) timer = setInterval(tick, TRACE_WINDOW_MS);
+  };
+  const read = (seed: boolean) =>
+    countNewText(state.lengths, appAtomRegistry.get(atom)?.projection.messages ?? [], seed);
+
+  read(true);
+  const unsubscribe = subscribeAtomChanges(atom, () => {
+    const added = read(false);
+    if (added === 0 || !visible()) return;
+    pending += added;
+    start();
+  });
+  const onVisibility = () => {
+    if (!visible()) return stop();
+    read(true);
+    if (!isFlat(state.levels)) start();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  if (!isFlat(state.levels)) start();
+  return () => {
+    stop();
+    unsubscribe();
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
+}
+
+/**
+ * The status bar trace: eight cells of the open thread's output rate beside the turn clock,
+ * newest at the right. Decorative; it writes its dots through the DOM, never React state, and
+ * holds still while `live` is false.
+ */
+export function StatusBarTrace({
+  threadRef,
+  live,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly live: boolean;
+}) {
+  const state = useRef<TraceState | null>(null);
+  const key = scopedThreadKey(threadRef);
+  const attach = (path: SVGPathElement | null) => {
+    if (!path) return;
+    if (state.current?.key !== key)
+      state.current = { key, levels: emptyTrace(), lengths: new Map() };
+    const current = state.current;
+    path.setAttribute("d", tracePath(current.levels));
+    return live ? runTrace(path, threadRef, current) : undefined;
+  };
+  const width = TRACE_CELLS * BRAILLE_CELL.width;
+  return (
+    <svg
+      aria-hidden
+      data-status-bar-trace=""
+      viewBox={`0 0 ${width} ${BRAILLE_CELL.height}`}
+      width={`${width / BRAILLE_CELL.height}em`}
+      height="1em"
+      className="shrink-0 @max-[30rem]:hidden"
+    >
+      <path d={UNLIT_PATH} fill="var(--instrument-unlit)" />
+      <path ref={attach} fill="var(--instrument-lit)" data-lit="" />
+    </svg>
+  );
+}

@@ -53,3 +53,6 @@ export const IDLE_PAIR: readonly (LitDot & { readonly scale: number })[] = [
  */
 export const ATTENTION_CYCLE_MS = 7800;
 export const ATTENTION_MOTION_MS = 2800;
+
+/** The streaming cursor (⠇, as 0.1.x drew it) blinks once a second. */
+export const STREAM_CURSOR = { pattern: "⠇", blinkMs: 1000 } as const;
