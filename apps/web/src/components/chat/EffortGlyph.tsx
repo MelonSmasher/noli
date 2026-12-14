@@ -5,8 +5,8 @@ import { effortRankForLevels } from "~/brand/effort";
 import { EffortBrain } from "../motion/EffortBrain";
 import type { ComposerControlSize } from "./ComposerControl";
 
-const GLYPH_HEIGHT_SM = 16;
-const GLYPH_HEIGHT_XS = 14;
+const GLYPH_SIZE_SM = 16;
+const GLYPH_SIZE_XS = 14;
 
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 
@@ -49,7 +49,7 @@ export function EffortGlyph(props: { count: number; filled: number; size?: Compo
   return (
     <EffortBrain
       rank={effortRankForLevels(props.count, props.filled)}
-      height={props.size === "xs" ? GLYPH_HEIGHT_XS : GLYPH_HEIGHT_SM}
+      size={props.size === "xs" ? GLYPH_SIZE_XS : GLYPH_SIZE_SM}
       data-composer-effort-glyph
       // Opts out of the control's negative icon margins, so the row's gaps stay true.
       data-composer-control-icon

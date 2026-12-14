@@ -196,6 +196,23 @@ describe("effort brain", () => {
     ).toEqual(cycle);
   });
 
+  it("holds a finished brain at the reduced-motion frame", () => {
+    expect(
+      all[
+        '[data-effort-still] [data-effort-spark], [data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark]'
+      ],
+    ).toEqual(reduced['[data-effort-spark], [data-effort-sparkles="rainbow"] [data-effort-spark]']);
+    expect(all["[data-effort-still] [data-effort-rainbow] stop"]).toEqual(
+      reduced["[data-effort-rainbow] stop"],
+    );
+    for (const sparkle of EFFORT_SPARKLES)
+      expect(
+        all[
+          `[data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark="${sparkle.name}"]`
+        ],
+      ).toEqual({ fill: sparkle.stillColor });
+  });
+
   it("holds sparkles still at their still colours under reduced motion", () => {
     expect(
       reduced['[data-effort-spark], [data-effort-sparkles="rainbow"] [data-effort-spark]'],

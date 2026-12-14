@@ -2,12 +2,14 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   type ServerProviderModel,
 } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
+import { createRunEffortRanksProjector } from "./runEffort";
 
 const opus: ServerProviderModel = {
   slug: "claude-opus",
@@ -265,5 +267,42 @@ describe("formatStatusBarClock", () => {
     expect(formatStatusBarClock(start, environmentId, at(-5))).toBe("0:00");
     expect(formatStatusBarClock(start, environmentId, at(65))).toBe("1:05");
     expect(formatStatusBarClock(start, environmentId, at(3_725))).toBe("1:02:05");
+  });
+});
+
+describe("createRunEffortRanksProjector", () => {
+  const run = (id: string, effort: string | null, auto?: string) => ({
+    id: RunId.make(id),
+    providerInstanceId: work.instanceId,
+    modelSelection: {
+      instanceId: work.instanceId,
+      model: "claude-opus",
+      ...(effort === null ? {} : { options: [{ id: "effort", value: effort }] }),
+    },
+    ...(auto === undefined
+      ? {}
+      : { autoEffort: { optionId: "effort", level: auto, reason: "judged" as const } }),
+  });
+
+  it("ranks each run's level, Auto's choice included, and keeps the map while efforts hold", () => {
+    const project = createRunEffortRanksProjector();
+    const first = [run("low", "low"), run("default", null), run("judged", "auto", "high")];
+    const ranks = project(first, [work]);
+    expect(Object.fromEntries(ranks)).toEqual({ low: 2, default: 4, judged: 6 });
+
+    // Runs are republished on every stream event; only an effort change makes a new map.
+    expect(
+      project(
+        first.map((source) => ({ ...source })),
+        [work],
+      ),
+    ).toBe(ranks);
+    const rejudged = project([...first.slice(0, 2), run("judged", "auto", "low")], [work]);
+    expect(rejudged).not.toBe(ranks);
+    expect(rejudged.get(RunId.make("judged"))).toBe(2);
+  });
+
+  it("leaves the brain empty for an account it cannot read", () => {
+    expect(createRunEffortRanksProjector()([run("low", "low")], []).size).toBe(0);
   });
 });

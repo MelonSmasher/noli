@@ -116,7 +116,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
       }
     >
       {glyph && glyph.special === null ? (
-        <EffortBrain rank={effortRankForLevels(glyph.count, glyph.filled)} height={14} />
+        <EffortBrain rank={effortRankForLevels(glyph.count, glyph.filled)} size={14} />
       ) : (
         <span>{effort.label}</span>
       )}

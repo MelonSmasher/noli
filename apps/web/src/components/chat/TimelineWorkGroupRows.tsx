@@ -1,7 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@noli/contracts";
-import { type ToolActivityIcon } from "@noli/contracts";
+import { type RunId, type ToolActivityIcon } from "@noli/contracts";
 import {
   liveThoughtLine,
   resolveViewedImageAsset,
@@ -449,6 +449,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     liveAnswerPreview,
     providerStartingLabel,
     providerStarting,
+    latestRunId,
   } = use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
@@ -462,6 +463,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
         gt`Thinking`
       }
       iconName="brain"
+      runId={latestRunId}
       iconNode={
         providerStarting === null ? undefined : (
           <ProviderStartingIcon
@@ -493,6 +495,7 @@ function LiveActivityRow({
   label,
   iconName,
   iconNode,
+  runId,
   toolIcon,
   failed = false,
   active = false,
@@ -502,6 +505,8 @@ function LiveActivityRow({
   iconName?: WorkEntryIconName;
   /** Replaces the named icon. */
   iconNode?: ReactNode;
+  /** The run whose effort a brain shows. */
+  runId?: RunId | null | undefined;
   toolIcon?: ToolActivityIcon | undefined;
   failed?: boolean;
   active?: boolean;
@@ -518,6 +523,7 @@ function LiveActivityRow({
         label={label}
         iconName={iconName}
         iconNode={iconNode}
+        runId={runId}
         toolIcon={toolIcon}
         failed={failed}
         announceFailure={failed}
@@ -529,6 +535,7 @@ function LiveActivityRow({
             label={label}
             iconName={iconName}
             iconNode={iconNode}
+            runId={runId}
             toolIcon={toolIcon}
             highlighted
           />
@@ -542,6 +549,7 @@ function LiveActivityContent({
   label,
   iconName,
   iconNode,
+  runId,
   toolIcon,
   failed = false,
   announceFailure = false,
@@ -551,6 +559,7 @@ function LiveActivityContent({
   label: ReactNode;
   iconName: WorkEntryIconName | undefined;
   iconNode?: ReactNode;
+  runId?: RunId | null | undefined;
   toolIcon?: ToolActivityIcon | undefined;
   failed?: boolean;
   announceFailure?: boolean;
@@ -585,6 +594,7 @@ function LiveActivityContent({
                 fallbackName={iconName}
                 className="block size-4 shrink-0 stroke-2"
                 muted={!highlighted}
+                runId={runId}
               />
             )}
           </span>
@@ -663,6 +673,7 @@ export function LiveWorkEntryTimelineRow({
                 fallbackName="brain"
                 className="block size-4 shrink-0 stroke-2"
                 muted
+                runId={row.thought?.runId ?? row.entry.runId}
               />
             </span>
           }
@@ -707,6 +718,7 @@ export function LiveWorkEntryTimelineRow({
           )
         }
         iconName={workEntryIconName(row.entry)}
+        runId={row.entry.runId}
         toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
         failed={failed}
         active={row.active}
@@ -726,6 +738,7 @@ export function WorkGroupToggleTimelineRow({
     <WorkGroupHeader
       label={row.summary}
       iconName={row.toolSurface ?? toolGroupSummaryIconName(row.summaryKind)}
+      runId={row.runId}
       toolIcon={row.toolIcon ?? serverIcon}
       failed={row.hasFailure}
       expanded={row.expanded}
@@ -739,6 +752,7 @@ export function WorkGroupToggleTimelineRow({
 function WorkGroupHeader(props: {
   label: string;
   iconName: WorkEntryIconName;
+  runId?: RunId | null | undefined;
   toolIcon?: ToolActivityIcon | undefined;
   failed?: boolean | undefined;
   expanded: boolean;
@@ -758,6 +772,7 @@ function WorkGroupHeader(props: {
           fallbackName={props.iconName}
           className="size-4 shrink-0 stroke-2 text-icon-muted"
           muted
+          runId={props.runId}
         />
       }
       label={<span className="block truncate">{props.label}</span>}

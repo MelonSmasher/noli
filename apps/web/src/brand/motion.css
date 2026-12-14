@@ -97,13 +97,9 @@
 [data-effort-stroke] {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.1;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-[data-effort-stroke="folds"] {
-  stroke-width: 0.9;
 }
 
 [data-effort-spark] {
@@ -152,6 +148,30 @@
 
 [data-effort-rainbow] stop:nth-child(4) {
   animation-delay: -4.5s;
+}
+
+/* A brain for finished work holds the reduced-motion frame. */
+[data-effort-still] [data-effort-spark],
+[data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark] {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+[data-effort-still] [data-effort-rainbow] stop {
+  animation: none;
+}
+
+[data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark="first"] {
+  fill: #ef81aa;
+}
+
+[data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark="second"] {
+  fill: #65d5c1;
+}
+
+[data-effort-still] [data-effort-sparkles="rainbow"] [data-effort-spark="third"] {
+  fill: #af99ff;
 }
 
 @keyframes effort-twinkle {

@@ -739,6 +739,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             fallbackName={entryIconName}
             className="block size-4 shrink-0 stroke-2"
             muted
+            runId={workEntry.runId}
           />
         </span>
       }

@@ -24,6 +24,7 @@ import type { WorkflowOpening } from "@noli/client-runtime/state/subagentRuntime
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@noli/shared/codexArtifactTemplates";
+import type { EffortRank } from "~/brand/effort";
 import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -126,6 +127,9 @@ export interface TimelineRowActivityState {
 export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
+
+/** Each run's effort-brain rank; a run missing from it used no level the brain can show. */
+export const TimelineEffortCtx = createContext<ReadonlyMap<RunId, EffortRank>>(new Map());
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;
