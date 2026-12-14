@@ -2256,7 +2256,7 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
         >
           <BrailleGlyph
             pattern={STATUS_GLYPHS.done}
-            className="h-3.5 w-2 text-(--instrument-lit)"
+            className="h-3.5 w-2 text-(--instrument-dim)"
           />
           <span>
             {row.label}

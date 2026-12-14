@@ -2045,14 +2045,11 @@ body {
   box-shadow: inset 2px 0 0 var(--warning);
 }
 
-/* The composer is a hard-edged slab. Focus lights only its top edge in the focus colour: the
-   composer holds focus on most screens, so it must not become the brightest thing there. */
+/* The composer is a hard-edged slab. Focus lights only its top edge in the focus colour, and its
+   outline keeps its colour: the composer holds focus on most screens, so it must not become the
+   brightest thing there. */
 [data-slot="composer-host"]:focus-within {
   box-shadow: 0 -1px 0 0 var(--instrument-focus);
-}
-
-[data-slot="composer-host"]:focus-within::after {
-  border-color: color-mix(in srgb, var(--instrument-focus) 35%, var(--chat-composer-outline));
 }
 
 .composer-tiptap {

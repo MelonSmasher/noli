@@ -1,4 +1,5 @@
 import { cn } from "~/lib/utils";
+import { ICON_DOT_RADIUS } from "~/brand/braille";
 import { DIFF_STAT_CELLS, diffStatSplit } from "~/brand/meter";
 import { BrailleColumns } from "./BrailleMeter";
 
@@ -26,6 +27,7 @@ export function DiffStatBar({
             ? "var(--diff-deletion)"
             : null,
       )}
+      dotRadius={ICON_DOT_RADIUS}
       className={cn("self-center", className)}
     />
   );

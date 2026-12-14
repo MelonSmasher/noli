@@ -54,7 +54,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
             pattern={STATUS_GLYPHS.approval}
             held
             halo
-            className="mt-0.5 size-4 shrink-0 text-warning"
+            className="mt-0.5 size-4 shrink-0 text-warning-foreground"
           />
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <span className="min-w-0 font-chrome text-chrome font-semibold text-warning-foreground wrap-anywhere">
