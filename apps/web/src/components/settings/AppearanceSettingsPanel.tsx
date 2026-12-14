@@ -8,13 +8,14 @@ import {
   type HtmlPreviewWidth,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
+  type InterfaceTexture,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
   MIN_APPEARANCE_CONTRAST,
-  MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@noli/contracts/settings";
+import { GLASS_OPACITY_FLOOR } from "../../glassOpacity";
 import {
   resolveSidebarStageBackdropVariant,
   type SidebarStageBackdropVariant,
@@ -88,6 +89,12 @@ const HTML_PREVIEW_WIDTH_LABELS: Record<HtmlPreviewWidth, string | Msg> = {
   full: CHAT_WIDTH_LABELS.full,
 };
 
+const INTERFACE_TEXTURE_LABELS: Record<InterfaceTexture, string | Msg> = {
+  off: msg({ context: "interface texture" })`Off`,
+  subtle: msg({ context: "interface texture" })`Subtle`,
+  full: msg({ context: "interface texture" })`Full`,
+};
+
 const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   label: msg({ context: "show effort as a word" })`Word`,
   bars: msg({ context: "show effort as bars" })`Bars`,
@@ -134,8 +141,10 @@ export function AppearanceSettingsPanel() {
     : environmentStageVariant
       ? gt`Choose how Dev and Nightly environments are identified.`
       : gt`Show Dev or Nightly artwork in the sidebar header.`;
+  // Stored values below the floor still decode; the slider and the page both read them as the floor.
+  const glassOpacity = Math.max(GLASS_OPACITY_FLOOR, settings.glassOpacity);
   const glassOpacityRatio =
-    (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
+    (glassOpacity - GLASS_OPACITY_FLOOR) / (MAX_GLASS_OPACITY - GLASS_OPACITY_FLOOR);
   const glassOpacitySliderStyle = {
     "--settings-slider-progress": `${glassOpacityRatio * 100}%`,
     "--settings-slider-fill-offset": `${0.5 - glassOpacityRatio}rem`,
@@ -226,7 +235,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
-          description={gt`Higher values make menus, dialogs, and the composer more solid.`}
+          description={gt`Higher values make floating cards and buttons over the conversation more solid.`}
           resetAction={
             settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
               <SettingResetButton
@@ -243,19 +252,19 @@ export function AppearanceSettingsPanel() {
                 className="min-w-12 rounded-md bg-muted px-2 py-1 text-center font-mono text-xs font-medium tabular-nums text-foreground"
                 htmlFor="glass-opacity"
               >
-                {settings.glassOpacity}%
+                {glassOpacity}%
               </output>
               <input
                 aria-label={gt`Glass opacity`}
                 className="settings-slider min-w-0 flex-1"
                 id="glass-opacity"
                 max={MAX_GLASS_OPACITY}
-                min={MIN_GLASS_OPACITY}
+                min={GLASS_OPACITY_FLOOR}
                 onChange={(event) => {
                   const glassOpacity = Number(event.currentTarget.value);
                   if (
                     Number.isInteger(glassOpacity) &&
-                    glassOpacity >= MIN_GLASS_OPACITY &&
+                    glassOpacity >= GLASS_OPACITY_FLOOR &&
                     glassOpacity <= MAX_GLASS_OPACITY
                   ) {
                     updateSettings({ glassOpacity });
@@ -264,8 +273,50 @@ export function AppearanceSettingsPanel() {
                 step={5}
                 style={glassOpacitySliderStyle}
                 type="range"
-                value={settings.glassOpacity}
+                value={glassOpacity}
               />
+            </div>
+          }
+        />
+
+        <SettingsRow
+          id="interface-texture"
+          title={gt`Interface texture`}
+          description={gt`Grain on panels and the dot grid behind the conversation.`}
+          resetAction={
+            settings.interfaceTexture !== DEFAULT_UNIFIED_SETTINGS.interfaceTexture ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset interface texture to default`}
+                onClick={() =>
+                  updateSettings({ interfaceTexture: DEFAULT_UNIFIED_SETTINGS.interfaceTexture })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-40">
+              <Select
+                value={settings.interfaceTexture}
+                onValueChange={(value) => {
+                  if (value === "off" || value === "subtle" || value === "full")
+                    updateSettings({ interfaceTexture: value });
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt`Interface texture`}
+                >
+                  <SelectValue>
+                    {m(INTERFACE_TEXTURE_LABELS[settings.interfaceTexture])}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  <SelectItem value="off">{m(INTERFACE_TEXTURE_LABELS.off)}</SelectItem>
+                  <SelectItem value="subtle">{gt`Subtle (default)`}</SelectItem>
+                  <SelectItem value="full">{m(INTERFACE_TEXTURE_LABELS.full)}</SelectItem>
+                </SelectPopup>
+              </Select>
             </div>
           }
         />

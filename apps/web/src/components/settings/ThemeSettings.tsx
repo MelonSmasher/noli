@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
+import { DayNightArc } from "./DayNightArc";
 import { daylightClock, stockThemePreference, useDaylightEstimate } from "../../themeDayNight";
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
@@ -914,9 +915,10 @@ export function ThemeLibrary({
 
   return (
     <div className="space-y-3">
-      <h3 className="flex min-h-7 items-center px-3 text-base font-semibold text-foreground sm:px-4">
-        {setting("color-scheme").title}
-      </h3>
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3 px-3 sm:px-4">
+        <h3 className="text-base font-semibold text-foreground">{setting("color-scheme").title}</h3>
+        {appearanceMode === "day-night" ? <DayNightArc /> : null}
+      </div>
       {renderModeTiles()}
       <div className="flex min-h-8 flex-wrap items-center justify-between gap-3 px-3 pt-5 sm:px-4">
         <h3 className="text-base font-semibold text-foreground">{setting("theme").title}</h3>

@@ -1,3 +1,4 @@
+import { GLASS_OPACITY_FLOOR } from "./glassOpacity";
 import { scopedThreadKey, scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
 import type { ScopedThreadRef } from "@noli/contracts";
 import type { ClientSettings } from "@noli/contracts/settings";
@@ -94,11 +95,17 @@ function startClientAppearance(): void {
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
       root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
     }
+    if (previous?.interfaceTexture !== settings.interfaceTexture) {
+      root.dataset.texture = settings.interfaceTexture;
+    }
     if (previous?.appearanceContrast !== settings.appearanceContrast) {
       applyAppearanceContrast(root, settings.appearanceContrast);
     }
     if (previous?.glassOpacity !== settings.glassOpacity) {
-      root.style.setProperty("--glass-opacity", `${settings.glassOpacity}%`);
+      root.style.setProperty(
+        "--glass-opacity",
+        `${Math.max(GLASS_OPACITY_FLOOR, settings.glassOpacity)}%`,
+      );
       if (settings.glassOpacity === 100) {
         root.style.setProperty("--glass-blur", "0px");
       } else {
