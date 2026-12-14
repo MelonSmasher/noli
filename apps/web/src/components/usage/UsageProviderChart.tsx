@@ -94,9 +94,13 @@ function chartScale(
   loadingProviders: ReadonlySet<UsageProviderKind>,
   minStep: number,
 ) {
-  // Layered series each start at zero; summing peaks would waste plot height.
+  // Series stack in each dot column, so the scale reaches the tallest column's total.
   const peak = columns.reduce(
-    (max, column) => column.bands.reduce((inner, band) => Math.max(inner, band.value), max),
+    (max, column) =>
+      Math.max(
+        max,
+        column.bands.reduce((sum, band) => sum + band.value, 0),
+      ),
     0,
   );
   return peak === 0 && loadingProviders.size > 0
@@ -327,6 +331,7 @@ function UsageChartPlot({
         height={size.height}
         rows={CHART_ROWS}
         max={max}
+        stacked
         series={series.map(({ provider, loading, values }) => ({
           key: provider,
           color: PROVIDER_PRESENTATION[provider].color,

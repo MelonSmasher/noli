@@ -691,7 +691,7 @@ function UsageOverview({
           <div className="flex flex-col gap-1">
             <p
               className={cn(
-                "text-4xl font-semibold text-foreground tabular-nums",
+                "font-chrome text-4xl font-semibold tracking-tight text-foreground tabular-nums",
                 figureClass(loadingPartial),
               )}
             >
@@ -699,7 +699,7 @@ function UsageOverview({
                 ? formatUsd(merged.costUsd, locale)
                 : formatTokens(merged.totalTokens, locale)}
             </p>
-            <p className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <p className="inline-flex items-center gap-1 font-chrome text-2xs text-muted-foreground">
               <span>
                 <span className={figureClass(loadingPartial)}>
                   {gt`${plural(
@@ -758,7 +758,7 @@ function UsageOverview({
                       <span className="truncate">{PROVIDER_PRESENTATION[provider].label}</span>
                       <span
                         className={cn(
-                          "shrink-0 whitespace-nowrap text-2xs text-muted-foreground tabular-nums",
+                          "shrink-0 whitespace-nowrap font-chrome text-3xs text-muted-foreground tabular-nums",
                           figureClass(providerLoading),
                           awaitingData && "invisible",
                         )}
@@ -769,7 +769,7 @@ function UsageOverview({
                   </dt>
                   <dd
                     className={cn(
-                      "shrink-0 text-sm font-medium text-foreground tabular-nums",
+                      "shrink-0 font-chrome text-chrome font-medium text-foreground tabular-nums",
                       figureClass(providerLoading),
                     )}
                   >
@@ -1131,7 +1131,10 @@ function Metric({
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd
-        className={cn("text-base font-medium text-foreground tabular-nums", figureClass(loading))}
+        className={cn(
+          "font-chrome text-base font-medium text-foreground tabular-nums",
+          figureClass(loading),
+        )}
       >
         {value}
       </dd>

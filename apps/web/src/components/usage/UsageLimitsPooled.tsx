@@ -417,11 +417,15 @@ function SegmentTriggers({
     .join(", ");
   const showRefillHatch = remaining < 100 && Boolean(reset) && refillPercent > 0;
   const hatchWidth = Math.min(100 - remaining, refillPercent);
-  // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
-  const hatchPattern = {
-    backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
-    backgroundSize: "7px 7px",
-  };
+  // The bar is a braille field: lit dots for the share, faint dots for what refills at reset,
+  // unlit dots on the track (docs/internals/11_design-language.md).
+  // The braille cell pitch the other meters use: dots 5px apart across and 4px down.
+  const dotField = (ink: string) => ({
+    backgroundImage: `radial-gradient(circle, ${ink} 1.35px, transparent 1.65px)`,
+    backgroundSize: "5px 4px",
+    backgroundPosition: "0 0",
+  });
+  const hatchPattern = dotField(color);
   return (
     <>
       <PopoverTrigger
@@ -434,11 +438,15 @@ function SegmentTriggers({
             type="button"
             style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
             aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+            className="relative h-5 min-w-0 cursor-pointer rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
           />
         }
       >
-        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
+        <div
+          aria-hidden
+          className="absolute inset-0 overflow-hidden rounded-md"
+          style={dotField("var(--instrument-unlit)")}
+        >
           {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
           <div className="absolute inset-0" style={paceMark?.gap}>
             <div
@@ -446,11 +454,11 @@ function SegmentTriggers({
               className="absolute inset-y-0 left-0 overflow-hidden rounded-md"
               style={{ width: `${displayed}%` }}
             >
-              <div className="absolute inset-0 opacity-35" style={{ backgroundColor: color }} />
+              <div className="absolute inset-0" style={dotField(color)} />
               {showUsed && showRefillHatch && displayed > 0 ? (
                 <div
                   aria-hidden
-                  className="absolute inset-y-0 right-0 opacity-20"
+                  className="absolute inset-y-0 right-0 bg-background opacity-60"
                   style={{
                     width: `${(hatchWidth / displayed) * 100}%`,
                     ...hatchPattern,
@@ -461,7 +469,7 @@ function SegmentTriggers({
             {!showUsed && showRefillHatch ? (
               <div
                 aria-hidden
-                className="absolute inset-y-0 right-0 opacity-20"
+                className="absolute inset-y-0 right-0 bg-background opacity-60"
                 style={{
                   width: `${hatchWidth}%`,
                   ...hatchPattern,
@@ -661,7 +669,7 @@ function PoolWindowCard({
           <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
         ) : null}
         <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
+          <span className="font-chrome text-3xl font-semibold tracking-tight text-foreground tabular-nums">
             {usageLimitDisplayPercent(pool.remainingPercent, showUsed)}%
           </span>
           <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">

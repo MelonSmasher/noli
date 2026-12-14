@@ -27,6 +27,7 @@ export function BrailleSparkline({
   rows,
   max,
   series,
+  stacked = false,
 }: {
   /** Pixel size of the drawing, measured by the caller. */
   width: number;
@@ -34,6 +35,8 @@ export function BrailleSparkline({
   rows: number;
   max: number;
   series: readonly SparklineSeries[];
+  /** Stack the series in each column (each a solid segment) instead of overlapping them. */
+  stacked?: boolean;
 }) {
   const id = useId();
   if (width <= 0 || height <= 0 || rows <= 0) return null;
@@ -62,7 +65,19 @@ export function BrailleSparkline({
       />
     </pattern>
   );
-  const runsBySeries = series.map((entry) => {
+  // Stacked, each series is drawn at its running total, tallest first, so the ones drawn after
+  // it cover all but its own segment.
+  const drawn = stacked
+    ? series
+        .map((entry, index) => ({
+          ...entry,
+          values: entry.values.map((_, at) =>
+            series.slice(0, index + 1).reduce((sum, below) => sum + (below.values[at] ?? 0), 0),
+          ),
+        }))
+        .toReversed()
+    : series;
+  const runsBySeries = drawn.map((entry) => {
     const runs: { start: number; length: number; level: number }[] = [];
     sparklineLevels(entry.values, periods, rows, max).forEach((level, column) => {
       const last = runs.at(-1);
@@ -87,7 +102,7 @@ export function BrailleSparkline({
       <rect width={width} height={height} fill={`url(#${id}-unlit)`} />
       {/* Overlapping series stay readable: every faint body is painted before any solid top
           dot, so no series hides or tints where another one peaks. */}
-      {(["body", "top"] as const).map((layer) =>
+      {(stacked ? (["solid"] as const) : (["body", "top"] as const)).map((layer) =>
         runsBySeries.map(({ entry, runs }) => (
           <g
             key={`${layer}-${entry.key}`}
@@ -101,7 +116,7 @@ export function BrailleSparkline({
                 x={run.start * pitchX}
                 y={height - run.level * pitchY}
                 width={run.length * pitchX}
-                height={layer === "body" ? run.level * pitchY : pitchY}
+                height={layer === "top" ? pitchY : run.level * pitchY}
               />
             ))}
           </g>

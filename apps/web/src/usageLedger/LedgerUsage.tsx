@@ -1,4 +1,5 @@
 import { useAtom } from "@effect/atom-react";
+import { useState } from "react";
 import {
   AccountId,
   AuthOrchestrationReadScope,
@@ -27,6 +28,8 @@ import {
   SelectValue,
 } from "../components/ui/select";
 import { Skeleton } from "../components/ui/skeleton";
+import { BrailleSparkline } from "../components/motion/BrailleSparkline";
+import { observeResize } from "~/lib/observeResize";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useEnvironmentProviders } from "../state/environments";
 import { useProjects, useThreadShells } from "../state/entities";
@@ -182,11 +185,11 @@ export function LedgerUsageView({
       <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
         <div>
           <dt className="text-xs text-muted-foreground">{gt`Turns`}</dt>
-          <dd>{formatCount(totals.turns, locale)}</dd>
+          <dd className="font-chrome tabular-nums">{formatCount(totals.turns, locale)}</dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{gt`Tokens`}</dt>
-          <dd>
+          <dd className="font-chrome tabular-nums">
             {tokens === null ? (
               <span className="text-muted-foreground">{gt`Unknown`}</span>
             ) : (
@@ -196,20 +199,20 @@ export function LedgerUsageView({
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{gt`API charges`}</dt>
-          <dd>
+          <dd className="font-chrome tabular-nums">
             <CostValue cost={costOf(totals, "api_estimate")} />
           </dd>
         </div>
         <div>
           <dt className="text-xs text-muted-foreground">{gt`Subscription value`}</dt>
-          <dd>
+          <dd className="font-chrome tabular-nums">
             <CostValue cost={costOf(totals, "subscription_equiv")} />
           </dd>
         </div>
         {unattributed ? (
           <div>
             <dt className="text-xs text-muted-foreground">{gt`Unattributed`}</dt>
-            <dd>
+            <dd className="font-chrome tabular-nums">
               <CostValue cost={costOf(totals, null)} />
             </dd>
           </div>
@@ -223,17 +226,9 @@ export function LedgerUsageView({
       {overview.planValues !== undefined && overview.planValues.accounts.length > 0 ? (
         <PlanValues planValues={overview.planValues} accountLabelOf={accountLabelOf} />
       ) : null}
-      <div className="flex h-10 items-end gap-px" aria-hidden="true">
-        {overview.points.map((point) => (
-          <div
-            key={point.startMs}
-            className="min-w-0.5 flex-1 rounded-t-sm bg-primary/60"
-            style={{ height: `${Math.max(4, (point.turns / maxTurns) * 100)}%` }}
-          />
-        ))}
-      </div>
-      <table className="w-full text-sm tabular-nums">
-        <thead className="text-left text-xs text-muted-foreground">
+      <LedgerTurnsTrace turns={overview.points.map((point) => point.turns)} max={maxTurns} />
+      <table className="w-full text-sm tabular-nums [&_td:not(:first-child)]:font-chrome">
+        <thead className="text-left font-chrome text-2xs text-muted-foreground">
           <tr>
             <th className="py-1 font-normal">{gt`Group`}</th>
             <th className="py-1 text-right font-normal">{gt`Turns`}</th>
@@ -425,6 +420,31 @@ function LedgerUsageEnvironmentGate({
         <h3 className="text-xs font-medium text-muted-foreground">{label}</h3>
       )}
       <LedgerUsageEnvironment environmentId={environmentId} period={period} groupBy={groupBy} />
+    </div>
+  );
+}
+
+/** Turns per period as a braille sparkline, the same instrument as the usage chart. */
+function LedgerTurnsTrace({ turns, max }: { turns: readonly number[]; max: number }) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  const measure = (node: HTMLDivElement | null) => {
+    if (!node) return;
+    return observeResize(node, (entries) => {
+      const box = entries.at(-1)?.contentRect;
+      if (!box) return;
+      const next = { width: Math.floor(box.width), height: Math.floor(box.height) };
+      setSize((last) => (last.width === next.width && last.height === next.height ? last : next));
+    });
+  };
+  return (
+    <div ref={measure} className="relative h-10" aria-hidden="true">
+      <BrailleSparkline
+        width={size.width}
+        height={size.height}
+        rows={8}
+        max={max}
+        series={[{ key: "turns", color: "var(--instrument-lit)", values: turns }]}
+      />
     </div>
   );
 }
