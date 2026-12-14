@@ -9,12 +9,7 @@ import {
 import { getDescriptorStringValue, isReasoningSelect } from "@noli/client-runtime/model-traits";
 import { getProviderOptionCurrentLabel, getProviderOptionDescriptors } from "@noli/shared/model";
 
-import {
-  EFFORT_RAINBOW_RANK,
-  type EffortRank,
-  effortRankForLevels,
-  effortRankForName,
-} from "~/brand/effort";
+import { type EffortRank, effortRankForLevels, effortRankForName } from "~/brand/effort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getProviderModelCapabilities } from "../../providerModels";
 
@@ -24,39 +19,36 @@ type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 // Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default leaves the
 // level to the agent.
 const NAMED_LEVELS = new Set(["ultracode", "max", "persistent", "default", "ultra"]);
-const NOT_ABOVE_SCALE = new Set(["ultracode", "default"]);
 const OFF_LEVELS = new Set(["off", "none"]);
 // Longer scales show the level's name instead.
 const MAX_BARS = 7;
 
 /**
  * Maps a reasoning select to a scale: one step per ordinary level, filled up to the current one,
- * with an off level as none filled, and the brain's rank there. Max, Default, Ultra,
- * prompt-injected and workflow levels keep their names; Max and its kin rank at the rainbow.
+ * with an off level as none filled. Max, Default, Ultra, prompt-injected and workflow levels keep
+ * their names. The brain's rank comes from the level's name, so every surface and machine draws a
+ * level alike; a scale with names off the table (an ACP agent's own) spreads by position.
  */
 export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string | null) {
   const special = new Set([...(descriptor.promptInjectedValues ?? []), ...NAMED_LEVELS]);
   const listed = descriptor.options.filter((option) => !special.has(option.id));
   if (listed.length < 2 || listed.length > MAX_BARS || current === null) return null;
-  const namedAbove = descriptor.options.some(
-    (option) => special.has(option.id) && !NOT_ABOVE_SCALE.has(option.id),
-  );
   // ACP agents may list levels high to low; an off level last marks that order.
   const levels = OFF_LEVELS.has(listed.at(-1)!.id) ? listed.toReversed() : listed;
   const startsAtOff = OFF_LEVELS.has(levels[0]!.id);
   const count = startsAtOff ? levels.length - 1 : levels.length;
   if (special.has(current)) {
     const label = descriptor.options.find((option) => option.id === current)?.label ?? current;
-    const rank: EffortRank = NOT_ABOVE_SCALE.has(current) ? 0 : EFFORT_RAINBOW_RANK;
-    return { count, filled: count, rank, special: label, label };
+    return { count, filled: count, rank: effortRankForName(current) ?? 0, special: label, label };
   }
   const index = levels.findIndex((option) => option.id === current);
   if (index < 0) return null;
   const filled = startsAtOff ? index : index + 1;
+  const named = levels.every((option) => effortRankForName(option.id) !== undefined);
   return {
     count,
     filled,
-    rank: effortRankForLevels(count, filled, namedAbove),
+    rank: (named ? effortRankForName(current) : undefined) ?? effortRankForLevels(count, filled),
     special: null,
     label: levels[index]!.label,
   };
@@ -134,7 +126,7 @@ export function runEffortRank(effort: RunEffort | null): EffortRank {
 
 const EFFORT_OPTION_ID = /effort|reason|think|thought/i;
 
-/** Without the run's account (a linked environment's thread), read the level by its name. */
+/** Without the run's account or model (a linked environment's thread), read the level by name. */
 function rankByName(run: EffortRun): EffortRank {
   const level =
     run.autoEffort?.level ??
@@ -150,6 +142,12 @@ type RankedRun = EffortRun & Pick<OrchestrationV2Run, "id">;
 export interface TimelineEffort {
   readonly ranks: ReadonlyMap<RunId, EffortRank>;
   readonly liveRunId: RunId | null;
+}
+
+function sameRanks(a: ReadonlyMap<RunId, EffortRank>, b: ReadonlyMap<RunId, EffortRank>) {
+  if (a.size !== b.size) return false;
+  for (const [runId, rank] of a) if (b.get(runId) !== rank) return false;
+  return true;
 }
 
 function runEffortKey(run: RankedRun): string {
@@ -197,10 +195,11 @@ export function createTimelineEffortProjector() {
           const entry = entries.find(
             (candidate) => candidate.instanceId === run.providerInstanceId,
           );
-          const rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : rankByName(run);
+          // A model gone from the account's catalog still has its level's name.
+          const rank = (entry ? runEffortRank(resolveRunEffort(run, entry)) : 0) || rankByName(run);
           if (rank > 0) next.set(run.id, rank);
         }
-        ranks = next;
+        if (!sameRanks(next, ranks)) ranks = next;
       }
       sourceRuns = runs;
       sourceEntries = entries;

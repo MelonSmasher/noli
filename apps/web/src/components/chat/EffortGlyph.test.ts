@@ -20,7 +20,7 @@ describe("resolveEffortGlyph", () => {
 
   it("fills the scale up to the current level and leaves max and workflow levels off it", () => {
     for (const model of [claude, codex]) {
-      // Max sits above the scale and owns the rainbow, so Xhigh sparkles, as in old Noli.
+      // Max owns the rainbow, so Xhigh sparkles, as in old Noli.
       expect(resolveEffortGlyph(model, "xhigh")).toEqual({
         count: 4,
         filled: 4,
@@ -49,12 +49,12 @@ describe("resolveEffortGlyph", () => {
     });
   });
 
-  it("ranks the brain from empty at off to the rainbow at the top ordinary level", () => {
+  it("ranks known levels by name on any scale, and spreads unknown names by position", () => {
     const ranks = (ids: ReadonlyArray<string>) =>
-      ids.map((id) => {
-        return resolveEffortGlyph(descriptor(ids), id)!.rank;
-      });
-    expect(ranks(["off", "low", "medium", "high", "xhigh"])).toEqual([0, 2, 3, 5, 6]);
-    expect(ranks(["high", "medium", "low", "none"])).toEqual([6, 4, 2, 0]);
+      ids.map((id) => resolveEffortGlyph(descriptor(ids), id)!.rank);
+    expect(ranks(["off", "low", "medium", "high", "xhigh"])).toEqual([0, 2, 3, 4, 5]);
+    expect(ranks(["minimal", "low", "medium", "high", "xhigh"])).toEqual([1, 2, 3, 4, 5]);
+    expect(ranks(["high", "medium", "low", "none"])).toEqual([4, 3, 2, 0]);
+    expect(ranks(["quick", "deep", "deeper"])).toEqual([2, 4, 6]);
   });
 });

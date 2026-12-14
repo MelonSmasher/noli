@@ -9,6 +9,7 @@ import {
   EFFORT_SPARKLES,
   EFFORT_TWINKLE,
   effortRankForLevels,
+  effortRankForName,
 } from "./effort";
 import { SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup, type SvgNode } from "./svg";
@@ -110,13 +111,18 @@ describe("effort brain", () => {
       0, 2, 3, 5, 6,
     ]);
     expect([1, 2, 3].map((filled) => effortRankForLevels(3, filled))).toEqual([2, 4, 6]);
-    // A named level above the scale (Max) owns the rainbow: old Noli's high 4, extra high 5.
-    expect([1, 2, 3, 4].map((filled) => effortRankForLevels(4, filled, true))).toEqual([
-      1, 3, 4, 5,
-    ]);
     expect([1, 2, 3, 4, 5, 6, 7].map((filled) => effortRankForLevels(7, filled))).toEqual([
       1, 2, 3, 3, 4, 5, 6,
     ]);
+  });
+
+  it("ranks named levels as old Noli did, whatever the scale around them", () => {
+    expect(
+      ["off", "minimal", "low", "medium", "high", "xhigh", "Extra High", "max", "persistent"].map(
+        effortRankForName,
+      ),
+    ).toEqual([0, 1, 2, 3, 4, 5, 5, 6, 6]);
+    expect(effortRankForName("default")).toBeUndefined();
   });
 
   it("fills monotonically from empty to full", () => {

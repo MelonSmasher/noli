@@ -288,7 +288,7 @@ describe("createTimelineEffortProjector", () => {
     const project = createTimelineEffortProjector();
     const first = [run("low", "low"), run("default", null), run("judged", "auto", "high")];
     const effort = project(first, [work], null);
-    expect(Object.fromEntries(effort.ranks)).toEqual({ low: 2, default: 4, judged: 6 });
+    expect(Object.fromEntries(effort.ranks)).toEqual({ low: 2, default: 3, judged: 4 });
 
     // Runs are republished on every stream event; only an effort change makes new state.
     expect(
