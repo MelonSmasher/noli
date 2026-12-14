@@ -34,7 +34,10 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
   let shown = false;
   // The trace may live in a pop-out window, so it follows that window's document.
   const doc = path.ownerDocument;
-  const visible = () => shown && doc.visibilityState === "visible";
+  // Reduced motion holds the trace still (empty): it is pure motion, and the clock carries time.
+  const reducedMotion = doc.defaultView?.matchMedia("(prefers-reduced-motion: reduce)") ?? null;
+  const visible = () =>
+    shown && doc.visibilityState === "visible" && !(reducedMotion?.matches ?? false);
   let pending = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   const stop = () => {
@@ -64,17 +67,27 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
 
   read(true);
   const unsubscribe = subscribeAtomChanges(atom, () => {
+    // Hidden, nothing is counted; showing again reseeds from the current text.
+    if (!visible()) return;
     const added = read(false);
-    if (added === 0 || !visible()) return;
+    if (added === 0) return;
     pending += added;
     start();
   });
   const onVisibility = () => {
-    if (!visible()) return stop();
+    if (!visible()) {
+      stop();
+      if (reducedMotion?.matches) {
+        state.levels = emptyTrace();
+        path.setAttribute("d", tracePath(state.levels));
+      }
+      return;
+    }
     read(true);
     if (!isFlat(state.levels)) start();
   };
   doc.addEventListener("visibilitychange", onVisibility);
+  reducedMotion?.addEventListener("change", onVisibility);
   const observer =
     typeof IntersectionObserver === "undefined"
       ? null
@@ -90,6 +103,7 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
     unsubscribe();
     observer?.disconnect();
     doc.removeEventListener("visibilitychange", onVisibility);
+    reducedMotion?.removeEventListener("change", onVisibility);
   };
 }
 

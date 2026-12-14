@@ -873,6 +873,7 @@ const THEME_SIGNAL_VARIABLES = {
   focus: "--app-theme-instrument-focus",
   litInk: "--app-theme-instrument-lit-ink",
   litForeground: "--app-theme-instrument-lit-foreground",
+  actionForeground: "--app-theme-message-action-readable-foreground",
 } as const;
 
 /** The candidate with the most contrast on `fill`: the accent's own foreground when it reads. */
@@ -919,6 +920,15 @@ export function themeSignalVariables(
     "#ffffff",
   ]);
   if (litForeground) variables[THEME_SIGNAL_VARIABLES.litForeground] = litForeground;
+  // Solid action buttons (send, approve, primary) keep their label readable on the fill.
+  const actionForeground = readableOnFill(colors.messageAction, [
+    colors.messageActionForeground,
+    colors.canvas,
+    colors.text,
+    "#000000",
+    "#ffffff",
+  ]);
+  if (actionForeground) variables[THEME_SIGNAL_VARIABLES.actionForeground] = actionForeground;
   for (const [key, variable, foregroundVariable] of [
     ["ok", THEME_SIGNAL_VARIABLES.ok, THEME_SIGNAL_VARIABLES.okForeground],
     ["info", THEME_SIGNAL_VARIABLES.info, THEME_SIGNAL_VARIABLES.infoForeground],

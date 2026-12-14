@@ -29,6 +29,8 @@ import {
   meterLitColumns,
   meterMarkColumn,
   meterShareColumns,
+  sparklineBucket,
+  sparklineColumnCount,
   sparklineLevels,
 } from "./meter";
 import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
@@ -259,5 +261,9 @@ describe("braille meter", () => {
     expect(sparklineLevels([0, 10, 0, 0, 0, 40, 0, 0], 4, 4, 40)).toEqual([1, 0, 4, 0]);
     expect(sparklineLevels([20, 40], 6, 4, 40, true)).toEqual([2, 2, 0, 4, 4, 0]);
     expect(sparklineLevels([5], 2, 4, 0)).toEqual([0, 0]);
+    // The chart's hover reads the same buckets the columns draw.
+    expect(sparklineBucket(1, 4, 8)).toEqual([2, 4]);
+    expect(sparklineBucket(3, 6, 2)).toEqual([1, 2]);
+    expect(sparklineColumnCount(0, 10, 4)).toBe(0);
   });
 });

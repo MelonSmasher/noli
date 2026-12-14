@@ -10,6 +10,7 @@ import { cn } from "~/lib/utils";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import { observeResize } from "~/lib/observeResize";
 import { BrailleSparkline } from "../motion/BrailleSparkline";
+import { sparklineBucket, sparklineColumnCount } from "~/brand/meter";
 
 const TICK_COUNT = 4;
 /** Dot rows in the plot; the dot pitch follows the plot's measured height. */
@@ -216,13 +217,29 @@ function UsageChartPlot({
   // The pointer's x as a fraction of the plot, so a period change re-derives the hovered bucket.
   const [hoverFraction, setHoverFraction] = useState<number | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // The period the dot column under the pointer draws: its bucket's peak, as the sparkline does.
+  const drawnPeriodAt = (fraction: number, columns: number) => {
+    if (columns <= 0) return Math.min(periods.length - 1, Math.floor(fraction * periods.length));
+    const column = Math.min(columns - 1, Math.floor(fraction * columns));
+    const [start, end] = sparklineBucket(column, columns, periods.length);
+    let peak = Math.min(start, periods.length - 1);
+    let peakTotal = -1;
+    for (let index = start; index < Math.min(end, periods.length); index++) {
+      const total = series.reduce((sum, entry) => sum + (entry.values[index] ?? 0), 0);
+      if (total > peakTotal) {
+        peak = index;
+        peakTotal = total;
+      }
+    }
+    return peak;
+  };
   const plotRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const hoverPositionRef = useRef<{ x: number; y: number } | null>(null);
   const hoverIndex =
     hoverFraction === null || periods.length === 0
       ? null
-      : Math.min(periods.length - 1, Math.floor(hoverFraction * periods.length));
+      : drawnPeriodAt(hoverFraction, sparklineColumnCount(size.width, size.height, CHART_ROWS));
   // The dots are drawn in real pixels so they stay round; resizes redraw them.
   const measurePlot = (node: HTMLDivElement | null) => {
     plotRef.current = node;

@@ -372,6 +372,7 @@ describe("theme signal", () => {
       "--app-theme-instrument-focus",
       "--app-theme-instrument-lit-ink",
       "--app-theme-instrument-lit-foreground",
+      "--app-theme-message-action-readable-foreground",
     ];
     expect(Object.keys(variables)).toEqual(instruments);
     expect(Object.keys(themeSignalVariables(colors, { glow: 0.5 }))).toEqual([
@@ -380,7 +381,7 @@ describe("theme signal", () => {
     ]);
   });
 
-  it("keeps lit text and inverse video readable in every built-in theme", () => {
+  it("keeps lit text, inverse video and solid action labels readable in every built-in theme", () => {
     for (const theme of BUILT_IN_THEMES) {
       for (const mode of getThemeModes(theme)) {
         const colors = getThemeColorsForMode(theme, mode)!;
@@ -391,6 +392,12 @@ describe("theme signal", () => {
           ).toBeGreaterThan(4.49);
         expect(
           contrastRatio(variables["--app-theme-instrument-lit-foreground"]!, colors.accent),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(
+            variables["--app-theme-message-action-readable-foreground"]!,
+            colors.messageAction,
+          ),
         ).toBeGreaterThanOrEqual(4.5);
       }
     }

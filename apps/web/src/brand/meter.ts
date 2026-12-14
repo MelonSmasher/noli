@@ -103,6 +103,18 @@ export const SPARKLINE_DOT_RATIO =
  * covering a slice of one value repeats it. With `gap`, the last column of each value stays dark
  * to set the values apart. Any positive value lights at least one dot.
  */
+/** How many dot columns a sparkline of this size draws; the chart's hit testing uses it too. */
+export function sparklineColumnCount(width: number, height: number, rows: number): number {
+  if (width <= 0 || height <= 0 || rows <= 0) return 0;
+  return Math.max(1, Math.floor(width / ((height / rows) * SPARKLINE_COLUMN_RATIO)));
+}
+
+/** The values one dot column stands for, [start, end): the column draws their peak. */
+export function sparklineBucket(column: number, columns: number, count: number): [number, number] {
+  const start = Math.floor((column * count) / columns);
+  return [start, Math.max(start + 1, Math.floor(((column + 1) * count) / columns))];
+}
+
 export function sparklineLevels(
   values: readonly number[],
   columns: number,
@@ -113,8 +125,7 @@ export function sparklineLevels(
   const count = values.length;
   return Array.from({ length: columns }, (_, column) => {
     if (count === 0 || max <= 0) return 0;
-    const start = Math.floor((column * count) / columns);
-    const end = Math.max(start + 1, Math.floor(((column + 1) * count) / columns));
+    const [start, end] = sparklineBucket(column, columns, count);
     if (gap && Math.floor(((column + 1) * count) / columns) > start) return 0;
     let peak = 0;
     for (let index = start; index < end && index < count; index++)

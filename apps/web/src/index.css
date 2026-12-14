@@ -1451,7 +1451,10 @@ html[data-theme-id]:not([data-theme-id=""]) {
      the accent keeps driving surfaces, selection, and focus. Palettes without
      a distinct action color make these identical. */
   --primary: var(--app-theme-message-action);
-  --primary-foreground: var(--app-theme-message-action-foreground);
+  --primary-foreground: var(
+    --app-theme-message-action-readable-foreground,
+    var(--app-theme-message-action-foreground)
+  );
   --secondary: var(--app-theme-secondary);
   --secondary-foreground: var(--app-theme-secondary-foreground);
   --muted: var(--app-theme-muted);
@@ -1464,7 +1467,10 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --message-surface: var(--app-theme-message-surface);
   --message-foreground: var(--app-theme-message-foreground);
   --message-action: var(--app-theme-message-action);
-  --message-action-foreground: var(--app-theme-message-action-foreground);
+  --message-action-foreground: var(
+    --app-theme-message-action-readable-foreground,
+    var(--app-theme-message-action-foreground)
+  );
   --message-action-hover: var(--app-theme-message-action-hover);
   --error: var(--app-theme-error);
   --error-foreground: var(--app-theme-error-foreground);
@@ -1553,6 +1559,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
 @media not (forced-colors: active) {
   :is(
       [data-slot="menu-item"],
+      [data-slot="menu-sub-trigger"],
       [data-slot="menu-checkbox-item"],
       [data-slot="menu-radio-item"],
       [data-slot="select-item"],
@@ -2241,7 +2248,8 @@ code {
    appearance font tokens. */
 :root {
   --diffs-font-family: var(--font-mono);
-  --diffs-header-font-family: var(--font-sans);
+  /* File headers are paths, which are chrome. */
+  --diffs-header-font-family: var(--font-chrome);
 }
 
 /* Pele diagrams read their colors through these, so a theme change recolors

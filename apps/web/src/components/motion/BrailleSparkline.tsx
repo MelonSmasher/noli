@@ -1,6 +1,11 @@
 import { useId } from "react";
 
-import { SPARKLINE_COLUMN_RATIO, SPARKLINE_DOT_RATIO, sparklineLevels } from "~/brand/meter";
+import {
+  SPARKLINE_COLUMN_RATIO,
+  SPARKLINE_DOT_RATIO,
+  sparklineColumnCount,
+  sparklineLevels,
+} from "~/brand/meter";
 
 export interface SparklineSeries {
   readonly key: string;
@@ -32,7 +37,7 @@ export function BrailleSparkline({
   const id = useId();
   if (width <= 0 || height <= 0 || rows <= 0) return null;
   const pitchY = height / rows;
-  const columns = Math.max(1, Math.floor(width / (pitchY * SPARKLINE_COLUMN_RATIO)));
+  const columns = sparklineColumnCount(width, height, rows);
   const pitchX = width / columns;
   const radius = Math.min(pitchX / SPARKLINE_COLUMN_RATIO, pitchY) * SPARKLINE_DOT_RATIO;
   const count = Math.max(0, ...series.map((entry) => entry.values.length));
@@ -54,6 +59,16 @@ export function BrailleSparkline({
       />
     </pattern>
   );
+  const runsBySeries = series.map((entry) => {
+    const runs: { start: number; length: number; level: number }[] = [];
+    sparklineLevels(entry.values, columns, rows, max, gap).forEach((level, column) => {
+      const last = runs.at(-1);
+      if (level === 0) return;
+      if (last && last.level === level && last.start + last.length === column) last.length++;
+      else runs.push({ start: column, length: 1, level });
+    });
+    return { entry, runs };
+  });
   return (
     <svg
       aria-hidden
@@ -67,39 +82,28 @@ export function BrailleSparkline({
         {series.map((entry) => pattern(`s-${entry.key}`, entry.color))}
       </defs>
       <rect width={width} height={height} fill={`url(#${id}-unlit)`} />
-      {series.map((entry) => {
-        const levels = sparklineLevels(entry.values, columns, rows, max, gap);
-        const runs: { start: number; length: number; level: number }[] = [];
-        levels.forEach((level, column) => {
-          const last = runs.at(-1);
-          if (level === 0) return;
-          if (last && last.level === level && last.start + last.length === column) last.length++;
-          else runs.push({ start: column, length: 1, level });
-        });
-        return (
-          <g key={entry.key} className={entry.className} fill={`url(#${id}-s-${entry.key})`}>
-            {/* Overlapping series stay readable: each body is faint and each top dot is solid,
-                so a shorter series in front never hides where a taller one peaks. */}
+      {/* Overlapping series stay readable: every faint body is painted before any solid top
+          dot, so no series hides or tints where another one peaks. */}
+      {(["body", "top"] as const).map((layer) =>
+        runsBySeries.map(({ entry, runs }) => (
+          <g
+            key={`${layer}-${entry.key}`}
+            className={entry.className}
+            fill={`url(#${id}-s-${entry.key})`}
+            opacity={layer === "body" ? 0.4 : undefined}
+          >
             {runs.map((run) => (
-              <g key={run.start}>
-                <rect
-                  x={run.start * pitchX}
-                  y={height - run.level * pitchY}
-                  width={run.length * pitchX}
-                  height={run.level * pitchY}
-                  opacity={0.4}
-                />
-                <rect
-                  x={run.start * pitchX}
-                  y={height - run.level * pitchY}
-                  width={run.length * pitchX}
-                  height={pitchY}
-                />
-              </g>
+              <rect
+                key={run.start}
+                x={run.start * pitchX}
+                y={height - run.level * pitchY}
+                width={run.length * pitchX}
+                height={layer === "body" ? run.level * pitchY : pitchY}
+              />
             ))}
           </g>
-        );
-      })}
+        )),
+      )}
     </svg>
   );
 }

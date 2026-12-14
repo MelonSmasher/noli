@@ -532,7 +532,7 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
 [data-file],
 [data-error-wrapper],
 [data-virtualizer-buffer] {
-  --diffs-header-font-family: var(--font-sans) !important;
+  --diffs-header-font-family: var(--font-chrome) !important;
   --diffs-font-family: var(--font-mono) !important;
   --diffs-bg: var(--code-background) !important;
   --diffs-light-bg: var(--code-background) !important;
@@ -608,5 +608,16 @@ export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
     --diff-modified-icon,
     light-dark(var(--info-foreground), var(--diffs-modified-base))
   ) !important;
+}
+/* Hard edges inside the shadow root, matching the app (docs/internals/11_design-language.md). */
+[data-separator-content] {
+  border-radius: 2px !important;
+}
+[data-diff-span] {
+  border-radius: 1px !important;
+}
+[data-editor-widget] {
+  --diffs-search-icon-radius: 2px;
+  border-radius: 3px !important;
 }
 `;

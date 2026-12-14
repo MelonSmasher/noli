@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 
 import { BRAILLE_CELL } from "../../brand/braille";
 import { useClientSettings } from "../../hooks/useSettings";
-import { daylightClock, useDaylightEstimate } from "../../themeDayNight";
+import { daylightClock, subscribeDaylight, useDaylightEstimate } from "../../themeDayNight";
 import { formatTimeOfDay } from "../../timestampFormat";
 
 export const SUN_ARC_CELLS = 14;
@@ -47,7 +47,9 @@ export function sunArc(
   };
 }
 
-const readSunClock = () => Math.floor(Date.now() / SUN_CLOCK_MS) * SUN_CLOCK_MS;
+// Minute precision, read when the 5-minute tick or a sunrise/sunset boundary wakes the arc, so
+// the sun leaves at sunset with the theme rather than up to 5 minutes later.
+const readSunClock = () => Math.floor(Date.now() / 60_000) * 60_000;
 
 // Ticks only while mounted and the document is visible; showing the page again catches up.
 function subscribeSunClock(listener: () => void): () => void {
@@ -64,9 +66,11 @@ function subscribeSunClock(listener: () => void): () => void {
     arm();
   };
   document.addEventListener("visibilitychange", wake);
+  const stopDaylight = subscribeDaylight(listener);
   arm();
   return () => {
     document.removeEventListener("visibilitychange", wake);
+    stopDaylight();
     window.clearTimeout(timer);
   };
 }

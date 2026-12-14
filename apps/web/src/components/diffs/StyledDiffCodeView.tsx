@@ -102,7 +102,7 @@ export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
   background-color: var(--code-background) !important;
   border-bottom-color: transparent !important;
   align-items: center !important;
-  font-family: var(--font-sans) !important;
+  font-family: var(--font-chrome) !important;
   font-size: 12px !important;
   line-height: 1 !important;
   /* Collapsed items are never remeasured: the painted header must match diffHeaderHeight.
@@ -132,7 +132,7 @@ export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 
 :is([data-separator="line-info"], [data-separator="line-info-basic"]) [data-separator-content] {
   color: color-mix(in srgb, var(--code-foreground) 50%, var(--code-background)) !important;
-  font-family: var(--font-sans) !important;
+  font-family: var(--font-chrome) !important;
   font-size: 11px !important;
   text-decoration: none !important;
 }
@@ -185,7 +185,7 @@ export const DIFF_VIEW_UNSAFE_CSS = `${DIFF_SURFACE_THEME_UNSAFE_CSS}
 [data-title] {
   cursor: pointer;
   transition: color 120ms ease;
-  font-family: var(--font-sans) !important;
+  font-family: var(--font-chrome) !important;
 }
 
 [data-title]:hover {

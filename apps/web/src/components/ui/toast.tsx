@@ -81,13 +81,20 @@ type ToastManagerEvent = Parameters<ToastManagerListener>[0];
 
 /**
  * Counts, per toast, the updates that make Base UI restart its dismiss timer (a new or re-sent
- * timeout, or an explicit reset), so the countdown line restarts with it and only then.
- * A toast leaving "loading" restarts it too; the line mounts fresh then on its own.
+ * timeout, or an explicit reset, or an add that reuses a showing id), so the countdown line
+ * restarts with it and only then. A toast leaving "loading" restarts it too; the line mounts
+ * fresh then on its own. Entries for toasts that are gone are pruned by `Toasts`.
  */
 const toastTimerGenerations = new Map<string, number>();
 function noteToastTimerRestart(event: ToastManagerEvent) {
   if (event.action === "close") {
     toastTimerGenerations.delete(String(event.options?.id ?? ""));
+    return;
+  }
+  // Adding under an id that is already showing replaces the toast and restarts its timer.
+  if (event.action === "add") {
+    const id = (event.options as { id?: string } | undefined)?.id;
+    if (id !== undefined) toastTimerGenerations.set(id, (toastTimerGenerations.get(id) ?? 0) + 1);
     return;
   }
   if (event.action !== "update") return;
@@ -695,13 +702,16 @@ function Toasts({ position }: { position: ToastPosition }) {
   );
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts);
 
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- prunes the module-level remaining-time map of toasts the manager has dropped
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- prunes the module-level per-toast maps of toasts the manager has dropped
   useEffect(() => {
     const activeToastIds = new Set(toasts.map((toast) => toast.id));
     for (const toastId of threadToastVisibleTimeoutRemainingMs.keys()) {
       if (!activeToastIds.has(toastId)) {
         threadToastVisibleTimeoutRemainingMs.delete(toastId);
       }
+    }
+    for (const toastId of toastTimerGenerations.keys()) {
+      if (!activeToastIds.has(toastId)) toastTimerGenerations.delete(toastId);
     }
   }, [toasts]);
 
