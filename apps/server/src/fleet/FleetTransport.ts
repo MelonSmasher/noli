@@ -118,6 +118,11 @@ export const layerMesh = Layer.effect(
         if (response.status === 404 || response.status === 403) {
           return yield* new FleetTransportError({ reason: "not_allowed" });
         }
+        // A server that is still starting answers 503 until it serves; it is retried like one
+        // that did not answer.
+        if (response.status === 502 || response.status === 503 || response.status === 504) {
+          return yield* new FleetTransportError({ reason: "unreachable" });
+        }
         const decoded =
           response.status === 200 ? decodeFleetReplicaResponseJson(response.body) : undefined;
         if (decoded === undefined || Exit.isFailure(decoded)) {

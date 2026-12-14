@@ -403,7 +403,7 @@ const layerPlatformConnectionSource = Layer.effect(
     const cacheRef = yield* Ref.make(new Map<string, CachedPlatformRegistration>());
     const rejectedRef = yield* Ref.make(new Map<string, RejectedSecondaryBootstrap>());
     // Paired servers' routes are kept current beside the poll below, never delaying it.
-    const meshRegistrations = yield* followMeshRoutes;
+    const meshRoutes = yield* followMeshRoutes;
 
     const buildPlatformRegistrations = Effect.gen(function* () {
       const previous = yield* Ref.get(cacheRef);
@@ -549,15 +549,18 @@ const layerPlatformConnectionSource = Layer.effect(
         yield* Ref.set(rejectedRef, nextRejected);
       }
 
-      registrations.push(...(yield* meshRegistrations));
+      registrations.push(...(yield* meshRoutes.registrations));
       yield* Ref.set(cacheRef, next);
       return registrations as ReadonlyArray<PlatformConnectionRegistration>;
     }).pipe(Effect.provide(FetchHttpClient.layer));
 
     return PlatformConnectionSource.PlatformConnectionSource.of({
-      registrations: Stream.tick(PLATFORM_POLL_INTERVAL).pipe(
-        Stream.mapEffect(() => buildPlatformRegistrations),
-      ),
+      // A route that opens registers at once rather than on the next poll.
+      // The tick builds at once, so the routes' replay of their current value is dropped.
+      registrations: Stream.merge(
+        Stream.tick(PLATFORM_POLL_INTERVAL),
+        meshRoutes.changes.pipe(Stream.drop(1)),
+      ).pipe(Stream.mapEffect(() => buildPlatformRegistrations)),
     });
   }),
 );
