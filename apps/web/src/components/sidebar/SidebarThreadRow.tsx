@@ -61,8 +61,8 @@ import {
   UserRoundIcon,
   XIcon,
 } from "lucide-react";
-import { GhostIcon } from "../brand/GhostIcon";
 import { WaitingIcon } from "../brand/WaitingIcon";
+import { BobbingGhostIcon } from "../motion/BobbingGhostIcon";
 import { BrailleSpinner } from "../motion/BrailleSpinner";
 import {
   memo,
@@ -1510,7 +1510,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         side="top"
         label={subagentsLabel}
       >
-        <GhostIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
+        <BobbingGhostIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
