@@ -188,7 +188,7 @@ function StopGenerationButton({
       }
     >
       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-        <rect x="2" y="2" width="8" height="8" rx="1.5" />
+        <rect x="2" y="2" width="8" height="8" rx="0.5" />
       </svg>
     </SharedTooltipTrigger>
   );
@@ -499,8 +499,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
             stroke="currentColor"
             strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            strokeLinecap="square"
+            strokeLinejoin="miter"
           />
         </svg>
       )}

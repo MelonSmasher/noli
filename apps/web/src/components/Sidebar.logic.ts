@@ -882,7 +882,7 @@ export interface ThreadStatusPill {
   colorClass: string;
   dotClass: string;
   /** The braille glyph that stands for the status where it shows as an icon alone. */
-  glyph: StatusGlyphName | "waiting";
+  glyph: StatusGlyphName | "waiting" | "working";
   pulse: boolean;
 }
 
@@ -1332,7 +1332,7 @@ export function resolveThreadStatusPill(input: {
       label: msg("Working"),
       colorClass: "text-(--instrument-lit-ink)",
       dotClass: "bg-(--instrument-lit)",
-      glyph: "offline",
+      glyph: "working",
       pulse: true,
     };
   }
@@ -1346,7 +1346,7 @@ export function resolveThreadStatusPill(input: {
       label: msg("Connecting"),
       colorClass: "text-(--instrument-lit-ink)",
       dotClass: "bg-(--instrument-lit)",
-      glyph: "offline",
+      glyph: "working",
       pulse: true,
     };
   }

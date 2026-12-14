@@ -103,7 +103,7 @@ export function DayNightArc() {
           viewBox={`0 0 ${width} ${BRAILLE_CELL.height}`}
           width={width}
         >
-          <g fill="currentColor" opacity={sun ? 0.22 : 0.12}>
+          <g fill="var(--instrument-unlit)" opacity={sun ? 1 : 0.6}>
             {arc.dots.map((dot, index) =>
               index === arc.sun ? null : (
                 <circle cx={dot.cx} cy={dot.cy} key={dot.cx} r={BRAILLE_CELL.radius} />
@@ -115,6 +115,7 @@ export function DayNightArc() {
               cx={sun.cx}
               cy={sun.cy}
               fill="var(--instrument-lit, var(--primary))"
+              data-lit=""
               r={SUN_RADIUS}
             />
           ) : null}

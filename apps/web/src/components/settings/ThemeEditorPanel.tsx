@@ -1443,7 +1443,7 @@ export function ThemeEditorPanel({
               className="size-2.5"
               fill="none"
               stroke="currentColor"
-              strokeLinecap="round"
+              strokeLinecap="square"
               strokeWidth="1.2"
               viewBox="0 0 8 8"
             >

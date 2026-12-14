@@ -45,7 +45,13 @@ export function BrailleSparkline({
       width={pitchX}
       height={pitchY}
     >
-      <circle cx={pitchX / 2} cy={pitchY / 2} r={radius} fill={fill} />
+      <circle
+        cx={pitchX / 2}
+        cy={pitchY / 2}
+        r={radius}
+        fill={fill}
+        data-lit={key === "unlit" ? undefined : ""}
+      />
     </pattern>
   );
   return (

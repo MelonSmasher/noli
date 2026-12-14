@@ -32,7 +32,9 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
   const atom = environmentThreadDetails.threadAtom(threadRef);
   // Shown means on screen and not hidden by the status bar's narrow layout (display: none).
   let shown = false;
-  const visible = () => shown && document.visibilityState === "visible";
+  // The trace may live in a pop-out window, so it follows that window's document.
+  const doc = path.ownerDocument;
+  const visible = () => shown && doc.visibilityState === "visible";
   let pending = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   const stop = () => {
@@ -72,7 +74,7 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
     read(true);
     if (!isFlat(state.levels)) start();
   };
-  document.addEventListener("visibilitychange", onVisibility);
+  doc.addEventListener("visibilitychange", onVisibility);
   const observer =
     typeof IntersectionObserver === "undefined"
       ? null
@@ -87,7 +89,7 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
     stop();
     unsubscribe();
     observer?.disconnect();
-    document.removeEventListener("visibilitychange", onVisibility);
+    doc.removeEventListener("visibilitychange", onVisibility);
   };
 }
 

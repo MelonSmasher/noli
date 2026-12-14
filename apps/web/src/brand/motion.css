@@ -357,11 +357,29 @@
   [data-braille-columns] [data-lit],
   [data-meter-mark],
   [data-status-bar-trace] [data-lit],
-  [data-effort-meter] [data-lit] {
+  [data-effort-meter] [data-lit],
+  circle[data-lit] {
     fill: CanvasText;
   }
   [fill="var(--instrument-unlit)"] {
     fill: GrayText;
+  }
+  /* Masked instruments paint a background through a mask; forced colours would strip it. */
+  :is(
+    .chat-markdown[data-streaming] > :last-child:not(ul, ol, pre, table, div),
+    .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child
+  )::after,
+  [data-toast-countdown] {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  [data-skeleton] {
+    forced-color-adjust: none;
+    background: radial-gradient(circle, GrayText 1px, transparent 1.25px) 0 0 / 5px 4px;
+  }
+  [data-skeleton]::after {
+    forced-color-adjust: none;
+    background: radial-gradient(circle, CanvasText 1px, transparent 1.25px) 0 0 / 5px 4px;
   }
 }
 

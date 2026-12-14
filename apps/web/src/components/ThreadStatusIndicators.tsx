@@ -1146,7 +1146,9 @@ export function ThreadWorktreeIndicator({
 }
 
 function ThreadStatusGlyph({ status, className }: { status: ThreadStatusPill; className: string }) {
-  return status.glyph === "waiting" ? (
+  return status.glyph === "working" ? (
+    <BrailleSpinner running aria-hidden className={className} />
+  ) : status.glyph === "waiting" ? (
     <WaitingIcon aria-hidden className={className} />
   ) : (
     <BrailleGlyph

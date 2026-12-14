@@ -1560,6 +1560,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
       [data-slot="autocomplete-item"]
     )[data-highlighted]:not([data-disabled]) {
     --control-icon-color: currentColor;
+    --focus-mark-color: currentColor;
     background-color: var(--instrument-lit);
     color: var(--instrument-lit-foreground);
 
@@ -2125,10 +2126,10 @@ body {
 
 /* Faint line numbers down the left of a multi-line code block. Generated content is never copied
    or selected with the code. */
-.chat-markdown .chat-markdown-codeblock pre code:has(> .line + .line) {
+.chat-markdown .chat-markdown-codeblock pre code:has(> .line + .line:not(:last-child:empty)) {
   counter-reset: noli-code-line;
 
-  & .line::before {
+  & > .line::before {
     counter-increment: noli-code-line;
     content: counter(noli-code-line);
     display: inline-block;
@@ -2140,7 +2141,7 @@ body {
     user-select: none;
   }
   /* Highlighters end on an empty line after the last newline; it gets no number. */
-  & .line:last-child:empty::before {
+  & > .line:last-child:empty::before {
     content: none;
   }
 }
@@ -2897,7 +2898,7 @@ code {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
   --diff-addition-foreground: var(--success-foreground);
-  --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
+  --diff-deletion-foreground: var(--error-foreground);
 }
 
 /* Chat width setting. Comfortable keeps the default --chat-content-max-width,
