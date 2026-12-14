@@ -155,7 +155,6 @@ const renameTag = (tag: string): string => {
   return git(["write-tree"], UPSTREAM_TREE);
 };
 
-/** Step 6: merges `ref` into a new branch cut from staging in the sync worktree. */
 /** The next/sync-* branch the sync worktree holds: a sync someone is resolving. */
 const openSync = (): string | undefined => {
   if (!NodeFS.existsSync(SYNC_TREE)) return undefined;
@@ -166,6 +165,7 @@ const openSync = (): string | undefined => {
   return current.startsWith("refs/heads/next/sync-") ? current : undefined;
 };
 
+/** Step 6: merges `ref` into a new branch cut from staging in the sync worktree. */
 const mergeIntoBranch = (branch: string, ref: string, tag: string, rerere: boolean) => {
   const open = openSync();
   if (open !== undefined) {
