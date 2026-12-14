@@ -1,3 +1,6 @@
+import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { NoliDotMark } from "../brand/NoliDotMark";
+import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -75,7 +78,6 @@ import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
   ArrowRightIcon,
   CircleAlertIcon,
-  MessageSquareIcon,
   MessagesSquareIcon,
   Minimize2Icon,
   ChevronDownIcon,
@@ -1726,8 +1728,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
           )}
           {hideEmptyPlaceholder ? null : (
             <Empty size="compact">
-              <EmptyMedia variant="icon">
-                <MessageSquareIcon />
+              <EmptyMedia>
+                <NoliDotMark className="h-11 w-20 text-muted-foreground" />
               </EmptyMedia>
               <EmptyHeader>
                 <EmptyTitle>
@@ -2250,8 +2252,12 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
           data-scroll-anchor-ignore
           onClick={toggle}
           aria-busy={loading}
-          className="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="flex cursor-pointer select-none items-center gap-1.5 rounded-md px-1 font-chrome text-chrome leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
+          <BrailleGlyph
+            pattern={STATUS_GLYPHS.done}
+            className="h-3.5 w-2 text-(--instrument-lit)"
+          />
           <span>
             {row.label}
             {error ? ` · ${error}` : ""}

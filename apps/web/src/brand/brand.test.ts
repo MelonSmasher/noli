@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads the boot splash markup the dot mark is copied into.
+import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -18,6 +20,7 @@ import {
   effortRankForLevels,
   effortRankForName,
 } from "./effort";
+import { DOT_MARK } from "./dotMark";
 import { IDLE_PAIR, STATUS_GLYPHS, TOOL_GLYPHS } from "./glyphs";
 import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
 import { svgMarkup, type SvgNode } from "./svg";
@@ -194,5 +197,14 @@ describe("effort brain", () => {
     for (const sparkle of EFFORT_SPARKLES)
       expect<readonly string[]>(EFFORT_RAINBOW_COLORS).toContain(sparkle.stillColor);
     expect(EFFORT_TWINKLE.keyframes[0]).toEqual({ ...EFFORT_TWINKLE.keyframes.at(-1)!, offset: 0 });
+  });
+});
+
+describe("dot mark", () => {
+  it("is drawn identically by the boot splash, which cannot import it", () => {
+    const html = NodeFS.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+    for (const path of [DOT_MARK.far, DOT_MARK.near, DOT_MARK.body])
+      expect(html).toContain(`d="${path}"`);
+    expect(html).toContain(`viewBox="${DOT_MARK.viewBox}"`);
   });
 });

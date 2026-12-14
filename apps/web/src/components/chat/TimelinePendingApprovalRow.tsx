@@ -5,7 +5,8 @@ import {
   PUSH_HOOKS_APPROVAL_QUESTION,
 } from "@noli/client-runtime/state/thread-requests";
 import { msg, T, useMessages, type Msg } from "gt-react";
-import { ShieldIcon } from "lucide-react";
+import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { memo, use } from "react";
 import { type PendingApproval } from "../../session-logic";
 import { InlineButton } from "../ui/button";
@@ -44,13 +45,19 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       role="group"
       aria-label={m(label)}
       data-v2-item-type="approval_request"
-      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/60 bg-card p-3 text-xs"
+      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-sm bg-warning-surface p-3 text-xs"
+      data-held-frame=""
     >
       <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
         <div className="flex min-w-0 flex-1 items-start gap-2">
-          <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <BrailleGlyph
+            pattern={STATUS_GLYPHS.approval}
+            held
+            halo
+            className="mt-0.5 size-4 shrink-0 text-warning"
+          />
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-            <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
+            <span className="min-w-0 font-chrome text-chrome font-semibold text-warning-foreground wrap-anywhere">
               {m(label)}
             </span>
             {approval.appName ? (
@@ -76,7 +83,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
           </span>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-background px-2.5 py-2">
+      <div className="flex min-w-0 flex-col gap-2 rounded-sm border border-border bg-background px-2.5 py-2 font-chrome">
         {pushHooks ? (
           <>
             <span className="block min-w-0 text-foreground select-text! wrap-anywhere">

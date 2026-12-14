@@ -56,7 +56,7 @@
 }
 
 /* Static glow: a faint wider dot under each lit dot of a glyph that does not animate, scaled by
-   the --glow token (0 in light, 1 in dark, or the theme's signal.glow). */
+   the --glow token (0 in light, 1 in dark, or signal.glow from the theme). */
 [data-braille-halo] {
   opacity: calc(var(--glow, 0) * 0.3);
 }
@@ -232,7 +232,7 @@
   }
 }
 
-/* A timed toast's countdown: the line runs down over the toast's own timeout and pauses with its
+/* The countdown on a timed toast: the line runs down over the toast timeout and pauses with its
    timer. Visible-time toasts ignore hover, as their timer does. */
 [data-toast-countdown] {
   position: absolute;

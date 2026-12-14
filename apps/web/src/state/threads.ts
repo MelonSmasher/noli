@@ -175,3 +175,13 @@ export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
   threadsAtom: environmentThreadShells.environmentThreadsAtom,
   stateAtom: environmentThreads.stateAtom,
 });
+
+/** Whether an agent is running anywhere the sidebar can see: the wordmark's trail moves while it is. */
+export const anyThreadRunningAtom = Atom.make((get): boolean => {
+  for (const environmentId of enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom))) {
+    for (const thread of get(environmentThreadShells.environmentThreadsAtom(environmentId))) {
+      if (isRunning(thread.status)) return true;
+    }
+  }
+  return false;
+}).pipe(Atom.withLabel("web-any-thread-running"));

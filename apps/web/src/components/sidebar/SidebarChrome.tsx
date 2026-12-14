@@ -14,6 +14,7 @@ import {
   type HistoryDirection,
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
+import { anyThreadRunningAtom } from "../../state/threads";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import {
@@ -172,6 +173,7 @@ function HistoryNavigationButton({
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
   const gt = useGT();
+  const anyThreadRunning = useAtomValue(anyThreadRunningAtom);
   return (
     <Link
       aria-label={gt`Noli home`}
@@ -181,13 +183,26 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
       )}
       to="/"
     >
-      <SidebarBrandMark onBackdrop={onBackdrop} />
+      <SidebarBrandMark onBackdrop={onBackdrop} working={anyThreadRunning} />
     </Link>
   );
 }
 
-function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
-  return <NoliLogo variant="wordmark" size={16} tone={onBackdrop ? "white" : "theme"} />;
+function SidebarBrandMark({
+  onBackdrop,
+  working = false,
+}: {
+  onBackdrop: boolean;
+  working?: boolean;
+}) {
+  return (
+    <NoliLogo
+      variant="wordmark"
+      size={16}
+      tone={onBackdrop ? "white" : "theme"}
+      working={working}
+    />
+  );
 }
 
 function SidebarUtilityItem({

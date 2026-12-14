@@ -411,7 +411,7 @@ function ToastBodyContent({
             </div>
           ) : null}
           <Toast.Title
-            className="min-w-0 wrap-break-word font-chrome text-[0.8125rem] font-semibold"
+            className="min-w-0 wrap-break-word font-chrome text-chrome font-semibold"
             data-slot="toast-title"
           />
         </div>
