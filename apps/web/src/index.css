@@ -2057,6 +2057,60 @@ body {
   caret-color: var(--instrument-lit);
 }
 
+/* The open thread and the current settings page carry a lit rule down their leading edge. */
+[data-sidebar-row][aria-current="page"],
+[data-slot="sidebar-menu-button"][data-active="true"] {
+  box-shadow: inset 2px 0 0 var(--instrument-lit);
+}
+
+/* Key hints on dialog buttons whose key already works: Esc closes a dialog, and Enter presses the
+   dialog action, which takes focus when the dialog opens. */
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
+  :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after,
+[data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
+  margin-inline-start: 0.15rem;
+  padding: 0 0.25rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-bottom-width: 2px;
+  border-radius: 1px;
+  font-family: var(--font-chrome);
+  font-size: 0.625rem;
+  font-weight: 500;
+  line-height: 1.2;
+  opacity: 0.7;
+}
+
+:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
+  :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after {
+  content: "esc";
+}
+
+[data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
+  content: "⏎";
+}
+
+/* Faint line numbers down the left of a multi-line code block. Generated content is never copied
+   or selected with the code. */
+.chat-markdown .chat-markdown-codeblock pre code:has(.line + .line) {
+  counter-reset: noli-code-line;
+
+  & .line::before {
+    counter-increment: noli-code-line;
+    content: counter(noli-code-line);
+    display: inline-block;
+    min-width: 2ch;
+    margin-inline-end: 1.5ch;
+    text-align: end;
+    color: var(--instrument-dim);
+    opacity: 0.45;
+    user-select: none;
+  }
+  /* Highlighters end on an empty line after the last newline; it gets no number. */
+  & .line:last-child:empty::before {
+    content: none;
+  }
+}
+
 /* The model reads as a cartridge slotted into the composer: an edged chip with a lip. */
 [data-slot="composer-host"] [data-chat-provider-model-picker] {
   border-color: var(--input);

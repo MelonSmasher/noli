@@ -109,6 +109,7 @@ Read the matching doc before changing code in that area; code review enforces th
 | Remote routes, Mesh, peer links, previews  | [05_remote.md](docs/internals/05_remote.md)                                                              |
 | Client connection & sync runtime           | [09_connection-runtime.md](docs/internals/09_connection-runtime.md)                                      |
 | Web UI primitives, styles & React Compiler | [10_web-ui.md](docs/internals/10_web-ui.md)                                                              |
+| Visual design: look, glyphs, type, motion  | [11_design-language.md](docs/internals/11_design-language.md) (supersedes upstream's look)               |
 | Translations & UI copy                     | [14_i18n.md](docs/internals/14_i18n.md)                                                                  |
 | Writing & reviewing tests                  | [15_testing.md](docs/internals/15_testing.md)                                                            |
 | Wire budgets, server metrics & perf        | [16_performance-regressions.md](docs/internals/16_performance-regressions.md)                            |
@@ -124,6 +125,7 @@ Read the matching doc before changing code in that area; code review enforces th
 - Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; `noli/no-low-value-comments` enforces this).
 - React effects are only for synchronizing with external systems. Derive in render and act in handlers; any remaining effect states its reason via `// oxlint-disable-next-line noli/no-unreasoned-state-sync -- <why>`.
 - Motion follows Noli, not upstream (owner, 2026-12-13): continuous animation is allowed when it is optimized the way Noli's is. Motion is CSS keyframes with no per-frame JavaScript (frame swaps such as the braille spinner step); it pauses on hidden or offscreen surfaces and holds a still frame under reduced motion; keyframe timings come from shared constants that a test pins.
+- Noli's look is [11_design-language.md](docs/internals/11_design-language.md), which supersedes upstream's visual defaults; follow it for any visual change.
 - Upstream's UI stays intact; Noli's style goes into it (owner, 2026-12-13). Restyle the elements upstream already shows (theme, icons, glyphs, logo, motion) in the places and states it shows them. Never add an element or change when something displays to match Noli, unless the owner asks for that feature.
 - Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
 - If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.
