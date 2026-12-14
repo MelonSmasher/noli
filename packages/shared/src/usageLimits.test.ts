@@ -552,6 +552,56 @@ describe("pools", () => {
     ]);
   });
 
+  it("merges a fleet account reported by environments that cannot all name its login", () => {
+    const instanceId = ProviderInstanceId.make("account-0b7c2a1e-5f3d-4c8e-9a6b-2d1f0e9c8b7a");
+    const fleet = (auth: ServerProvider["auth"], usedPercent: number, at = checkedAt) =>
+      provider({
+        driver: claude,
+        instanceId,
+        auth,
+        usageLimits: { checkedAt: at, windows: [{ ...window, usedPercent }] },
+      });
+    const local = provider({
+      driver: claude,
+      instanceId: ProviderInstanceId.make("claude"),
+      usageLimits: { checkedAt, windows: [window] },
+    });
+    const across = (onLaptop: ServerProvider, onDesktop: ServerProvider) =>
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          { ...laptop, serverConfig: { providers: [onLaptop, local] } },
+        ],
+        [
+          EnvironmentId.make("env-b"),
+          {
+            entry: { target: { label: "Desktop" } },
+            serverConfig: { providers: [onDesktop, local] },
+          },
+        ],
+      ]);
+    const signedIn = { status: "authenticated" } as const;
+    const later = "2026-09-03T11:30:00.000Z";
+    const unnamed = collectLimitAccounts(across(fleet(signedIn, 20), fleet(signedIn, 30, later)));
+    const named = collectLimitAccounts(
+      across(fleet(signedIn, 20), fleet({ ...signedIn, email: "work@example.com" }, 30, later)),
+    );
+    for (const accounts of [unnamed, named]) {
+      // A login no account backs stays one row per machine.
+      expect(accounts.map((account) => account.key)).toEqual([
+        `env-a:${instanceId}`,
+        "env-a:claude",
+        "env-b:claude",
+      ]);
+      expect(accounts[0]?.environments.map((environment) => environment.label)).toEqual([
+        "Laptop",
+        "Desktop",
+      ]);
+      expect(accounts[0]?.limits.windows[0]?.usedPercent).toBe(30);
+    }
+    expect(named[0]?.email).toBe("work@example.com");
+  });
+
   it.each([
     [
       "one remote hub under environment-local ids",

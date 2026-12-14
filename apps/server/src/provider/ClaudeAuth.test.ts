@@ -54,7 +54,7 @@ case "$1 $2" in
     [ "$code" = good-code ] || exit 1
   fi
   printf '%s' '{"claudeAiOauth":{"accessToken":"access-1","refreshToken":"refresh-1","expiresAt":4102444800000,"scopes":["user:inference","user:profile"],"subscriptionType":"max","futureField":1}}' > "$CLAUDE_SECURESTORAGE_CONFIG_DIR/.credentials.json"
-  printf '%s' '{"oauthAccount":{"organizationUuid":"11111111-2222-4333-8444-555555555555","accountUuid":"66666666-7777-4888-9999-aaaaaaaaaaaa"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
+  printf '%s' '{"oauthAccount":{"organizationUuid":"11111111-2222-4333-8444-555555555555","accountUuid":"66666666-7777-4888-9999-aaaaaaaaaaaa","emailAddress":"work@example.com","displayName":"Work"}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
   echo "Login successful."
   ;;
 "auth status")
@@ -176,6 +176,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       assert.deepStrictEqual(decodeClaudeCredential(stored!)?.account, {
         organizationUuid: "11111111-2222-4333-8444-555555555555",
         accountUuid: "66666666-7777-4888-9999-aaaaaaaaaaaa",
+        emailAddress: "work@example.com",
       });
 
       // The CLI ran in its own scratch home on a dead bus, and that home is gone.

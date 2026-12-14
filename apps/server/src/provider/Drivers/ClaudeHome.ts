@@ -81,6 +81,8 @@ const decodeClaudeAiOauth = Schema.decodeUnknownOption(ClaudeAiOauth);
 const ClaudeAccount = Schema.Struct({
   organizationUuid: Schema.optional(Schema.String),
   accountUuid: Schema.optional(Schema.String),
+  // Access-token mode reports no email, so the account's comes from here.
+  emailAddress: Schema.optional(Schema.String),
 });
 export type ClaudeAccount = typeof ClaudeAccount.Type;
 const ClaudeCredentialRecord = Schema.Struct({
@@ -98,7 +100,7 @@ export interface ClaudeCredential {
   readonly oauth: typeof ClaudeAiOauth.Type;
   /** `claudeAiOauth` exactly as Claude Code wrote it. */
   readonly claudeAiOauth: Readonly<Record<string, unknown>>;
-  /** The organization and account the sign-in belongs to, from Claude's `.claude.json`. */
+  /** The organization, account and email the sign-in belongs to, from Claude's `.claude.json`. */
   readonly account?: ClaudeAccount | undefined;
 }
 

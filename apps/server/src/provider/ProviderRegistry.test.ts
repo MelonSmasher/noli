@@ -44,7 +44,11 @@ import {
   type CodexAppServerProviderSnapshot,
 } from "./CodexProvider.ts";
 import { BUNDLED_CLAUDE_MODEL_CATALOG } from "./ClaudeModelCatalog.ts";
-import { checkClaudeProviderStatus, probeClaudeWorkspaceSnapshot } from "./ClaudeProvider.ts";
+import {
+  checkClaudeProviderStatus,
+  probeClaudeWorkspaceSnapshot,
+  withClaudeSignInIdentity,
+} from "./ClaudeProvider.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
@@ -2974,6 +2978,44 @@ it.layer(
   });
 
   describe("checkClaudeProviderStatus", () => {
+    it("takes the email and plan from the kept sign-in only while that sign-in serves Claude", () => {
+      const tokenMode = {
+        email: undefined,
+        subscriptionType: undefined,
+        tokenSource: "CLAUDE_CODE_OAUTH_TOKEN",
+        apiKeySource: undefined,
+        apiProvider: "firstParty",
+        slashCommands: [],
+      };
+      const credential = {
+        oauth: { accessToken: "access-1", subscriptionType: "max" },
+        claudeAiOauth: {},
+        account: { emailAddress: "work@example.com" },
+      };
+      const filled = withClaudeSignInIdentity(
+        { ...tokenMode, apiKeySource: "none" },
+        credential,
+        undefined,
+      );
+      assert.strictEqual(filled.email, "work@example.com");
+      assert.strictEqual(filled.subscriptionType, "max");
+      for (const [servedOtherwise, baseUrl] of [
+        [{ apiKeySource: "ANTHROPIC_API_KEY" }, undefined],
+        [{ tokenSource: "ANTHROPIC_AUTH_TOKEN" }, undefined],
+        [{ apiProvider: "bedrock" }, undefined],
+        [{ tokenSource: "none" }, undefined],
+        [{}, "https://gateway.example.com"],
+      ] as const) {
+        const kept = withClaudeSignInIdentity(
+          { ...tokenMode, ...servedOtherwise },
+          credential,
+          baseUrl,
+        );
+        assert.strictEqual(kept.email, undefined);
+        assert.strictEqual(kept.subscriptionType, undefined);
+      }
+    });
+
     it.effect("adds models Claude Code reports that the catalog does not know", () =>
       Effect.gen(function* () {
         const status = yield* checkClaudeProviderStatus(

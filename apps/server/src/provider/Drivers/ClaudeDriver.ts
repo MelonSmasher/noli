@@ -38,6 +38,9 @@ import {
   probeClaudeCapabilities,
   probeClaudeWorkspaceSnapshot,
   type ClaudeCapabilitiesProbe,
+  hasApiKey,
+  resolveClaudeBaseUrl,
+  withClaudeSignInIdentity,
 } from "../ClaudeProvider.ts";
 import { makeManagedServerProvider } from "@noli/provider-core/server/managedProvider";
 import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
@@ -278,6 +281,21 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       Effect.map((credential) => credential?.account?.organizationUuid?.trim() || undefined),
       Effect.orElseSucceed(() => undefined),
     );
+    const withSignInIdentity = Effect.fn("ClaudeDriver.withSignInIdentity")(function* (
+      capabilities: ClaudeCapabilitiesProbe,
+    ) {
+      if (capabilities.email !== undefined && capabilities.subscriptionType !== undefined) {
+        return capabilities;
+      }
+      const credential = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
+      if (credential === undefined) return capabilities;
+      // A usage-only probe skips Claude's merged settings, so the settings files are read here.
+      const baseUrl = yield* resolveClaudeBaseUrl(effectiveConfig, capabilities, processEnv).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+      );
+      return withClaudeSignInIdentity(capabilities, credential, baseUrl);
+    });
     // Reset credits need the account's access token, which Noli lends only with usage access.
     const readResetCredits = (version: string) =>
       usageAccess.pipe(
@@ -300,6 +318,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
           Effect.flatMap((environment) =>
             probeClaudeCapabilities(effectiveConfig, environment, stateDir),
           ),
+          Effect.flatMap(withSignInIdentity),
           Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
             _tag: "fresh" as const,
             capabilities:
@@ -432,11 +451,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       if (probed._tag === "Failure") {
         return makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" });
       }
-      const capabilities = probed.success;
+      const capabilities = yield* withSignInIdentity(probed.success);
       const usesSubscription =
         access !== undefined &&
         Boolean(capabilities.subscriptionType) &&
-        !capabilities.apiKeySource;
+        !hasApiKey(capabilities.apiKeySource);
       const workspaceId = usesSubscription ? yield* readOrganizationId : undefined;
       const auth =
         capabilities.email || workspaceId

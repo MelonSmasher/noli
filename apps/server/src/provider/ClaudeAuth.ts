@@ -69,6 +69,7 @@ const AccountConfig = Schema.fromJsonString(
       Schema.Struct({
         organizationUuid: Schema.optional(Schema.Unknown),
         accountUuid: Schema.optional(Schema.Unknown),
+        emailAddress: Schema.optional(Schema.Unknown),
       }),
     ),
   }),
@@ -171,13 +172,27 @@ const sanitizedAccount = (config: string): ClaudeAccount | undefined => {
     typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
   const organizationUuid = text(account?.organizationUuid);
   const accountUuid = text(account?.accountUuid);
-  return organizationUuid === undefined && accountUuid === undefined
+  const emailAddress = text(account?.emailAddress);
+  return organizationUuid === undefined && accountUuid === undefined && emailAddress === undefined
     ? undefined
     : {
         ...(organizationUuid === undefined ? {} : { organizationUuid }),
         ...(accountUuid === undefined ? {} : { accountUuid }),
+        ...(emailAddress === undefined ? {} : { emailAddress }),
       };
 };
+
+/** The account Claude Code recorded in a scratch home's `.claude.json`, if it wrote one. */
+export const readClaudeScratchAccount = Effect.fn("readClaudeScratchAccount")(function* (
+  scratch: ClaudeSignInScratch,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* fileSystem.readFileString(path.join(scratch.configDir, ".claude.json")).pipe(
+    Effect.map(sanitizedAccount),
+    Effect.orElseSucceed(() => undefined),
+  );
+});
 
 /** Runs a short command to the end and returns its exit code and stdout. */
 const runToEnd = Effect.fnUntraced(function* <E, R>(
@@ -491,12 +506,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
         "Claude Code did not report a signed-in account. Start sign-in again.",
       );
     }
-    const account = yield* fileSystem
-      .readFileString(path.join(scratch.configDir, ".claude.json"))
-      .pipe(
-        Effect.map(sanitizedAccount),
-        Effect.orElseSucceed(() => undefined),
-      );
+    const account = yield* withServices(readClaudeScratchAccount(scratch));
     const credential = claudeCredentialFromOauth(
       yield* withServices(readClaudeSavedOauth(scratch, env)),
       account,
