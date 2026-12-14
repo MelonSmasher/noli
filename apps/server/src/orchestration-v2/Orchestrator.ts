@@ -6734,6 +6734,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (stopped && command.type === "thread.rollover.accept") {
       return yield* reject("This turn was stopped.");
     }
+    // A decision belongs to the thread's latest run while it stays failed; anything since outdates it.
+    if (runId !== undefined) {
+      const { runs } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs"])
+        .pipe(mapDispatchError(command));
+      const latest = latestExecutedRun(runs);
+      if (latest?.id !== runId || latest.status !== "failed") {
+        return yield* reject("That offer to continue elsewhere has expired.");
+      }
+    }
     let rollover: OrchestrationV2Rollover | null;
     if (stopped) {
       rollover = null;
@@ -19868,7 +19878,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             thread.limitRecovery.resetAt === input.limitRecovery.resetAt
           )
             return;
-          let command = { type: "thread.metadata.update", ...input } as const;
+          // An offer to continue elsewhere is a question for the user; a snooze would bury it.
+          const offered =
+            thread.rollover?.runId === input.limitRecovery.runId &&
+            thread.rollover.status !== "waiting";
+          let command = {
+            type: "thread.metadata.update",
+            ...input,
+            ...(offered && input.limitRecovery.snooze === true
+              ? { limitRecovery: { ...input.limitRecovery, snooze: false } }
+              : {}),
+          } as const;
           const receipt = yield* commandReceipts
             .getByCommandId(input.commandId)
             .pipe(mapDispatchError(command));

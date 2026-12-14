@@ -94,6 +94,8 @@ export const layer = Layer.effectDiscard(
     // Threads whose failed run could not move while a question was pending.
     const askedFirst = new Set<ThreadId>();
     const queued = new Set<ThreadId>();
+    // When each waiting thread was last enqueued; a failed evaluation forgets it to retry later.
+    const swept = new Map<ThreadId, number>();
     const wakeups = yield* Queue.unbounded<ThreadId>();
     const due = DueHint.make();
 
@@ -168,6 +170,7 @@ export const layer = Layer.effectDiscard(
       const failure = latestRootProviderFailure(source.run, detail.turnItems);
       // An API key out of credit moves as a usage limit does, but shows no limit banner.
       const limitBanner = failure?.class === "usage_limit";
+      const accepted = standing?.runId === source.run.id && standing.status === "accepted";
       const providers = yield* providerRegistry.getProviders;
       const plan = yield* planFallback({
         source,
@@ -187,6 +190,8 @@ export const layer = Layer.effectDiscard(
               excludeAccountIds: excludeInstanceIds.flatMap(
                 (instanceId) => accountIdOfInstance(instanceId) ?? [],
               ),
+              // The router keeps the accepted account while it can serve, under any schedule.
+              ...(accepted && standing !== null ? { lastInstanceId: standing.to.instanceId } : {}),
             })
             .pipe(
               Effect.map((resolution) => ({
@@ -226,7 +231,17 @@ export const layer = Layer.effectDiscard(
         );
         return;
       }
-      const accepted = standing?.runId === source.run.id && standing.status === "accepted";
+      // The user agreed to the account on the button; anywhere else needs asking again.
+      if (accepted && standing !== null && !modelSelectionsEqual(target.selection, standing.to)) {
+        waiting.delete(threadId);
+        yield* record(head.thread, {
+          runId: source.run.id,
+          status: "offered",
+          to: target.selection,
+          step: target.step,
+        });
+        return;
+      }
       if (
         !accepted &&
         preferences.onUsageLimit === "ask" &&
@@ -283,7 +298,10 @@ export const layer = Layer.effectDiscard(
           Effect.flatMap((threadId) =>
             evaluate(threadId).pipe(
               Effect.catchCause((cause) =>
-                Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause }),
+                Effect.andThen(
+                  Effect.sync(() => swept.delete(threadId)),
+                  Effect.logWarning("orchestration-v2.fallback.failed", { threadId, cause }),
+                ),
               ),
             ),
           ),
@@ -293,7 +311,6 @@ export const layer = Layer.effectDiscard(
 
     // A thread waiting for another account to free up is evaluated again at that time, once per
     // recorded time: a wait it cannot clear is not retried every tick.
-    const swept = new Map<ThreadId, number>();
     const sweep = Effect.fn("FallbackWorker.sweepWaits", { attributes: routineSpan })(function* () {
       const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
       if (yield* due.isIdle(nowMs)) return;
