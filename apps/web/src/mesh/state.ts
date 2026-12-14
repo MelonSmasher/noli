@@ -31,10 +31,9 @@ const isUnderWay = (pairing: MeshPairing) =>
   pairing.state === "pending" || pairing.state === "approved";
 
 /**
- * Keeps a request this client saw under way after it expires, until the user dismisses it or a
- * newer request with the same machine replaces it. The helper reports an expired request for a
- * few minutes before it forgets it; one this client saw expire stays after that. One that expired
- * before this client saw it under way is not shown, nor one that left without expiring.
+ * Keeps a request this client saw expire, after the helper forgets it and through a helper
+ * outage, until the user dismisses it or a newer request with the same machine replaces it. One
+ * that expired before this client saw it under way, or left without expiring, is not shown.
  */
 function keepExpiredPairings(
   previous: MeshStatus | null,
@@ -54,8 +53,9 @@ function keepExpiredPairings(
     !next.pairings.some(
       (other) => other.peerId === pairing.peerId && other.expiresMs > pairing.expiresMs,
     );
+  // A helper outage keeps the notices; turning Mesh off drops them.
   const kept =
-    previous === null || !next.available || !next.enabled
+    previous === null || (next.available && !next.enabled)
       ? []
       : previous.pairings
           .filter((pairing) => pairing.state === "expired" && !present.has(pairing.requestId))

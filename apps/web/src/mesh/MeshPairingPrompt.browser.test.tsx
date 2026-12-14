@@ -225,6 +225,14 @@ it("says a request expired, after the helper forgets it, until dismissed", async
     act(() => registry.set(statusAtom(), AsyncResult.success(meshStatus(pairings))));
   await update([incoming({ state: "expired", code: "" })]);
   await update([]);
+  // The helper restarts: its status is unavailable for a moment.
+  await act(() =>
+    registry.set(
+      statusAtom(),
+      AsyncResult.success({ ...meshStatus([], false), available: false, enabled: false }),
+    ),
+  );
+  await update([]);
   await expect
     .element(dialog().getByText("This request expired. Pair again from the other machine."))
     .toBeVisible();
