@@ -6,6 +6,7 @@ import {
   type ServerSettings,
 } from "@noli/contracts";
 
+import { isProviderSetupFailure } from "./providerReadiness.logic";
 import { isBrokenVersion, welcomeAgentState } from "./welcomePage.logic";
 
 type ComputerSettings = Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
@@ -39,13 +40,15 @@ export function welcomeSetupStep(
   }
   // Claude Code and Codex report a missing sign-in, so a failed check there may be an API key or
   // endpoint that works; it shows its message instead. Other agents, such as Antigravity, verify
-  // credentials only on first use, so an unverified install still gets a sign-in.
+  // credentials only on first use, so an unverified install still gets a sign-in. A setup failure
+  // shows its message instead: a sign-in cannot get past it.
   const needsSignIn =
     state === "signIn" ||
     (state === "attention" &&
       isProviderAvailable(provider) &&
       provider.auth.status !== "authenticated" &&
-      !REPORTS_SIGNED_OUT.has(provider.driver));
+      !REPORTS_SIGNED_OUT.has(provider.driver) &&
+      !isProviderSetupFailure(provider));
   if (needsSignIn) return provider.setup?.canAuthenticate ? "signIn" : "terminalSignIn";
   return "done";
 }

@@ -22,7 +22,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { isProviderSetupFailure } from "../settings/providerStatus";
+import { isProviderSetupFailure } from "../../onboarding/providerReadiness.logic";
 
 function isSignedOut(status: ServerProvider) {
   return (

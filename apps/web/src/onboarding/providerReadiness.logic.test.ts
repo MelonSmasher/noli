@@ -18,6 +18,16 @@ const readyCodex: ServerProvider = {
 };
 
 describe("getOnboardingProviderState", () => {
+  it("asks for an Antigravity sign-in only when no setup failure stands in the way", () => {
+    const antigravity = {
+      ...readyCodex,
+      driver: ProviderDriverKind.make("antigravity"),
+      auth: { status: "unauthenticated" },
+    } as const;
+    expect(getOnboardingProviderState({ ...antigravity, status: "warning" })).toBe("signIn");
+    expect(getOnboardingProviderState({ ...antigravity, status: "error" })).toBe("attention");
+  });
+
   it("treats authenticated providers as ready only when their provider status is ready", () => {
     expect(getOnboardingProviderState({ ...readyCodex, auth: { status: "authenticated" } })).toBe(
       "ready",

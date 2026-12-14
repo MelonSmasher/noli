@@ -6,6 +6,7 @@ import type {
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import { isProviderSetupFailure } from "../../onboarding/providerReadiness.logic";
 
 export const PROVIDER_STATUS_STYLES = {
   disabled: {
@@ -34,13 +35,6 @@ export function providerAuthLabel(
 ): string | undefined {
   if (auth.type === "customEndpoint") return resolve(msg("Custom API endpoint"));
   return auth.label ?? auth.type;
-}
-
-// Antigravity reports a missing sign-in as a warning, so an error is a setup failure to name.
-export function isProviderSetupFailure(
-  provider: Pick<ServerProvider, "driver" | "status">,
-): boolean {
-  return provider.driver === "antigravity" && provider.status === "error";
 }
 
 // Antigravity's local health check verifies installation, not Google sign-in.
