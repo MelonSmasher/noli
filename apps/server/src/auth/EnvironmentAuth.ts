@@ -45,6 +45,7 @@ import * as PairingGrantStore from "./PairingGrantStore.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import * as SessionStore from "./SessionStore.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
+import * as MeshSessions from "../mesh/MeshSessions.ts";
 import { REUSABLE_DEV_SESSION_EXPIRES_AT, resolveReusableDevAuth } from "./ReusableDevAuth.ts";
 import { verifyRequestDpopProof } from "./dpop.ts";
 import { DESKTOP_RENDERER_ORIGINS } from "../httpCors.ts";
@@ -715,17 +716,40 @@ export const make = Effect.gen(function* () {
   const meshIngress = yield* MeshIngress.MeshIngress;
 
   // A connection the Mesh helper handed in carries only its own controller's session, and that
-  // session is accepted on no other connection. Cookies and other tokens mean nothing there.
+  // session is accepted on no other connection. Cookies and other tokens mean nothing there. The
+  // session keeps only what the grant's current role allows: one issued before its access changed,
+  // possibly before this server restarted, never keeps the earlier scopes.
   const admitOn =
     (request: HttpServerRequest.HttpServerRequest) =>
-    <S extends { readonly subject: string }>(session: S) =>
-      MeshIngress.sessionAdmitted(meshIngress.peerOf(request), session.subject)
-        ? Effect.succeed(session)
-        : Effect.fail(
-            new ServerAuthInvalidCredentialError({
-              diagnostic: "This session is not accepted on this connection.",
-            }),
-          );
+    <S extends { readonly subject: string; readonly scopes: ReadonlyArray<AuthEnvironmentScope> }>(
+      session: S,
+    ) => {
+      const peer = meshIngress.peerOf(request);
+      if (!MeshIngress.sessionAdmitted(peer, session.subject)) {
+        return Effect.fail(
+          new ServerAuthInvalidCredentialError({
+            diagnostic: "This session is not accepted on this connection.",
+          }),
+        );
+      }
+      const role = Option.getOrUndefined(peer)?.role;
+      if (role === undefined) return Effect.succeed(session);
+      const granted = MeshSessions.meshControllerScopes(role);
+      // Issued under a narrower role: refused (not as revoked, which reads as "pair again"), so
+      // the device opens a new Mesh session with its new access.
+      if (granted.some((scope) => !session.scopes.includes(scope))) {
+        return Effect.fail(
+          new ServerAuthInvalidCredentialError({
+            diagnostic: "This device's access changed. Open a new Mesh session.",
+          }),
+        );
+      }
+      const allowed = new Set(granted);
+      return Effect.succeed({
+        ...session,
+        scopes: session.scopes.filter((scope) => allowed.has(scope)),
+      });
+    };
 
   const authenticateToken = (
     token: string,

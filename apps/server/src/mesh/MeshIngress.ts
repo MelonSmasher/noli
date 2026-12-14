@@ -23,6 +23,11 @@ const PREFACE_TIMEOUT_MS = 3_000;
 export interface MeshPeer {
   /** SHA-256 of the controller's public key: 64 lowercase hex characters. */
   readonly controllerId: string;
+  /**
+   * The grant's role when the helper registered this connection. Changing the role closes the
+   * connection, so it is current. Absent from a helper older than Mesh Core 0.2.0-rc.2.
+   */
+  readonly role?: string;
 }
 
 const MESH_SESSION_SUBJECT_PREFIX = "mesh:";
@@ -65,6 +70,7 @@ const Preface = Schema.fromJsonString(
   Schema.Struct({
     version: Schema.Literal(1),
     controller_id: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/)),
+    role: Schema.optionalKey(Schema.String),
   }),
 );
 const decodePreface = Schema.decodeUnknownOption(Preface);
@@ -122,7 +128,8 @@ const make = Effect.gen(function* () {
         socket.destroy();
         return;
       }
-      const peer: MeshPeer = { controllerId: preface.value.controller_id };
+      const { controller_id: controllerId, role } = preface.value;
+      const peer: MeshPeer = role === undefined ? { controllerId } : { controllerId, role };
       peers.set(socket, peer);
       const sockets = live.get(peer.controllerId) ?? new Set();
       live.set(peer.controllerId, sockets.add(socket));

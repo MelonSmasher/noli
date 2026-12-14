@@ -1,7 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import * as Option from "effect/Option";
 
-import { approvalRole, requestedGrants, resolveShareMachine, shareCandidates } from "./mesh.ts";
+import {
+  accessRole,
+  approvalRole,
+  requestedGrants,
+  resolveShareMachine,
+  shareCandidates,
+} from "./mesh.ts";
 
 it("approves chat only or fleet sync, never both", () => {
   expect(approvalRole({ chatOnly: false, fleetSync: false })).toBe("control");
@@ -10,6 +16,21 @@ it("approves chat only or fleet sync, never both", () => {
   expect(approvalRole({ chatOnly: true, fleetSync: true })).toEqual({
     conflict: "--chat-only and --fleet-sync cannot be combined: chat only never syncs.",
   });
+});
+
+it("changes access to exactly one role", () => {
+  expect(accessRole({ full: true, fleetSync: false, chatOnly: false })).toBe("control");
+  expect(accessRole({ full: false, fleetSync: true, chatOnly: false })).toBe("control_fleet_sync");
+  expect(accessRole({ full: false, fleetSync: false, chatOnly: true })).toBe("control_no_ssh");
+  for (const flags of [
+    { full: false, fleetSync: false, chatOnly: false },
+    { full: true, fleetSync: true, chatOnly: false },
+    { full: false, fleetSync: true, chatOnly: true },
+  ]) {
+    expect(accessRole(flags)).toEqual({
+      conflict: "Choose one of --full, --fleet-sync or --chat-only.",
+    });
+  }
 });
 
 it("shares only the categories a flag names", () => {

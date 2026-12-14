@@ -167,6 +167,47 @@ describe("Mesh roles", () => {
       ]);
     }),
   );
+
+  it.effect("changes a grant's role in place, fleet sync only for a discovered server", () =>
+    Effect.gen(function* () {
+      const sent = yield* Ref.make<ReadonlyArray<MeshControl.HelperRequest>>([]);
+      const grant = (controllerId: string) => ({
+        ...helperStatus.controllers[0]!,
+        controller_id: controllerId,
+        role: "control",
+      });
+      const control = yield* MeshControl.MeshControl.pipe(
+        Effect.provide(
+          MeshControlTestkit.layer(
+            Effect.succeed({ ...helperStatus, controllers: [grant(SERVER), grant(PHONE)] }),
+            {
+              request: (request) =>
+                Ref.update(sent, (all) => [...all, request]).pipe(Effect.as(null)),
+            },
+          ),
+        ),
+      );
+      expect(yield* MeshControl.setControllerRole(control, PHONE, "control")).toBe(false);
+      const refused = yield* MeshControl.setControllerRole(
+        control,
+        PHONE,
+        "control_fleet_sync",
+      ).pipe(Effect.flip);
+      expect(refused._tag).toBe("MeshHelperRejectedError");
+      const missing = yield* MeshControl.setControllerRole(control, "gone", "control").pipe(
+        Effect.flip,
+      );
+      expect(missing._tag).toBe("MeshHelperRejectedError");
+      expect(yield* MeshControl.setControllerRole(control, PHONE, "control_no_ssh")).toBe(true);
+      expect(yield* MeshControl.setControllerRole(control, SERVER, "control_fleet_sync")).toBe(
+        true,
+      );
+      expect(yield* Ref.get(sent)).toEqual([
+        { op: "set_role", controller_id: PHONE, role: "control_no_ssh" },
+        { op: "set_role", controller_id: SERVER, role: "control_fleet_sync" },
+      ]);
+    }),
+  );
 });
 
 describe("Mesh refusals", () => {

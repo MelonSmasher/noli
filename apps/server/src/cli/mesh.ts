@@ -258,6 +258,61 @@ const revokeCommand = Command.make("revoke", {
   ),
 );
 
+/** The role `mesh access` sets: exactly one of its flags. */
+export const accessRole = (flags: {
+  readonly full: boolean;
+  readonly fleetSync: boolean;
+  readonly chatOnly: boolean;
+}): MeshControllerRole | { readonly conflict: string } => {
+  const chosen = (
+    [
+      [flags.full, "control"],
+      [flags.fleetSync, "control_fleet_sync"],
+      [flags.chatOnly, "control_no_ssh"],
+    ] as const
+  ).flatMap(([set, role]) => (set ? [role] : []));
+  const [role] = chosen;
+  return chosen.length === 1 && role !== undefined
+    ? role
+    : { conflict: "Choose one of --full, --fleet-sync or --chat-only." };
+};
+
+const accessCommand = Command.make("access", {
+  ...authLocationFlags,
+  controllerId: Argument.String("controller-id").pipe(
+    Argument.withDescription("The device's id, from `mesh status`."),
+  ),
+  full: Flag.Boolean("full").pipe(
+    Flag.withDescription("Full control: it can use this machine. Nothing is shared."),
+    Flag.withDefault(false),
+  ),
+  fleetSync: Flag.Boolean("fleet-sync").pipe(
+    Flag.withDescription(
+      "Full control, and it may sync with this machine. Only for a server on your tailnet.",
+    ),
+    Flag.withDefault(false),
+  ),
+  chatOnly: Flag.Boolean("chat-only").pipe(
+    Flag.withDescription("Chat only: no SSH, terminals, files or previews on this machine."),
+    Flag.withDefault(false),
+  ),
+}).pipe(
+  Command.withDescription(
+    "Change what a paired device may do on this machine, without pairing again. It applies at once.",
+  ),
+  Command.withHandler((flags) => {
+    const role = accessRole(flags);
+    if (typeof role !== "string") {
+      return Effect.fail(new CliError.UserError({ cause: role, userMessage: role.conflict }));
+    }
+    return runWithHelper(flags, (control) =>
+      MeshControl.setControllerRole(control, flags.controllerId, role).pipe(
+        Effect.andThen(control.status),
+      ),
+    ).pipe(Effect.flatMap((status) => printStatus(status, false)));
+  }),
+);
+
 const forgetCommand = Command.make("forget", {
   ...authLocationFlags,
   instanceId: Argument.String("instance-id").pipe(
@@ -470,10 +525,8 @@ const shareCommand = Command.make("share", {
         [AuthAccessReadScope, AuthAccessWriteScope],
         Effect.fn("mesh.share")(function* (client) {
           const view = yield* client.fleet.view({ headers: {} });
-          const machine = resolveShareMachine(
-            shareCandidates(yield* runWithHelper(flags, (control) => control.status)),
-            flags.machine,
-          );
+          const meshStatus = yield* runWithHelper(flags, (control) => control.status);
+          const machine = resolveShareMachine(shareCandidates(meshStatus), flags.machine);
           if ("problem" in machine) {
             return yield* new CliError.UserError({ cause: machine, userMessage: machine.problem });
           }
@@ -488,7 +541,9 @@ const shareCommand = Command.make("share", {
           ) {
             return yield* new CliError.UserError({
               cause: machine,
-              userMessage: `${machine.name} is paired but does not sync with this machine. Pair again and approve with \`mesh approve --fleet-sync\` to share with it.`,
+              userMessage: machine.transport.startsWith("server.")
+                ? `${machine.name} is paired but does not sync with this machine. To share with it, run \`mesh access ${meshStatus.instance_id} --fleet-sync\` on ${machine.name}.`
+                : `${machine.name} is paired but does not sync with this machine. To share with it, run \`mesh access ${machine.id} --fleet-sync\`.`,
             });
           }
           for (const grant of grants) {
@@ -524,7 +579,7 @@ const shareCommand = Command.make("share", {
 
 export const meshCommand = Command.make("mesh").pipe(
   Command.withDescription(
-    "Reach your other machines over Noli Mesh: sign in, pair by comparing emoji, and revoke.",
+    "Reach your other machines over Noli Mesh: sign in, pair by comparing emoji, change access, and revoke.",
   ),
   Command.withSubcommands([
     statusCommand("status", "Show Noli Mesh, pairing requests and paired machines.", {
@@ -541,6 +596,7 @@ export const meshCommand = Command.make("mesh").pipe(
     approveCommand,
     decisionCommand("confirm", "Finish a pairing this machine started.", "pair_confirm"),
     decisionCommand("reject", "Reject or cancel a pairing request.", "pair_reject"),
+    accessCommand,
     revokeCommand,
     forgetCommand,
     sshConfigCommand,

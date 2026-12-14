@@ -3,12 +3,16 @@ import {
   AuthAccessWriteScope,
   type EnvironmentId,
   type MeshCommand,
+  type MeshController,
+  MeshControllerRole,
   type MeshPairedServer,
   type MeshStatus,
+  meshControllerOffersFleetSync,
 } from "@noli/contracts";
 import { AsyncResult } from "effect/reactivity";
+import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
 import { MeshSshAliases } from "~/mesh/MeshSshAliases";
@@ -30,6 +34,7 @@ import { meshRequestUpdate, meshServerUpdatesAtom } from "~/mesh/updates";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useEnvironmentScope } from "~/state/session";
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { MeshServerUpdateText, meshUpdateOffered, useMeshServerUpdate } from "./MeshServerUpdate";
 import { FleetConflictRows, FleetPeerSync } from "./FleetSync";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
@@ -176,6 +181,88 @@ function UpdatablePairedServers({
   );
 }
 
+const isControllerRole = Schema.is(MeshControllerRole);
+
+/**
+ * What a paired device may do here, with the pairing prompt's three choices. Sharing is offered
+ * only to a server this machine found on the tailnet. The choice shows at once and falls back to
+ * the helper's role if the change fails.
+ */
+function MeshControllerAccess({
+  status,
+  controller,
+  disabled,
+}: {
+  readonly status: MeshStatus;
+  readonly controller: MeshController;
+  readonly disabled: boolean;
+}) {
+  const gt = useGT();
+  const { pending, failure, run } = useMeshCommand();
+  const [choice, setChoice] = useState<{
+    readonly from: string;
+    readonly to: MeshControllerRole;
+  } | null>(null);
+  // Once the helper reports any other role, the choice is settled and must never come back.
+  if (choice !== null && choice.from !== controller.role) setChoice(null);
+  const shown =
+    choice !== null && failure === null && choice.from === controller.role
+      ? choice.to
+      : controller.role;
+  const labels: Record<MeshControllerRole, string> = {
+    control_fleet_sync: gt`Full control and sharing`,
+    control: gt`Full control`,
+    control_no_ssh: gt`Chat only`,
+  };
+  const roles: ReadonlyArray<MeshControllerRole> = [
+    ...(controller.role === "control_fleet_sync" ||
+    meshControllerOffersFleetSync(status, controller.controllerId)
+      ? (["control_fleet_sync"] as const)
+      : []),
+    "control",
+    "control_no_ssh",
+  ];
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Select
+        value={shown}
+        disabled={disabled || pending}
+        onValueChange={(value) => {
+          if (!isControllerRole(value) || value === shown) return;
+          setChoice({ from: controller.role, to: value });
+          void run({
+            _tag: "setControllerRole",
+            controllerId: controller.controllerId,
+            role: value,
+          });
+        }}
+      >
+        <SelectTrigger
+          size="sm"
+          className="w-full sm:w-56"
+          aria-label={gt`What ${{ name: controller.name }} may do`}
+        >
+          <SelectValue>
+            {(value: string) => (isControllerRole(value) ? labels[value] : value)}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectPopup align="end" alignItemWithTrigger={false}>
+          {roles.map((role) => (
+            <SelectItem hideIndicator key={role} value={role}>
+              {labels[role]}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      {failure === null ? null : (
+        <span role="alert" className="block text-destructive text-xs">
+          {failure}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /**
  * Pairing is the whole of access: the two people compare the emoji, the server approves, and
  * the paired device needs no code or sign-in after that.
@@ -287,11 +374,16 @@ export function MeshSettings() {
               ) : null}
             </>
           }
-          control={action(
-            gt`Revoke`,
-            { _tag: "revokeController", controllerId: controller.controllerId },
-            true,
-          )}
+          control={
+            <div className="flex flex-wrap items-start justify-end gap-2">
+              <MeshControllerAccess status={status} controller={controller} disabled={disabled} />
+              {action(
+                gt`Revoke`,
+                { _tag: "revokeController", controllerId: controller.controllerId },
+                true,
+              )}
+            </div>
+          }
         />
       ))}
       <FleetConflictRows />
