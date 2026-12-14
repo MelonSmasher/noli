@@ -167,8 +167,11 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
   const isCurrent = (instanceId: string, attempt: Opening) =>
     paired.has(instanceId) && opening.get(instanceId) === attempt;
 
+  // Checked in the write itself: a status that forgets the server can land just before it.
   const setRoute = (instanceId: string, entry: MeshRouteEntry) =>
-    SubscriptionRef.update(routes, (current) => new Map(current).set(instanceId, entry));
+    SubscriptionRef.update(routes, (current) =>
+      paired.has(instanceId) ? new Map(current).set(instanceId, entry) : current,
+    );
 
   /** Opens one server's route, retrying until the attempt's `burstUntil`. */
   const open = Effect.fn("web.meshRoutes.open")(function* (
@@ -193,7 +196,9 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
           refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
         });
         yield* source.updateLaunchServers((current) =>
-          rememberLaunchServer(current, instanceId, result.value.alwaysOn),
+          paired.has(instanceId)
+            ? rememberLaunchServer(current, instanceId, result.value.alwaysOn)
+            : current,
         );
         return;
       }
