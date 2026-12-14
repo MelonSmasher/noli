@@ -129,7 +129,7 @@ function RadioToolButton({ view }: { view: RadioView }) {
           padding="compact"
           aria-label={gt`Radio station picker`}
         >
-          <RadioPicker view={view} drawing={drawing} pageVisible={pageVisible} />
+          <RadioPicker view={view} drawing={open && drawing} pageVisible={pageVisible} />
         </PopoverPopup>
       </Popover>
     </SidebarMenuItem>
@@ -143,19 +143,23 @@ function useTraces(
   samples: number,
   rows: number,
   depth: number,
-): readonly string[][] {
-  const [traces, setTraces] = useState<readonly string[][]>([]);
+): readonly TraceFrame[] {
+  const [traces, setTraces] = useState<readonly TraceFrame[]>([]);
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- samples the live audio analyser while the trace is on screen
   useEffect(() => {
     if (!drawing) return;
+    let sequence = 0;
     const timer = setInterval(() => {
-      const trace = brailleTrace(player.waveform(samples), rows);
-      setTraces((previous) => [...previous.slice(previous.length - depth + 1), trace]);
+      const frame = { id: sequence++, cells: brailleTrace(player.waveform(samples), rows) };
+      setTraces((previous) => [...previous.slice(previous.length - depth + 1), frame]);
     }, FRAME_MS);
     return () => clearInterval(timer);
   }, [player, drawing, samples, rows, depth]);
   return drawing ? traces : [];
 }
+
+/** One sampled trace; the id keeps a frame's drawing in place while it ages. */
+type TraceFrame = { readonly id: number; readonly cells: readonly string[] };
 
 /** Braille cells drawn as dots from the shared cell, `width` cells to a row (never a font). */
 function TraceDots({
@@ -192,7 +196,7 @@ function TraceDots({
 }
 
 function MiniTrace({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
-  const trace = useTraces(player, drawing, MINI_SAMPLES, 1, 1).at(-1) ?? FLAT_MINI;
+  const trace = useTraces(player, drawing, MINI_SAMPLES, 1, 1).at(-1)?.cells ?? FLAT_MINI;
   return <TraceDots cells={trace} width={MINI_SAMPLES / 2} rows={1} className="h-3.5 w-6" />;
 }
 
@@ -200,15 +204,14 @@ const SCOPE_OPACITY = ["opacity-[0.12]", "opacity-[0.28]", ""];
 
 function Scope({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
   const traces = useTraces(player, drawing, SCOPE_SAMPLES, 2, SCOPE_OPACITY.length);
-  const shown = traces.length ? traces : [FLAT_SCOPE];
+  const shown = traces.length ? traces : [{ id: -1, cells: FLAT_SCOPE }];
   const width = SCOPE_SAMPLES / 2;
   return (
     <div aria-hidden className="relative h-8 text-(--instrument-lit)">
       {shown.map((trace, index) => (
         <TraceDots
-          // oxlint-disable-next-line react/no-array-index-key -- a trace's slot is its age
-          key={index}
-          cells={trace}
+          key={trace.id}
+          cells={trace.cells}
           width={width}
           rows={2}
           className={cn(
@@ -393,7 +396,10 @@ function RadioPicker({
           const selected = sameStation(station, state.station);
           const pinned = state.favorites.some((item) => sameStation(item, station));
           return (
-            <div key={station.id} className="flex items-center gap-1">
+            <div
+              key={station.id}
+              className="flex items-center gap-1 border-b border-border/60 py-0.5 last:border-b-0"
+            >
               <button
                 type="button"
                 className={cn(
@@ -403,6 +409,7 @@ function RadioPicker({
                 )}
                 data-radio-station=""
                 data-selected={selected || undefined}
+                aria-current={selected || undefined}
                 aria-label={gt`Play station: ${{ name: station.name }}`}
                 onClick={() => (selected ? player.toggle() : void player.play(station))}
               >
@@ -411,11 +418,11 @@ function RadioPicker({
                 </span>
                 <span
                   className={cn(
-                    "block truncate text-3xs",
-                    selected ? "opacity-75" : "text-muted-foreground",
+                    "block truncate font-chrome text-3xs",
+                    !selected && "text-muted-foreground",
                   )}
                 >
-                  {station.description ?? station.provider}
+                  {station.description || station.provider}
                 </span>
               </button>
               <Button
@@ -478,7 +485,7 @@ function RadioPicker({
             max={100}
             value={state.volume}
             aria-label={gt`Radio volume`}
-            className="absolute inset-0 cursor-pointer opacity-0"
+            className="absolute inset-0 size-full min-w-0 cursor-pointer opacity-0"
             onChange={(event) => player.setVolume(Number(event.currentTarget.value))}
           />
         </span>

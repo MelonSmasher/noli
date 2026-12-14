@@ -2113,12 +2113,13 @@ body {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--instrument-lit);
+  /* Lifted toward white so any theme accent reads at 4.5:1 or better on the near-black glass. */
+  color: color-mix(in oklab, var(--instrument-lit) 55%, white);
 }
 
 [data-radio-vfd][data-live] [data-radio-vfd-station] {
-  text-shadow: 0 0 calc(6px * var(--glow, 0) + 2px)
-    color-mix(in srgb, var(--instrument-lit) 60%, transparent);
+  text-shadow: 0 0 6px
+    color-mix(in srgb, var(--instrument-lit) calc(var(--glow, 0) * 60%), transparent);
 }
 
 [data-radio-vfd-status] {
@@ -2141,6 +2142,12 @@ body {
 
 [data-radio-station][data-selected] {
   --focus-mark-color: currentColor;
+
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 [data-radio-volume]:has(:focus-visible) {
