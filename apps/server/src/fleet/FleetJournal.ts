@@ -1,6 +1,8 @@
 import {
   FLEET_ACTIVE_DOMAINS,
   FLEET_MAX_AUTHORS,
+  FLEET_MEMBERS_DOMAIN,
+  FLEET_REPLICATED_DOMAINS,
   FLEET_MAX_PAGE_BYTES,
   FLEET_MAX_PAGE_OPS,
   FLEET_POLICY_DOMAIN,
@@ -23,6 +25,7 @@ import {
   canonicalJson,
   decodeFleetPolicyValue,
   fleetEncodedLength,
+  fleetMembersStatementOf,
   fleetUsageValueOf,
 } from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
@@ -117,12 +120,39 @@ export interface FleetMember {
   readonly publicKey: FleetPublicKey;
 }
 
+/**
+ * A machine this one is not paired with, accepted because a chain of paired machines vouches for
+ * it in each of `domains`. Never a machine this one pinned: there only the local decision counts.
+ */
+export interface FleetRelayedMember {
+  readonly author: string;
+  readonly publicKey: FleetPublicKey;
+  readonly domains: ReadonlySet<FleetDomain>;
+  /** The transport of the paired machine the chain starts at. */
+  readonly via: string;
+  readonly name: string;
+  /** What its own statement advertised; undefined until that statement arrives. */
+  readonly capabilities: ReadonlySet<string> | undefined;
+}
+
 /** A point-in-time membership view; the caller holds it fixed for one journal call. */
 export interface FleetAuthority {
   readonly group: string;
   /** Keyed by transport id. */
   readonly members: ReadonlyMap<string, FleetMember>;
+  /** Keyed by author. */
+  readonly relayed?: ReadonlyMap<string, FleetRelayedMember>;
 }
+
+/**
+ * Whether a relayed machine is accepted in `domain`. `fleet.members` follows any domain; the
+ * others wait for its own statement, so a machine that predates relaying, which would never seal
+ * its sign-ins for this one, is not half accepted.
+ */
+export const relayedIn = (member: FleetRelayedMember, domain: FleetDomain): boolean =>
+  domain === FLEET_MEMBERS_DOMAIN
+    ? member.domains.size > 0
+    : member.capabilities !== undefined && member.domains.has(domain);
 
 /** Authors are the hash of their key, so a member's author can never name another key. */
 export const fleetMember = (transport: string, publicKey: Uint8Array): FleetMember | undefined => {
@@ -153,6 +183,7 @@ export type JournalError =
 
 export const DEFAULT_GRANTED_DOMAINS: ReadonlyArray<FleetDomain> = [FLEET_POLICY_DOMAIN];
 const DEFAULT_GRANTED_DOMAINS_JSON = canonicalJson(DEFAULT_GRANTED_DOMAINS);
+const ACTIVE_DOMAINS_JSON = canonicalJson(FLEET_ACTIVE_DOMAINS);
 const VERIFY_CONCURRENCY = 8;
 
 // Stored JSON and json_each arguments are written by this journal alone, after validation.
@@ -279,6 +310,8 @@ const validOperation = (
       return fleetSecretValueOf(op, author) !== undefined;
     case FLEET_USAGE_DOMAIN:
       return fleetUsageValueOf(op) !== undefined;
+    case FLEET_MEMBERS_DOMAIN:
+      return fleetMembersStatementOf(op) !== undefined;
     default:
       return false;
   }
@@ -295,14 +328,28 @@ const make = Effect.gen(function* () {
   const { sql } = yield* FleetDatabase.FleetDatabase;
   const identity = yield* FleetIdentity.FleetIdentity;
 
+  // `fleet.members` has no switch of its own: it goes wherever any domain is shared.
   const hasGrant = (peer: string, domain: FleetDomain) =>
-    sql<{ readonly granted: number }>`
-      SELECT revoked_ms IS NULL AS granted FROM domain_grants WHERE peer = ${peer} AND domain = ${domain}
-    `.pipe(Effect.map((rows) => rows[0]?.granted === 1));
+    domain === FLEET_MEMBERS_DOMAIN
+      ? sql<{ readonly granted: number }>`
+          SELECT EXISTS (
+            SELECT 1 FROM domain_grants WHERE peer = ${peer} AND revoked_ms IS NULL
+              AND domain IN (SELECT value FROM json_each(${ACTIVE_DOMAINS_JSON}))
+          ) AS granted
+        `.pipe(Effect.map((rows) => rows[0]?.granted === 1))
+      : sql<{ readonly granted: number }>`
+          SELECT revoked_ms IS NULL AS granted FROM domain_grants WHERE peer = ${peer} AND domain = ${domain}
+        `.pipe(Effect.map((rows) => rows[0]?.granted === 1));
 
   const memberByAuthor = (authority: FleetAuthority, author: string) => {
     for (const member of authority.members.values()) if (member.author === author) return member;
     return undefined;
+  };
+
+  // A pinned machine is decided here alone, so a relayed entry never stands in for a member's.
+  const relayedKey = (authority: FleetAuthority, author: string, domain: FleetDomain) => {
+    const relayed = authority.relayed?.get(author);
+    return relayed !== undefined && relayedIn(relayed, domain) ? relayed.publicKey : undefined;
   };
 
   // The key an author signs with in `domain`, or undefined when that author is not authorised there.
@@ -313,9 +360,25 @@ const make = Effect.gen(function* () {
   ) {
     if (author === identity.author) return identity.publicKey;
     const member = memberByAuthor(authority, author);
-    return member !== undefined && (yield* hasGrant(member.transport, domain))
-      ? member.publicKey
-      : undefined;
+    if (member !== undefined) {
+      return (yield* hasGrant(member.transport, domain)) ? member.publicKey : undefined;
+    }
+    return relayedKey(authority, author, domain);
+  });
+
+  /** This machine, the members it grants `domain` and the machines relayed to it there. */
+  const acceptedAuthors = Effect.fnUntraced(function* (
+    authority: FleetAuthority,
+    domain: FleetDomain,
+  ) {
+    const authors = [identity.author];
+    for (const member of authority.members.values()) {
+      if (yield* hasGrant(member.transport, domain)) authors.push(member.author);
+    }
+    for (const relayed of authority.relayed?.values() ?? []) {
+      if (relayedIn(relayed, domain)) authors.push(relayed.author);
+    }
+    return authors;
   });
 
   const operation = (id: FleetOpId) =>
@@ -461,7 +524,8 @@ const make = Effect.gen(function* () {
     if (
       op.domain === FLEET_ACCOUNTS_DOMAIN ||
       op.domain === FLEET_SECRETS_DOMAIN ||
-      op.domain === FLEET_USAGE_DOMAIN
+      op.domain === FLEET_USAGE_DOMAIN ||
+      op.domain === FLEET_MEMBERS_DOMAIN
     ) {
       return;
     }
@@ -500,7 +564,7 @@ const make = Effect.gen(function* () {
     // Unknown fields are forwarded for newer machines, never authored here.
     const fieldClass = domain === FLEET_POLICY_DOMAIN ? policyFieldClass(key) : undefined;
     if (
-      !FLEET_ACTIVE_DOMAINS.includes(domain) ||
+      !FLEET_REPLICATED_DOMAINS.includes(domain) ||
       (domain === FLEET_POLICY_DOMAIN &&
         (fieldClass === "unknown" || fieldClass === "local_only")) ||
       !validOperation({ domain, key, payload }, identity.author)
@@ -642,7 +706,8 @@ const make = Effect.gen(function* () {
         const key =
           op.id.author === identity.author
             ? identity.publicKey
-            : memberByAuthor(authority, op.id.author)?.publicKey;
+            : (memberByAuthor(authority, op.id.author)?.publicKey ??
+              authority.relayed?.get(op.id.author)?.publicKey);
         return key === undefined ? Effect.undefined : verifyFleetOperation(key, op);
       },
       { concurrency: VERIFY_CONCURRENCY },
@@ -763,10 +828,7 @@ const make = Effect.gen(function* () {
     readonly limit: number;
     readonly after?: FleetOpId;
   }) {
-    const authors = [identity.author];
-    for (const member of authority.members.values()) {
-      if (yield* hasGrant(member.transport, domain)) authors.push(member.author);
-    }
+    const authors = yield* acceptedAuthors(authority, domain);
     const rows = yield* sql<{ readonly author: string; readonly seq: number }>`
       SELECT p.author, p.seq FROM pending p JOIN ops o ON o.rowid = p.op_rowid
       WHERE p.domain = ${domain} AND o.group_id = ${authority.group}
@@ -830,12 +892,9 @@ const make = Effect.gen(function* () {
         const authors: Partial<Record<FleetDomain, ReadonlyArray<string>>> = {};
         const operations: Array<FleetOperation> = [];
         let more = false;
-        for (const domain of FLEET_ACTIVE_DOMAINS) {
+        for (const domain of FLEET_REPLICATED_DOMAINS) {
           if (!(yield* hasGrant(peer, domain))) continue;
-          const offered = [identity.author];
-          for (const member of authority.members.values()) {
-            if (yield* hasGrant(member.transport, domain)) offered.push(member.author);
-          }
+          const offered = yield* acceptedAuthors(authority, domain);
           if (offered.length > FLEET_MAX_AUTHORS) return yield* new FleetPageTooLargeError();
           authors[domain] = sortedAuthors(offered);
           offeredFrontier[domain] = yield* frontier(domain);
@@ -898,7 +957,7 @@ const make = Effect.gen(function* () {
   const frontiers: FleetJournal["Service"]["frontiers"] = NodeSqliteClient.readOnly(
     Effect.gen(function* () {
       const result: Partial<Record<FleetDomain, FleetFrontier>> = {};
-      for (const domain of FLEET_ACTIVE_DOMAINS) result[domain] = yield* frontier(domain);
+      for (const domain of FLEET_REPLICATED_DOMAINS) result[domain] = yield* frontier(domain);
       return result;
     }),
   ).pipe(Effect.withSpan("FleetJournal.frontiers"));

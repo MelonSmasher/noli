@@ -237,6 +237,7 @@ export class FleetPolicy extends Context.Service<
     readonly join: (input: {
       readonly group: string;
       readonly members: ReadonlyMap<string, FleetJournal.FleetMember>;
+      readonly relayed?: ReadonlyMap<string, FleetJournal.FleetRelayedMember>;
     }) => Effect.Effect<void, FleetJournal.JournalError>;
     /** Keeps a replicated setting for this machine, at the value `shown` has, or returns it to the fleet. */
     readonly setScope: (input: {
@@ -269,7 +270,11 @@ export class FleetPolicy extends Context.Service<
     >;
     /** Records what a peer's capability probe advertised, replacing its earlier record. */
     readonly advertise: (transport: string, gated: ReadonlyArray<string>) => Effect.Effect<void>;
-    /** Whether every member holding `domain` (policy by default) advertised `capability`. */
+    /**
+     * Whether every member holding `domain` (policy by default) advertised `capability`, and every
+     * machine relayed there whose statement arrived. One whose statement has not arrived predates
+     * relaying or will name it soon; an older machine never accepts a relayed author's operations.
+     */
     readonly supports: (
       capability: FleetGatedCapability,
       domain?: FleetDomain,
@@ -319,6 +324,10 @@ const make = Effect.gen(function* () {
         stored.get(`${transport}\u0000${domain}`) ??
         FleetJournal.DEFAULT_GRANTED_DOMAINS.includes(domain);
       if (granted && advertised.get(transport)?.has(capability) !== true) return false;
+    }
+    for (const relayed of authority.relayed?.values() ?? []) {
+      if (!FleetJournal.relayedIn(relayed, domain) || relayed.capabilities === undefined) continue;
+      if (!relayed.capabilities.has(capability)) return false;
     }
     return true;
   });
@@ -692,6 +701,7 @@ const make = Effect.gen(function* () {
   const join: FleetPolicy["Service"]["join"] = Effect.fn("FleetPolicy.join")(function* ({
     group,
     members,
+    relayed,
   }) {
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
@@ -702,7 +712,11 @@ const make = Effect.gen(function* () {
             ON CONFLICT (key) DO UPDATE SET value = excluded.value
           `;
         }
-        yield* Ref.set(membership, { group, members });
+        yield* Ref.set(membership, {
+          group,
+          members,
+          ...(relayed === undefined || relayed.size === 0 ? {} : { relayed }),
+        });
         if (yield* promoteLocked()) yield* refresh(false);
       }),
     );

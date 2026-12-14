@@ -73,6 +73,37 @@ destination thread; a Mesh peer without such a grant is refused.
   journal. Clients and servers send reference calls only to environments that advertise
   `threadReferences` and helpers that report `context_api`.
 
+## Sharing passes on through paired machines
+
+Fleet sharing reaches a machine through any chain of paired machines that share the category,
+not only machines paired directly. Each machine signs one replicated statement in `fleet.members`
+([`FleetMembers`](../../apps/server/src/fleet/FleetMembers.ts)): the keys and names of the machines
+it pairs with and, per machine, the categories it shares with it.
+
+- **Trust follows the chain, category by category.** A machine accepts another machine's
+  operations in a category when a machine it already accepts there names that machine for that
+  category in its statement. Every hop must share the category. Settings, accounts, sign-ins and
+  usage each follow their own chains.
+- **Grounded, so unpairing holds.** A statement speaks only for its own author's pairings, and it
+  counts only while its author is accepted. When a machine leaves every statement that named it,
+  it is no longer accepted anywhere the chain led. Machines do not vouch for each other in a loop.
+- **This machine's own decisions win.** A machine this one has pinned, whether paired now,
+  unpaired, or waiting for a new key to be approved, is never accepted through a statement.
+  Unpairing a machine here, or turning a category off for it, keeps it out here whatever other
+  machines share with it.
+- **Keys cannot be swapped.** A machine's author id is the hash of its key, so a statement can
+  vouch for a machine but cannot give it another key.
+- **One refresher per sign-in still.** Sign-ins are sealed for every machine accepted in
+  `fleet.secrets`, including ones reached through others. A machine never takes over the refresh
+  lease from a holder it is not paired with: it cannot reach that holder, so the holder would
+  always look unreachable. The paired machine between them takes over if the holder fails.
+- **Older machines are left out, not broken.** `fleet.members` is sent only to a machine that
+  advertised the `members` capability, because older codecs refuse the domain's name. A machine
+  reached through others is accepted outside `fleet.members` only once its own statement arrives,
+  so an older machine named by a newer one is never half accepted, with accounts but no sign-ins. A chain
+  through an older machine does not pass anything on, and the peer row in Settings counts the
+  machines whose accounts a paired machine holds but cannot pass on here.
+
 ## What a Mesh controller may do on the paired machine
 
 A full-control controller runs that machine as if seated there: threads, terminals, files,

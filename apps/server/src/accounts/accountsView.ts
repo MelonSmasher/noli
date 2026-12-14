@@ -27,13 +27,17 @@ export const accountsViewChanges = (input: {
       input.fleetStatus.pipe(
         Stream.map(
           (status): ReadonlyMap<string, string> =>
-            new Map(
-              status.peers.flatMap((peer) =>
+            new Map([
+              // A machine relayed here renews as the machine that vouched for it names it.
+              ...(status.relayed ?? []).flatMap((relayed) =>
+                relayed.name.trim() === "" ? [] : [[relayed.author, relayed.name] as const],
+              ),
+              ...status.peers.flatMap((peer) =>
                 peer.author === null || peer.name.trim() === ""
                   ? []
                   : [[peer.author, peer.name] as const],
               ),
-            ),
+            ]),
         ),
         Stream.changesWith(
           (left, right) =>

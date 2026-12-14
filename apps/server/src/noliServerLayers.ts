@@ -9,6 +9,7 @@ import * as FleetDatabase from "./fleet/FleetDatabase.ts";
 import * as FleetHttp from "./fleet/http.ts";
 import * as FleetIdentity from "./fleet/FleetIdentity.ts";
 import * as FleetJournal from "./fleet/FleetJournal.ts";
+import * as FleetMembers from "./fleet/FleetMembers.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import * as FleetSecrets from "./fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "./fleet/FleetSecretSync.ts";
@@ -72,6 +73,7 @@ export const layerFleetPolicyStore = FleetPolicy.layer.pipe(
 // Their credentials travel sealed beside them, for the replica worker and the account store alike,
 // and ledger rows of machines that share usage beside both.
 const layerFleetAccounts = FleetSecretSync.layer.pipe(
+  Layer.provideMerge(FleetMembers.layer),
   Layer.provideMerge(FleetUsage.layer),
   Layer.provideMerge(FleetAccounts.layer),
   Layer.provideMerge(layerFleetPolicy),

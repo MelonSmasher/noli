@@ -89,6 +89,13 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   the environment it was rendered in, when it is made where the product says
   none is made, or when the app does for the content what the content could
   not do from where it runs (see 6 and 7).
+- Fleet sharing passes on through paired machines. A machine that shares a category with a
+  paired machine also shares it with the machines that one shares the category with, chain by
+  chain, and seals sign-ins for them. A machine with fleet sync already holds what it was shared,
+  in plain text where it uses it, so vouching for others adds little. It is a finding when a
+  statement brings back a key this one pinned (paired now or once), a category this one turned
+  off, or a key change this one has not approved, or when a machine is accepted after every statement that
+  named it is gone (see 4 and [remote environments](docs/internals/05_remote.md)).
 - A full-access agent can do whatever the user can. Prompt injection that stays
   within the agent's mode is the provider's concern; one that lets it act above
   that mode is in scope (see 3).
