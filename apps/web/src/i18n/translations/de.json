@@ -8505,6 +8505,7 @@
   "3c508acf751e65ff": "Aufgezeichneter Inhalt nachher",
   "d3d4906c67de01ee": "Explorer",
   "3a046338454e5d36": "Dateien",
+  "45968526e8d37a62": "Diese Anfrage ist abgelaufen. Kopple erneut vom anderen Rechner aus.",
   "ea98a12c39166c5e": "Volle Kontrolle und Teilen",
   "9c880b904a6ab2f3": "Er kann diesen Rechner nutzen, und beide können Einstellungen, Konten, Anmeldungen und Nutzung teilen. Geteilt wird jeweils erst, wenn beide Rechner es einschalten.",
   "b6148e17248a68bd": "Volle Kontrolle",
@@ -8527,7 +8528,10 @@
   "d8a66cb95279c57c": "Melde dich bei Tailscale an, um deinem Tailnet beizutreten.",
   "de37531e5e4e1c50": "Aus. Schalte es ein, um deine anderen Rechner zu erreichen und sie diesen erreichen zu lassen.",
   "380b0e32c67c5458": "Noli Mesh wurde mit einem Fehler beendet.",
+  "f56c524c63c61066": ["Offen bis ", ["time"], "."],
   "190c037fea07de2f": "Vergleichs-Emoji",
+  "1018f7f30eaffa8b": "Diese Anfrage ist abgelaufen.",
+  "23a96c11e07eb8af": "Koppeln",
   "80eea8bf570080ab": "Review",
   "322216b8e675261b": "Genehmigt. Warte auf die Bestätigung des anderen Rechners.",
   "4bfabb97a67736e5": "Prüfe, ob beide Rechner dieselben Emoji zeigen, und genehmige dann auf dem anderen Rechner.",
@@ -8535,7 +8539,6 @@
   "1d0d61833a79934f": "Stimmen überein, bestätigen",
   "7bfc46a97cf993ed": "In deinem Tailnet, nicht gekoppelt.",
   "7b8eac4c9dbc0c15": "Offline.",
-  "23a96c11e07eb8af": "Koppeln",
   "504983b5ef21a39f": [
     "Kopplung mit ",
     {

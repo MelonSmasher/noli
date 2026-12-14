@@ -8344,6 +8344,7 @@
   "3c508acf751e65ff": "Recorded content after",
   "d3d4906c67de01ee": "File Explorer",
   "3a046338454e5d36": "Files",
+  "45968526e8d37a62": "This request expired. Pair again from the other machine.",
   "ea98a12c39166c5e": "Full control and sharing",
   "9c880b904a6ab2f3": "It can use this machine, and the two can share settings, accounts, sign-ins and usage. Each one is shared once both machines turn it on.",
   "b6148e17248a68bd": "Full control",
@@ -8366,7 +8367,10 @@
   "d8a66cb95279c57c": "Sign in to Tailscale to join your tailnet.",
   "de37531e5e4e1c50": "Off. Turn it on to reach your other machines and let them reach this one.",
   "380b0e32c67c5458": "Noli Mesh stopped with an error.",
+  "f56c524c63c61066": ["Open until ", ["time"], "."],
   "190c037fea07de2f": "Comparison emoji",
+  "1018f7f30eaffa8b": "This request expired.",
+  "23a96c11e07eb8af": "Pair",
   "80eea8bf570080ab": "Review",
   "322216b8e675261b": "Approved. Waiting for the other machine to confirm.",
   "4bfabb97a67736e5": "Check that both machines show the same emoji, then approve on the other machine.",
@@ -8374,7 +8378,6 @@
   "1d0d61833a79934f": "They match, confirm",
   "7bfc46a97cf993ed": "On your tailnet, not paired.",
   "7b8eac4c9dbc0c15": "Offline.",
-  "23a96c11e07eb8af": "Pair",
   "504983b5ef21a39f": [
     "Pairing with ",
     {
