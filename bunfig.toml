@@ -1,3 +1,0 @@
-[install]
-# Each workspace sees only its declared dependencies.
-linker = "isolated"

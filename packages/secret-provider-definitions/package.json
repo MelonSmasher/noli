@@ -1,0 +1,15 @@
+{
+  "name": "@noli/secret-provider-definitions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./registry": {
+      "types": "./src/registry.ts",
+      "import": "./src/registry.ts"
+    }
+  },
+  "dependencies": {
+    "@noli/secret-provider-core": "workspace:*",
+    "@noli/secret-provider-onepassword": "workspace:*"
+  }
+}

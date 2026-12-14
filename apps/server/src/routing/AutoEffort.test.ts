@@ -1,0 +1,721 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { it } from "@effect/vitest";
+import {
+  AUTO_EFFORT_CHOICE_ID,
+  effortRank,
+  MessageId,
+  type ModelSelection,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunAttemptId,
+  RunId,
+  type ServerProvider,
+  ThreadId,
+  withAutoEffortChoice,
+} from "@noli/contracts";
+import type { ProviderInstance } from "@noli/provider-core/server/driver";
+import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
+import * as TextGenerationOperations from "@noli/provider-core/server/textGenerationOperations";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
+import { describe, expect } from "vite-plus/test";
+
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as JudgeUsage from "../usage/JudgeUsage.ts";
+import * as AccountResolver from "./AccountResolver.ts";
+import {
+  AUTO_EFFORT_AND_ROUTE_SYSTEM,
+  AUTO_EFFORT_MIN_CONFIDENCE,
+  AUTO_ROUTE_SYSTEM,
+  AutoEffort,
+  type AutoEffortInput,
+  layer as layerAutoEffort,
+  newUserTask,
+  previousAutoLevel,
+  resolveAutoEffort,
+} from "./AutoEffort.ts";
+import { AUTO_PREWALK_THRESHOLD } from "./AutoPrewalk.ts";
+import { withModelDefaultEffort } from "./effortDefaults.ts";
+import * as Judge from "./Judge.ts";
+
+const codexInstance = ProviderInstanceId.make("account-codex");
+const claudeInstance = ProviderInstanceId.make("account-claude");
+
+const provider = (
+  instanceId: ProviderInstanceId,
+  driver: string,
+  optionId: string,
+  options: ReadonlyArray<{ id: string; isDefault?: boolean }>,
+) =>
+  ({
+    instanceId,
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    auth: { status: "authenticated" },
+    models: [
+      {
+        slug: "model",
+        name: "Model",
+        isCustom: false,
+        capabilities: {
+          optionDescriptors: [
+            withAutoEffortChoice({
+              id: optionId,
+              label: "Reasoning",
+              type: "select",
+              options: options.map((option) => ({ label: option.id, ...option })),
+            }),
+          ],
+        },
+      },
+    ],
+  }) as unknown as ServerProvider;
+
+const providers = [
+  provider(codexInstance, "codex", "reasoningEffort", [
+    { id: "minimal" },
+    { id: "low" },
+    { id: "medium", isDefault: true },
+    { id: "high" },
+    { id: "xhigh" },
+  ]),
+  // Claude's default sends no effort, so it is not a level on the scale.
+  provider(claudeInstance, "claudeAgent", "effort", [
+    { id: "default", isDefault: true },
+    { id: "low" },
+    { id: "high" },
+    { id: "max" },
+  ]),
+];
+
+const autoSelection = (instanceId: ProviderInstanceId, optionId: string): ModelSelection => ({
+  instanceId,
+  model: "model",
+  options: [{ id: optionId, value: AUTO_EFFORT_CHOICE_ID }],
+});
+
+const input = (overrides: Partial<AutoEffortInput> = {}): AutoEffortInput => ({
+  selection: autoSelection(codexInstance, "reasoningEffort"),
+  task: { text: "Fix the race in the session cache.", imageCount: 0 },
+  autoModelTurn: false,
+  previousLevel: undefined,
+  projectId: null,
+  ...overrides,
+});
+
+const judging = (verdict: Judge.JudgeVerdict<object> | null) => {
+  const asked: Array<string> = [];
+  const systems: Array<string> = [];
+  const layer = Effect.provideService(
+    Judge.Judge,
+    Judge.Judge.of({
+      ask: <A, I>(request: Judge.JudgeAskInput<A, I>) =>
+        Effect.sync(() => {
+          asked.push(request.prompt);
+          systems.push(request.system);
+          return (verdict ?? {
+            _tag: "NoOpinion",
+            reason: "late",
+            latencyMs: 4000,
+          }) as Judge.JudgeVerdict<A>;
+        }),
+    }),
+  );
+  return { asked, systems, layer };
+};
+
+const opinion = (effort: string, confidence: number) =>
+  ({
+    _tag: "Opinion",
+    opinion: { effort, confidence },
+    source: autoSelection(codexInstance, "reasoningEffort"),
+    latencyMs: 10,
+  }) as const;
+
+/** A combined answer: the effort and the route, from one call. */
+const routed = (effort: string, confidence: number, route: string, probability: number) =>
+  ({
+    _tag: "Opinion",
+    opinion: { effort, confidence, route, route_probability: probability },
+    source: autoSelection(codexInstance, "reasoningEffort"),
+    latencyMs: 10,
+  }) as const;
+
+const candidate = {
+  mode: "on",
+  armed: {
+    phase: "plan",
+    from: autoSelection(codexInstance, "reasoningEffort"),
+    into: autoSelection(codexInstance, "reasoningEffort"),
+  },
+  restart: false,
+} as const;
+
+const sent = (selection: ModelSelection, optionId: string) =>
+  selection.options?.find((option) => option.id === optionId)?.value;
+
+const enabled = { enabled: true, maxEffort: "xhigh" } as const;
+
+describe("resolveAutoEffort", () => {
+  it.effect("uses the model's default with no judge call while auto effort is off", () =>
+    Effect.gen(function* () {
+      const { asked, layer } = judging(opinion("xhigh", 1));
+      const result = yield* resolveAutoEffort(input(), providers, {
+        enabled: false,
+        maxEffort: "xhigh",
+      }).pipe(layer);
+      expect(asked).toEqual([]);
+      expect(sent(result.selection, "reasoningEffort")).toBe("medium");
+      expect(result.record).toEqual({
+        optionId: "reasoningEffort",
+        level: "medium",
+        reason: "disabled",
+      });
+    }),
+  );
+
+  it.effect("sends the judge's level for a new user task", () =>
+    Effect.gen(function* () {
+      const { asked, layer } = judging(opinion("high", 0.9));
+      const result = yield* resolveAutoEffort(input(), providers, enabled).pipe(layer);
+      expect(asked).toHaveLength(1);
+      expect(JSON.parse(asked[0]!)).toMatchObject({
+        levels: ["minimal", "low", "medium", "high", "xhigh"],
+        task: "Fix the race in the session cache.",
+      });
+      expect(sent(result.selection, "reasoningEffort")).toBe("high");
+      expect(result.record).toMatchObject({ level: "high", reason: "judged", confidence: 0.9 });
+    }),
+  );
+
+  it.effect("caps a level above the highest automatic effort", () =>
+    Effect.gen(function* () {
+      const { layer } = judging(opinion("xhigh", 0.9));
+      const result = yield* resolveAutoEffort(input(), providers, {
+        enabled: true,
+        maxEffort: "high",
+      }).pipe(layer);
+      expect(sent(result.selection, "reasoningEffort")).toBe("high");
+      expect(result.record).toMatchObject({ level: "high", reason: "capped" });
+    }),
+  );
+
+  it.effect("ranks Codex's Persistent as its top level and sends it only under a Max cap", () =>
+    Effect.gen(function* () {
+      expect(effortRank("persistent")).toBe(effortRank("max"));
+      const astra = [
+        provider(codexInstance, "codex", "reasoningEffort", [
+          { id: "persistent" },
+          { id: "low" },
+          { id: "medium", isDefault: true },
+          { id: "high" },
+          { id: "xhigh" },
+        ]),
+      ];
+      const { asked, layer } = judging(opinion("persistent", 0.9));
+      const capped = yield* resolveAutoEffort(input(), astra, enabled).pipe(layer);
+      expect(JSON.parse(asked[0]!)).toMatchObject({
+        levels: ["low", "medium", "high", "xhigh", "persistent"],
+      });
+      expect(sent(capped.selection, "reasoningEffort")).toBe("xhigh");
+      expect(capped.record).toMatchObject({ level: "xhigh", reason: "capped" });
+
+      const uncapped = yield* resolveAutoEffort(input(), astra, {
+        enabled: true,
+        maxEffort: "max",
+      }).pipe(layer);
+      expect(sent(uncapped.selection, "reasoningEffort")).toBe("persistent");
+      expect(uncapped.record).toMatchObject({ level: "persistent", reason: "judged" });
+    }),
+  );
+
+  it.effect("fails open to the default on low confidence or no opinion", () =>
+    Effect.gen(function* () {
+      const low = yield* resolveAutoEffort(input(), providers, enabled).pipe(
+        judging(opinion("xhigh", AUTO_EFFORT_MIN_CONFIDENCE - 0.01)).layer,
+      );
+      expect(sent(low.selection, "reasoningEffort")).toBe("medium");
+      expect(low.record?.reason).toBe("low_confidence");
+
+      const none = yield* resolveAutoEffort(input(), providers, enabled).pipe(judging(null).layer);
+      expect(sent(none.selection, "reasoningEffort")).toBe("medium");
+      expect(none.record?.reason).toBe("no_opinion");
+
+      const unknown = yield* resolveAutoEffort(input(), providers, enabled).pipe(
+        judging(opinion("ludicrous", 1)).layer,
+      );
+      expect(unknown.record?.reason).toBe("no_opinion");
+    }),
+  );
+
+  it.effect("rates only new user tasks and never Auto model's first turn", () =>
+    Effect.gen(function* () {
+      const { asked, layer } = judging(opinion("xhigh", 1));
+      const automatic = yield* resolveAutoEffort(
+        input({ task: undefined }),
+        providers,
+        enabled,
+      ).pipe(layer);
+      const firstTurn = yield* resolveAutoEffort(
+        input({ autoModelTurn: true }),
+        providers,
+        enabled,
+      ).pipe(layer);
+      expect(asked).toEqual([]);
+      expect(automatic.record?.reason).toBe("not_a_new_task");
+      expect(firstTurn.record?.reason).toBe("auto_model_first_turn");
+      expect(sent(firstTurn.selection, "reasoningEffort")).toBe("medium");
+    }),
+  );
+
+  it.effect("never leaves `auto` in the selection an adapter receives", () =>
+    Effect.gen(function* () {
+      const cases = [
+        { verdict: opinion("high", 0.9), policy: enabled },
+        { verdict: opinion("high", 0.1), policy: enabled },
+        { verdict: null, policy: enabled },
+        { verdict: opinion("high", 0.9), policy: { enabled: false, maxEffort: "xhigh" } as const },
+      ];
+      for (const { verdict, policy } of cases) {
+        for (const selection of [
+          autoSelection(codexInstance, "reasoningEffort"),
+          autoSelection(claudeInstance, "effort"),
+          // A model the snapshot does not know: no level is sent and the harness chooses.
+          { ...autoSelection(codexInstance, "reasoningEffort"), model: "unknown" },
+        ]) {
+          const result = yield* resolveAutoEffort(input({ selection }), providers, policy).pipe(
+            judging(verdict).layer,
+          );
+          expect(
+            result.selection.options?.some((option) => option.value === AUTO_EFFORT_CHOICE_ID),
+          ).toBe(false);
+        }
+      }
+      expect(
+        withModelDefaultEffort(autoSelection(codexInstance, "reasoningEffort"), providers).options,
+      ).toEqual([{ id: "reasoningEffort", value: "medium" }]);
+    }),
+  );
+
+  it.effect("keeps a Claude thread's last automatic level rather than clearing its effort", () =>
+    Effect.gen(function* () {
+      const result = yield* resolveAutoEffort(
+        input({ selection: autoSelection(claudeInstance, "effort"), previousLevel: "high" }),
+        providers,
+        enabled,
+      ).pipe(judging(null).layer);
+      expect(sent(result.selection, "effort")).toBe("high");
+      expect(result.record?.reason).toBe("no_opinion");
+    }),
+  );
+
+  it.effect("leaves a selection without `auto` as it is", () =>
+    Effect.gen(function* () {
+      const selection = { ...autoSelection(codexInstance, "reasoningEffort"), options: [] };
+      const { asked, layer } = judging(opinion("high", 1));
+      const result = yield* resolveAutoEffort(input({ selection }), providers, enabled).pipe(layer);
+      expect(result).toEqual({ selection });
+      expect(asked).toEqual([]);
+    }),
+  );
+});
+
+describe("resolveAutoEffort with automatic prewalk", () => {
+  it.effect("rates and routes the task in one judge call", () =>
+    Effect.gen(function* () {
+      const { asked, systems, layer } = judging(routed("high", 0.9, "prewalk", 0.8));
+      const result = yield* resolveAutoEffort(
+        input({ prewalk: candidate }),
+        providers,
+        enabled,
+      ).pipe(layer);
+      expect(asked).toHaveLength(1);
+      expect(systems).toEqual([AUTO_EFFORT_AND_ROUTE_SYSTEM]);
+      expect(sent(result.selection, "reasoningEffort")).toBe("high");
+      expect(result.record).toMatchObject({ level: "high", reason: "judged" });
+      expect(result.prewalk).toEqual({ ...candidate, probability: 0.8 });
+    }),
+  );
+
+  it.effect("routes a turn whose effort is not automatic with the same single call", () =>
+    Effect.gen(function* () {
+      const selection = { ...autoSelection(codexInstance, "reasoningEffort"), options: [] };
+      const { asked, systems, layer } = judging({
+        _tag: "Opinion",
+        opinion: { route: "prewalk", route_probability: AUTO_PREWALK_THRESHOLD },
+        source: selection,
+        latencyMs: 10,
+      });
+      const result = yield* resolveAutoEffort(
+        input({ selection, prewalk: candidate }),
+        providers,
+        enabled,
+      ).pipe(layer);
+      expect(asked).toHaveLength(1);
+      expect(systems).toEqual([AUTO_ROUTE_SYSTEM]);
+      expect(JSON.parse(asked[0]!)).not.toHaveProperty("levels");
+      expect(result).toEqual({
+        selection,
+        prewalk: { ...candidate, probability: AUTO_PREWALK_THRESHOLD },
+      });
+    }),
+  );
+
+  it.effect("arms nothing below the threshold, on another route or with no opinion", () =>
+    Effect.gen(function* () {
+      for (const verdict of [
+        routed("high", 0.9, "prewalk", AUTO_PREWALK_THRESHOLD - 0.01),
+        routed("high", 0.9, "primary", 0.95),
+        routed("high", 0.9, "prewalk", Number.NaN),
+        null,
+      ]) {
+        const result = yield* resolveAutoEffort(
+          input({ prewalk: candidate }),
+          providers,
+          enabled,
+        ).pipe(judging(verdict).layer);
+        expect(result.prewalk).toBeUndefined();
+      }
+      // No opinion fails open on both: the default level, and no prewalk.
+      const none = yield* resolveAutoEffort(input({ prewalk: candidate }), providers, enabled).pipe(
+        judging(null).layer,
+      );
+      expect(sent(none.selection, "reasoningEffort")).toBe("medium");
+      expect(none.record?.reason).toBe("no_opinion");
+    }),
+  );
+
+  it.effect("never asks for a turn that is not a new user task", () =>
+    Effect.gen(function* () {
+      const { asked, layer } = judging(routed("high", 0.9, "prewalk", 0.9));
+      const result = yield* resolveAutoEffort(
+        input({ task: undefined, prewalk: candidate }),
+        providers,
+        enabled,
+      ).pipe(layer);
+      expect(asked).toEqual([]);
+      expect(result.prewalk).toBeUndefined();
+    }),
+  );
+});
+
+describe("newUserTask", () => {
+  const threadId = ThreadId.make("thread-1");
+  const messageId = MessageId.make("message-1");
+  const run = (overrides: Partial<OrchestrationV2Run> = {}) =>
+    ({
+      id: RunId.make("run-1"),
+      threadId,
+      ordinal: 2,
+      userMessageId: messageId,
+      status: "starting",
+      modelSelection: autoSelection(codexInstance, "reasoningEffort"),
+      ...overrides,
+    }) as OrchestrationV2Run;
+  const projection = (
+    message: Record<string, unknown> = {},
+    inputIntent = "turn_start",
+  ): Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "turnItems"> =>
+    ({
+      runs: [],
+      messages: [
+        {
+          id: messageId,
+          threadId,
+          role: "user",
+          text: "Add a retry",
+          attachments: [{ type: "image" }],
+          createdBy: "user",
+          creationSource: "web",
+          ...message,
+        },
+      ],
+      turnItems: [{ type: "user_message", messageId, inputIntent }],
+    }) as unknown as Pick<OrchestrationV2ThreadProjection, "runs" | "messages" | "turnItems">;
+
+  it("classifies a message the user wrote to start a turn", () => {
+    expect(newUserTask(projection(), run())).toEqual({ text: "Add a retry", imageCount: 1 });
+    expect(newUserTask(projection({}, "queued_turn"), run())).toBeDefined();
+  });
+
+  it("skips steering, automatic sends and delegated wakes", () => {
+    expect(newUserTask(projection({}, "steer"), run())).toBeUndefined();
+    expect(newUserTask(projection({ createdBy: "agent" }), run())).toBeUndefined();
+    expect(newUserTask(projection({ scheduledTaskId: "task" }), run())).toBeUndefined();
+    expect(newUserTask(projection({ notification: {} }), run())).toBeUndefined();
+    expect(
+      newUserTask(projection({ delegatedCompletion: { parentRunId: "run-0" } }), run()),
+    ).toBeUndefined();
+    expect(
+      newUserTask(projection(), run({ usageLimitContinuationOfRunId: RunId.make("run-0") })),
+    ).toBeUndefined();
+    expect(
+      newUserTask(projection(), run({ steerWhenReadyRunId: RunId.make("run-0") })),
+    ).toBeUndefined();
+  });
+
+  it("reads the level `auto` last became on the same model", () => {
+    const previous = run({
+      id: RunId.make("run-0"),
+      ordinal: 1,
+      status: "completed",
+      modelSelection: {
+        instanceId: codexInstance,
+        model: "model",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+      autoEffort: { optionId: "reasoningEffort", level: "high", reason: "judged" },
+    });
+    expect(previousAutoLevel([previous], run())).toBe("high");
+    expect(
+      previousAutoLevel([{ ...previous, autoEffort: undefined } as OrchestrationV2Run], run()),
+    ).toBeUndefined();
+  });
+});
+
+describe("AutoEffort.beginStartingRun", () => {
+  const threadId = ThreadId.make("thread-start");
+  const messageId = MessageId.make("message-start");
+  const run = {
+    id: RunId.make("run-start"),
+    threadId,
+    ordinal: 1,
+    userMessageId: messageId,
+    status: "starting",
+    activeAttemptId: RunAttemptId.make("attempt-start"),
+    rootNodeId: null,
+    providerInstanceId: codexInstance,
+    modelSelection: autoSelection(codexInstance, "reasoningEffort"),
+  } as unknown as OrchestrationV2Run;
+  const projection = {
+    thread: { id: threadId, projectId: ProjectId.make("project-start") },
+    runs: [run],
+    messages: [
+      {
+        id: messageId,
+        threadId,
+        role: "user",
+        text: "Fix the race in the session cache.",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+      },
+    ],
+    turnItems: [{ type: "user_message", messageId, inputIntent: "turn_start" }],
+  } as unknown as Parameters<AutoEffort["Service"]["beginStartingRun"]>[0];
+
+  /** A Codex judge source, whose deadline is 2.5 s. */
+  const codexSource: ProviderInstance = {
+    instanceId: ProviderInstanceId.make("codex"),
+    driverKind: ProviderDriverKind.make("codex"),
+    displayName: undefined,
+    enabled: true,
+    continuationIdentity: {
+      driverKind: ProviderDriverKind.make("codex"),
+      continuationKey: "codex",
+    },
+    get snapshot(): never {
+      throw new Error("The judge must not read a provider snapshot.");
+    },
+    get orchestrationAdapter(): never {
+      throw new Error("The judge must not start an adapter session.");
+    },
+    get textGeneration(): never {
+      throw new Error("The judge asks through text generation.");
+    },
+  };
+
+  /**
+   * Auto effort on for Codex, and automatic prewalk in `prewalkAuto`; the real judge asks a
+   * source that gives `answer` after `answerAfter`.
+   */
+  const layer = (
+    written: Array<OrchestrationV2DomainEvent>,
+    answerAfter: Duration.Input,
+    options: {
+      readonly answer?: string;
+      readonly prewalkAuto?: "on" | "suggest";
+      readonly prewalkFrom?: ModelSelection;
+    } = {},
+  ) =>
+    layerAutoEffort.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          // oxlint-disable-next-line noli/no-mock-soup-in-tests -- auto effort writes only through writeIfRunCurrent; a SQLite event store would test projection writes, not the timing.
+          Layer.mock(EventSink.EventSinkV2)({
+            writeIfRunCurrent: (input) =>
+              Effect.sync(() => {
+                written.push(...input.events);
+                return { committed: true, storedEvents: [] };
+              }),
+          }),
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layer)),
+          // oxlint-disable-next-line noli/no-mock-soup-in-tests -- auto effort reads only the provider snapshots it is given here.
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed(providers),
+          }),
+          Judge.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.succeed(
+                  TextGeneration.TextGeneration,
+                  TextGenerationOperations.fromRunner("FakeJudge", (request) =>
+                    Effect.sleep(answerAfter).pipe(
+                      Effect.andThen(
+                        TextGenerationOperations.decodeJsonReply(
+                          request,
+                          "FakeJudge",
+                          options.answer ?? '{"effort": "high", "confidence": 0.9}',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Layer.succeed(
+                  AccountResolver.AccountResolver,
+                  AccountResolver.AccountResolver.of({
+                    resolve: ({ selection }) => Effect.succeed({ selection }),
+                  }),
+                ),
+                // oxlint-disable-next-line noli/no-mock-soup-in-tests -- the judge reads only its source's driver.
+                Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                  getInstance: () => Effect.succeed(codexSource),
+                }),
+                JudgeUsage.layerTest(),
+              ),
+            ),
+          ),
+        ),
+      ),
+      Layer.provide(
+        ServerSettings.layerTest({
+          accountRouting: {
+            autoEffort: { enabled: { [ProviderDriverKind.make("codex")]: true } },
+            ...(options.prewalkAuto === undefined
+              ? {}
+              : {
+                  prewalk: {
+                    auto: options.prewalkAuto,
+                    ...(options.prewalkFrom === undefined ? {} : { from: options.prewalkFrom }),
+                  },
+                }),
+          },
+        }),
+      ),
+    );
+
+  /** The session is ready 100 ms after the judge starts; the turn then waits for the judge. */
+  const settleAfterSessionOpens = (waitAfterReady: Duration.Input) =>
+    Effect.gen(function* () {
+      const starting = yield* (yield* AutoEffort).beginStartingRun(projection, run);
+      // The session opens at the default level, never at `auto`.
+      expect(sent(starting!.provisional.modelSelection, "reasoningEffort")).toBe("medium");
+      yield* TestClock.adjust("100 millis");
+      const settling = yield* starting!.settle(starting!.provisional).pipe(Effect.forkChild);
+      yield* TestClock.adjust(waitAfterReady);
+      return yield* Fiber.join(settling);
+    });
+
+  it.effect("applies a judge that answers after the session is ready, within its deadline", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("1900 millis");
+      expect(sent(settled!.modelSelection, "reasoningEffort")).toBe("high");
+      expect(settled?.autoEffort).toMatchObject({ level: "high", reason: "judged" });
+      expect(written).toMatchObject([{ type: "run.updated", payload: settled }]);
+    }).pipe(Effect.provide(layer(written, "2 seconds")));
+  });
+
+  it.effect("keeps the default level when the judge passes its deadline", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      // Codex's 2.5 s deadline ends the wait, not the source's 3 s answer.
+      const settled = yield* settleAfterSessionOpens("2400 millis");
+      expect(sent(settled!.modelSelection, "reasoningEffort")).toBe("medium");
+      expect(settled?.autoEffort).toMatchObject({ level: "medium", reason: "no_opinion" });
+      expect(written).toMatchObject([{ type: "run.updated", payload: settled }]);
+    }).pipe(Effect.provide(layer(written, "3 seconds")));
+  });
+
+  const routedAnswer = (probability: number) =>
+    JSON.stringify({
+      effort: "high",
+      confidence: 0.9,
+      route: "prewalk",
+      route_probability: probability,
+    });
+
+  it.effect("arms the turn as Plan first when the judge routes it to prewalk", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("1900 millis");
+      expect(sent(settled!.modelSelection, "reasoningEffort")).toBe("high");
+      expect(settled?.prewalk).toEqual({
+        phase: "plan",
+        from: run.modelSelection,
+        into: run.modelSelection,
+      });
+      expect(settled?.prewalkSuggested).toBeUndefined();
+      expect(written).toMatchObject([{ type: "run.updated", payload: settled }]);
+    }).pipe(
+      Effect.provide(layer(written, "2 seconds", { answer: routedAnswer(0.8), prewalkAuto: "on" })),
+    );
+  });
+
+  it.effect("only offers Plan first in suggest", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("1900 millis");
+      expect(settled?.prewalk).toBeUndefined();
+      expect(settled?.prewalkSuggested).toEqual({ probability: 0.8 });
+    }).pipe(
+      Effect.provide(
+        layer(written, "2 seconds", { answer: routedAnswer(0.8), prewalkAuto: "suggest" }),
+      ),
+    );
+  });
+
+  it.effect("marks the turn for a Plan first restart when the plan runs on another model", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    const stronger = { instanceId: claudeInstance, model: "model" };
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("1900 millis");
+      expect(settled?.prewalk).toBeUndefined();
+      expect(settled?.prewalkSuggested).toEqual({ probability: 0.8, restart: true });
+    }).pipe(
+      Effect.provide(
+        layer(written, "2 seconds", {
+          answer: routedAnswer(0.8),
+          prewalkAuto: "on",
+          prewalkFrom: stronger,
+        }),
+      ),
+    );
+  });
+
+  it.effect("arms nothing below the threshold", () => {
+    const written: Array<OrchestrationV2DomainEvent> = [];
+    return Effect.gen(function* () {
+      const settled = yield* settleAfterSessionOpens("1900 millis");
+      expect(settled?.prewalk).toBeUndefined();
+      expect(settled?.prewalkSuggested).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        layer(written, "2 seconds", { answer: routedAnswer(0.69), prewalkAuto: "on" }),
+      ),
+    );
+  });
+});

@@ -1,0 +1,116 @@
+import { AccountsRpcError, FleetRpcError, WS_METHODS, type WsRpcGroup } from "@noli/contracts";
+import * as Effect from "effect/Effect";
+import type { RpcGroup } from "effect/rpc";
+
+import * as AccountStore from "./accounts/AccountStore.ts";
+import { accountsViewChanges } from "./accounts/accountsView.ts";
+import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as FleetPolicy from "./fleet/FleetPolicy.ts";
+import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
+import * as FleetSync from "./fleet/FleetSync.ts";
+import * as ForgeAccounts from "./forge/ForgeAccounts.ts";
+import * as ManagedTools from "./managedTools/ManagedTools.ts";
+import * as Mesh from "./mesh/Mesh.ts";
+import * as MeshPresence from "./mesh/MeshPresence.ts";
+import * as ThreadReferences from "./references/ThreadReferences.ts";
+import * as ServerSettings from "./serverSettings.ts";
+import * as Skills from "./skills/Skills.ts";
+import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
+
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger and thread reference RPC
+// handlers, which ws.ts spreads into its handler object.
+export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
+  session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
+) {
+  const mesh = yield* Mesh.Mesh;
+  const meshPresence = yield* MeshPresence.MeshPresence;
+  const fleetSync = yield* FleetSync.FleetSync;
+  const fleetPolicy = yield* FleetPolicy.FleetPolicy;
+  const accountStore = yield* AccountStore.AccountStore;
+  const fleetSecretSync = yield* FleetSecretSync;
+  const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
+  const managedTools = yield* ManagedTools.ManagedTools;
+  const skills = yield* Skills.Skills;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const threadReferences = yield* ThreadReferences.ThreadReferences;
+  const ledgerUsage = yield* LedgerUsage.LedgerUsage;
+  // A grant names the controller that asked for it, so re-pairing that controller revokes it.
+  const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
+  return {
+    [WS_METHODS.meshUpdateStatus]: ({ instanceId }) => mesh.updateStatus(instanceId),
+    [WS_METHODS.meshRequestUpdate]: ({ instanceId }) => mesh.requestUpdate(instanceId),
+    [WS_METHODS.threadReferencesPrepare]: (input) => threadReferences.prepare(input),
+    [WS_METHODS.threadReferencesDelegate]: (input) =>
+      threadReferences.delegate(input, controllerId),
+    [WS_METHODS.threadReferencesActivate]: (input) => threadReferences.activate(input),
+    [WS_METHODS.threadReferencesRevoke]: (input) => threadReferences.revoke(input),
+    [WS_METHODS.threadReferencesStatus]: (input) => threadReferences.status(input),
+    [WS_METHODS.fleetSetGrant]: (input) => fleetSync.setGrant(input),
+    [WS_METHODS.fleetResolveConflict]: (input) => fleetSync.resolveConflict(input),
+    [WS_METHODS.fleetApproveKey]: ({ transport }) => fleetSync.approveKey(transport),
+    [WS_METHODS.fleetSetScope]: (input) =>
+      serverSettings.getSettings.pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("Could not read settings for a fleet scope change", { cause }),
+        ),
+        Effect.mapError(() => new FleetRpcError({ reason: "storage" })),
+        Effect.flatMap((shown) => fleetSync.setScope(input, shown)),
+      ),
+    [WS_METHODS.fleetSetTargets]: (input) => fleetPolicy.setTargets(input),
+    [WS_METHODS.fleetSetClientSettings]: ({ edits }) => fleetPolicy.setClientSettings(edits),
+    [WS_METHODS.accountsAdd]: (input) =>
+      accountStore.add(input).pipe(
+        Effect.catchTags({
+          AccountStorePersistError: () => Effect.fail(new AccountsRpcError({ reason: "storage" })),
+          AccountEndpointError: ({ detail }) =>
+            Effect.fail(new AccountsRpcError({ reason: "endpoint", detail })),
+        }),
+      ),
+    [WS_METHODS.accountsUpdate]: (input) =>
+      accountStore.update(input).pipe(
+        Effect.catchTags({
+          AccountNotFoundError: () => Effect.fail(new AccountsRpcError({ reason: "not_found" })),
+          AccountStorePersistError: () => Effect.fail(new AccountsRpcError({ reason: "storage" })),
+          AccountEndpointError: ({ detail }) =>
+            Effect.fail(new AccountsRpcError({ reason: "endpoint", detail })),
+          AccountScopeRefusedError: ({ reason }) => Effect.fail(new AccountsRpcError({ reason })),
+        }),
+      ),
+    [WS_METHODS.accountsRemove]: ({ id }) =>
+      forgeAccounts.cancelSignIn(id).pipe(
+        Effect.andThen(accountStore.remove(id)),
+        Effect.catchTags({
+          AccountNotFoundError: () => Effect.fail(new AccountsRpcError({ reason: "not_found" })),
+          AccountStorePersistError: () => Effect.fail(new AccountsRpcError({ reason: "storage" })),
+        }),
+      ),
+    [WS_METHODS.accountsSignInStart]: ({ id }) => forgeAccounts.startSignIn(id),
+    [WS_METHODS.accountsSignInWait]: ({ id }) => forgeAccounts.waitForSignIn(id),
+    [WS_METHODS.accountsSignInCancel]: ({ id }) => forgeAccounts.cancelSignIn(id),
+    [WS_METHODS.accountsSignInWithToken]: ({ id, token }) =>
+      forgeAccounts.signInWithToken(id, token),
+    [WS_METHODS.accountsForgeActing]: (input) => forgeAccounts.acting(input),
+    [WS_METHODS.managedToolsState]: () => managedTools.state,
+    [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
+    [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
+    [WS_METHODS.managedToolsRollback]: ({ tool }) => managedTools.rollback(tool),
+    [WS_METHODS.managedToolsCancel]: ({ tool }) => managedTools.cancel(tool).pipe(Effect.as({})),
+    [WS_METHODS.skillsState]: () => skills.state,
+    [WS_METHODS.skillsDetail]: (input) => skills.detail(input),
+    [WS_METHODS.skillsFile]: (input) => skills.file(input),
+    [WS_METHODS.skillsInstall]: (input) => skills.install(input),
+    [WS_METHODS.skillsRemove]: (input) => skills.remove(input),
+    [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
+    [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
+    [WS_METHODS.subscribeMeshPresence]: (_input) =>
+      MeshPresence.snapshots(meshPresence, mesh.statusChanges),
+    [WS_METHODS.subscribeFleet]: (_input) => fleetSync.view,
+    [WS_METHODS.accountsList]: (_input) =>
+      accountsViewChanges({
+        accounts: accountStore.changes,
+        fleetStatus: fleetSync.statusChanges,
+        secretChanges: fleetSecretSync.changes,
+        refreshRight: fleetSecretSync.refreshRight,
+      }),
+  } satisfies Partial<RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof WsRpcGroup>>>;
+});

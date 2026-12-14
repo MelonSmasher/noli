@@ -1,0 +1,107 @@
+import { type EditorId, type EnvironmentId, type ResolvedKeybindingsConfig } from "@noli/contracts";
+import { msg } from "gt-react";
+import { useEffect } from "react";
+
+import { usePreferredEditor } from "../../editorPreferences";
+import { editorLabelForPlatform } from "../../editorLabels";
+import { isOpenFavoriteEditorShortcut } from "../../keybindings";
+import { m } from "../../i18n/messages";
+import { announce } from "../../lib/announce";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { openInEditorOverMesh } from "../../mesh/editor";
+import { useOpenInEditors } from "../../mesh/remoteOpen";
+import { useRemoteOpenState } from "../../remoteOpen";
+import { registerCommands } from "../../shortcuts/dispatcher";
+import { shellEnvironment } from "../../state/shell";
+import { useAtomCommand } from "../../state/use-atom-command";
+
+/** Marks an OpenInPicker's primary button as the target of `editor.openFavorite`. */
+export const OPEN_FAVORITE_EDITOR_ATTRIBUTE = "data-open-favorite-editor";
+
+/**
+ * `editor.openFavorite` presses the marked OpenInPicker primary button, so the shortcut opens
+ * exactly what the button on screen would. A missing or disabled button leaves the chord to the
+ * bubble-phase fallback below. Capture phase, so a focused terminal does not swallow the chord.
+ */
+export function registerOpenFavoriteEditorCommand(): () => void {
+  return registerCommands(
+    {
+      "editor.openFavorite": (event) => {
+        if (event.repeat) return false;
+        const button = [
+          ...document.querySelectorAll<HTMLButtonElement>(`[${OPEN_FAVORITE_EDITOR_ATTRIBUTE}]`),
+        ].at(-1);
+        if (button === undefined || button.disabled) return false;
+        event.preventDefault();
+        button.click();
+      },
+    },
+    { capture: true },
+  );
+}
+
+export function useOpenFavoriteEditorShortcut({
+  enabled,
+  environmentId,
+  keybindings,
+  availableEditors,
+  openInCwd,
+}: {
+  enabled: boolean;
+  environmentId: EnvironmentId;
+  keybindings: ResolvedKeybindingsConfig;
+  availableEditors: ReadonlyArray<EditorId>;
+  openInCwd: string | null;
+}) {
+  const openInEditorMutation = useAtomCommand(shellEnvironment.openInEditor, "open in editor");
+  const remote = useRemoteOpenState(environmentId);
+  const [preferredEditor] = usePreferredEditor(useOpenInEditors(remote, availableEditors));
+  // Each chat opens its own checkout, so it hears the chord in the window that shows it only.
+  const view = useOwnerWindow();
+
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- subscribes a window keydown listener for the open-in-editor shortcut while enabled
+  useEffect(() => {
+    if (!enabled || remote.mode === "remote-unavailable") return;
+    const handler = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.repeat ||
+        event.defaultPrevented ||
+        !isOpenFavoriteEditorShortcut(event, keybindings)
+      )
+        return;
+      if (!openInCwd || !preferredEditor) return;
+
+      event.preventDefault();
+      const label = editorLabelForPlatform(preferredEditor, navigator.platform);
+      const opened =
+        remote.mode === "mesh-ssh"
+          ? openInEditorOverMesh({
+              instanceId: remote.instanceId,
+              path: openInCwd,
+              editor: preferredEditor,
+            })
+          : openInEditorMutation({
+              environmentId,
+              input: {
+                cwd: openInCwd,
+                editor: preferredEditor,
+                position: {},
+              },
+            }).then((result) => result._tag === "Success");
+      void opened.then((success) => {
+        if (success) announce(m(msg`Opened in ${{ editor: label }}`));
+      });
+    };
+    view.addEventListener("keydown", handler);
+    return () => view.removeEventListener("keydown", handler);
+  }, [
+    view,
+    enabled,
+    environmentId,
+    keybindings,
+    openInCwd,
+    openInEditorMutation,
+    preferredEditor,
+    remote,
+  ]);
+}

@@ -1,0 +1,83 @@
+import { EnvironmentId } from "@noli/contracts";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { useFileContextMenu } from "./fileContextMenu";
+import type { RemoteOpenResolution } from "./remoteOpen";
+
+const state = vi.hoisted(() => ({
+  remoteOpen: { state: { mode: "local-exec" }, isResolved: true } as RemoteOpenResolution,
+  openInEditor: vi.fn(async () => ({ _tag: "Success" })),
+}));
+
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: () => ({
+    availableEditors: ["cursor", "file-manager"],
+    shellRevealInFileManager: true,
+    shellRevealInFileManagerKind: "xdg-open",
+    environment: { platform: { os: "linux" } },
+  }),
+}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mFallback };
+});
+vi.mock(import("./state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScope: () => true,
+}));
+vi.mock("./editorMenuIcons", () => ({ useEditorMenuIcons: () => new Map() }));
+vi.mock("./state/use-atom-command", () => ({ useAtomCommand: () => state.openInEditor }));
+vi.mock(import("./remoteOpen"), async (original) => ({
+  ...(await original()),
+  useRemoteOpenResolution: () => state.remoteOpen,
+}));
+
+const BASE_TARGET = {
+  environmentId: EnvironmentId.make("environment-local"),
+  filePath: "src/index.ts",
+  workspaceRoot: "/workspace/project",
+};
+
+describe("useFileContextMenu", () => {
+  it.each<[string, RemoteOpenResolution]>([
+    ["remote-unavailable", { state: { mode: "remote-unavailable" }, isResolved: true }],
+    ["unresolved", { state: { mode: "local-exec" }, isResolved: false }],
+  ])("offers no open actions when remote open is %s", async (_mode, resolution) => {
+    state.remoteOpen = resolution;
+    state.openInEditor.mockClear();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+
+    expect(menu.buildItems(BASE_TARGET)).toEqual([]);
+    await menu.activate("open", BASE_TARGET);
+    await menu.activate("editor:vscode", BASE_TARGET);
+    expect(state.openInEditor).not.toHaveBeenCalled();
+  });
+
+  it("opens files on the server host when remote open is local-exec", async () => {
+    state.remoteOpen = { state: { mode: "local-exec" }, isResolved: true };
+    state.openInEditor.mockClear();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+
+    expect(menu.buildItems(BASE_TARGET).map((item) => item.id)).toEqual([
+      "open",
+      "reveal-in-folder",
+      "open-with",
+    ]);
+    await menu.activate("open", BASE_TARGET);
+    await menu.activate("editor:cursor", { ...BASE_TARGET, filePath: "report.txt:12" });
+    expect(state.openInEditor.mock.calls).toEqual([
+      [
+        {
+          environmentId: BASE_TARGET.environmentId,
+          input: { cwd: "/workspace/project/src/index.ts", editor: "file-manager", position: {} },
+        },
+      ],
+      [
+        {
+          environmentId: BASE_TARGET.environmentId,
+          input: { cwd: "/workspace/project/report.txt:12", editor: "cursor", position: {} },
+        },
+      ],
+    ]);
+  });
+});

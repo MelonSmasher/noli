@@ -1,3 +1,6 @@
-[env]
-# Avoid serializing independent database connections on SQLite's memory-statistics mutex.
-LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"
+# Link the MSVC C runtime statically, so Windows binaries such as
+# noli-resource-monitor.exe start on machines without the Visual C++
+# Redistributable. Cargo reads this file for every build started from the
+# repository root, including `--manifest-path` builds of native/* crates.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

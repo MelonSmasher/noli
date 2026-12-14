@@ -1,0 +1,231 @@
+import type { ServerConfig } from "@noli/contracts";
+import { isLocalLoopbackHost } from "@noli/shared/hostClassification";
+import * as Option from "effect/Option";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
+
+import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
+import type { ConnectionCatalogEntry } from "./catalog.ts";
+import type {
+  ConnectionTarget,
+  ConnectionVersionSkew,
+  SupervisorConnectionState,
+} from "./model.ts";
+import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
+
+export type EnvironmentConnectionPhase =
+  | "available"
+  | "offline"
+  | "connecting"
+  | "reconnecting"
+  | "connected"
+  | "error"
+  | "unsupported";
+
+export interface EnvironmentConnectionPresentation {
+  readonly phase: EnvironmentConnectionPhase;
+  readonly error: string | null;
+  /** `error` as marked text, when the failure carries it. Read both through `connectionErrorText`. */
+  readonly i18nError?: MarkedText;
+  readonly traceId: string | null;
+  /** Set when `phase` is `"unsupported"` because the protocol versions differ. */
+  readonly versionSkew?: ConnectionVersionSkew;
+}
+
+/**
+ * Provider statuses are pushed every few minutes with fresh `checkedAt` stamps, and every root
+ * coordinator reads environment presentations. Leaving them out keeps a presentation stable
+ * across those pushes; provider readers subscribe to the server's providers atom instead.
+ */
+export type EnvironmentServerConfig = Omit<ServerConfig, "providers">;
+
+export interface EnvironmentPresentation {
+  readonly entry: ConnectionCatalogEntry;
+  readonly connection: EnvironmentConnectionPresentation;
+  readonly serverConfig: EnvironmentServerConfig | null;
+  /** See `SupervisorConnectionState.refusedRouteIds`. */
+  readonly refusedRouteIds: ReadonlyArray<string>;
+}
+
+function failureError(
+  failure: SupervisorConnectionState["lastFailure"],
+): Pick<EnvironmentConnectionPresentation, "error" | "i18nError" | "traceId"> {
+  return {
+    error: failure?.message ?? null,
+    ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
+    traceId: failure?.traceId ?? null,
+  };
+}
+
+/** The presentation of an entry the registry has paused as incompatible, or null when it has not. */
+export function presentUnsupportedEntry(
+  entry: ConnectionCatalogEntry,
+): EnvironmentConnectionPresentation | null {
+  if (entry.unsupportedReason === undefined) return null;
+  return {
+    phase: "unsupported",
+    error: entry.unsupportedReason,
+    traceId: null,
+    ...(entry.versionSkew === undefined ? {} : { versionSkew: entry.versionSkew }),
+  };
+}
+
+/** Names the machine that runs the older Noli. */
+export function versionSkewHeadline(skew: ConnectionVersionSkew, resolve: M = mFallback): string {
+  const host = skew.serverLabel;
+  const version = skew.serverVersion;
+  return skew.behind === "server"
+    ? resolve(msg`${{ host }} runs an older Noli (${{ version }})`)
+    : resolve(msg`This app is older than ${{ host }}`);
+}
+
+/** The headline plus what to do on the machine that is behind. */
+export function versionSkewSummary(skew: ConnectionVersionSkew, resolve: M = mFallback): string {
+  const host = skew.serverLabel;
+  const version = skew.serverVersion;
+  return skew.behind === "server"
+    ? resolve(
+        msg`${{ host }} runs an older Noli (${{ version }}). Update Noli on ${{ host }}; on a headless machine, run ${{ command: "noli update" }} there.`,
+      )
+    : resolve(msg`This app is older than ${{ host }}. Update this app to connect.`);
+}
+
+export function presentConnectionState(
+  state: SupervisorConnectionState,
+): EnvironmentConnectionPresentation {
+  switch (state.phase) {
+    case "available":
+      return { phase: "available", error: null, traceId: null };
+    case "offline":
+      return { phase: "offline", error: null, traceId: null };
+    case "connecting":
+      return {
+        phase: state.attempt <= 1 && state.lastFailure === null ? "connecting" : "reconnecting",
+        ...failureError(state.lastFailure),
+      };
+    case "connected":
+      return { phase: "connected", error: null, traceId: null };
+    case "backoff":
+      return {
+        phase: "reconnecting",
+        ...failureError(state.lastFailure),
+      };
+    case "blocked": {
+      const failure = state.lastFailure;
+      return {
+        phase: failure?.reason === "unsupported" ? "unsupported" : "error",
+        ...failureError(failure),
+        ...(failure?._tag === "ConnectionBlockedError" && failure.versionSkew !== undefined
+          ? { versionSkew: failure.versionSkew }
+          : {}),
+      };
+    }
+  }
+}
+
+/** The connection's error in the active language, or null when it has none. */
+export function connectionErrorText(
+  connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
+  resolve: M = mFallback,
+): string | null {
+  if (connection.error === null) return null;
+  return connection.i18nError !== undefined
+    ? resolveMarkedText(connection.i18nError, resolve)
+    : connection.error;
+}
+
+export function connectionStatusText(
+  connection: EnvironmentConnectionPresentation,
+  resolve: M = mFallback,
+): string {
+  const error = connectionErrorText(connection, resolve);
+  switch (connection.phase) {
+    case "available":
+      return resolve(msg({ context: "connection status" })`Available`);
+    case "offline":
+      return resolve(msg({ context: "connection status" })`Offline`);
+    case "connecting":
+      return resolve(msg("Connecting..."));
+    case "reconnecting":
+      return error
+        ? resolve(msg`Failed to connect. Reconnecting... Reason: ${{ error }}`)
+        : resolve(msg("Reconnecting..."));
+    case "connected":
+      return resolve(msg({ context: "connection status" })`Connected`);
+    case "unsupported":
+      return connection.versionSkew !== undefined
+        ? versionSkewHeadline(connection.versionSkew, resolve)
+        : resolve(msg("Client not supported"));
+    case "error":
+      return error
+        ? resolve(msg`Connection failed. Reason: ${{ error }}`)
+        : resolve(msg("Connection failed"));
+  }
+}
+
+export function connectionStatusTitle(
+  connection: EnvironmentConnectionPresentation,
+  resolve: M = mFallback,
+): string {
+  if (connection.phase === "reconnecting" && connection.error) {
+    return resolve(msg("Failed to connect. Reconnecting..."));
+  }
+  return connectionStatusText({ ...connection, error: null }, resolve);
+}
+
+export function environmentMcpUrl(input: {
+  readonly entry: ConnectionCatalogEntry;
+  readonly connectedTarget?: ConnectionTarget | null | undefined;
+}): string | null {
+  const connectedRouteId = input.connectedTarget ? connectionRouteId(input.connectedTarget) : null;
+  const routes = connectionRoutes(input.entry);
+  const connectedRoute = routes.find(
+    (route) => connectionRouteId(route.target) === connectedRouteId,
+  );
+  for (const route of connectedRoute ? [connectedRoute, ...routes] : routes) {
+    const httpBaseUrl = routeHttpBaseUrl(route);
+    const mcpUrl = httpBaseUrl === null ? null : mcpUrlFromBase(httpBaseUrl);
+    if (mcpUrl !== null) return mcpUrl;
+  }
+  return null;
+}
+
+/**
+ * The MCP address for the environment this app runs. Agents only sign in over https or
+ * loopback, so a plain-http LAN address is not offered.
+ */
+export function localEnvironmentMcpUrl(input: {
+  readonly entry: ConnectionCatalogEntry;
+}): string | null {
+  const mcpUrl = environmentMcpUrl({ entry: input.entry });
+  return mcpUrl !== null && isAgentSignInMcpUrl(mcpUrl) ? mcpUrl : null;
+}
+
+function isAgentSignInMcpUrl(mcpUrl: string): boolean {
+  const url = new URL(mcpUrl);
+  return url.protocol === "https:" || isLocalLoopbackHost(url.hostname);
+}
+
+function mcpUrlFromBase(httpBaseUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(httpBaseUrl);
+  } catch {
+    return null;
+  }
+  url.pathname = "/mcp";
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+export function connectionCatalogDisplayUrl(entry: ConnectionCatalogEntry): string | null {
+  switch (entry.target._tag) {
+    case "PrimaryConnectionTarget":
+      return entry.target.httpBaseUrl;
+    case "BearerConnectionTarget":
+      return Option.isSome(entry.profile) && entry.profile.value._tag === "BearerConnectionProfile"
+        ? entry.profile.value.httpBaseUrl
+        : null;
+  }
+}
