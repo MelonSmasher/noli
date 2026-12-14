@@ -262,7 +262,10 @@ export function MeshPairingRequests({
   });
 }
 
-/** Machines on the tailnet that are not paired and have no pairing shown, with Pair. */
+/**
+ * Machines available to pair now: online, not paired and with no pairing shown. A machine
+ * seen once but never paired is not listed while it is away.
+ */
 export function MeshPeerRows({
   status,
   action,
@@ -277,15 +280,16 @@ export function MeshPeerRows({
     (pairing) => isShown(pairing) && pairing.direction === "outgoing",
   );
   return status.peers
-    .filter((peer) => !peer.paired && !outgoing.some((pairing) => pairing.peerId === peer.peerId))
+    .filter(
+      (peer) =>
+        peer.online && !peer.paired && !outgoing.some((pairing) => pairing.peerId === peer.peerId),
+    )
     .map((peer) => (
       <Row
         key={peer.peerId}
         title={peer.name}
-        description={peer.online ? gt`On your tailnet, not paired.` : gt`Offline.`}
-        control={
-          peer.online ? action(gt`Pair`, { _tag: "startPairing", peerId: peer.peerId }) : null
-        }
+        description={gt`On your tailnet, not paired.`}
+        control={action(gt`Pair`, { _tag: "startPairing", peerId: peer.peerId })}
       />
     ));
 }
