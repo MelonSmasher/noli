@@ -382,6 +382,8 @@ import {
 } from "./chat/PanelLayoutControls";
 import type { ExpandedImagePreview } from "./chat/ExpandedImagePreview";
 import { ThreadDetailsPanel } from "./chat/ThreadDetailsPanel";
+import { StatusBar } from "./chat/StatusBar";
+import { deriveStatusBarModel } from "./chat/StatusBar.logic";
 import { NoActiveThreadState } from "./NoActiveThreadState";
 import {
   offersWorkspaceModes,
@@ -1799,6 +1801,22 @@ export default function ChatView(props: ChatViewProps) {
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
     runlessWorkStartedAt;
+  const statusBarEnabled = useClientSettings((settings) => settings.statusBarEnabled);
+  const statusBarRunId = activeActivityRun?.runId ?? null;
+  const statusBarModel = statusBarEnabled
+    ? deriveStatusBarModel({
+        isWorking,
+        needsUser: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
+        backgroundPending: pendingBackgroundTasks.length > 0,
+        workStartedAt: activeWorkStartedAt,
+        run:
+          statusBarRunId === null
+            ? null
+            : (serverProjection?.runs.find((run) => run.id === statusBarRunId) ?? null),
+        entries: providerInstanceEntries,
+        contextWindow: activeContextWindow,
+      })
+    : null;
   // Until the server has the run, a send shows the provider it is starting, not the thinking brain.
   const dispatchedProviderEntry =
     providerInstanceEntries.find((entry) => entry.instanceId === localDispatchProviderInstanceId) ??
@@ -4665,6 +4683,14 @@ export default function ChatView(props: ChatViewProps) {
         )}
         {activeThreadRef && !embedded ? (
           <RightPanelTerminalReconciler threadRef={activeThreadRef} />
+        ) : null}
+        {statusBarModel && !embedded ? (
+          <StatusBar
+            model={statusBarModel}
+            environmentId={environmentId}
+            onCompact={compactThreadUnavailable ? null : onComposerCompactContextStable}
+            compactDisabled={compactDisabled}
+          />
         ) : null}
       </div>
 

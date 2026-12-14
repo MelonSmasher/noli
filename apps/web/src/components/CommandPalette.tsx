@@ -76,6 +76,7 @@ import {
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
+  PanelBottomIcon,
   PinIcon,
   PinOffIcon,
   PlugIcon,
@@ -112,7 +113,7 @@ import {
   queueWorkspaceFocusFromPalette,
   restoreWorkspaceFocusFromPalette,
 } from "../lib/workspaceFocus";
-import { useClientSettings } from "../hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { desktopLocalBackendId } from "../connection/desktopLocal";
@@ -507,6 +508,7 @@ function OpenCommandPaletteDialog(props: {
     setHighlightedItemValue(null);
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
+  const statusBarEnabled = useClientSettings((settings) => settings.statusBarEnabled);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -1860,6 +1862,18 @@ function OpenCommandPaletteDialog(props: {
   actionItems.push(changeAppearanceItem);
 
   actionItems.push(themeEditorItem);
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-status-bar",
+    searchTerms: ["status bar", "bottom bar", "footer", "timer", "context", "model", "effort"],
+    title: statusBarEnabled ? gt`Hide status bar` : gt`Show status bar`,
+    icon: <PanelBottomIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "statusBar.toggle",
+    run: async () => {
+      await updateClientSettings({ statusBarEnabled: !statusBarEnabled });
+    },
+  });
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({

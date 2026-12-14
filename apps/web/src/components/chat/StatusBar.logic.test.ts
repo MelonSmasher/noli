@@ -1,0 +1,168 @@
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProviderModel,
+} from "@noli/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { deriveProviderInstanceEntries } from "../../providerInstances";
+import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
+
+const opus: ServerProviderModel = {
+  slug: "claude-opus",
+  name: "Claude Opus",
+  isCustom: false,
+  capabilities: {
+    optionDescriptors: [
+      {
+        id: "effort",
+        label: "Effort",
+        type: "select",
+        role: "reasoning",
+        options: [
+          { id: "auto", label: "Auto" },
+          { id: "low", label: "Low" },
+          { id: "medium", label: "Medium", isDefault: true },
+          { id: "high", label: "High" },
+        ],
+      },
+    ],
+  },
+};
+
+function entry(instanceId: string) {
+  return deriveProviderInstanceEntries([
+    {
+      driver: ProviderDriverKind.make("claudeAgent"),
+      instanceId: ProviderInstanceId.make(instanceId),
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      version: null,
+      checkedAt: "2026-12-14T00:00:00.000Z",
+      models: [opus],
+      slashCommands: [],
+      skills: [],
+    },
+  ])[0]!;
+}
+
+const work = entry("claude_work");
+const personal = entry("claude_personal");
+
+function input(overrides: Partial<StatusBarInput> = {}): StatusBarInput {
+  return {
+    isWorking: false,
+    needsUser: false,
+    backgroundPending: false,
+    workStartedAt: null,
+    run: null,
+    entries: [work, personal],
+    contextWindow: null,
+    ...overrides,
+  };
+}
+
+describe("deriveStatusBarModel", () => {
+  it("shows the account a running turn routed to and the level Auto chose, with the turn's start", () => {
+    const model = deriveStatusBarModel(
+      input({
+        isWorking: true,
+        workStartedAt: "2026-12-14T10:00:00.000Z",
+        run: {
+          // An "any account" selection routed to the personal account.
+          providerInstanceId: personal.instanceId,
+          modelSelection: {
+            instanceId: work.instanceId,
+            model: "claude-opus",
+            options: [{ id: "effort", value: "auto" }],
+          },
+          autoEffort: { optionId: "effort", level: "high", reason: "judged" },
+        },
+      }),
+    );
+
+    expect(model.activity).toBe("working");
+    expect(model.workStartedAt).toBe("2026-12-14T10:00:00.000Z");
+    expect(model.model?.entry?.instanceId).toBe(personal.instanceId);
+    expect(model.model?.label).toBe("Claude Opus");
+    expect(model.effort).toMatchObject({ current: "high", label: "High", auto: true });
+  });
+
+  it("puts a question for the user ahead of work, and drops the clock once idle", () => {
+    expect(
+      deriveStatusBarModel(input({ isWorking: true, needsUser: true, workStartedAt: "x" }))
+        .activity,
+    ).toBe("waiting");
+    const idle = deriveStatusBarModel(
+      input({
+        workStartedAt: "2026-12-14T10:00:00.000Z",
+        run: {
+          providerInstanceId: work.instanceId,
+          modelSelection: { instanceId: work.instanceId, model: "claude-opus" },
+        },
+      }),
+    );
+    expect(idle.activity).toBe("idle");
+    expect(idle.workStartedAt).toBeNull();
+    // The last run still names the model, at its default effort.
+    expect(idle.model?.entry?.instanceId).toBe(work.instanceId);
+    expect(idle.effort?.current).toBe("medium");
+    // Before any run the composer shows the pick, so the bar names none.
+    expect(deriveStatusBarModel(input()).model).toBeNull();
+  });
+
+  it("reads context with and without a known window", () => {
+    expect(
+      deriveStatusBarModel(
+        input({
+          contextWindow: {
+            usedTokens: 170_000,
+            maxTokens: 200_000,
+            usedPercentage: 85,
+            autoCompactThreshold: 180_000,
+          },
+        }),
+      ).context,
+    ).toEqual({
+      usedTokens: 170_000,
+      maxTokens: 200_000,
+      percent: 85,
+      thresholdPercent: 90,
+      tone: "warning",
+    });
+    // Antigravity reports no window: tokens only, no meter.
+    expect(
+      deriveStatusBarModel(
+        input({
+          contextWindow: {
+            usedTokens: 12_000,
+            maxTokens: null,
+            usedPercentage: null,
+            autoCompactThreshold: null,
+          },
+        }),
+      ).context,
+    ).toEqual({
+      usedTokens: 12_000,
+      maxTokens: null,
+      percent: null,
+      thresholdPercent: null,
+      tone: null,
+    });
+  });
+});
+
+describe("formatStatusBarClock", () => {
+  const environmentId = EnvironmentId.make("environment-local");
+  const start = "2026-12-14T10:00:00.000Z";
+  const at = (seconds: number) => Date.parse(start) + seconds * 1000;
+
+  it("counts minutes, then hours", () => {
+    expect(formatStatusBarClock(start, environmentId, at(-5))).toBe("0:00");
+    expect(formatStatusBarClock(start, environmentId, at(65))).toBe("1:05");
+    expect(formatStatusBarClock(start, environmentId, at(3_725))).toBe("1:02:05");
+  });
+});

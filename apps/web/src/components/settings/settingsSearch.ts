@@ -598,6 +598,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "status-bar",
+    title: msg("Status bar"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg("bottom bar footer status working timer clock model effort context window tokens meter"),
+    ],
+  },
+  {
     id: "screen-reader-announcements",
     title: msg("Screen reader announcements"),
     to: "/settings/chat",
