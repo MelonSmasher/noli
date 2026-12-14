@@ -49,6 +49,14 @@ export type ClaudeDiscovery = (input: {
 const decodeDefaultSettings = Schema.decodeSync(ClaudeSettings);
 const encodeNativeCredentials = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+/** When a renewable Claude sign-in's access token expires; null without a refresh token. */
+export const claudeExpiresAt = (bytes: Uint8Array): number | null => {
+  const credential = decodeClaudeCredential(bytes);
+  return credential?.oauth.refreshToken && credential.oauth.expiresAt !== undefined
+    ? credential.oauth.expiresAt
+    : null;
+};
+
 /** `<stateDir>/providers/claude/refresh/<accountId>`, used only while a refresh runs. */
 export const claudeRefreshProfile = (path: Path.Path, stateDir: string, accountId: AccountId) =>
   path.join(stateDir, "providers", "claude", "refresh", accountId);
@@ -194,12 +202,7 @@ export const makeClaudeRefreshWith = Effect.fn("makeClaudeRefreshWith")(function
     kind: "claude",
     namespace: CLAUDE_CREDENTIAL_NAMESPACE,
     margin: CLAUDE_REFRESH_MARGIN,
-    expiresAt: (bytes) => {
-      const credential = decodeClaudeCredential(bytes);
-      return credential?.oauth.refreshToken && credential.oauth.expiresAt !== undefined
-        ? credential.oauth.expiresAt
-        : null;
-    },
+    expiresAt: claudeExpiresAt,
     refresh,
   } satisfies HarnessRefresh;
 });

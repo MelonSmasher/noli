@@ -6,12 +6,14 @@
  */
 import {
   type AccountId,
+  type AccountKind,
   type AccountRecord,
   accountIdOfInstance,
   CommandId,
   type OrchestrationV2Run,
 } from "@noli/contracts";
 import type * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -21,6 +23,9 @@ import * as Stream from "effect/Stream";
 
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
+import { antigravityExpiresAt } from "../provider/antigravityRefresh.ts";
+import { claudeExpiresAt } from "../provider/claudeRefresh.ts";
+import { codexExpiresAt } from "../provider/codexRefresh.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 
@@ -89,6 +94,14 @@ export function asRenewalInterruption(terminal: ProviderTerminalEvent): Provider
 const generationOf = (accounts: ReadonlyArray<AccountRecord>, accountId: AccountId) =>
   accounts.find((account) => account.id === accountId)?.credentialGeneration;
 
+/** When a renewable sign-in of each kind expires, as its refresher reads it. */
+const SIGN_IN_EXPIRES_AT: Partial<Record<AccountKind, (credential: Uint8Array) => number | null>> =
+  {
+    claude: claudeExpiresAt,
+    codex: codexExpiresAt,
+    antigravity: antigravityExpiresAt,
+  };
+
 export class RenewalResume extends Context.Service<
   RenewalResume,
   {
@@ -113,6 +126,26 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const scope = yield* Effect.scope;
 
+  const holderSignInExpired = Effect.fnUntraced(function* (
+    accountId: AccountId,
+    kind: AccountKind,
+  ) {
+    const expiresAtOf = SIGN_IN_EXPIRES_AT[kind];
+    if (expiresAtOf === undefined) return false;
+    const sealed = yield* fleet.sealedCredential(accountId).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("orchestration-v2.renewal-resume.sealed-credential-unreadable", {
+          accountId,
+          cause,
+        }).pipe(Effect.as(Option.none<Uint8Array>())),
+      ),
+    );
+    if (Option.isNone(sealed)) return false;
+    const expiresAt = expiresAtOf(sealed.value);
+    sealed.value.fill(0);
+    return expiresAt !== null && expiresAt <= (yield* Clock.currentTimeMillis);
+  });
+
   // Another machine renews the account; its token reaches this one with the next replication.
   const renewedElsewhereWithin = Effect.fn("RenewalResume.renewedElsewhereWithin")(function* (
     accountId: AccountId,
@@ -127,8 +160,11 @@ export const make = Effect.gen(function* () {
       ),
     );
     if (Option.isNone(right) || right.value._tag !== "Peer") return false;
-    const before = generationOf(yield* accounts.list, accountId);
-    if (before === undefined) return false;
+    const account = (yield* accounts.list).find((candidate) => candidate.id === accountId);
+    if (account === undefined) return false;
+    const before = account.credentialGeneration;
+    // A holder that let its own sign-in expire is not renewing it: no token is on its way.
+    if (yield* holderSignInExpired(accountId, account.kind)) return false;
     const renewed = yield* accounts.changes.pipe(
       Stream.filter((current) => (generationOf(current, accountId) ?? before) > before),
       Stream.runHead,

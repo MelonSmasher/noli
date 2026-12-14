@@ -36,7 +36,7 @@ const PROXY_VARIABLE = /^(?:https?|all|no)_proxy$/i;
 const REJECTED = /invalid_grant|please sign in/i;
 
 /** The access token's expiry, or null for a record the refresher cannot renew. */
-const antigravityExpiresAt = (credential: Uint8Array) => {
+export const antigravityExpiresAt = (credential: Uint8Array) => {
   const token = decodeAntigravityCredential(credential)?.token;
   if (!token?.refresh_token || token.expiry === undefined) return null;
   const expiresAt = Date.parse(token.expiry);
