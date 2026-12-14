@@ -7,9 +7,9 @@
   flex-shrink: 0;
   background: currentColor;
   forced-color-adjust: none;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E")
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E")
     center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E")
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E")
     center / contain no-repeat;
   animation: braille-spinner 800ms step-end infinite;
   animation-play-state: var(--visible-animation-state, paused);
@@ -22,49 +22,63 @@
 @keyframes braille-spinner {
   0%,
   100% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E");
   }
-  10% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+  12.5% {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
   }
-  20% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+  25% {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
   }
-  30% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-  }
-  40% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+  37.5% {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
   }
   50% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2215%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%227%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2215%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
   }
-  60% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+  62.5% {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2215%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2215%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3C%2Fsvg%3E");
   }
-  70% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+  75% {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E");
   }
-  80% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-  }
-  90% {
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%227.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E");
+  87.5% {
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%20fill-opacity%3D%220.55%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2215%22%20r%3D%221.35%22%20fill-opacity%3D%220.22%22%2F%3E%3C%2Fsvg%3E");
   }
 }
 
-[data-task-glyph="running"] {
-  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 45%, transparent));
+/* Static glow: a faint wider dot under each lit dot of a glyph that does not animate, scaled by
+   the --glow token (0 in light, 1 in dark, or the theme's signal.glow). */
+[data-braille-halo] {
+  opacity: calc(var(--glow, 0) * 0.3);
+}
+
+/* Held states (approval, a question) pulse on the attention clock: four stepped beats over the
+   first 2.8s of every 7.8s, then rest lit. */
+[data-braille-glyph="held"] {
+  animation: braille-held 7.8s step-end infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+}
+
+@keyframes braille-held {
+  0%,
+  17.949%,
+  35.897%,
+  100% {
+    opacity: 1;
+  }
+  8.974%,
+  26.923% {
+    opacity: 0.35;
+  }
 }
 
 [data-task-glyph-frames] {
@@ -218,9 +232,45 @@
   }
 }
 
+/* A timed toast's countdown: the line runs down over the toast's own timeout and pauses with its
+   timer. Visible-time toasts ignore hover, as their timer does. */
+[data-toast-countdown] {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  pointer-events: none;
+  background: var(--instrument-lit);
+  opacity: 0.7;
+  transform-origin: left;
+  animation: toast-countdown var(--toast-countdown-duration) linear var(--toast-countdown-delay)
+    forwards;
+}
+
+[data-expanded] > [data-toast-countdown=""],
+[data-toast-countdown][data-paused] {
+  animation-play-state: paused;
+}
+
+@keyframes toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-braille-spinner] {
     animation: none;
+  }
+  [data-braille-glyph="held"] {
+    animation: none;
+  }
+  [data-toast-countdown] {
+    animation: none;
+    opacity: 0;
   }
   [data-task-glyph-frames] {
     animation: none;

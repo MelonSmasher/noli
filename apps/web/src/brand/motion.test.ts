@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, brailleSvg } from "./braille";
+import { BRAILLE_CELL, brailleFrameSvg, type LitDot } from "./braille";
 import {
   EFFORT_RAINBOW_COLORS,
   EFFORT_RAINBOW_CYCLE,
@@ -10,6 +10,7 @@ import {
   EFFORT_TWINKLE,
 } from "./effort";
 import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
+import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS } from "./glyphs";
 import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
@@ -76,23 +77,23 @@ function keyframes(name: string): Record<string, string | number>[] {
 const all = rules(css);
 const reduced = rules(block(css, "@media (prefers-reduced-motion: reduce)"));
 const seconds = (ms: number) => `${ms / 1000}s`;
-const maskUrl = (pattern: string) =>
-  `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleSvg(pattern)))}")`;
+const maskUrl = (frame: readonly LitDot[]) =>
+  `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleFrameSvg(frame)))}")`;
 const visiblePlayState = "var(--visible-animation-state, paused)";
 
 describe("braille spinner", () => {
-  it("swaps the round-dot frames of SPINNER_FRAMES every SPINNER_FRAME_MS", () => {
+  it("swaps the trail frames of SPINNER_FRAMES every SPINNER_FRAME_MS", () => {
     const spinner = all["[data-braille-spinner]"]!;
     const cycle = SPINNER_FRAMES.length * SPINNER_FRAME_MS;
     expect(spinner.animation).toBe(`braille-spinner ${cycle}ms step-end infinite`);
     expect(spinner["animation-play-state"]).toBe(visiblePlayState);
-    const first = `${maskUrl(SPINNER_FRAMES[0])} center / contain no-repeat`;
+    const first = `${maskUrl(SPINNER_FRAMES[0]!)} center / contain no-repeat`;
     expect([spinner["-webkit-mask"], spinner.mask]).toEqual([first, first]);
     expect(keyframes("braille-spinner")).toEqual(
-      [...SPINNER_FRAMES, SPINNER_FRAMES[0]].map((pattern, frame) => ({
+      [...SPINNER_FRAMES, SPINNER_FRAMES[0]!].map((lit, frame) => ({
         offset: (frame * SPINNER_FRAME_MS * 100) / cycle / 100,
-        "-webkit-mask-image": maskUrl(pattern),
-        "mask-image": maskUrl(pattern),
+        "-webkit-mask-image": maskUrl(lit),
+        "mask-image": maskUrl(lit),
       })),
     );
   });
@@ -102,6 +103,21 @@ describe("braille spinner", () => {
       "animation-duration": seconds(RUNNING_SPINNER_CYCLE_MS),
     });
     expect(reduced["[data-braille-spinner]"]).toEqual({ animation: "none" });
+  });
+});
+
+describe("held glyph", () => {
+  it("pulses in stepped beats for ATTENTION_MOTION_MS of every ATTENTION_CYCLE_MS, then rests lit", () => {
+    expect(all['[data-braille-glyph="held"]']).toEqual({
+      animation: `braille-held ${seconds(ATTENTION_CYCLE_MS)} step-end infinite`,
+      "animation-play-state": visiblePlayState,
+    });
+    const frames = keyframes("braille-held");
+    const lastBeat = frames.filter(({ offset }) => Number(offset) < 1).at(-1)!;
+    expect(Number(lastBeat.offset)).toBeCloseTo(ATTENTION_MOTION_MS / ATTENTION_CYCLE_MS, 4);
+    expect(lastBeat.opacity).toBe("1");
+    expect(frames.filter(({ opacity }) => opacity !== "1").length).toBeGreaterThan(0);
+    expect(reduced['[data-braille-glyph="held"]']).toEqual({ animation: "none" });
   });
 });
 

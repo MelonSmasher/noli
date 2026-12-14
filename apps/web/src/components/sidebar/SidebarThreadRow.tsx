@@ -41,7 +41,6 @@ import {
 
 import type { TimestampFormat } from "@noli/contracts/settings";
 import {
-  AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   CheckIcon,
@@ -50,18 +49,16 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
-  MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
-  ShieldQuestionIcon,
   SquarePenIcon,
   TerminalIcon,
   Undo2Icon,
-  UnplugIcon,
-  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import { WaitingIcon } from "../brand/WaitingIcon";
+import { STATUS_GLYPHS, type StatusGlyphName } from "~/brand/glyphs";
+import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { BobbingGhostIcon } from "../motion/BobbingGhostIcon";
 import { BrailleSpinner } from "../motion/BrailleSpinner";
 import {
@@ -662,16 +659,24 @@ function RunningSpinner(props: ComponentPropsWithoutRef<"svg">) {
   return <BrailleSpinner running {...props} />;
 }
 
+function statusGlyph(
+  name: StatusGlyphName,
+  options: { halo?: boolean; held?: boolean } = {},
+): (props: ComponentPropsWithoutRef<"svg">) => ReactNode {
+  return (props) => <BrailleGlyph pattern={STATUS_GLYPHS[name]} {...options} {...props} />;
+}
+
 const TOP_STATUS_ICONS = {
-  connection: UnplugIcon,
+  connection: statusGlyph("offline"),
   working: RunningSpinner,
   waiting: WaitingIcon,
-  input: MessageCircleQuestionIcon,
-  request: UserRoundIcon,
-  approval: ShieldQuestionIcon,
-  failed: CircleAlertIcon,
-  done: CircleCheckIcon,
-  woke: AlarmClockIcon,
+  input: statusGlyph("input", { held: true }),
+  request: statusGlyph("request"),
+  approval: statusGlyph("approval", { held: true, halo: true }),
+  limited: statusGlyph("limited"),
+  failed: statusGlyph("failed"),
+  done: statusGlyph("done", { halo: true }),
+  woke: statusGlyph("woke", { halo: true }),
 } as const;
 
 function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
@@ -948,7 +953,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ? gt({ context: "thread status: working on a goal" })`Goal`
                 : gt({ context: "thread status" })`Working`,
           icon: "working" as const,
-          className: "text-info-foreground",
+          className: "text-(--instrument-lit)",
         }
       : status === "waiting"
         ? {
@@ -966,18 +971,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ? {
                 label: gt({ context: "thread status: needs user input" })`Input`,
                 icon: "input" as const,
-                className: "text-indigo-600 dark:text-indigo-300",
+                className: "text-warning-foreground",
               }
             : status === "request"
               ? {
                   label: gt({ context: "thread status: guest request" })`Request`,
                   icon: "request" as const,
-                  className: "text-guest-foreground",
+                  className: "text-(--instrument-lit)",
                 }
               : status === "limited"
                 ? {
                     label: gt({ context: "thread status: usage limited" })`Limited`,
-                    icon: "failed" as const,
+                    icon: "limited" as const,
                     className: "text-warning-foreground",
                   }
                 : status === "failed"
@@ -990,7 +995,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ? {
                         label: gt({ context: "thread status: woke from snooze" })`Woke`,
                         icon: "woke" as const,
-                        className: "text-warning-foreground",
+                        className: "text-(--instrument-lit)",
                       }
                     : isUnread
                       ? {
@@ -1531,7 +1536,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               topStatus.className,
             )}
           >
-            <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
+            <TopStatusIcon icon="woke" className="size-4" />
             <span role="status">{topStatus.label}</span>
           </button>
         }
@@ -1929,7 +1934,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ) : variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
-                      <AlarmClockIcon aria-hidden className="size-3" />
+                      <BrailleGlyph pattern={STATUS_GLYPHS.snoozed} className="size-3 shrink-0" />
                       {props.snoozeWakeLabelText}
                     </span>
                   ) : (inFolder ? isWokeStatus : isWoke) ? (
@@ -1940,9 +1945,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           type="button"
                           aria-label={gt`Dismiss Woke notification`}
                           onClick={handleAcknowledgeWokeClick}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-(--instrument-lit) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
-                          <AlarmClockIcon aria-hidden className="size-3" />
+                          <TopStatusIcon icon="woke" className="size-3" />
                           <span role="status">
                             <T context="thread status: woke from snooze">Woke</T>
                           </span>
@@ -1962,6 +1967,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         "inline-flex items-center gap-1 text-xs font-medium",
                         topStatus.className,
                       )}
+                      {...(outline ? { role: "img", "aria-label": topStatus.label } : {})}
                     >
                       <TopStatusIcon icon={topStatus.icon} className="size-3" />
                       {outline ? null : topStatus.label}

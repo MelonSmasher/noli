@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { cdp } from "vite-plus/test/browser";
 
 import "~/index.css";
-import { brailleDots } from "~/brand/braille";
+import { BRAILLE_DOTS, type LitDot } from "~/brand/braille";
 import { SPINNER_FRAMES } from "~/brand/spinner";
 import { render } from "../../../test/render";
 import { Spinner } from "../ui/spinner";
@@ -16,7 +16,10 @@ const maskDots = (element: Element) =>
     ),
   ].map((match) => `${match[1]},${match[2]}`);
 
-const frameDots = (pattern: string) => brailleDots(pattern).map(({ cx, cy }) => `${cx},${cy}`);
+const frameDots = (lit: readonly LitDot[]) =>
+  BRAILLE_DOTS.filter(({ dot }) => lit.some((entry) => entry.dot === dot)).map(
+    ({ cx, cy }) => `${cx},${cy}`,
+  );
 
 describe("braille spinner", () => {
   it("announces loading and swaps round-dot mask frames in steps while on screen", async () => {
@@ -37,7 +40,7 @@ describe("braille spinner", () => {
     ]);
     expect(style.backgroundColor).toBe("rgb(1, 2, 3)");
     expect(element.getBoundingClientRect().height).toBe(16);
-    expect(maskDots(element)).toEqual(frameDots(SPINNER_FRAMES[0]));
+    expect(maskDots(element)).toEqual(frameDots(SPINNER_FRAMES[0]!));
     expect(getComputedStyle(screen.getByTestId("running").element()).animationDuration).toBe("1s");
     await vi.waitFor(() => expect(getComputedStyle(element).animationPlayState).toBe("running"));
   });
@@ -79,7 +82,7 @@ describe("braille spinner", () => {
       await expect.element(spinner).toBeVisible();
       const element = spinner.element();
       expect(getComputedStyle(element).animationName).toBe("none");
-      expect(maskDots(element)).toEqual(frameDots(SPINNER_FRAMES[0]));
+      expect(maskDots(element)).toEqual(frameDots(SPINNER_FRAMES[0]!));
     } finally {
       await cdp().send("Emulation.setEmulatedMedia", { features: [] });
     }

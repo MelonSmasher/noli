@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, BRAILLE_DOTS, brailleDots, brailleSvg } from "./braille";
+import {
+  BRAILLE_CELL,
+  BRAILLE_DOTS,
+  ICON_DOT_RADIUS,
+  brailleDots,
+  brailleFrameSvg,
+  brailleSvg,
+} from "./braille";
 import {
   EFFORT_FILL,
   EFFORT_RAINBOW_COLORS,
@@ -11,7 +18,8 @@ import {
   effortRankForLevels,
   effortRankForName,
 } from "./effort";
-import { SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
+import { IDLE_PAIR, STATUS_GLYPHS, TOOL_GLYPHS } from "./glyphs";
+import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
 import { svgMarkup, type SvgNode } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
 
@@ -74,15 +82,51 @@ describe("braille cell", () => {
 });
 
 describe("spinner", () => {
-  it("cycles ten distinct six-dot frames of three or four dots in 800ms", () => {
-    expect(SPINNER_FRAMES).toHaveLength(10);
-    expect(new Set(SPINNER_FRAMES).size).toBe(10);
-    for (const frame of SPINNER_FRAMES) {
-      const dots = brailleDots(frame).map((dot) => dot.dot);
-      expect(dots.every((dot) => dot <= 6)).toBe(true);
-      expect([3, 4]).toContain(dots.length);
+  it("walks a head and two fading dots clockwise round the cell's eight dots in 800ms", () => {
+    expect(new Set(TRAIL_PATH).size).toBe(8);
+    expect(SPINNER_FRAMES).toHaveLength(8);
+    expect(SPINNER_FRAMES[0]).toEqual([
+      { dot: 1, opacity: 1 },
+      { dot: 2, opacity: 0.55 },
+      { dot: 3, opacity: 0.22 },
+    ]);
+    expect(SPINNER_FRAMES.map((frame) => frame[0]!.dot)).toEqual([...TRAIL_PATH]);
+    // Each step moves the head to a dot beside the last one, round the outside of the cell.
+    for (const [index, dot] of TRAIL_PATH.entries()) {
+      const next = TRAIL_PATH[(index + 1) % TRAIL_PATH.length]!;
+      const [a, b] = [BRAILLE_DOTS[slot(dot)]!, BRAILLE_DOTS[slot(next)]!];
+      expect(Math.abs(a.cx - b.cx) + Math.abs(a.cy - b.cy)).toBeLessThanOrEqual(5);
     }
     expect(SPINNER_FRAMES.length * SPINNER_FRAME_MS).toBe(800);
+  });
+
+  it("writes per-dot alpha only for the dimmed trail", () => {
+    expect(svgMarkup(brailleFrameSvg(SPINNER_FRAMES[0]!))).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 18"><circle cx="2.5" cy="3" r="1.35"/><circle cx="2.5" cy="7" r="1.35" fill-opacity="0.55"/><circle cx="2.5" cy="11" r="1.35" fill-opacity="0.22"/></svg>',
+    );
+  });
+});
+
+describe("status glyphs", () => {
+  it("gives every status a distinct shape that no tool letter repeats", () => {
+    const { snoozed: _sameShapeDimmed, ...distinct } = STATUS_GLYPHS;
+    const shapes = Object.values(distinct);
+    expect(new Set(shapes).size).toBe(shapes.length);
+    for (const letter of Object.values(TOOL_GLYPHS)) expect(shapes).not.toContain(letter);
+    for (const pattern of [...shapes, ...Object.values(TOOL_GLYPHS)]) brailleDots(pattern);
+  });
+
+  it("rests on the wordmark's trail pair, the far dot smaller and dimmer", () => {
+    expect(IDLE_PAIR.map(({ dot }) => dot)).toEqual([2, 5]);
+    const [far, near] = IDLE_PAIR;
+    expect(far!.scale).toBeLessThan(near!.scale);
+    expect(far!.opacity).toBeLessThan(near!.opacity);
+  });
+
+  it("draws icon dots large enough to read but clear of their neighbours", () => {
+    const rowGap = BRAILLE_CELL.rows[1] - BRAILLE_CELL.rows[0];
+    expect(ICON_DOT_RADIUS).toBeGreaterThan(BRAILLE_CELL.radius);
+    expect(ICON_DOT_RADIUS * 2).toBeLessThan(rowGap);
   });
 });
 
