@@ -27,6 +27,7 @@ import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
+import * as FleetMembers from "./FleetMembers.ts";
 import * as FleetPeers from "./FleetPeers.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
 import * as FleetSecrets from "./FleetSecrets.ts";
@@ -63,6 +64,7 @@ const layerVault = Layer.effect(
 const layerFleet = (seed: Uint8Array) =>
   FleetPeers.layer.pipe(
     Layer.provideMerge(FleetSecretSync.layer),
+    Layer.provideMerge(FleetMembers.layer),
     Layer.provideMerge(FleetUsage.layer),
     Layer.provideMerge(FleetAccounts.layer),
     Layer.provideMerge(FleetPolicy.layer),
@@ -120,12 +122,15 @@ interface Machine {
   readonly sync: FleetSync.FleetSync["Service"];
   readonly policy: FleetPolicy.FleetPolicy["Service"];
   readonly identity: FleetIdentity.FleetIdentity["Service"];
+  readonly journal: FleetJournal.FleetJournal["Service"];
 }
 
 const CONTROLLER_A = "a".repeat(64);
 const INSTANCE_B = "instance-b";
 
 interface FakeLink {
+  /** The controller this machine is to the server it dials. */
+  readonly controllerId: string;
   readonly peers: SubscriptionRef.SubscriptionRef<FleetTransport.FleetTransportPeers>;
   target: FleetSync.FleetSync["Service"] | undefined;
   readonly posted: Array<FleetReplicaRequest>;
@@ -147,14 +152,15 @@ const fakeTransport = (link: FakeLink) =>
           if (intercepted !== undefined) return Effect.succeed(intercepted);
           return link.target === undefined
             ? Effect.fail(new FleetTransport.FleetTransportError({ reason: "unreachable" }))
-            : link.target.serve(FleetSync.controllerTransport(CONTROLLER_A), frame);
+            : link.target.serve(FleetSync.controllerTransport(link.controllerId), frame);
         }),
     }),
   );
 
-const makeLink = (peers: FleetTransport.FleetTransportPeers) =>
+const makeLink = (peers: FleetTransport.FleetTransportPeers, controllerId = CONTROLLER_A) =>
   Effect.gen(function* () {
     const link: FakeLink = {
+      controllerId,
       peers: yield* SubscriptionRef.make(peers),
       target: undefined,
       posted: [],
@@ -177,6 +183,7 @@ const start = (seed: Uint8Array, link: FakeLink) =>
         sync: yield* FleetSync.FleetSync,
         policy: yield* FleetPolicy.FleetPolicy,
         identity: yield* FleetIdentity.FleetIdentity,
+        journal: yield* FleetJournal.FleetJournal,
       };
       return machine;
     }).pipe(Effect.provide(context));
@@ -367,6 +374,94 @@ it.effect("an all-capable fleet allows gated paths on both machines", () =>
     }),
   ),
 );
+
+const CONTROLLER_C = "c".repeat(64);
+
+it.effect("a setting edited on one machine reaches a machine it shares only through another", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // A and C each dial B; A and C are not paired.
+      const toB = yield* makeLink({
+        servers: [],
+        controllers: [
+          { controllerId: CONTROLLER_A, name: "A" },
+          { controllerId: CONTROLLER_C, name: "C" },
+        ],
+      });
+      const b = yield* start(seedOf(2), toB);
+      const fromA = yield* makeLink({
+        servers: [{ instanceId: INSTANCE_B, name: "B" }],
+        controllers: [],
+      });
+      fromA.target = b.sync;
+      const a = yield* start(seedOf(1), fromA);
+      const fromC = yield* makeLink(
+        { servers: [{ instanceId: INSTANCE_B, name: "B" }], controllers: [] },
+        CONTROLLER_C,
+      );
+      fromC.target = b.sync;
+      const c = yield* start(seedOf(3), fromC);
+      yield* syncedWithB(a);
+      yield* syncedWithB(c);
+
+      yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("from-a"), scope: "fleet" });
+      yield* until(c, shows(c, "/branchNamePrefix", set("from-a")));
+      yield* c.policy.edit({ field: "/reviewGuidesEnabled", desired: set(true), scope: "fleet" });
+      yield* until(a, shows(a, "/reviewGuidesEnabled", set(true)));
+
+      // Each names the other as B knows it, reached through B.
+      const relayed = (yield* c.sync.status).relayed ?? [];
+      assert.deepStrictEqual(
+        relayed.map(({ author, name, via }) => ({ author, name, via })),
+        [{ author: a.identity.author, name: "A", via: FleetSync.serverTransport(INSTANCE_B) }],
+      );
+      assert.isTrue(
+        (yield* a.sync.status).relayed?.some((peer) => peer.author === c.identity.author),
+      );
+
+      // Statements are signed when membership changes, never per exchange.
+      const statements = Effect.map(
+        b.journal.frontiers,
+        (frontiers) => frontiers["fleet.members"]?.[b.identity.author],
+      );
+      const signed = yield* statements;
+      assert.isDefined(signed);
+      yield* a.policy.edit({ field: "/branchNamePrefix", desired: set("again"), scope: "fleet" });
+      yield* until(c, shows(c, "/branchNamePrefix", set("again")));
+      assert.strictEqual(yield* statements, signed);
+    }),
+  ),
+);
+
+it("leaves the members domain out of a page for a peer that predates it", () => {
+  const statement = {
+    id: { author: "author-a", seq: 3 },
+    group: FLEET_DEFAULT_GROUP,
+    domain: "fleet.members",
+    key: "statement",
+    payload: { members: [], capabilities: [] },
+    context: { "author-a": 2 },
+    signature: "",
+  } as FleetOperation;
+  const policyOp = operation(1, "fleet.policy", "/branchNamePrefix", null);
+  const envelope = {
+    protocol: 1,
+    group: FLEET_DEFAULT_GROUP,
+    sender: "author-a",
+    frontier: { "fleet.policy": { "author-a": 1 }, "fleet.members": { "author-a": 3 } },
+    authors: { "fleet.policy": ["author-a"], "fleet.members": ["author-a"] },
+    operations: [statement, policyOp],
+    more: false,
+  } as FleetEnvelope;
+  const old = FleetSync.pageFor(
+    envelope,
+    new Set(["targets", "client", "accounts.endpoint", "usage"]),
+  );
+  assert.deepStrictEqual(Object.keys(old.frontier), ["fleet.policy"]);
+  assert.deepStrictEqual(Object.keys(old.authors), ["fleet.policy"]);
+  assert.deepStrictEqual(old.operations, [policyOp]);
+  assert.strictEqual(FleetSync.pageFor(envelope, new Set(FLEET_GATED_CAPABILITIES)), envelope);
+});
 
 const operation = (seq: number, domain: FleetDomain, key: string, payload: unknown) =>
   ({

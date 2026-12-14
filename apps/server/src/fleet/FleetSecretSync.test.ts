@@ -3,6 +3,7 @@ import {
   AccountId,
   type AccountKind,
   FLEET_ACCOUNTS_DOMAIN,
+  FLEET_GATED_CAPABILITIES,
   FLEET_SECRETS_DOMAIN,
   type FleetEnvelope,
 } from "@noli/contracts";
@@ -20,6 +21,7 @@ import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
+import * as FleetLease from "./FleetLease.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
 import * as FleetSecrets from "./FleetSecrets.ts";
 import * as FleetSecretSync from "./FleetSecretSync.ts";
@@ -233,11 +235,11 @@ const signIn = (machine: Machine, token: string, id = FORGE, kind: AccountKind =
     return yield* machine.sync.publish(id);
   });
 
-const headEnvelope = (machine: Machine) =>
+const headEnvelope = (machine: Machine, id = FORGE) =>
   Effect.gen(function* () {
     const { sql } = Context.get(machine.base, FleetDatabase.FleetDatabase);
     const [row] = yield* sql<{ readonly envelope_json: string }>`
-      SELECT envelope_json FROM secret_heads WHERE account_id = ${FORGE}
+      SELECT envelope_json FROM secret_heads WHERE account_id = ${id}
     `;
     assert.isDefined(row);
     return yield* decodeEnvelopeJson(row!.envelope_json);
@@ -432,6 +434,96 @@ it.effect("a veto from one machine takes a recipient out of everyone's envelopes
         (yield* headEnvelope(a!)).recipients.map((recipient) => recipient.instanceId),
         c!.identity.author,
       );
+    }),
+  ),
+);
+
+/** `voucher` relays `machine` to the machine joining, in accounts and sign-ins. */
+const relayedVia = (voucher: Machine, machine: Machine, name: string) =>
+  new Map([
+    [
+      machine.identity.author,
+      {
+        author: machine.identity.author,
+        publicKey: machine.identity.publicKey,
+        domains: new Set([FLEET_ACCOUNTS_DOMAIN, FLEET_SECRETS_DOMAIN]),
+        via: voucher.transport,
+        name,
+        // Its own statement arrived; before that only `fleet.members` accepts it.
+        capabilities: new Set<string>(FLEET_GATED_CAPABILITIES),
+      },
+    ],
+  ]);
+
+it.effect("a sign-in passes on through a paired machine, and only that machine takes it over", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      // A and C each pair only with B; B's statements relay each to the other.
+      const a = yield* start("mesh-a", seedOf(1));
+      const b = yield* start("mesh-b", seedOf(2));
+      const c = yield* start("mesh-c", seedOf(3));
+      const memberOf = (peer: Machine) =>
+        [
+          peer.transport,
+          FleetJournal.fleetMember(peer.transport, peer.identity.publicKey.bytes)!,
+        ] as const;
+      yield* a.policy.join({
+        group: GROUP,
+        members: new Map([memberOf(b)]),
+        relayed: relayedVia(b, c, "C"),
+      });
+      yield* b.policy.join({ group: GROUP, members: new Map([memberOf(a), memberOf(c)]) });
+      yield* c.policy.join({
+        group: GROUP,
+        members: new Map([memberOf(b)]),
+        relayed: relayedVia(b, a, "A"),
+      });
+      const chain = Effect.gen(function* () {
+        for (let round = 0; round < 6; round += 1) {
+          yield* send(a, b);
+          yield* send(b, a);
+          yield* send(c, b);
+          yield* send(b, c);
+        }
+      });
+      yield* chain;
+      for (const [machine, peer] of [
+        [a, b],
+        [b, a],
+        [b, c],
+        [c, b],
+      ] as const) {
+        yield* grantAccounts(machine, peer);
+        yield* grantSecrets(machine, peer);
+      }
+      yield* chain;
+
+      const record = JSON.stringify({
+        format: "codex",
+        data: { auth_mode: "chatgpt", tokens: { access_token: "access-1", refresh_token: "rt-1" } },
+      });
+      assert.isTrue(yield* signIn(a, record, HARNESS, "codex"));
+      yield* chain;
+      // A sealed it for C, which it never paired with, and B passed it on.
+      assert.include(
+        (yield* headEnvelope(a, HARNESS)).recipients.map((recipient) => recipient.instanceId),
+        c.identity.author,
+      );
+      const received = JSON.parse((yield* vaultOf(c, HARNESS, "codex"))!);
+      assert.deepStrictEqual(received.data.tokens, { access_token: "access-1", refresh_token: "" });
+      assert.deepStrictEqual(yield* c.sync.refreshRight(HARNESS), {
+        _tag: "Peer",
+        holder: a.identity.author,
+      });
+
+      // C never reaches A, so A always looks unreachable there; only B, which pairs with A, claims.
+      const failing = {
+        expiresMs: 60_000,
+        unreachableSince: new Map([[a.identity.author, 0]]),
+        monotonicMs: FleetLease.FLEET_LEASE_TTL_MS + 1,
+      };
+      assert.isFalse(yield* c.sync.takeOver(HARNESS, failing));
+      assert.isTrue(yield* b.sync.takeOver(HARNESS, failing));
     }),
   ),
 );

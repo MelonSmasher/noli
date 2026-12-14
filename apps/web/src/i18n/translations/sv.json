@@ -15674,20 +15674,20 @@
   "ef9a0b664f081c98": "Väntar på den första synkningen av inställningar.",
   "54a828a16d37dd06": "Inställningar synkade",
   "f5c87b5c5fb18b76": "Godkänn ny nyckel",
-  "010f8eaa59d74735": [
+  "7389ee8b2a0057e7": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med datorn de kommer från för att få dem."
+          " har konton från en dator vars delning inte når den här. Uppdatera Noli på alla datorer eller parkoppla den här datorn med datorn de kommer från."
         ],
         "other": [
           ["machine"],
-          " har tagit emot konton som lagts till på ",
+          " har konton från ",
           ["count"],
-          " datorer som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med datorerna de kommer från för att få dem."
+          " datorer vars delning inte når den här. Uppdatera Noli på alla datorer eller parkoppla den här datorn med datorerna de kommer från."
         ]
       }
     ]
@@ -15703,7 +15703,7 @@
   "30744965b7824336": "Av",
   "3ae55cf41a080097": "Alla datorer",
   "1b4e58dfba10b7cd": ["Alla datorer utom ", ["machines"]],
-  "0cf590e2caf10669": {
+  "8732e76cfb302b8a": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15716,7 +15716,7 @@
               "i": 3,
               "v": "v"
             },
-            " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. Parkoppla den här datorn med datorn de kommer från under",
+            " har konton från en dator vars delning inte når den här. Uppdatera Noli på alla datorer, eller parkoppla den här datorn med datorn de kommer från under",
             " ",
             {
               "t": "Link",
@@ -15731,12 +15731,12 @@
             "i": 2,
             "v": "v"
           },
-          " har tagit emot konton som lagts till på ",
+          " har konton från ",
           {
             "i": 3,
             "v": "n"
           },
-          " datorer som den här inte är parkopplad med. Parkoppla den här datorn med datorerna de kommer från under",
+          " datorer vars delning inte når den här. Uppdatera Noli på alla datorer, eller parkoppla den här datorn med datorerna de kommer från under",
           " ",
           {
             "t": "Link",
@@ -16235,9 +16235,9 @@
   "90cf510e0f6a16f2": "Inställningar",
   "5d460607485d6770": "Inställningar som du delar mellan datorer.",
   "23c65abeefc99805": "Konton",
-  "8482bc500bccfdc3": "Leverantörskontona som lagts till på varje dator, utan deras inloggningar. En dator skickar inte vidare konton den har fått från en annan.",
+  "6e77e3dccb81f136": "Leverantörskontona du har lagt till, utan deras inloggningar.",
   "ea7e5f102c65dd5c": "Inloggningar",
-  "dda58031edb3291e": "Inloggningar för Claude, Codex, Antigravity, GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. En dator förnyar varje inloggning och de andra följer den. En dator skickar inte vidare inloggningar den har fått från en annan.",
+  "ff39c7079c9aafdf": "Inloggningar till Claude, Codex, Antigravity, GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. En dator förnyar varje inloggning och de andra följer den.",
   "5c8d06e35dc84672": "Användning",
   "90f735d9b5e6a8de": "Tokens och kostnader för varje tur, utan prompter eller svar.",
   "4d3f4841355b39a1": "Dela konton och inställningar",

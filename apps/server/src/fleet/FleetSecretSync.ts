@@ -251,6 +251,8 @@ const make = Effect.gen(function* () {
   const lock = yield* Semaphore.make(1);
   // A seal that failed (a vault error, a build that could not seal) is tried again once per start.
   const resealedSinceStart = yield* Ref.make(false);
+  // Whose sign-ins counted at the last apply, so a machine joining again seals again.
+  const lastAuthorised = yield* Ref.make<ReadonlySet<string>>(new Set());
   const changes = yield* PubSub.unbounded<FleetSecretChange>();
   const inVault = Effect.provideService(ServerSecretStore.ServerSecretStore, vault);
   // A head marked done with nothing received (a build that could not open it) is opened again
@@ -266,7 +268,10 @@ const make = Effect.gen(function* () {
       ? Effect.succeed(false)
       : journal.signingPaused(authority).pipe(Effect.map((paused) => !paused));
 
-  /** This machine and the members it grants `fleet.secrets`: whose operations and vetoes count. */
+  /**
+   * This machine, the members it grants `fleet.secrets` and the machines relayed to it there:
+   * whose operations and vetoes count, and whom sign-ins are sealed for.
+   */
   const authorisedAuthors = Effect.fnUntraced(function* (authority: FleetJournal.FleetAuthority) {
     const granted = yield* sql<{ readonly peer: string }>`
       SELECT peer FROM domain_grants WHERE domain = ${FLEET_SECRETS_DOMAIN} AND revoked_ms IS NULL
@@ -275,6 +280,9 @@ const make = Effect.gen(function* () {
     for (const { peer } of granted) {
       const member = authority.members.get(peer);
       if (member !== undefined) authors.add(member.author);
+    }
+    for (const relayed of authority.relayed?.values() ?? []) {
+      if (FleetJournal.relayedIn(relayed, FLEET_SECRETS_DOMAIN)) authors.add(relayed.author);
     }
     return authors;
   });
@@ -901,8 +909,15 @@ const make = Effect.gen(function* () {
     .withPermits(1)(
       Effect.gen(function* () {
         const total = yield* applyLocked;
-        const keyed = yield* ensureKey(yield* policy.authority);
-        if (total > 0 || keyed || !(yield* Ref.get(resealedSinceStart))) {
+        const authority = yield* policy.authority;
+        const keyed = yield* ensureKey(authority);
+        // A machine relayed here again holds a key applied long ago, so no operation marks it.
+        // One that left is not sealed out at once, as before relaying: it already holds what it
+        // was sealed, and a peer that drops for a moment must not reseal every account twice.
+        const authorised = yield* authorisedAuthors(authority);
+        const previous = yield* Ref.getAndSet(lastAuthorised, authorised);
+        const joined = [...authorised].some((author) => !previous.has(author));
+        if (total > 0 || keyed || joined || !(yield* Ref.get(resealedSinceStart))) {
           if (yield* resealLocked) yield* Ref.set(resealedSinceStart, true);
         }
         yield* installPending;
@@ -1053,6 +1068,11 @@ const make = Effect.gen(function* () {
           const lease = yield* leaseOf(group, accountId);
           const head = yield* headOf(group, accountId);
           if (entry === undefined || lease === undefined || head === undefined) return false;
+          // A holder relayed here is never exchanged with, so it would always look unreachable.
+          // The paired machine between takes over if it fails; this one follows that machine.
+          if (![...authority.members.values()].some((member) => member.author === lease.holder)) {
+            return false;
+          }
           const claim = fleetLeaseTakeover(
             {
               leases: new Map([[accountId as string, lease]]),

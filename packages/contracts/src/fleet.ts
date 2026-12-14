@@ -337,13 +337,17 @@ const MAX_SEQ = Number.MAX_SAFE_INTEGER;
 /** Deep nesting would overflow the recursive canonical encoder; settings never come close. */
 const MAX_JSON_DEPTH = 64;
 
-/** Policy, accounts, secrets and usage replicate in this version; skills is a reserved wire name. */
+/**
+ * Policy, accounts, secrets and usage replicate in this version; skills is a reserved wire name.
+ * `fleet.members` carries each machine's statement of whom it shares with, so sharing passes on.
+ */
 const FLEET_DOMAINS = [
   "fleet.policy",
   "fleet.accounts",
   "fleet.secrets",
   "fleet.usage",
   "fleet.skills",
+  "fleet.members",
 ] as const;
 export const FleetDomain = Schema.Literals(FLEET_DOMAINS);
 export type FleetDomain = typeof FleetDomain.Type;
@@ -354,11 +358,23 @@ export const FLEET_ACCOUNTS_DOMAIN: FleetDomain = "fleet.accounts";
 export const FLEET_SECRETS_DOMAIN: FleetDomain = "fleet.secrets";
 /** Per-turn usage ledger rows, append-only. Shared only by explicit grant. */
 export const FLEET_USAGE_DOMAIN: FleetDomain = "fleet.usage";
+/** The domains a person shares, each with its own switch per paired machine. */
 export const FLEET_ACTIVE_DOMAINS: ReadonlyArray<FleetDomain> = [
   FLEET_POLICY_DOMAIN,
   FLEET_ACCOUNTS_DOMAIN,
   FLEET_SECRETS_DOMAIN,
   FLEET_USAGE_DOMAIN,
+];
+/**
+ * Each machine's signed statement of the machines it shares each domain with. It has no switch:
+ * it goes to every paired machine that shares any domain, and only to one that advertised the
+ * `members` capability, since older codecs refuse the domain's name.
+ */
+export const FLEET_MEMBERS_DOMAIN: FleetDomain = "fleet.members";
+/** Every domain the journal replicates. */
+export const FLEET_REPLICATED_DOMAINS: ReadonlyArray<FleetDomain> = [
+  ...FLEET_ACTIVE_DOMAINS,
+  FLEET_MEMBERS_DOMAIN,
 ];
 
 const isFleetDomainName = (value: string): value is FleetDomain =>
@@ -677,9 +693,55 @@ export const fleetUsageValueOf = (
 export const FLEET_REPLICA_PATH = "/api/mesh/replica";
 /** The group two machines adopt when neither belongs to one yet. */
 export const FLEET_DEFAULT_GROUP = "fleet.paired.v1";
-/** One page per active domain plus room for the frame around it, checked before decoding. */
+/** One page per replicated domain plus room for the frame around it, checked before decoding. */
 export const FLEET_REPLICA_MAX_BODY_BYTES =
-  (FLEET_ACTIVE_DOMAINS.length + 1) * FLEET_MAX_PAGE_BYTES;
+  (FLEET_REPLICATED_DOMAINS.length + 1) * FLEET_MAX_PAGE_BYTES;
+
+/** The one key of a `fleet.members` operation; each author's latest statement replaces the last. */
+export const FLEET_MEMBERS_KEY = "statement";
+/** The longest machine name a statement carries; it is only shown. */
+export const FLEET_MEMBER_NAME_MAX = 256;
+/** The most machines one statement names; no machine pairs with nearly this many. */
+export const FLEET_MEMBERS_MAX = 256;
+
+/**
+ * A machine the author shares with directly: its raw Ed25519 fleet key in standard base64, the
+ * name the author knows it by, and the domains the author grants it. Domains are open strings, so
+ * a newer machine naming a domain this version lacks is still read; unknown ones are ignored.
+ */
+export const FleetMembersEntry = Schema.Struct({
+  publicKey: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9+/]{43}=$/)),
+  name: Schema.String.check(Schema.isMaxLength(FLEET_MEMBER_NAME_MAX)),
+  domains: Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(16),
+    Schema.isUnique(),
+  ),
+});
+export type FleetMembersEntry = typeof FleetMembersEntry.Type;
+
+/**
+ * A `fleet.members` payload: the machines the author pairs with and the gated capabilities it
+ * understands, so machines that reach it only through others know what it can take.
+ */
+export const FleetMembersStatement = Schema.Struct({
+  members: Schema.Array(FleetMembersEntry).check(Schema.isMaxLength(FLEET_MEMBERS_MAX)),
+  capabilities: Schema.Array(Schema.String.check(Schema.isMaxLength(64))).check(
+    Schema.isMaxLength(64),
+    Schema.isUnique(),
+  ),
+});
+export type FleetMembersStatement = typeof FleetMembersStatement.Type;
+const decodeFleetMembersStatement = Schema.decodeUnknownExit(FleetMembersStatement, closed);
+
+/** The statement of a `fleet.members` operation, or undefined when it is not one. */
+export const fleetMembersStatementOf = (
+  op: Pick<FleetOperation, "domain" | "key" | "payload">,
+): FleetMembersStatement | undefined => {
+  if (op.domain !== FLEET_MEMBERS_DOMAIN || op.key !== FLEET_MEMBERS_KEY) return undefined;
+  const value = decodeFleetMembersStatement(op.payload);
+  return Exit.isSuccess(value) ? value.value : undefined;
+};
 
 /** A machine's raw Ed25519 fleet key in standard base64, and the group it belongs to, if any. */
 export const FleetBootstrap = Schema.Struct({
@@ -701,6 +763,7 @@ export const FLEET_GATED_CAPABILITIES = [
   "client",
   "accounts.endpoint",
   "usage",
+  "members",
 ] as const;
 export const FleetGatedCapability = Schema.Literals(FLEET_GATED_CAPABILITIES);
 export type FleetGatedCapability = typeof FleetGatedCapability.Type;
@@ -716,6 +779,7 @@ export const fleetOperationCapabilities = (
     return [];
   }
   if (op.domain === FLEET_USAGE_DOMAIN) return ["usage"];
+  if (op.domain === FLEET_MEMBERS_DOMAIN) return ["members"];
   if (op.domain !== FLEET_ACCOUNTS_DOMAIN) return [];
   // Journal operations were validated on the way in: an accounts payload is an upsert or a withdrawal.
   const payload = op.payload as { readonly op?: unknown; readonly account?: unknown };
@@ -803,12 +867,23 @@ export const FleetPeerStatus = Schema.Struct({
    */
   offers: Schema.optional(Schema.Array(FleetDomain)),
   /**
-   * Machines whose accounts the peer holds that this machine is not paired with. A machine passes
-   * on only what was added on it, so those reach here only by pairing with them.
+   * Machines whose accounts the peer holds that reach this machine neither directly nor passed on:
+   * one side runs an older version, or this machine keeps that machine out itself.
    */
   unpairedAccountSources: Schema.optional(Schema.Number),
 });
 export type FleetPeerStatus = typeof FleetPeerStatus.Type;
+
+/** A machine this one is not paired with, whose sharing reaches it through a paired one. */
+export const FleetRelayedPeer = Schema.Struct({
+  author: Schema.String,
+  /** As the machine that vouched for it names it. */
+  name: Schema.String,
+  /** The transport of the paired machine it reaches this one through. */
+  via: Schema.String,
+  domains: Schema.Array(FleetDomain),
+});
+export type FleetRelayedPeer = typeof FleetRelayedPeer.Type;
 
 export const FleetSyncStatus = Schema.Struct({
   /** Null while this machine has never joined a fleet. */
@@ -816,6 +891,8 @@ export const FleetSyncStatus = Schema.Struct({
   /** This machine lost its journal and signs nothing until peers return its history. */
   recovering: Schema.Boolean,
   peers: Schema.Array(FleetPeerStatus),
+  /** Machines whose sharing reaches this one only through paired machines; absent from older servers. */
+  relayed: Schema.optional(Schema.Array(FleetRelayedPeer)),
 });
 export type FleetSyncStatus = typeof FleetSyncStatus.Type;
 

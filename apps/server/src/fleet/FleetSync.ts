@@ -2,6 +2,7 @@ import {
   FLEET_ACCOUNTS_DOMAIN,
   FLEET_ACTIVE_DOMAINS,
   FLEET_GATED_CAPABILITIES,
+  FLEET_MEMBERS_DOMAIN,
   FLEET_SECRETS_DOMAIN,
   type FleetDomain,
   type FleetDomainAuthors,
@@ -10,6 +11,7 @@ import {
   type FleetRefusal,
   type FleetPeerProblem,
   type FleetPeerStatus,
+  type FleetRelayedPeer,
   type FleetReplicaRequest,
   type FleetReplicaResponse,
   type FleetResolveConflictInput,
@@ -41,6 +43,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as FleetUsage from "../usageLedger/FleetUsage.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
+import * as FleetMembers from "./FleetMembers.ts";
 import * as FleetPeers from "./FleetPeers.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetPolicy from "./FleetPolicy.ts";
@@ -119,9 +122,9 @@ const refusalOf = (error: { readonly _tag: string }): FleetRefusal =>
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * Authors whose accounts the peer holds and accepts, that are not paired here. Their operations
- * never reach this machine through the peer, since a machine passes on only its own. Sign-ins are
- * left out: every member writes its sealing key there, accounts or not.
+ * Authors whose accounts the peer holds and accepts that reach this machine neither directly nor
+ * relayed: one side predates relaying, or this machine pinned them and keeps them out itself.
+ * Sign-ins are left out: every member writes its sealing key there, accounts or not.
  */
 export const unpairedAccountSources = (
   authors: FleetDomainAuthors,
@@ -139,6 +142,8 @@ export const unpairedAccountSources = (
  * domain may depend on a held one, so that domain's page stops there until the peer updates.
  */
 export const pageFor = (envelope: FleetEnvelope, gated: ReadonlySet<string>): FleetEnvelope => {
+  // An older codec refuses the whole envelope over a domain name it does not know.
+  if (!gated.has("members")) envelope = withoutMembers(envelope);
   const held = new Set<FleetDomain>();
   const operations = envelope.operations.filter((op) => {
     if (held.has(op.domain)) return false;
@@ -149,8 +154,33 @@ export const pageFor = (envelope: FleetEnvelope, gated: ReadonlySet<string>): Fl
   return held.size === 0 ? envelope : { ...envelope, operations, more: false };
 };
 
+const withoutMembers = (envelope: FleetEnvelope): FleetEnvelope => {
+  if (!(FLEET_MEMBERS_DOMAIN in envelope.frontier)) return envelope;
+  const { [FLEET_MEMBERS_DOMAIN]: _frontier, ...frontier } = envelope.frontier;
+  const { [FLEET_MEMBERS_DOMAIN]: _authors, ...authors } = envelope.authors;
+  return {
+    ...envelope,
+    frontier,
+    authors,
+    operations: envelope.operations.filter((op) => op.domain !== FLEET_MEMBERS_DOMAIN),
+  };
+};
+
+// Only machines whose sharing reaches this one; one whose statement has not arrived shares nothing yet.
+const relayedStatus = (authority: FleetJournal.FleetAuthority): Array<FleetRelayedPeer> =>
+  [...(authority.relayed?.values() ?? [])]
+    .map((relayed) => ({
+      author: relayed.author,
+      name: relayed.name,
+      via: relayed.via,
+      domains: FLEET_ACTIVE_DOMAINS.filter((domain) => FleetJournal.relayedIn(relayed, domain)),
+    }))
+    .filter((relayed) => relayed.domains.length > 0)
+    .sort((a, b) => a.author.localeCompare(b.author));
+
 const make = Effect.gen(function* () {
   const policy = yield* FleetPolicy.FleetPolicy;
+  const members = yield* FleetMembers.FleetMembers;
   const accounts = yield* FleetAccounts.FleetAccounts;
   const secrets = yield* FleetSecretSync.FleetSecretSync;
   const usage = yield* FleetUsage.FleetUsage;
@@ -184,6 +214,11 @@ const make = Effect.gen(function* () {
       if (pin !== undefined) paired.add(pin.author);
       if (pin?.pendingAuthor !== undefined) paired.add(pin.pendingAuthor);
     }
+    // A relayed machine's accounts reach this one through the peer, so it is not a gap; one whose
+    // own statement has not arrived, as from a machine that predates relaying, still is.
+    for (const relayed of authority.relayed?.values() ?? []) {
+      if (FleetJournal.relayedIn(relayed, FLEET_ACCOUNTS_DOMAIN)) paired.add(relayed.author);
+    }
     const list: Array<FleetPeerStatus> = (yield* Effect.forEach(states.values(), (state) =>
       // What a peer offers is stored at each exchange; before one this process saw, it is unknown.
       (state.lastExchangeMs === null
@@ -209,14 +244,43 @@ const make = Effect.gen(function* () {
         })),
       ),
     )).sort((a, b) => a.transport.localeCompare(b.transport));
+    const relayed = relayedStatus(authority);
     yield* SubscriptionRef.set(statusRef, {
       group: authority.group.startsWith("solo.") ? null : authority.group,
       recovering,
       peers: list,
+      ...(relayed.length === 0 ? {} : { relayed }),
     });
   });
 
-  // Members are pinned peers Mesh still lists that have not refused this machine.
+  // This machine's statement follows its members, grants and their names. One that cannot be
+  // signed yet, or failed, is tried again after the next exchange; membership stands meanwhile.
+  let statementDue = false;
+  const publishStatement = Effect.gen(function* () {
+    if (!statementDue) return;
+    const outcome = yield* members.publish({
+      authority: yield* policy.authority,
+      // Every pinned machine Mesh lists, whatever its passing problem: a blip must not sign twice.
+      // One in another fleet is pinned too, but is no machine of this one.
+      paired: yield* peers.members(
+        [...states.values()]
+          .filter((state) => state.problem !== "group_mismatch")
+          .map((state) => state.transport),
+      ),
+      names: new Map([...states.values()].map((state) => [state.transport, state.name])),
+    });
+    statementDue = outcome === "deferred";
+    // Peers long-polling here and servers this machine dials learn of it, as of any other change.
+    if (outcome === "signed") {
+      yield* SubscriptionRef.update(revision, (value) => value + 1);
+      yield* wake;
+    }
+  }).pipe(
+    Effect.catchCause((cause) => Effect.logWarning("fleet-members.publish-failed", { cause })),
+  );
+
+  // Members are pinned peers Mesh still lists that have not refused this machine. Relayed machines
+  // follow from their statements, and this machine's own statement follows its members and grants.
   const refreshMembership = Effect.fnUntraced(function* (group?: string) {
     const authority = yield* policy.authority;
     const joined = group ?? (authority.group.startsWith("solo.") ? undefined : authority.group);
@@ -224,7 +288,27 @@ const make = Effect.gen(function* () {
     const eligible = [...states.values()]
       .filter((state) => state.problem === null || !fleetPeerProblemExcludes(state.problem))
       .map((state) => state.transport);
-    yield* policy.join({ group: joined, members: yield* peers.members(eligible) });
+    const direct = yield* peers.members(eligible);
+    const pinned = new Set<string>();
+    for (const pin of (yield* peers.pins).values()) {
+      pinned.add(pin.author);
+      if (pin.pendingAuthor !== undefined) pinned.add(pin.pendingAuthor);
+    }
+    const relayed = yield* members.relayed({ members: direct, pinned });
+    yield* policy.join({ group: joined, members: direct, relayed });
+    statementDue = true;
+    yield* publishStatement;
+  });
+
+  // A statement received changes who is relayed, so membership is computed again before the
+  // other domains apply with it.
+  const applyAll = Effect.gen(function* () {
+    if ((yield* members.applyReceived) > 0) yield* refreshMembership();
+    else yield* publishStatement;
+    yield* policy.applyReceived;
+    yield* accounts.applyReceived;
+    yield* secrets.applyReceived;
+    yield* usage.applyReceived;
   });
 
   const reconcile = Effect.fnUntraced(function* (current: FleetTransport.FleetTransportPeers) {
@@ -357,10 +441,7 @@ const make = Effect.gen(function* () {
           return;
         }
         yield* journal.receive({ authority, peer: state.transport, envelope: answer.envelope });
-        yield* policy.applyReceived;
-        yield* accounts.applyReceived;
-        yield* secrets.applyReceived;
-        yield* usage.applyReceived;
+        yield* applyAll;
         // The first round learns what the server holds; later rounds stop once nothing moves.
         if (
           round > 0 &&
@@ -509,13 +590,10 @@ const make = Effect.gen(function* () {
       if (!authority.members.has(peer)) return { refused: "not_member" };
       const answer = yield* Effect.gen(function* () {
         yield* journal.receive({ authority, peer, envelope: frame.envelope });
-        yield* policy.applyReceived;
-        yield* accounts.applyReceived;
-        yield* secrets.applyReceived;
-        yield* usage.applyReceived;
+        yield* applyAll;
         return pageFor(
           yield* journal.page({
-            authority,
+            authority: yield* policy.authority,
             peer,
             known: yield* journal.peerFrontier(peer),
             accepted: yield* journal.peerAuthors(peer),
@@ -567,9 +645,12 @@ const make = Effect.gen(function* () {
 
   const buildView = Effect.gen(function* () {
     const status = yield* SubscriptionRef.get(statusRef);
-    const names = new Map(
-      status.peers.flatMap((peer) => (peer.author === null ? [] : [[peer.author, peer.name]])),
-    );
+    const names = new Map([
+      ...(status.relayed ?? []).map((relayed) => [relayed.author, relayed.name] as const),
+      ...status.peers.flatMap((peer) =>
+        peer.author === null ? [] : [[peer.author, peer.name] as const],
+      ),
+    ]);
     const stored = new Map(
       (yield* journal.grants).map((grant) => [`${grant.peer}\u0000${grant.domain}`, grant.granted]),
     );
@@ -672,6 +753,11 @@ const make = Effect.gen(function* () {
     setGrant: Effect.fn("FleetSync.setGrant")(function* ({ transport: peer, domain, granted }) {
       yield* journal.setGrant({ authority: yield* policy.authority, peer, domain, granted });
       if (domain === FLEET_SECRETS_DOMAIN) yield* secrets.setGrant(peer, granted);
+      // Who is relayed here, and what this machine's statement says, both follow its grants.
+      yield* refreshMembership().pipe(
+        Effect.andThen(publishStatus),
+        Effect.ignoreCause({ log: true }),
+      );
       yield* bumpView;
       yield* wake;
     }, Effect.mapError(toRpcError)),

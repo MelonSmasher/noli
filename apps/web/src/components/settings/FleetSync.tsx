@@ -120,8 +120,8 @@ function UnpairedSourcesText({ peer }: { readonly peer: FleetPeerStatus }) {
       {gt`${plural(
         { count },
         {
-          one: part`${{ machine: peer.name }} has received accounts added on a machine this one is not paired with. A machine shares only what was added on it, so pair this machine with the machine they came from to receive them.`,
-          other: part`${{ machine: peer.name }} has received accounts added on ${{ count }} machines this one is not paired with. A machine shares only what was added on it, so pair this machine with the machines they came from to receive them.`,
+          one: part`${{ machine: peer.name }} has accounts from a machine whose sharing does not reach this one. Update Noli on every machine, or pair this machine with the machine they came from.`,
+          other: part`${{ machine: peer.name }} has accounts from ${{ count }} machines whose sharing does not reach this one. Update Noli on every machine, or pair this machine with the machines they came from.`,
         },
       )}`}
     </p>
@@ -129,8 +129,9 @@ function UnpairedSourcesText({ peer }: { readonly peer: FleetPeerStatus }) {
 }
 
 /**
- * Why this machine has no accounts when a paired machine holds some: they were added on a machine
- * this one is not paired with, and sharing never passes on what a machine received.
+ * Why this machine has no accounts when a paired machine holds some: they came from a machine
+ * whose sharing does not reach this one, because one side runs an older version or this machine
+ * was unpaired from it.
  */
 export function FleetUnpairedAccountsHint({
   environmentId,
@@ -149,8 +150,9 @@ export function FleetUnpairedAccountsHint({
           n={count}
           one={
             <>
-              <Var>{holder.name}</Var> has received accounts added on a machine this one is not
-              paired with. To receive them, pair this machine with the machine they came from in{" "}
+              <Var>{holder.name}</Var> has accounts from a machine whose sharing does not reach this
+              one. To receive them, update Noli on every machine, or pair this machine with the
+              machine they came from in{" "}
               <Link to="/settings/connections" className="underline underline-offset-2">
                 Environments
               </Link>
@@ -158,9 +160,9 @@ export function FleetUnpairedAccountsHint({
             </>
           }
         >
-          <Var>{holder.name}</Var> has received accounts added on <Num>{count}</Num> machines this
-          one is not paired with. To receive them, pair this machine with the machines they came
-          from in{" "}
+          <Var>{holder.name}</Var> has accounts from <Num>{count}</Num> machines whose sharing does
+          not reach this one. To receive them, update Noli on every machine, or pair this machine
+          with the machines they came from in{" "}
           <Link to="/settings/connections" className="underline underline-offset-2">
             Environments
           </Link>

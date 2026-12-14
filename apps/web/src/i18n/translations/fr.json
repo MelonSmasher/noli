@@ -15802,20 +15802,20 @@
   "ef9a0b664f081c98": "En attente de la première synchronisation des réglages.",
   "54a828a16d37dd06": "Réglages synchronisés",
   "f5c87b5c5fb18b76": "Approuver la nouvelle clé",
-  "010f8eaa59d74735": [
+  "7389ee8b2a0057e7": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez donc cette machine avec celle d’où ils viennent pour les recevoir."
+          " a des comptes d’une machine dont le partage n’atteint pas celle-ci. Mettez à jour Noli sur toutes les machines, ou appairez cette machine avec celle d’où ils viennent."
         ],
         "other": [
           ["machine"],
-          " a reçu des comptes ajoutés sur ",
+          " a des comptes de ",
           ["count"],
-          " machines non appairées avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez donc cette machine avec celles d’où ils viennent pour les recevoir."
+          " machines dont le partage n’atteint pas celle-ci. Mettez à jour Noli sur toutes les machines, ou appairez cette machine avec celles d’où ils viennent."
         ]
       }
     ]
@@ -15831,7 +15831,7 @@
   "30744965b7824336": "Désactivé",
   "3ae55cf41a080097": "Toutes les machines",
   "1b4e58dfba10b7cd": ["Toutes les machines sauf ", ["machines"]],
-  "0cf590e2caf10669": {
+  "8732e76cfb302b8a": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15844,7 +15844,7 @@
               "i": 3,
               "v": "v"
             },
-            " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Pour les recevoir, appairez cette machine avec celle d’où ils viennent dans",
+            " a des comptes d’une machine dont le partage n’atteint pas celle-ci. Pour les recevoir, mettez à jour Noli sur toutes les machines, ou appairez cette machine avec celle d’où ils viennent dans",
             " ",
             {
               "t": "Link",
@@ -15859,12 +15859,12 @@
             "i": 2,
             "v": "v"
           },
-          " a reçu des comptes ajoutés sur ",
+          " a des comptes de ",
           {
             "i": 3,
             "v": "n"
           },
-          " machines non appairées avec celle-ci. Pour les recevoir, appairez cette machine avec celles d’où ils viennent dans",
+          " machines dont le partage n’atteint pas celle-ci. Pour les recevoir, mettez à jour Noli sur toutes les machines, ou appairez cette machine avec celles d’où ils viennent dans",
           " ",
           {
             "t": "Link",
@@ -16364,9 +16364,9 @@
   "90cf510e0f6a16f2": "Réglages",
   "5d460607485d6770": "Les réglages que vous partagez entre les machines.",
   "23c65abeefc99805": "Comptes",
-  "8482bc500bccfdc3": "Les comptes de fournisseur ajoutés sur chaque machine, sans leurs connexions. Une machine ne transmet pas les comptes reçus d’une autre.",
+  "6e77e3dccb81f136": "Les comptes de fournisseur que vous avez ajoutés, sans leurs connexions.",
   "ea7e5f102c65dd5c": "Connexions",
-  "dda58031edb3291e": "Connexions Claude, Codex, Antigravity, GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Une machine renouvelle chaque connexion et les autres la suivent. Une machine ne transmet pas les connexions reçues d’une autre.",
+  "ff39c7079c9aafdf": "Connexions Claude, Codex, Antigravity, GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Une machine renouvelle chaque connexion et les autres la suivent.",
   "5c8d06e35dc84672": "Utilisation",
   "90f735d9b5e6a8de": "Tokens et coûts de chaque tour, sans les prompts ni les réponses.",
   "4d3f4841355b39a1": "Partager comptes et réglages",

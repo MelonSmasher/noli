@@ -15773,20 +15773,20 @@
   "ef9a0b664f081c98": "Aguardando a primeira sincronização das configurações.",
   "54a828a16d37dd06": "Configurações sincronizadas",
   "f5c87b5c5fb18b76": "Aprovar chave nova",
-  "010f8eaa59d74735": [
+  "7389ee8b2a0057e7": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " recebeu contas adicionadas em uma máquina que não está pareada com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com a máquina de onde elas vieram para recebê-las."
+          " tem contas de uma máquina cujo compartilhamento não chega a esta. Atualize o Noli em todas as máquinas ou pareie esta máquina com a máquina de onde elas vieram."
         ],
         "other": [
           ["machine"],
-          " recebeu contas adicionadas em ",
+          " tem contas de ",
           ["count"],
-          " máquinas que não estão pareadas com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com as máquinas de onde elas vieram para recebê-las."
+          " máquinas cujo compartilhamento não chega a esta. Atualize o Noli em todas as máquinas ou pareie esta máquina com as máquinas de onde elas vieram."
         ]
       }
     ]
@@ -15802,7 +15802,7 @@
   "30744965b7824336": "Desativado",
   "3ae55cf41a080097": "Todas as máquinas",
   "1b4e58dfba10b7cd": ["Todas as máquinas exceto ", ["machines"]],
-  "0cf590e2caf10669": {
+  "8732e76cfb302b8a": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15815,7 +15815,7 @@
               "i": 3,
               "v": "v"
             },
-            " recebeu contas adicionadas em uma máquina que não está pareada com esta. Para recebê-las, pareie esta máquina com a máquina de onde elas vieram em",
+            " tem contas de uma máquina cujo compartilhamento não chega a esta. Para recebê-las, atualize o Noli em todas as máquinas ou pareie esta máquina com a máquina de onde elas vieram em",
             " ",
             {
               "t": "Link",
@@ -15830,12 +15830,12 @@
             "i": 2,
             "v": "v"
           },
-          " recebeu contas adicionadas em ",
+          " tem contas de ",
           {
             "i": 3,
             "v": "n"
           },
-          " máquinas que não estão pareadas com esta. Para recebê-las, pareie esta máquina com as máquinas de onde elas vieram em",
+          " máquinas cujo compartilhamento não chega a esta. Para recebê-las, atualize o Noli em todas as máquinas ou pareie esta máquina com as máquinas de onde elas vieram em",
           " ",
           {
             "t": "Link",
@@ -16335,9 +16335,9 @@
   "90cf510e0f6a16f2": "Configurações",
   "5d460607485d6770": "Configurações que você compartilha entre as máquinas.",
   "23c65abeefc99805": "Contas",
-  "8482bc500bccfdc3": "As contas de provedor adicionadas em cada máquina, sem os logins. Uma máquina não repassa contas recebidas de outra.",
+  "6e77e3dccb81f136": "As contas de provedor que você adicionou, sem os logins delas.",
   "ea7e5f102c65dd5c": "Logins",
-  "dda58031edb3291e": "Logins do Claude, Codex, Antigravity, GitHub e GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Uma máquina renova cada login e as outras o seguem. Uma máquina não repassa logins recebidos de outra.",
+  "ff39c7079c9aafdf": "Logins do Claude, Codex, Antigravity, GitHub e GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Uma máquina renova cada login e as outras a acompanham.",
   "5c8d06e35dc84672": "Uso",
   "90f735d9b5e6a8de": "Tokens e custos de cada turno, sem prompts nem respostas.",
   "4d3f4841355b39a1": "Compartilhar contas e configurações",
