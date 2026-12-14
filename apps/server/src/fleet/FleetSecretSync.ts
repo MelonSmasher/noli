@@ -647,7 +647,9 @@ const make = Effect.gen(function* () {
     if (Option.isNone(stored)) return false;
     yield* ensureKey(authority);
     const group = authority.group;
-    return yield* sql.withTransaction(
+    // Logged once the transaction stands, so a rolled-back move is never reported.
+    let moved: { readonly from: string; readonly epoch: number } | undefined;
+    const sealed = yield* sql.withTransaction(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
         const barrier = yield* withdrawalOf(group, accountId);
@@ -668,6 +670,7 @@ const make = Effect.gen(function* () {
         }
         // The newest sign-in is the one renewed: the holder could not renew it, so the lease moves.
         if (signedIn && lease.holder !== me && lease.epoch < Number.MAX_SAFE_INTEGER) {
+          moved = { from: lease.holder, epoch: lease.epoch + 1 };
           lease = { ...lease, holder: me, epoch: lease.epoch + 1, grantedMs: now };
         }
         if (lease.holder !== me) return false;
@@ -690,6 +693,14 @@ const make = Effect.gen(function* () {
         return true;
       }),
     );
+    if (moved !== undefined) {
+      yield* Effect.logInfo("A sign-in here took over an account's refresh lease", {
+        accountId,
+        kind,
+        ...moved,
+      });
+    }
+    return sealed;
   });
 
   /** Seals again where the recipients moved, and seals accounts this machine holds but never sealed. */
@@ -1124,6 +1135,12 @@ const make = Effect.gen(function* () {
             }),
             Effect.ensuring(Effect.sync(() => credential.fill(0))),
           );
+          yield* Effect.logInfo("Took over an account's refresh lease", {
+            accountId,
+            kind,
+            from: lease.holder,
+            epoch: claim.epoch,
+          });
           return true;
         }),
       );
