@@ -137,6 +137,7 @@ function DialogPopup({
           "row-start-2 text-popover-foreground",
           variant === "default" && "max-h-full max-w-lg",
           bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
+          showCloseButton && "[--dialog-close-clearance:--spacing(8)]",
           className,
         )}
         data-slot="dialog-popup"
@@ -229,7 +230,11 @@ function DialogFooter({
 function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
-      className={cn("wrap-anywhere font-semibold text-xl leading-snug", className)}
+      className={cn(
+        // Clears the close button here, not on the header: some headers hold full-width inputs.
+        "me-[var(--dialog-close-clearance,0px)] wrap-anywhere font-semibold text-xl leading-snug",
+        className,
+      )}
       data-slot="dialog-title"
       {...props}
     />
