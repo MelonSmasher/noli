@@ -20,7 +20,7 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }
   [data-truncate-marker] { display: none; }
   button[data-type='item'], button[data-type='item']::before { border-radius: 2px; }
-  button[data-type='item']::before { outline-style: dotted !important; }
+  button[data-type='item']:is([data-item-focused='true'], :focus-visible)::before { outline-style: dotted !important; }
   button[data-item-selected='true'] {
     --trees-status-added: var(--instrument-lit-foreground);
     --trees-status-modified: var(--instrument-lit-foreground);

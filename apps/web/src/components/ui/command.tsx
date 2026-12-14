@@ -254,7 +254,10 @@ function CommandItem({
   return (
     <AutocompleteItem
       className={cn(
-        "rounded-lg py-1.5 data-selected:bg-(--contrast-command-selected) data-highlighted:bg-(--instrument-lit) data-highlighted:text-(--instrument-lit-foreground) data-highlighted:[--focus-mark-color:currentColor] data-highlighted:**:text-(--instrument-lit-foreground) [&[data-highlighted][data-selected]]:bg-(--instrument-lit) [&[data-highlighted][data-selected]]:text-(--instrument-lit-foreground)",
+        "rounded-lg py-1.5 data-selected:bg-(--contrast-command-selected)",
+        // Rows whose highlight the palette tracks itself (active given) light only when active.
+        active === undefined &&
+          "data-highlighted:bg-(--instrument-lit) data-highlighted:text-(--instrument-lit-foreground) data-highlighted:[--focus-mark-color:currentColor] data-highlighted:**:text-(--instrument-lit-foreground) [&[data-highlighted][data-selected]]:bg-(--instrument-lit) [&[data-highlighted][data-selected]]:text-(--instrument-lit-foreground)",
         active &&
           "forced-colors:bg-[Highlight]! forced-colors:text-[HighlightText]! forced-colors:forced-color-adjust-none forced-colors:[&_*]:text-[HighlightText]! forced-colors:[&_[data-slot=kbd]]:bg-transparent!",
         active !== undefined &&

@@ -47,9 +47,15 @@ export function sunArc(
   };
 }
 
-// Minute precision, read when the 5-minute tick or a sunrise/sunset boundary wakes the arc, so
-// the sun leaves at sunset with the theme rather than up to 5 minutes later.
-const readSunClock = () => Math.floor(Date.now() / 60_000) * 60_000;
+// The time the arc was last woken (the 5-minute tick, visibility, or a sunrise/sunset boundary).
+// Kept to the second, since sunrise and sunset fall mid-minute, and stable between wakes so
+// useSyncExternalStore sees one snapshot per wake.
+let sunClock = Date.now();
+const readSunClock = () => {
+  // A first mount long after the last wake starts from now, not from a stale wake.
+  if (Date.now() - sunClock >= SUN_CLOCK_MS) sunClock = Date.now();
+  return sunClock;
+};
 
 // Ticks only while mounted and the document is visible; showing the page again catches up.
 function subscribeSunClock(listener: () => void): () => void {
@@ -61,12 +67,16 @@ function subscribeSunClock(listener: () => void): () => void {
         ? undefined
         : window.setTimeout(wake, SUN_CLOCK_MS - (Date.now() % SUN_CLOCK_MS));
   };
-  const wake = () => {
+  const notify = () => {
+    sunClock = Date.now();
     listener();
+  };
+  const wake = () => {
+    notify();
     arm();
   };
   document.addEventListener("visibilitychange", wake);
-  const stopDaylight = subscribeDaylight(listener);
+  const stopDaylight = subscribeDaylight(notify);
   arm();
   return () => {
     document.removeEventListener("visibilitychange", wake);
@@ -85,7 +95,11 @@ export function DayNightArc() {
   if (polar !== null) return null;
 
   const now = new Date(clock);
-  const arc = sunArc(now.getHours() * 60 + now.getMinutes(), sunrise, sunset);
+  const arc = sunArc(
+    now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60,
+    sunrise,
+    sunset,
+  );
   const sun = arc.sun === null ? null : arc.dots[arc.sun];
   const duration = formatDuration(arc.untilNext * 60_000, m);
   const width = SUN_ARC_CELLS * BRAILLE_CELL.width;
