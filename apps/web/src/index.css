@@ -2064,9 +2064,10 @@ body {
 
 /* A plain label tooltip (text, maybe a key hint) is inverse video in mono. Tooltips that carry
    their own coloured content keep the popover surface, so nothing inside them turns invisible. */
-[data-slot="tooltip-popup"]:not(.dropdown-glass, .font-mono):has(
-    > [data-slot="tooltip-viewport"]:not(
-      :has(:not([data-slot="kbd"], [data-slot="kbd"] *, [data-slot="kbd-group"]))
+[data-slot="tooltip-popup"]:not(.dropdown-glass, .font-mono):not(
+    :has(
+      [data-slot="tooltip-viewport"]
+        :not([data-slot="kbd"], [data-slot="kbd"] *, [data-slot="kbd-group"])
     )
   ) {
   border-color: var(--foreground);
