@@ -47,8 +47,6 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
-  CircleDashedIcon,
-  CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
@@ -64,12 +62,15 @@ import {
   XIcon,
 } from "lucide-react";
 import { GhostIcon } from "../brand/GhostIcon";
+import { WaitingIcon } from "../brand/WaitingIcon";
+import { BrailleSpinner } from "../motion/BrailleSpinner";
 import {
   memo,
   Fragment,
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentPropsWithoutRef,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -657,10 +658,14 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   ),
 };
 
+function RunningSpinner(props: ComponentPropsWithoutRef<"svg">) {
+  return <BrailleSpinner running {...props} />;
+}
+
 const TOP_STATUS_ICONS = {
   connection: UnplugIcon,
-  working: CircleDashedIcon,
-  waiting: CircleDotDashedIcon,
+  working: RunningSpinner,
+  waiting: WaitingIcon,
   input: MessageCircleQuestionIcon,
   request: UserRoundIcon,
   approval: ShieldQuestionIcon,
