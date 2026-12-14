@@ -75,6 +75,8 @@ function subscribeSunClock(listener: () => void): () => void {
     notify();
     arm();
   };
+  // A newly mounted arc starts from now, not from the last wake of an earlier mount.
+  sunClock = Date.now();
   document.addEventListener("visibilitychange", wake);
   const stopDaylight = subscribeDaylight(notify);
   arm();

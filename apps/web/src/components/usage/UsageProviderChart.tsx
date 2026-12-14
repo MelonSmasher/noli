@@ -217,6 +217,12 @@ function UsageChartPlot({
   // The pointer's x as a fraction of the plot, so a period change re-derives the hovered bucket.
   const [hoverFraction, setHoverFraction] = useState<number | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
+  // The guide sits on the middle of the dot column under the pointer, the column the tooltip reads.
+  const hoverGuideFraction = (fraction: number) => {
+    const columns = sparklineColumnCount(size.width, size.height, CHART_ROWS);
+    if (columns <= 0) return (Math.floor(fraction * periods.length) + 0.5) / periods.length;
+    return (Math.min(columns - 1, Math.floor(fraction * columns)) + 0.5) / columns;
+  };
   // The period the dot column under the pointer draws, from the same mapping the sparkline uses.
   const drawnPeriodAt = (fraction: number, columns: number) => {
     if (columns <= 0) return Math.min(periods.length - 1, Math.floor(fraction * periods.length));
@@ -329,7 +335,7 @@ function UsageChartPlot({
         <span
           aria-hidden
           className="pointer-events-none absolute inset-y-0 border-l border-dotted border-muted-foreground"
-          style={{ left: `${((hoverIndex + 0.5) / periods.length) * 100}%` }}
+          style={{ left: `${hoverGuideFraction(hoverFraction ?? 0) * 100}%` }}
         />
       )}
 
