@@ -267,13 +267,21 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
               .set(rotated)
               .pipe(Effect.mapError(transient("Could not save the renewed sign-in in the vault."))),
           ),
+          Effect.tap(() =>
+            Effect.logInfo("Renewed an account's sign-in", { accountId, kind: harness.kind }),
+          ),
           Effect.as({ _tag: "rotated" } satisfies Attempt),
           // Marked inside the uninterruptible part: a follower stopped after remembering the
           // refused record would leave the account looking ready to the one that replaces it.
           Effect.catchIf(
             (error) => error.reason === "rejected",
             (error) =>
-              markSignedOut(accountId, error.detail).pipe(
+              Effect.logWarning("An account's sign-in was refused; it needs a new sign-in", {
+                accountId,
+                kind: harness.kind,
+                detail: error.detail,
+              }).pipe(
+                Effect.andThen(markSignedOut(accountId, error.detail)),
                 Effect.andThen(Effect.sync(() => refused.set(accountId, credential))),
                 Effect.as({ _tag: "rejected", detail: error.detail } satisfies Attempt),
               ),
