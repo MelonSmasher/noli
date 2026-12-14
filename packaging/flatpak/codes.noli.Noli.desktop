@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Noli
+Comment=Desktop app for coding agents, on this machine and paired ones
+Exec=noli-desktop %U
+Icon=codes.noli.Noli
+Terminal=false
+Categories=Development;
+MimeType=x-scheme-handler/noli;
+StartupWMClass=codes.noli.Noli

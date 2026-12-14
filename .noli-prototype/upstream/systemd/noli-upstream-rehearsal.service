@@ -1,0 +1,11 @@
+[Unit]
+Description=Rehearse the newest upstream nightly merge (Noli, UPSTREAM.md section 3)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# The main checkout; adjust when installing.
+WorkingDirectory=%h/Developer/github.com/melonsmasher/noli-t3-prototype
+ExecStart=/usr/bin/env bash -lc 'source .noli-prototype/env.sh && exec node scripts/upstream-sync.ts --rehearse latest'
+Nice=10

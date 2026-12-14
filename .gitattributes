@@ -1,15 +1,16 @@
-# Every text file is committed with LF and is checked out with LF on every
-# platform. Git for Windows otherwise converts text to CRLF on checkout, and
-# the build reads several files byte for byte: check:windows failed on the
-# bundled benchmark artifact's SHA-256, then on MOBILE_C_ABI, which
-# noli-client-mobile parses as a const at compile time.
+# git autocrlf=true converts LF to CRLF on Windows, causing issues with oxfmt
 * text=auto eol=lf
-
-# Files whose exact bytes a digest or signature pins are never converted,
-# on checkout or on commit.
-crates/noli-gateway/src/benchmarks/bundled/models.json -text
-crates/noli-forge/tests/fixtures/attestations/** -text
-
-# Unified-diff context prefixes intentionally precede tabs and blank lines.
-# Preserve pinned patch bytes; validate added source with git apply --whitespace=error.
-scripts/native-client-fixtures/*.patch -text whitespace=-blank-at-eol,-space-before-tab
+# Batch files need CRLF for cmd.exe to parse them reliably.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# GitHub's, Linear's and Expo's GraphQL schemas and the operations graphqlgen writes from them.
+packages/source-control-github/schema/** linguist-generated
+packages/issue-tracker-linear/schema/** linguist-generated
+apps/server/schema/** linguist-generated
+**/*.graphql.ts linguist-generated
+# Noli source kept byte-for-byte for the port, and the git bundle that restores its branch.
+.noli-prototype/reference/** -text linguist-vendored
+*.bundle binary
+# Benchmark data whose exact bytes a digest and signature pin (port plan §6.5): never converted.
+apps/server/src/routing/benchmarks/bundled/models.json -text
+apps/server/src/routing/benchmarks/bundled/provenance.json -text

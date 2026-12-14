@@ -1,0 +1,170 @@
+import {
+  EventId,
+  MessageId,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2ThreadStreamItem,
+  RunId,
+} from "@noli/contracts";
+import { expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import { TestClock } from "effect/testing";
+
+import {
+  followLinkedThread,
+  LINKED_THREAD_RETRY_MS,
+  type LinkedThreadView,
+} from "./linkedThread.ts";
+import { v2Now, v2Projection } from "./state/orchestrationV2TestFixtures.ts";
+
+const snapshot = (
+  snapshotSequence: number,
+  historyCursor: string | null = null,
+): OrchestrationV2ThreadStreamItem => ({
+  kind: "snapshot",
+  snapshotSequence,
+  projection: v2Projection,
+  historyCursor,
+  hasMoreHistory: historyCursor !== null,
+});
+
+const retitled = (sequence: number, title: string): OrchestrationV2ThreadStreamItem => ({
+  kind: "event",
+  sequence,
+  event: {
+    id: EventId.make(`event:${sequence}`),
+    type: "thread.metadata-updated",
+    threadId: v2Projection.thread.id,
+    occurredAt: v2Now,
+    payload: { ...v2Projection.thread, title },
+  },
+});
+
+const failure = (reason: string) => ({ _tag: "PeerLinkThreadReadError", reason });
+const titleOf = (view: LinkedThreadView) => view.thread.projection?.thread.title ?? null;
+
+it.effect("keeps what it read while a linked environment is out of reach, and asks it again", () =>
+  Effect.gen(function* () {
+    const attempts = [
+      Stream.make(snapshot(1), retitled(2, "Renamed")).pipe(
+        Stream.concat(Stream.fail(failure("unreachable"))),
+      ),
+      Stream.make(snapshot(5)).pipe(Stream.concat(Stream.fail(failure("expired")))),
+    ];
+    let opened = 0;
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    const following = yield* followLinkedThread({
+      items: Stream.suspend(() => attempts[opened++]!),
+      historyPage: () => Effect.die("unused"),
+    }).pipe(
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.flip,
+      Effect.forkChild,
+    );
+
+    expect(titleOf(yield* Queue.take(views))).toBe(v2Projection.thread.title);
+    expect(titleOf(yield* Queue.take(views))).toBe("Renamed");
+    // Out of reach: the thread stays as read, with the reason beside it.
+    const waiting = yield* Queue.take(views);
+    expect([titleOf(waiting), waiting.error]).toEqual(["Renamed", failure("unreachable")]);
+    expect(opened).toBe(1);
+
+    yield* TestClock.adjust(LINKED_THREAD_RETRY_MS);
+    // It answers again: its snapshot replaces the thread and clears the reason.
+    const back = yield* Queue.take(views);
+    expect([titleOf(back), back.error, back.thread.sequence]).toEqual([
+      v2Projection.thread.title,
+      null,
+      5,
+    ]);
+    // A link that expired cannot come back by waiting, so the stream ends with it.
+    expect(yield* Fiber.join(following)).toEqual(failure("expired"));
+    expect(opened).toBe(2);
+  }),
+);
+
+it.effect("loads the turns before a snapshot's window once per request", () =>
+  Effect.gen(function* () {
+    const asked: string[] = [];
+    const page: OrchestrationV2ThreadHistoryPage = {
+      snapshotSequence: 1,
+      items: [],
+      nextCursor: null,
+      hasMoreHistory: false,
+    };
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    yield* followLinkedThread({
+      items: Stream.make(snapshot(1, "cursor-1")).pipe(Stream.concat(Stream.never)),
+      historyPage: (cursor) =>
+        Effect.sync(() => {
+          asked.push(cursor);
+          return page;
+        }),
+    }).pipe(
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.forkScoped,
+    );
+
+    const shown = yield* Queue.take(views);
+    expect(shown.thread.historyCursor).toBe("cursor-1");
+    shown.loadEarlier();
+    // A second tap while the page loads asks for nothing more.
+    shown.loadEarlier();
+    expect((yield* Queue.take(views)).history).toEqual({ loading: true, failed: false });
+    const loaded = yield* Queue.take(views);
+    expect([loaded.history.loading, loaded.thread.historyCursor]).toEqual([false, null]);
+    // Nothing is left to load.
+    loaded.loadEarlier();
+    expect(asked).toEqual(["cursor-1"]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("preserves older loaded messages across a same-sequence linked snapshot refresh", () =>
+  Effect.gen(function* () {
+    const olderMessage: OrchestrationV2ConversationMessage = {
+      id: MessageId.make("msg-older"),
+      threadId: v2Projection.thread.id,
+      runId: RunId.make("run-older"),
+      nodeId: null,
+      role: "assistant",
+      text: "Earlier reply",
+      streaming: false,
+      attachments: [],
+      createdBy: "agent",
+      creationSource: "provider",
+      createdAt: v2Now,
+      updatedAt: v2Now,
+    };
+    const page: OrchestrationV2ThreadHistoryPage = {
+      snapshotSequence: 1,
+      items: [],
+      messages: [olderMessage],
+      nextCursor: null,
+      hasMoreHistory: false,
+    };
+    const items = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
+    const views = yield* Queue.unbounded<LinkedThreadView>();
+    yield* followLinkedThread({
+      items: Stream.fromQueue(items),
+      historyPage: () => Effect.succeed(page),
+    }).pipe(
+      Stream.runForEach((view) => Queue.offer(views, view)),
+      Effect.forkScoped,
+    );
+
+    yield* Queue.offer(items, snapshot(1, "cursor-1"));
+    const first = yield* Queue.take(views);
+    first.loadEarlier();
+    yield* Queue.take(views); // loading: true
+    const loaded = yield* Queue.take(views);
+    expect(loaded.thread.projection?.messages.some((m) => m.id === olderMessage.id)).toBe(true);
+
+    // Same-sequence snapshot refresh merges previously loaded history including messages.
+    yield* Queue.offer(items, snapshot(1, "cursor-1"));
+    const refreshed = yield* Queue.take(views);
+    expect(refreshed.thread.projection?.messages.some((m) => m.id === olderMessage.id)).toBe(true);
+  }).pipe(Effect.scoped),
+);

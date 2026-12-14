@@ -1,0 +1,87 @@
+{
+  "currentVersion": "1.0.0",
+  "githubRelease": {
+    "assets": [
+      {
+        "browser_download_url": "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/Noli_2.0.0_aarch64.app.tar.gz",
+        "name": "Noli_2.0.0_aarch64.app.tar.gz",
+        "size": 200,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/Noli_2.0.0_amd64.AppImage",
+        "name": "Noli_2.0.0_amd64.AppImage",
+        "size": 200,
+        "state": "uploaded"
+      },
+      {
+        "browser_download_url": "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/noli-updater.json",
+        "name": "noli-updater.json",
+        "size": 1770,
+        "state": "uploaded"
+      }
+    ],
+    "draft": false,
+    "html_url": "https://github.com/MelonSmasher/noli/releases/tag/v2.0.0",
+    "ignored_field": true,
+    "prerelease": false,
+    "published_at": "2026-01-01T00:00:00Z",
+    "tag_name": "v2.0.0"
+  },
+  "manifest": "{\n  \"version\": \"2.0.0\",\n  \"notes\": \"https://github.com/MelonSmasher/noli/releases/tag/v2.0.0\",\n  \"pub_date\": \"2026-01-01T00:00:00Z\",\n  \"platforms\": {\n    \"darwin-aarch64-app\": {\n      \"url\": \"https://github.com/MelonSmasher/noli/releases/download/v2.0.0/Noli_2.0.0_aarch64.app.tar.gz\",\n      \"signature\": \"dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTUjJzYlAvVmwvc0h2WHBQQm5nSXNWNmdGR203eWtMV1JxaGxjbVZNK0MrRk9NdVJTWjBkY0U1bEFmR1EyOU5yZTFMcmNNK2FTY0RpUWkwNzF2bHZobC9ZbHU3d2xGb3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzAwMDAwMDAwCWZpbGU6Tm9saV8yLjAuMF9hYXJjaDY0LmFwcC50YXIuZ3oJdmVyc2lvbjoyLjAuMApFVUJaK0VCelQ4WC91Z3dpRldnRDc4VjNObG43ajNkTVk2MmpiUXdXb1ZHNXRLOGdmVzhLQ1pPYldBUGdsZFN3QzJITkMzbmlqeGxRR1V0M0ZsVGJEdz09Cg==\",\n      \"name\": \"Noli_2.0.0_aarch64.app.tar.gz\",\n      \"size\": 200,\n      \"sha256\": \"cc9ea8225908d3bc84ec834062acc74882b066447803c9dda8ac876b4200316b\"\n    },\n    \"linux-x86_64-appimage\": {\n      \"url\": \"https://github.com/MelonSmasher/noli/releases/download/v2.0.0/Noli_2.0.0_amd64.AppImage\",\n      \"signature\": \"dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTUjJzYlAvVmwvc0FabXBlU1BKdE5yem1yYWZLYlE5dzUyVW5jNU5jWWpSaGtyeUNQWCtvNWtzK3NLSmNEc1Y5Mlg1WkV3dVFBV1lBSjJScm1NaGpOcEprNXJYV2VsYUFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzAwMDAwMDAwCWZpbGU6Tm9saV8yLjAuMF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjIuMC4wClpYTG1RR0trS09CcThpTVpkRzUvUkpCdmJrdmZ3WEo4bCsyZ0dCd1pKN0RqWE0yZDNTalZpb2R5cmVrZ0xuOEZEYzU0c1hYcFd1aFJBQlh2V2ROZkJBPT0K\",\n      \"name\": \"Noli_2.0.0_amd64.AppImage\",\n      \"size\": 200,\n      \"sha256\": \"207904ee7df9c6c2d920c86990403215cf439dcf4ffdf3bfd409c4eab4ddccb9\"\n    }\n  },\n  \"noli\": {\n    \"schema\": 1,\n    \"repository\": \"MelonSmasher/noli\",\n    \"tag\": \"v2.0.0\",\n    \"channel\": \"stable\"\n  }\n}\n",
+  "manifestUrl": "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/noli-updater.json",
+  "offers": [
+    {
+      "offerId": "d98358c1bf9453a906fe279dc7d328e4",
+      "payloadBase64": "H4sOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tng5+71AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6O/2AgkQFx4lLDM6QUhPVl1ka3J5gIeOlZyjqrG4v8bN1Nvi6fD3AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4BAsSGSAnLjU8Q0pRWF9mbXR7gomQl56lrLO6wcjP1t3k6/L5BQwTGiEoLzY9REtSWWBnbnV8g4o=",
+      "rawManifest": {
+        "noli": {
+          "channel": "stable",
+          "repository": "MelonSmasher/noli",
+          "schema": 1,
+          "tag": "v2.0.0"
+        },
+        "notes": "https://github.com/MelonSmasher/noli/releases/tag/v2.0.0",
+        "platforms": {
+          "darwin-aarch64-app": {
+            "name": "Noli_2.0.0_aarch64.app.tar.gz",
+            "sha256": "cc9ea8225908d3bc84ec834062acc74882b066447803c9dda8ac876b4200316b",
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTUjJzYlAvVmwvc0h2WHBQQm5nSXNWNmdGR203eWtMV1JxaGxjbVZNK0MrRk9NdVJTWjBkY0U1bEFmR1EyOU5yZTFMcmNNK2FTY0RpUWkwNzF2bHZobC9ZbHU3d2xGb3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzAwMDAwMDAwCWZpbGU6Tm9saV8yLjAuMF9hYXJjaDY0LmFwcC50YXIuZ3oJdmVyc2lvbjoyLjAuMApFVUJaK0VCelQ4WC91Z3dpRldnRDc4VjNObG43ajNkTVk2MmpiUXdXb1ZHNXRLOGdmVzhLQ1pPYldBUGdsZFN3QzJITkMzbmlqeGxRR1V0M0ZsVGJEdz09Cg==",
+            "size": 200,
+            "url": "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/Noli_2.0.0_aarch64.app.tar.gz"
+          }
+        },
+        "pub_date": "2026-01-01T00:00:00Z",
+        "version": "2.0.0"
+      },
+      "target": "darwin-aarch64-app"
+    },
+    {
+      "offerId": "a2b85c22a89d01866efce719f7825517",
+      "payloadBase64": "f0VMRgIBKjFBSQJNVFtiaXB3PgCMk5qhqK+2vcTL0tng5+71AQgPFh0kKzI5QEdOVVxjanF4f4aNlJuiqbC3vsXM09rh6O/2AgkQFx4lLDM6QUhPVl1ka3J5gIeOlZyjqrG4v8bN1Nvi6fD3AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dzj6vH4BAsSGSAnLjU8Q0pRWF9mbXR7gomQl56lrLO6wcjP1t3k6/L5BQwTGiEoLzY9REtSWWBnbnV8g4o=",
+      "rawManifest": {
+        "noli": {
+          "channel": "stable",
+          "repository": "MelonSmasher/noli",
+          "schema": 1,
+          "tag": "v2.0.0"
+        },
+        "notes": "https://github.com/MelonSmasher/noli/releases/tag/v2.0.0",
+        "platforms": {
+          "linux-x86_64-appimage": {
+            "name": "Noli_2.0.0_amd64.AppImage",
+            "sha256": "207904ee7df9c6c2d920c86990403215cf439dcf4ffdf3bfd409c4eab4ddccb9",
+            "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTUjJzYlAvVmwvc0FabXBlU1BKdE5yem1yYWZLYlE5dzUyVW5jNU5jWWpSaGtyeUNQWCtvNWtzK3NLSmNEc1Y5Mlg1WkV3dVFBV1lBSjJScm1NaGpOcEprNXJYV2VsYUFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzAwMDAwMDAwCWZpbGU6Tm9saV8yLjAuMF9hbWQ2NC5BcHBJbWFnZQl2ZXJzaW9uOjIuMC4wClpYTG1RR0trS09CcThpTVpkRzUvUkpCdmJrdmZ3WEo4bCsyZ0dCd1pKN0RqWE0yZDNTalZpb2R5cmVrZ0xuOEZEYzU0c1hYcFd1aFJBQlh2V2ROZkJBPT0K",
+            "size": 200,
+            "url": "https://github.com/MelonSmasher/noli/releases/download/v2.0.0/Noli_2.0.0_amd64.AppImage"
+          }
+        },
+        "pub_date": "2026-01-01T00:00:00Z",
+        "version": "2.0.0"
+      },
+      "target": "linux-x86_64-appimage"
+    }
+  ],
+  "publicKey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIwN0Y1OUZEQ0ZDNkRBOTEKUldTUjJzYlAvVmwvc0JMQjJDbVFtV3BmNC9QUjdFN1RFOEx2NUltYlhlc1MrbjFML1AzWXpnZUcK",
+  "source": "noli:crates/noli-update-manifest (origin/staging) with minisign 0.9; generated once"
+}

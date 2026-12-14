@@ -1,0 +1,301 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  AuthAccessWriteScope,
+  type EnvironmentId,
+  type MeshCommand,
+  type MeshPairedServer,
+  type MeshStatus,
+} from "@noli/contracts";
+import { AsyncResult } from "effect/reactivity";
+import { T, useGT } from "gt-react";
+import type { ReactNode } from "react";
+
+import { ensureLocalApi } from "~/localApi";
+import { MeshSshAliases } from "~/mesh/MeshSshAliases";
+import {
+  MeshControllerPresenceText,
+  MeshServerMachineIcon,
+  MeshServerPresenceText,
+} from "~/mesh/MeshPresenceText";
+import { useMeshPresence, useMeshServerEnvironments } from "~/mesh/presence";
+import { meshControllerPresence } from "~/mesh/presence.logic";
+import { meshStatusAtomFor } from "~/mesh/state";
+import {
+  MeshPairingRequests,
+  MeshPeerRows,
+  useDescribeMeshState,
+  useMeshCommand,
+} from "~/mesh/MeshPairingRows";
+import { meshRequestUpdate, meshServerUpdatesAtom } from "~/mesh/updates";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
+import { Button } from "../ui/button";
+import { MeshServerUpdateText, meshUpdateOffered, useMeshServerUpdate } from "./MeshServerUpdate";
+import { FleetConflictRows, FleetPeerSync } from "./FleetSync";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
+
+function PairedServerRow({
+  status,
+  server,
+  update,
+  control,
+}: {
+  readonly status: MeshStatus;
+  readonly server: MeshPairedServer;
+  readonly update?: ReactNode;
+  readonly control: ReactNode;
+}) {
+  const presence = useMeshPresence();
+  const environment = useMeshServerEnvironments().get(server.instanceId);
+  return (
+    <SettingsRow
+      title={
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <MeshServerMachineIcon environment={environment} />
+          {server.name}
+        </span>
+      }
+      description={
+        <MeshServerPresenceText
+          status={status}
+          presence={presence}
+          instanceId={server.instanceId}
+          environment={environment}
+        />
+      }
+      status={
+        <>
+          {update}
+          <FleetPeerSync transport={`server.${server.instanceId}`} />
+        </>
+      }
+      control={control}
+    />
+  );
+}
+
+/** Paired servers, with Update for each that can update itself when this session may ask. */
+function PairedServers({
+  status,
+  forget,
+}: {
+  readonly status: MeshStatus;
+  readonly forget: (server: MeshPairedServer) => ReactNode;
+}) {
+  const environmentId = usePrimaryEnvironmentId();
+  const allowed = useAtomValue(meshRequestUpdate.permissionAtom(environmentId));
+  if (environmentId === null || !allowed) {
+    return status.servers.map((server) => (
+      <PairedServerRow
+        key={server.instanceId}
+        status={status}
+        server={server}
+        control={forget(server)}
+      />
+    ));
+  }
+  return <UpdatablePairedServers environmentId={environmentId} status={status} forget={forget} />;
+}
+
+function UpdatablePairedServers({
+  environmentId,
+  status,
+  forget,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly status: MeshStatus;
+  readonly forget: (server: MeshPairedServer) => ReactNode;
+}) {
+  const gt = useGT();
+  const servers = status.servers;
+  const updates = useAtomValue(
+    meshServerUpdatesAtom(
+      environmentId,
+      servers.map((server) => server.instanceId),
+    ),
+  );
+  const { start, pending, failures } = useMeshServerUpdate(environmentId);
+  const offered = updates.filter((entry) => meshUpdateOffered(entry.result));
+  return (
+    <>
+      {offered.length > 1 ? (
+        <SettingsRow
+          title={gt`Paired servers`}
+          description={gt`Update every paired server that has a newer Noli.`}
+          control={
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() => void start(offered.map((entry) => entry.instanceId))}
+            >
+              {gt`Update all`}
+            </Button>
+          }
+        />
+      ) : null}
+      {servers.map((server) => {
+        const result = updates.find((entry) => entry.instanceId === server.instanceId)?.result;
+        const failure = failures[server.instanceId];
+        return (
+          <PairedServerRow
+            key={server.instanceId}
+            status={status}
+            server={server}
+            update={
+              result === undefined && failure === undefined ? undefined : (
+                <>
+                  {result === undefined ? null : <MeshServerUpdateText result={result} />}
+                  {failure === undefined ? null : (
+                    <span role="alert" className="block text-destructive">
+                      {failure}
+                    </span>
+                  )}
+                </>
+              )
+            }
+            control={
+              <div className="flex flex-wrap justify-end gap-2">
+                {result !== undefined && meshUpdateOffered(result) ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => void start([server.instanceId])}
+                  >
+                    {gt({ context: "verb, installs a newer version" })`Update`}
+                  </Button>
+                ) : null}
+                {forget(server)}
+              </div>
+            }
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * Pairing is the whole of access: the two people compare the emoji, the server approves, and
+ * the paired device needs no code or sign-in after that.
+ */
+export function MeshSettings() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const status = AsyncResult.getOrElse(
+    useAtomValue(meshStatusAtomFor(primaryEnvironmentId)),
+    () => null,
+  );
+  const canManage = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const presence = useMeshPresence();
+  const { pending, failure, run } = useMeshCommand();
+  const describeState = useDescribeMeshState();
+  const disabled = pending || !canManage;
+  const action = (label: string, command: MeshCommand, destructive = false) => (
+    <Button
+      size="sm"
+      variant={destructive ? "destructive-outline" : "outline"}
+      disabled={disabled}
+      onClick={() => void run(command)}
+    >
+      {label}
+    </Button>
+  );
+
+  if (status === null || !status.available) {
+    return (
+      <SettingsSection {...setting("connections-mesh")}>
+        <SettingsRow
+          title={gt`Noli Mesh`}
+          description={
+            status === null
+              ? gt`Checking Noli Mesh…`
+              : gt`The Noli Mesh helper is not running on this machine.`
+          }
+        />
+      </SettingsSection>
+    );
+  }
+
+  const authUrl = status.authUrl;
+
+  return (
+    <SettingsSection
+      {...setting("connections-mesh")}
+      description={gt`The only way this app reaches another machine. Nothing is reachable until you pair.`}
+    >
+      <SettingsRow
+        title={gt`This machine`}
+        description={describeState(status)}
+        status={
+          failure ? (
+            <span role="alert" className="block text-destructive">
+              {failure}
+            </span>
+          ) : null
+        }
+        control={
+          <div className="flex flex-wrap justify-end gap-2">
+            {status.state === "needs_login" && authUrl !== null ? (
+              <Button size="sm" onClick={() => void ensureLocalApi().shell.openExternal(authUrl)}>
+                <T>Sign in</T>
+              </Button>
+            ) : null}
+            {status.state === "online" ? action(gt`Find machines`, { _tag: "discover" }) : null}
+            {status.enabled
+              ? action(gt`Turn off`, { _tag: "disconnect" })
+              : action(gt`Turn on`, { _tag: "connect" })}
+          </div>
+        }
+      />
+      <MeshPairingRequests
+        status={status}
+        action={action}
+        canReview={canManage}
+        buttonSize="sm"
+        row={SettingsRow}
+      />
+      <PairedServers
+        status={status}
+        forget={(server) =>
+          action(gt`Forget`, { _tag: "forgetServer", instanceId: server.instanceId }, true)
+        }
+      />
+      {status.servers.length > 0 ? (
+        <MeshSshAliases servers={status.servers} canManage={canManage} />
+      ) : null}
+      {status.controllers.map((controller) => (
+        <SettingsRow
+          key={controller.controllerId}
+          title={controller.name}
+          description={
+            controller.role === "control_fleet_sync"
+              ? gt`Full control. It can use this machine and sync with it.`
+              : controller.role === "control"
+                ? gt`Full control. It can use this machine.`
+                : gt`Chat only. No terminals, files, previews or SSH on this machine.`
+          }
+          status={
+            <>
+              <MeshControllerPresenceText
+                device={meshControllerPresence(status, presence, controller.controllerId)}
+              />
+              {controller.role === "control_fleet_sync" ? (
+                <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+              ) : null}
+            </>
+          }
+          control={action(
+            gt`Revoke`,
+            { _tag: "revokeController", controllerId: controller.controllerId },
+            true,
+          )}
+        />
+      ))}
+      <FleetConflictRows />
+      <MeshPeerRows status={status} action={action} row={SettingsRow} />
+    </SettingsSection>
+  );
+}

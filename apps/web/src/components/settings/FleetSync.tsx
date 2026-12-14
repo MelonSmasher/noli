@@ -1,0 +1,217 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  type EnvironmentId,
+  type FleetDesiredValue,
+  type FleetPeerStatus,
+  type FleetView,
+} from "@noli/contracts";
+import { useGT } from "gt-react";
+import { useState } from "react";
+
+import { fleet } from "~/mesh/fleet";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { RelativeTime } from "../RelativeTime";
+import { Button } from "../ui/button";
+import { usePrimaryEnvironmentId } from "~/state/environments";
+import { fleetConflictRowId, useFleetView } from "./FleetScopeMarker";
+import { MeshSharing } from "./MeshSharing";
+import { SettingsRow } from "./settingsLayout";
+
+function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
+  const gt = useGT();
+  switch (peer.problem) {
+    case "key_changed":
+      return gt`Its fleet key changed. Approve the new key to keep syncing.`;
+    case "not_allowed":
+      // A server chose that when it approved this machine; here the choice was this machine's.
+      return peer.direction === "server"
+        ? gt`To share with it, pair again and choose "Full control and sharing" on that machine.`
+        : gt`It does not share its settings with this machine.`;
+    case "probe_failed":
+      return gt`It needs a newer Noli to share settings.`;
+    case "group_mismatch":
+      return gt`It belongs to a different fleet.`;
+    case "recovering":
+      return gt`It is recovering its shared settings.`;
+    case "unreachable":
+      return gt`Offline. Settings sync once it is back.`;
+    case "invalid":
+      return gt`The last sync failed. It retries on the next change.`;
+    case "not_member":
+      return gt`Not sharing settings yet.`;
+    case null:
+      return peer.lastExchangeMs === null ? (
+        gt`Waiting for the first settings sync.`
+      ) : (
+        <>
+          {gt`Settings synced`}{" "}
+          <RelativeTime timestamp={new Date(peer.lastExchangeMs).toISOString()} />
+        </>
+      );
+  }
+}
+
+/** The sync line and the sharing switches for one paired machine, once it is a fleet peer. */
+export function FleetPeerSync({ transport }: { readonly transport: string }) {
+  const environmentId = usePrimaryEnvironmentId();
+  const view = useFleetView(environmentId);
+  if (environmentId === null || view === null) return null;
+  return <PeerSync environmentId={environmentId} view={view} transport={transport} />;
+}
+
+/** Conflicts between machines' choices, as rows under Noli Mesh. */
+export function FleetConflictRows() {
+  const environmentId = usePrimaryEnvironmentId();
+  const view = useFleetView(environmentId);
+  if (environmentId === null || view === null) return null;
+  return <FleetConflicts environmentId={environmentId} view={view} />;
+}
+
+function PeerSync({
+  environmentId,
+  view,
+  transport,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly view: FleetView;
+  readonly transport: string;
+}) {
+  const gt = useGT();
+  const canApprove = useAtomValue(fleet.approveKey.permissionAtom(environmentId));
+  const approveKey = useAtomCommand(fleet.approveKey);
+  const [pending, setPending] = useState(false);
+  const peer = view.status.peers.find((candidate) => candidate.transport === transport);
+  if (peer === undefined) return null;
+  const run = async (action: () => Promise<unknown>) => {
+    setPending(true);
+    await action();
+    setPending(false);
+  };
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span>
+          <PeerSyncText peer={peer} />
+        </span>
+        {peer.problem === "key_changed" && canApprove ? (
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={pending}
+            onClick={() => void run(() => approveKey({ environmentId, input: { transport } }))}
+          >
+            {gt`Approve new key`}
+          </Button>
+        ) : null}
+      </div>
+      <MeshSharing environmentId={environmentId} view={view} transport={transport} />
+    </>
+  );
+}
+
+const valueLabel = (desired: FleetDesiredValue, gt: ReturnType<typeof useGT>) => {
+  if (desired.mode === "default") return gt`The default`;
+  if (desired.mode === "inherit") return gt`The shared value`;
+  if (typeof desired.value === "boolean") return desired.value ? gt`On` : gt`Off`;
+  const text = typeof desired.value === "string" ? desired.value : JSON.stringify(desired.value);
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+};
+
+const TARGETS_PREFIX = "targets/";
+
+/** A machine list chosen for a setting: every machine, or every machine but those it skips. */
+const targetsLabel = (
+  desired: FleetDesiredValue,
+  machineName: (author: string) => string,
+  gt: ReturnType<typeof useGT>,
+) => {
+  const value: unknown = desired.mode === "set" ? desired.value : null;
+  const except =
+    typeof value === "object" && value !== null && "except" in value && Array.isArray(value.except)
+      ? value.except.filter((author): author is string => typeof author === "string")
+      : [];
+  return except.length === 0
+    ? gt`Every machine`
+    : gt`Every machine except ${{ machines: except.map(machineName).join(", ") }}`;
+};
+
+/** Machines that chose different values; the lower layer stays in effect until one is picked. */
+function FleetConflicts({
+  environmentId,
+  view,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly view: FleetView;
+}) {
+  const gt = useGT();
+  const canResolve = useAtomValue(fleet.resolveConflict.permissionAtom(environmentId));
+  const resolve = useAtomCommand(fleet.resolveConflict);
+  const [pending, setPending] = useState(false);
+  const peerNames = new Map(
+    view.status.peers.flatMap((peer) => (peer.author === null ? [] : [[peer.author, peer.name]])),
+  );
+  const machineName = (author: string) =>
+    author === view.author ? gt`This machine` : (peerNames.get(author) ?? author);
+  return view.conflicts.map((conflict) => {
+    const targetsOf = conflict.setting.startsWith(TARGETS_PREFIX)
+      ? conflict.setting.slice(TARGETS_PREFIX.length)
+      : null;
+    return (
+      <SettingsRow
+        key={`${conflict.scope}:${conflict.setting}`}
+        id={fleetConflictRowId(conflict)}
+        title={
+          targetsOf === null
+            ? gt`Machines disagree on ${{ setting: conflict.setting }}`
+            : gt`Machines disagree on which machines use ${{ setting: targetsOf }}`
+        }
+        description={
+          conflict.scope === "fleet"
+            ? gt`Each keeps its own value until you pick one for every machine.`
+            : gt`This machine's own value has two versions; pick one.`
+        }
+      >
+        <ul className="space-y-1 pb-2">
+          {conflict.candidates.map((candidate) => (
+            <li
+              key={`${candidate.author}:${candidate.seq}`}
+              className="flex items-center justify-between gap-3 text-xs"
+            >
+              <span className="min-w-0 truncate">
+                <span className="font-medium">
+                  {targetsOf === null
+                    ? valueLabel(candidate.desired, gt)
+                    : targetsLabel(candidate.desired, machineName, gt)}
+                </span>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {candidate.machine ?? gt`This machine`}
+                </span>
+              </span>
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={pending || !canResolve}
+                onClick={async () => {
+                  setPending(true);
+                  await resolve({
+                    environmentId,
+                    input: {
+                      scope: conflict.scope,
+                      setting: conflict.setting,
+                      author: candidate.author,
+                      seq: candidate.seq,
+                    },
+                  });
+                  setPending(false);
+                }}
+              >
+                {gt`Use this`}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </SettingsRow>
+    );
+  });
+}
