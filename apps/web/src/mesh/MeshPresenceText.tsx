@@ -65,7 +65,12 @@ export function MeshServerPresenceText({
   readonly environment: EnvironmentPresentation | undefined;
 }) {
   const gt = useGT();
-  const state = meshServerState(status, instanceId, environment?.connection.phase ?? null);
+  const state = meshServerState(
+    status,
+    presence,
+    instanceId,
+    environment?.connection.phase ?? null,
+  );
   const lastReachedMs =
     presence?.servers.find((server) => server.instanceId === instanceId)?.lastReachedMs ?? null;
   return (

@@ -2,6 +2,7 @@ import type { EnvironmentConnectionPhase } from "@noli/client-runtime/connection
 import {
   type MeshControllerPresence,
   type MeshPresence,
+  type MeshServerReach,
   type MeshStatus,
   meshControllerRole,
   meshServerReach,
@@ -44,6 +45,20 @@ export function meshLastSeen(
 }
 
 /**
+ * Whether a paired server is reachable. Its server's presence counts an answer that came after
+ * the latest discovery pass; without it (loading, or an older server) only discovery decides.
+ */
+export function meshServerReachOf(
+  status: MeshStatus,
+  presence: MeshPresence | null,
+  instanceId: string,
+): MeshServerReach {
+  const reach = meshServerReach(status, instanceId);
+  if (reach !== "offline") return reach;
+  return presence?.servers.find((server) => server.instanceId === instanceId)?.reachable ?? reach;
+}
+
+/**
  * Whether a fleet peer is reachable now: a server this machine dials answered the latest
  * discovery, a controller that dials in has a connection open here.
  */
@@ -54,7 +69,8 @@ export function meshTransportOnline(
 ): boolean {
   if (transport.startsWith("server.")) {
     return (
-      status !== null && meshServerReach(status, transport.slice("server.".length)) === "online"
+      status !== null &&
+      meshServerReachOf(status, presence, transport.slice("server.".length)) === "online"
     );
   }
   const controllerId = transport.slice("controller.".length);
@@ -80,11 +96,12 @@ export type MeshServerState =
 
 export function meshServerState(
   status: MeshStatus,
+  presence: MeshPresence | null,
   instanceId: string,
   phase: EnvironmentConnectionPhase | null,
 ): MeshServerState {
   if (phase === "connected") return "online";
-  const reach = meshServerReach(status, instanceId);
+  const reach = meshServerReachOf(status, presence, instanceId);
   if (reach === "helper_offline") return "mesh_off";
   if (reach === "offline") return "not_answering";
   if (phase === "unsupported") return "needs_update";

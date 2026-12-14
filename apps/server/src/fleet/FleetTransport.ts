@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as Mesh from "../mesh/Mesh.ts";
+import * as MeshPresence from "../mesh/MeshPresence.ts";
 
 export interface FleetTransportPeers {
   /**
@@ -52,6 +53,8 @@ export class FleetTransport extends Context.Service<
   {
     readonly peers: Effect.Effect<FleetTransportPeers>;
     readonly peerChanges: Stream.Stream<FleetTransportPeers>;
+    /** Each server any request from this machine reached, fleet or not, as it is reached. */
+    readonly reached: Stream.Stream<string>;
     readonly post: (
       instanceId: string,
       frame: FleetReplicaRequest,
@@ -97,9 +100,11 @@ export const layerMesh = Layer.effect(
   FleetTransport,
   Effect.gen(function* () {
     const mesh = yield* Mesh.Mesh;
+    const presence = yield* MeshPresence.MeshPresence;
     return FleetTransport.of({
       peers: mesh.status.pipe(Effect.map(peersOf)),
       peerChanges: mesh.statusChanges.pipe(Stream.map(peersOf), Stream.changesWith(samePeers)),
+      reached: presence.reached,
       post: Effect.fn("FleetTransport.post")(function* (instanceId, frame, timeout) {
         const response = yield* mesh
           .post(instanceId, FLEET_REPLICA_PATH, encodeRequest(frame), {

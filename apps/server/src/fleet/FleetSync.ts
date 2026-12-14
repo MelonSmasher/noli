@@ -364,8 +364,9 @@ const make = Effect.gen(function* () {
     );
   };
 
-  // A server that did not answer is asked again sooner than the fallback, each time after twice
-  // as long: after a start its route needs some seconds, and until then it would read as offline.
+  // A server that did not answer is asked again as soon as any request reaches it, and failing
+  // that sooner than the fallback, each time after twice as long: after a start its route needs
+  // some seconds, and nothing else may dial it on a machine with no client open.
   let retryMs = Duration.toMillis(RETRY_DELAY);
   let retrying = false;
   const retryUnreachable = Effect.suspend(() => {
@@ -493,6 +494,12 @@ const make = Effect.gen(function* () {
       exchangeLock
         .withPermits(1)(reconcile(current))
         .pipe(Effect.ignoreCause({ log: true }), Effect.andThen(wake)),
+    ),
+    Effect.forkIn(scope),
+  );
+  yield* transport.reached.pipe(
+    Stream.runForEach((instanceId) =>
+      states.get(serverTransport(instanceId))?.problem === "unreachable" ? wake : Effect.void,
     ),
     Effect.forkIn(scope),
   );

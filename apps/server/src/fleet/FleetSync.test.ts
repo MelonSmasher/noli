@@ -16,6 +16,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -129,6 +130,7 @@ interface FakeLink {
   target: FleetSync.FleetSync["Service"] | undefined;
   readonly posted: Array<FleetReplicaRequest>;
   intercept: ((frame: FleetReplicaRequest) => FleetReplicaResponse | undefined) | undefined;
+  readonly reached: PubSub.PubSub<string>;
 }
 
 const fakeTransport = (link: FakeLink) =>
@@ -137,6 +139,7 @@ const fakeTransport = (link: FakeLink) =>
     FleetTransport.FleetTransport.of({
       peers: SubscriptionRef.get(link.peers),
       peerChanges: SubscriptionRef.changes(link.peers),
+      reached: Stream.fromPubSub(link.reached),
       post: (_instanceId, frame) =>
         Effect.suspend(() => {
           link.posted.push(frame);
@@ -156,6 +159,7 @@ const makeLink = (peers: FleetTransport.FleetTransportPeers) =>
       target: undefined,
       posted: [],
       intercept: undefined,
+      reached: yield* PubSub.unbounded<string>(),
     };
     return link;
   });
@@ -577,6 +581,33 @@ it.effect("asks a server that did not answer again soon, not only at the fallbac
       );
       fromA.target = b.sync;
       yield* TestClock.adjust("30 seconds");
+      yield* syncedWithB(a);
+    }),
+  ),
+);
+
+it.effect("asks a server that did not answer again as soon as anything reaches it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const toA = yield* makeLink({
+        servers: [],
+        controllers: [{ controllerId: CONTROLLER_A, name: "A" }],
+      });
+      const b = yield* start(seedOf(2), toA);
+      const fromA = yield* makeLink({
+        servers: [{ instanceId: INSTANCE_B, name: "B" }],
+        controllers: [],
+      });
+      const a = yield* start(seedOf(1), fromA);
+      yield* until(
+        a,
+        a.sync.status.pipe(
+          Effect.map((status) => status.peers.some((peer) => peer.problem === "unreachable")),
+        ),
+      );
+      // Its route came up and a connection reached it, before the retry is due.
+      fromA.target = b.sync;
+      yield* PubSub.publish(fromA.reached, INSTANCE_B);
       yield* syncedWithB(a);
     }),
   ),
