@@ -650,7 +650,7 @@ const make = Effect.gen(function* () {
     // Logged once the transaction stands, so a rolled-back move is never reported.
     let moved:
       | {
-          readonly cause: "sign-in" | "shared again";
+          readonly cause: "sign-in" | "shared again" | "withdrawal barrier";
           readonly from: string;
           readonly epoch: number;
         }
@@ -666,7 +666,8 @@ const make = Effect.gen(function* () {
         let lease = current ?? initialFleetLease(accountId, entry.origin, now);
         if (barrier !== undefined) {
           // Sharing a kept credential again takes an epoch past the withdrawal.
-          if ((yield* reenabledOf(group, accountId, barrier.id)) === undefined) {
+          const reenabling = (yield* reenabledOf(group, accountId, barrier.id)) === undefined;
+          if (reenabling) {
             yield* append(authority, { kind: "reenable", accountId, withdrawal: barrier.id });
           }
           lease = {
@@ -674,7 +675,9 @@ const make = Effect.gen(function* () {
             epoch: Math.max(lease.epoch, barrier.version.epoch) + 1,
           };
           if (current !== undefined && current.holder !== me) {
-            moved = { cause: "shared again", from: current.holder, epoch: lease.epoch };
+            // The barrier still moves the lease after the re-share has landed.
+            const cause = reenabling ? "shared again" : signedIn ? "sign-in" : "withdrawal barrier";
+            moved = { cause, from: current.holder, epoch: lease.epoch };
           }
         }
         // The newest sign-in is the one renewed: the holder could not renew it, so the lease moves.
