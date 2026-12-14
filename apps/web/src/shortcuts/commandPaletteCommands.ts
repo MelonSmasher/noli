@@ -41,6 +41,13 @@ const toggleOverlay =
     dispatchCommandPalette({ _tag: "ToggleMode", mode });
   };
 
+/** Shows or hides the chat's status bar; pop-out windows register it too. */
+export const toggleStatusBarCommand: CommandHandler = (event) => {
+  consume(event);
+  if (event.repeat) return;
+  void updateClientSettings({ statusBarEnabled: !getClientSettings().statusBarEnabled });
+};
+
 /**
  * Palette, theme and usage shortcuts. They read the route, panels and theme
  * when the key is pressed, and are live only while the palette is mounted.
@@ -109,11 +116,7 @@ export function installCommandPaletteCommands(
         const { theme, themeHalves, resolvedTheme } = getThemeSnapshot();
         toggleThemeEditorForTheme({ theme, themeHalves, initialAppearance: resolvedTheme });
       },
-      "statusBar.toggle": (event) => {
-        consume(event);
-        if (event.repeat) return;
-        void updateClientSettings({ statusBarEnabled: !getClientSettings().statusBarEnabled });
-      },
+      "statusBar.toggle": toggleStatusBarCommand,
       "usage.open": (event) => {
         consume(event);
         if (event.repeat) return;
