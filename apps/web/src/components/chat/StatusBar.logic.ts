@@ -139,10 +139,10 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
     model = {
       label: known ? getTriggerDisplayModelName(known, entry?.driverKind) : selection.model,
       entry,
-      // The "any account" router is not an account, so it neither counts nor gets named.
+      // The "any account" router is not an account, so it does not count. A run never carries
+      // its id: the run records the account it routed to.
       showAccount:
         entry !== null &&
-        !isAnyAccount(entry) &&
         shouldShowInstanceBadge(
           entry,
           input.entries.filter((candidate) => !isAnyAccount(candidate)),

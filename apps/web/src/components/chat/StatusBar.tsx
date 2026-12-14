@@ -66,7 +66,7 @@ function ActivitySegment(props: {
           tabIndex={0}
           aria-label={label}
           data-status-bar-activity={props.activity}
-          className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap text-primary outline-none focus-visible:bg-accent @max-[40rem]:px-1.5"
+          className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap text-primary outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:px-1.5"
         />
       }
     >
@@ -109,7 +109,7 @@ function EffortSegment({ effort }: { readonly effort: NonNullable<StatusBarModel
           role="group"
           tabIndex={0}
           aria-label={tooltip}
-          className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:px-1.5"
+          className="relative flex h-full shrink-0 items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:px-1.5"
         />
       }
     >
@@ -150,7 +150,7 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
           aria-label={account === null ? tooltip : gt`${{ label: tooltip }} (${{ account }})`}
           data-status-bar-model
           className={cn(
-            "relative flex h-full min-w-0 shrink items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:px-1.5",
+            "relative flex h-full min-w-0 shrink items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:px-1.5",
             model.prewalk === "plan" && "text-primary",
           )}
         />
@@ -233,7 +233,7 @@ function ContextSegment(props: {
       ? gt`Context: ${{ percent: (context.percent / 100).toLocaleString(locale, { style: "percent" }) }} used, ${{ used }} of ${{ max: context.maxTokens.toLocaleString(locale) }} tokens`
       : gt`Context: ${{ used }} tokens used`;
   const className = cn(
-    "relative flex h-full max-w-80 min-w-0 flex-auto items-center gap-2 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:gap-1.5 @max-[40rem]:px-1.5",
+    "relative flex h-full max-w-80 min-w-0 flex-auto items-center gap-2 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:gap-1.5 @max-[40rem]:px-1.5",
     context.tone === "error"
       ? "text-error-foreground"
       : context.tone === "warning"
@@ -244,7 +244,15 @@ function ContextSegment(props: {
     return (
       <SharedTooltipTrigger
         label={tooltip}
-        render={<span role="group" tabIndex={0} aria-label={tooltip} className={className} />}
+        render={
+          <span
+            role="group"
+            tabIndex={0}
+            aria-label={tooltip}
+            data-status-bar-context
+            className={className}
+          />
+        }
       >
         <ContextMeter context={context} />
       </SharedTooltipTrigger>
