@@ -389,8 +389,8 @@ const make = Effect.gen(function* () {
     );
   });
 
-  // A pass's own requests reach the servers it asks, so reaches during one are only noted, and
-  // a server still unreachable after it was reached meanwhile by another request is asked again.
+  // A server another request reaches while a pass runs is asked again after the pass if it is
+  // still unreachable: the pass may have tried it before that request got through.
   let exchanging = false;
   const reachedDuringPass = new Set<string>();
   const onReached = (instanceId: string) =>

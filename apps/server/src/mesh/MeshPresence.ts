@@ -280,7 +280,7 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.suspend(() => {
         if (!status.available || status.state !== "online") return Effect.void;
-        const since = discoveredOnce ? now : startedMs;
+        const since = fresh || discoveredOnce ? now : startedMs;
         discoveredOnce = true;
         const paired = new Set<string>();
         let restarted = false;

@@ -53,7 +53,7 @@ export class FleetTransport extends Context.Service<
   {
     readonly peers: Effect.Effect<FleetTransportPeers>;
     readonly peerChanges: Stream.Stream<FleetTransportPeers>;
-    /** Each server any request from this machine reached, fleet or not, as it is reached. */
+    /** Each server another request from this machine reached (not fleet sync's own), as it is reached. */
     readonly reached: Stream.Stream<string>;
     readonly post: (
       instanceId: string,
