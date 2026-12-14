@@ -298,6 +298,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       return;
     }
     paired = new Set(status.servers.map((server) => server.instanceId));
+    if (!helperOnline(status)) epoch += 1;
     yield* stop((instanceId) => paired.has(instanceId) && helperOnline(status));
     yield* SubscriptionRef.update(routes, (current) =>
       [...current.keys()].every((instanceId) => paired.has(instanceId))
@@ -310,7 +311,6 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       keepLaunchServers(current, (instanceId) => canConnect && paired.has(instanceId)),
     );
     if (!helperOnline(status)) {
-      epoch += 1;
       previous = status;
       return;
     }
@@ -375,10 +375,8 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
   return {
     /** The registrations to show now. */
     registrations: SubscriptionRef.get(routes).pipe(Effect.map(registrationsOf)),
-    /** Each time the registrations change. */
-    // The first emission replays the current routes, which the caller's own poll reads.
+    /** The registrations now, then each time they change. */
     changes: SubscriptionRef.changes(routes).pipe(
-      Stream.drop(1),
       Stream.map(registrationsOf),
       Stream.changesWith(Equal.equals),
       Stream.as(undefined),

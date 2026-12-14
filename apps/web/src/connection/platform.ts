@@ -556,9 +556,11 @@ const layerPlatformConnectionSource = Layer.effect(
 
     return PlatformConnectionSource.PlatformConnectionSource.of({
       // A route that opens registers at once rather than on the next poll.
-      registrations: Stream.merge(Stream.tick(PLATFORM_POLL_INTERVAL), meshRoutes.changes).pipe(
-        Stream.mapEffect(() => buildPlatformRegistrations),
-      ),
+      // The tick builds at once, so the routes' replay of their current value is dropped.
+      registrations: Stream.merge(
+        Stream.tick(PLATFORM_POLL_INTERVAL),
+        meshRoutes.changes.pipe(Stream.drop(1)),
+      ).pipe(Stream.mapEffect(() => buildPlatformRegistrations)),
     });
   }),
 );
