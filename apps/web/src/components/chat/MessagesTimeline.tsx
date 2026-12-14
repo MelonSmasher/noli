@@ -837,7 +837,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
       : null;
   // Nothing thinks while the run waits on its children or on the user; its brains hold still.
   const thinkingRun =
-    latestRun?.status !== "waiting" && awaitingUser === null && pendingApprovals.length === 0
+    latestRun?.status !== "waiting" &&
+    awaitingUser === null &&
+    !pendingApprovals.some(isVisiblePendingApproval)
       ? activeRun
       : null;
   const timelineEffort = projectEffort(runsProp, providerEntries, activeRun, thinkingRun);

@@ -132,13 +132,15 @@ export function runEffortRank(effort: RunEffort | null): EffortRank {
   return resolveEffortGlyph(effort.descriptor, effort.current)?.rank ?? 0;
 }
 
+// Pi states its effort as `thinking`; Claude's boolean `thinking` is skipped as a non-string.
+const EFFORT_OPTION_IDS = new Set([...REASONING_EFFORT_OPTION_IDS, "thinking"]);
+
 /** Without the run's account or model (a linked environment's thread), read the level by name. */
 function rankByName(run: EffortRun): EffortRank {
   const level =
     run.autoEffort?.level ??
     run.modelSelection.options?.find(
-      (option) =>
-        typeof option.value === "string" && REASONING_EFFORT_OPTION_IDS.includes(option.id),
+      (option) => typeof option.value === "string" && EFFORT_OPTION_IDS.has(option.id),
     )?.value;
   return typeof level === "string" ? (effortRankForName(level) ?? 0) : 0;
 }

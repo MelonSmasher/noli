@@ -304,16 +304,33 @@ describe("createTimelineEffortProjector", () => {
     const live = project(second, [work], RunId.make("judged"), RunId.make("judged"));
     expect(live.ranks).toBe(rejudged.ranks);
     expect(live.liveRunId).toBe(RunId.make("judged"));
+
+    // Waiting on its children or the user, the run keeps its rank and its brains hold still.
+    const waiting = project(second, [work], RunId.make("judged"), null);
+    expect(waiting.ranks).toBe(rejudged.ranks);
+    expect([waiting.activeRunId, waiting.liveRunId]).toEqual([RunId.make("judged"), null]);
   });
 
   it("reads a linked environment's runs by level name when it has no account to read them with", () => {
     const ranks = createTimelineEffortProjector()(
-      [run("high", "high"), run("judged", "auto", "xhigh"), run("unknown", "turbo")],
+      [
+        run("high", "high"),
+        run("judged", "auto", "xhigh"),
+        run("unknown", "turbo"),
+        // Pi states its effort as `thinking`.
+        {
+          ...run("pi", null),
+          modelSelection: {
+            ...run("pi", null).modelSelection,
+            options: [{ id: "thinking", value: "medium" }],
+          },
+        },
+      ],
       [],
       null,
       null,
     ).ranks;
-    expect(Object.fromEntries(ranks)).toEqual({ high: 4, judged: 5 });
+    expect(Object.fromEntries(ranks)).toEqual({ high: 4, judged: 5, pi: 3 });
 
     // A model its account no longer lists still has its level's name.
     const retired = run("retired", "max");
