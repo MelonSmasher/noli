@@ -661,6 +661,8 @@ const make = Effect.gen(function* () {
         return yield* new FleetRpcError({ reason: "unknown_peer" });
       const state = states.get(peer);
       if (state !== undefined) state.problem = null;
+      // Members first, as everywhere a problem clears: the status must not count it before them.
+      yield* refreshMembership();
       yield* publishStatus;
       yield* wake;
     }, Effect.mapError(toRpcError)),

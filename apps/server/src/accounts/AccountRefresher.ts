@@ -321,7 +321,7 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
 
   const reconcile = Effect.fnUntraced(function* (
     list: ReadonlyArray<AccountRecord>,
-    fleet: string | null,
+    joins: number,
   ) {
     const seen = new Set<AccountId>();
     for (const account of list) {
@@ -329,8 +329,8 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
       if (harness === undefined) continue;
       seen.add(account.id);
       // A new credential (a sign-in, a rotation, a fleet install) is re-read from the start, and
-      // so is every account when the fleet gains or loses its members.
-      const key = `${account.kind}:${account.credentialGeneration}:${fleet ?? ""}`;
+      // so is every account once the fleet has members again.
+      const key = `${account.kind}:${account.credentialGeneration}:${joins}`;
       if (followed.get(account.id) === key) continue;
       followed.set(account.id, key);
       yield* FiberMap.run(fibers, account.id, follow(account.id, harness));
@@ -355,9 +355,11 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
       ? status.group
       : null;
 
-  // One stream, so a fleet status reaches the peer book before it restarts any follower.
+  // One stream, so a fleet status reaches the peer book before it restarts any follower. Losing
+  // the members restarts nothing: a follower run then would read every account as its own.
   let list: ReadonlyArray<AccountRecord> = [];
   let fleet: string | null = null;
+  let joins = 0;
   yield* Stream.merge(
     accounts.changes.pipe(Stream.map((records) => ({ _tag: "accounts", records }) as const)),
     fleetSync.statusChanges.pipe(Stream.map((status) => ({ _tag: "status", status }) as const)),
@@ -371,8 +373,10 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
           const next = fleetWithMembers(change.status);
           if (next === fleet) return;
           fleet = next;
+          if (next === null) return;
+          joins += 1;
         }
-        yield* reconcile(list, fleet);
+        yield* reconcile(list, joins);
       }),
     ),
     Effect.forkScoped,
