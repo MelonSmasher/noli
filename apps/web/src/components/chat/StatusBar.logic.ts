@@ -153,12 +153,19 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
     };
     if (entry) {
       const autoEffort = input.run?.autoEffort;
+      const options = effectiveOptions(selection, autoEffort);
       const descriptor =
         getProviderOptionDescriptors({
           caps: getProviderModelCapabilities(entry.models, selection.model, entry.driverKind),
-          selections: effectiveOptions(selection, autoEffort),
+          selections: options,
         }).find(isReasoningSelect) ?? null;
-      const current = getDescriptorStringValue(descriptor);
+      // The picker turns a prompt-injected level such as Ultrathink into the default; the run sent it.
+      const stated = options?.find((option) => option.id === descriptor?.id)?.value;
+      const injected =
+        typeof stated === "string" && descriptor?.promptInjectedValues?.includes(stated)
+          ? stated
+          : null;
+      const current = injected ?? getDescriptorStringValue(descriptor);
       if (descriptor && current !== null) {
         effort = {
           // Auto is not a step on the scale; leaving it in would shift every level's fill.
@@ -167,7 +174,10 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
             options: descriptor.options.filter((option) => option.id !== AUTO_EFFORT_CHOICE_ID),
           },
           current,
-          label: getProviderOptionCurrentLabel(descriptor) ?? current,
+          label:
+            (injected === null
+              ? getProviderOptionCurrentLabel(descriptor)
+              : descriptor.options.find((option) => option.id === injected)?.label) ?? current,
           auto:
             autoEffort?.level !== undefined &&
             AUTO_CHOSE.has(autoEffort.reason) &&

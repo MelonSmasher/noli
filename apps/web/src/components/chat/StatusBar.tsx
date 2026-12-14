@@ -46,6 +46,7 @@ function ActivitySegment(props: {
   readonly activity: StatusBarModel["activity"];
   readonly workStartedAt: string | null;
   readonly environmentId: EnvironmentId;
+  readonly offscreen: boolean;
 }) {
   const gt = useGT();
   const label =
@@ -55,7 +56,8 @@ function ActivitySegment(props: {
         ? gt({ context: "thread status" })`Waiting`
         : gt({ context: "thread status" })`Idle`;
   const startedAt = props.workStartedAt;
-  // A thread kept mounted behind another view holds its clock still, like its spinner.
+  // A thread kept mounted behind another view, or squeezed out by a maximized panel, holds its
+  // clock still; showing it again rewrites the time from the turn's start.
   const hidden = use(HiddenThreadContext);
   return (
     <SharedTooltipTrigger
@@ -87,7 +89,7 @@ function ActivitySegment(props: {
           className="text-foreground/80"
           ref={tickTextContent(
             (nowMs) => formatStatusBarClock(startedAt, props.environmentId, nowMs),
-            !hidden,
+            !hidden && !props.offscreen,
           )}
         />
       ) : null}
@@ -302,6 +304,8 @@ export function StatusBar(props: {
   readonly environmentId: EnvironmentId;
   readonly onCompact: (() => void) | null;
   readonly compactDisabled: boolean;
+  /** The chat column is collapsed behind a maximized right panel. */
+  readonly offscreen: boolean;
 }) {
   const gt = useGT();
   const { model } = props;
@@ -315,6 +319,7 @@ export function StatusBar(props: {
         activity={model.activity}
         workStartedAt={model.workStartedAt}
         environmentId={props.environmentId}
+        offscreen={props.offscreen}
       />
       {model.effort ? (
         <>

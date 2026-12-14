@@ -127,6 +127,49 @@ describe("deriveStatusBarModel", () => {
     expect(model.model?.showAccount).toBe(false);
   });
 
+  it("shows a prompt-injected level the picker would map to the default", () => {
+    const thinker = entry("claude_thinker");
+    const withUltrathink = {
+      ...thinker,
+      models: [
+        {
+          ...opus,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "effort",
+                label: "Effort",
+                type: "select" as const,
+                role: "reasoning" as const,
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "medium", label: "Medium", isDefault: true },
+                  { id: "high", label: "High" },
+                  { id: "ultrathink", label: "Ultrathink" },
+                ],
+                promptInjectedValues: ["ultrathink"],
+              },
+            ],
+          },
+        },
+      ],
+    };
+    const model = deriveStatusBarModel(
+      input({
+        entries: [withUltrathink],
+        run: {
+          providerInstanceId: withUltrathink.instanceId,
+          modelSelection: {
+            instanceId: withUltrathink.instanceId,
+            model: "claude-opus",
+            options: [{ id: "effort", value: "ultrathink" }],
+          },
+        },
+      }),
+    );
+    expect(model.effort).toMatchObject({ current: "ultrathink", label: "Ultrathink" });
+  });
+
   it("credits Auto only when it chose the level", () => {
     const run = (reason: "judged" | "disabled") => ({
       providerInstanceId: work.instanceId,

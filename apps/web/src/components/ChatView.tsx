@@ -4701,6 +4701,7 @@ export default function ChatView(props: ChatViewProps) {
             environmentId={environmentId}
             onCompact={compactThreadUnavailable ? null : onComposerCompactContextStable}
             compactDisabled={compactDisabled}
+            offscreen={rightPanelMaximized}
           />
         ) : null}
       </div>
