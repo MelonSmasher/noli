@@ -37,10 +37,14 @@ const RECORDS = NodePath.join(TOOLS_ROOT, ".noli-prototype/upstream");
 const CACHE = NodePath.join(NodeOS.homedir(), ".cache/noli-t3-prototype/upstream");
 const LOCAL_REHEARSALS = NodePath.join(CACHE, "rehearsals.md");
 
+// `origin` is this repository. Upstream is the remote `upstream`, added with `--no-tags` so its
+// version tags never mix with Noli's own.
+const FORK = "origin";
+const UPSTREAM = "upstream";
 const STABLE = "refs/heads/next/upstream-stable";
 const RENAMED = "refs/heads/next/upstream-noli";
-const STAGING = "refs/heads/next/staging";
-const PROMOTED = "refs/heads/next/main";
+const STAGING = `refs/remotes/${FORK}/staging`;
+const PROMOTED = `refs/remotes/${FORK}/main`;
 /** `next/upstream-stable`'s first commit holds this tag's tree and predates the trailer. */
 const BASE_TAG = "v0.1.15";
 const TRAILER = "Upstream-Tag";
@@ -64,21 +68,59 @@ const advance = (ref: string, next: string, previous: string, reason: string) =>
 
 /** The tag and the commits since the previous stable tag, not upstream's whole history. */
 const fetchTag = (tag: string, previous: string) => {
-  const refspec = `+refs/tags/${tag}:refs/tags/${tag}`;
+  // No `+`: git refuses to move a tag Noli already has under the same name.
+  const refspec = `refs/tags/${tag}:refs/tags/${tag}`;
   if (git(["rev-parse", "--is-shallow-repository"]) !== "true") {
-    git(["fetch", "--no-tags", "origin", refspec]);
+    git(["fetch", "--no-tags", UPSTREAM, refspec]);
     return;
   }
   const excluded = NodeChildProcess.spawnSync(
     "git",
-    ["fetch", "--no-tags", `--shallow-exclude=${previous}`, "origin", refspec],
+    ["fetch", "--no-tags", `--shallow-exclude=${previous}`, UPSTREAM, refspec],
     { cwd: TOOLS_ROOT, stdio: "inherit" },
   );
   if (excluded.status === 0) return;
   say("the server refused --shallow-exclude; fetching the tag, then the range by date");
-  git(["fetch", "--no-tags", "--depth=1", "origin", refspec]);
+  git(["fetch", "--no-tags", "--depth=1", UPSTREAM, refspec]);
   const since = git(["log", "-1", "--format=%cI", `${previous}^{commit}`]);
-  git(["fetch", "--no-tags", `--shallow-since=${since}`, "origin", refspec]);
+  git(["fetch", "--no-tags", `--shallow-since=${since}`, UPSTREAM, refspec]);
+};
+
+/** staging and main as the fork has them now. */
+const fetchFork = () =>
+  git([
+    "fetch",
+    "--no-tags",
+    FORK,
+    `+refs/heads/staging:${STAGING}`,
+    `+refs/heads/main:${PROMOTED}`,
+  ]);
+
+/**
+ * A checkout made after the cut-over has neither upstream branch. The renamed one resumes at the
+ * last rename merged into staging, so the next merge finds the right base; the stable one starts
+ * again from that release's snapshot.
+ */
+const seedUpstreamBranches = () => {
+  if (!gitSucceeds(["rev-parse", "-q", "--verify", RENAMED])) {
+    const merged = git(["log", `--format=%H%x09%(trailers:key=${TRAILER},valueonly)`, STAGING])
+      .split("\n")
+      .map((line) => line.split("\t"))
+      .find(([, tag]) => tag !== undefined && tag !== "");
+    if (merged === undefined) throw new Error(`staging holds no commit with a ${TRAILER} trailer`);
+    advance(RENAMED, merged[0] ?? "", "", "seed from staging");
+    say(
+      `next/upstream-noli: seeded at ${merged[0]?.slice(0, 9)}, the ${merged[1]} rename staging holds`,
+    );
+  }
+  if (!gitSucceeds(["rev-parse", "-q", "--verify", STABLE])) {
+    const tag = tagOf(RENAMED);
+    fetchTag(tag, tag);
+    const tree = git(["rev-parse", `${tag}^{tree}`]);
+    const snapshot = git(["commit-tree", tree, "-F", "-"], TOOLS_ROOT, snapshotMessage(tag));
+    advance(STABLE, snapshot, "", `seed ${tag}`);
+    say(`next/upstream-stable: seeded at ${snapshot.slice(0, 9)}, holding ${tag}`);
+  }
 };
 
 const snapshotMessage = (tag: string) =>
@@ -111,7 +153,7 @@ const renameTag = (tag: string): string => {
   return git(["write-tree"], UPSTREAM_TREE);
 };
 
-/** Step 6: merges `ref` into a new branch cut from next/staging in the sync worktree. */
+/** Step 6: merges `ref` into a new branch cut from staging in the sync worktree. */
 const mergeIntoBranch = (branch: string, ref: string, tag: string, rerere: boolean) => {
   if (NodeFS.existsSync(SYNC_TREE)) {
     const current = NodeChildProcess.spawnSync("git", ["symbolic-ref", "-q", "HEAD"], {
@@ -239,7 +281,7 @@ const appendRows = (path: string, header: ReadonlyArray<string>, rows: ReadonlyA
 
 const publishedDate = async (tag: string): Promise<string> => {
   const match = /github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?\/?$/.exec(
-    git(["remote", "get-url", "origin"]),
+    git(["remote", "get-url", UPSTREAM]),
   );
   if (match === null) return "";
   try {
@@ -265,15 +307,14 @@ const recordLedger = (tag: string, row: string) => {
   NodeFS.writeFileSync(path, `${lines.join("\n")}\n`);
 };
 
-/** Rule 7: promote what is waiting on next/staging before the release lands beside it. */
+/** Rule 7: promote what is waiting on staging before the release lands beside it. */
 const promoteWaiting = (anyway: boolean) => {
   const staging = git(["rev-parse", STAGING]);
-  const promoted = git(["rev-parse", PROMOTED]);
-  if (staging === promoted) {
-    say("nothing waiting on next/staging");
+  if (gitSucceeds(["merge-base", "--is-ancestor", staging, PROMOTED])) {
+    say("nothing waiting on staging");
     return;
   }
-  say(`promoting next/staging (${staging.slice(0, 9)}) before the merge`);
+  say(`promoting staging (${staging.slice(0, 9)}) before the merge`);
   const run = NodeChildProcess.spawnSync(
     process.execPath,
     [NodePath.join(TOOLS_ROOT, ".noli-prototype/promote.mjs"), "--commit", staging],
@@ -282,22 +323,20 @@ const promoteWaiting = (anyway: boolean) => {
   if (run.status !== 0) {
     if (!anyway) {
       throw new Error(
-        "the promotion of next/staging failed: fix forward and rerun, or pass --promote-anyway to merge on top of it",
+        "the promotion of staging failed: fix forward and rerun, or pass --promote-anyway to merge on top of it",
       );
     }
     say("the promotion failed; going on because of --promote-anyway");
     return;
   }
-  if (!gitSucceeds(["merge-base", "--is-ancestor", promoted, staging])) {
-    say("next/main is not an ancestor of next/staging; not moving it");
-    return;
-  }
-  advance(PROMOTED, staging, promoted, "promoted");
-  say(`next/main fast-forwarded to ${staging.slice(0, 9)} (not pushed)`);
+  // main moves only through the staging → main PR and its required check.
+  say(`staging passed; merge it into main with a staging → main PR before the sync lands`);
 };
 
 const syncStable = async (tag: string, options: { promote: boolean; anyway: boolean }) => {
   if (!isStableTag(tag)) throw new Error(`${tag} is not a stable tag (vX.Y.Z)`);
+  fetchFork();
+  seedUpstreamBranches();
   const tip = tagOf(STABLE);
   const previous = tip === tag ? tagOf(`${STABLE}^`) : tip;
 
@@ -330,7 +369,7 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
 
   // Step 5: promote what is waiting.
   if (options.promote) promoteWaiting(options.anyway);
-  else say("--no-promote: not promoting next/staging");
+  else say("--no-promote: not promoting staging");
 
   // Step 6: merge, resolving only the two mechanical rules.
   const branch = `next/sync-${tag}`;
@@ -376,7 +415,7 @@ const rehearse = async (requested: string) => {
   let tag = requested;
   const rehearsed = new Set(tableRows(LOCAL_REHEARSALS).map(rowTag));
   if (requested === "latest") {
-    const remote = git(["ls-remote", "--tags", "origin", "refs/tags/v*-nightly*"])
+    const remote = git(["ls-remote", "--tags", UPSTREAM, "refs/tags/v*-nightly*"])
       .split("\n")
       .map((line) => line.split("\t")[1]?.replace(/^refs\/tags\//, "") ?? "")
       .filter((name) => name !== "" && !name.endsWith("^{}"));
@@ -385,6 +424,8 @@ const rehearse = async (requested: string) => {
     tag = newest;
   }
   if (isStableTag(tag)) throw new Error(`${tag} is a stable tag; rehearse nightlies only`);
+  fetchFork();
+  seedUpstreamBranches();
   const previous = tagOf(STABLE);
   say(`rehearsing ${tag} against ${previous}`);
 
