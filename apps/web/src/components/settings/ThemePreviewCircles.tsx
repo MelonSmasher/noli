@@ -102,16 +102,24 @@ function themePreviewEdge(mode: ThemeAppearance): string {
   return mode === "dark" ? "rgb(255 255 255 / 0.16)" : "rgb(0 0 0 / 0.12)";
 }
 
-/** A picked cartridge: a lit edge, plus a static glow that `--glow` turns off in light mode. */
+/** A picked cartridge: a lit edge. Preferences are not live, so they do not glow. */
 export const LIT_SELECTION_STYLE: CSSProperties = {
   borderColor: "var(--instrument-lit)",
-  boxShadow:
-    "0 0 0 1px var(--instrument-lit), 0 0 14px color-mix(in srgb, var(--instrument-lit) calc(var(--glow) * 40%), transparent)",
+  boxShadow: "0 0 0 1px var(--instrument-lit)",
 };
 
-const THEME_SWATCH_ROLES = ["lit", "messageAction", "accentSurface"] as const;
-// Standard mode lights its action colour and keeps neutral accents, so it shows its greys instead.
-const STANDARD_SWATCH_ROLES = ["lit", "messageSurface", "accent"] as const;
+// Swatches show the first three distinct colours in this order, so a theme whose action colour
+// equals its accent (Evergruv, Noli Chat, standard mode) still shows three different roles.
+const SWATCH_ROLES = ["lit", "messageAction", "accentSurface", "messageSurface", "accent"] as const;
+
+function distinctSwatchRoles(colors: ThemeCardPreviewColors) {
+  const seen = new Set<string>();
+  return SWATCH_ROLES.filter((role) => {
+    if (seen.has(colors[role])) return false;
+    seen.add(colors[role]);
+    return true;
+  }).slice(0, 3);
+}
 
 export function ThemePreviewCircle({
   colors,
@@ -123,8 +131,7 @@ export function ThemePreviewCircle({
   className?: string;
 }) {
   const edge = themePreviewEdge(mode);
-  const swatchRoles =
-    colors.lit === colors.messageAction ? STANDARD_SWATCH_ROLES : THEME_SWATCH_ROLES;
+  const swatchRoles = distinctSwatchRoles(colors);
   return (
     <span
       aria-hidden

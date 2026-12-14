@@ -106,11 +106,6 @@ function startClientAppearance(): void {
         "--glass-opacity",
         `${Math.max(GLASS_OPACITY_FLOOR, settings.glassOpacity)}%`,
       );
-      if (settings.glassOpacity === 100) {
-        root.style.setProperty("--glass-blur", "0px");
-      } else {
-        root.style.removeProperty("--glass-blur");
-      }
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||

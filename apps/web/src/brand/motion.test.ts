@@ -10,7 +10,7 @@ import {
   EFFORT_TWINKLE,
 } from "./effort";
 import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
-import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, STREAM_CURSOR } from "./glyphs";
+import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, LIVE_TOOL_SCAN, STREAM_CURSOR } from "./glyphs";
 import { SKELETON_REVEAL_DELAY_MS, SKELETON_SWEEP_MS, SKELETON_SWEEP_STEPS } from "./meter";
 import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup } from "./svg";
@@ -295,5 +295,24 @@ describe("skeleton", () => {
     });
     expect(keyframes("skeleton-sweep").map(({ offset }) => offset)).toEqual([0, 1]);
     expect(reduced["[data-skeleton]::after"]).toEqual({ animation: "none", opacity: "0" });
+  });
+});
+
+describe("live tool scan", () => {
+  it("steps the lit band LIVE_TOOL_SCAN.steps times over LIVE_TOOL_SCAN.durationMs while on screen", () => {
+    const indexCss = NodeFS.readFileSync(new URL("../index.css", import.meta.url), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    // The utility body is bare declarations, so wrap it as a rule to reuse the parser.
+    const body = block(
+      block(indexCss, "@utility live-tool-shine"),
+      "@media (prefers-reduced-motion: no-preference) and (forced-colors: none)",
+    );
+    const declarations = rules(`scan {${body}}`).scan!;
+    expect(declarations.animation).toBe(
+      `live-tool-shine ${seconds(LIVE_TOOL_SCAN.durationMs)} steps(${LIVE_TOOL_SCAN.steps}) infinite`,
+    );
+    expect(declarations["animation-play-state"]).toBe(visiblePlayState);
   });
 });

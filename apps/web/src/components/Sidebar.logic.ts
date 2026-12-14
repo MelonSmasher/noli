@@ -1316,8 +1316,8 @@ export function resolveThreadStatusPill(input: {
           : connectionStatus === "reconnecting"
             ? msg("Reconnecting")
             : msg("Offline"),
-      colorClass: "text-sidebar-muted-foreground",
-      dotClass: "bg-sidebar-muted-foreground",
+      colorClass: "text-error-foreground",
+      dotClass: "bg-error",
       glyph: "offline",
       pulse: false,
     };

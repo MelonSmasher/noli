@@ -2067,33 +2067,35 @@ body {
 
 /* Key hints on dialog buttons whose key already works: Esc closes a dialog, and Enter presses the
    dialog action, which takes focus when the dialog opens. */
-:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
-  :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after,
-[data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
-  margin-inline-start: 0.15rem;
-  padding: 0 0.25rem;
-  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-bottom-width: 2px;
-  border-radius: 1px;
-  font-family: var(--font-chrome);
-  font-size: 0.625rem;
-  font-weight: 500;
-  line-height: 1.2;
-  opacity: 0.7;
-}
+@media (hover: hover) and (pointer: fine) {
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
+    :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after,
+  [data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
+    margin-inline-start: 0.15rem;
+    padding: 0 0.25rem;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-bottom-width: 2px;
+    border-radius: 1px;
+    font-family: var(--font-chrome);
+    font-size: 0.625rem;
+    font-weight: 500;
+    line-height: 1.2;
+    opacity: 0.7;
+  }
 
-:is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
-  :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after {
-  content: "esc";
-}
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
+    :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after {
+    content: "esc";
+  }
 
-[data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
-  content: "⏎";
+  [data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
+    content: "⏎";
+  }
 }
 
 /* Faint line numbers down the left of a multi-line code block. Generated content is never copied
    or selected with the code. */
-.chat-markdown .chat-markdown-codeblock pre code:has(.line + .line) {
+.chat-markdown .chat-markdown-codeblock pre code:has(> .line + .line) {
   counter-reset: noli-code-line;
 
   & .line::before {
@@ -2284,6 +2286,11 @@ code {
     --tw-ring-offset-shadow: 0 0 #0000 !important;
     outline: 2px dotted var(--instrument-focus) !important;
     outline-offset: -2px !important;
+  }
+
+  /* On a solid lit or danger fill the focus colour would vanish into the fill; use the label ink. */
+  :focus-visible:is(.bg-primary, .bg-destructive, .bg-message-action) {
+    outline-color: currentColor !important;
   }
 
   ::selection {
@@ -2854,7 +2861,7 @@ code {
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: light-dark(var(--color-emerald-700), var(--color-emerald-400));
+  --diff-addition-foreground: var(--success-foreground);
   --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
 }
 

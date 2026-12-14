@@ -4,7 +4,6 @@ import { Toast } from "@base-ui/react/toast";
 import { msg, useGT } from "gt-react";
 import {
   useEffect,
-  useRef,
   useState,
   type CSSProperties,
   type ComponentPropsWithoutRef,
@@ -515,10 +514,9 @@ function ToastCountdown({ toast }: { toast: ThreadToastObject }) {
       : 0,
   );
   const workingWindow = useWorkingThreadPopout()?.window;
-  const lineRef = useRef<HTMLSpanElement>(null);
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- mirrors window focus and visibility onto the line's play state, as the dismiss timers do
-  useEffect(() => {
-    const line = lineRef.current;
+  // Mirrors window focus and visibility onto the play state whenever the line mounts, including
+  // when a loading toast settles into a timed one.
+  const bindLine = (line: HTMLSpanElement | null) => {
     if (!line) return;
     const view = workingWindow ?? window;
     const doc = view.document;
@@ -534,13 +532,13 @@ function ToastCountdown({ toast }: { toast: ThreadToastObject }) {
       view.removeEventListener("focus", sync);
       view.removeEventListener("blur", sync);
     };
-  }, [workingWindow]);
+  };
   if (!(durationMs > 0) || toast.type === "loading") return null;
   return (
     <span
       aria-hidden
       data-toast-countdown={visibleMs && visibleMs > 0 ? "visible-time" : ""}
-      ref={lineRef}
+      ref={bindLine}
       style={
         {
           "--toast-countdown-duration": `${durationMs}ms`,

@@ -280,8 +280,7 @@ export function AppearanceSettingsPanel() {
         />
 
         <SettingsRow
-          id="interface-texture"
-          title={gt`Interface texture`}
+          {...searchableSetting("interface-texture")}
           description={gt`Grain on panels and the dot grid behind the conversation.`}
           resetAction={
             settings.interfaceTexture !== DEFAULT_UNIFIED_SETTINGS.interfaceTexture ? (

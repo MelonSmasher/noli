@@ -92,14 +92,14 @@ function CheckboxMark({
           fill="none"
           height="24"
           stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+          strokeLinecap="square"
+          strokeLinejoin="miter"
           strokeWidth="3"
           viewBox="0 0 24 24"
           width="24"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <path d="M5.252 12.7 10.2 18.63 18.748 5.37" />
+          <path d="M7 7l10 10M17 7 7 17" />
         </svg>
       </span>
     </span>

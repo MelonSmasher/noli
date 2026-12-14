@@ -356,8 +356,12 @@
 @media (forced-colors: active) {
   [data-braille-columns] [data-lit],
   [data-meter-mark],
-  [data-status-bar-trace] [data-lit] {
+  [data-status-bar-trace] [data-lit],
+  [data-effort-meter] [data-lit] {
     fill: CanvasText;
+  }
+  [fill="var(--instrument-unlit)"] {
+    fill: GrayText;
   }
 }
 

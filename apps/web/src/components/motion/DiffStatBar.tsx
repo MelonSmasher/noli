@@ -3,8 +3,8 @@ import { DIFF_STAT_CELLS, diffStatSplit } from "~/brand/meter";
 import { BrailleColumns } from "./BrailleMeter";
 
 /**
- * Five braille cells beside a diff's +/- counts: the additions' share lit in the success ink, the
- * deletions' in the destructive ink. Decorative; the counts beside it carry the numbers.
+ * Five braille cells beside a diff's +/- counts: the additions' share lit in the diff addition ink, the
+ * deletions' in the deletion ink (both follow the diff colour scheme). Decorative; the counts beside it carry the numbers.
  */
 export function DiffStatBar({
   additions,
@@ -21,9 +21,9 @@ export function DiffStatBar({
       data-diff-stat-bar=""
       fills={Array.from({ length: DIFF_STAT_CELLS * 2 }, (_, column) =>
         column < split.additions
-          ? "var(--success)"
+          ? "var(--diff-addition)"
           : column < split.additions + split.deletions
-            ? "var(--destructive)"
+            ? "var(--diff-deletion)"
             : null,
       )}
       className={cn("self-center", className)}

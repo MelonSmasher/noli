@@ -1024,7 +1024,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ? gt`Reconnecting`
                 : gt`Offline`,
           icon: "connection" as const,
-          className: "text-muted-foreground",
+          className: "text-error-foreground",
         }
       : runStatus;
   const isWokeStatus = topStatus?.icon === "woke";

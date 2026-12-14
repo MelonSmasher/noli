@@ -217,7 +217,7 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "bot":
       return <GhostIcon className={className} aria-hidden />;
     case "brain":
-      return <BrailleGlyph pattern={TOOL_GLYPHS.thinking} className={className} />;
+      return <EffortBrain rank={0} className={className} />;
     case "browser":
     case "computer":
       return <BrowserAppIcon className={className} />;

@@ -47,8 +47,16 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
   const start = () => {
     if (timer === null && visible()) timer = setInterval(tick, TRACE_WINDOW_MS);
   };
-  const read = (seed: boolean) =>
-    countNewText(state.lengths, appAtomRegistry.get(atom)?.projection.messages ?? [], seed);
+  // A thread that hydrates after mount seeds from its first snapshot, so history is not counted
+  // as fresh output.
+  let seeded = false;
+  const read = (seed: boolean) => {
+    const thread = appAtomRegistry.get(atom);
+    if (thread == null) return 0;
+    const added = countNewText(state.lengths, thread.projection.messages, seed || !seeded);
+    seeded = true;
+    return added;
+  };
 
   read(true);
   const unsubscribe = subscribeAtomChanges(atom, () => {

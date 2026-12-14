@@ -169,7 +169,8 @@ export const GlassOpacity = Schema.Int.check(
   }),
 );
 export type GlassOpacity = typeof GlassOpacity.Type;
-const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
+// Nothing blurs behind a surface, so floating cards start at the web client's 85% floor.
+const DEFAULT_GLASS_OPACITY: GlassOpacity = 85;
 
 export const InterfaceTexture = Schema.Literals(["off", "subtle", "full"]);
 export type InterfaceTexture = typeof InterfaceTexture.Type;

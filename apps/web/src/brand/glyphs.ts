@@ -29,13 +29,12 @@ export const STATUS_GLYPHS = {
 
 export type StatusGlyphName = keyof typeof STATUS_GLYPHS;
 
-/** Tool letters for the commonest timeline tool kinds, in braille. */
+/** Tool letters for the commonest timeline tool kinds, in braille. Thinking keeps the effort brain. */
 export const TOOL_GLYPHS = {
   read: "⠗",
   edit: "⠑",
   search: "⠎",
   command: "⠉",
-  thinking: "⠞",
 } as const;
 
 /**
@@ -56,3 +55,6 @@ export const ATTENTION_MOTION_MS = 2800;
 
 /** The streaming cursor (⠇, as 0.1.x drew it) blinks once a second. */
 export const STREAM_CURSOR = { pattern: "⠇", blinkMs: 1000 } as const;
+
+/** A live tool row scans a lit band along a dotted rule: 30 steps over 2.2s. */
+export const LIVE_TOOL_SCAN = { durationMs: 2200, steps: 30 } as const;
