@@ -4159,7 +4159,8 @@ export default function ChatView(props: ChatViewProps) {
                     )
                   }
                   listRef={legendListRef}
-                  runs={serverProjection?.runs ?? []}
+                  runs={serverProjection?.runs ?? EMPTY_RUNS}
+                  providerEntries={providerInstanceEntries}
                   latestRun={activeActivityRun}
                   announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
                   detailBehindShell={isDetailBehindShell(

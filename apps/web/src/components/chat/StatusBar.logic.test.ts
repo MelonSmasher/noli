@@ -2,12 +2,20 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   type ServerProviderModel,
 } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
+import {
+  brainLive,
+  brainRank,
+  createTimelineEffortProjector,
+  createTimelineEffortStore,
+  resolveEffortGlyph,
+} from "./runEffort";
 
 const opus: ServerProviderModel = {
   slug: "claude-opus",
@@ -91,12 +99,8 @@ describe("deriveStatusBarModel", () => {
     expect(model.effort).toMatchObject({ current: "high", label: "High", auto: true });
     // Two accounts of one provider: the bar names the one that ran.
     expect(model.model?.showAccount).toBe(true);
-    // Auto on the scale would shift every level's fill.
-    expect(model.effort?.descriptor.options.map((option) => option.id)).toEqual([
-      "low",
-      "medium",
-      "high",
-    ]);
+    // Auto is not a step on the scale, so the level Auto chose draws at its own rank.
+    expect(resolveEffortGlyph(model.effort!.descriptor, model.effort!.current)?.rank).toBe(4);
   });
 
   it("names no account when the only other entry is the any-account router", () => {
@@ -265,5 +269,111 @@ describe("formatStatusBarClock", () => {
     expect(formatStatusBarClock(start, environmentId, at(-5))).toBe("0:00");
     expect(formatStatusBarClock(start, environmentId, at(65))).toBe("1:05");
     expect(formatStatusBarClock(start, environmentId, at(3_725))).toBe("1:02:05");
+  });
+});
+
+describe("createTimelineEffortProjector", () => {
+  const run = (id: string, effort: string | null, auto?: string) => ({
+    id: RunId.make(id),
+    providerInstanceId: work.instanceId,
+    modelSelection: {
+      instanceId: work.instanceId,
+      model: "claude-opus",
+      ...(effort === null ? {} : { options: [{ id: "effort", value: effort }] }),
+    },
+    ...(auto === undefined
+      ? {}
+      : { autoEffort: { optionId: "effort", level: auto, reason: "judged" as const } }),
+  });
+
+  it("ranks each run's level, Auto's choice included, and keeps its state while efforts hold", () => {
+    const project = createTimelineEffortProjector();
+    const first = [run("low", "low"), run("default", null), run("judged", "auto", "high")];
+    const effort = project(first, [work], null, null);
+    expect(Object.fromEntries(effort.ranks)).toEqual({ low: 2, default: 3, judged: 4 });
+
+    // Runs are republished on every stream event; only an effort change makes new state.
+    expect(
+      project(
+        first.map((source) => ({ ...source })),
+        [work],
+        null,
+        null,
+      ),
+    ).toBe(effort);
+    // A parent render that rebuilds the same account list changes nothing.
+    expect(project(first, [{ ...work }], null, null)).toBe(effort);
+    const second = [...first.slice(0, 2), run("judged", "auto", "low")];
+    const rejudged = project(second, [work], null, null);
+    expect(rejudged.ranks).not.toBe(effort.ranks);
+    expect(rejudged.ranks.get(RunId.make("judged"))).toBe(2);
+
+    // A run going live changes only which brains move.
+    const live = project(second, [work], RunId.make("judged"), RunId.make("judged"));
+    expect(live.ranks).toBe(rejudged.ranks);
+    expect(live.liveRunId).toBe(RunId.make("judged"));
+
+    // Waiting on its children or the user, the run keeps its rank and its brains hold still.
+    const waiting = project(second, [work], RunId.make("judged"), null);
+    expect(waiting.ranks).toBe(rejudged.ranks);
+    expect([waiting.activeRunId, waiting.liveRunId]).toEqual([RunId.make("judged"), null]);
+  });
+
+  it("reads a linked environment's runs by level name when it has no account to read them with", () => {
+    const ranks = createTimelineEffortProjector()(
+      [
+        run("high", "high"),
+        run("judged", "auto", "xhigh"),
+        run("unknown", "turbo"),
+        // Pi states its effort as `thinking`.
+        {
+          ...run("pi", null),
+          modelSelection: {
+            ...run("pi", null).modelSelection,
+            options: [{ id: "thinking", value: "medium" }],
+          },
+        },
+      ],
+      [],
+      null,
+      null,
+    ).ranks;
+    expect(Object.fromEntries(ranks)).toEqual({ high: 4, judged: 5, pi: 3 });
+
+    // A model its account no longer lists still has its level's name.
+    const retired = run("retired", "max");
+    const moved = { ...retired, modelSelection: { ...retired.modelSelection, model: "gone" } };
+    const project = createTimelineEffortProjector();
+    expect(project([moved], [work], null, null).ranks.get(moved.id)).toBe(6);
+  });
+});
+
+describe("createTimelineEffortStore", () => {
+  it("wakes brains only after a change is published, and only sparkling brains go live", () => {
+    const effort = createTimelineEffortStore();
+    const max = RunId.make("max");
+    const low = RunId.make("low");
+    const runs = [max, low].map((id) => ({
+      id,
+      providerInstanceId: work.instanceId,
+      modelSelection: {
+        instanceId: work.instanceId,
+        model: "gone",
+        options: [{ id: "effort", value: id }],
+      },
+    }));
+    let wakes = 0;
+    effort.store.subscribe(() => wakes++);
+
+    effort.update(runs, [work], max, max);
+    expect(wakes).toBe(0);
+    effort.publish();
+    effort.publish();
+    expect(wakes).toBe(1);
+    expect(brainRank(effort.store.brain(max))).toBe(6);
+    expect(brainLive(effort.store.brain(max))).toBe(true);
+    // A low brain reads the same state whichever run is live, so it never re-renders for it.
+    expect(effort.store.brain(low)).toBe(2);
+    expect(effort.store.activeRunId()).toBe(max);
   });
 });

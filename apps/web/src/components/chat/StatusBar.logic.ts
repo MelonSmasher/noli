@@ -1,24 +1,11 @@
-import {
-  anyAccountDriverOf,
-  AUTO_EFFORT_CHOICE_ID,
-  type EnvironmentId,
-  type ModelSelection,
-  type OrchestrationV2Run,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
-} from "@noli/contracts";
+import { anyAccountDriverOf, type EnvironmentId, type OrchestrationV2Run } from "@noli/contracts";
 import { toServerClock } from "@noli/client-runtime/clock";
 import type { ContextWindowSnapshot } from "@noli/client-runtime/state/context-window";
-import { getDescriptorStringValue, isReasoningSelect } from "@noli/client-runtime/model-traits";
-import {
-  getProviderOptionCurrentLabel,
-  getProviderOptionDescriptors,
-  resolveSelectableModel,
-} from "@noli/shared/model";
+import { resolveSelectableModel } from "@noli/shared/model";
 
 import { type ProviderInstanceEntry, shouldShowInstanceBadge } from "../../providerInstances";
-import { getProviderModelCapabilities } from "../../providerModels";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
+import { resolveRunEffort, type RunEffort } from "./runEffort";
 
 export type StatusBarActivity = "working" | "waiting" | "idle";
 
@@ -54,13 +41,7 @@ export interface StatusBarModel {
     readonly prewalk: "plan" | "implement" | null;
     readonly fallback: boolean;
   } | null;
-  readonly effort: {
-    readonly descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>;
-    readonly current: string;
-    readonly label: string;
-    /** Auto chose this level for the run. */
-    readonly auto: boolean;
-  } | null;
+  readonly effort: RunEffort | null;
   readonly context: {
     readonly usedTokens: number;
     readonly maxTokens: number | null;
@@ -78,25 +59,6 @@ function resolveActivity(input: StatusBarInput): StatusBarActivity {
 
 const isAnyAccount = (entry: ProviderInstanceEntry) =>
   anyAccountDriverOf(entry.instanceId) === entry.driverKind;
-
-/** The other reasons mean the model's default stood in, not a level Auto chose. */
-const AUTO_CHOSE = new Set(["judged", "capped", "auto_model_first_turn"]);
-
-/** Auto effort is sent as the level the judge chose; show that level, not "auto". */
-function effectiveOptions(
-  selection: ModelSelection,
-  autoEffort: OrchestrationV2Run["autoEffort"],
-): ReadonlyArray<ProviderOptionSelection> | undefined {
-  const level = autoEffort?.level;
-  if (autoEffort === undefined || level === undefined) return selection.options;
-  const options = selection.options ?? [];
-  const replaced = options.some((option) => option.id === autoEffort.optionId);
-  return replaced
-    ? options.map((option) =>
-        option.id === autoEffort.optionId ? { id: option.id, value: level } : option,
-      )
-    : [...options, { id: autoEffort.optionId, value: level }];
-}
 
 function resolveContext(snapshot: StatusBarContextInput | null): StatusBarModel["context"] {
   if (snapshot === null) return null;
@@ -151,40 +113,7 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
       prewalk: activity === "idle" ? null : (input.run?.prewalk?.phase ?? null),
       fallback: input.run?.fallback !== undefined,
     };
-    if (entry) {
-      const autoEffort = input.run?.autoEffort;
-      const options = effectiveOptions(selection, autoEffort);
-      const descriptor =
-        getProviderOptionDescriptors({
-          caps: getProviderModelCapabilities(entry.models, selection.model, entry.driverKind),
-          selections: options,
-        }).find(isReasoningSelect) ?? null;
-      // The picker turns a prompt-injected level such as Ultrathink into the default; the run sent it.
-      const stated = options?.find((option) => option.id === descriptor?.id)?.value;
-      const injected =
-        typeof stated === "string" && descriptor?.promptInjectedValues?.includes(stated)
-          ? stated
-          : null;
-      const current = injected ?? getDescriptorStringValue(descriptor);
-      if (descriptor && current !== null) {
-        effort = {
-          // Auto is not a step on the scale; leaving it in would shift every level's fill.
-          descriptor: {
-            ...descriptor,
-            options: descriptor.options.filter((option) => option.id !== AUTO_EFFORT_CHOICE_ID),
-          },
-          current,
-          label:
-            (injected === null
-              ? getProviderOptionCurrentLabel(descriptor)
-              : descriptor.options.find((option) => option.id === injected)?.label) ?? current,
-          auto:
-            autoEffort?.level !== undefined &&
-            AUTO_CHOSE.has(autoEffort.reason) &&
-            current !== AUTO_EFFORT_CHOICE_ID,
-        };
-      }
-    }
+    if (entry && input.run) effort = resolveRunEffort(input.run, entry);
   }
 
   return {

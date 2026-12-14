@@ -1,55 +1,18 @@
-import type { ProviderOptionDescriptor } from "@noli/contracts";
 import { ZapIcon } from "lucide-react";
 
-import { effortRankForLevels } from "~/brand/effort";
+import type { EffortRank } from "~/brand/effort";
 import { EffortBrain } from "../motion/EffortBrain";
 import type { ComposerControlSize } from "./ComposerControl";
 
-const GLYPH_HEIGHT_SM = 16;
-const GLYPH_HEIGHT_XS = 14;
+const GLYPH_SIZE_SM = 16;
+const GLYPH_SIZE_XS = 14;
 
-type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
-
-// Older servers offer Ultracode as a level. It changes the workflow, so it keeps its name.
-// Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default leaves the
-// level to the agent.
-const NAMED_LEVELS = new Set(["ultracode", "max", "persistent", "default", "ultra"]);
-const OFF_LEVELS = new Set(["off", "none"]);
-// Longer scales show the level's name instead.
-const MAX_BARS = 7;
-
-/**
- * Maps a reasoning select to a scale: one step per ordinary level, filled up to the current one,
- * with an off level as none filled. Max, Default, Ultra, prompt-injected and workflow levels keep their names.
- */
-export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string | null) {
-  const special = new Set([...(descriptor.promptInjectedValues ?? []), ...NAMED_LEVELS]);
-  const listed = descriptor.options.filter((option) => !special.has(option.id));
-  if (listed.length < 2 || listed.length > MAX_BARS || current === null) return null;
-  // ACP agents may list levels high to low; an off level last marks that order.
-  const levels = OFF_LEVELS.has(listed.at(-1)!.id) ? listed.toReversed() : listed;
-  const startsAtOff = OFF_LEVELS.has(levels[0]!.id);
-  const count = startsAtOff ? levels.length - 1 : levels.length;
-  if (special.has(current)) {
-    const label = descriptor.options.find((option) => option.id === current)?.label ?? current;
-    return { count, filled: count, special: label, label };
-  }
-  const index = levels.findIndex((option) => option.id === current);
-  if (index < 0) return null;
-  return {
-    count,
-    filled: startsAtOff ? index : index + 1,
-    special: null,
-    label: levels[index]!.label,
-  };
-}
-
-/** The effort brain, its rank spread from the current level's place on the scale. */
-export function EffortGlyph(props: { count: number; filled: number; size?: ComposerControlSize }) {
+/** The effort brain at the current level's rank. */
+export function EffortGlyph(props: { rank: EffortRank; size?: ComposerControlSize }) {
   return (
     <EffortBrain
-      rank={effortRankForLevels(props.count, props.filled)}
-      height={props.size === "xs" ? GLYPH_HEIGHT_XS : GLYPH_HEIGHT_SM}
+      rank={props.rank}
+      size={props.size === "xs" ? GLYPH_SIZE_XS : GLYPH_SIZE_SM}
       data-composer-effort-glyph
       // Opts out of the control's negative icon margins, so the row's gaps stay true.
       data-composer-control-icon
