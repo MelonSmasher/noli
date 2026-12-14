@@ -4,7 +4,6 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import * as MeshApi from "./api";
 
 /**
  * This machine's Mesh status, pushed by its own server as the helper reports changes; an
@@ -147,12 +146,4 @@ export const meshStatusAtomFor = (
 export const meshPairingsSetAsideAtom = Atom.make<ReadonlySet<string>>(new Set<string>()).pipe(
   Atom.keepAlive,
   Atom.withLabel("mesh:pairings:set-aside"),
-);
-
-/**
- * This machine's OpenSSH aliases for its paired machines, read again whenever the paired
- * machines change (keyed by their ids), and after writing them.
- */
-export const meshSshStatusAtom = Atom.family((_pairedInstanceIds: string) =>
-  Atom.make(MeshApi.sshStatus).pipe(Atom.withLabel("mesh:ssh")),
 );

@@ -8473,28 +8473,6 @@
   "346112031bda707f": "Ansluten nu",
   "60bb3dc5cae52037": "Inte ansluten sedan parkopplingen",
   "5305b6d937d343ca": "Senast sedd",
-  "cd99154efbaa372f": "SSH-alias",
-  "9e97de019a4d7eda": [
-    "Här når redigerare och terminaler parkopplade datorer via SSH-alias. Noli lägger till några rader för dem överst i ",
-    ["file"],
-    " när du godkänner det."
-  ],
-  "883b2210098f2a98": [
-    "Nolis rader i ",
-    ["file"],
-    " ligger inte längre överst, så Noli låter filen vara. Flytta de här raderna överst."
-  ],
-  "de068e5c6d2d6eb2": [
-    ["file"],
-    " är en länk, så Noli låter den vara. Lägg till de här raderna överst."
-  ],
-  "90283f1d7fdf3833": "Ingen parkopplad dator erbjuder SSH till den här enheten än.",
-  "45fdc2d171f0682e": "SSH, redigerare och terminaler når parkopplade datorer via Noli Mesh med de här aliasen.",
-  "9c54ad5cdb9285c1": "Kopiera raderna",
-  "82bae19370780d87": "Kontrollera igen",
-  "65792b0e4666dd64": ["Lägg till i ", ["file"]],
-  "5223508a865c2493": "Uppdatera alias",
-  "3e4009e52983e6cb": ["Kopiera ", ["command"]],
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Den här datorns server svarade inte.",
   "dc957650006e4fb5": "Den här datorn tillåter bara chatt från den här enheten.",
@@ -10512,6 +10490,7 @@
   "bb587c71ad619254": "Kunde inte läsa in subagenter",
   "56a3cb02e961194c": "Inga subagenter ännu",
   "98221e86b713e652": "Kontrollerar…",
+  "82bae19370780d87": "Kontrollera igen",
   "16a8dea865f34121": "Målprojekt",
   "0ee67c40e79362f8": "Arbetsmappen saknas",
   "32cfc1bf9dd250a7": "Byt projektmapp",

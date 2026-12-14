@@ -20,7 +20,6 @@ const idle = () => Atom.make(AsyncResult.initial());
 vi.mock(import("~/mesh/state"), async (original) => ({
   ...(await original()),
   meshStatusAtomFor: (() => state.status) as never,
-  meshSshStatusAtom: (() => idle()) as never,
 }));
 // oxlint-disable-next-line noli/no-mock-soup-in-tests -- what this machine's server saw of its paired devices, and the routes it registered.
 vi.mock(import("~/mesh/presence"), async (original) => ({

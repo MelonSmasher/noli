@@ -286,28 +286,16 @@ const layerRouteRoute = HttpRouter.add(
   }),
 );
 
-const layerSshRoutes = Layer.mergeAll(
-  HttpRouter.add(
-    "GET",
-    "/api/mesh/ssh",
-    Effect.gen(function* () {
-      if (!(yield* localSession(AuthAccessReadScope))) return unauthorized;
-      return HttpServerResponse.jsonUnsafe(yield* (yield* MeshSsh.MeshSsh).status, {
-        headers: NO_STORE,
-      });
-    }),
-  ),
-  HttpRouter.add(
-    "POST",
-    "/api/mesh/ssh",
-    Effect.gen(function* () {
-      if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
-      return yield* (yield* MeshSsh.MeshSsh).refresh.pipe(
-        Effect.map((status) => HttpServerResponse.jsonUnsafe(status, { headers: NO_STORE })),
-        Effect.catch((error) => Effect.succeed(meshFailure(error))),
-      );
-    }),
-  ),
+const layerSshRoute = HttpRouter.add(
+  "POST",
+  "/api/mesh/ssh",
+  Effect.gen(function* () {
+    if (!(yield* localSession(AuthAccessWriteScope))) return unauthorized;
+    return yield* (yield* MeshSsh.MeshSsh).refresh.pipe(
+      Effect.map((status) => HttpServerResponse.jsonUnsafe(status, { headers: NO_STORE })),
+      Effect.catch((error) => Effect.succeed(meshFailure(error))),
+    );
+  }),
 );
 
 const decodeOpenInEditor = Schema.decodeUnknownEffect(MeshOpenInEditorInput);
@@ -371,6 +359,6 @@ export const layerRoutes = Layer.mergeAll(
   layerStatusWaitRoute,
   layerCommandRoute,
   layerRouteRoute,
-  layerSshRoutes,
+  layerSshRoute,
   layerOpenRoutes,
 );
