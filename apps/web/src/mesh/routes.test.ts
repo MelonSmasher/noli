@@ -173,6 +173,29 @@ describe("Mesh route follower", () => {
     }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
   );
 
+  it.effect("retries at once when the helper lists the server online during a dial", () =>
+    Effect.gen(function* () {
+      const helper = yield* fakeHelper((instanceId, attempt) =>
+        attempt === 0
+          ? Effect.fail(notInNetmapYet)
+          : attempt === 1
+            ? Effect.sleep("500 millis").pipe(Effect.andThen(Effect.fail(notInNetmapYet)))
+            : Effect.succeed(opened(instanceId)),
+      );
+      yield* Queue.offer(helper.updates, statusAtLoad("box"));
+      yield* Queue.take(helper.dials);
+      // The second dial starts at 250 ms and fails at 750 ms.
+      yield* TestClock.adjust("500 millis");
+      yield* Queue.offer(helper.updates, helperStatus(2, { online: true }, "box"));
+      yield* TestClock.adjust("100 millis");
+      yield* TestClock.adjust("1 second");
+
+      yield* helper.routed("box");
+      // Without the trigger the third dial would wait out the backoff, to 1250 ms.
+      expect(helper.dialledAt.get("box")).toEqual([0, 250, 750]);
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+
   it.effect("stops dialling when the helper goes offline or forgets the server", () =>
     Effect.gen(function* () {
       const stopped = yield* Queue.unbounded<string>();
