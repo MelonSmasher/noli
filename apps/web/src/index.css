@@ -2140,7 +2140,7 @@ body {
   background: var(--success);
 }
 
-[data-radio-station][data-selected] {
+[data-radio-row][data-selected] {
   --focus-mark-color: currentColor;
 
   @media (forced-colors: active) {
@@ -2148,6 +2148,14 @@ body {
     background: Highlight;
     color: HighlightText;
   }
+}
+
+[data-radio-vfd][data-status="error"] [data-radio-vfd-lamp] {
+  background: var(--instrument-hot);
+}
+
+[data-radio-vfd][data-status="error"] [data-radio-vfd-status] {
+  color: color-mix(in oklab, var(--instrument-hot) 60%, white);
 }
 
 [data-radio-volume]:has(:focus-visible) {

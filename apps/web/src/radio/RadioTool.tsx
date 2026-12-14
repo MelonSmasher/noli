@@ -2,11 +2,8 @@
 import { T, useGT } from "gt-react";
 import {
   ExternalLinkIcon,
-  PauseIcon,
   PinIcon,
-  PlayIcon,
   RadioIcon,
-  SkipForwardIcon,
   Volume2Icon,
   VolumeXIcon,
   XIcon,
@@ -17,7 +14,7 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
-import { BRAILLE_CELL, brailleDots } from "~/brand/braille";
+import { BRAILLE_CELL, ICON_DOT_RADIUS, brailleDots } from "~/brand/braille";
 import { BrailleMeter } from "../components/motion/BrailleMeter";
 
 import { Button } from "../components/ui/button";
@@ -149,8 +146,13 @@ function useTraces(
   useEffect(() => {
     if (!drawing) return;
     let sequence = 0;
+    // Display only: scale by a slowly decaying peak so quiet streams still fill the scope.
+    let peak = 0.05;
     const timer = setInterval(() => {
-      const frame = { id: sequence++, cells: brailleTrace(player.waveform(samples), rows) };
+      const wave = player.waveform(samples);
+      peak = Math.max(0.05, peak * 0.97, ...wave.map(Math.abs));
+      const scaled = wave.map((value) => (value / peak) * 0.9);
+      const frame = { id: sequence++, cells: brailleTrace(scaled, rows) };
       setTraces((previous) => [...previous.slice(previous.length - depth + 1), frame]);
     }, FRAME_MS);
     return () => clearInterval(timer);
@@ -166,38 +168,40 @@ function TraceDots({
   cells,
   width,
   rows,
+  dotRadius = BRAILLE_CELL.radius,
   className,
 }: {
   cells: readonly string[];
   width: number;
   rows: number;
+  dotRadius?: number;
   className?: string;
 }) {
+  // One path of circle arcs per trace, so a new frame is one attribute update, not new nodes.
+  const d = cells
+    .flatMap((cell, index) =>
+      brailleDots(cell).map(({ cx, cy }) => {
+        const x = (index % width) * BRAILLE_CELL.width + cx - dotRadius;
+        const y = Math.floor(index / width) * BRAILLE_CELL.height + cy;
+        return `M${x} ${y}a${dotRadius} ${dotRadius} 0 1 0 ${dotRadius * 2} 0a${dotRadius} ${dotRadius} 0 1 0 ${-dotRadius * 2} 0`;
+      }),
+    )
+    .join("");
   return (
     <svg
       aria-hidden
       viewBox={`0 0 ${width * BRAILLE_CELL.width} ${rows * BRAILLE_CELL.height}`}
-      preserveAspectRatio="none"
       fill="currentColor"
       className={className}
     >
-      {cells.flatMap((cell, index) =>
-        brailleDots(cell).map(({ dot, cx, cy, r }) => (
-          <circle
-            key={`${index}:${dot}`}
-            cx={(index % width) * BRAILLE_CELL.width + cx}
-            cy={Math.floor(index / width) * BRAILLE_CELL.height + cy}
-            r={r}
-          />
-        )),
-      )}
+      <path d={d} />
     </svg>
   );
 }
 
 function MiniTrace({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
   const trace = useTraces(player, drawing, MINI_SAMPLES, 1, 1).at(-1)?.cells ?? FLAT_MINI;
-  return <TraceDots cells={trace} width={MINI_SAMPLES / 2} rows={1} className="h-3.5 w-6" />;
+  return <TraceDots cells={trace} width={MINI_SAMPLES / 2} rows={1} className="h-3.5 w-8" />;
 }
 
 const SCOPE_OPACITY = ["opacity-[0.12]", "opacity-[0.28]", ""];
@@ -214,6 +218,7 @@ function Scope({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
           cells={trace.cells}
           width={width}
           rows={2}
+          dotRadius={ICON_DOT_RADIUS}
           className={cn(
             "absolute inset-0 size-full",
             SCOPE_OPACITY[SCOPE_OPACITY.length - shown.length + index],
@@ -343,10 +348,10 @@ function RadioPicker({
           <XIcon />
         </PopoverClose>
       </div>
-      <div data-radio-vfd="" data-live={live || undefined}>
+      <div data-radio-vfd="" data-live={live || undefined} data-status={state.status}>
         <p data-radio-vfd-station="" className="truncate">
+          {state.station.provider ? `${state.station.provider} · ` : ""}
           {state.station.name}
-          {state.station.provider ? ` · ${state.station.provider}` : ""}
         </p>
         <p data-radio-vfd-status="" className="flex items-center gap-1.5">
           <span aria-hidden data-radio-vfd-lamp="" />
@@ -379,8 +384,13 @@ function RadioPicker({
             <span className="truncate">{credit.title}</span>
           </>
         ) : (
-          // The readout above shows the status; this line announces it.
-          <span className="sr-only">{statusLabels[state.status]}</span>
+          // The readout above shows the status; this line announces it and shows the genre.
+          <>
+            <span className="sr-only">{statusLabels[state.status]}</span>
+            <span aria-hidden className="truncate text-muted-foreground">
+              {state.station.description || state.station.provider}
+            </span>
+          </>
         )}
       </p>
       <Input
@@ -398,14 +408,19 @@ function RadioPicker({
           return (
             <div
               key={station.id}
-              className="flex items-center gap-1 border-b border-border/60 py-0.5 last:border-b-0"
+              data-radio-row=""
+              data-selected={selected || undefined}
+              className={cn(
+                "flex items-center gap-1 rounded-sm border-b border-border/60 py-0.5 pe-1 last:border-b-0",
+                selected &&
+                  "border-transparent bg-(--instrument-lit) text-(--instrument-lit-foreground)",
+              )}
             >
               <button
                 type="button"
                 className={cn(
-                  "min-w-0 flex-1 rounded-sm px-2 py-1 text-left hover:bg-accent",
-                  selected &&
-                    "bg-(--instrument-lit) text-(--instrument-lit-foreground) hover:bg-(--instrument-lit)",
+                  "min-w-0 flex-1 rounded-sm px-2 py-1 text-left",
+                  !selected && "hover:bg-accent",
                 )}
                 data-radio-station=""
                 data-selected={selected || undefined}
@@ -432,7 +447,11 @@ function RadioPicker({
                 aria-pressed={pinned}
                 onClick={() => player.favorite(station)}
               >
-                <PinIcon className={cn(pinned ? "text-primary" : "text-muted-foreground")} />
+                <PinIcon
+                  className={cn(
+                    selected ? "text-current" : pinned ? "text-primary" : "text-muted-foreground",
+                  )}
+                />
               </Button>
             </div>
           );
@@ -458,7 +477,9 @@ function RadioPicker({
           aria-label={active ? gt`Pause radio` : gt`Play radio`}
           onClick={player.toggle}
         >
-          {active ? <PauseIcon /> : <PlayIcon />}
+          <span aria-hidden className="font-chrome text-chrome">
+            {active ? "‖" : "▶"}
+          </span>
         </Button>
         <Button
           variant="outline"
@@ -466,7 +487,9 @@ function RadioPicker({
           aria-label={gt`Next station`}
           onClick={player.next}
         >
-          <SkipForwardIcon />
+          <span aria-hidden className="font-chrome text-chrome">
+            »
+          </span>
         </Button>
         <Button
           variant="outline"
@@ -477,8 +500,8 @@ function RadioPicker({
           {state.volume ? <Volume2Icon /> : <VolumeXIcon />}
         </Button>
         {/* The volume reads as a braille meter; the real slider sits over it for input. */}
-        <span data-radio-volume="" className="relative flex h-4 w-20 items-center">
-          <BrailleMeter value={state.volume} cells={8} className="h-3.5 w-full" />
+        <span data-radio-volume="" className="relative inline-flex h-4 w-fit items-center">
+          <BrailleMeter value={state.volume} cells={8} className="h-3.5" />
           <input
             type="range"
             min={0}
