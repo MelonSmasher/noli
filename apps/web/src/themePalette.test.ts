@@ -368,11 +368,32 @@ describe("theme signal", () => {
   it("emits signal variables only when set, so the stylesheet's fallbacks apply", () => {
     const colors = getThemeColorsForMode(EVERGRUV_THEME, "dark")!;
     const variables = themeSignalVariables(colors, undefined);
-    expect(Object.keys(variables)).toEqual(["--app-theme-instrument-focus"]);
-    expect(Object.keys(themeSignalVariables(colors, { glow: 0.5 }))).toEqual([
+    const instruments = [
       "--app-theme-instrument-focus",
+      "--app-theme-instrument-lit-ink",
+      "--app-theme-instrument-lit-foreground",
+    ];
+    expect(Object.keys(variables)).toEqual(instruments);
+    expect(Object.keys(themeSignalVariables(colors, { glow: 0.5 }))).toEqual([
+      ...instruments,
       "--app-theme-signal-glow",
     ]);
+  });
+
+  it("keeps lit text and inverse video readable in every built-in theme", () => {
+    for (const theme of BUILT_IN_THEMES) {
+      for (const mode of getThemeModes(theme)) {
+        const colors = getThemeColorsForMode(theme, mode)!;
+        const variables = themeSignalVariables(colors, theme.signal?.[mode]);
+        for (const surface of [colors.canvas, colors.surface])
+          expect(
+            contrastRatio(variables["--app-theme-instrument-lit-ink"]!, surface),
+          ).toBeGreaterThan(4.49);
+        expect(
+          contrastRatio(variables["--app-theme-instrument-lit-foreground"]!, colors.accent),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   it("raises signal text inks to 4.5:1 and the focus ring to 3:1 on canvas and surface", () => {

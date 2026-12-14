@@ -20,12 +20,16 @@ describe("sunArc", () => {
     expect(dots.map((dot) => dot.cy)).toEqual(dots.map((dot) => dot.cy).reverse());
   });
 
-  it("puts the sun on the left horizon at sunrise, the top at noon and the right at sunset", () => {
+  it("puts the sun on the left horizon at sunrise, the top at noon and the right before sunset", () => {
     expect(sunArc(SUNRISE, SUNRISE, SUNSET).sun).toBe(0);
     const noon = sunArc(12 * 60, SUNRISE, SUNSET);
     expect(noon.dots[noon.sun!]!.cy).toBe(TOP);
     expect(noon.untilNext).toBe(6 * 60);
-    expect(sunArc(SUNSET, SUNRISE, SUNSET).sun).toBe(SUN_ARC_CELLS * 2 - 1);
+    expect(sunArc(SUNSET - 1, SUNRISE, SUNSET).sun).toBe(SUN_ARC_CELLS * 2 - 1);
+  });
+
+  it("sets at sunset, when the theme switches to night", () => {
+    expect(sunArc(SUNSET, SUNRISE, SUNSET)).toMatchObject({ sun: null, untilNext: 720 });
   });
 
   it("draws no sun at night and counts down to sunrise", () => {

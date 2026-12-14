@@ -30,7 +30,9 @@ const isFlat = (levels: readonly number[]) => levels.every((level) => level === 
  */
 function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: TraceState) {
   const atom = environmentThreadDetails.threadAtom(threadRef);
-  const visible = () => document.visibilityState === "visible";
+  // Shown means on screen and not hidden by the status bar's narrow layout (display: none).
+  let shown = false;
+  const visible = () => shown && document.visibilityState === "visible";
   let pending = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   const stop = () => {
@@ -71,10 +73,20 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
     if (!isFlat(state.levels)) start();
   };
   document.addEventListener("visibilitychange", onVisibility);
+  const observer =
+    typeof IntersectionObserver === "undefined"
+      ? null
+      : new IntersectionObserver((entries) => {
+          shown = entries.at(-1)?.isIntersecting ?? false;
+          onVisibility();
+        });
+  if (observer && path.ownerSVGElement) observer.observe(path.ownerSVGElement);
+  else shown = true;
   if (!isFlat(state.levels)) start();
   return () => {
     stop();
     unsubscribe();
+    observer?.disconnect();
     document.removeEventListener("visibilitychange", onVisibility);
   };
 }

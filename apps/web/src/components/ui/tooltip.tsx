@@ -183,9 +183,7 @@ function TooltipPopup({
             "relative flex origin-(--transform-origin) rounded-[2px] text-popover-foreground text-xs transition-[scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-md)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-ending-style:scale-98 data-starting-style:scale-98 data-ending-style:opacity-0 data-starting-style:opacity-0 data-instant:duration-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
             variant === "glass"
               ? "dropdown-glass shadow-xl shadow-black/25 before:hidden"
-              : variant === "code" || variant === "path"
-                ? "border bg-popover not-dark:bg-clip-padding shadow-md/5"
-                : "border border-foreground bg-foreground font-chrome text-[11px] text-background before:hidden [&_[data-slot=kbd]]:border-background/30 [&_[data-slot=kbd]]:bg-transparent [&_[data-slot=kbd]]:text-background/75",
+              : "border bg-popover not-dark:bg-clip-padding shadow-md/5",
             variant === "code" || variant === "path"
               ? "wrap-anywhere text-left font-mono text-[11px] leading-relaxed"
               : "max-w-80 wrap-anywhere whitespace-normal leading-snug",

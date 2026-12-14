@@ -1300,7 +1300,7 @@ export function resolveThreadStatusPill(input: {
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return {
       label: msg("Guest Request"),
-      colorClass: "text-(--instrument-lit)",
+      colorClass: "text-(--instrument-lit-ink)",
       dotClass: "bg-(--instrument-lit)",
       glyph: "request",
       pulse: false,
@@ -1330,7 +1330,7 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Working"),
-      colorClass: "text-(--instrument-lit)",
+      colorClass: "text-(--instrument-lit-ink)",
       dotClass: "bg-(--instrument-lit)",
       glyph: "offline",
       pulse: true,
@@ -1344,7 +1344,7 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Connecting"),
-      colorClass: "text-(--instrument-lit)",
+      colorClass: "text-(--instrument-lit-ink)",
       dotClass: "bg-(--instrument-lit)",
       glyph: "offline",
       pulse: true,

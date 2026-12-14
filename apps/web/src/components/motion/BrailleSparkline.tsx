@@ -72,14 +72,24 @@ export function BrailleSparkline({
         });
         return (
           <g key={entry.key} className={entry.className} fill={`url(#${id}-s-${entry.key})`}>
+            {/* Overlapping series stay readable: each body is faint and each top dot is solid,
+                so a shorter series in front never hides where a taller one peaks. */}
             {runs.map((run) => (
-              <rect
-                key={run.start}
-                x={run.start * pitchX}
-                y={height - run.level * pitchY}
-                width={run.length * pitchX}
-                height={run.level * pitchY}
-              />
+              <g key={run.start}>
+                <rect
+                  x={run.start * pitchX}
+                  y={height - run.level * pitchY}
+                  width={run.length * pitchX}
+                  height={run.level * pitchY}
+                  opacity={0.4}
+                />
+                <rect
+                  x={run.start * pitchX}
+                  y={height - run.level * pitchY}
+                  width={run.length * pitchX}
+                  height={pitchY}
+                />
+              </g>
             ))}
           </g>
         );

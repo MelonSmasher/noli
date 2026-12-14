@@ -80,6 +80,23 @@ type ToastManagerListener = Parameters<BaseToastManager[" subscribe"]>[0];
 type ToastManagerEvent = Parameters<ToastManagerListener>[0];
 
 /**
+ * Counts, per toast, the updates that make Base UI restart its dismiss timer (a new or re-sent
+ * timeout, or an explicit reset), so the countdown line restarts with it and only then.
+ * A toast leaving "loading" restarts it too; the line mounts fresh then on its own.
+ */
+const toastTimerGenerations = new Map<string, number>();
+function noteToastTimerRestart(event: ToastManagerEvent) {
+  if (event.action === "close") {
+    toastTimerGenerations.delete(String(event.options?.id ?? ""));
+    return;
+  }
+  if (event.action !== "update") return;
+  const { id, updates } = event.options as { id: string; updates: object };
+  if (Object.hasOwn(updates, "timeout") || Object.hasOwn(updates, "resetTimer"))
+    toastTimerGenerations.set(id, (toastTimerGenerations.get(id) ?? 0) + 1);
+}
+
+/**
  * base-ui's manager drops events while no provider is subscribed. App services raise toasts
  * from before the first render (and while the root error view replaces the providers), so hold
  * those until a provider listens.
@@ -89,6 +106,7 @@ function createBufferedToastManager(): BaseToastManager {
   const listeners = new Set<ToastManagerListener>();
   const pending: ToastManagerEvent[] = [];
   manager[" subscribe"]((event) => {
+    noteToastTimerRestart(event);
     if (listeners.size === 0) {
       pending.push(event);
       return;
@@ -778,8 +796,8 @@ function Toasts({ position }: { position: ToastPosition }) {
                 dismissAfterVisibleMs={toast.data?.dismissAfterVisibleMs}
                 toastId={toast.id}
               />
-              {/* An update restarts Base UI's timer, so it restarts the line too. */}
-              <ToastCountdown key={toast.updateKey ?? 0} toast={toast} />
+              {/* Restarts only when Base UI restarts the timer, not on content-only updates. */}
+              <ToastCountdown key={toastTimerGenerations.get(toast.id) ?? 0} toast={toast} />
               <div className={toastCornerDismissClass}>
                 <button
                   aria-label={gt`Dismiss notification`}

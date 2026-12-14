@@ -963,7 +963,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ? gt({ context: "thread status: working on a goal" })`Goal`
                 : gt({ context: "thread status" })`Working`,
           icon: "working" as const,
-          className: "text-(--instrument-lit)",
+          className: "text-(--instrument-lit-ink)",
         }
       : status === "waiting"
         ? {
@@ -987,7 +987,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               ? {
                   label: gt({ context: "thread status: guest request" })`Request`,
                   icon: "request" as const,
-                  className: "text-(--instrument-lit)",
+                  className: "text-(--instrument-lit-ink)",
                 }
               : status === "limited"
                 ? {
@@ -1005,7 +1005,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ? {
                         label: gt({ context: "thread status: woke from snooze" })`Woke`,
                         icon: "woke" as const,
-                        className: "text-(--instrument-lit)",
+                        className: "text-(--instrument-lit-ink)",
                       }
                     : isUnread
                       ? {
@@ -1958,7 +1958,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           type="button"
                           aria-label={gt`Dismiss Woke notification`}
                           onClick={handleAcknowledgeWokeClick}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-(--instrument-lit) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-(--instrument-lit-ink) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           <TopStatusIcon icon="woke" className="size-3" />
                           <span role="status">

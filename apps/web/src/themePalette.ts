@@ -871,7 +871,27 @@ const THEME_SIGNAL_VARIABLES = {
   infoForeground: "--app-theme-signal-info-foreground",
   glow: "--app-theme-signal-glow",
   focus: "--app-theme-instrument-focus",
+  litInk: "--app-theme-instrument-lit-ink",
+  litForeground: "--app-theme-instrument-lit-foreground",
 } as const;
+
+/** The candidate with the most contrast on `fill`: the accent's own foreground when it reads. */
+function readableOnFill(fill: string, candidates: readonly string[]): string | null {
+  const parsedFill = parseThemeColor(fill);
+  if (!parsedFill) return null;
+  let best: { color: string; contrast: number } | null = null;
+  for (const candidate of candidates) {
+    const parsed = parseThemeColor(candidate);
+    if (!parsed) continue;
+    const contrast = themeContrastRatio(
+      themeOklchToRgb(parsed.color),
+      themeOklchToRgb(parsedFill.color),
+    );
+    if (contrast >= 4.5) return candidate;
+    if (!best || contrast > best.contrast) best = { color: candidate, contrast };
+  }
+  return best?.color ?? null;
+}
 
 /**
  * Signal inks and the instrument focus ring for one appearance. Unset signal values are
@@ -887,6 +907,18 @@ export function themeSignalVariables(
   const variables: Record<string, string> = {};
   const focus = themeInkOn(colors.focus, surfaces, 3);
   if (focus) variables[THEME_SIGNAL_VARIABLES.focus] = focus;
+  // Lit text (status labels, clocks) is the accent raised to 4.5:1; inverse video (menus,
+  // selection) is the accent fill with whichever ink reads on it.
+  const litInk = themeInkOn(colors.accent, surfaces, 4.5);
+  if (litInk) variables[THEME_SIGNAL_VARIABLES.litInk] = litInk;
+  const litForeground = readableOnFill(colors.accent, [
+    colors.accentForeground,
+    colors.canvas,
+    colors.text,
+    "#000000",
+    "#ffffff",
+  ]);
+  if (litForeground) variables[THEME_SIGNAL_VARIABLES.litForeground] = litForeground;
   for (const [key, variable, foregroundVariable] of [
     ["ok", THEME_SIGNAL_VARIABLES.ok, THEME_SIGNAL_VARIABLES.okForeground],
     ["info", THEME_SIGNAL_VARIABLES.info, THEME_SIGNAL_VARIABLES.infoForeground],

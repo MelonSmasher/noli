@@ -38,7 +38,8 @@ export function sunArc(
   });
   const daylight = (sunset - sunrise + 1440) % 1440;
   const elapsed = (minute - sunrise + 1440) % 1440;
-  const isDay = daylight > 0 && elapsed <= daylight;
+  // Same boundary as the theme switch: day from sunrise up to, not including, sunset.
+  const isDay = daylight > 0 && elapsed < daylight;
   return {
     dots,
     sun: isDay ? Math.round((elapsed / daylight) * (columns - 1)) : null,
