@@ -3,6 +3,7 @@ import {
   AccountId,
   type AccountRecord,
   DEFAULT_SERVER_SETTINGS,
+  type FleetSyncStatus,
   accountInstanceId,
 } from "@noli/contracts";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
@@ -15,12 +16,19 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
+import * as FleetSync from "../fleet/FleetSync.ts";
 import * as AccountRefresher from "./AccountRefresher.ts";
-import { layerSoloFleet } from "./AccountRefresher.testkit.ts";
+import {
+  fleetSyncReporting,
+  layerSoloFleet,
+  soloFleetSecretSync,
+} from "./AccountRefresher.testkit.ts";
 import * as AccountStore from "./AccountStore.ts";
 import { AccountRefreshError, type HarnessRefresh } from "./harnessRefresh.ts";
 
 const ACCOUNT = AccountId.make("00000000-0000-4000-8000-0000000000c1");
+const VAULT_KEY = `claude:${accountInstanceId(ACCOUNT)}`;
 const HOUR = 3_600_000;
 
 const account: AccountRecord = {
@@ -51,10 +59,12 @@ const makeWorld = Effect.fn("AccountRefresher.test.makeWorld")(function* (option
   readonly refresh: HarnessRefresh["refresh"];
   /** Only ready accounts are followed on a schedule; the others are refreshed on request here. */
   readonly scheduled?: boolean;
+  /** The fleet around this machine; by default it joined none. */
+  readonly fleet?: (
+    vault: Map<string, Uint8Array>,
+  ) => Layer.Layer<FleetSecretSync.FleetSecretSync | FleetSync.FleetSync>;
 }) {
-  const vault = new Map<string, Uint8Array>([
-    [`claude:${accountInstanceId(ACCOUNT)}`, options.initial],
-  ]);
+  const vault = new Map<string, Uint8Array>([[VAULT_KEY, options.initial]]);
   // Writes through the host's generation-bumping path are what sessions follow.
   const writes: Array<Uint8Array> = [];
   const written = yield* Deferred.make<void>();
@@ -120,7 +130,9 @@ const makeWorld = Effect.fn("AccountRefresher.test.makeWorld")(function* (option
     refresh: options.refresh,
   };
   const layer = AccountRefresher.layerWith([harness]).pipe(
-    Layer.provide(Layer.mergeAll(layerHost, layerAccounts, layerSoloFleet)),
+    Layer.provide(
+      Layer.mergeAll(layerHost, layerAccounts, options.fleet?.(vault) ?? layerSoloFleet),
+    ),
   );
   return { layer, writes, written, reports, vault: () => vault };
 });
@@ -201,5 +213,98 @@ it.effect("leaves an access-only record alone", () =>
     );
     assert.strictEqual(outcome, "no_credential");
     assert.strictEqual(world.writes.length, 0);
+  }),
+);
+
+it.effect("takes the lease over from a reachable holder that lets this copy expire", () =>
+  Effect.gen(function* () {
+    const expiresAt = 3 * HOUR;
+    // After a restart: the stored group, before Mesh lists any member.
+    const status = yield* SubscriptionRef.make<FleetSyncStatus>({
+      group: "fleet",
+      recovering: false,
+      peers: [],
+    });
+    const exchanged = (lastExchangeMs: number): FleetSyncStatus => ({
+      group: "fleet",
+      recovering: false,
+      peers: [
+        {
+          transport: "server.holder",
+          direction: "server",
+          name: "Holder",
+          author: "holder",
+          problem: null,
+          lastExchangeMs,
+        },
+      ],
+    });
+    const readAlone = yield* Deferred.make<void>();
+    const readSealed = yield* Deferred.make<void>();
+    const claims: Array<Parameters<FleetSecretSync.FleetSecretSync["Service"]["takeOver"]>[1]> = [];
+    const world = yield* makeWorld({
+      initial: record("access-1", expiresAt, false),
+      refresh: rotate,
+      scheduled: true,
+      fleet: (vault) =>
+        Layer.mergeAll(
+          Layer.succeed(
+            FleetSecretSync.FleetSecretSync,
+            FleetSecretSync.FleetSecretSync.of({
+              ...soloFleetSecretSync,
+              // As the real service: with no member listed, every account is this machine's.
+              refreshRight: () =>
+                SubscriptionRef.get(status).pipe(
+                  Effect.flatMap((current): Effect.Effect<FleetSecretSync.FleetRefreshRight> =>
+                    current.peers.length === 0
+                      ? Deferred.succeed(readAlone, undefined).pipe(Effect.as({ _tag: "Local" }))
+                      : Effect.succeed(
+                          claims.length > 0
+                            ? { _tag: "Local" }
+                            : { _tag: "Peer", holder: "holder" },
+                        ),
+                  ),
+                ),
+              // The holder's envelope never changes: it does not renew.
+              sealedCredential: () =>
+                Deferred.succeed(readSealed, undefined).pipe(
+                  Effect.as(Option.some(record("access-1", expiresAt))),
+                ),
+              takeOver: (_accountId, input) =>
+                Effect.sync(() => {
+                  claims.push(input);
+                  vault.set(VAULT_KEY, record("access-1", expiresAt));
+                  return true;
+                }),
+            }),
+          ),
+          Layer.succeed(
+            FleetSync.FleetSync,
+            fleetSyncReporting(SubscriptionRef.get(status), SubscriptionRef.changes(status)),
+          ),
+        ),
+    });
+    yield* Effect.gen(function* () {
+      yield* AccountRefresher.AccountRefresher;
+      // Started before the members: the access-only copy alone reads as nothing to renew.
+      yield* Deferred.await(readAlone);
+      yield* SubscriptionRef.set(status, exchanged(1));
+      yield* Deferred.await(readSealed);
+      yield* TestClock.adjust(Duration.millis(expiresAt - 2 * 60_000));
+      yield* TestClock.adjust(Duration.minutes(2));
+      // The holder keeps answering, but the copy has expired with no renewal.
+      yield* SubscriptionRef.set(status, exchanged(2));
+      yield* TestClock.adjust(Duration.minutes(14));
+      assert.strictEqual(claims.length, 0);
+      yield* TestClock.adjust(Duration.minutes(2));
+      // Counted from the expiry, against a holder still reachable; renewed once the claim stood.
+      assert.strictEqual(claims.length, 1);
+      assert.deepEqual(claims[0]?.expired, { holder: "holder", since: expiresAt });
+      assert.isFalse(claims[0]?.unreachableSince.has("holder"));
+      assert.strictEqual(world.writes.length, 0);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* Deferred.await(world.written);
+      assert.strictEqual(readRecord(world.writes[0]!).token, "access-1-renewed");
+    }).pipe(Effect.provide(world.layer));
   }),
 );

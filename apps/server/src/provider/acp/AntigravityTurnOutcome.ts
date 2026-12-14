@@ -91,6 +91,8 @@ const NETWORK_ISSUE_BANNER =
   /There was a network issue connecting to the server, please try again\./;
 const TRANSPORT_ERROR_LINE =
   /\b(?:stream reading error|request failed: (?:Post|Get) "https?:\/\/[^"\n]{1,512}"): [^\n]{0,256}(?:unexpected EOF|(?<![A-Za-z0-9_])EOF|connection reset by peer|broken pipe|network is unreachable|no such host|TLS handshake timeout|i\/o timeout|context deadline exceeded|connection refused|use of closed network connection)(?![A-Za-z_])/;
+// Go's oauth2 once the access token expires: a session's token file has no refresh token (§6.1).
+const EXPIRED_ACCESS_TOKEN = /\boauth2: token expired and refresh token is not set/;
 const NATIVE_SESSION_ID = /^[\w-]+$/;
 
 interface LastStep {
@@ -327,6 +329,18 @@ function turnFailure(
         code: "VALIDATION_REQUIRED",
         retryable: false,
         verificationUrl: verification.metadata?.validation_url,
+      }),
+    );
+  }
+  if (EXPIRED_ACCESS_TOKEN.test(text)) {
+    return reusable(
+      makeProviderFailure({
+        class: "permission_error",
+        reason: "auth",
+        message:
+          "Antigravity's Google sign-in expired before it was renewed. Retry, or sign in again.",
+        code: "TOKEN_EXPIRED",
+        retryable: true,
       }),
     );
   }
