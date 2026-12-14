@@ -910,7 +910,11 @@ export function themeSignalVariables(
   if (focus) variables[THEME_SIGNAL_VARIABLES.focus] = focus;
   // Lit text (status labels, clocks) is the accent raised to 4.5:1; inverse video (menus,
   // selection) is the accent fill with whichever ink reads on it.
-  const litInk = themeInkOn(colors.accent, surfaces, 4.5);
+  // Lit labels also sit on the sidebar; include it when it has the canvas's polarity.
+  const isDark = (color: ThemeRgbColor) => themeRelativeLuminance(color) < 0.179;
+  const sidebar = onCanvas(colors.sidebar);
+  const litSurfaces = isDark(sidebar) === isDark(canvas) ? [...surfaces, sidebar] : surfaces;
+  const litInk = themeInkOn(colors.accent, litSurfaces, 4.5);
   if (litInk) variables[THEME_SIGNAL_VARIABLES.litInk] = litInk;
   const litForeground = readableOnFill(colors.accent, [
     colors.accentForeground,

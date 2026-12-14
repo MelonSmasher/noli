@@ -173,7 +173,7 @@ function CommandInput({
         startAddon={
           <span
             aria-hidden
-            className="translate-x-0.5 font-chrome font-semibold text-(--instrument-lit) text-lg leading-none"
+            className="translate-x-0.5 font-chrome font-semibold text-(--instrument-lit-ink) text-lg leading-none"
           >
             ›
           </span>
@@ -254,13 +254,13 @@ function CommandItem({
   return (
     <AutocompleteItem
       className={cn(
-        "rounded-lg py-1.5 data-selected:bg-(--contrast-command-selected) data-highlighted:bg-(--instrument-lit) data-highlighted:text-(--instrument-lit-foreground) data-highlighted:**:text-(--instrument-lit-foreground) [&[data-highlighted][data-selected]]:bg-(--instrument-lit) [&[data-highlighted][data-selected]]:text-(--instrument-lit-foreground)",
+        "rounded-lg py-1.5 data-selected:bg-(--contrast-command-selected) data-highlighted:bg-(--instrument-lit) data-highlighted:text-(--instrument-lit-foreground) data-highlighted:[--focus-mark-color:currentColor] data-highlighted:**:text-(--instrument-lit-foreground) [&[data-highlighted][data-selected]]:bg-(--instrument-lit) [&[data-highlighted][data-selected]]:text-(--instrument-lit-foreground)",
         active &&
           "forced-colors:bg-[Highlight]! forced-colors:text-[HighlightText]! forced-colors:forced-color-adjust-none forced-colors:[&_*]:text-[HighlightText]! forced-colors:[&_[data-slot=kbd]]:bg-transparent!",
         active !== undefined &&
           "cursor-pointer hover:bg-transparent hover:text-inherit data-highlighted:bg-transparent data-highlighted:text-inherit data-selected:bg-transparent data-selected:text-inherit [&[data-highlighted][data-selected]]:bg-transparent [&[data-highlighted][data-selected]]:text-inherit",
         active &&
-          "bg-(--instrument-lit)! text-(--instrument-lit-foreground)! [--control-icon-color:currentColor] **:text-(--instrument-lit-foreground)! **:[[data-slot=kbd]]:border-current/35 **:[[data-slot=kbd]]:bg-transparent",
+          "bg-(--instrument-lit)! text-(--instrument-lit-foreground)! [--control-icon-color:currentColor] [--focus-mark-color:currentColor] **:text-(--instrument-lit-foreground)! **:[[data-slot=kbd]]:border-current/35 **:[[data-slot=kbd]]:bg-transparent",
         className,
       )}
       data-active={active || undefined}

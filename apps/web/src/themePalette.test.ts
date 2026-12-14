@@ -386,7 +386,7 @@ describe("theme signal", () => {
       for (const mode of getThemeModes(theme)) {
         const colors = getThemeColorsForMode(theme, mode)!;
         const variables = themeSignalVariables(colors, theme.signal?.[mode]);
-        for (const surface of [colors.canvas, colors.surface])
+        for (const surface of [colors.canvas, colors.surface, colors.sidebar])
           expect(
             contrastRatio(variables["--app-theme-instrument-lit-ink"]!, surface),
           ).toBeGreaterThan(4.49);

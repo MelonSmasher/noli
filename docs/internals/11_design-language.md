@@ -77,14 +77,15 @@ Every braille shape is SVG dots on the shared cell in
 Instruments read only the `--instrument-*` tokens, which follow the theme, with standard-mode
 fallbacks:
 
-| Token                                    | Meaning                                                                                 |
-| ---------------------------------------- | --------------------------------------------------------------------------------------- |
-| `--instrument-lit`                       | Lit dots, the spinner, clocks, meters, bullets, the wordmark trail (the theme's accent) |
-| `--instrument-lit-foreground`            | Text on a lit fill: inverse-video rows, `::selection`                                   |
-| `--instrument-focus`                     | The focus mark and the composer's focus edge, kept at 3:1 or better                     |
-| `--instrument-warn` / `--instrument-hot` | Meter zones, held and failed states                                                     |
-| `--instrument-dim`                       | Idle, snoozed, estimates, secondary numerals                                            |
-| `--instrument-unlit`                     | Unlit dots and the dot grid                                                             |
+| Token                                    | Meaning                                                                                                    |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `--instrument-lit`                       | Lit dots, fills, rules, meters, bullets, the spinner and the wordmark trail (the theme's accent)           |
+| `--instrument-lit-ink`                   | Lit text: status labels, clocks, the prompt mark (the accent kept at 4.5:1 on canvas, surface and sidebar) |
+| `--instrument-lit-foreground`            | Text on a lit fill: inverse-video rows, `::selection`                                                      |
+| `--instrument-focus`                     | The focus mark and the composer's focus edge, kept at 3:1 or better                                        |
+| `--instrument-warn` / `--instrument-hot` | Meter zones, held and failed states                                                                        |
+| `--instrument-dim`                       | Idle, snoozed, estimates, secondary numerals                                                               |
+| `--instrument-unlit`                     | Unlit dots and the dot grid                                                                                |
 
 - **Done and info:** done, diff additions and info use `--success` and `--info`, from a theme's
   optional `signal` block for that appearance, or the defaults. Never map them to `update` or
