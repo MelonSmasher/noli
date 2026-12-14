@@ -131,7 +131,7 @@ function MeshPairingPrompt({
     {
       role: "control",
       title: gt`Full control`,
-      detail: gt`It can use this machine. Nothing is shared. To share later, pair again.`,
+      detail: gt`It can use this machine. Nothing is shared. You can change this later in Settings.`,
     },
     {
       role: "control_no_ssh",

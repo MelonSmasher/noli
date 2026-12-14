@@ -5,7 +5,12 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
-import { type MeshControllerRole, MeshError, meshOffersFleetSync } from "@noli/contracts";
+import {
+  type MeshControllerRole,
+  MeshError,
+  meshControllerOffersFleetSync,
+  meshOffersFleetSync,
+} from "@noli/contracts";
 
 import type { MeshContextRequest } from "./MeshContextIngress.ts";
 import * as MeshPaths from "./MeshPaths.ts";
@@ -163,6 +168,11 @@ export type HelperRequest =
       readonly request_id: string;
     }
   | { readonly op: "pair_approve"; readonly request_id: string; readonly role: MeshControllerRole }
+  | {
+      readonly op: "set_role";
+      readonly controller_id: string;
+      readonly role: MeshControllerRole;
+    }
   | { readonly op: "revoke"; readonly controller_id: string }
   | { readonly op: "forget"; readonly instance_id: string };
 
@@ -374,4 +384,42 @@ export const approvePairing = Effect.fn("MeshControl.approvePairing")(function* 
     }
   }
   return yield* control.request({ op: "pair_approve", request_id: requestId, role });
+});
+
+const helperPeers = (status: HelperStatus) => ({
+  peers: status.peers.map((peer) => ({ instanceId: peer.instance_id })),
+});
+
+/**
+ * Changes what a paired device may do here, without pairing again. Fleet sync follows the same
+ * rule as approval. Answers whether the role changed; the helper then closed the device's
+ * connections, and each new one names the new role.
+ */
+export const setControllerRole = Effect.fn("MeshControl.setControllerRole")(function* (
+  control: MeshControl["Service"],
+  controllerId: string,
+  role: MeshControllerRole,
+) {
+  const status = yield* control.status;
+  const grant = status.controllers.find((entry) => entry.controller_id === controllerId);
+  if (grant === undefined) {
+    return yield* new MeshHelperRejectedError({
+      detail: "That device is no longer paired with this machine.",
+    });
+  }
+  if (grant.role === role) return false;
+  if (
+    role === "control_fleet_sync" &&
+    !meshControllerOffersFleetSync(helperPeers(status), controllerId) &&
+    !meshControllerOffersFleetSync(
+      helperPeers(yield* control.statusAfter({ op: "discover" })),
+      controllerId,
+    )
+  ) {
+    return yield* new MeshHelperRejectedError({
+      detail: "Sharing is only for a server this machine found on the tailnet.",
+    });
+  }
+  yield* control.request({ op: "set_role", controller_id: controllerId, role });
+  return true;
 });

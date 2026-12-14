@@ -23,9 +23,10 @@ export const MeshPairedServer = Schema.Struct({
 export type MeshPairedServer = typeof MeshPairedServer.Type;
 
 /**
- * What a host lets a controller do, chosen when it approves the pairing. Fleet sync is offered
- * only for a requester this machine discovered as a server (`meshOffersFleetSync`). Chat only
- * (`control_no_ssh`) keeps the controller off SSH, terminals, files and loopback previews.
+ * What a host lets a controller do, chosen when it approves the pairing and changeable later
+ * (`setControllerRole`). Fleet sync is offered only for a machine this one discovered as a server
+ * (`meshOffersFleetSync`). Chat only (`control_no_ssh`) keeps the controller off SSH, terminals,
+ * files and loopback previews.
  */
 export const MeshControllerRole = Schema.Literals([
   "control",
@@ -90,6 +91,12 @@ export const meshOffersFleetSync = (
   pairing.direction === "incoming" &&
   status.peers.some((peer) => peer.instanceId === pairing.instanceId);
 
+/** Whether a paired controller's access may be raised to fleet sync. Its id is its instance id. */
+export const meshControllerOffersFleetSync = (
+  status: { readonly peers: ReadonlyArray<Pick<MeshPeer, "instanceId">> },
+  controllerId: string,
+) => meshOffersFleetSync(status, { direction: "incoming", instanceId: controllerId });
+
 export const MeshCommand = Schema.Union([
   Schema.TaggedStruct("connect", {}),
   Schema.TaggedStruct("disconnect", {}),
@@ -102,6 +109,10 @@ export const MeshCommand = Schema.Union([
     role: Schema.optionalKey(MeshControllerRole),
   }),
   Schema.TaggedStruct("rejectPairing", { requestId: Schema.String }),
+  Schema.TaggedStruct("setControllerRole", {
+    controllerId: Schema.String,
+    role: MeshControllerRole,
+  }),
   Schema.TaggedStruct("revokeController", { controllerId: Schema.String }),
   Schema.TaggedStruct("forgetServer", { instanceId: Schema.String }),
 ]);

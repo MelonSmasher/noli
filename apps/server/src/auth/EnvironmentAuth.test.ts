@@ -15,6 +15,8 @@ import { makeDpopKey } from "./dpop.testkit.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as MeshIngress from "../mesh/MeshIngress.ts";
+import * as MeshIngressTestkit from "../mesh/MeshIngress.testkit.ts";
+import * as MeshSessions from "../mesh/MeshSessions.ts";
 import * as EnvironmentAuth from "./EnvironmentAuth.ts";
 import * as PairingGrantStore from "./PairingGrantStore.ts";
 
@@ -39,10 +41,13 @@ const layerServerConfig = (overrides?: Partial<ServerConfig.ServerConfig["Servic
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "noli-auth-server-test-" })),
   );
 
-const layerEnvironmentAuth = (overrides?: Partial<ServerConfig.ServerConfig["Service"]>) =>
+const layerEnvironmentAuth = (
+  overrides?: Partial<ServerConfig.ServerConfig["Service"]>,
+  meshIngress: Layer.Layer<MeshIngress.MeshIngress> = MeshIngress.layerNone,
+) =>
   EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
-    Layer.provide(MeshIngress.layerNone),
+    Layer.provide(meshIngress),
     Layer.provideMerge(SqlitePersistence.layerMemory),
     Layer.provide(ServerSecretStore.layer),
     Layer.provide(ServerEnvironment.layerIdentity),
@@ -449,6 +454,66 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodePlatformCrypto.layer))(
         expect(session.scopes).toEqual(["orchestration:read"]);
       }).pipe(
         Effect.provide(layerEnvironmentAuth({ desktopBootstrapToken: "desktop-bootstrap-token" })),
+      ),
+    );
+
+    it.effect("bounds a Mesh controller's session by its grant's current role", () =>
+      Effect.gen(function* () {
+        const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+        const sessions = yield* SessionStore.SessionStore;
+        const controllerId = "e".repeat(64);
+        const issued = yield* sessions.issue({
+          subject: MeshIngress.meshSessionSubject({ controllerId }),
+          method: "bearer-access-token",
+          scopes: MeshSessions.meshControllerScopes("control"),
+        });
+        const over = (role?: string) =>
+          serverAuth.authenticateHttpRequest({
+            cookies: {},
+            headers: {
+              authorization: `Bearer ${issued.token}`,
+              "x-mesh-controller": controllerId,
+              ...(role === undefined ? {} : { "x-mesh-controller-role": role }),
+            },
+          } as unknown as Parameters<
+            EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
+          >[0]);
+
+        // Issued under full control, then lowered to chat only without a new session.
+        expect((yield* over("control_no_ssh")).scopes).toEqual(
+          MeshSessions.meshControllerScopes("control_no_ssh"),
+        );
+        expect((yield* over("control")).scopes).toEqual(
+          MeshSessions.meshControllerScopes("control"),
+        );
+        // A helper that names no role leaves the session as issued.
+        expect((yield* over()).scopes).toEqual(MeshSessions.meshControllerScopes("control"));
+
+        // Issued under chat only, then raised: refused, so the device opens a new session.
+        const chatOnly = yield* sessions.issue({
+          subject: MeshIngress.meshSessionSubject({ controllerId }),
+          method: "bearer-access-token",
+          scopes: MeshSessions.meshControllerScopes("control_no_ssh"),
+        });
+        const raised = yield* serverAuth
+          .authenticateHttpRequest({
+            cookies: {},
+            headers: {
+              authorization: `Bearer ${chatOnly.token}`,
+              "x-mesh-controller": controllerId,
+              "x-mesh-controller-role": "control",
+            },
+          } as unknown as Parameters<
+            EnvironmentAuth.EnvironmentAuth["Service"]["authenticateHttpRequest"]
+          >[0])
+          .pipe(Effect.flip);
+        expect(raised._tag).toBe("ServerAuthInvalidCredentialError");
+        // Not as revoked, which clients read as "pair again".
+        expect(raised).not.toHaveProperty("credentialFailureReason");
+      }).pipe(
+        Effect.provide(
+          layerEnvironmentAuth(undefined, MeshIngressTestkit.layerHeader("x-mesh-controller")),
+        ),
       ),
     );
 

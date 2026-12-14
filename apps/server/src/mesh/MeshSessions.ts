@@ -81,15 +81,21 @@ const make = Effect.gen(function* () {
   const sessions = yield* SessionStore.SessionStore;
   const control = yield* MeshControl.MeshControl;
   const ingress = yield* MeshIngress.MeshIngress;
-  // Keyed by controller, and valid only for the grant generation it was issued under: a device
-  // that pairs again, even with the same key, never gets the earlier grant's token.
+  // Keyed by controller, and valid only for the grant generation and role it was issued under: a
+  // device that pairs again, even with the same key, never gets the earlier grant's token, and one
+  // whose access changed never keeps the earlier scopes.
   const held = new Map<
     string,
-    { readonly generation: string; readonly sessionId: AuthSessionId; readonly token: string }
+    {
+      readonly generation: string;
+      readonly role: string;
+      readonly sessionId: AuthSessionId;
+      readonly token: string;
+    }
   >();
   const lock = yield* Semaphore.make(1);
 
-  const end: MeshSessions["Service"]["end"] = (controllerId) =>
+  const endUnlocked = (controllerId: string) =>
     Effect.suspend(() => {
       const session = held.get(controllerId);
       // Forgotten first, so the removal this causes is not mistaken for a revocation by the user.
@@ -107,6 +113,9 @@ const make = Effect.gen(function* () {
         ),
       );
     });
+  // Under the lock that issues tokens, so a session issued meanwhile is never left behind or cut.
+  const end: MeshSessions["Service"]["end"] = (controllerId) =>
+    lock.withPermits(1)(endUnlocked(controllerId));
 
   const tokenFor: MeshSessions["Service"]["tokenFor"] = Effect.fn("MeshSessions.tokenFor")(
     function* (peer, kind) {
@@ -122,6 +131,7 @@ const make = Effect.gen(function* () {
       if (
         current !== undefined &&
         current.generation === grant.generation &&
+        current.role === grant.role &&
         (yield* sessions.verify(current.token).pipe(Effect.isSuccess))
       ) {
         return current.token;
@@ -142,6 +152,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError((cause) => new MeshSessionError({ reason: "issue_failed", cause })));
       held.set(controllerId, {
         generation: grant.generation,
+        role: grant.role,
         sessionId: issued.sessionId,
         token: issued.token,
       });
@@ -151,25 +162,37 @@ const make = Effect.gen(function* () {
   );
 
   // Revoking in Mesh ends the session: the helper closes that controller's connections, and the
-  // grant is then missing from its status, or back under a new generation after pairing again.
+  // grant is then missing from its status, or back under a new generation after pairing again. A
+  // changed role keeps the session (admission bounds it by the role each connection names) and
+  // gets a new token on the next request for one.
   yield* ingress.disconnects.pipe(
     Stream.debounce("250 millis"),
     Stream.runForEach(() =>
-      control.status.pipe(
-        Effect.flatMap((status) => {
-          const granted = new Set(
-            status.controllers.map((entry) => `${entry.controller_id}:${entry.generation}`),
-          );
-          return Effect.forEach(
-            [...held].flatMap(([controllerId, session]) =>
-              granted.has(`${controllerId}:${session.generation}`) ? [] : [controllerId],
-            ),
-            end,
-            { discard: true },
-          );
-        }),
-        Effect.ignore,
-      ),
+      // The status is read under the lock, so a session issued meanwhile is judged by its own grant.
+      lock
+        .withPermits(1)(
+          Effect.suspend(() =>
+            held.size === 0
+              ? Effect.void
+              : control.status.pipe(
+                  Effect.flatMap((status) => {
+                    const granted = new Set(
+                      status.controllers.map(
+                        (entry) => `${entry.controller_id}:${entry.generation}`,
+                      ),
+                    );
+                    return Effect.forEach(
+                      [...held].flatMap(([controllerId, session]) =>
+                        granted.has(`${controllerId}:${session.generation}`) ? [] : [controllerId],
+                      ),
+                      endUnlocked,
+                      { discard: true },
+                    );
+                  }),
+                ),
+          ),
+        )
+        .pipe(Effect.ignore),
     ),
     Effect.forkScoped,
   );

@@ -332,6 +332,11 @@ const make = Effect.gen(function* () {
         return MeshControl.approvePairing(control, command.requestId, command.role);
       case "rejectPairing":
         return control.request({ op: "pair_reject", request_id: command.requestId });
+      case "setControllerRole":
+        // The helper closes the device's connections. Its session is not revoked, which it would
+        // report as "pair again": each new connection names the new role, and admission bounds
+        // the session by it.
+        return MeshControl.setControllerRole(control, command.controllerId, command.role);
       case "revokeController":
         return control
           .request({ op: "revoke", controller_id: command.controllerId })

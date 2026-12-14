@@ -26,7 +26,7 @@ function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
     case "not_allowed":
       // A server chose that when it approved this machine; here the choice was this machine's.
       return peer.direction === "server"
-        ? gt`To share with it, pair again and choose "Full control and sharing" on that machine.`
+        ? gt`To share with it, choose "Full control and sharing" for this machine in that machine's Noli Mesh settings.`
         : gt`It does not share its settings with this machine.`;
     case "probe_failed":
       return gt`It needs a newer Noli to share settings.`;
