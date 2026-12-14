@@ -295,6 +295,8 @@ describe("createTimelineEffortProjector", () => {
         null,
       ),
     ).toBe(effort);
+    // A parent render that rebuilds the same account list changes nothing.
+    expect(project(first, [{ ...work }], null, null)).toBe(effort);
     const second = [...first.slice(0, 2), run("judged", "auto", "low")];
     const rejudged = project(second, [work], null, null);
     expect(rejudged.ranks).not.toBe(effort.ranks);

@@ -170,22 +170,52 @@ function sameRanks(a: ReadonlyMap<RunId, EffortRank>, b: ReadonlyMap<RunId, Effo
   return true;
 }
 
+function sameEntries(
+  a: ReadonlyArray<ProviderInstanceEntry>,
+  b: ReadonlyArray<ProviderInstanceEntry>,
+) {
+  return (
+    a.length === b.length &&
+    a.every(
+      (entry, index) =>
+        entry.instanceId === b[index]!.instanceId &&
+        entry.driverKind === b[index]!.driverKind &&
+        entry.models === b[index]!.models,
+    )
+  );
+}
+
 function runEffortKey(run: RankedRun): string {
-  let key = `${run.id}\u0000${run.providerInstanceId}\u0000${run.modelSelection.model}\u0000`;
-  for (const option of run.modelSelection.options ?? []) {
-    key += `${option.id}=${String(option.value)};`;
-  }
-  return `${key}\u0000${run.autoEffort?.optionId ?? ""}=${run.autoEffort?.level ?? ""}`;
+  return JSON.stringify([
+    run.id,
+    run.providerInstanceId,
+    run.modelSelection.model,
+    run.modelSelection.options ?? [],
+    run.autoEffort?.optionId ?? null,
+    run.autoEffort?.level ?? null,
+  ]);
+}
+
+function rankRun(run: RankedRun, entries: ReadonlyArray<ProviderInstanceEntry>): EffortRank {
+  const entry = entries.find((candidate) => candidate.instanceId === run.providerInstanceId);
+  const rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : 0;
+  // A model gone from the account's catalog still has its level's name.
+  const known =
+    entry !== undefined &&
+    resolveSelectableModel(entry.driverKind, run.modelSelection.model, entry.models) !== null;
+  return rank === 0 && !known ? rankByName(run) : rank;
 }
 
 /**
  * The timeline's effort state. Runs are republished on every stream event; a run object seen
- * before reuses its cached key, so an event costs one pointer check per run, and the state keeps
- * its identity until a run's model, options or Auto's level change, or the active run changes.
+ * before reuses its cached key, so an event costs one pointer check per run. Only a run whose key
+ * changed is resolved again, and the state keeps its identity until a rank or the active run
+ * changes. Entries compare by content, since a parent render may rebuild the same list.
  */
 export function createTimelineEffortProjector() {
   const keys = new WeakMap<RankedRun, string>();
   const previousKeys: string[] = [];
+  let rankByKey = new Map<string, EffortRank>();
   let sourceRuns: ReadonlyArray<RankedRun> | null = null;
   let sourceEntries: ReadonlyArray<ProviderInstanceEntry> | null = null;
   let value: TimelineEffort = { ranks: new Map(), activeRunId: null, liveRunId: null };
@@ -197,7 +227,9 @@ export function createTimelineEffortProjector() {
   ): TimelineEffort => {
     let ranks = value.ranks;
     if (runs !== sourceRuns || entries !== sourceEntries) {
-      let changed = entries !== sourceEntries || runs.length !== previousKeys.length;
+      const entriesChanged = sourceEntries === null || !sameEntries(entries, sourceEntries);
+      if (entriesChanged) rankByKey = new Map();
+      let changed = entriesChanged || runs.length !== previousKeys.length;
       for (const [index, run] of runs.entries()) {
         let key = keys.get(run);
         if (key === undefined) {
@@ -211,20 +243,15 @@ export function createTimelineEffortProjector() {
       }
       previousKeys.length = runs.length;
       if (changed) {
+        const nextByKey = new Map<string, EffortRank>();
         const next = new Map<RunId, EffortRank>();
-        for (const run of runs) {
-          const entry = entries.find(
-            (candidate) => candidate.instanceId === run.providerInstanceId,
-          );
-          let rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : 0;
-          // A model gone from the account's catalog still has its level's name.
-          const known =
-            entry !== undefined &&
-            resolveSelectableModel(entry.driverKind, run.modelSelection.model, entry.models) !==
-              null;
-          if (rank === 0 && !known) rank = rankByName(run);
+        for (const [index, run] of runs.entries()) {
+          const key = previousKeys[index]!;
+          const rank = rankByKey.get(key) ?? rankRun(run, entries);
+          nextByKey.set(key, rank);
           if (rank > 0) next.set(run.id, rank);
         }
+        rankByKey = nextByKey;
         if (!sameRanks(next, ranks)) ranks = next;
       }
       sourceRuns = runs;
