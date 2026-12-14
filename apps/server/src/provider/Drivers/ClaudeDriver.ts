@@ -310,9 +310,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
     const withSignInIdentity = Effect.fn("ClaudeDriver.withSignInIdentity")(function* (
       capabilities: ClaudeCapabilitiesProbe,
     ) {
-      if (capabilities.email !== undefined && capabilities.subscriptionType !== undefined) {
-        return capabilities;
-      }
       const credential = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
       if (credential === undefined) return capabilities;
       // A usage-only probe skips Claude's merged settings, so the settings files are read here.

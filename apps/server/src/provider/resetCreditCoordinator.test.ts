@@ -82,7 +82,10 @@ describe("ResetCreditCoordinator", () => {
   it.effect("re-probes after a reset until the limits are fresh, then gives up", () =>
     Effect.gen(function* () {
       const stale = { usageLimits: { checkedAt: "t0", windows: [] } };
-      const run = (freshFrom: number) =>
+      const run = (
+        freshFrom: number,
+        shows?: Parameters<typeof ResetCreditCoordinator.refreshAfterRedemption>[0]["shows"],
+      ) =>
         Effect.gen(function* () {
           const probes = yield* Ref.make(0);
           const refresh = Ref.updateAndGet(probes, (n) => n + 1).pipe(
@@ -94,6 +97,7 @@ describe("ResetCreditCoordinator", () => {
             outcome: "reset",
             getSnapshot: Effect.succeed(stale),
             refresh,
+            ...(shows ? { shows } : {}),
           }).pipe(Effect.forkChild);
           yield* TestClock.adjust("1 minute");
           return { confirmed: yield* Fiber.join(fiber), probes: yield* Ref.get(probes) };
@@ -101,6 +105,8 @@ describe("ResetCreditCoordinator", () => {
 
       assert.deepStrictEqual(yield* run(3), { confirmed: true, probes: 3 });
       assert.deepStrictEqual(yield* run(Infinity), { confirmed: false, probes: 4 });
+      // Fresh readings that never show the reset confirm nothing.
+      assert.deepStrictEqual(yield* run(1, () => false), { confirmed: false, probes: 4 });
     }),
   );
 });

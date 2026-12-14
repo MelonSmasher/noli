@@ -253,7 +253,9 @@ export const withClaudeSignInIdentity = (
     ? capabilities
     : {
         ...capabilities,
-        email: capabilities.email ?? credential.account?.emailAddress,
+        // The vault names the sign-in Noli launched with; Claude Code's own account record can
+        // name whichever account last wrote the shared home.
+        email: credential.account?.emailAddress ?? capabilities.email,
         subscriptionType:
           capabilities.subscriptionType ?? credential.oauth.subscriptionType ?? undefined,
       };

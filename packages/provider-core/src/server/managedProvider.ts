@@ -551,73 +551,84 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       yield* checkUsageLimits,
     );
     if (probed === undefined) return;
-    yield* Ref.set(lastAnsweredUsageRead, readNumber);
-    yield* Ref.set(lastUsageReadAt, yield* Clock.currentTimeMillis);
-    const next = yield* Ref.modify(snapshotStateRef, (state) => {
-      if (!state.snapshot.enabled || state.snapshot.auth.status === "unauthenticated") {
-        return [null, state] as const;
-      }
-      const differs = (a: string | undefined, b: string | undefined) =>
-        a !== undefined && b !== undefined && a !== b;
-      const concurrentSwitch =
-        differs(state.snapshot.auth.email?.toLowerCase(), before.auth.email?.toLowerCase()) ||
-        differs(state.snapshot.auth.workspaceId, before.auth.workspaceId);
-      if (concurrentSwitch) return [null, state] as const;
-      const probedSwitched =
-        probedAuth !== undefined &&
-        (differs(probedAuth.email?.toLowerCase(), state.snapshot.auth.email?.toLowerCase()) ||
-          differs(probedAuth.workspaceId, state.snapshot.auth.workspaceId));
-      const usageLimits = probedSwitched
-        ? probed
-        : resolveUsageLimitsAfterProbe({
-            published: state.snapshot.usageLimits,
-            probed,
-          });
-      const baseAuth = state.snapshot.auth;
-      let nextAuth = baseAuth;
-      if (probedSwitched && probedAuth) {
-        const { email: _e, workspaceId: _w, label: _l, ...restAuth } = baseAuth;
-        nextAuth = {
-          ...restAuth,
-          ...(probedAuth.email ? { email: probedAuth.email } : {}),
-          ...(probedAuth.workspaceId ? { workspaceId: probedAuth.workspaceId } : {}),
-          ...(probedAuth.label ? { label: probedAuth.label } : {}),
-        };
-      } else if (probedAuth) {
-        const email = baseAuth.email ?? probedAuth.email;
-        const workspaceId = baseAuth.workspaceId ?? probedAuth.workspaceId;
-        const label = probedAuth.label ?? baseAuth.label;
-        if (
-          email !== baseAuth.email ||
-          workspaceId !== baseAuth.workspaceId ||
-          label !== baseAuth.label
-        ) {
-          nextAuth = {
-            ...baseAuth,
-            ...(email ? { email } : {}),
-            ...(workspaceId ? { workspaceId } : {}),
-            ...(label ? { label } : {}),
-          };
+    type UsageProbeMerge = {
+      readonly next: ServerProvider | null;
+      readonly applied: boolean;
+    };
+    const { next, applied } = yield* Ref.modify(
+      snapshotStateRef,
+      (state): readonly [UsageProbeMerge, ProviderSnapshotState] => {
+        const discard: UsageProbeMerge = { next: null, applied: false };
+        if (!state.snapshot.enabled || state.snapshot.auth.status === "unauthenticated") {
+          return [discard, state] as const;
         }
-      }
-      const snapshot = withUsageLimits(
-        nextAuth === baseAuth ? state.snapshot : { ...state.snapshot, auth: nextAuth },
-        usageLimits,
-      );
-      const usageAuthLabel = probedSwitched
-        ? undefined
-        : (probedAuth?.label ?? state.usageAuthLabel);
-      if (Equal.equals(state.snapshot, snapshot) && usageAuthLabel === state.usageAuthLabel) {
-        return [null, state] as const;
-      }
-      // Enrichment still running for the previous account must not republish its auth.
-      const enrichmentGeneration = state.enrichmentGeneration + (probedSwitched ? 1 : 0);
-      const published = state.published || probedSwitched;
-      return [
-        published ? snapshot : null,
-        { ...state, snapshot, usageAuthLabel, enrichmentGeneration, published },
-      ] as const;
-    });
+        const differs = (a: string | undefined, b: string | undefined) =>
+          a !== undefined && b !== undefined && a !== b;
+        const concurrentSwitch =
+          differs(state.snapshot.auth.email?.toLowerCase(), before.auth.email?.toLowerCase()) ||
+          differs(state.snapshot.auth.workspaceId, before.auth.workspaceId);
+        if (concurrentSwitch) return [discard, state] as const;
+        const probedSwitched =
+          probedAuth !== undefined &&
+          (differs(probedAuth.email?.toLowerCase(), state.snapshot.auth.email?.toLowerCase()) ||
+            differs(probedAuth.workspaceId, state.snapshot.auth.workspaceId));
+        const usageLimits = probedSwitched
+          ? probed
+          : resolveUsageLimitsAfterProbe({
+              published: state.snapshot.usageLimits,
+              probed,
+            });
+        const baseAuth = state.snapshot.auth;
+        let nextAuth = baseAuth;
+        if (probedSwitched && probedAuth) {
+          const { email: _e, workspaceId: _w, label: _l, ...restAuth } = baseAuth;
+          nextAuth = {
+            ...restAuth,
+            ...(probedAuth.email ? { email: probedAuth.email } : {}),
+            ...(probedAuth.workspaceId ? { workspaceId: probedAuth.workspaceId } : {}),
+            ...(probedAuth.label ? { label: probedAuth.label } : {}),
+          };
+        } else if (probedAuth) {
+          const email = baseAuth.email ?? probedAuth.email;
+          const workspaceId = baseAuth.workspaceId ?? probedAuth.workspaceId;
+          const label = probedAuth.label ?? baseAuth.label;
+          if (
+            email !== baseAuth.email ||
+            workspaceId !== baseAuth.workspaceId ||
+            label !== baseAuth.label
+          ) {
+            nextAuth = {
+              ...baseAuth,
+              ...(email ? { email } : {}),
+              ...(workspaceId ? { workspaceId } : {}),
+              ...(label ? { label } : {}),
+            };
+          }
+        }
+        const snapshot = withUsageLimits(
+          nextAuth === baseAuth ? state.snapshot : { ...state.snapshot, auth: nextAuth },
+          usageLimits,
+        );
+        const usageAuthLabel = probedSwitched
+          ? undefined
+          : (probedAuth?.label ?? state.usageAuthLabel);
+        if (Equal.equals(state.snapshot, snapshot) && usageAuthLabel === state.usageAuthLabel) {
+          return [{ next: null, applied: true }, state] as const;
+        }
+        // Enrichment still running for the previous account must not republish its auth.
+        const enrichmentGeneration = state.enrichmentGeneration + (probedSwitched ? 1 : 0);
+        const published = state.published || probedSwitched;
+        return [
+          { next: published ? snapshot : null, applied: true },
+          { ...state, snapshot, usageAuthLabel, enrichmentGeneration, published },
+        ] as const;
+      },
+    );
+    // A reading thrown away for a sign-out or switch during the read answers nobody.
+    if (applied) {
+      yield* Ref.set(lastAnsweredUsageRead, readNumber);
+      yield* Ref.set(lastUsageReadAt, yield* Clock.currentTimeMillis);
+    }
     if (next !== null) {
       yield* PubSub.publish(changesPubSub, next);
     }

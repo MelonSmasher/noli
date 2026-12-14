@@ -663,11 +663,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  const makeClaudeResetRegistry = (claim: {
-    result: string;
-    shows?: boolean;
-    replacesSignIn?: boolean;
-  }) =>
+  const makeClaudeResetRegistry = (claim: { result: string }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -680,7 +676,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         Effect.gen(function* () {
           if (request.url.endsWith("/api/oauth/usage")) {
             usageReads += 1;
-            const redeemed = (yield* fs.exists(marker)) && claim.shows !== false;
+            const redeemed = yield* fs.exists(marker);
             return HttpClientResponse.fromWeb(
               request,
               Response.json({
@@ -695,7 +691,6 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           }
           if (request.url.endsWith("/reset_rate_limits")) {
             yield* fs.writeFileString(marker, "redeemed");
-            if (claim.replacesSignIn) yield* account.signIn("other-org");
             return HttpClientResponse.fromWeb(request, Response.json({ result: claim.result }));
           }
           return HttpClientResponse.fromWeb(request, Response.json({ version: "0.0.0" }));
@@ -719,11 +714,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       return { registry, instanceId, usageReads: () => usageReads };
     });
 
-  const redeemClaudeReset = (claim: {
-    result: string;
-    shows?: boolean;
-    replacesSignIn?: boolean;
-  }) =>
+  const redeemClaudeReset = (claim: { result: string }) =>
     Effect.gen(function* () {
       const { registry, instanceId } = yield* makeClaudeResetRegistry(claim);
       const instance = yield* registry.getInstance(instanceId);
@@ -760,23 +751,6 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const { outcome, after } = yield* redeemClaudeReset({ result: "reset" });
       expect(outcome).toMatchObject({ _tag: "Success", success: "reset" });
       expect(after.usageLimits?.windows[0]?.usedPercent).toBe(0);
-    }),
-  );
-
-  it.live.skipIf(windowsHost)("confirms a Claude reset only from a reading that shows it", () =>
-    Effect.gen(function* () {
-      // Newer readings arrive, but none shows the reset: a fresher timestamp confirms nothing.
-      const { outcome, after } = yield* redeemClaudeReset({ result: "reset", shows: false });
-      expect(outcome._tag).toBe("Failure");
-      expect(after.usageLimits?.windows[0]?.usedPercent).toBe(100);
-    }),
-  );
-
-  it.live.skipIf(windowsHost)("never confirms a Claude reset from another sign-in's reading", () =>
-    Effect.gen(function* () {
-      // Another sign-in replaces the account as the reset lands; its reading shows a reset too.
-      const { outcome } = yield* redeemClaudeReset({ result: "reset", replacesSignIn: true });
-      expect(outcome._tag).toBe("Failure");
     }),
   );
 
