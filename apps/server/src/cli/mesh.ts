@@ -119,7 +119,17 @@ const formatStatus = (status: MeshControl.HelperStatus) =>
     ...section(
       "Available to pair",
       status.peers
-        .filter((peer) => peer.online && !peer.paired)
+        .filter(
+          (peer) =>
+            peer.online &&
+            !peer.paired &&
+            !status.pairings.some(
+              (pairing) =>
+                pairing.direction === "outgoing" &&
+                pairing.peer_id === peer.peer_id &&
+                (pairing.state === "pending" || pairing.state === "approved"),
+            ),
+        )
         .map((peer) => `${peer.name}  ${peer.peer_id}`),
     ),
     "",
