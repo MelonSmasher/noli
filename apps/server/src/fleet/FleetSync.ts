@@ -1,8 +1,11 @@
 import {
+  FLEET_ACCOUNTS_DOMAIN,
   FLEET_ACTIVE_DOMAINS,
   FLEET_GATED_CAPABILITIES,
   FLEET_SECRETS_DOMAIN,
   type FleetDomain,
+  type FleetDomainAuthors,
+  type FleetDomainFrontiers,
   type FleetEnvelope,
   type FleetRefusal,
   type FleetPeerProblem,
@@ -116,6 +119,22 @@ const refusalOf = (error: { readonly _tag: string }): FleetRefusal =>
 const NONE: ReadonlySet<string> = new Set();
 
 /**
+ * Authors whose accounts the peer holds and accepts, that are not paired here. Their operations
+ * never reach this machine through the peer, since a machine passes on only its own. Sign-ins are
+ * left out: every member writes its sealing key there, accounts or not.
+ */
+export const unpairedAccountSources = (
+  authors: FleetDomainAuthors,
+  frontier: FleetDomainFrontiers,
+  paired: ReadonlySet<string>,
+): number => {
+  const accepted = new Set(authors[FLEET_ACCOUNTS_DOMAIN]);
+  return Object.entries(frontier[FLEET_ACCOUNTS_DOMAIN] ?? {}).filter(
+    ([author, seq]) => seq > 0 && accepted.has(author) && !paired.has(author),
+  ).length;
+};
+
+/**
  * Holds back operations the peer did not advertise it can take. Later operations in the same
  * domain may depend on a held one, so that domain's page stops there until the peer updates.
  */
@@ -157,21 +176,35 @@ const make = Effect.gen(function* () {
     const recovering = yield* journal
       .signingPaused(authority)
       .pipe(Effect.orElseSucceed(() => false));
+    // Pins outlive unpairing; only machines Mesh still lists count as paired. A new key waiting
+    // for approval is still that machine, and its own row asks for the approval.
+    const paired = new Set([identity.author]);
+    for (const state of states.values()) {
+      const pin = pins.get(state.transport);
+      if (pin !== undefined) paired.add(pin.author);
+      if (pin?.pendingAuthor !== undefined) paired.add(pin.pendingAuthor);
+    }
     const list: Array<FleetPeerStatus> = (yield* Effect.forEach(states.values(), (state) =>
       // What a peer offers is stored at each exchange; before one this process saw, it is unknown.
       (state.lastExchangeMs === null
         ? Effect.succeedNone
-        : journal.peerAuthors(state.transport).pipe(Effect.option)
+        : Effect.all([
+            journal.peerAuthors(state.transport),
+            journal.peerFrontier(state.transport),
+          ]).pipe(Effect.option)
       ).pipe(
-        Effect.map((offered): FleetPeerStatus => ({
+        Effect.map((known): FleetPeerStatus => ({
           transport: state.transport,
           direction: state.direction,
           name: state.name,
           author: pins.get(state.transport)?.author ?? null,
           problem: pins.get(state.transport)?.keyChanged === true ? "key_changed" : state.problem,
           lastExchangeMs: state.lastExchangeMs,
-          ...(Option.isSome(offered)
-            ? { offers: FLEET_ACTIVE_DOMAINS.filter((domain) => domain in offered.value) }
+          ...(Option.isSome(known)
+            ? {
+                offers: FLEET_ACTIVE_DOMAINS.filter((domain) => domain in known.value[0]),
+                unpairedAccountSources: unpairedAccountSources(...known.value, paired),
+              }
             : {}),
         })),
       ),

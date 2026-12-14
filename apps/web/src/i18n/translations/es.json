@@ -15737,6 +15737,24 @@
   "ef9a0b664f081c98": "Esperando la primera sincronización de la configuración.",
   "54a828a16d37dd06": "Configuración sincronizada",
   "f5c87b5c5fb18b76": "Aprobar clave nueva",
+  "010f8eaa59d74735": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machine"],
+          " ha recibido cuentas añadidas en un equipo con el que este no está emparejado. Un equipo solo comparte lo que se añadió en él, así que empareja este equipo con el equipo del que proceden para recibirlas."
+        ],
+        "other": [
+          ["machine"],
+          " ha recibido cuentas añadidas en ",
+          ["count"],
+          " equipos con los que este no está emparejado. Un equipo solo comparte lo que se añadió en él, así que empareja este equipo con los equipos de los que proceden para recibirlas."
+        ]
+      }
+    ]
+  ],
   "759d53c4b1485702": ["Las máquinas no coinciden en ", ["setting"]],
   "6e27ccd2bc95b648": ["Las máquinas no coinciden en qué máquinas usan ", ["setting"]],
   "0a4e181022bfbe3d": "Cada una conserva su propio valor hasta que elijas uno para todas las máquinas.",
@@ -15748,6 +15766,52 @@
   "30744965b7824336": "Desactivado",
   "3ae55cf41a080097": "Todas las máquinas",
   "1b4e58dfba10b7cd": ["Todas las máquinas excepto ", ["machines"]],
+  "0cf590e2caf10669": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " ha recibido cuentas añadidas en un equipo con el que este no está emparejado. Para recibirlas, empareja este equipo con el equipo del que proceden en",
+            " ",
+            {
+              "t": "Link",
+              "i": 4,
+              "c": "Entornos"
+            },
+            "."
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " ha recibido cuentas añadidas en ",
+          {
+            "i": 3,
+            "v": "n"
+          },
+          " equipos con los que este no está emparejado. Para recibirlas, empareja este equipo con los equipos de los que proceden en",
+          " ",
+          {
+            "t": "Link",
+            "i": 4,
+            "c": "Entornos"
+          },
+          "."
+        ]
+      },
+      "t": "p"
+    }
+  },
   "bd51d18266dff3e7": "Máquinas que usan el valor de la flota",
   "b700919b0b439148": "En línea",
   "476e727d41780ebe": "No conectado ahora",
@@ -16233,9 +16297,9 @@
   "90cf510e0f6a16f2": "Ajustes",
   "5d460607485d6770": "Ajustes que compartes entre máquinas.",
   "23c65abeefc99805": "Cuentas",
-  "6e77e3dccb81f136": "Las cuentas de proveedor que añadiste, sin sus inicios de sesión.",
+  "8482bc500bccfdc3": "Las cuentas de proveedor añadidas en cada equipo, sin sus inicios de sesión. Un equipo no transmite las cuentas que recibió de otro.",
   "ea7e5f102c65dd5c": "Inicios de sesión",
-  "ff39c7079c9aafdf": "Inicios de sesión de Claude, Codex, Antigravity, GitHub y GitLab, sellados para que solo las máquinas con las que los compartes puedan leerlos. Una máquina renueva cada inicio de sesión y las demás la siguen.",
+  "dda58031edb3291e": "Inicios de sesión de Claude, Codex, Antigravity, GitHub y GitLab, sellados para que solo los equipos con los que los compartes puedan leerlos. Un equipo renueva cada inicio de sesión y los demás lo siguen. Un equipo no transmite los inicios de sesión que recibió de otro.",
   "5c8d06e35dc84672": "Uso",
   "90f735d9b5e6a8de": "Tokens y costes de cada turno, sin prompts ni respuestas.",
   "4d3f4841355b39a1": "Compartir cuentas y ajustes",

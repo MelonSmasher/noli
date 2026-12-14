@@ -107,6 +107,7 @@ import { ENDPOINT_ACCOUNT_DRIVER, EndpointAccountSection } from "./OpenCodeEndpo
 import { useSearchableSetting } from "./settingsSearch";
 import { CompactIdleThreadsRow } from "./SettingsPanels";
 import { RoutingSettings } from "./RoutingSettings";
+import { FleetUnpairedAccountsHint } from "./FleetSync";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -1184,9 +1185,14 @@ export function EnvironmentProviderSettings({
               </ScrollArea>
             ) : (
               <div className="p-6 text-sm text-muted-foreground">
-                {targetInstanceMissing
-                  ? gt`This provider instance is no longer available on this device.`
-                  : gt`No providers configured.`}
+                {targetInstanceMissing ? (
+                  gt`This provider instance is no longer available on this device.`
+                ) : (
+                  <>
+                    {gt`No providers configured.`}
+                    <FleetUnpairedAccountsHint environmentId={environmentId} />
+                  </>
+                )}
               </div>
             )}
           </div>

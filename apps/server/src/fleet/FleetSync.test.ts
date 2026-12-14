@@ -428,6 +428,25 @@ it("holds back the first operation a peer lacks a capability for, and the rest o
   );
 });
 
+it("counts the machines a peer holds accounts from that are not paired here", () => {
+  // B holds A's accounts; C is this machine and pairs only with B.
+  const authors = {
+    "fleet.accounts": ["A", "B", "C", "E"],
+    "fleet.secrets": ["A", "B", "C", "D"],
+  };
+  const frontier = {
+    "fleet.accounts": { A: 3, B: 1, C: 2, E: 0, F: 9 },
+    // Every member writes its sealing key here, so D added nothing to receive.
+    "fleet.secrets": { A: 1, D: 1 },
+  };
+  // E holds nothing yet and F is no longer accepted by B.
+  assert.strictEqual(FleetSync.unpairedAccountSources(authors, frontier, new Set(["B", "C"])), 1);
+  assert.strictEqual(
+    FleetSync.unpairedAccountSources(authors, frontier, new Set(["A", "B", "C"])),
+    0,
+  );
+});
+
 const firstView = (machine: Machine, check: (view: FleetView) => boolean) =>
   machine.sync.view.pipe(Stream.filter(check), Stream.runHead);
 

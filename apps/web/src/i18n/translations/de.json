@@ -15784,6 +15784,24 @@
   "ef9a0b664f081c98": "Warte auf die erste Synchronisierung der Einstellungen.",
   "54a828a16d37dd06": "Einstellungen synchronisiert",
   "f5c87b5c5fb18b76": "Neuen Schlüssel bestätigen",
+  "010f8eaa59d74735": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["machine"],
+          " hat Konten erhalten, die auf einem Rechner hinzugefügt wurden, mit dem dieser nicht gekoppelt ist. Ein Rechner teilt nur, was auf ihm hinzugefügt wurde. Kopple diesen Rechner daher mit dem Rechner, von dem sie stammen, um sie zu erhalten."
+        ],
+        "other": [
+          ["machine"],
+          " hat Konten erhalten, die auf ",
+          ["count"],
+          " Rechnern hinzugefügt wurden, mit denen dieser nicht gekoppelt ist. Ein Rechner teilt nur, was auf ihm hinzugefügt wurde. Kopple diesen Rechner daher mit den Rechnern, von denen sie stammen, um sie zu erhalten."
+        ]
+      }
+    ]
+  ],
   "759d53c4b1485702": ["Rechner sind uneins über ", ["setting"]],
   "6e27ccd2bc95b648": ["Die Rechner sind uneinig, welche Rechner ", ["setting"], " nutzen"],
   "0a4e181022bfbe3d": "Jeder behält seinen eigenen Wert, bis du einen für alle Rechner auswählst.",
@@ -15795,6 +15813,52 @@
   "30744965b7824336": "Aus",
   "3ae55cf41a080097": "Jeder Rechner",
   "1b4e58dfba10b7cd": ["Jeder Rechner außer ", ["machines"]],
+  "0cf590e2caf10669": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " hat Konten erhalten, die auf einem Rechner hinzugefügt wurden, mit dem dieser nicht gekoppelt ist. Um sie zu erhalten, kopple diesen Rechner unter",
+            " ",
+            {
+              "t": "Link",
+              "i": 4,
+              "c": "Umgebungen"
+            },
+            " mit dem Rechner, von dem sie stammen."
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " hat Konten erhalten, die auf ",
+          {
+            "i": 3,
+            "v": "n"
+          },
+          " Rechnern hinzugefügt wurden, mit denen dieser nicht gekoppelt ist. Um sie zu erhalten, kopple diesen Rechner unter",
+          " ",
+          {
+            "t": "Link",
+            "i": 4,
+            "c": "Umgebungen"
+          },
+          " mit den Rechnern, von denen sie stammen."
+        ]
+      },
+      "t": "p"
+    }
+  },
   "bd51d18266dff3e7": "Rechner, die den Flottenwert nutzen",
   "b700919b0b439148": "Online",
   "476e727d41780ebe": "Gerade nicht verbunden",
@@ -16279,9 +16343,9 @@
   "90cf510e0f6a16f2": "Einstellungen",
   "5d460607485d6770": "Einstellungen, die du zwischen Rechnern teilst.",
   "23c65abeefc99805": "Konten",
-  "6e77e3dccb81f136": "Die Anbieterkonten, die du hinzugefügt hast, ohne ihre Anmeldungen.",
+  "8482bc500bccfdc3": "Die auf jedem Rechner hinzugefügten Anbieterkonten, ohne ihre Anmeldungen. Ein Rechner gibt Konten, die er von einem anderen erhalten hat, nicht weiter.",
   "ea7e5f102c65dd5c": "Anmeldungen",
-  "ff39c7079c9aafdf": "Claude-, Codex-, Antigravity-, GitHub- und GitLab-Anmeldungen, so versiegelt, dass nur die Rechner, mit denen du sie teilst, sie lesen können. Ein Rechner erneuert jede Anmeldung, die anderen übernehmen sie.",
+  "dda58031edb3291e": "Claude-, Codex-, Antigravity-, GitHub- und GitLab-Anmeldungen, so versiegelt, dass nur die Rechner, mit denen du sie teilst, sie lesen können. Ein Rechner erneuert jede Anmeldung, die anderen übernehmen sie. Ein Rechner gibt Anmeldungen, die er von einem anderen erhalten hat, nicht weiter.",
   "5c8d06e35dc84672": "Nutzung",
   "90f735d9b5e6a8de": "Tokens und Kosten jedes Turns, ohne Prompts oder Antworten.",
   "4d3f4841355b39a1": "Konten und Einstellungen teilen",

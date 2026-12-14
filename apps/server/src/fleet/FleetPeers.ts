@@ -19,6 +19,8 @@ export interface FleetPin {
   readonly author: string;
   /** The peer presented a different key; it stays out until a local administrator approves it. */
   readonly keyChanged: boolean;
+  /** The author of that different key, while it waits for approval. */
+  readonly pendingAuthor?: string;
 }
 
 /** Pinned fleet keys per Mesh transport, and the group two machines agree on. */
@@ -123,9 +125,14 @@ const make = Effect.gen(function* () {
           Buffer.from(row.public_key, "base64"),
         );
         if (member !== undefined) {
+          const pending =
+            row.pending_key === null
+              ? undefined
+              : FleetJournal.fleetMember(row.transport, Buffer.from(row.pending_key, "base64"));
           result.set(row.transport, {
             author: member.author,
             keyChanged: row.pending_key !== null,
+            ...(pending === undefined ? {} : { pendingAuthor: pending.author }),
           });
         }
       }
