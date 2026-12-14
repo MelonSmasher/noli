@@ -220,10 +220,11 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       }
       const denied = deniedByServer(result.cause);
       const burstUntil = attempt.burstUntil;
+      // An immediate retry, after a trigger, still starts no dial past the burst's end.
       if (
         denied ||
         burstUntil === undefined ||
-        (!attempt.retryNow && nowEpochMs + retryMs > burstUntil)
+        nowEpochMs + (attempt.retryNow ? 0 : retryMs) > burstUntil
       ) {
         settle();
         // A machine that refused this device, or did not answer a whole burst, is not waited

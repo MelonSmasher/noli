@@ -1,9 +1,10 @@
 import { meshInstanceId } from "@noli/client-runtime/connection";
+import type { EnvironmentId } from "@noli/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { allEnvironmentShellsBootstrappedAtom } from "../state/shell";
+import { environmentShellsBootstrapped } from "../state/shell";
 import { pairedMachinesShown, waitsForLaunchServers, waitUntilShown } from "./launch.logic";
 import { launchMeshServersAtom, readLaunchMeshServers } from "./launchServers";
 
@@ -11,17 +12,22 @@ import { launchMeshServersAtom, readLaunchMeshServers } from "./launchServers";
 const LAUNCH_WAIT_MS = 5_000;
 
 const pairedMachinesShownAtom = Atom.make((get) => {
+  const launchServers = get(launchMeshServersAtom);
   const registered = new Set<string>();
-  for (const entry of get(environmentCatalog.catalogValueAtom).entries.values()) {
+  // A machine often offline is not waited for once registered either (09_connection-runtime.md).
+  const oftenOffline = new Set<EnvironmentId>();
+  for (const [environmentId, entry] of get(environmentCatalog.catalogValueAtom).entries) {
     const instanceId = meshInstanceId(entry.target);
-    if (instanceId !== null) registered.add(instanceId);
+    if (instanceId === null) continue;
+    registered.add(instanceId);
+    if (launchServers[instanceId]?.alwaysOn === false) oftenOffline.add(environmentId);
   }
   return pairedMachinesShown({
-    launchServers: get(launchMeshServersAtom),
+    launchServers,
     registered,
-    // Also waits for a reachable `alwaysOn: false` machine once it is registered; the cap
-    // bounds that.
-    shellsBootstrapped: get(allEnvironmentShellsBootstrappedAtom),
+    shellsBootstrapped: environmentShellsBootstrapped(get, (environmentId) =>
+      oftenOffline.has(environmentId),
+    ),
   });
 }).pipe(Atom.withLabel("mesh:paired-machines-shown"));
 

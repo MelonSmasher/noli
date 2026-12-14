@@ -65,12 +65,17 @@ export const liveShellEnvironmentIdsAtom = Atom.make((get) => {
   return next;
 }).pipe(Atom.withLabel("web-live-shell-environment-ids"));
 
-export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
+/** Every enabled environment, except those `skip` names, has its threads or has settled. */
+export const environmentShellsBootstrapped = (
+  get: Atom.AtomContext,
+  skip: (environmentId: EnvironmentId) => boolean,
+): boolean => {
   const catalog = get(environmentCatalog.catalogValueAtom);
   if (!catalog.isReady || !catalogHasExpectedPrimary(catalog, true)) {
     return false;
   }
   for (const environmentId of enabledEnvironmentIds(catalog)) {
+    if (skip(environmentId)) continue;
     if (Option.isSome(get(environmentShell.stateValueAtom(environmentId)).snapshot)) {
       continue;
     }
@@ -90,7 +95,11 @@ export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) => {
     }
   }
   return true;
-}).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
+};
+
+export const allEnvironmentShellsBootstrappedAtom = Atom.make((get) =>
+  environmentShellsBootstrapped(get, () => false),
+).pipe(Atom.withLabel("web-all-environment-shells-bootstrapped"));
 
 // Catalog can precede primary discovery; an empty or incomplete catalog cannot prove absence.
 function catalogIsComplete(
