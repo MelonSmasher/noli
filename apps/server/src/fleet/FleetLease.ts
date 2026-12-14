@@ -83,9 +83,15 @@ export const markFleetHolderUnreachable = (
     ? book
     : { ...book, unreachableSince: new Map(book.unreachableSince).set(holder, monotonicMs) };
 
+/** When this machine first found its copy of a credential expired under `holder`, monotonic. */
+export interface FleetExpiredCopy {
+  readonly holder: string;
+  readonly since: number;
+}
+
 /**
  * Since when `holder` has failed this machine, on the monotonic clock: unreachable, or reachable
- * but leaving this machine's copy of the credential expired, unrenewed since `expiredSince`.
+ * but leaving this machine's copy of the credential expired, unrenewed, since `expired`.
  */
 export const fleetHolderFailingSince = (
   book: FleetLeaseBook,
@@ -93,11 +99,14 @@ export const fleetHolderFailingSince = (
   input: {
     readonly expiresMs: number;
     readonly now: number;
-    readonly expiredSince?: number | undefined;
+    readonly expired?: FleetExpiredCopy | undefined;
   },
 ): number | undefined => {
   const unreachable = book.unreachableSince.get(holder);
-  const expired = input.expiresMs <= input.now ? input.expiredSince : undefined;
+  const expired =
+    input.expiresMs <= input.now && input.expired?.holder === holder
+      ? input.expired.since
+      : undefined;
   if (unreachable === undefined) return expired;
   return expired === undefined ? unreachable : Math.min(unreachable, expired);
 };
@@ -115,7 +124,7 @@ export const fleetLeaseTakeover = (
     readonly expiresMs: number;
     readonly now: number;
     readonly monotonicMs: number;
-    readonly expiredSince?: number | undefined;
+    readonly expired?: FleetExpiredCopy | undefined;
   },
 ): FleetLease | undefined => {
   const lease = book.leases.get(input.accountId);

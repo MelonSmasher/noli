@@ -239,7 +239,8 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
       ],
     });
     const readSolo = yield* Deferred.make<void>();
-    const claims: Array<number | undefined> = [];
+    const readSealed = yield* Deferred.make<void>();
+    const claims: Array<Parameters<FleetSecretSync.FleetSecretSync["Service"]["takeOver"]>[1]> = [];
     const world = yield* makeWorld({
       initial: record("access-1", expiresAt, false),
       refresh: rotate,
@@ -264,10 +265,13 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
                   ),
                 ),
               // The holder's envelope never changes: it does not renew.
-              sealedCredential: () => Effect.sync(() => Option.some(record("access-1", expiresAt))),
+              sealedCredential: () =>
+                Deferred.succeed(readSealed, undefined).pipe(
+                  Effect.as(Option.some(record("access-1", expiresAt))),
+                ),
               takeOver: (_accountId, input) =>
                 Effect.sync(() => {
-                  claims.push(input.expiredSince);
+                  claims.push(input);
                   vault.set(VAULT_KEY, record("access-1", expiresAt));
                   return true;
                 }),
@@ -284,6 +288,7 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
       // Started before the join: the access-only copy alone reads as nothing to renew.
       yield* Deferred.await(readSolo);
       yield* SubscriptionRef.set(status, exchanged(1));
+      yield* Deferred.await(readSealed);
       yield* TestClock.adjust(Duration.millis(expiresAt - 2 * 60_000));
       yield* TestClock.adjust(Duration.minutes(2));
       // The holder keeps answering, but the copy has expired with no renewal.
@@ -291,9 +296,13 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
       yield* TestClock.adjust(Duration.minutes(14));
       assert.strictEqual(claims.length, 0);
       yield* TestClock.adjust(Duration.minutes(2));
-      yield* Deferred.await(world.written);
+      // Counted from the expiry, against a holder still reachable; renewed once the claim stood.
       assert.strictEqual(claims.length, 1);
-      assert.isDefined(claims[0]);
+      assert.deepEqual(claims[0]?.expired, { holder: "holder", since: expiresAt });
+      assert.isFalse(claims[0]?.unreachableSince.has("holder"));
+      assert.strictEqual(world.writes.length, 0);
+      yield* TestClock.adjust(Duration.minutes(1));
+      yield* Deferred.await(world.written);
       assert.strictEqual(readRecord(world.writes[0]!).token, "access-1-renewed");
     }).pipe(Effect.provide(world.layer));
   }),

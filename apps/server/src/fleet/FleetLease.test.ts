@@ -123,19 +123,20 @@ describe("FleetLease", () => {
 
   it("takes over from a reachable holder once the copy stayed expired past the lease", () => {
     const reachable = observed(emptyFleetLeaseBook, initialFleetLease(ACCOUNT, "a", 0));
-    const claim = (expiresMs: number, now: number, monotonicMs: number) =>
+    const claim = (expiresMs: number, monotonicMs: number, holder = "a") =>
       fleetLeaseTakeover(reachable, {
         accountId: ACCOUNT,
         local: "b",
         expiresMs,
-        now,
+        now: 0,
         monotonicMs,
-        expiredSince: 0,
+        expired: { holder, since: 0 },
       });
-    expect(claim(0, 0, TTL_MS)).toBeUndefined();
-    expect(claim(0, 0, TTL_MS + 1)?.holder).toBe("b");
-    // A copy that has not expired yet says nothing about the holder.
-    expect(claim(1, 0, TTL_MS + 1)).toBeUndefined();
+    expect(claim(0, TTL_MS)).toBeUndefined();
+    expect(claim(0, TTL_MS + 1)?.holder).toBe("b");
+    // A copy that has not expired yet says nothing about the holder, nor one seen under another.
+    expect(claim(1, TTL_MS + 1)).toBeUndefined();
+    expect(claim(0, TTL_MS + 1, "c")).toBeUndefined();
   });
 
   it("never takes over its own lease or a holder never seen unreachable", () => {
