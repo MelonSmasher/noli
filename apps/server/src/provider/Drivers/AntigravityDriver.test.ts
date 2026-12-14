@@ -808,29 +808,6 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
   );
 
   it.effect.skipIf(windowsHost)(
-    "shows a missing Node.js runtime on the provider instead of asking for the API key",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness({
-          config: { authMethod: "gemini-api-key", apiKey: "test-key" },
-          // The driver appends $HOME/.local/bin, where a host may keep its own Node.js.
-          environment: [
-            { name: "PATH", value: "/nonexistent-noli-node-free-bin" },
-            { name: "HOME", value: "/nonexistent-noli-node-free-home" },
-          ],
-        });
-        yield* h.instance.snapshot.refresh;
-        const error = yield* h
-          .refresh()
-          .pipe(Effect.provideService(HostProcess.IsExecutable, true), Effect.flip);
-        expect(error.detail).toContain("requires Node.js");
-        const snapshot = yield* h.instance.snapshot.getSnapshot;
-        expect(snapshot.message).toContain("requires Node.js");
-        expect(snapshot.status).toBe("error");
-      }),
-  );
-
-  it.effect.skipIf(windowsHost)(
     "never copies unrecognized agent error details into the refresh error",
     () =>
       Effect.gen(function* () {

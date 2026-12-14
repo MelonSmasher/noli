@@ -36,6 +36,13 @@ export function providerAuthLabel(
   return auth.label ?? auth.type;
 }
 
+// Antigravity reports a missing sign-in as a warning, so an error is a setup failure to name.
+export function isProviderSetupFailure(
+  provider: Pick<ServerProvider, "driver" | "status">,
+): boolean {
+  return provider.driver === "antigravity" && provider.status === "error";
+}
+
 // Antigravity's local health check verifies installation, not Google sign-in.
 // API-key and Agent Platform warnings still need attention.
 function isAntigravitySignInUnchecked(provider: ServerProvider): boolean {
@@ -80,7 +87,7 @@ export function getProviderSummary(
       detail: provider.message ?? resolve(msg("CLI not detected on PATH.")),
     };
   }
-  if (provider.auth.status === "unauthenticated") {
+  if (provider.auth.status === "unauthenticated" && !isProviderSetupFailure(provider)) {
     const authLabel = providerAuthLabel(provider.auth, resolve);
     return {
       headline: authLabel

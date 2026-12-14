@@ -22,10 +22,19 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isProviderSetupFailure } from "../settings/providerStatus";
+
+function isSignedOut(status: ServerProvider) {
+  return (
+    status.status === "error" &&
+    status.auth.status === "unauthenticated" &&
+    !isProviderSetupFailure(status)
+  );
+}
 
 function getIncompatibleVersion(status: ServerProvider) {
   const compatibility = status.compatibilityAdvisory;
-  if (status.status === "error" && status.auth.status === "unauthenticated") return null;
+  if (isSignedOut(status)) return null;
   return compatibility?.status === "broken" ||
     (status.status === "ready" && compatibility?.status === "unsupported")
     ? compatibility
@@ -113,7 +122,9 @@ export function hasProviderSetup(status: ServerProvider): boolean {
  */
 export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | null {
   if (!status.installed) return status.setup?.canInstall === true ? "install" : null;
-  return status.auth.status === "unauthenticated" && status.setup?.canAuthenticate === true
+  return status.auth.status === "unauthenticated" &&
+    !isProviderSetupFailure(status) &&
+    status.setup?.canAuthenticate === true
     ? "signIn"
     : null;
 }
@@ -252,7 +263,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
       </div>
     );
   }
-  const isUnauthenticated = status.status === "error" && status.auth.status === "unauthenticated";
+  const isUnauthenticated = isSignedOut(status);
   const incompatible = getIncompatibleVersion(status);
   const title = isUnauthenticated
     ? gt`${{ provider: providerName }} is unauthenticated`

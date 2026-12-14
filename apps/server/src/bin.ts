@@ -5,6 +5,10 @@ import * as NodeSea from "node:sea";
 import * as NodeURL from "node:url";
 
 import { isEntrypoint } from "./entrypoint.ts";
+import {
+  ANTIGRAVITY_BROWSER_HELPER_COMMAND,
+  runAntigravityBrowserHelper,
+} from "./provider/antigravityBrowserHelper.ts";
 
 // Packaged builds embed the CLI as a raw asset.
 async function loadCliMain(): Promise<typeof import("./binMain.ts")> {
@@ -67,7 +71,10 @@ if (
   process.stdout.on("error", ignoreOutputError);
   process.stderr.on("error", ignoreOutputError);
 
-  if (process.argv[2] === "__process-launcher") {
+  if (process.argv[2] === ANTIGRAVITY_BROWSER_HELPER_COMMAND) {
+    // Antigravity starts this once per client start, so it loads nothing else.
+    runAntigravityBrowserHelper(process.argv[3]);
+  } else if (process.argv[2] === "__process-launcher") {
     // Single executables host the launcher here; other builds run it with `node -e`.
     const { run } = await import("@effect/platform-node-shared/NodeChildProcessProxy");
     run();

@@ -447,6 +447,32 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
     }),
   );
 
+  it.effect("names a setup failure on the card instead of asking for a sign-in", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness();
+      const detail = "Antigravity browser suppression could not be verified.";
+      const failed = yield* harness.nextPublish((snapshot) => snapshot.status === "error");
+      // Sign-in turns out to be required while the first health check is still running.
+      yield* harness.provider.onAuthRequired;
+      yield* Deferred.fail(
+        harness.initialProbe,
+        new ProviderSetupError({ instanceId, operation: "start", detail }),
+      );
+      expect(yield* failed).toMatchObject({
+        status: "error",
+        message: detail,
+        auth: { status: "unauthenticated" },
+      });
+      // Once setup works, the card asks for the sign-in again.
+      yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
+      expect(yield* harness.provider.snapshot.refresh).toMatchObject({
+        status: "warning",
+        message: "Sign in with Google in Settings → Providers to use Antigravity.",
+        auth: { status: "unauthenticated" },
+      });
+    }),
+  );
+
   it.effect("replaces live model choices and accepts an empty catalog", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness();
