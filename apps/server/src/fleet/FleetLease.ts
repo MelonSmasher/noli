@@ -2,10 +2,9 @@ import { AccountId, FleetOpId } from "@noli/contracts";
 import * as Schema from "effect/Schema";
 
 /**
- * The refresh lease for a fleet credential: only its holder refreshes. A lease never lapses on
- * the wall clock; it moves when another machine outranks it. Two clocks are involved: `now` is
- * wall-clock milliseconds (token expiry, grant and release times) and `monotonicMs` is this
- * process's monotonic milliseconds (how long a holder has been unreachable).
+ * The refresh lease for a fleet credential: only its holder refreshes, until another machine
+ * outranks it; it never lapses on the wall clock. `now` is wall-clock ms (expiry, grant, release);
+ * `monotonicMs` is this process's monotonic ms (how long a holder has failed this machine).
  */
 export const FLEET_LEASE_TTL_MS = 15 * 60 * 1000;
 /** A takeover waits until the credential is this close to expiry. */

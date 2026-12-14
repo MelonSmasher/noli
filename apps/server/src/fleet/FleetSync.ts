@@ -662,9 +662,11 @@ const make = Effect.gen(function* () {
       const state = states.get(peer);
       if (state !== undefined) state.problem = null;
       // Members first, as everywhere a problem clears: the status must not count it before them.
-      // The key is approved by now, and the next exchange refreshes members anyway.
-      yield* refreshMembership().pipe(Effect.ignoreCause({ log: true }));
-      yield* publishStatus;
+      // If they cannot be read, the approval stands and the next exchange publishes both.
+      yield* refreshMembership().pipe(
+        Effect.andThen(publishStatus),
+        Effect.ignoreCause({ log: true }),
+      );
       yield* wake;
     }, Effect.mapError(toRpcError)),
     setGrant: Effect.fn("FleetSync.setGrant")(function* ({ transport: peer, domain, granted }) {

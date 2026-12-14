@@ -157,30 +157,29 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
     if (!lastExchange.has(holder)) {
       reachability = FleetLease.markFleetHolderUnreachable(reachability, holder, now);
     }
+    // A claim installs the holder's record, so none is made over a sign-in that still serves here.
+    const signedIn = yield* signedInUntil(accountId, harness, sealed, wallNow);
+    if (signedIn !== undefined)
+      return { _tag: "wait", millis: signedIn - wallNow } satisfies Attempt;
     // A reachable holder that let this machine's copy expire is failing too. The count starts at
     // this process's first look, so a machine back from sleep gives the renewal time to arrive.
     let expired: FleetLease.FleetExpiredCopy | undefined;
-    let signedIn: number | undefined;
     if (expiresAt <= wallNow) {
-      signedIn = yield* signedInUntil(accountId, harness, sealed, wallNow);
-      if (signedIn === undefined) {
-        const seen = expiredCopies.get(accountId);
-        const since = seen?.holder === holder && seen.expiresMs === expiresAt ? seen.since : now;
-        expired = { holder, since };
-        expiredCopies.set(accountId, { holder, since, expiresMs: expiresAt });
-      }
+      const seen = expiredCopies.get(accountId);
+      const since = seen?.holder === holder && seen.expiresMs === expiresAt ? seen.since : now;
+      expired = { holder, since };
+      expiredCopies.set(accountId, { holder, since, expiresMs: expiresAt });
     }
     const since = FleetLease.fleetHolderFailingSince(reachability, holder, {
       expiresMs: expiresAt,
       now: wallNow,
       expired,
     });
-    if (since === undefined) {
-      return { _tag: "wait", millis: (signedIn ?? expiresAt) - wallNow } satisfies Attempt;
-    }
+    if (since === undefined) return { _tag: "wait", millis: expiresAt - wallNow } satisfies Attempt;
     const untilTakeover = since + FleetLease.FLEET_LEASE_TTL_MS + 1 - now;
     if (untilTakeover > 0) return { _tag: "wait", millis: untilTakeover } satisfies Attempt;
-    // The settle is recorded with the claim, or a follower replaced in between renews at once.
+    // The settle is recorded with the claim, from when it committed, or a follower replaced in
+    // between renews at once.
     const claimed = yield* secretSync
       .takeOver(accountId, {
         expiresMs: expiresAt,
@@ -190,9 +189,13 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
       })
       .pipe(
         Effect.tap((won) =>
-          Effect.sync(() => {
-            if (won) claimSettles.set(accountId, now + Duration.toMillis(CLAIM_SETTLE));
-          }),
+          won
+            ? monotonicMs.pipe(
+                Effect.map((at) =>
+                  claimSettles.set(accountId, at + Duration.toMillis(CLAIM_SETTLE)),
+                ),
+              )
+            : Effect.void,
         ),
         Effect.mapError(transient("Could not take over the account's refresh lease.")),
         Effect.uninterruptible,
