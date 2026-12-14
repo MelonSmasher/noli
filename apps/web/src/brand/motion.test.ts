@@ -9,6 +9,7 @@ import {
   EFFORT_SPARKLES,
   EFFORT_TWINKLE,
 } from "./effort";
+import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
 import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
@@ -115,6 +116,22 @@ describe("task glyph equalizer", () => {
       { offset: 1, transform: `translateY(-${frames * BRAILLE_CELL.height}px)` },
     ]);
     expect(reduced["[data-task-glyph-frames]"]).toEqual({ animation: "none" });
+  });
+});
+
+describe("running-subagents ghost", () => {
+  it("bobs GHOST_BOB_TRAVEL_PERCENT of its height each way over GHOST_BOB_CYCLE_MS", () => {
+    expect(all["[data-ghost-bob]"]).toEqual({
+      animation: `ghost-bob ${seconds(GHOST_BOB_CYCLE_MS)} ease-in-out infinite`,
+      "animation-play-state": visiblePlayState,
+      "will-change": "var(--visible-animation-will-change, auto)",
+    });
+    expect(keyframes("ghost-bob")).toEqual([
+      { offset: 0, transform: `translateY(${GHOST_BOB_TRAVEL_PERCENT}%)` },
+      { offset: 0.5, transform: `translateY(-${GHOST_BOB_TRAVEL_PERCENT}%)` },
+      { offset: 1, transform: `translateY(${GHOST_BOB_TRAVEL_PERCENT}%)` },
+    ]);
+    expect(reduced["[data-ghost-bob]"]).toEqual({ animation: "none" });
   });
 });
 

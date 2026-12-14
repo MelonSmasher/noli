@@ -78,6 +78,22 @@
   }
 }
 
+[data-ghost-bob] {
+  animation: ghost-bob 4s ease-in-out infinite;
+  animation-play-state: var(--visible-animation-state, paused);
+  will-change: var(--visible-animation-will-change, auto);
+}
+
+@keyframes ghost-bob {
+  0%,
+  100% {
+    transform: translateY(11%);
+  }
+  50% {
+    transform: translateY(-11%);
+  }
+}
+
 [data-effort-stroke] {
   fill: none;
   stroke: currentColor;
@@ -187,6 +203,9 @@
     animation: none;
   }
   [data-task-glyph-frames] {
+    animation: none;
+  }
+  [data-ghost-bob] {
     animation: none;
   }
   [data-effort-spark],
