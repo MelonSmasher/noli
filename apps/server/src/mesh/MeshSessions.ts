@@ -168,31 +168,33 @@ const make = Effect.gen(function* () {
   yield* ingress.disconnects.pipe(
     Stream.debounce("250 millis"),
     Stream.runForEach(() =>
-      // The status is read under the lock, so a session issued meanwhile is judged by its own grant.
-      lock
-        .withPermits(1)(
-          Effect.suspend(() =>
-            held.size === 0
-              ? Effect.void
-              : control.status.pipe(
-                  Effect.flatMap((status) => {
-                    const granted = new Set(
-                      status.controllers.map(
-                        (entry) => `${entry.controller_id}:${entry.generation}`,
-                      ),
-                    );
-                    return Effect.forEach(
-                      [...held].flatMap(([controllerId, session]) =>
-                        granted.has(`${controllerId}:${session.generation}`) ? [] : [controllerId],
-                      ),
-                      endUnlocked,
-                      { discard: true },
-                    );
-                  }),
-                ),
-          ),
-        )
-        .pipe(Effect.ignore),
+      Effect.suspend(() => {
+        // The helper is asked outside the lock. Only a session still the one seen before asking
+        // is ended, so a session issued meanwhile is never cut.
+        const seen = [...held].map(([controllerId, session]) => ({ controllerId, ...session }));
+        if (seen.length === 0) return Effect.void;
+        return control.status.pipe(
+          Effect.flatMap((status) => {
+            const granted = new Set(
+              status.controllers.map((entry) => `${entry.controller_id}:${entry.generation}`),
+            );
+            const gone = seen.filter(
+              (session) => !granted.has(`${session.controllerId}:${session.generation}`),
+            );
+            return lock.withPermits(1)(
+              Effect.forEach(
+                gone,
+                (session) =>
+                  held.get(session.controllerId)?.sessionId === session.sessionId
+                    ? endUnlocked(session.controllerId)
+                    : Effect.void,
+                { discard: true },
+              ),
+            );
+          }),
+          Effect.ignore,
+        );
+      }),
     ),
     Effect.forkScoped,
   );
