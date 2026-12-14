@@ -441,7 +441,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
     let readCurrentSnapshot: Effect.Effect<ServerProvider | undefined> = Effect.undefined;
     // The account's own read: Claude Code's `get_usage` answers from one cache in the home every
     // account shares, so it can return another account's limits as this one's.
-    const usageBackoffUntil = yield* Ref.make(0);
+    // A 429 holds off reads for the login that got it, never for one that replaced it.
+    const usageBackoff = yield* Ref.make<
+      { readonly login: string; readonly until: number } | undefined
+    >(undefined);
     const usageScopeRefused = yield* Ref.make<string | undefined>(undefined);
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return undefined;
@@ -454,7 +457,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       ) {
         return unsupported;
       }
-      if ((yield* Clock.currentTimeMillis) < (yield* Ref.get(usageBackoffUntil))) return undefined;
       const credential = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
       // Signed out: the status check reports it, and the limits go with it.
       if (credential === undefined) return undefined;
@@ -479,6 +481,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
         // A cached probe would bring the previous login's identity back at the next check.
         yield* Ref.set(lastGoodCapabilities, undefined);
         yield* Cache.invalidateAll(capabilitiesProbeCache);
+        yield* Ref.set(scopedLimitNames, { overageIncluded: undefined });
+      }
+      const login = credentialIdentity(credential.account);
+      const backoff = yield* Ref.get(usageBackoff);
+      if (backoff?.login === login && (yield* Clock.currentTimeMillis) < backoff.until) {
+        return undefined;
       }
       const { accessToken, scopes } = credential.oauth;
       if (
@@ -493,9 +501,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       );
       // Another sign-in replaced this one during the read: the reading is not this account's.
       const after = yield* readCredential.pipe(Effect.orElseSucceed(() => undefined));
-      if (credentialIdentity(after?.account) !== credentialIdentity(credential.account)) {
-        return undefined;
-      }
+      if (credentialIdentity(after?.account) !== login) return undefined;
       const answeredAt = yield* Clock.currentTimeMillis;
       switch (read._tag) {
         case "InsufficientScope":
@@ -507,7 +513,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             Math.max(read.retryAfterMs ?? minimum, minimum),
             Duration.toMillis(USAGE_BACKOFF_MAX),
           );
-          yield* Ref.set(usageBackoffUntil, answeredAt + waitMs);
+          yield* Ref.set(usageBackoff, { login, until: answeredAt + waitMs });
           yield* Effect.logWarning("Claude's usage endpoint is rate limiting this account.", {
             retryAfterMs: waitMs,
           });
@@ -587,9 +593,12 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             : credits?.options?.some((option) => option.creditId === creditId)
               ? creditId
               : undefined;
-        if (!grantId || !current.version) return "noCredit" as const;
+        if (!grantId || !current.version) return { outcome: "noCredit" as const, login: "" };
         const version = current.version;
-        return yield* resetCreditCoordinator.redeem(
+        const login = credentialIdentity(
+          (yield* readCredential.pipe(Effect.orElseSucceed(() => undefined)))?.account,
+        );
+        const outcome = yield* resetCreditCoordinator.redeem(
           instanceId,
           (requestId) =>
             ClaudeResetCredits.consumeClaudeResetCredit({
@@ -609,6 +618,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             }),
           ClaudeResetCredits.isSettledClaudeResetCreditFailure,
         );
+        return { outcome, login };
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.mapError(
@@ -623,13 +633,24 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             cause,
           }),
       ),
-      Effect.tap((outcome) =>
+      Effect.tap(({ outcome, login }) =>
         ResetCreditCoordinator.refreshAfterRedemption({
           outcome,
           getSnapshot: snapshot.getSnapshot,
+          // Only a reading of the login that redeemed can show its reset.
           refresh: (snapshot.refreshUsage?.({ fresh: true }) ?? Effect.void).pipe(
             Effect.ignoreCause({ log: true }),
-            Effect.andThen(snapshot.getSnapshot),
+            Effect.andThen(
+              Effect.all([
+                snapshot.getSnapshot,
+                readCredential.pipe(Effect.orElseSucceed(() => undefined)),
+              ]),
+            ),
+            Effect.map(([latest, credential]) =>
+              credentialIdentity(credential?.account) === login
+                ? latest
+                : { ...latest, usageLimits: undefined },
+            ),
           ),
           shows: resetShows,
         }).pipe(
@@ -645,6 +666,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
           ),
         ),
       ),
+      Effect.map(({ outcome }) => outcome),
     );
 
     return {

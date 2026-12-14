@@ -504,6 +504,62 @@ describe("makeManagedServerProvider", () => {
       ).pipe(Effect.provide(Layer.mergeAll(layerAlwaysRunTest, TestClock.layer()))),
   );
 
+  it.effect("answers a fresh usage request only with a read that began after it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const releaseFirstCheck = yield* Deferred.make<void>();
+        const secondReadBegan = yield* Deferred.make<void>();
+        const releaseSecondRead = yield* Deferred.make<void>();
+        const usageReads = yield* Ref.make(0);
+        const limits = {
+          checkedAt: "2026-04-10T00:05:00.000Z",
+          windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 42 }],
+        } as const;
+        const provider = yield* makeManagedServerProvider<TestSettings>({
+          resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+          getSettings: Effect.succeed({ enabled: true }),
+          streamSettings: Stream.empty,
+          haveSettingsChanged: () => false,
+          initialSnapshot: () => Effect.succeed(initialSnapshot),
+          checkProvider: Deferred.await(releaseFirstCheck).pipe(Effect.as(refreshedSnapshot)),
+          checkUsageLimits: Ref.updateAndGet(usageReads, (count) => count + 1).pipe(
+            Effect.tap((count) =>
+              count === 2
+                ? Deferred.succeed(secondReadBegan, undefined).pipe(
+                    Effect.andThen(Deferred.await(releaseSecondRead)),
+                  )
+                : Effect.void,
+            ),
+            Effect.as(limits),
+          ),
+          usageReads: { minInterval: "5 minutes" },
+          refreshInterval: "1 hour",
+        });
+        const firstRead = yield* provider.streamChanges.pipe(
+          Stream.filter((snapshot) => snapshot.usageLimits !== undefined),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkChild,
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseFirstCheck, undefined);
+        yield* Fiber.join(firstRead);
+
+        // A user's refresh starts a read; another asked while it runs must not take its answer.
+        const inFlight = yield* provider.refreshUsage!({ fresh: true }).pipe(Effect.forkChild);
+        yield* Deferred.await(secondReadBegan);
+        const askedDuring = yield* provider.refreshUsage!({ fresh: true }).pipe(Effect.forkChild);
+        // An automatic refresh in the cooldown reads nothing.
+        yield* provider.refreshUsage!();
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(releaseSecondRead, undefined);
+        yield* Fiber.join(inFlight);
+        yield* Fiber.join(askedDuring);
+        assert.strictEqual(yield* Ref.get(usageReads), 3);
+      }),
+    ).pipe(Effect.provide(Layer.mergeAll(layerAlwaysRunTest, TestClock.layer()))),
+  );
+
   it.effect("keeps consuming settings changes after a provider check fails", () =>
     Effect.scoped(
       Effect.gen(function* () {
