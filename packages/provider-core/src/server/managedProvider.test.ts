@@ -552,6 +552,9 @@ describe("makeManagedServerProvider", () => {
         // An automatic refresh in the cooldown reads nothing.
         yield* provider.refreshUsage!();
         yield* Effect.yieldNow;
+        // The in-flight read finishes after the second request was made: by time it would
+        // answer it, but it began first.
+        yield* TestClock.adjust("1 second");
         yield* Deferred.succeed(releaseSecondRead, undefined);
         yield* Fiber.join(inFlight);
         yield* Fiber.join(askedDuring);

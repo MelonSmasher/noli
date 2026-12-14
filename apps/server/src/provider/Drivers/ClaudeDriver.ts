@@ -483,7 +483,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
       const login = credentialIdentity(credential.account);
       const backoff = yield* Ref.get(usageBackoff);
       if (backoff?.login === login && (yield* Clock.currentTimeMillis) < backoff.until) {
-        return undefined;
+        // Back to a login still backing off: its failure replaces the other login's windows.
+        return switched
+          ? answer(makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }))
+          : undefined;
       }
       const { accessToken, scopes } = credential.oauth;
       if (
@@ -590,7 +593,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             : credits?.options?.some((option) => option.creditId === creditId)
               ? creditId
               : undefined;
-        if (!grantId || !current.version) return { outcome: "noCredit" as const, login: "" };
+        if (!grantId || !current.version) {
+          return { outcome: "noCredit" as const, login: "", before: current };
+        }
         const version = current.version;
         const login = credentialIdentity(
           (yield* readCredential.pipe(Effect.orElseSucceed(() => undefined)))?.account,
@@ -615,7 +620,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             }),
           ClaudeResetCredits.isSettledClaudeResetCreditFailure,
         );
-        return { outcome, login };
+        return { outcome, login, before: current };
       },
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.mapError(
@@ -630,10 +635,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Claud
             cause,
           }),
       ),
-      Effect.tap(({ outcome, login }) =>
+      Effect.tap(({ outcome, login, before }) =>
         ResetCreditCoordinator.refreshAfterRedemption({
           outcome,
-          getSnapshot: snapshot.getSnapshot,
+          // The reading from before the claim: a refresh may already show the reset by now.
+          getSnapshot: Effect.succeed(before),
           // Only a reading of the login that redeemed can show its reset.
           refresh: (snapshot.refreshUsage?.({ fresh: true }) ?? Effect.void).pipe(
             Effect.ignoreCause({ log: true }),
