@@ -52,6 +52,7 @@ const EIGHT_HOURS = 8 * 3_600_000;
 const fakeClient =
   (
     behaviour: (saved: typeof NativeCredentials.Type) => typeof NativeCredentials.Type | undefined,
+    oauthAccount?: Record<string, string>,
   ) =>
   (seen: Array<Parameters<ClaudeDiscovery>[0]>): ClaudeDiscovery =>
   (input) =>
@@ -62,6 +63,12 @@ const fakeClient =
       const saved = yield* decodeNative(yield* fileSystem.readFileString(file));
       const next = behaviour(saved);
       if (next !== undefined) yield* fileSystem.writeFileString(file, yield* encodeNative(next));
+      if (oauthAccount !== undefined) {
+        yield* fileSystem.writeFileString(
+          `${input.environment.CLAUDE_CONFIG_DIR}/.claude.json`,
+          JSON.stringify({ oauthAccount }),
+        );
+      }
       return { signedIn: next !== undefined };
     }).pipe(Effect.orDie, Effect.provide(NodeServices.layer));
 
@@ -74,17 +81,20 @@ describe("Claude refresh", () => {
       const seen: Array<Parameters<ClaudeDiscovery>[0]> = [];
       let savedExpiry = Number.POSITIVE_INFINITY;
       const refresh = yield* makeClaudeRefreshWith(
-        fakeClient((saved) => {
-          savedExpiry = Number(saved.claudeAiOauth.expiresAt);
-          return {
-            claudeAiOauth: {
-              ...saved.claudeAiOauth,
-              accessToken: "access-2",
-              refreshToken: "refresh-2",
-              expiresAt: EIGHT_HOURS,
-            },
-          };
-        })(seen),
+        fakeClient(
+          (saved) => {
+            savedExpiry = Number(saved.claudeAiOauth.expiresAt);
+            return {
+              claudeAiOauth: {
+                ...saved.claudeAiOauth,
+                accessToken: "access-2",
+                refreshToken: "refresh-2",
+                expiresAt: EIGHT_HOURS,
+              },
+            };
+          },
+          { ...ACCOUNT_IDS, emailAddress: "work@example.com" },
+        )(seen),
       );
       const before = vaultRecord(10 * 60_000);
       assert.isNotNull(refresh.expiresAt(before));
@@ -94,7 +104,8 @@ describe("Claude refresh", () => {
       assert.strictEqual(after?.oauth.accessToken, "access-2");
       assert.strictEqual(after?.oauth.refreshToken, "refresh-2");
       assert.strictEqual(after?.claudeAiOauth.subscriptionType, "max");
-      assert.deepStrictEqual(after?.account, ACCOUNT_IDS);
+      // A record kept without its email gains the one Claude recorded for the same account.
+      assert.deepStrictEqual(after?.account, { ...ACCOUNT_IDS, emailAddress: "work@example.com" });
       // The client only renews a token it believes expired.
       assert.isBelow(savedExpiry, 0);
 

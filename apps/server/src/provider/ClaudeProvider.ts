@@ -50,6 +50,7 @@ import {
 import { resolveClaudeSdkExecutablePath } from "./Drivers/ClaudeExecutable.ts";
 import {
   CLAUDE_SIGNED_OUT_MESSAGE,
+  type ClaudeCredential,
   hasClaudeManagedMcpConfig,
   makeClaudeEnvironment,
   withClaudeUsageTraffic,
@@ -181,7 +182,7 @@ function formatClaudeSubscriptionAuthLabel(subscriptionType: string): string {
   return `Claude ${subscriptionLabel} Subscription`;
 }
 
-function hasApiKey(apiKeySource: string | undefined): boolean {
+export function hasApiKey(apiKeySource: string | undefined): boolean {
   return Boolean(apiKeySource) && apiKeySource !== "none";
 }
 
@@ -229,6 +230,41 @@ function claudeAuthStatus(
     ? "authenticated"
     : "unauthenticated";
 }
+
+/** The `ANTHROPIC_BASE_URL` Claude runs against: merged settings, then settings files, then env. */
+export const resolveClaudeBaseUrl = Effect.fn("resolveClaudeBaseUrl")(function* (
+  claudeSettings: Pick<ClaudeRuntimeSettings, "homePath">,
+  capabilities: Pick<ClaudeCapabilitiesProbe, "settingsBaseUrl">,
+  environment: NodeJS.ProcessEnv,
+) {
+  return (
+    capabilities.settingsBaseUrl ??
+    (yield* readClaudeSettingsEnv(claudeSettings, environment)).ANTHROPIC_BASE_URL ??
+    environment.ANTHROPIC_BASE_URL
+  );
+});
+
+/**
+ * Access-token mode reports neither the email nor the plan, so they come from the sign-in Noli
+ * kept. Not when a key, a cloud provider or another endpoint serves Claude instead of that sign-in.
+ */
+export const withClaudeSignInIdentity = (
+  capabilities: ClaudeCapabilitiesProbe,
+  credential: ClaudeCredential,
+  baseUrl: string | undefined,
+): ClaudeCapabilitiesProbe =>
+  capabilities.tokenSource === "none" ||
+  normalizeClaudeAuthMethod(capabilities.tokenSource) === "apiKey" ||
+  hasApiKey(capabilities.apiKeySource) ||
+  (capabilities.apiProvider !== undefined && capabilities.apiProvider !== "firstParty") ||
+  customClaudeApiEndpointHost(baseUrl) !== undefined
+    ? capabilities
+    : {
+        ...capabilities,
+        email: capabilities.email ?? credential.account?.emailAddress,
+        subscriptionType:
+          capabilities.subscriptionType ?? credential.oauth.subscriptionType ?? undefined,
+      };
 
 // Bedrock initialization includes backend startup and awsAuthRefresh, taking longer than first-party auth.
 const CAPABILITIES_PROBE_TIMEOUT_MS = 25_000;
@@ -927,10 +963,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   }
 
   // First-party account fields cannot verify custom endpoint credentials.
-  const baseUrl =
-    capabilities.settingsBaseUrl ??
-    (yield* readClaudeSettingsEnv(claudeSettings, resolvedEnvironment)).ANTHROPIC_BASE_URL ??
-    resolvedEnvironment.ANTHROPIC_BASE_URL;
+  const baseUrl = yield* resolveClaudeBaseUrl(claudeSettings, capabilities, resolvedEnvironment);
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
   if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {

@@ -16,6 +16,7 @@ import {
   type UsageLimitSourceAccount,
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
+  accountIdOfInstance,
 } from "@noli/contracts";
 
 import * as DateTime from "effect/DateTime";
@@ -264,31 +265,51 @@ function accountKeyResolver(reports: Iterable<AccountReport>) {
 
 const hubAccountName = (account: { readonly id: string }) => account.id.replace(/\.json$/i, "");
 
-function limitAccountKeyResolver(presentations: LimitPresentations) {
-  return accountKeyResolver(
-    [...presentations.values()].flatMap((presentation) => [
-      ...(presentation.serverConfig?.providers ?? [])
-        .filter((provider) => provider.enabled)
-        .map(nativeReport),
-      ...(presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) => source.accounts),
-    ]),
+const fleetAccountKey = (provider: ServerProvider) => {
+  const accountId = accountIdOfInstance(provider.instanceId);
+  return accountId === undefined ? undefined : `${provider.driver}:account:${accountId}`;
+};
+
+function limitRowKeys(presentations: LimitPresentations) {
+  const presented = [...presentations.values()];
+  const providers = presented.flatMap((presentation) =>
+    (presentation.serverConfig?.providers ?? []).filter((provider) => provider.enabled),
   );
+  const resolveKey = accountKeyResolver([
+    ...providers.map(nativeReport),
+    ...presented.flatMap((presentation) =>
+      (presentation.serverConfig?.usageLimitSources ?? []).flatMap((source) => source.accounts),
+    ),
+  ]);
+  // A fleet account has one instance id on every machine, but not every machine can name its
+  // login (no email, or no workspace without usage access): those join the one it resolves to.
+  const fleetKeys = new Map<string, Set<string>>();
+  for (const provider of providers) {
+    const fleet = fleetAccountKey(provider);
+    const key = fleet === undefined ? null : resolveKey(nativeReport(provider));
+    if (fleet !== undefined && key !== null) {
+      fleetKeys.set(fleet, (fleetKeys.get(fleet) ?? new Set()).add(key));
+    }
+  }
+  return {
+    account: resolveKey,
+    native: (environmentId: EnvironmentId, provider: ServerProvider) => {
+      const key = resolveKey(nativeReport(provider));
+      if (key !== null) return key;
+      const fleet = fleetAccountKey(provider);
+      if (fleet === undefined) return `${environmentId}:${provider.instanceId}`;
+      const known = fleetKeys.get(fleet);
+      return known?.size === 1 ? ([...known][0] ?? fleet) : fleet;
+    },
+    hub: (
+      environmentId: EnvironmentId,
+      source: UsageLimitSourceSnapshot,
+      account: UsageLimitSourceAccount,
+    ) =>
+      resolveKey(account) ??
+      `${hubIdentity(environmentId, source)}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`,
+  };
 }
-
-const nativeRowKey = (
-  resolveKey: ReturnType<typeof accountKeyResolver>,
-  environmentId: EnvironmentId,
-  provider: ServerProvider,
-) => resolveKey(nativeReport(provider)) ?? `${environmentId}:${provider.instanceId}`;
-
-const hubRowKey = (
-  resolveKey: ReturnType<typeof accountKeyResolver>,
-  environmentId: EnvironmentId,
-  source: UsageLimitSourceSnapshot,
-  account: UsageLimitSourceAccount,
-) =>
-  resolveKey(account) ??
-  `${hubIdentity(environmentId, source)}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`;
 
 // Source ids are environment-local, so only a remote endpoint names the same hub across environments.
 function hubIdentity(environmentId: EnvironmentId, source: UsageLimitSourceSnapshot): string {
@@ -410,6 +431,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         displayName?.toLowerCase() === PROVIDER_DISPLAY_NAMES[previous.driver]?.toLowerCase()
           ? null
           : displayName,
+      email: previous.email ?? next.email,
       plan: planSources.get(key)?.plan ?? previous.plan ?? next.plan,
       accentColor: previous.accentColor ?? next.accentColor,
       environments,
@@ -425,12 +447,12 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       },
     });
   };
-  const resolveKey = limitAccountKeyResolver(presentations);
+  const rowKeys = limitRowKeys(presentations);
   for (const [environmentId, presentation] of presentations) {
     const label = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
-      merge(nativeRowKey(resolveKey, environmentId, provider), {
+      merge(rowKeys.native(environmentId, provider), {
         key: `${environmentId}:${provider.instanceId}`,
         driver: provider.driver,
         displayName: provider.displayName?.trim() || null,
@@ -452,11 +474,11 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         : source.label;
       for (const account of source.accounts) {
         if (limitsNotice(account.usageLimits) !== null) continue;
-        const resolved = resolveKey(account);
+        const resolved = rowKeys.account(account);
         // A resolved account already has an identity; its public key must stay distinct from others'.
         const hub = resolved ? `${environmentId}:${source.id}` : hubIdentity(environmentId, source);
         const key = `${hub}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`;
-        merge(hubRowKey(resolveKey, environmentId, source, account), {
+        merge(rowKeys.hub(environmentId, source, account), {
           key,
           driver: account.driver,
           displayName: account.email ? null : hubAccountName(account),
@@ -487,18 +509,18 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
 export function unshownFailedHubAccounts(
   presentations: LimitPresentations,
 ): ReadonlyMap<UsageLimitSourceAccount, string> {
-  const resolveKey = limitAccountKeyResolver(presentations);
+  const rowKeys = limitRowKeys(presentations);
   const shownRows = new Set<string>();
   for (const [environmentId, presentation] of presentations) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
       if (provider.usageLimits && limitsNotice(provider.usageLimits) === null) {
-        shownRows.add(nativeRowKey(resolveKey, environmentId, provider));
+        shownRows.add(rowKeys.native(environmentId, provider));
       }
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
         if (limitsNotice(account.usageLimits) === null) {
-          shownRows.add(hubRowKey(resolveKey, environmentId, source, account));
+          shownRows.add(rowKeys.hub(environmentId, source, account));
         }
       }
     }
@@ -508,7 +530,7 @@ export function unshownFailedHubAccounts(
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       for (const account of source.accounts) {
         if (account.usageLimits.unavailable?.reason !== "probeFailed") continue;
-        const row = hubRowKey(resolveKey, environmentId, source, account);
+        const row = rowKeys.hub(environmentId, source, account);
         if (shownRows.has(row)) continue;
         shownRows.add(row);
         failed.set(account, account.email ?? hubAccountName(account));

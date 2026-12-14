@@ -20,6 +20,7 @@ import {
   claudeSignInEnvironment,
   prepareClaudeScratch,
   readClaudeSavedOauth,
+  readClaudeScratchAccount,
   removeClaudeKeychainItem,
 } from "./ClaudeAuth.ts";
 import { probeClaudeCapabilities } from "./ClaudeProvider.ts";
@@ -138,10 +139,21 @@ export const makeClaudeRefreshWith = Effect.fn("makeClaudeRefreshWith")(function
         environment,
         cwd: scratch.home,
       });
+      // A sign-in kept before Noli stored its email gains it once Claude records the same account.
+      const recorded =
+        before.account?.emailAddress === undefined
+          ? yield* provide(readClaudeScratchAccount(scratch))
+          : undefined;
+      const account =
+        recorded?.emailAddress !== undefined &&
+        recorded.accountUuid !== undefined &&
+        recorded.accountUuid === before.account?.accountUuid
+          ? { ...before.account, emailAddress: recorded.emailAddress }
+          : before.account;
       // A rotation can land even when discovery fails later on, so the profile is read either way.
       const after = claudeCredentialFromOauth(
         yield* provide(readClaudeSavedOauth(scratch, environment)),
-        before.account,
+        account,
       );
       yield* provide(removeClaudeKeychainItem(scratch, environment));
       if (
