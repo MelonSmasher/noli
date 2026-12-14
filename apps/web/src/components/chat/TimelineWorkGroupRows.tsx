@@ -451,7 +451,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     providerStartingLabel,
     providerStarting,
   } = use(TimelineRowActivityCtx);
-  const { liveRunId } = use(TimelineEffortCtx);
+  const { activeRunId } = use(TimelineEffortCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
@@ -464,7 +464,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
         gt`Thinking`
       }
       iconName="brain"
-      runId={liveRunId}
+      runId={activeRunId}
       iconNode={
         providerStarting === null ? undefined : (
           <ProviderStartingIcon

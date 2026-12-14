@@ -7,7 +7,12 @@ import {
   type RunId,
 } from "@noli/contracts";
 import { getDescriptorStringValue, isReasoningSelect } from "@noli/client-runtime/model-traits";
-import { getProviderOptionCurrentLabel, getProviderOptionDescriptors } from "@noli/shared/model";
+import { REASONING_EFFORT_OPTION_IDS } from "@noli/client-runtime/state/thread-execution";
+import {
+  getProviderOptionCurrentLabel,
+  getProviderOptionDescriptors,
+  resolveSelectableModel,
+} from "@noli/shared/model";
 
 import { type EffortRank, effortRankForLevels, effortRankForName } from "~/brand/effort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -127,23 +132,26 @@ export function runEffortRank(effort: RunEffort | null): EffortRank {
   return resolveEffortGlyph(effort.descriptor, effort.current)?.rank ?? 0;
 }
 
-const EFFORT_OPTION_ID = /effort|reason|think|thought/i;
-
 /** Without the run's account or model (a linked environment's thread), read the level by name. */
 function rankByName(run: EffortRun): EffortRank {
   const level =
     run.autoEffort?.level ??
     run.modelSelection.options?.find(
-      (option) => typeof option.value === "string" && EFFORT_OPTION_ID.test(option.id),
+      (option) =>
+        typeof option.value === "string" && REASONING_EFFORT_OPTION_IDS.includes(option.id),
     )?.value;
   return typeof level === "string" ? (effortRankForName(level) ?? 0) : 0;
 }
 
 type RankedRun = EffortRun & Pick<OrchestrationV2Run, "id">;
 
-/** What the timeline's brains read: each run's rank, and the run that is thinking now. */
+/**
+ * What the timeline's brains read: each run's rank, the run the Thinking row stands for, and the
+ * run that is thinking now, whose brains move.
+ */
 export interface TimelineEffort {
   readonly ranks: ReadonlyMap<RunId, EffortRank>;
+  readonly activeRunId: RunId | null;
   readonly liveRunId: RunId | null;
 }
 
@@ -164,17 +172,18 @@ function runEffortKey(run: RankedRun): string {
 /**
  * The timeline's effort state. Runs are republished on every stream event; a run object seen
  * before reuses its cached key, so an event costs one pointer check per run, and the state keeps
- * its identity until a run's model, options or Auto's level change, or another run goes live.
+ * its identity until a run's model, options or Auto's level change, or the active run changes.
  */
 export function createTimelineEffortProjector() {
   const keys = new WeakMap<RankedRun, string>();
   const previousKeys: string[] = [];
   let sourceRuns: ReadonlyArray<RankedRun> | null = null;
   let sourceEntries: ReadonlyArray<ProviderInstanceEntry> | null = null;
-  let value: TimelineEffort = { ranks: new Map(), liveRunId: null };
+  let value: TimelineEffort = { ranks: new Map(), activeRunId: null, liveRunId: null };
   return (
     runs: ReadonlyArray<RankedRun>,
     entries: ReadonlyArray<ProviderInstanceEntry>,
+    activeRunId: RunId | null,
     liveRunId: RunId | null,
   ): TimelineEffort => {
     let ranks = value.ranks;
@@ -200,7 +209,10 @@ export function createTimelineEffortProjector() {
           );
           let rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : 0;
           // A model gone from the account's catalog still has its level's name.
-          const known = entry?.models.some((model) => model.slug === run.modelSelection.model);
+          const known =
+            entry !== undefined &&
+            resolveSelectableModel(entry.driverKind, run.modelSelection.model, entry.models) !==
+              null;
           if (rank === 0 && !known) rank = rankByName(run);
           if (rank > 0) next.set(run.id, rank);
         }
@@ -209,7 +221,13 @@ export function createTimelineEffortProjector() {
       sourceRuns = runs;
       sourceEntries = entries;
     }
-    if (ranks !== value.ranks || liveRunId !== value.liveRunId) value = { ranks, liveRunId };
+    if (
+      ranks !== value.ranks ||
+      activeRunId !== value.activeRunId ||
+      liveRunId !== value.liveRunId
+    ) {
+      value = { ranks, activeRunId, liveRunId };
+    }
     return value;
   };
 }

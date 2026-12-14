@@ -27,6 +27,8 @@ const EFFORT_RANK_BY_NAME: Readonly<Record<string, EffortRank>> = {
   extra: 5,
   "extra-high": 5,
   "extra high": 5,
+  // Claude's older workflow level, which runs at xhigh.
+  ultracode: 5,
   max: 6,
   ultra: 6,
   persistent: 6,

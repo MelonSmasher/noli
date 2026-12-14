@@ -283,7 +283,7 @@ describe("createTimelineEffortProjector", () => {
   it("ranks each run's level, Auto's choice included, and keeps its state while efforts hold", () => {
     const project = createTimelineEffortProjector();
     const first = [run("low", "low"), run("default", null), run("judged", "auto", "high")];
-    const effort = project(first, [work], null);
+    const effort = project(first, [work], null, null);
     expect(Object.fromEntries(effort.ranks)).toEqual({ low: 2, default: 3, judged: 4 });
 
     // Runs are republished on every stream event; only an effort change makes new state.
@@ -292,15 +292,16 @@ describe("createTimelineEffortProjector", () => {
         first.map((source) => ({ ...source })),
         [work],
         null,
+        null,
       ),
     ).toBe(effort);
     const second = [...first.slice(0, 2), run("judged", "auto", "low")];
-    const rejudged = project(second, [work], null);
+    const rejudged = project(second, [work], null, null);
     expect(rejudged.ranks).not.toBe(effort.ranks);
     expect(rejudged.ranks.get(RunId.make("judged"))).toBe(2);
 
     // A run going live changes only which brains move.
-    const live = project(second, [work], RunId.make("judged"));
+    const live = project(second, [work], RunId.make("judged"), RunId.make("judged"));
     expect(live.ranks).toBe(rejudged.ranks);
     expect(live.liveRunId).toBe(RunId.make("judged"));
   });
@@ -310,7 +311,14 @@ describe("createTimelineEffortProjector", () => {
       [run("high", "high"), run("judged", "auto", "xhigh"), run("unknown", "turbo")],
       [],
       null,
+      null,
     ).ranks;
     expect(Object.fromEntries(ranks)).toEqual({ high: 4, judged: 5 });
+
+    // A model its account no longer lists still has its level's name.
+    const retired = run("retired", "max");
+    const moved = { ...retired, modelSelection: { ...retired.modelSelection, model: "gone" } };
+    const project = createTimelineEffortProjector();
+    expect(project([moved], [work], null, null).ranks.get(moved.id)).toBe(6);
   });
 });

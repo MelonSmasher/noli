@@ -130,6 +130,7 @@ export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(nu
 
 export const TimelineEffortCtx = createContext<TimelineEffort>({
   ranks: new Map(),
+  activeRunId: null,
   liveRunId: null,
 });
 

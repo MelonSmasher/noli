@@ -827,12 +827,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
   const [projectEffort] = useState(createTimelineEffortProjector);
-  // A send counts as working before its run exists; the previous run's brains stay still.
-  const thinkingRun =
-    isWorking && (latestRun?.status === "starting" || latestRun?.status === "running")
+  // A send counts as working before its run exists, so the previous run stays inactive.
+  const activeRun =
+    isWorking &&
+    (latestRun?.status === "starting" ||
+      latestRun?.status === "running" ||
+      latestRun?.status === "waiting")
       ? latestRun.runId
       : null;
-  const timelineEffort = projectEffort(runsProp, providerEntries, thinkingRun);
+  // Nothing thinks while the run waits on its children or on the user; its brains hold still.
+  const thinkingRun =
+    latestRun?.status !== "waiting" && awaitingUser === null && pendingApprovals.length === 0
+      ? activeRun
+      : null;
+  const timelineEffort = projectEffort(runsProp, providerEntries, activeRun, thinkingRun);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex =
