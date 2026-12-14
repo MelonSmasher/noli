@@ -15773,18 +15773,23 @@
   "ef9a0b664f081c98": "Aguardando a primeira sincronização das configurações.",
   "54a828a16d37dd06": "Configurações sincronizadas",
   "f5c87b5c5fb18b76": "Aprovar chave nova",
-  "e8041ebed553f929": [
-    ["machine"],
-    " tem contas adicionadas em ",
+  "4a586d1de88a4551": [
     [
       "count",
       "plural",
       {
-        "one": "uma máquina",
-        "other": [["count"], " máquinas"]
+        "one": [
+          ["machine"],
+          " recebeu contas adicionadas em uma máquina que não está pareada com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com aquela para receber as contas."
+        ],
+        "other": [
+          ["machine"],
+          " recebeu contas adicionadas em ",
+          ["count"],
+          " máquinas que não estão pareadas com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com elas para receber as contas."
+        ]
       }
-    ],
-    " que não estão pareadas com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com elas para receber as contas."
+    ]
   ],
   "759d53c4b1485702": ["As máquinas discordam sobre ", ["setting"]],
   "6e27ccd2bc95b648": ["As máquinas discordam sobre quais máquinas usam ", ["setting"]],
@@ -15797,21 +15802,54 @@
   "30744965b7824336": "Desativado",
   "3ae55cf41a080097": "Todas as máquinas",
   "1b4e58dfba10b7cd": ["Todas as máquinas exceto ", ["machines"]],
-  "4e1a459f1e96a3c9": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " tem contas adicionadas em uma máquina que não está pareada com esta. Pareie com ela em",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Conexões"
-    },
-    " ",
-    "para receber as contas."
-  ],
+  "d9ac6cb16bbb08bd": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " recebeu contas adicionadas em uma máquina que não está pareada com esta. Pareie com ela em",
+            " ",
+            {
+              "t": "Link",
+              "i": 4,
+              "c": "Ambientes"
+            },
+            " ",
+            "para receber as contas."
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " recebeu contas adicionadas em ",
+          {
+            "i": 3,
+            "v": "n"
+          },
+          " máquinas que não estão pareadas com esta. Pareie com elas em",
+          " ",
+          {
+            "t": "Link",
+            "i": 4,
+            "c": "Ambientes"
+          },
+          " ",
+          "para receber as contas."
+        ]
+      },
+      "t": "p"
+    }
+  },
   "bd51d18266dff3e7": "Máquinas que usam o valor da frota",
   "b700919b0b439148": "Online",
   "476e727d41780ebe": "Não conectado agora",
@@ -16298,9 +16336,9 @@
   "90cf510e0f6a16f2": "Configurações",
   "5d460607485d6770": "Configurações que você compartilha entre as máquinas.",
   "23c65abeefc99805": "Contas",
-  "837936a02dba91d7": "As contas de provedor adicionadas nesta máquina, sem os logins. Contas recebidas de outras máquinas não são repassadas.",
+  "8482bc500bccfdc3": "As contas de provedor adicionadas em cada máquina, sem os logins. Uma máquina não repassa contas recebidas de outra.",
   "ea7e5f102c65dd5c": "Logins",
-  "21a634b339db3aa4": "Logins do Claude, Codex, Antigravity, GitHub e GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Uma máquina renova cada login e as outras o seguem. Só os logins adicionados nesta máquina são repassados.",
+  "dda58031edb3291e": "Logins do Claude, Codex, Antigravity, GitHub e GitLab, selados para que só as máquinas com que você os compartilha possam lê-los. Uma máquina renova cada login e as outras o seguem. Uma máquina não repassa logins recebidos de outra.",
   "5c8d06e35dc84672": "Uso",
   "90f735d9b5e6a8de": "Tokens e custos de cada turno, sem prompts nem respostas.",
   "4d3f4841355b39a1": "Compartilhar contas e configurações",

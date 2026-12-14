@@ -6,7 +6,7 @@ import {
   type FleetView,
 } from "@noli/contracts";
 import { Link } from "@tanstack/react-router";
-import { part, plural, T, useGT, Var } from "gt-react";
+import { Num, part, Plural, plural, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { fleet } from "~/mesh/fleet";
@@ -117,7 +117,13 @@ function UnpairedSourcesText({ peer }: { readonly peer: FleetPeerStatus }) {
   if (count === 0) return null;
   return (
     <p className="mt-1.5">
-      {gt`${{ machine: peer.name }} holds accounts added on ${plural({ count }, { one: "a machine", other: part`${{ count }} machines` })} this one is not paired with. A machine shares only what was added on it, so pair with those machines to receive their accounts.`}
+      {gt`${plural(
+        { count },
+        {
+          one: part`${{ machine: peer.name }} has received accounts added on a machine this one is not paired with. A machine shares only what was added on it, so pair with that machine to receive its accounts.`,
+          other: part`${{ machine: peer.name }} has received accounts added on ${{ count }} machines this one is not paired with. A machine shares only what was added on it, so pair with those machines to receive their accounts.`,
+        },
+      )}`}
     </p>
   );
 }
@@ -134,16 +140,31 @@ export function FleetUnpairedAccountsHint({
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const view = useFleetView(isPrimary ? environmentId : null);
   const holder = view?.status.peers.find((peer) => (peer.unpairedAccountSources ?? 0) > 0);
-  if (holder === undefined) return null;
+  const count = holder?.unpairedAccountSources;
+  if (holder === undefined || count === undefined) return null;
   return (
     <p className="mt-2">
       <T>
-        <Var>{holder.name}</Var> holds accounts added on a machine this one is not paired with. Pair
-        with that machine in{" "}
-        <Link to="/settings/connections" className="underline underline-offset-2">
-          Connections
-        </Link>{" "}
-        to receive its accounts.
+        <Plural
+          n={count}
+          one={
+            <>
+              <Var>{holder.name}</Var> has received accounts added on a machine this one is not
+              paired with. Pair with that machine in{" "}
+              <Link to="/settings/connections" className="underline underline-offset-2">
+                Environments
+              </Link>{" "}
+              to receive its accounts.
+            </>
+          }
+        >
+          <Var>{holder.name}</Var> has received accounts added on <Num>{count}</Num> machines this
+          one is not paired with. Pair with those machines in{" "}
+          <Link to="/settings/connections" className="underline underline-offset-2">
+            Environments
+          </Link>{" "}
+          to receive their accounts.
+        </Plural>
       </T>
     </p>
   );

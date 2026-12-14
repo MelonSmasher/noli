@@ -15802,18 +15802,23 @@
   "ef9a0b664f081c98": "En attente de la première synchronisation des réglages.",
   "54a828a16d37dd06": "Réglages synchronisés",
   "f5c87b5c5fb18b76": "Approuver la nouvelle clé",
-  "e8041ebed553f929": [
-    ["machine"],
-    " détient des comptes ajoutés sur ",
+  "4a586d1de88a4551": [
     [
       "count",
       "plural",
       {
-        "one": "une machine",
-        "other": [["count"], " machines"]
+        "one": [
+          ["machine"],
+          " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez cette machine avec celle-là pour recevoir ses comptes."
+        ],
+        "other": [
+          ["machine"],
+          " a reçu des comptes ajoutés sur ",
+          ["count"],
+          " machines non appairées avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez cette machine avec elles pour recevoir leurs comptes."
+        ]
       }
-    ],
-    " non appairées avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez cette machine avec elles pour recevoir leurs comptes."
+    ]
   ],
   "759d53c4b1485702": ["Les machines ne sont pas d'accord sur ", ["setting"]],
   "6e27ccd2bc95b648": ["Les machines ne s’accordent pas sur celles qui utilisent ", ["setting"]],
@@ -15826,21 +15831,54 @@
   "30744965b7824336": "Désactivé",
   "3ae55cf41a080097": "Toutes les machines",
   "1b4e58dfba10b7cd": ["Toutes les machines sauf ", ["machines"]],
-  "4e1a459f1e96a3c9": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " détient des comptes ajoutés sur une machine non appairée avec celle-ci. Appairez-la dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Connexions"
-    },
-    " ",
-    "pour recevoir ses comptes."
-  ],
+  "d9ac6cb16bbb08bd": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Appairez-la dans",
+            " ",
+            {
+              "t": "Link",
+              "i": 4,
+              "c": "Environnements"
+            },
+            " ",
+            "pour recevoir ses comptes."
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " a reçu des comptes ajoutés sur ",
+          {
+            "i": 3,
+            "v": "n"
+          },
+          " machines non appairées avec celle-ci. Appairez-les dans",
+          " ",
+          {
+            "t": "Link",
+            "i": 4,
+            "c": "Environnements"
+          },
+          " ",
+          "pour recevoir leurs comptes."
+        ]
+      },
+      "t": "p"
+    }
+  },
   "bd51d18266dff3e7": "Machines qui utilisent la valeur de la flotte",
   "b700919b0b439148": "En ligne",
   "476e727d41780ebe": "Pas connecté actuellement",
@@ -16327,9 +16365,9 @@
   "90cf510e0f6a16f2": "Réglages",
   "5d460607485d6770": "Les réglages que vous partagez entre les machines.",
   "23c65abeefc99805": "Comptes",
-  "837936a02dba91d7": "Les comptes de fournisseur ajoutés sur cette machine, sans leurs connexions. Les comptes qu’elle a reçus d’autres machines ne sont pas transmis.",
+  "8482bc500bccfdc3": "Les comptes de fournisseur ajoutés sur chaque machine, sans leurs connexions. Une machine ne transmet pas les comptes reçus d’une autre.",
   "ea7e5f102c65dd5c": "Connexions",
-  "21a634b339db3aa4": "Connexions Claude, Codex, Antigravity, GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Une machine renouvelle chaque connexion et les autres la suivent. Seules les connexions ajoutées sur cette machine sont transmises.",
+  "dda58031edb3291e": "Connexions Claude, Codex, Antigravity, GitHub et GitLab, scellées pour que seules les machines avec lesquelles vous les partagez puissent les lire. Une machine renouvelle chaque connexion et les autres la suivent. Une machine ne transmet pas les connexions reçues d’une autre.",
   "5c8d06e35dc84672": "Utilisation",
   "90f735d9b5e6a8de": "Tokens et coûts de chaque tour, sans les prompts ni les réponses.",
   "4d3f4841355b39a1": "Partager comptes et réglages",

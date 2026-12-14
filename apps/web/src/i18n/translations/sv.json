@@ -15674,18 +15674,23 @@
   "ef9a0b664f081c98": "Väntar på den första synkningen av inställningar.",
   "54a828a16d37dd06": "Inställningar synkade",
   "f5c87b5c5fb18b76": "Godkänn ny nyckel",
-  "e8041ebed553f929": [
-    ["machine"],
-    " har konton som lagts till på ",
+  "4a586d1de88a4551": [
     [
       "count",
       "plural",
       {
-        "one": "en dator",
-        "other": [["count"], " datorer"]
+        "one": [
+          ["machine"],
+          " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med den för att få dess konton."
+        ],
+        "other": [
+          ["machine"],
+          " har tagit emot konton som lagts till på ",
+          ["count"],
+          " datorer som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med dem för att få deras konton."
+        ]
       }
-    ],
-    " som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med dem för att få deras konton."
+    ]
   ],
   "759d53c4b1485702": ["Datorerna är oense om ", ["setting"]],
   "6e27ccd2bc95b648": ["Datorerna är oense om vilka datorer som använder ", ["setting"]],
@@ -15698,21 +15703,54 @@
   "30744965b7824336": "Av",
   "3ae55cf41a080097": "Alla datorer",
   "1b4e58dfba10b7cd": ["Alla datorer utom ", ["machines"]],
-  "4e1a459f1e96a3c9": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " har konton som lagts till på en dator som den här inte är parkopplad med. Parkoppla med den under",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Anslutningar"
-    },
-    " ",
-    "för att få dess konton."
-  ],
+  "d9ac6cb16bbb08bd": {
+    "t": "Plural",
+    "i": 1,
+    "d": {
+      "b": {
+        "one": {
+          "t": "C2",
+          "i": 2,
+          "c": [
+            {
+              "i": 3,
+              "v": "v"
+            },
+            " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. Parkoppla med den under",
+            " ",
+            {
+              "t": "Link",
+              "i": 4,
+              "c": "Miljöer"
+            },
+            " ",
+            "för att få dess konton."
+          ]
+        },
+        "other": [
+          {
+            "i": 2,
+            "v": "v"
+          },
+          " har tagit emot konton som lagts till på ",
+          {
+            "i": 3,
+            "v": "n"
+          },
+          " datorer som den här inte är parkopplad med. Parkoppla med dem under",
+          " ",
+          {
+            "t": "Link",
+            "i": 4,
+            "c": "Miljöer"
+          },
+          " ",
+          "för att få deras konton."
+        ]
+      },
+      "t": "p"
+    }
+  },
   "bd51d18266dff3e7": "Datorer som använder flottans värde",
   "b700919b0b439148": "Online",
   "476e727d41780ebe": "Inte ansluten nu",
@@ -16198,9 +16236,9 @@
   "90cf510e0f6a16f2": "Inställningar",
   "5d460607485d6770": "Inställningar som du delar mellan datorer.",
   "23c65abeefc99805": "Konton",
-  "837936a02dba91d7": "Leverantörskontona som lagts till på den här datorn, utan deras inloggningar. Konton den har fått från andra datorer skickas inte vidare.",
+  "8482bc500bccfdc3": "Leverantörskontona som lagts till på varje dator, utan deras inloggningar. En dator skickar inte vidare konton den har fått från en annan.",
   "ea7e5f102c65dd5c": "Inloggningar",
-  "21a634b339db3aa4": "Inloggningar för Claude, Codex, Antigravity, GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. En dator förnyar varje inloggning och de andra följer den. Bara inloggningar som lagts till på den här datorn skickas vidare.",
+  "dda58031edb3291e": "Inloggningar för Claude, Codex, Antigravity, GitHub och GitLab, förseglade så att bara datorerna du delar dem med kan läsa dem. En dator förnyar varje inloggning och de andra följer den. En dator skickar inte vidare inloggningar den har fått från en annan.",
   "5c8d06e35dc84672": "Användning",
   "90f735d9b5e6a8de": "Tokens och kostnader för varje tur, utan prompter eller svar.",
   "4d3f4841355b39a1": "Dela konton och inställningar",
