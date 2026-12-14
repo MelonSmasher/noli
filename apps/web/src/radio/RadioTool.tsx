@@ -416,11 +416,9 @@ function RadioPicker({
           </>
         ) : (
           // The readout above announces the status; this line names the stream's host.
-          <>
-            <span className="truncate text-muted-foreground">
-              {new URL(state.station.url).hostname}
-            </span>
-          </>
+          <span className="truncate text-muted-foreground">
+            {new URL(state.station.url).hostname}
+          </span>
         )}
       </p>
       <Input
