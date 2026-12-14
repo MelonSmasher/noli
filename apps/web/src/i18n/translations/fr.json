@@ -8550,28 +8550,6 @@
   "346112031bda707f": "Connecté maintenant",
   "60bb3dc5cae52037": "Pas connecté depuis l’appairage",
   "5305b6d937d343ca": "Vu pour la dernière fois",
-  "cd99154efbaa372f": "Alias SSH",
-  "9e97de019a4d7eda": [
-    "Ici, les éditeurs et terminaux atteignent les machines appairées par des alias SSH. Noli ajoute quelques lignes pour eux en haut de ",
-    ["file"],
-    " une fois que vous l’acceptez."
-  ],
-  "883b2210098f2a98": [
-    "Les lignes de Noli dans ",
-    ["file"],
-    " ne sont plus en haut, donc Noli laisse le fichier tel quel. Déplacez ces lignes tout en haut."
-  ],
-  "de068e5c6d2d6eb2": [
-    ["file"],
-    " est un lien, donc Noli n’y touche pas. Ajoutez ces lignes tout en haut."
-  ],
-  "90283f1d7fdf3833": "Aucune machine appairée ne fournit encore SSH à cet appareil.",
-  "45fdc2d171f0682e": "SSH, les éditeurs et les terminaux atteignent les machines appairées via Noli Mesh avec ces alias.",
-  "9c54ad5cdb9285c1": "Copier les lignes",
-  "82bae19370780d87": "Vérifier à nouveau",
-  "65792b0e4666dd64": ["Ajouter à ", ["file"]],
-  "5223508a865c2493": "Actualiser les alias",
-  "3e4009e52983e6cb": ["Copier ", ["command"]],
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Le serveur de cette machine n’a pas répondu.",
   "dc957650006e4fb5": "Cette machine n’autorise que le chat depuis cet appareil.",
@@ -10598,6 +10576,7 @@
   "bb587c71ad619254": "Impossible de charger les sous-agents",
   "56a3cb02e961194c": "Aucun sous-agent pour le moment",
   "98221e86b713e652": "Vérification…",
+  "82bae19370780d87": "Vérifier à nouveau",
   "16a8dea865f34121": "Projet de destination",
   "0ee67c40e79362f8": "Dossier de travail introuvable",
   "32cfc1bf9dd250a7": "Changer le dossier du projet",

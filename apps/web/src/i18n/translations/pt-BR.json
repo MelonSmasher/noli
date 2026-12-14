@@ -8555,28 +8555,6 @@
   "346112031bda707f": "Conectado agora",
   "60bb3dc5cae52037": "Não se conectou desde o pareamento",
   "5305b6d937d343ca": "Visto pela última vez",
-  "cd99154efbaa372f": "Aliases SSH",
-  "9e97de019a4d7eda": [
-    "Aqui, editores e terminais acessam as máquinas pareadas por aliases SSH. O Noli adiciona algumas linhas para eles no início de ",
-    ["file"],
-    " quando você concordar."
-  ],
-  "883b2210098f2a98": [
-    "As linhas do Noli em ",
-    ["file"],
-    " não estão mais no início, então o Noli não altera o arquivo. Mova estas linhas para o início."
-  ],
-  "de068e5c6d2d6eb2": [
-    ["file"],
-    " é um link, então o Noli não o altera. Adicione estas linhas no início."
-  ],
-  "90283f1d7fdf3833": "Nenhuma máquina pareada oferece SSH a este dispositivo ainda.",
-  "45fdc2d171f0682e": "SSH, editores e terminais acessam as máquinas pareadas pelo Noli Mesh com estes aliases.",
-  "9c54ad5cdb9285c1": "Copiar as linhas",
-  "82bae19370780d87": "Verificar novamente",
-  "65792b0e4666dd64": ["Adicionar a ", ["file"]],
-  "5223508a865c2493": "Atualizar aliases",
-  "3e4009e52983e6cb": ["Copiar ", ["command"]],
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "O servidor desta máquina não respondeu.",
   "dc957650006e4fb5": "Esta máquina permite apenas chat a partir deste dispositivo.",
@@ -10585,6 +10563,7 @@
   "bb587c71ad619254": "Não foi possível carregar os subagentes",
   "56a3cb02e961194c": "Nenhum subagente ainda",
   "98221e86b713e652": "Verificando…",
+  "82bae19370780d87": "Verificar novamente",
   "16a8dea865f34121": "Projeto de destino",
   "0ee67c40e79362f8": "Pasta de trabalho ausente",
   "32cfc1bf9dd250a7": "Alterar pasta do projeto",

@@ -15,7 +15,6 @@ import { T, useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { ensureLocalApi } from "~/localApi";
-import { MeshSshAliases } from "~/mesh/MeshSshAliases";
 import {
   MeshControllerPresenceText,
   MeshServerMachineIcon,
@@ -350,9 +349,6 @@ export function MeshSettings() {
           action(gt`Forget`, { _tag: "forgetServer", instanceId: server.instanceId }, true)
         }
       />
-      {status.servers.length > 0 ? (
-        <MeshSshAliases servers={status.servers} canManage={canManage} />
-      ) : null}
       {status.controllers.map((controller) => (
         <SettingsRow
           key={controller.controllerId}

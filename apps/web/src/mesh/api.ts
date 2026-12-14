@@ -79,10 +79,6 @@ export const run = (command: MeshCommand) =>
 export const openRoute = (instanceId: string) =>
   Effect.suspend(() => call(MeshRoute, post("/api/mesh/route", { instanceId })));
 
-export const sshStatus = Effect.suspend(() =>
-  call(MeshSshStatus, HttpClientRequest.get(resolvePrimaryEnvironmentHttpUrl("/api/mesh/ssh"))),
-);
-
 /** Writes or refreshes the OpenSSH alias of every paired machine. */
 export const refreshSsh = Effect.suspend(() => call(MeshSshStatus, post("/api/mesh/ssh", {})));
 

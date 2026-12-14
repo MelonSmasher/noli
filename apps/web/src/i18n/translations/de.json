@@ -8559,28 +8559,6 @@
   "346112031bda707f": "Gerade verbunden",
   "60bb3dc5cae52037": "Seit dem Koppeln nicht verbunden",
   "5305b6d937d343ca": "Zuletzt gesehen",
-  "cd99154efbaa372f": "SSH-Aliasse",
-  "9e97de019a4d7eda": [
-    "Editoren und Terminals erreichen gekoppelte Rechner hier über SSH-Aliasse. Noli fügt dafür ein paar Zeilen oben in ",
-    ["file"],
-    " ein, sobald du zustimmst."
-  ],
-  "883b2210098f2a98": [
-    "Nolis Zeilen in ",
-    ["file"],
-    " stehen nicht mehr ganz oben, daher lässt Noli die Datei unverändert. Verschiebe diese Zeilen an den Anfang."
-  ],
-  "de068e5c6d2d6eb2": [
-    ["file"],
-    " ist ein Link, daher lässt Noli die Datei unverändert. Füge diese Zeilen ganz oben ein."
-  ],
-  "90283f1d7fdf3833": "Noch kein gekoppelter Rechner stellt diesem Gerät SSH bereit.",
-  "45fdc2d171f0682e": "SSH, Editoren und Terminals erreichen gekoppelte Rechner über Noli Mesh mit diesen Aliassen.",
-  "9c54ad5cdb9285c1": "Zeilen kopieren",
-  "82bae19370780d87": "Erneut prüfen",
-  "65792b0e4666dd64": ["Zu ", ["file"], " hinzufügen"],
-  "5223508a865c2493": "Aliasse aktualisieren",
-  "3e4009e52983e6cb": [["command"], " kopieren"],
   "b0e84e35de44a0c3": "Terminal",
   "2201a72f47dabeb4": "Der Server dieses Rechners hat nicht geantwortet.",
   "dc957650006e4fb5": "Dieser Rechner erlaubt diesem Gerät nur den Chat.",
@@ -10635,6 +10613,7 @@
   "bb587c71ad619254": "Subagenten konnten nicht geladen werden",
   "56a3cb02e961194c": "Noch keine Subagenten",
   "98221e86b713e652": "Wird geprüft…",
+  "82bae19370780d87": "Erneut prüfen",
   "16a8dea865f34121": "Zielprojekt",
   "0ee67c40e79362f8": "Arbeitsordner fehlt",
   "32cfc1bf9dd250a7": "Projektordner ändern",
