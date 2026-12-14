@@ -363,8 +363,15 @@ it.effect("never seals a this-machine account, and a kept account leaves the oth
 
       // Once shared again, the withdrawal no longer decides: a renewal keeps the epoch, a sign-in
       // elsewhere takes the lease, and A's next renewal leaves it there.
+      yield* ProviderCredentialStore.saveAccountCredential(
+        FORGE,
+        NAMESPACE,
+        new TextEncoder().encode("token-2-renewed"),
+      ).pipe(Effect.provide(a!.base));
       assert.isTrue(yield* a!.sync.publish(FORGE));
-      assert.strictEqual((yield* a!.sync.leases).get(FORGE)?.epoch, 2);
+      yield* exchange(a!, b!);
+      assert.strictEqual(yield* vaultOf(b!), "token-2-renewed");
+      assert.deepEqual((yield* headEnvelope(b!)).version, { epoch: 2, sequence: 2 });
       yield* ProviderCredentialStore.saveAccountCredential(
         FORGE,
         NAMESPACE,
