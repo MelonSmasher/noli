@@ -28,6 +28,7 @@ export const FLEET_PORTABLE_SETTINGS = [
   "pullRequestMergeMethod",
   "snoozeLimitedThreads",
   "autoResumeLimitedThreads",
+  "onUsageLimit",
   "idleCompaction",
   "defaultRuntimeMode",
   "defaultThreadEnvMode",

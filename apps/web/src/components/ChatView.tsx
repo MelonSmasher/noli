@@ -142,7 +142,7 @@ import {
   threadSupportsProviderHandoff,
 } from "@noli/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@noli/client-runtime/handoff";
-import { HandoffRow } from "./chat/V2LifecycleRow";
+import { HandoffRow, useFallbackTargetLabel } from "./chat/V2LifecycleRow";
 import {
   deriveWorkspaceMutationId,
   isCompleteTurnItemRow,
@@ -615,6 +615,9 @@ export default function ChatView(props: ChatViewProps) {
     };
   }, [routeThreadKey]);
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
+  const acceptThreadRollover = useOrchestrationCommand(threadEnvironment.acceptRollover, {
     reportFailure: false,
   });
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
@@ -3003,6 +3006,11 @@ export default function ChatView(props: ChatViewProps) {
     void handleSwitchCheckoutToThread();
   };
   const handleRestoreThreadBranchStable = useStableCallback(handleRestoreThreadBranch);
+  const standingRollover =
+    limitRecoveryRun !== null && activeThreadShell?.rollover?.runId === limitRecoveryRun.runId
+      ? activeThreadShell.rollover
+      : null;
+  const rolloverTarget = useFallbackTargetLabel(environmentId, standingRollover);
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
@@ -3018,6 +3026,21 @@ export default function ChatView(props: ChatViewProps) {
             const result = await updateThreadMetadata({
               environmentId,
               input: { threadId: activeThreadShell.id, limitRecovery },
+            });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+          },
+          rollover:
+            standingRollover === null || rolloverTarget === null
+              ? null
+              : {
+                  status: standingRollover.status,
+                  target: rolloverTarget,
+                  availableAt: standingRollover.availableAt ?? null,
+                },
+          onAcceptRollover: async () => {
+            const result = await acceptThreadRollover({
+              environmentId,
+              input: { threadId: activeThreadShell.id, runId: limitRecoveryRun.runId },
             });
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
           },

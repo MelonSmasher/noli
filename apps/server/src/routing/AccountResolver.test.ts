@@ -13,6 +13,7 @@ import { expect } from "vite-plus/test";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AccountCooldowns from "./AccountCooldowns.ts";
 import * as AccountResolver from "./AccountResolver.ts";
 import * as AccountResolverTestkit from "./AccountResolver.testkit.ts";
 import { withAnyAccountProviders } from "./anyAccountProviders.ts";
@@ -191,4 +192,66 @@ it('offers one "Any Codex account" instance with the accounts\' models', () => {
   });
   expect(listed[0]?.models.map((model) => model.slug)).toEqual(["gpt-5"]);
   expect(withAnyAccountProviders([])).toEqual([]);
+});
+
+const pinned = AccountId.make("00000000-0000-4000-8000-000000000004");
+const spare = AccountId.make("00000000-0000-4000-8000-000000000005");
+
+it.layer(
+  AccountResolver.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        AccountResolverTestkit.layerAccounts(
+          [account(pinned, "ready", 0), account(spare, "ready", 1)],
+          [snapshot(pinned), snapshot(spare)],
+        ),
+        ServerSettings.layerTest({}),
+        ProviderInstanceRegistry.layerEmpty,
+      ),
+    ),
+  ),
+)("AccountResolver with a pinned account at its usage limit", (it) => {
+  const limit = (accountId: AccountId) =>
+    Effect.gen(function* () {
+      yield* (yield* AccountCooldowns.AccountCooldowns).noteFailure({
+        accountId,
+        model: "gpt-5",
+        failure: {
+          class: "usage_limit",
+          reason: "usage_limit",
+          message: "Limit reached.",
+          code: null,
+          retryable: null,
+          resetAt: "2099-01-01T00:00:00.000Z",
+        },
+        now: 0,
+      });
+    });
+  const selection = { instanceId: accountInstanceId(pinned), model: "gpt-5" };
+
+  it.effect("hands the turn to another account only when allowed, keeping the pick", () =>
+    Effect.gen(function* () {
+      yield* limit(pinned);
+      const resolver = yield* AccountResolver.AccountResolver;
+      const kept = yield* resolver.resolve({ selection, projectId: null });
+      expect(kept).toEqual({ selection });
+      const moved = yield* resolver.resolve({ selection, projectId: null, allowPinRollover: true });
+      expect(moved.selection.instanceId).toBe(accountInstanceId(spare));
+      // The thread's pick stays the pinned account; only this turn runs elsewhere.
+      expect(moved.route?.requestedInstanceId).toBe(accountInstanceId(pinned));
+    }),
+  );
+
+  it.effect("keeps the pin when every other account is out too", () =>
+    Effect.gen(function* () {
+      yield* limit(pinned);
+      yield* limit(spare);
+      const resolved = yield* (yield* AccountResolver.AccountResolver).resolve({
+        selection,
+        projectId: null,
+        allowPinRollover: true,
+      });
+      expect(resolved).toEqual({ selection });
+    }),
+  );
 });

@@ -5711,7 +5711,10 @@ it.layer(layerTest)("account fallback", (it) => {
           },
         ],
       });
-      const switchWhen = { limitReached: true, unavailable: true, overloaded: false };
+      const switchWhen = {
+        switchWhen: { limitReached: true, unavailable: true, overloaded: false },
+        onUsageLimit: "move" as const,
+      };
       const source = FallbackPlan.fallbackSource(
         yield* orchestrator.getThreadProjection(threadId),
         switchWhen,
@@ -5721,6 +5724,26 @@ it.layer(layerTest)("account fallback", (it) => {
         step: "account" as const,
         selection: { ...modelSelection, instanceId: alternateInstanceId },
       };
+      // Ask first: only an offer standing for this run can be accepted, and acceptance records it.
+      const accept = {
+        type: "thread.rollover.accept",
+        commandId: CommandId.make(`${threadId}:accept-early`),
+        threadId,
+        runId: failed.id,
+      } as const;
+      const early = yield* orchestrator.dispatch(accept).pipe(Effect.flip);
+      assert.include(String(early.cause), "expired");
+      yield* orchestrator.dispatch({
+        type: "thread.rollover.record",
+        commandId: CommandId.make(`${threadId}:offer`),
+        threadId,
+        rollover: { runId: failed.id, status: "offered", to: target.selection, step: target.step },
+      });
+      yield* orchestrator.dispatch({ ...accept, commandId: CommandId.make(`${threadId}:accept`) });
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).thread.rollover?.status,
+        "accepted",
+      );
       yield* orchestrator.dispatch(FallbackPlan.fallbackCommand(threadId, source, target, 0));
 
       const moved = yield* orchestrator.getThreadProjection(threadId);
@@ -5733,6 +5756,8 @@ it.layer(layerTest)("account fallback", (it) => {
         step: "account",
         count: 1,
         to: target.selection,
+        mode: "resend",
+        stalled: 1,
       });
       // The turn is sent again, and the timeline shows where it moved instead of the prompt.
       const resent = moved.turnItems.find(
@@ -5893,7 +5918,10 @@ it.layer(layerRenewalTest)("renewal resume", (it) => {
       });
       return run;
     });
-  const switchWhen = { limitReached: true, unavailable: true, overloaded: false };
+  const switchWhen = {
+    switchWhen: { limitReached: true, unavailable: true, overloaded: false },
+    onUsageLimit: "move" as const,
+  };
 
   it.effect("settles the turn as cancelled and continues it on the same selection", () =>
     Effect.gen(function* () {

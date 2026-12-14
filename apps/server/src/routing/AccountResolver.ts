@@ -6,6 +6,7 @@
  */
 import {
   AccountId,
+  ANY_ACCOUNT_DRIVERS,
   accountDriverKind,
   accountIdOfInstance,
   accountScheduleFor,
@@ -22,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import { exhaustedUsageWindow } from "@noli/shared/usageLimits";
 
 import * as AccountStore from "../accounts/AccountStore.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
@@ -85,12 +87,19 @@ export interface AccountResolveInput {
    * cooldown feed has recorded that failure.
    */
   readonly excludeAccountIds?: ReadonlyArray<AccountId> | undefined;
+  /**
+   * A named account that is cooling or out of quota for the model hands the turn to another account
+   * of its harness that can serve now; it keeps the turn again once it can serve.
+   */
+  readonly allowPinRollover?: boolean | undefined;
 }
 
 export interface AccountResolution {
   readonly selection: ModelSelection;
   /** Present only when the router chose the account. */
   readonly route?: OrchestrationV2AccountRoute;
+  /** When the router's account can serve; later than now only for `soonest_available`. */
+  readonly availableAt?: number;
 }
 
 export class AccountResolver extends Context.Service<
@@ -113,6 +122,66 @@ export const make = Effect.gen(function* () {
   const cooldowns = yield* AccountCooldowns.AccountCooldowns;
   const scores: ScheduleScores = new Map();
   const pace: PaceSamples = new Map();
+  const routeAny = Effect.fn("AccountResolver.routeAny")(function* (
+    driver: ProviderDriverKind,
+    input: AccountResolveInput,
+  ) {
+    const current = yield* settings.getSettings.pipe(Effect.orDie);
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const coolingUntil = yield* cooldowns.read;
+    const schedule = accountScheduleFor(current.accountRouting, driver);
+    const decision = routeAccount(
+      {
+        driver,
+        model: input.selection.model,
+        accounts: yield* accounts.list,
+        providers: yield* providers.getProviders,
+        schedule,
+        apiKeyFallback: current.accountRouting.apiKeyFallback,
+        lastInstanceId: input.lastInstanceId,
+        now,
+        coolingUntil: (accountId, model) =>
+          input.excludeAccountIds?.includes(accountId) === true
+            ? Number.POSITIVE_INFINITY
+            : coolingUntil(accountId, model, now),
+        // The account's own switch covers this machine; a project can still switch it off.
+        instanceEnabled: (instanceId) =>
+          input.projectId === null ||
+          current.projectSettingsOverrides[input.projectId]?.providerInstances?.[instanceId]
+            ?.enabled !== false,
+      },
+      scores,
+      pace,
+    );
+    if (decision === undefined) return yield* new AccountRouteUnavailableError({ driver });
+    return {
+      selection: { ...input.selection, instanceId: decision.instanceId },
+      route: {
+        requestedInstanceId: input.selection.instanceId,
+        accountId: decision.accountId,
+        schedule,
+        reason: decision.reason,
+        skipped: decision.skipped,
+      },
+      availableAt: decision.availableAt,
+    } satisfies AccountResolution;
+  });
+
+  /** Whether a named account is cooling or out of quota for the model right now. */
+  const pinIsOut = Effect.fn("AccountResolver.pinIsOut")(function* (
+    accountId: AccountId,
+    selection: ModelSelection,
+  ) {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    if ((yield* cooldowns.read)(accountId, selection.model, now) !== undefined) return true;
+    const provider = (yield* providers.getProviders).find(
+      (candidate) => candidate.instanceId === selection.instanceId,
+    );
+    return (
+      provider !== undefined && exhaustedUsageWindow(provider, now, selection.model) !== undefined
+    );
+  });
+
   return AccountResolver.of({
     resolve: Effect.fn("AccountResolver.resolve")(function* (input) {
       const pinnedAccountId = accountIdOfInstance(input.selection.instanceId);
@@ -126,14 +195,26 @@ export const make = Effect.gen(function* () {
               : pinned.state === "ready"
                 ? undefined
                 : pinned.state;
+        const pinnedDriver = pinned === undefined ? undefined : accountDriverKind(pinned.kind);
         if (pinned !== undefined && state !== undefined) {
-          const pinnedDriver = accountDriverKind(pinned.kind);
           return yield* new AccountPinUnavailableError({
             accountId: pinned.id,
             label: pinned.label,
             ...(pinnedDriver === undefined ? {} : { driver: pinnedDriver }),
             state,
           });
+        }
+        if (
+          input.allowPinRollover === true &&
+          pinnedDriver !== undefined &&
+          ANY_ACCOUNT_DRIVERS.includes(pinnedDriver) &&
+          (yield* pinIsOut(pinnedAccountId, input.selection))
+        ) {
+          const routed = yield* routeAny(pinnedDriver, input).pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
+          // Another account that is out too would fail the same way; the pin keeps the turn.
+          if (routed !== undefined && routed.route.reason !== "soonest_available") return routed;
         }
         return { selection: input.selection };
       }
@@ -145,44 +226,7 @@ export const make = Effect.gen(function* () {
       ) {
         return { selection: input.selection };
       }
-      const current = yield* settings.getSettings.pipe(Effect.orDie);
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      const coolingUntil = yield* cooldowns.read;
-      const schedule = accountScheduleFor(current.accountRouting, driver);
-      const decision = routeAccount(
-        {
-          driver,
-          model: input.selection.model,
-          accounts: yield* accounts.list,
-          providers: yield* providers.getProviders,
-          schedule,
-          apiKeyFallback: current.accountRouting.apiKeyFallback,
-          lastInstanceId: input.lastInstanceId,
-          now,
-          coolingUntil: (accountId, model) =>
-            input.excludeAccountIds?.includes(accountId) === true
-              ? Number.POSITIVE_INFINITY
-              : coolingUntil(accountId, model, now),
-          // The account's own switch covers this machine; a project can still switch it off.
-          instanceEnabled: (instanceId) =>
-            input.projectId === null ||
-            current.projectSettingsOverrides[input.projectId]?.providerInstances?.[instanceId]
-              ?.enabled !== false,
-        },
-        scores,
-        pace,
-      );
-      if (decision === undefined) return yield* new AccountRouteUnavailableError({ driver });
-      return {
-        selection: { ...input.selection, instanceId: decision.instanceId },
-        route: {
-          requestedInstanceId: input.selection.instanceId,
-          accountId: decision.accountId,
-          schedule,
-          reason: decision.reason,
-          skipped: decision.skipped,
-        },
-      };
+      return yield* routeAny(driver, input);
     }),
   });
 });

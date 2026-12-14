@@ -153,6 +153,10 @@ export interface VisitThreadInput extends ThreadCommandInput {
 
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
+export interface AcceptThreadRolloverInput extends ThreadCommandInput {
+  readonly runId: import("@noli/contracts").RunId;
+}
+
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly limitRecovery?: import("@noli/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
@@ -738,6 +742,18 @@ export const markThreadUnread = Effect.fn("EnvironmentCommands.markThreadUnread"
     threadId: input.threadId,
   });
 });
+
+/** Takes Noli's offer to continue a limited run on another account or model. */
+export const acceptThreadRollover = Effect.fn("EnvironmentCommands.acceptThreadRollover")(
+  function* (input: AcceptThreadRolloverInput) {
+    return yield* dispatch({
+      type: "thread.rollover.accept",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      runId: input.runId,
+    });
+  },
+);
 
 export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadMetadata")(
   function* (input: UpdateThreadMetadataInput) {

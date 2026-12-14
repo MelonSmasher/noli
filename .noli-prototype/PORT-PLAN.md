@@ -505,21 +505,23 @@ Roles in the fork: `default` (threads), `title` and `commit` (today's `textGener
 
 - The turn that hit the limit ends as moved, not as failed. There is no error banner, no red state and nothing to click.
 - One compact row says what happened and what happens next, for example "Claude (work) reached its limit. Continuing on Codex." It shows the reset time and takes no input.
-- The continuation starts by itself as a new turn on the next provider and picks the request up where it stopped.
+- The continuation starts by itself as a new turn on the next provider and picks the request up where it stopped. A turn that did no work re-sends its prompt. A turn that did work (a command, file change, tool call, search or subagent; assistant text alone does not count, since a limit notice arrives as text) sends "Continue where you left off." instead. Claude and Codex accounts share one home, so the session resumes with the partial turn; elsewhere the handoff keeps that run.
 - The thread stays "working" in the sidebar across the switch. The composer shows the new provider and account.
 - No error notification is sent for a turn that was moved.
-- An error appears only when nothing can serve: every account and every fallback is spent or refused. The thread then says when the earliest one resets and resumes by itself at that time, which T3 already does (`UsageLimitRecoveryWorker`).
+- The `onUsageLimit` setting (Settings → Threads → Usage limits; owner, 2026-12-14) chooses what a usage limit does: move (default), ask first, or wait. Ask records an offer that upstream's limit banner shows as one more action; it asks once per user turn, and the turn's later moves follow that answer. Delegated and scheduled threads never ask. Stop ends a wait or an offer. A rate limit follows `switchWhen.limitReached` regardless.
+- When nothing serves now and another account of the harness frees up before the failed one, the thread waits for it and moves then. Otherwise upstream's recovery (resume at reset, snooze) takes the turn exactly as before. Noli adds to it and never switches it off, so a turn Noli does not move always has an owner.
+- A thread pinned to an account that is out starts its next turn, wake or queued run on another account of the harness, and returns to the pin when the pin can serve. Under Ask this needs a move the user already accepted on that thread.
 
 T3 today ends such a turn as failed, with class `usage_limit`, and shows it as an error. That presentation is the part that changes: a moved turn does not set the thread's last error (`apps/server/src/orchestration-v2/ProjectionStore.ts:2510,6055`).
 
 **Limits.**
 
-- At most three fallbacks per user turn. This cap is the fork's own; Noli's limit of three is retry rounds per model.
+- At most eight fallbacks per user turn, and at most three in a row after runs that did no work. These caps are the fork's own; Noli's limit of three is retry rounds per model. Each account that reaches its limit cools until its reset, so a working turn can move through a pool without looping.
 - Skip a fallback that cannot serve: all its accounts refuse, or it cannot be routed. The failure that triggered the fallback stays the reported one (`noli:crates/noli-gateway/src/exec/engine.rs:326-335`).
 - No fallback on `validation_error`, with one exception to carry over. Anthropic answers an API key that has no credit with HTTP 400 `invalid_request_error`. Noli treats that as quota exhausted and moves to another account (`noli:crates/noli-gateway/src/exec/error.rs:103-118`). Classify it as `usage_limit` in the Claude adapter.
 - No fallback on `permission_error` that is not an auth failure.
 - A cross-driver handoff is refused while the thread has live background work (`Orchestrator.ts:9024-9042`). Wait for that work, then move, without asking. The quiet row says it is waiting.
-- If nothing is eligible, T3's wait-for-reset behaviour applies, as described above.
+- If nothing is eligible, T3's wait-for-reset behaviour applies, as described above, unless another account frees up first.
 - Switch back: at the next user turn the resolver returns to the primary once its cooldown has passed, unless `switchBack` is `never`.
 
 In Noli, `SwitchBack` and `RouterConfig::fallbacks` have no effect inside the gateway; OMP implements them. The fork implements them itself.

@@ -1,5 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RunId, ThreadId, type OrchestrationV2DomainEvent } from "@noli/contracts";
+import {
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2DomainEvent,
+} from "@noli/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -103,5 +108,26 @@ describe("limitRecoveryCommand arming", () => {
     const thread = failedThread(6 * HOUR_MS, HOUR_MS);
     const arm = limitRecoveryCommand(thread, true, nowMs);
     assert.equal(arm?.type, "thread.metadata.update");
+  });
+
+  it("does not snooze a thread with an offer to continue elsewhere standing", () => {
+    const limited = failedThread(HOUR_MS, -HOUR_MS);
+    const offered = {
+      ...limited,
+      rollover: {
+        runId: limited.latestRunId!,
+        status: "offered" as const,
+        to: { instanceId: ProviderInstanceId.make("account-b"), model: "gpt-5" },
+        step: "account" as const,
+      },
+    };
+    assert.isNull(limitRecoveryCommand(offered, false, nowMs, true));
+    const arm = limitRecoveryCommand(offered, true, nowMs, true);
+    assert.deepInclude(arm, { type: "thread.metadata.update" });
+    assert.isFalse(arm?.type === "thread.metadata.update" && arm.limitRecovery?.snooze);
+    // A wait for another account leaves upstream's snooze as it was.
+    const waiting = { ...offered, rollover: { ...offered.rollover, status: "waiting" as const } };
+    const snoozed = limitRecoveryCommand(waiting, false, nowMs, true);
+    assert.isTrue(snoozed?.type === "thread.metadata.update" && snoozed.limitRecovery?.snooze);
   });
 });
