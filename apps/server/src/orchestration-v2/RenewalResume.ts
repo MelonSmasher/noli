@@ -132,9 +132,14 @@ export const make = Effect.gen(function* () {
   ) {
     const expiresAtOf = SIGN_IN_EXPIRES_AT[kind];
     if (expiresAtOf === undefined) return false;
-    const sealed = yield* fleet
-      .sealedCredential(accountId)
-      .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+    const sealed = yield* fleet.sealedCredential(accountId).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("orchestration-v2.renewal-resume.sealed-credential-unreadable", {
+          accountId,
+          cause,
+        }).pipe(Effect.as(Option.none<Uint8Array>())),
+      ),
+    );
     if (Option.isNone(sealed)) return false;
     const expiresAt = expiresAtOf(sealed.value);
     sealed.value.fill(0);
