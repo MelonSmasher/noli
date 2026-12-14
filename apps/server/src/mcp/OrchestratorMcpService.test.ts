@@ -2,6 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  AccountId,
+  accountInstanceId,
+  anyAccountInstanceId,
   CommandId,
   ContextTransferId,
   EnvironmentId,
@@ -81,6 +84,7 @@ import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore
 import type * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as RoleThreads from "../roles/RoleThreads.ts";
+import { withAnyAccountProviders } from "../routing/anyAccountProviders.ts";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -2736,6 +2740,161 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.include(unconfigured.message, "council-2 role is not configured");
         assert.equal((yield* Ref.get(dispatched)).length, 1);
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
+  it.effect('delegates on an "any account" role, leaving the account to the router', () =>
+    Effect.gen(function* () {
+      const anyClaude = anyAccountInstanceId(ProviderDriverKind.make("claudeAgent"));
+      const claudeAccount = accountInstanceId(
+        AccountId.make("00000000-0000-4000-8000-000000000001"),
+      );
+      const offAccount = accountInstanceId(AccountId.make("00000000-0000-4000-8000-000000000002"));
+      const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: claudeAccount,
+        providerThreadId: null,
+        childThreadId,
+        nativeTaskRef: null,
+        prompt: "Weigh in.",
+        title: null,
+        model: "claude-opus-4-8",
+        status: "running",
+        result: null,
+        startedAt: null,
+        completedAt: null,
+      };
+      const layerDependencies = (settings: Parameters<typeof ServerSettings.layerTest>[0]) =>
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId ? parentProjection([task]) : childProjection,
+              ),
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            assertProviderInstanceEnabled: () => Effect.void,
+            dispatch: (command) =>
+              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                Effect.as({
+                  sequence: 1,
+                  storedEvents: [
+                    {
+                      sequence: 1,
+                      commandId: null,
+                      event: { type: "subagent.updated", payload: task },
+                    },
+                  ],
+                } as never),
+              ),
+          }),
+          providerRegistryLayer(
+            withAnyAccountProviders([
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+              providerSnapshot({
+                instanceId: claudeAccount,
+                driver: ProviderDriverKind.make("claudeAgent"),
+                model: "claude-opus-4-8",
+              }),
+              providerSnapshot({
+                instanceId: offAccount,
+                driver: ProviderDriverKind.make("claudeAgent"),
+                model: "claude-opus-4-8",
+                enabled: false,
+              }),
+            ]),
+          ),
+          adapterRegistryLayer([codexInstanceId, claudeAccount]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.layerTest(settings),
+        );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const capabilities = yield* service.capabilities(scope);
+        const entry = capabilities.providers.find(
+          (provider) => provider.providerInstanceId === anyClaude,
+        );
+        assert.equal(entry?.canRunChildTask, true);
+        assert.deepEqual(entry?.constraints, []);
+
+        const result = yield* service.delegateTask(scope, {
+          task: "Weigh in.",
+          modelRole: "council-1",
+          clientRequestId: "delegate-any-account-role-1",
+        });
+        assert.equal(result.status, "running");
+        // Dispatch routes "any account" to a real account per turn; the child keeps the pick.
+        const [request] = (yield* Ref.get(dispatched)) as ReadonlyArray<{
+          modelSelection: { instanceId: string; model: string };
+        }>;
+        assert.deepEqual(
+          { instanceId: request?.modelSelection.instanceId, model: request?.modelSelection.model },
+          { instanceId: anyClaude, model: "claude-opus-4-8" },
+        );
+
+        // A driver alone still names one of its accounts.
+        yield* service.delegateTask(scope, {
+          task: "Weigh in.",
+          target: { driverKind: ProviderDriverKind.make("claudeAgent") },
+          clientRequestId: "delegate-any-account-driver-1",
+        });
+        const byDriver = (yield* Ref.get(dispatched))[1] as {
+          modelSelection: { instanceId: string };
+        };
+        assert.equal(byDriver.modelSelection.instanceId, claudeAccount);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorService.pipe(
+            Layer.provide(
+              layerDependencies({
+                accountRouting: {
+                  roles: { "council-1": { instanceId: anyClaude, model: "claude-opus-4-8" } },
+                },
+              }),
+            ),
+          ),
+        ),
+      );
+
+      // A project that turns off the only turned-on account turns off "any account" with it.
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const capabilities = yield* service.capabilities(scope);
+        const entry = capabilities.providers.find(
+          (provider) => provider.providerInstanceId === anyClaude,
+        );
+        assert.equal(entry?.canRunChildTask, false);
+        assert.deepEqual(entry?.constraints, ["Provider instance is disabled."]);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorService.pipe(
+            Layer.provide(
+              layerDependencies({
+                projectSettingsOverrides: {
+                  [projectId]: { providerInstances: { [claudeAccount]: { enabled: false } } },
+                },
+              }),
+            ),
+          ),
+        ),
+      );
     }),
   );
 

@@ -1,4 +1,6 @@
 import {
+  accountIdOfInstance,
+  anyAccountDriverOf,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -1835,8 +1837,35 @@ const make = Effect.gen(function* () {
         ),
       );
 
-  const loadOrchestrationCapableInstanceIds = () =>
-    providerAdapters.list().pipe(Effect.map((instanceIds) => new Set(instanceIds)));
+  /**
+   * Instances a child can run on. "Any account" has no adapter: dispatch routes it to one of its
+   * accounts per turn, so it can run a child when one of its accounts can.
+   */
+  const loadOrchestrationCapableInstanceIds = (providers: ReadonlyArray<ServerProvider>) =>
+    providerAdapters.list().pipe(
+      Effect.map((instanceIds) => {
+        const capable = new Set<string>(instanceIds);
+        const anyAccount = new Set<string>();
+        for (const provider of providers) {
+          const driver = anyAccountDriverOf(provider.instanceId);
+          if (
+            driver !== undefined &&
+            provider.driver === driver &&
+            !capable.has(provider.instanceId) &&
+            providers.some(
+              (member) =>
+                member.driver === driver &&
+                accountIdOfInstance(member.instanceId) !== undefined &&
+                capable.has(member.instanceId),
+            )
+          ) {
+            anyAccount.add(provider.instanceId);
+          }
+        }
+        for (const instanceId of anyAccount) capable.add(instanceId);
+        return { capable, anyAccount };
+      }),
+    );
 
   /** Background agents miss foreground-only health probes; re-probe once before refusing. */
   const assertTargetEnabledForProject = (
@@ -1917,13 +1946,16 @@ const make = Effect.gen(function* () {
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
-    const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
+    const { capable: orchestrationCapableInstanceIds, anyAccount } =
+      yield* loadOrchestrationCapableInstanceIds(input.providers);
     let instanceId = requestedInstanceId;
 
     if (instanceId === undefined && requestedDriver !== undefined) {
+      // A driver alone names one of its instances; "any account" runs only when asked for.
       const candidates = input.providers.filter(
         (provider) =>
           provider.driver === requestedDriver &&
+          !anyAccount.has(provider.instanceId) &&
           orchestrationCapableInstanceIds.has(provider.instanceId),
       );
       if (candidates.length === 0) {
@@ -3078,18 +3110,27 @@ const make = Effect.gen(function* () {
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);
       const cwd = parent === undefined ? undefined : yield* parentWorkspaceCwd(parent);
-      const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
-      const enabledForCaller = (provider: ServerProvider) =>
+      const projectEnables = (instanceId: ServerProvider["instanceId"]) =>
         parent === undefined ||
-        resolveProjectProviderInstanceEnabled(
-          settings,
-          parent.thread.projectId,
-          provider.instanceId,
-        );
+        resolveProjectProviderInstanceEnabled(settings, parent.thread.projectId, instanceId);
       const cachedProviders = yield* loadProviders;
+      const { capable: orchestrationCapableInstanceIds, anyAccount } =
+        yield* loadOrchestrationCapableInstanceIds(cachedProviders);
+      // "Any account" is on for a project only while one of its usable accounts is on there.
+      const enabledForCaller = (provider: ServerProvider) =>
+        projectEnables(provider.instanceId) &&
+        (!anyAccount.has(provider.instanceId) ||
+          cachedProviders.some(
+            (member) =>
+              member.driver === provider.driver &&
+              accountIdOfInstance(member.instanceId) !== undefined &&
+              member.enabled &&
+              orchestrationCapableInstanceIds.has(member.instanceId) &&
+              projectEnables(member.instanceId),
+          ));
       // Periodic health checks need a client lease, so a headless or peer-driven host re-probes here.
       const unhealthy = cachedProviders.filter(
         (provider) =>
@@ -3097,6 +3138,7 @@ const make = Effect.gen(function* () {
           provider.installed &&
           (provider.status === "error" || provider.auth.status === "unauthenticated") &&
           enabledForCaller(provider) &&
+          !anyAccount.has(provider.instanceId) &&
           orchestrationCapableInstanceIds.has(provider.instanceId),
       );
       yield* Effect.forEach(
