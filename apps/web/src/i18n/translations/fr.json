@@ -10083,6 +10083,7 @@
   "1c012b700875b1b4": ["Planification sur ", ["model"]],
   "1795b3f7dabce86d": ["Modèle : ", ["model"], ", basculé ici par repli"],
   "9133aab202ae40be": ["Modèle : ", ["model"]],
+  "53faf725d414144f": [["label"], " (", ["account"], ")"],
   "2a5e62e47560af33": [
     "Contexte : ",
     ["percent"],

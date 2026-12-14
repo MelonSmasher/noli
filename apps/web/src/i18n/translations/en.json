@@ -9889,6 +9889,7 @@
   "1c012b700875b1b4": ["Planning on ", ["model"]],
   "1795b3f7dabce86d": ["Model: ", ["model"], ", moved here by fallback"],
   "9133aab202ae40be": ["Model: ", ["model"]],
+  "53faf725d414144f": [["label"], " (", ["account"], ")"],
   "2a5e62e47560af33": ["Context: ", ["percent"], "% used, ", ["used"], " of ", ["max"], " tokens"],
   "39baa54ba2d58d5a": ["Context: ", ["used"], " tokens used"],
   "ac9e27b4a8e712ab": "Compact",

@@ -147,7 +147,7 @@ function ModelSegment({ model }: { readonly model: NonNullable<StatusBarModel["m
         <span
           role="group"
           tabIndex={0}
-          aria-label={account === null ? tooltip : `${tooltip} (${account})`}
+          aria-label={account === null ? tooltip : gt`${{ label: tooltip }} (${{ account }})`}
           data-status-bar-model
           className={cn(
             "relative flex h-full min-w-0 shrink items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent @max-[40rem]:px-1.5",

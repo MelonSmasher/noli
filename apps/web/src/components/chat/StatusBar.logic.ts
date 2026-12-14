@@ -1,9 +1,10 @@
-import type {
-  EnvironmentId,
-  ModelSelection,
-  OrchestrationV2Run,
-  ProviderOptionDescriptor,
-  ProviderOptionSelection,
+import {
+  AUTO_EFFORT_CHOICE_ID,
+  type EnvironmentId,
+  type ModelSelection,
+  type OrchestrationV2Run,
+  type ProviderOptionDescriptor,
+  type ProviderOptionSelection,
 } from "@noli/contracts";
 import { toServerClock } from "@noli/client-runtime/clock";
 import type { ContextWindowSnapshot } from "@noli/client-runtime/state/context-window";
@@ -74,7 +75,6 @@ function resolveActivity(input: StatusBarInput): StatusBarActivity {
   return input.backgroundPending ? "waiting" : "idle";
 }
 
-const AUTO_LEVEL = "auto";
 /** The other reasons mean the model's default stood in, not a level Auto chose. */
 const AUTO_CHOSE = new Set(["judged", "capped", "auto_model_first_turn"]);
 
@@ -153,14 +153,14 @@ export function deriveStatusBarModel(input: StatusBarInput): StatusBarModel {
           // Auto is not a step on the scale; leaving it in would shift every level's fill.
           descriptor: {
             ...descriptor,
-            options: descriptor.options.filter((option) => option.id !== AUTO_LEVEL),
+            options: descriptor.options.filter((option) => option.id !== AUTO_EFFORT_CHOICE_ID),
           },
           current,
           label: getProviderOptionCurrentLabel(descriptor) ?? current,
           auto:
             autoEffort?.level !== undefined &&
             AUTO_CHOSE.has(autoEffort.reason) &&
-            current !== AUTO_LEVEL,
+            current !== AUTO_EFFORT_CHOICE_ID,
         };
       }
     }

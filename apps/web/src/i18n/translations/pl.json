@@ -10995,6 +10995,7 @@
   "1c012b700875b1b4": ["Planowanie na ", ["model"]],
   "1795b3f7dabce86d": ["Model: ", ["model"], ", przełączony tu przez awaryjne przełączenie"],
   "9133aab202ae40be": ["Model: ", ["model"]],
+  "53faf725d414144f": [["label"], " (", ["account"], ")"],
   "2a5e62e47560af33": [
     "Kontekst: ",
     ["percent"],

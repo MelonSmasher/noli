@@ -10071,6 +10071,7 @@
   "1c012b700875b1b4": ["Planejando com ", ["model"]],
   "1795b3f7dabce86d": ["Modelo: ", ["model"], ", trocado para cá por fallback"],
   "9133aab202ae40be": ["Modelo: ", ["model"]],
+  "53faf725d414144f": [["label"], " (", ["account"], ")"],
   "2a5e62e47560af33": [
     "Contexto: ",
     ["percent"],
