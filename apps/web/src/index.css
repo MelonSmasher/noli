@@ -2097,6 +2097,57 @@ body {
   }
 }
 
+/* The radio readout is a vacuum fluorescent display: a recessed near-black glass with the station
+   in the lit ink, glowing only while the stream is live. */
+[data-radio-vfd] {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid color-mix(in srgb, black 70%, var(--border));
+  border-radius: 2px;
+  background: color-mix(in srgb, black 90%, var(--instrument-lit));
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 55%);
+}
+
+[data-radio-vfd-station] {
+  font-family: var(--font-chrome);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--instrument-lit);
+}
+
+[data-radio-vfd][data-live] [data-radio-vfd-station] {
+  text-shadow: 0 0 calc(6px * var(--glow, 0) + 2px)
+    color-mix(in srgb, var(--instrument-lit) 60%, transparent);
+}
+
+[data-radio-vfd-status] {
+  margin-top: 0.125rem;
+  font-family: var(--font-chrome);
+  font-size: 0.625rem;
+  color: rgb(255 255 255 / 55%);
+}
+
+[data-radio-vfd-lamp] {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 25%);
+}
+
+[data-radio-vfd][data-live] [data-radio-vfd-lamp] {
+  background: var(--success);
+}
+
+[data-radio-station][data-selected] {
+  --focus-mark-color: currentColor;
+}
+
+[data-radio-volume]:has(:focus-visible) {
+  outline: 2px dotted var(--instrument-focus);
+  outline-offset: 2px;
+}
+
 /* The open thread and the current settings page carry a lit rule down their leading edge. */
 [data-sidebar-row][aria-current="page"],
 [data-slot="sidebar-menu-button"][data-active="true"] {

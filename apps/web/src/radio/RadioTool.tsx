@@ -17,6 +17,8 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { cn } from "~/lib/utils";
 import { readLocalApi } from "~/localApi";
+import { BRAILLE_CELL, brailleDots } from "~/brand/braille";
+import { BrailleMeter } from "../components/motion/BrailleMeter";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -44,7 +46,7 @@ const ARTIST_TTL_MS = 86_400_000;
 const SCOPE_SAMPLES = 72;
 const MINI_SAMPLES = 8;
 const FLAT_SCOPE = brailleTrace(Array.from<number>({ length: SCOPE_SAMPLES }).fill(0));
-const FLAT_MINI = brailleTrace(Array.from<number>({ length: MINI_SAMPLES }).fill(0), 1).join("");
+const FLAT_MINI = brailleTrace(Array.from<number>({ length: MINI_SAMPLES }).fill(0), 1);
 // Only these presets publish an Icecast status page with the current track.
 const NOW_PLAYING_ENDPOINTS: Readonly<Record<string, string>> = {
   "stream.nightride.fm": "https://stream.nightride.fm/status-json.xsl",
@@ -110,7 +112,10 @@ function RadioToolButton({ view }: { view: RadioView }) {
             }
           >
             {live ? (
-              <span aria-hidden className="font-mono text-3xs leading-none text-primary">
+              <span
+                aria-hidden
+                className="flex items-center font-chrome text-3xs leading-none text-(--instrument-lit)"
+              >
                 {activityOnly ? "LIVE" : <MiniTrace player={view.player} drawing={drawing} />}
               </span>
             ) : (
@@ -152,8 +157,43 @@ function useTraces(
   return drawing ? traces : [];
 }
 
+/** Braille cells drawn as dots from the shared cell, `width` cells to a row (never a font). */
+function TraceDots({
+  cells,
+  width,
+  rows,
+  className,
+}: {
+  cells: readonly string[];
+  width: number;
+  rows: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      aria-hidden
+      viewBox={`0 0 ${width * BRAILLE_CELL.width} ${rows * BRAILLE_CELL.height}`}
+      preserveAspectRatio="none"
+      fill="currentColor"
+      className={className}
+    >
+      {cells.flatMap((cell, index) =>
+        brailleDots(cell).map(({ dot, cx, cy, r }) => (
+          <circle
+            key={`${index}:${dot}`}
+            cx={(index % width) * BRAILLE_CELL.width + cx}
+            cy={Math.floor(index / width) * BRAILLE_CELL.height + cy}
+            r={r}
+          />
+        )),
+      )}
+    </svg>
+  );
+}
+
 function MiniTrace({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
-  return useTraces(player, drawing, MINI_SAMPLES, 1, 1).at(-1)?.join("") ?? FLAT_MINI;
+  const trace = useTraces(player, drawing, MINI_SAMPLES, 1, 1).at(-1) ?? FLAT_MINI;
+  return <TraceDots cells={trace} width={MINI_SAMPLES / 2} rows={1} className="h-3.5 w-6" />;
 }
 
 const SCOPE_OPACITY = ["opacity-[0.12]", "opacity-[0.28]", ""];
@@ -163,22 +203,19 @@ function Scope({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
   const shown = traces.length ? traces : [FLAT_SCOPE];
   const width = SCOPE_SAMPLES / 2;
   return (
-    <div
-      aria-hidden
-      className="relative h-6 whitespace-pre font-mono text-xs leading-3 text-primary"
-    >
+    <div aria-hidden className="relative h-8 text-(--instrument-lit)">
       {shown.map((trace, index) => (
-        <div
+        <TraceDots
           // oxlint-disable-next-line react/no-array-index-key -- a trace's slot is its age
           key={index}
+          cells={trace}
+          width={width}
+          rows={2}
           className={cn(
-            "absolute inset-0",
+            "absolute inset-0 size-full",
             SCOPE_OPACITY[SCOPE_OPACITY.length - shown.length + index],
           )}
-        >
-          <div>{trace.slice(0, width).join("")}</div>
-          <div>{trace.slice(width).join("")}</div>
-        </div>
+        />
       ))}
     </div>
   );
@@ -294,7 +331,7 @@ function RadioPicker({
   return (
     <div className="flex h-[26rem] w-[20rem] max-w-full flex-col gap-2 text-xs">
       <div className="flex items-center justify-between">
-        <strong className="text-sm">
+        <strong className="font-chrome text-chrome">
           <T>Radio</T>
         </strong>
         <PopoverClose
@@ -303,6 +340,46 @@ function RadioPicker({
           <XIcon />
         </PopoverClose>
       </div>
+      <div data-radio-vfd="" data-live={live || undefined}>
+        <p data-radio-vfd-station="" className="truncate">
+          {state.station.name}
+          {state.station.provider ? ` · ${state.station.provider}` : ""}
+        </p>
+        <p data-radio-vfd-status="" className="flex items-center gap-1.5">
+          <span aria-hidden data-radio-vfd-lamp="" />
+          {statusLabels[state.status]}
+        </p>
+      </div>
+      <Scope player={player} drawing={drawing} />
+      <p
+        role="status"
+        className="flex h-4 min-w-0 items-center gap-1 truncate whitespace-nowrap font-chrome text-2xs"
+      >
+        {live && state.meterMode === "activity" ? (
+          <T>Visualizer unavailable</T>
+        ) : credit?.title ? (
+          <>
+            {credit.artist ? (
+              credit.artistUrl ? (
+                <button
+                  type="button"
+                  className="shrink-0 underline-offset-2 hover:underline"
+                  onClick={() => credit.artistUrl && openLink(credit.artistUrl)}
+                >
+                  {credit.artist} ↗
+                </button>
+              ) : (
+                <span className="shrink-0">{credit.artist}</span>
+              )
+            ) : null}
+            {credit.artist ? <span aria-hidden>·</span> : null}
+            <span className="truncate">{credit.title}</span>
+          </>
+        ) : (
+          // The readout above shows the status; this line announces it.
+          <span className="sr-only">{statusLabels[state.status]}</span>
+        )}
+      </p>
       <Input
         size="sm"
         type="search"
@@ -320,15 +397,25 @@ function RadioPicker({
               <button
                 type="button"
                 className={cn(
-                  "min-w-0 flex-1 rounded-md px-2 py-1 text-left hover:bg-accent",
-                  selected && "text-primary",
+                  "min-w-0 flex-1 rounded-sm px-2 py-1 text-left hover:bg-accent",
+                  selected &&
+                    "bg-(--instrument-lit) text-(--instrument-lit-foreground) hover:bg-(--instrument-lit)",
                 )}
+                data-radio-station=""
+                data-selected={selected || undefined}
                 aria-label={gt`Play station: ${{ name: station.name }}`}
                 onClick={() => (selected ? player.toggle() : void player.play(station))}
               >
-                <span className="block truncate">{station.name}</span>
-                <span className="block truncate text-3xs text-muted-foreground">
-                  {station.provider}
+                <span className="block truncate font-chrome text-chrome font-semibold">
+                  {station.name}
+                </span>
+                <span
+                  className={cn(
+                    "block truncate text-3xs",
+                    selected ? "opacity-75" : "text-muted-foreground",
+                  )}
+                >
+                  {station.description ?? station.provider}
                 </span>
               </button>
               <Button
@@ -357,65 +444,49 @@ function RadioPicker({
           </p>
         ) : null}
       </div>
-      <Scope player={player} drawing={drawing} />
-      <p role="status" className="flex h-4 min-w-0 items-center gap-1 truncate whitespace-nowrap">
-        {live && state.meterMode === "activity" ? (
-          <T>Visualizer unavailable</T>
-        ) : credit?.title ? (
-          <>
-            {credit.artist ? (
-              credit.artistUrl ? (
-                <button
-                  type="button"
-                  className="shrink-0 underline-offset-2 hover:underline"
-                  onClick={() => credit.artistUrl && openLink(credit.artistUrl)}
-                >
-                  {credit.artist} ↗
-                </button>
-              ) : (
-                <span className="shrink-0">{credit.artist}</span>
-              )
-            ) : null}
-            {credit.artist ? <span aria-hidden>·</span> : null}
-            <span className="truncate">{credit.title}</span>
-          </>
-        ) : (
-          statusLabels[state.status]
-        )}
-      </p>
       <div className="flex items-center gap-1">
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon-xs"
           aria-label={active ? gt`Pause radio` : gt`Play radio`}
           onClick={player.toggle}
         >
           {active ? <PauseIcon /> : <PlayIcon />}
         </Button>
-        <Button variant="ghost" size="icon-xs" aria-label={gt`Next station`} onClick={player.next}>
+        <Button
+          variant="outline"
+          size="icon-xs"
+          aria-label={gt`Next station`}
+          onClick={player.next}
+        >
           <SkipForwardIcon />
         </Button>
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon-xs"
           aria-label={state.volume ? gt`Mute radio` : gt`Unmute radio`}
           onClick={player.mute}
         >
           {state.volume ? <Volume2Icon /> : <VolumeXIcon />}
         </Button>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={state.volume}
-          aria-label={gt`Radio volume`}
-          className="w-20 accent-primary"
-          onChange={(event) => player.setVolume(Number(event.currentTarget.value))}
-        />
+        {/* The volume reads as a braille meter; the real slider sits over it for input. */}
+        <span data-radio-volume="" className="relative flex h-4 w-20 items-center">
+          <BrailleMeter value={state.volume} cells={8} className="h-3.5 w-full" />
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={state.volume}
+            aria-label={gt`Radio volume`}
+            className="absolute inset-0 cursor-pointer opacity-0"
+            onChange={(event) => player.setVolume(Number(event.currentTarget.value))}
+          />
+        </span>
         {homepage ? (
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon-xs"
+            className="ms-auto"
             aria-label={gt`Visit station website`}
             onClick={() => openLink(homepage)}
           >
