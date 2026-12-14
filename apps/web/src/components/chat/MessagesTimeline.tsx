@@ -838,7 +838,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // Nothing thinks while the run waits on its children or on the user; its brains hold still.
   const thinkingRun =
     latestRun?.status !== "waiting" &&
-    awaitingUser === null &&
+    // A held approval waits behind the user's typing, as the Thinking row's shimmer reads it.
+    awaitingUser !== "input" &&
     !pendingApprovals.some(isVisiblePendingApproval)
       ? activeRun
       : null;
