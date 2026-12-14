@@ -99,5 +99,11 @@ describe("welcomeSetupFor", () => {
     expect(welcomeSetupFor({ ...provider, ...missing })).toBe(null);
     expect(welcomeSetupFor({ ...provider, ...signedOut })).toBe(null);
     expect(welcomeSetupFor({ ...provider, setup: canSetUp })).toBe(null);
+    // Antigravity reports a missing sign-in as a warning; its error is a setup failure to show.
+    const antigravity = { ...provider, driver: ProviderDriverKind.make("antigravity") };
+    expect(welcomeSetupFor({ ...antigravity, ...signedOut, setup: canSetUp })).toBe(null);
+    expect(
+      welcomeSetupFor({ ...antigravity, ...signedOut, status: "warning", setup: canSetUp }),
+    ).toBe("signIn");
   });
 });

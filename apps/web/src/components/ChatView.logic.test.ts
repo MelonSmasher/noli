@@ -384,8 +384,15 @@ describe("resolveComposerProviderSelection", () => {
     });
 
     expect(selection.selectedProviderEntry?.instanceId).toBe(signedOutEntry.instanceId);
+    // Antigravity reports a missing sign-in as a warning; an error is a setup failure.
     expect(
       getAntigravitySendBlockReason(selection.selectedProviderEntry?.snapshot, "gemini-pro"),
+    ).toBe("Antigravity is unavailable. See provider settings before sending.");
+    expect(
+      getAntigravitySendBlockReason(
+        { ...signedOutEntry.snapshot, status: "warning" },
+        "gemini-pro",
+      ),
     ).toBe("Sign in to Antigravity in provider settings before sending.");
   });
 

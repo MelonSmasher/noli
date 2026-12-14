@@ -489,7 +489,21 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     if (accountChanged) yield* resetUsage;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const applyCheck = (state: AntigravityProviderState) => {
-      if (state.authRevision !== before.authRevision) return state;
+      if (state.authRevision !== before.authRevision) {
+        // A sign-in change makes this check's account details stale, not a setup failure it found.
+        return errorMessage === undefined || state.draft.auth.status === "authenticated"
+          ? state
+          : ({
+              ...state,
+              draft: {
+                ...state.draft,
+                installed: !missingInstallation,
+                status: "error",
+                message: errorMessage,
+                checkedAt: updatedAt,
+              },
+            } satisfies AntigravityProviderState);
+      }
       const { message: _previousMessage, ...draft } = state.draft;
       const { email: _previousEmail, ...auth } = draft.auth;
       const previousVersion =

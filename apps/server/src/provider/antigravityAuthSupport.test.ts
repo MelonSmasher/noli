@@ -11,6 +11,9 @@ import * as AcpErrors from "effect-acp/errors";
 
 import {
   ANTIGRAVITY_AUTH_BROWSER_MARKER,
+  ANTIGRAVITY_BROWSER_HELPER_COMMAND,
+} from "./antigravityBrowserHelper.ts";
+import {
   ANTIGRAVITY_AUTH_STDOUT_PREFIX,
   ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE,
   type AntigravityAuthConfig,
@@ -414,21 +417,32 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
       }),
   );
 
-  it.effect("runs the browser helper with installed Node in standalone builds", () =>
+  // A headless single executable has no Node.js beside it, so it must be its own helper.
+  caTest("runs the browser helper as its own subcommand in standalone builds", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const directory = yield* fs.makeTempDirectoryScoped();
+      const executable = path.join(directory, "noli");
+      // Runs the real bootstrap, which takes subcommands from argv[2] as a packaged binary does.
+      const bootstrap = path.join(import.meta.dirname, "..", "bin.ts");
+      yield* fs.writeFileString(
+        executable,
+        `#!/bin/sh\nexec '${process.execPath}' '${bootstrap}' "$@"\n`,
+      );
+      yield* fs.chmod(executable, 0o755);
       const profile = yield* prepareAntigravityProfile({
         profileDirectory: path.join(directory, "profile"),
-        baseEnv: { PATH: path.dirname(process.execPath) },
-      });
-      expect(profile.browserCommand).not.toContain("/packaged/noli");
+        baseEnv: { PATH: "/nonexistent-noli-node-free-bin" },
+      }).pipe(
+        Effect.provideService(HostProcess.IsExecutable, true),
+        Effect.provideService(HostProcess.ExecutablePath, executable),
+      );
+      expect(profile.browserCommand).toBe(
+        `'${executable}' '${ANTIGRAVITY_BROWSER_HELPER_COMMAND}' '%s'`,
+      );
       expect(yield* fs.exists(profile.acpDirectory)).toBe(true);
-    }).pipe(
-      Effect.provideService(HostProcess.IsExecutable, true),
-      Effect.provideService(HostProcess.ExecutablePath, "/packaged/noli"),
-    ),
+    }),
   );
 
   it.effect("preflights the no-browser helper and creates private directories only", () =>

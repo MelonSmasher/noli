@@ -1,6 +1,5 @@
 import type { AntigravityAuthMethod, ProviderInstanceId } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
-import { resolveNodeExecutable, nodeRuntimeUnavailableMessage } from "@noli/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
@@ -16,6 +15,10 @@ import * as AcpErrors from "effect-acp/errors";
 import { collectUint8StreamText } from "@noli/provider-core/server/collectStreamText";
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import { ANTIGRAVITY_MANAGED_ENVIRONMENT } from "../managedTools/managedExecutable.ts";
+import {
+  ANTIGRAVITY_AUTH_BROWSER_MARKER,
+  ANTIGRAVITY_BROWSER_HELPER_COMMAND,
+} from "./antigravityBrowserHelper.ts";
 import { antigravityInstructionsPath, writeAgentInstructionsFile } from "./AgentInstructions.ts";
 import { renderAntigravityProfileSkills } from "../skills/SkillRender.ts";
 import { scrubHarnessEnvironment } from "./harnessEnvironment.ts";
@@ -23,7 +26,6 @@ import { antigravityManagedProfiles } from "./managedHomes.ts";
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
-export const ANTIGRAVITY_AUTH_BROWSER_MARKER = "__NOLI_ANTIGRAVITY_AUTH_URL__";
 export const ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE =
   "Sign in to Antigravity in Settings before you continue.";
 
@@ -49,7 +51,7 @@ const encodeProfileSettings = Schema.encodeSync(Schema.fromJsonString(ProfileSet
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isAcpTransportError = Schema.is(AcpErrors.AcpTransportError);
 
-// Python splits BROWSER on path separators before parsing quotes. Exit 0 on EPIPE to prevent browser fallback after cancellation.
+// Python splits BROWSER on path separators before parsing quotes. Mirrors runAntigravityBrowserHelper.
 const browserHelperSource =
   `process.stderr.on("error",()=>process.exit(0)).write(` +
   `"${ANTIGRAVITY_AUTH_BROWSER_MARKER}"+JSON.stringify(process.argv[1])+"\\n",` +
@@ -267,6 +269,7 @@ export function antigravityCliEnvironment(
 export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(function* (input: {
   readonly profileDirectory: string;
   readonly baseEnv?: NodeJS.ProcessEnv;
+  /** A Node.js runtime for the browser helper; defaults to this process's own executable. */
   readonly runtimeExecutablePath?: string;
   readonly platform?: NodeJS.Platform;
   readonly auth?: AntigravityAuthConfig;
@@ -280,20 +283,15 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const platform = input.platform ?? (yield* HostProcess.Platform);
-  const runtimeExecutablePath =
-    input.runtimeExecutablePath ??
-    (yield* resolveNodeExecutable("Antigravity sign-in", input.baseEnv).pipe(
-      Effect.mapError(
-        (cause) =>
-          new AcpErrors.AcpTransportError({
-            detail: nodeRuntimeUnavailableMessage("Antigravity sign-in"),
-            cause,
-          }),
-      ),
-    ));
+  // A single executable has no `node -e`, so it runs the helper as a hidden subcommand.
+  const selfHelper = input.runtimeExecutablePath === undefined && (yield* HostProcess.IsExecutable);
+  const runtimeExecutablePath = input.runtimeExecutablePath ?? (yield* HostProcess.ExecutablePath);
   const helperExecutable =
     platform === "win32" ? runtimeExecutablePath.replaceAll("\\", "/") : runtimeExecutablePath;
-  const browserArguments = [helperExecutable, "-e", browserHelperSource, "--", "%s"];
+  const helperArguments = selfHelper
+    ? [ANTIGRAVITY_BROWSER_HELPER_COMMAND]
+    : ["-e", browserHelperSource, "--"];
+  const browserArguments = [helperExecutable, ...helperArguments, "%s"];
   const browserCommand = browserArguments.map(quoteBrowserArgument).join(" ");
   if (
     browserCommand.includes(platform === "win32" ? ";" : ":") ||
@@ -321,7 +319,7 @@ export const prepareAntigravityProfile = Effect.fn("prepareAntigravityProfile")(
   const environment = antigravityEnvironment(profile, input.baseEnv ?? process.env, auth);
   yield* Effect.gen(function* () {
     const child = yield* spawner.spawn(
-      ChildProcess.make(helperExecutable, ["-e", browserHelperSource, "--", browserPreflightUrl], {
+      ChildProcess.make(helperExecutable, [...helperArguments, browserPreflightUrl], {
         env: environment,
         extendEnv: false,
         shell: false,

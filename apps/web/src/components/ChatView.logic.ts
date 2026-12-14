@@ -71,6 +71,7 @@ import {
   type AtomCommandResult,
 } from "@noli/client-runtime/state/runtime";
 import { readComposerImageBytes } from "./chat/composerAttachmentFiles";
+import { isProviderSetupFailure } from "./settings/providerStatus";
 import { videoMimeType } from "@noli/shared/video";
 import {
   appendCodexArtifactTemplateUsePrompt,
@@ -631,7 +632,9 @@ export function getAntigravitySendBlockReason(
     return resolve(msg("Install Antigravity in provider settings before sending."));
   }
   if (provider.auth.status === "unauthenticated") {
-    return resolve(msg("Sign in to Antigravity in provider settings before sending."));
+    return isProviderSetupFailure(provider)
+      ? resolve(msg("Antigravity is unavailable. See provider settings before sending."))
+      : resolve(msg("Sign in to Antigravity in provider settings before sending."));
   }
   const slug = model.trim();
   if (slug.length === 0) return resolve(msg("Choose an Antigravity model before sending."));

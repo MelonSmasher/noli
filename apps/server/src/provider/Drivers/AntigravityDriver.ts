@@ -10,12 +10,7 @@ import {
 } from "@noli/contracts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import * as HostProcess from "@noli/shared/HostProcess";
-import {
-  NodeRuntimeUnavailableError,
-  nodeRuntimeUnavailableMessage,
-  resolveNodeExecutable,
-  resolveSelfInvocation,
-} from "@noli/shared/nodeRuntime";
+import { resolveSelfInvocation } from "@noli/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -117,7 +112,6 @@ import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
-const isNodeRuntimeUnavailableError = Schema.is(NodeRuntimeUnavailableError);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isProviderSetupError = Schema.is(ProviderSetupError);
 const isAcpErrorDetails = Schema.is(Schema.Struct({ details: Schema.String }));
@@ -412,16 +406,6 @@ export const AntigravityDriver: ProviderDriver<
         Effect.provideService(FileSystem.FileSystem, fileSystem),
         Effect.provideService(Path.Path, path),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.mapError((cause) =>
-          isNodeRuntimeUnavailableError(cause.cause)
-            ? new ProviderSetupError({
-                instanceId,
-                operation: "start",
-                detail: nodeRuntimeUnavailableMessage("Antigravity sign-in"),
-                cause,
-              })
-            : cause,
-        ),
       );
       yield* writeLaunchToken.pipe(
         Effect.mapError(
@@ -696,20 +680,6 @@ export const AntigravityDriver: ProviderDriver<
       if (refused) {
         return yield* new AntigravityProbeIncompatibility({ version, detail: refused.detail });
       }
-      // Every session's profile needs Node.js for its browser helper; see prepareAntigravityProfile.
-      yield* resolveNodeExecutable("Antigravity sign-in", processEnvironment).pipe(
-        Effect.provideService(FileSystem.FileSystem, fileSystem),
-        Effect.provideService(Path.Path, path),
-        Effect.mapError(
-          (cause) =>
-            new ProviderSetupError({
-              instanceId,
-              operation: "start",
-              detail: nodeRuntimeUnavailableMessage("Antigravity sign-in"),
-              cause,
-            }),
-        ),
-      );
       return {
         protocolVersion: 1,
         agentCapabilities: {

@@ -44,6 +44,21 @@ describe("getProviderSummary", () => {
       detail: "Run codex login.",
     });
   });
+
+  it("names an Antigravity setup failure rather than asking for a sign-in", () => {
+    expect(
+      getProviderSummary({
+        ...provider,
+        driver: ProviderDriverKind.make("antigravity"),
+        status: "error",
+        auth: { status: "unauthenticated" },
+        message: "Antigravity browser suppression could not be verified.",
+      }),
+    ).toEqual({
+      headline: "Unavailable",
+      detail: "Antigravity browser suppression could not be verified.",
+    });
+  });
 });
 
 it("does not suggest copying a command that installs an incompatible latest version", () => {
