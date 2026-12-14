@@ -15802,20 +15802,20 @@
   "ef9a0b664f081c98": "En attente de la première synchronisation des réglages.",
   "54a828a16d37dd06": "Réglages synchronisés",
   "f5c87b5c5fb18b76": "Approuver la nouvelle clé",
-  "4a586d1de88a4551": [
+  "010f8eaa59d74735": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez cette machine avec celle-là pour recevoir ses comptes."
+          " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez donc cette machine avec celle d’où ils viennent pour les recevoir."
         ],
         "other": [
           ["machine"],
           " a reçu des comptes ajoutés sur ",
           ["count"],
-          " machines non appairées avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez cette machine avec elles pour recevoir leurs comptes."
+          " machines non appairées avec celle-ci. Une machine ne partage que ce qui a été ajouté sur elle : appairez donc cette machine avec celles d’où ils viennent pour les recevoir."
         ]
       }
     ]
@@ -15831,7 +15831,7 @@
   "30744965b7824336": "Désactivé",
   "3ae55cf41a080097": "Toutes les machines",
   "1b4e58dfba10b7cd": ["Toutes les machines sauf ", ["machines"]],
-  "d9ac6cb16bbb08bd": {
+  "0cf590e2caf10669": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15844,15 +15844,14 @@
               "i": 3,
               "v": "v"
             },
-            " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Appairez-la dans",
+            " a reçu des comptes ajoutés sur une machine non appairée avec celle-ci. Pour les recevoir, appairez cette machine avec celle d’où ils viennent dans",
             " ",
             {
               "t": "Link",
               "i": 4,
               "c": "Environnements"
             },
-            " ",
-            "pour recevoir ses comptes."
+            "."
           ]
         },
         "other": [
@@ -15865,15 +15864,14 @@
             "i": 3,
             "v": "n"
           },
-          " machines non appairées avec celle-ci. Appairez-les dans",
+          " machines non appairées avec celle-ci. Pour les recevoir, appairez cette machine avec celles d’où ils viennent dans",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Environnements"
           },
-          " ",
-          "pour recevoir leurs comptes."
+          "."
         ]
       },
       "t": "p"

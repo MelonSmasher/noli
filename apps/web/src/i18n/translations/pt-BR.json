@@ -15773,20 +15773,20 @@
   "ef9a0b664f081c98": "Aguardando a primeira sincronização das configurações.",
   "54a828a16d37dd06": "Configurações sincronizadas",
   "f5c87b5c5fb18b76": "Aprovar chave nova",
-  "4a586d1de88a4551": [
+  "010f8eaa59d74735": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " recebeu contas adicionadas em uma máquina que não está pareada com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com aquela para receber as contas."
+          " recebeu contas adicionadas em uma máquina que não está pareada com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com a máquina de onde elas vieram para recebê-las."
         ],
         "other": [
           ["machine"],
           " recebeu contas adicionadas em ",
           ["count"],
-          " máquinas que não estão pareadas com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com elas para receber as contas."
+          " máquinas que não estão pareadas com esta. Uma máquina compartilha só o que foi adicionado nela, então pareie esta máquina com as máquinas de onde elas vieram para recebê-las."
         ]
       }
     ]
@@ -15802,7 +15802,7 @@
   "30744965b7824336": "Desativado",
   "3ae55cf41a080097": "Todas as máquinas",
   "1b4e58dfba10b7cd": ["Todas as máquinas exceto ", ["machines"]],
-  "d9ac6cb16bbb08bd": {
+  "0cf590e2caf10669": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15815,15 +15815,14 @@
               "i": 3,
               "v": "v"
             },
-            " recebeu contas adicionadas em uma máquina que não está pareada com esta. Pareie com ela em",
+            " recebeu contas adicionadas em uma máquina que não está pareada com esta. Para recebê-las, pareie esta máquina com a máquina de onde elas vieram em",
             " ",
             {
               "t": "Link",
               "i": 4,
               "c": "Ambientes"
             },
-            " ",
-            "para receber as contas."
+            "."
           ]
         },
         "other": [
@@ -15836,15 +15835,14 @@
             "i": 3,
             "v": "n"
           },
-          " máquinas que não estão pareadas com esta. Pareie com elas em",
+          " máquinas que não estão pareadas com esta. Para recebê-las, pareie esta máquina com as máquinas de onde elas vieram em",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Ambientes"
           },
-          " ",
-          "para receber as contas."
+          "."
         ]
       },
       "t": "p"

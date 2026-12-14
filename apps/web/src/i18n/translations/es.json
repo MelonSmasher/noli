@@ -15737,20 +15737,20 @@
   "ef9a0b664f081c98": "Esperando la primera sincronización de la configuración.",
   "54a828a16d37dd06": "Configuración sincronizada",
   "f5c87b5c5fb18b76": "Aprobar clave nueva",
-  "4a586d1de88a4551": [
+  "010f8eaa59d74735": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " ha recibido cuentas añadidas en un equipo con el que este no está emparejado. Un equipo solo comparte lo que se añadió en él, así que empareja este equipo con ese para recibir sus cuentas."
+          " ha recibido cuentas añadidas en un equipo con el que este no está emparejado. Un equipo solo comparte lo que se añadió en él, así que empareja este equipo con el equipo del que proceden para recibirlas."
         ],
         "other": [
           ["machine"],
           " ha recibido cuentas añadidas en ",
           ["count"],
-          " equipos con los que este no está emparejado. Un equipo solo comparte lo que se añadió en él, así que empareja este equipo con ellos para recibir sus cuentas."
+          " equipos con los que este no está emparejado. Un equipo solo comparte lo que se añadió en él, así que empareja este equipo con los equipos de los que proceden para recibirlas."
         ]
       }
     ]
@@ -15766,7 +15766,7 @@
   "30744965b7824336": "Desactivado",
   "3ae55cf41a080097": "Todas las máquinas",
   "1b4e58dfba10b7cd": ["Todas las máquinas excepto ", ["machines"]],
-  "d9ac6cb16bbb08bd": {
+  "0cf590e2caf10669": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15779,15 +15779,14 @@
               "i": 3,
               "v": "v"
             },
-            " ha recibido cuentas añadidas en un equipo con el que este no está emparejado. Empareja este equipo con él en",
+            " ha recibido cuentas añadidas en un equipo con el que este no está emparejado. Para recibirlas, empareja este equipo con el equipo del que proceden en",
             " ",
             {
               "t": "Link",
               "i": 4,
               "c": "Entornos"
             },
-            " ",
-            "para recibir sus cuentas."
+            "."
           ]
         },
         "other": [
@@ -15800,15 +15799,14 @@
             "i": 3,
             "v": "n"
           },
-          " equipos con los que este no está emparejado. Empareja este equipo con ellos en",
+          " equipos con los que este no está emparejado. Para recibirlas, empareja este equipo con los equipos de los que proceden en",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Entornos"
           },
-          " ",
-          "para recibir sus cuentas."
+          "."
         ]
       },
       "t": "p"

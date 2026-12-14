@@ -119,22 +119,19 @@ const refusalOf = (error: { readonly _tag: string }): FleetRefusal =>
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * Authors whose accounts or sign-ins the peer holds and accepts, that are not paired here. Their
- * operations never reach this machine through the peer, since a machine passes on only its own.
+ * Authors whose accounts the peer holds and accepts, that are not paired here. Their operations
+ * never reach this machine through the peer, since a machine passes on only its own. Sign-ins are
+ * left out: every member writes its sealing key there, accounts or not.
  */
 export const unpairedAccountSources = (
   authors: FleetDomainAuthors,
   frontier: FleetDomainFrontiers,
   paired: ReadonlySet<string>,
 ): number => {
-  const sources = new Set<string>();
-  for (const domain of [FLEET_ACCOUNTS_DOMAIN, FLEET_SECRETS_DOMAIN]) {
-    const accepted = new Set(authors[domain]);
-    for (const [author, seq] of Object.entries(frontier[domain] ?? {})) {
-      if (seq > 0 && accepted.has(author) && !paired.has(author)) sources.add(author);
-    }
-  }
-  return sources.size;
+  const accepted = new Set(authors[FLEET_ACCOUNTS_DOMAIN]);
+  return Object.entries(frontier[FLEET_ACCOUNTS_DOMAIN] ?? {}).filter(
+    ([author, seq]) => seq > 0 && accepted.has(author) && !paired.has(author),
+  ).length;
 };
 
 /**
@@ -179,7 +176,12 @@ const make = Effect.gen(function* () {
     const recovering = yield* journal
       .signingPaused(authority)
       .pipe(Effect.orElseSucceed(() => false));
-    const paired = new Set([identity.author, ...[...pins.values()].map((pin) => pin.author)]);
+    // Pins outlive unpairing; only machines Mesh still lists count as paired.
+    const paired = new Set([identity.author]);
+    for (const state of states.values()) {
+      const pin = pins.get(state.transport);
+      if (pin !== undefined) paired.add(pin.author);
+    }
     const list: Array<FleetPeerStatus> = (yield* Effect.forEach(states.values(), (state) =>
       // What a peer offers is stored at each exchange; before one this process saw, it is unknown.
       (state.lastExchangeMs === null

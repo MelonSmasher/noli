@@ -15674,20 +15674,20 @@
   "ef9a0b664f081c98": "Väntar på den första synkningen av inställningar.",
   "54a828a16d37dd06": "Inställningar synkade",
   "f5c87b5c5fb18b76": "Godkänn ny nyckel",
-  "4a586d1de88a4551": [
+  "010f8eaa59d74735": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med den för att få dess konton."
+          " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med datorn de kommer från för att få dem."
         ],
         "other": [
           ["machine"],
           " har tagit emot konton som lagts till på ",
           ["count"],
-          " datorer som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med dem för att få deras konton."
+          " datorer som den här inte är parkopplad med. En dator delar bara det som lagts till på den, så parkoppla den här datorn med datorerna de kommer från för att få dem."
         ]
       }
     ]
@@ -15703,7 +15703,7 @@
   "30744965b7824336": "Av",
   "3ae55cf41a080097": "Alla datorer",
   "1b4e58dfba10b7cd": ["Alla datorer utom ", ["machines"]],
-  "d9ac6cb16bbb08bd": {
+  "0cf590e2caf10669": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15716,15 +15716,14 @@
               "i": 3,
               "v": "v"
             },
-            " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. Parkoppla med den under",
+            " har tagit emot konton som lagts till på en dator som den här inte är parkopplad med. Parkoppla den här datorn med datorn de kommer från under",
             " ",
             {
               "t": "Link",
               "i": 4,
               "c": "Miljöer"
             },
-            " ",
-            "för att få dess konton."
+            " för att få dem."
           ]
         },
         "other": [
@@ -15737,15 +15736,14 @@
             "i": 3,
             "v": "n"
           },
-          " datorer som den här inte är parkopplad med. Parkoppla med dem under",
+          " datorer som den här inte är parkopplad med. Parkoppla den här datorn med datorerna de kommer från under",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Miljöer"
           },
-          " ",
-          "för att få deras konton."
+          " för att få dem."
         ]
       },
       "t": "p"

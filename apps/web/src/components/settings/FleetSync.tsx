@@ -120,8 +120,8 @@ function UnpairedSourcesText({ peer }: { readonly peer: FleetPeerStatus }) {
       {gt`${plural(
         { count },
         {
-          one: part`${{ machine: peer.name }} has received accounts added on a machine this one is not paired with. A machine shares only what was added on it, so pair with that machine to receive its accounts.`,
-          other: part`${{ machine: peer.name }} has received accounts added on ${{ count }} machines this one is not paired with. A machine shares only what was added on it, so pair with those machines to receive their accounts.`,
+          one: part`${{ machine: peer.name }} has received accounts added on a machine this one is not paired with. A machine shares only what was added on it, so pair this machine with the machine they came from to receive them.`,
+          other: part`${{ machine: peer.name }} has received accounts added on ${{ count }} machines this one is not paired with. A machine shares only what was added on it, so pair this machine with the machines they came from to receive them.`,
         },
       )}`}
     </p>
@@ -150,20 +150,21 @@ export function FleetUnpairedAccountsHint({
           one={
             <>
               <Var>{holder.name}</Var> has received accounts added on a machine this one is not
-              paired with. Pair with that machine in{" "}
+              paired with. To receive them, pair this machine with the machine they came from in{" "}
               <Link to="/settings/connections" className="underline underline-offset-2">
                 Environments
-              </Link>{" "}
-              to receive its accounts.
+              </Link>
+              .
             </>
           }
         >
           <Var>{holder.name}</Var> has received accounts added on <Num>{count}</Num> machines this
-          one is not paired with. Pair with those machines in{" "}
+          one is not paired with. To receive them, pair this machine with the machines they came
+          from in{" "}
           <Link to="/settings/connections" className="underline underline-offset-2">
             Environments
-          </Link>{" "}
-          to receive their accounts.
+          </Link>
+          .
         </Plural>
       </T>
     </p>

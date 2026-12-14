@@ -17085,32 +17085,32 @@
   "ef9a0b664f081c98": "Czekam na pierwszą synchronizację ustawień.",
   "54a828a16d37dd06": "Ustawienia zsynchronizowane",
   "f5c87b5c5fb18b76": "Zatwierdź nowy klucz",
-  "4a586d1de88a4551": [
+  "010f8eaa59d74735": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " otrzymał konta dodane na komputerze, z którym ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z tamtym, aby otrzymać jego konta."
+          " otrzymał konta dodane na komputerze, z którym ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z komputerem, z którego pochodzą, aby je otrzymać."
         ],
         "other": [
           ["machine"],
           " otrzymał konta dodane na ",
           ["count"],
-          " komputerach, z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z nimi, aby otrzymać ich konta."
+          " komputerach, z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z komputerami, z których pochodzą, aby je otrzymać."
         ],
         "few": [
           ["machine"],
           " otrzymał konta dodane na ",
           ["count"],
-          " komputerach, z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z nimi, aby otrzymać ich konta."
+          " komputerach, z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z komputerami, z których pochodzą, aby je otrzymać."
         ],
         "many": [
           ["machine"],
           " otrzymał konta dodane na ",
           ["count"],
-          " komputerach, z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z nimi, aby otrzymać ich konta."
+          " komputerach, z którymi ten nie jest sparowany. Komputer udostępnia tylko to, co dodano na nim, więc sparuj ten komputer z komputerami, z których pochodzą, aby je otrzymać."
         ]
       }
     ]
@@ -17126,7 +17126,7 @@
   "30744965b7824336": "Wyłączone",
   "3ae55cf41a080097": "Każdy komputer",
   "1b4e58dfba10b7cd": ["Każdy komputer oprócz ", ["machines"]],
-  "d9ac6cb16bbb08bd": {
+  "0cf590e2caf10669": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -17139,14 +17139,14 @@
               "i": 3,
               "v": "v"
             },
-            " otrzymał konta dodane na komputerze, z którym ten nie jest sparowany. Sparuj się z nim w sekcji",
+            " otrzymał konta dodane na komputerze, z którym ten nie jest sparowany. Aby je otrzymać, sparuj ten komputer z komputerem, z którego pochodzą, w sekcji",
             " ",
             {
               "t": "Link",
               "i": 4,
               "c": "Środowiska"
             },
-            ", aby otrzymać jego konta."
+            "."
           ]
         },
         "other": [
@@ -17159,14 +17159,14 @@
             "i": 3,
             "v": "n"
           },
-          " komputerach, z którymi ten nie jest sparowany. Sparuj się z nimi w sekcji",
+          " komputerach, z którymi ten nie jest sparowany. Aby je otrzymać, sparuj ten komputer z komputerami, z których pochodzą, w sekcji",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Środowiska"
           },
-          ", aby otrzymać ich konta."
+          "."
         ],
         "few": [
           {
@@ -17178,14 +17178,14 @@
             "i": 3,
             "v": "n"
           },
-          " komputerach, z którymi ten nie jest sparowany. Sparuj się z nimi w sekcji",
+          " komputerach, z którymi ten nie jest sparowany. Aby je otrzymać, sparuj ten komputer z komputerami, z których pochodzą, w sekcji",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Środowiska"
           },
-          ", aby otrzymać ich konta."
+          "."
         ],
         "many": [
           {
@@ -17197,14 +17197,14 @@
             "i": 3,
             "v": "n"
           },
-          " komputerach, z którymi ten nie jest sparowany. Sparuj się z nimi w sekcji",
+          " komputerach, z którymi ten nie jest sparowany. Aby je otrzymać, sparuj ten komputer z komputerami, z których pochodzą, w sekcji",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Środowiska"
           },
-          ", aby otrzymać ich konta."
+          "."
         ]
       },
       "t": "p"

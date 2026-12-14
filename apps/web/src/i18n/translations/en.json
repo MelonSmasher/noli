@@ -15568,20 +15568,20 @@
   "ef9a0b664f081c98": "Waiting for the first settings sync.",
   "54a828a16d37dd06": "Settings synced",
   "f5c87b5c5fb18b76": "Approve new key",
-  "4a586d1de88a4551": [
+  "010f8eaa59d74735": [
     [
       "count",
       "plural",
       {
         "one": [
           ["machine"],
-          " has received accounts added on a machine this one is not paired with. A machine shares only what was added on it, so pair with that machine to receive its accounts."
+          " has received accounts added on a machine this one is not paired with. A machine shares only what was added on it, so pair this machine with the machine they came from to receive them."
         ],
         "other": [
           ["machine"],
           " has received accounts added on ",
           ["count"],
-          " machines this one is not paired with. A machine shares only what was added on it, so pair with those machines to receive their accounts."
+          " machines this one is not paired with. A machine shares only what was added on it, so pair this machine with the machines they came from to receive them."
         ]
       }
     ]
@@ -15597,7 +15597,7 @@
   "30744965b7824336": "Off",
   "3ae55cf41a080097": "Every machine",
   "1b4e58dfba10b7cd": ["Every machine except ", ["machines"]],
-  "d9ac6cb16bbb08bd": {
+  "0cf590e2caf10669": {
     "t": "Plural",
     "i": 1,
     "d": {
@@ -15610,15 +15610,14 @@
               "i": 3,
               "v": "v"
             },
-            " has received accounts added on a machine this one is not paired with. Pair with that machine in",
+            " has received accounts added on a machine this one is not paired with. To receive them, pair this machine with the machine they came from in",
             " ",
             {
               "t": "Link",
               "i": 4,
               "c": "Environments"
             },
-            " ",
-            "to receive its accounts."
+            "."
           ]
         },
         "other": [
@@ -15631,15 +15630,14 @@
             "i": 3,
             "v": "n"
           },
-          " machines this one is not paired with. Pair with those machines in",
+          " machines this one is not paired with. To receive them, pair this machine with the machines they came from in",
           " ",
           {
             "t": "Link",
             "i": 4,
             "c": "Environments"
           },
-          " ",
-          "to receive their accounts."
+          "."
         ]
       },
       "t": "p"
