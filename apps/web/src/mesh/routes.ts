@@ -147,6 +147,8 @@ interface Opening {
   burstUntil: number | undefined;
   /** Ends the current wait between retries, when the server becomes reachable meanwhile. */
   wake: Deferred.Deferred<void> | undefined;
+  /** The server became reachable during a dial: retry without waiting if it fails. */
+  retryNow: boolean;
 }
 
 /**
@@ -180,7 +182,12 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       const result = yield* Effect.exit(source.open(server, cached?.registration));
       const nowEpochMs = yield* Clock.currentTimeMillis;
       if (!isCurrent(instanceId, attempt)) return;
+      const settle = () => {
+        // A status that arrives during the writes below starts a new attempt, not this one.
+        opening.delete(instanceId);
+      };
       if (Exit.isSuccess(result)) {
+        settle();
         yield* setRoute(instanceId, {
           registration: result.value.registration,
           refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
@@ -192,7 +199,12 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       }
       const denied = deniedByServer(result.cause);
       const burstUntil = attempt.burstUntil;
-      if (denied || burstUntil === undefined || nowEpochMs + retryMs > burstUntil) {
+      if (
+        denied ||
+        burstUntil === undefined ||
+        (!attempt.retryNow && nowEpochMs + retryMs > burstUntil)
+      ) {
+        settle();
         // A machine that refused this device, or did not answer a whole burst, is not waited
         // for at the next launch; it is remembered again when its route opens.
         if (denied || burstUntil !== undefined) {
@@ -209,12 +221,15 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         }
         return;
       }
-      const wake = yield* Deferred.make<void>();
-      attempt.wake = wake;
-      yield* Deferred.await(wake).pipe(
-        Effect.timeoutOrElse({ duration: retryMs, orElse: () => Effect.void }),
-      );
-      attempt.wake = undefined;
+      if (!attempt.retryNow) {
+        const wake = yield* Deferred.make<void>();
+        attempt.wake = wake;
+        yield* Deferred.await(wake).pipe(
+          Effect.timeoutOrElse({ duration: retryMs, orElse: () => Effect.void }),
+        );
+        attempt.wake = undefined;
+      }
+      attempt.retryNow = false;
       retryMs = Math.min(retryMs * 2, MESH_ROUTE_BURST_RETRY_MAX_MS);
     }
   });
@@ -223,7 +238,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     server: MeshPairedServer,
     burstUntil: number | undefined,
   ) {
-    const attempt: Opening = { burstUntil, wake: undefined };
+    const attempt: Opening = { burstUntil, wake: undefined, retryNow: false };
     opening.set(server.instanceId, attempt);
     attempt.fiber = yield* open(server, attempt).pipe(
       Effect.ensuring(
@@ -280,6 +295,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
       if (attempt !== undefined) {
         if (burst) {
           attempt.burstUntil = Math.max(attempt.burstUntil ?? 0, burstUntil);
+          attempt.retryNow = true;
           if (attempt.wake !== undefined) yield* Deferred.succeed(attempt.wake, undefined);
         }
         continue;
