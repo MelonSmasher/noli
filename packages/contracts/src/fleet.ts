@@ -803,8 +803,8 @@ export const FleetPeerStatus = Schema.Struct({
    */
   offers: Schema.optional(Schema.Array(FleetDomain)),
   /**
-   * Machines whose accounts or sign-ins the peer holds that this machine is not paired with. A
-   * machine passes on only what was added on it, so those reach here only by pairing with them.
+   * Machines whose accounts the peer holds that this machine is not paired with. A machine passes
+   * on only what was added on it, so those reach here only by pairing with them.
    */
   unpairedAccountSources: Schema.optional(Schema.Number),
 });

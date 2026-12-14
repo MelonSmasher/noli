@@ -176,11 +176,13 @@ const make = Effect.gen(function* () {
     const recovering = yield* journal
       .signingPaused(authority)
       .pipe(Effect.orElseSucceed(() => false));
-    // Pins outlive unpairing; only machines Mesh still lists count as paired.
+    // Pins outlive unpairing; only machines Mesh still lists count as paired. A new key waiting
+    // for approval is still that machine, and its own row asks for the approval.
     const paired = new Set([identity.author]);
     for (const state of states.values()) {
       const pin = pins.get(state.transport);
       if (pin !== undefined) paired.add(pin.author);
+      if (pin?.pendingAuthor !== undefined) paired.add(pin.pendingAuthor);
     }
     const list: Array<FleetPeerStatus> = (yield* Effect.forEach(states.values(), (state) =>
       // What a peer offers is stored at each exchange; before one this process saw, it is unknown.
