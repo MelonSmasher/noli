@@ -521,6 +521,25 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
 );
 export type OrchestrationV2LimitRecoveryUpdate = typeof OrchestrationV2LimitRecoveryUpdate.Type;
 
+/** Where a fallback moved a turn: another account, another model on the harness, another harness. */
+export const OrchestrationV2FallbackStep = Schema.Literals(["account", "model", "driver"]);
+export type OrchestrationV2FallbackStep = typeof OrchestrationV2FallbackStep.Type;
+
+/**
+ * Noli's decision for a run that reached a usage limit and did not move at once. `offered`: Ask
+ * first found `to`; `accepted`: the user took it and the fallback worker moves the turn there.
+ * `waiting`: nothing serves now and `to` frees up at `availableAt`, before the failed account.
+ * Upstream's limit recovery keeps running beside it; a run with no record is upstream's alone.
+ */
+export const OrchestrationV2Rollover = Schema.Struct({
+  runId: RunId,
+  status: Schema.Literals(["offered", "accepted", "waiting"]),
+  to: ModelSelection,
+  step: OrchestrationV2FallbackStep,
+  availableAt: Schema.optional(IsoDateTime),
+});
+export type OrchestrationV2Rollover = typeof OrchestrationV2Rollover.Type;
+
 /**
  * `openedAt` is the latest open time for recency sorting.
  * `score` is an open count that halves every two weeks, as of `scoredAt ?? openedAt`.
@@ -623,6 +642,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  rollover: Schema.optional(Schema.NullOr(OrchestrationV2Rollover)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -928,20 +948,36 @@ export const OrchestrationV2ProviderFailureReason = Schema.Literals([
 ]);
 export type OrchestrationV2ProviderFailureReason = typeof OrchestrationV2ProviderFailureReason.Type;
 
-/** At most this many fallbacks follow one user turn; the last failure then stands. */
-export const ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN = 3;
+/**
+ * At most this many fallbacks follow one user turn; the last failure then stands. Each limited
+ * account cools until its reset, so a turn that keeps working can move through a pool of accounts.
+ */
+export const ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN = 8;
+
+/** At most this many fallbacks in a row may follow runs that did no work before failing. */
+export const ORCHESTRATION_V2_MAX_STALLED_FALLBACKS = 3;
 
 /**
- * A run that re-sends a failed run's turn on another account, model or harness. `count` is its
- * place in the user turn's chain of fallbacks, from 1.
+ * A run that re-sends or continues a failed run's turn on another account, model or harness.
+ * `count` is its place in the user turn's chain of fallbacks, from 1.
  */
 export const OrchestrationV2RunFallback = Schema.Struct({
   ofRunId: RunId,
   reason: OrchestrationV2ProviderFailureReason,
-  step: Schema.Literals(["account", "model", "driver"]),
+  step: OrchestrationV2FallbackStep,
   count: PositiveInt,
   /** The selection the turn moved to. */
   to: ModelSelection,
+  /**
+   * `continue` follows a run that did work: the new run says "Continue where you left off."
+   * instead of re-sending the prompt. Absent means `resend`.
+   */
+  mode: Schema.optional(Schema.Literals(["resend", "continue"])),
+  /**
+   * Fallbacks in a row, this one included, that follow runs which did no work; 0 after a run that
+   * did. Absent (written before this field) means `count`.
+   */
+  stalled: Schema.optional(NonNegativeInt),
 });
 export type OrchestrationV2RunFallback = typeof OrchestrationV2RunFallback.Type;
 
@@ -2841,6 +2877,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   snoozedUntil: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  rollover: Schema.optional(Schema.NullOr(OrchestrationV2Rollover)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -2931,6 +2968,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
+  rollover: OrchestrationV2ThreadShell.fields.rollover,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
   pinOrderKey: OrchestrationV2ThreadShell.fields.pinOrderKey,
@@ -4034,6 +4072,13 @@ export const OrchestrationV2Command = Schema.Union([
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),
+  /** Takes Noli's offer to continue a limited run elsewhere; the fallback worker moves the turn. */
+  Schema.Struct({
+    type: Schema.Literal("thread.rollover.accept"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),
     commandId: CommandId,
@@ -4421,6 +4466,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
     expectedProjectId: ProjectId,
     expectedWorktreePath: Schema.NullOr(TrimmedNonEmptyString),
+  }),
+  /** The fallback worker's decision for a limited run that did not move at once; null clears it. */
+  Schema.Struct({
+    type: Schema.Literal("thread.rollover.record"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    rollover: Schema.NullOr(OrchestrationV2Rollover),
   }),
   /** Moves a thread to a project rooted at the folder it already works in, so its cwd never changes. */
   Schema.Struct({

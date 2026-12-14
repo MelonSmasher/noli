@@ -31,7 +31,11 @@ export function limitRecoveryCommand(
   const recovery = thread.limitRecovery;
   if (recovery?.runId !== thread.latestRunId || recovery.resetAt !== thread.usageLimitResetAt) {
     if (nowMs - resetMs > MAX_OVERDUE_ARM_MS) return null;
-    if (!autoResume && (!snooze || resetMs <= nowMs)) return null;
+    // Noli's offer to continue elsewhere is a question for the user; a snooze would hide it.
+    const snoozes =
+      snooze &&
+      !(thread.rollover?.runId === thread.latestRunId && thread.rollover.status !== "waiting");
+    if (!autoResume && (!snoozes || resetMs <= nowMs)) return null;
     return {
       type: "thread.metadata.update",
       commandId: CommandId.make(`limit-arm:${identity}`),
@@ -40,7 +44,7 @@ export function limitRecoveryCommand(
         runId: thread.latestRunId,
         resetAt: thread.usageLimitResetAt,
         autoResume,
-        snooze: snooze && resetMs > nowMs,
+        snooze: snoozes && resetMs > nowMs,
       },
     };
   }

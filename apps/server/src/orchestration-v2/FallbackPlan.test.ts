@@ -13,6 +13,7 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
+  type UsageLimitAction,
 } from "@noli/contracts";
 import { usageLimitBlockedRun } from "@noli/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
@@ -20,7 +21,9 @@ import * as Effect from "effect/Effect";
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  FALLBACK_CONTINUE_TEXT,
   fallbackCommand,
+  type FallbackPolicy,
   fallbackSource,
   fallbackTriggered,
   type FallbackRoute,
@@ -30,8 +33,17 @@ import {
 
 const threadId = ThreadId.make("thread:fallback");
 const at = DateTime.makeUnsafe("2026-12-12T12:00:00.000Z");
-const ALL_ON: FallbackTriggers = { limitReached: true, unavailable: true, overloaded: true };
-const ALL_OFF: FallbackTriggers = { limitReached: false, unavailable: false, overloaded: false };
+const TRIGGERS_ON: FallbackTriggers = { limitReached: true, unavailable: true, overloaded: true };
+const TRIGGERS_OFF: FallbackTriggers = {
+  limitReached: false,
+  unavailable: false,
+  overloaded: false,
+};
+const policy = (
+  switchWhen: FallbackTriggers,
+  onUsageLimit: UsageLimitAction = "move",
+): FallbackPolicy => ({ switchWhen, onUsageLimit });
+const ALL_ON = policy(TRIGGERS_ON);
 
 const codex = ProviderDriverKind.make("codex");
 const claude = ProviderDriverKind.make("claudeAgent");
@@ -135,7 +147,6 @@ describe("fallback triggers", () => {
   const triggers: ReadonlyArray<
     readonly [OrchestrationV2ProviderFailureReason, keyof FallbackTriggers]
   > = [
-    ["usage_limit", "limitReached"],
     ["rate_limited", "limitReached"],
     ["auth", "unavailable"],
     ["forbidden", "unavailable"],
@@ -144,12 +155,22 @@ describe("fallback triggers", () => {
     ["overloaded", "overloaded"],
   ];
   it.each(triggers)("%s follows switchWhen.%s, on and off", (reason, trigger) => {
-    expect(fallbackTriggered(reason, { ...ALL_OFF, [trigger]: true })).toBe(true);
-    expect(fallbackTriggered(reason, { ...ALL_ON, [trigger]: false })).toBe(false);
+    expect(fallbackTriggered(reason, policy({ ...TRIGGERS_OFF, [trigger]: true }))).toBe(true);
+    expect(fallbackTriggered(reason, policy({ ...TRIGGERS_ON, [trigger]: false }))).toBe(false);
     expect(fallbackSource(projection([run(1)], reason), ALL_ON)?.reason).toBe(reason);
-    expect(fallbackSource(projection([run(1)], reason), { ...ALL_ON, [trigger]: false })).toBe(
-      null,
-    );
+    expect(
+      fallbackSource(projection([run(1)], reason), policy({ ...TRIGGERS_ON, [trigger]: false })),
+    ).toBe(null);
+  });
+
+  it("a usage limit follows onUsageLimit, and Wait leaves rate limits moving", () => {
+    for (const action of ["move", "ask"] as const) {
+      expect(fallbackTriggered("usage_limit", policy(TRIGGERS_OFF, action))).toBe(true);
+    }
+    const waits = policy(TRIGGERS_ON, "wait");
+    expect(fallbackTriggered("usage_limit", waits)).toBe(false);
+    expect(fallbackSource(projection([run(1)], "usage_limit"), waits)).toBe(null);
+    expect(fallbackTriggered("rate_limited", waits)).toBe(true);
   });
 
   it.each(["validation", "refused_prompt", "other"] as const)("%s never moves", (reason) => {
@@ -163,16 +184,42 @@ describe("fallback triggers", () => {
     }
   });
 
-  it("a turn that changed files never moves", () => {
-    const failed = run(1);
-    const edit = {
+  const itemOf = (failed: OrchestrationV2Run, type: OrchestrationV2TurnItem["type"]) =>
+    ({
       ...failureItem(failed, "usage_limit"),
-      id: TurnItemId.make("edit"),
-      type: "file_change",
-    } as unknown as OrchestrationV2TurnItem;
-    expect(fallbackSource(projection([failed], "usage_limit", { turnItems: [edit] }), ALL_ON)).toBe(
-      null,
-    );
+      id: TurnItemId.make(`item:${type}`),
+      type,
+    }) as unknown as OrchestrationV2TurnItem;
+
+  it("a turn that did work continues instead of re-sending its prompt", () => {
+    const failed = run(1);
+    for (const type of ["file_change", "command_execution", "dynamic_tool"] as const) {
+      const source = fallbackSource(
+        projection([failed], "usage_limit", { turnItems: [itemOf(failed, type)] }),
+        ALL_ON,
+      );
+      expect(source).toMatchObject({ mode: "continue", stalled: 0, count: 1 });
+    }
+  });
+
+  it("assistant text alone is not work, since a provider's limit notice arrives as text", () => {
+    const failed = run(1);
+    const notice = itemOf(failed, "assistant_message");
+    expect(
+      fallbackSource(projection([failed], "usage_limit", { turnItems: [notice] }), ALL_ON),
+    ).toMatchObject({ mode: "resend", stalled: 1 });
+  });
+
+  it("a wake that did work continues, though it is never re-sent", () => {
+    const failed = run(1);
+    const wake = prompt(failed, {
+      notification: { source: { kind: "system" }, outcome: "updated", summary: "Woke" },
+    });
+    const worked = projection([failed], "usage_limit", {
+      messages: [wake],
+      turnItems: [itemOf(failed, "command_execution")],
+    });
+    expect(fallbackSource(worked, ALL_ON)?.mode).toBe("continue");
   });
 
   it("only a prompt someone wrote is re-sent", () => {
@@ -209,9 +256,42 @@ describe("fallback limit", () => {
     return runs;
   };
 
-  it("allows three fallbacks per user turn, then lets the last failure stand", () => {
-    expect(fallbackSource(projection(chainOf(2), "usage_limit"), ALL_ON)?.count).toBe(3);
+  it("allows three fallbacks in a row after runs that did no work, then lets the failure stand", () => {
+    expect(fallbackSource(projection(chainOf(2), "usage_limit"), ALL_ON)).toMatchObject({
+      count: 3,
+      stalled: 3,
+    });
     expect(fallbackSource(projection(chainOf(3), "usage_limit"), ALL_ON)).toBe(null);
+  });
+
+  it("a turn that keeps working moves through up to eight fallbacks", () => {
+    const working = (length: number) => {
+      const runs = [run(1)];
+      for (let count = 1; count <= length; count++) {
+        runs.push(
+          run(count + 1, {
+            fallback: {
+              ofRunId: runs.at(-1)!.id,
+              reason: "usage_limit",
+              step: "account",
+              count,
+              to: selection(accountA),
+              mode: "continue",
+              stalled: 0,
+            },
+          }),
+        );
+      }
+      const failed = runs.at(-1)!;
+      const work = {
+        ...failureItem(failed, "usage_limit"),
+        id: TurnItemId.make("work"),
+        type: "command_execution",
+      } as unknown as OrchestrationV2TurnItem;
+      return projection(runs, "usage_limit", { turnItems: [work] });
+    };
+    expect(fallbackSource(working(7), ALL_ON)).toMatchObject({ count: 8, mode: "continue" });
+    expect(fallbackSource(working(8), ALL_ON)).toBe(null);
   });
 
   it("moves a run once, and not while anything runs", () => {
@@ -249,14 +329,15 @@ describe("fallback steps", () => {
         selection(ProviderInstanceId.make("claudeAgent"), "claude-sonnet-4-6"),
       ],
       driverOf,
-      route: (requested, { excludeFailedAccount }) =>
+      route: (requested, { excludeInstanceIds }) =>
         Effect.sync(() => {
           const key = `${requested.instanceId}/${requested.model}`;
           asked.push(key);
-          if (excludeFailedAccount) excluded.push(key);
+          if (excludeInstanceIds.length > 0)
+            excluded.push(`${key}-${excludeInstanceIds.join(",")}`);
           return routes[key];
         }),
-    }).pipe(Effect.map((target) => ({ target, asked, excluded })));
+    }).pipe(Effect.map(({ target, soonest }) => ({ target, soonest, asked, excluded })));
   };
 
   it.effect("tries another account first, then the next model, then another harness", () =>
@@ -295,9 +376,33 @@ describe("fallback steps", () => {
       });
       expect(noModel.asked).toEqual([any, nextModel, otherHarness]);
       // Only step 1 keeps the failed account out, whether or not its cooldown is recorded yet.
-      expect(noModel.excluded).toEqual([any]);
+      expect(noModel.excluded).toEqual([`${any}-${accountA}`]);
 
       expect((yield* plan({})).target).toBe(undefined);
+    }),
+  );
+
+  it.effect("when nothing serves, names the other account that frees up first", () =>
+    Effect.gen(function* () {
+      const later = Date.parse("2026-12-12T14:00:00.000Z");
+      const waits = yield* plan({
+        "codex/gpt-5.4": { selection: selection(accountB), soonestOnly: true, availableAt: later },
+      });
+      expect(waits.target).toBe(undefined);
+      expect(waits.soonest).toEqual({
+        step: "account",
+        selection: selection(accountB),
+        availableAt: later,
+      });
+      // An exhausted window with no reset time gives no time to wait for.
+      const unknown = yield* plan({
+        "codex/gpt-5.4": {
+          selection: selection(accountB),
+          soonestOnly: true,
+          availableAt: Number.POSITIVE_INFINITY,
+        },
+      });
+      expect(unknown.soonest).toBe(undefined);
     }),
   );
 
@@ -315,11 +420,38 @@ describe("fallback steps", () => {
           },
         }),
       ];
-      const { target } = yield* plan(
+      const { target, excluded } = yield* plan(
         { "codex/gpt-5.4": { selection: selection(accountB), soonestOnly: false } },
         runs,
       );
       expect(target).toBe(undefined);
+      // Every account this attempt failed on stays out of step 1, not only the last one.
+      expect(excluded).toEqual([`codex/gpt-5.4-${accountA},${accountB}`]);
+    }),
+  );
+
+  it.effect("goes back to an account after a run that did work, once it has reset", () =>
+    Effect.gen(function* () {
+      const runs = [
+        run(1, { providerInstanceId: accountB, modelSelection: selection(accountB) }),
+        run(2, {
+          fallback: {
+            ofRunId: RunId.make("run:1"),
+            reason: "usage_limit",
+            step: "account",
+            count: 1,
+            to: selection(accountA),
+            mode: "continue",
+            stalled: 0,
+          },
+        }),
+      ];
+      const { target, excluded } = yield* plan(
+        { "codex/gpt-5.4": { selection: selection(accountB), soonestOnly: false } },
+        runs,
+      );
+      expect(target).toEqual({ step: "account", selection: selection(accountB) });
+      expect(excluded).toEqual([`codex/gpt-5.4-${accountA}`]);
     }),
   );
 });
@@ -360,6 +492,37 @@ describe("fallback continuation", () => {
       },
     });
     expect(command.usageLimitContinuationOfRunId).toBe(undefined);
+  });
+
+  it("continues a turn that did work without re-sending its prompt", () => {
+    const failed = run(1);
+    const work = {
+      ...failureItem(failed, "usage_limit"),
+      id: TurnItemId.make("work"),
+      type: "file_change",
+    } as unknown as OrchestrationV2TurnItem;
+    const attachments = [
+      { type: "image", id: "attachment-1", name: "plan.png", mimeType: "image/png", sizeBytes: 4 },
+    ] as unknown as OrchestrationV2ConversationMessage["attachments"];
+    const source = fallbackSource(
+      projection([failed], "usage_limit", {
+        turnItems: [work],
+        messages: [prompt(failed, { attachments })],
+      }),
+      ALL_ON,
+    )!;
+    const command = fallbackCommand(
+      threadId,
+      source,
+      { step: "account", selection: selection(accountB) },
+      0,
+    );
+    expect(command).toMatchObject({
+      text: FALLBACK_CONTINUE_TEXT,
+      attachments: [],
+      modelSelection: selection(accountB),
+      fallback: { ofRunId: failed.id, mode: "continue", stalled: 0, count: 1 },
+    });
   });
 
   it("a moved run is no thread error", () => {

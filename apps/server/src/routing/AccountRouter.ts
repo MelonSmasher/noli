@@ -40,6 +40,8 @@ export interface AccountRouteDecision {
   readonly accountId: AccountId;
   readonly instanceId: ProviderInstanceId;
   readonly reason: AccountRouteReason;
+  /** When the account can serve: `now`, or later for `soonest_available` (may be infinite). */
+  readonly availableAt: number;
   readonly skipped: ReadonlyArray<{
     readonly accountId: AccountId;
     readonly reason: AccountRouteSkipReason;
@@ -279,10 +281,15 @@ export const routeAccount = (
   const leading =
     subscriptions.length > 0 ? subscriptions : eligible.filter((candidate) => allowed(candidate));
 
-  const decide = (candidate: Candidate, reason: AccountRouteReason): AccountRouteDecision => ({
+  const decide = (
+    candidate: Candidate,
+    reason: AccountRouteReason,
+    availableAt = input.now,
+  ): AccountRouteDecision => ({
     accountId: candidate.account.id,
     instanceId: candidate.instanceId,
     reason,
+    availableAt,
     skipped: skipped.filter((entry) => entry.accountId !== candidate.account.id),
   });
 
@@ -297,7 +304,9 @@ export const routeAccount = (
           Number(b.candidate.subscription) - Number(a.candidate.subscription) ||
           a.candidate.account.order - b.candidate.account.order,
       )[0];
-    return soonest === undefined ? undefined : decide(soonest.candidate, "soonest_available");
+    return soonest === undefined
+      ? undefined
+      : decide(soonest.candidate, "soonest_available", soonest.availableAt);
   }
 
   // A thread that fell to an API key goes back to a subscription as soon as one can serve.

@@ -16,7 +16,7 @@ import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { fallbackSource } from "./FallbackPlan.ts";
+import { fallbackPolicyOf, fallbackSource } from "./FallbackPlan.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import {
   autoPrewalkRestartCommands,
@@ -95,7 +95,7 @@ export const layer = Layer.effectDiscard(
         runs: head.runs,
         plan: artifact?.kind === "proposed_plan" ? artifact : null,
         fallbackMayMove:
-          fallbackSource({ ...head, ...detail }, preferences.accountRouting.switchWhen) !== null,
+          fallbackSource({ ...head, ...detail }, fallbackPolicyOf(preferences)) !== null,
       });
       if (decision.type === "none") {
         waiting.delete(threadId);

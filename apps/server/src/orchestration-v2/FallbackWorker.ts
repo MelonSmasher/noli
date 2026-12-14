@@ -1,17 +1,25 @@
 /**
- * Moves a failed turn to the next account, model or harness the routing policy allows, as a new
- * run that re-sends the prompt (`fallback` on the run). Event-driven: a failed run wakes it, and
- * a thread whose failed run still has background work waits for that work's events, then moves.
+ * Moves a failed turn to another account, model or harness, re-sending or (after work) continuing
+ * it. Under Ask first a usage limit records an offer the user accepts. When nothing serves, it
+ * waits for the harness's account that frees up before the failed one; upstream's recovery stays.
  */
 import {
   accountIdOfInstance,
   anyAccountDriverOf,
+  CommandId,
   fallbackModelChain,
+  isDelegatedAppThread,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Rollover,
   type RunId,
   type ThreadId,
 } from "@noli/contracts";
-import { latestExecutedRun } from "@noli/shared/orchestrationV2ThreadError";
+import {
+  latestExecutedRun,
+  latestRootProviderFailure,
+} from "@noli/shared/orchestrationV2ThreadError";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -19,16 +27,57 @@ import * as Stream from "effect/Stream";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AccountResolver from "../routing/AccountResolver.ts";
+import * as DueHint from "../scheduling/DueHint.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { fallbackCommand, fallbackSource, planFallback } from "./FallbackPlan.ts";
+import {
+  FALLBACK_WORK_ITEM_TYPES,
+  fallbackCommand,
+  fallbackPolicyOf,
+  fallbackSource,
+  type FallbackSource,
+  planFallback,
+} from "./FallbackPlan.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as RoleThreads from "../roles/RoleThreads.ts";
+import { modelSelectionsEqual } from "@noli/shared/model";
+import { routineSpan } from "@noli/shared/observability";
 
 /** A dispatch the orchestrator refused is tried again on the thread's next events, this often. */
 const MAX_DISPATCH_ATTEMPTS = 5;
+
+const sameRollover = (
+  left: OrchestrationV2Rollover | null | undefined,
+  right: OrchestrationV2Rollover | null,
+) =>
+  (left ?? null) === right ||
+  (left != null &&
+    right !== null &&
+    left.runId === right.runId &&
+    left.status === right.status &&
+    left.step === right.step &&
+    left.availableAt === right.availableAt &&
+    modelSelectionsEqual(left.to, right.to));
+
+/**
+ * Ask first asks once per user turn, at its first move; later moves follow that answer. Nobody
+ * watches a delegated or scheduled thread's banner, so those never wait on a question, and the
+ * question needs upstream's limit banner, which only a `usage_limit` failure class shows.
+ */
+const asksFirst = (
+  thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,
+  source: FallbackSource,
+  limitBanner: boolean,
+) =>
+  // A rate limit's short backoff moves without asking, though it shares the limit failure class.
+  source.reason === "usage_limit" &&
+  limitBanner &&
+  source.run.fallback === undefined &&
+  !isDelegatedAppThread(thread) &&
+  source.message.scheduledTaskId === undefined;
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -39,39 +88,74 @@ export const layer = Layer.effectDiscard(
     const accountResolver = yield* AccountResolver.AccountResolver;
     const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
     const roleThreads = yield* RoleThreads.RoleThreads;
+    const scheduler = yield* Scheduler.Scheduler;
     // Threads whose failed run waits on background work or on another try.
     const waiting = new Map<ThreadId, { readonly runId: RunId; readonly attempts: number }>();
+    // Threads whose failed run could not move while a question was pending.
+    const askedFirst = new Set<ThreadId>();
     const queued = new Set<ThreadId>();
     const wakeups = yield* Queue.unbounded<ThreadId>();
+    const due = DueHint.make();
 
     const wakes = (event: OrchestrationV2DomainEvent) =>
       (event.type === "run.updated" && event.payload.status === "failed") ||
+      (event.type === "thread.metadata-updated" && event.payload.rollover?.status === "accepted") ||
+      (event.type === "runtime-request.updated" && askedFirst.has(event.threadId)) ||
       (waiting.has(event.threadId) &&
         (event.type === "run.updated" ||
           event.type === "provider-thread.updated" ||
           event.type.startsWith("provider-session.")));
 
+    // Each write needs its own command id: a repeated id returns the first result and does nothing.
+    let records = 0;
+    const record = Effect.fnUntraced(function* (
+      thread: Pick<OrchestrationV2AppThread, "id" | "rollover">,
+      rollover: OrchestrationV2Rollover | null,
+    ) {
+      if (sameRollover(thread.rollover, rollover)) return;
+      const at = DateTime.toEpochMillis(yield* DateTime.now);
+      records += 1;
+      yield* threads.dispatch({
+        type: "thread.rollover.record",
+        commandId: CommandId.make(`rollover:${thread.id}:${at}:${records}`),
+        threadId: thread.id,
+        rollover,
+      });
+    });
+
     const evaluate = Effect.fn("FallbackWorker.evaluate")(function* (threadId: ThreadId) {
       const preferences = yield* settings.getSettings;
       const head = yield* projections.getThreadRecords(threadId, ["runs", "runtimeRequests"]);
       const failed = latestExecutedRun(head.runs);
+      const standing = head.thread.rollover ?? null;
       if (failed?.status !== "failed") {
         waiting.delete(threadId);
+        askedFirst.delete(threadId);
+        // The turn moved or the user went on; a decision about an older run no longer applies.
+        if (standing !== null) yield* record(head.thread, null);
         return;
       }
+      if (head.runtimeRequests.some((request) => request.status === "pending")) {
+        askedFirst.add(threadId);
+        return;
+      }
+      askedFirst.delete(threadId);
       const detail = yield* projections.getThreadRecords(
         threadId,
         ["turnItems", "messages", "checkpoints", "providerThreads"],
         {
           turnItemRunIds: [failed.id],
+          turnItemTypes: ["error", ...FALLBACK_WORK_ITEM_TYPES],
           messageIds: [failed.userMessageId],
           checkpointIds: failed.checkpointId === null ? [] : [failed.checkpointId],
           providerThreadsWithPendingBackgroundTasksOnly: true,
         },
       );
-      const source = fallbackSource({ ...head, ...detail }, preferences.accountRouting.switchWhen);
+      const source = fallbackSource({ ...head, ...detail }, fallbackPolicyOf(preferences));
       if (source === null) {
         waiting.delete(threadId);
+        // Nothing may move this run now (Wait, a cap, a settled thread): no offer or wait stands.
+        if (standing !== null) yield* record(head.thread, null);
         return;
       }
       const previous = waiting.get(threadId);
@@ -81,9 +165,11 @@ export const layer = Layer.effectDiscard(
         waiting.set(threadId, { runId: source.run.id, attempts });
         return;
       }
+      const failure = latestRootProviderFailure(source.run, detail.turnItems);
+      // An API key out of credit moves as a usage limit does, but shows no limit banner.
+      const limitBanner = failure?.class === "usage_limit";
       const providers = yield* providerRegistry.getProviders;
-      const failedAccountId = accountIdOfInstance(source.run.providerInstanceId);
-      const target = yield* planFallback({
+      const plan = yield* planFallback({
         source,
         runs: head.runs,
         chain: RoleThreads.roleFallbackChain(
@@ -93,37 +179,100 @@ export const layer = Layer.effectDiscard(
         driverOf: (instanceId) =>
           providers.find((provider) => provider.instanceId === instanceId && provider.enabled)
             ?.driver ?? anyAccountDriverOf(instanceId),
-        route: (selection, { excludeFailedAccount }) =>
+        route: (selection, { excludeInstanceIds }) =>
           accountResolver
             .resolve({
               selection,
               projectId: head.thread.projectId,
-              ...(excludeFailedAccount && failedAccountId !== undefined
-                ? { excludeAccountIds: [failedAccountId] }
-                : {}),
+              excludeAccountIds: excludeInstanceIds.flatMap(
+                (instanceId) => accountIdOfInstance(instanceId) ?? [],
+              ),
             })
             .pipe(
               Effect.map((resolution) => ({
                 selection: resolution.selection,
                 soonestOnly: resolution.route?.reason === "soonest_available",
+                availableAt: resolution.availableAt,
               })),
               Effect.orElseSucceed(() => undefined),
             ),
       });
-      if (target === undefined || attempts >= MAX_DISPATCH_ATTEMPTS) {
+      const target = plan.target;
+      if (target === undefined) {
         waiting.delete(threadId);
+        const resetAt = failure?.resetAt;
+        const resetMs = resetAt == null ? Number.POSITIVE_INFINITY : Date.parse(resetAt);
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        // Only another account that frees up before a usage limit's own reset is worth waiting
+        // for; at that reset upstream's recovery resumes the turn, and other failures have no banner.
+        const soonest =
+          limitBanner &&
+          plan.soonest !== undefined &&
+          plan.soonest.availableAt > nowMs &&
+          plan.soonest.availableAt < resetMs
+            ? plan.soonest
+            : undefined;
+        yield* record(
+          head.thread,
+          soonest === undefined
+            ? null
+            : {
+                runId: source.run.id,
+                status: "waiting",
+                to: soonest.selection,
+                step: soonest.step,
+                availableAt: DateTime.formatIso(DateTime.makeUnsafe(soonest.availableAt)),
+              },
+        );
+        return;
+      }
+      const accepted = standing?.runId === source.run.id && standing.status === "accepted";
+      if (
+        !accepted &&
+        preferences.onUsageLimit === "ask" &&
+        asksFirst(head.thread, source, limitBanner)
+      ) {
+        waiting.delete(threadId);
+        yield* record(head.thread, {
+          runId: source.run.id,
+          status: "offered",
+          to: target.selection,
+          step: target.step,
+        });
+        return;
+      }
+      // An accepted move that cannot be sent goes back to an offer, so the banner never sticks.
+      const revertAccepted =
+        accepted && standing !== null
+          ? record(head.thread, { ...standing, status: "offered" })
+          : Effect.void;
+      if (attempts >= MAX_DISPATCH_ATTEMPTS) {
+        waiting.delete(threadId);
+        yield* revertAccepted;
         return;
       }
       waiting.set(threadId, { runId: source.run.id, attempts: attempts + 1 });
-      yield* threads.dispatch(fallbackCommand(threadId, source, target, attempts));
+      yield* threads
+        .dispatch(fallbackCommand(threadId, source, target, attempts))
+        .pipe(Effect.tapCause(() => revertAccepted.pipe(Effect.ignore)));
       waiting.delete(threadId);
+      if (standing !== null) yield* record(head.thread, null);
     });
+
+    const enqueue = (threadId: ThreadId) => {
+      if (queued.has(threadId)) return Effect.void;
+      queued.add(threadId);
+      return Queue.offer(wakeups, threadId);
+    };
 
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, (event) => {
-        if (!wakes(event) || queued.has(event.threadId)) return Effect.void;
-        queued.add(event.threadId);
-        return Queue.offer(wakeups, event.threadId);
+        const rolloverChanged =
+          event.type === "thread.metadata-updated" && event.payload.rollover != null;
+        return Effect.andThen(
+          rolloverChanged ? due.invalidate : Effect.void,
+          wakes(event) ? enqueue(event.threadId) : Effect.void,
+        );
       }),
     );
     // Dispatch publishes events, so the stream only enqueues and this fiber does the work.
@@ -141,5 +290,27 @@ export const layer = Layer.effectDiscard(
         ),
       ),
     );
+
+    // A thread waiting for another account to free up is evaluated again at that time, once per
+    // recorded time: a wait it cannot clear is not retried every tick.
+    const swept = new Map<ThreadId, number>();
+    const sweep = Effect.fn("FallbackWorker.sweepWaits", { attributes: routineSpan })(function* () {
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      if (yield* due.isIdle(nowMs)) return;
+      const readVersion = yield* due.version;
+      const waits = yield* projections.getRolloverWaits();
+      const current = new Set(waits.map((wait) => wait.threadId));
+      for (const threadId of swept.keys()) if (!current.has(threadId)) swept.delete(threadId);
+      let next = Number.POSITIVE_INFINITY;
+      for (const wait of waits) {
+        if (wait.availableAtMs > nowMs) next = Math.min(next, wait.availableAtMs);
+        else if (swept.get(wait.threadId) !== wait.availableAtMs) {
+          swept.set(wait.threadId, wait.availableAtMs);
+          yield* enqueue(wait.threadId);
+        }
+      }
+      yield* due.record(readVersion, next, nowMs);
+    });
+    yield* scheduler.register("fallback-rollover-waits", sweep());
   }),
 );

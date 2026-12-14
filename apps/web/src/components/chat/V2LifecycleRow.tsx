@@ -718,25 +718,33 @@ export function ModelSwitchRow(props: {
 }
 
 /** A failed turn the server re-sent on another account, model or harness. Read-only. */
+/** How a fallback's target reads: the account, the model, or both for another harness. */
+export function useFallbackTargetLabel(
+  environmentId: EnvironmentId,
+  target: Pick<OrchestrationV2RunFallback, "to" | "step"> | null,
+): string | null {
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  if (target === null) return null;
+  const { to, step } = target;
+  const provider = providers.find((candidate) => candidate.instanceId === to.instanceId);
+  const model = provider?.models.find((candidate) => candidate.slug === to.model);
+  const modelName = model ? getTriggerDisplayModelName(model, provider?.driver) : to.model;
+  const instanceName = provider?.displayName ?? to.instanceId;
+  return step === "account"
+    ? instanceName
+    : step === "model"
+      ? modelName
+      : `${instanceName} ${modelName}`;
+}
+
 export function FallbackRow(props: {
   readonly environmentId: EnvironmentId;
   readonly fallback: OrchestrationV2RunFallback;
 }) {
   const gt = useGT();
-  const providers =
-    useAtomValue(serverEnvironment.providersValueAtom(props.environmentId)) ??
-    EMPTY_SERVER_PROVIDERS;
-  const { to, reason, step } = props.fallback;
-  const provider = providers.find((candidate) => candidate.instanceId === to.instanceId);
-  const model = provider?.models.find((candidate) => candidate.slug === to.model);
-  const modelName = model ? getTriggerDisplayModelName(model, provider?.driver) : to.model;
-  const instanceName = provider?.displayName ?? to.instanceId;
-  const target =
-    step === "account"
-      ? instanceName
-      : step === "model"
-        ? modelName
-        : `${instanceName} ${modelName}`;
+  const { reason } = props.fallback;
+  const target = useFallbackTargetLabel(props.environmentId, props.fallback) ?? "";
   return (
     <TimelineSystemDivider
       label={gt`Moved to ${{ target }}`}

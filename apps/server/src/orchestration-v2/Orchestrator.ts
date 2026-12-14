@@ -32,6 +32,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import {
   ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN,
+  ORCHESTRATION_V2_MAX_STALLED_FALLBACKS,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   PREWALK_PLANNER_DRIVERS,
   type ChatAttachment,
@@ -47,6 +48,7 @@ import {
   OrchestrationV2Command,
   type OrchestrationV2InternalCommand,
   type OrchestrationV2LimitRecoveryUpdate,
+  type OrchestrationV2Rollover,
   type OrchestrationV2Notification,
   type OrchestrationV2ServerCommand,
   type ThreadPullRequestLink,
@@ -757,6 +759,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.title.regeneration.complete":
     case "thread.workspace.move":
     case "thread.project.adopt-folder":
+    case "thread.rollover.accept":
+    case "thread.rollover.record":
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
     case "thread.model-selection.set":
@@ -1946,14 +1950,35 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: Pick<OrchestrationV2ServerCommand, "commandId" | "type">,
     selection: ModelSelection,
     thread: Pick<OrchestrationV2AppThread, "projectId" | "providerInstanceId">,
+    options?: { readonly allowPinRollover?: boolean },
   ) =>
     accountResolver
       .resolve({
         selection,
         projectId: thread.projectId,
         lastInstanceId: thread.providerInstanceId,
+        ...(options?.allowPinRollover === true ? { allowPinRollover: true } : {}),
       })
       .pipe(mapDispatchError(command));
+
+  /**
+   * Whether a turn on a named account that is out may start on another account instead: always
+   * when limited turns move, and under Ask once the thread has already moved off that account. A
+   * pick that differs from the thread's names the account for this turn on purpose.
+   */
+  const pinRolloverAllowed = Effect.fn("Orchestrator.pinRolloverAllowed")(function* (
+    thread: Pick<OrchestrationV2AppThread, "modelSelection" | "providerInstanceId">,
+    requested?: ModelSelection,
+  ) {
+    if (requested !== undefined && requested.instanceId !== thread.modelSelection.instanceId) {
+      return false;
+    }
+    const action = (yield* serverSettings.getSettings.pipe(Effect.orDie)).onUsageLimit;
+    return (
+      action === "move" ||
+      (action === "ask" && thread.providerInstanceId !== thread.modelSelection.instanceId)
+    );
+  });
 
   /** A driver's id names "any account" unless an instance is registered under it. */
   const isAnyAccountPick = (instanceId: ProviderInstanceId) =>
@@ -2877,6 +2902,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           selection: queuedRunModelSelection(projection, storedQueuedRun),
           projectId: projection.thread.projectId,
           lastInstanceId: projection.thread.providerInstanceId,
+          // A run that just failed moves first; the queue waits for it rather than overtaking it.
+          allowPinRollover:
+            latestExecutedRun(projection.runs)?.status !== "failed" &&
+            (yield* pinRolloverAllowed(
+              projection.thread,
+              queuedRunModelSelection(projection, storedQueuedRun),
+            )),
         })
         .pipe(
           Effect.catchTags({ AccountPinUnavailableError: () => Effect.undefined }),
@@ -6668,6 +6700,84 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  /**
+   * Records the fallback worker's decision for a limited run, or the user's acceptance of an offer.
+   * An offer or acceptance lifts a snooze upstream's recovery set, so the question or the move is
+   * not hidden from the inbox. Its resume stays armed until a move actually replaces the run.
+   */
+  const dispatchThreadRollover = Effect.fn("orchestrationV2.dispatch.threadRollover")(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "thread.rollover.accept" | "thread.rollover.record" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const reject = (cause: string) =>
+      new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause,
+      });
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (thread.deletedAt !== null) return yield* reject(`Thread ${command.threadId} is deleted.`);
+    const runId =
+      command.type === "thread.rollover.accept" ? command.runId : command.rollover?.runId;
+    // A Stop that reached the run before its failure landed keeps it stopped, as recovery does.
+    const stopped =
+      runId !== undefined && (yield* stopReachedRun(command, command.threadId, runId));
+    if (stopped && command.type === "thread.rollover.accept") {
+      return yield* reject("This turn was stopped.");
+    }
+    let rollover: OrchestrationV2Rollover | null;
+    if (stopped) {
+      rollover = null;
+    } else if (command.type === "thread.rollover.accept") {
+      const offer = thread.rollover;
+      if (offer?.runId !== command.runId || offer.status === "waiting") {
+        return yield* reject("That offer to continue elsewhere has expired.");
+      }
+      if (thread.archivedAt !== null || thread.settledOverride === "settled") {
+        return yield* reject("Un-settle the thread to continue it.");
+      }
+      if ((yield* serverSettings.getSettings.pipe(Effect.orDie)).onUsageLimit === "wait") {
+        return yield* reject("Continuing on another account is turned off in Settings.");
+      }
+      rollover = { ...offer, status: "accepted" };
+    } else {
+      rollover = command.rollover;
+    }
+    const recovery = thread.limitRecovery;
+    const holdsRecovery =
+      rollover !== null && rollover.status !== "waiting" && recovery?.runId === rollover.runId;
+    const recoverySnoozed =
+      holdsRecovery &&
+      recovery?.snooze === true &&
+      thread.snoozedUntil != null &&
+      DateTime.toEpochMillis(thread.snoozedUntil) === Date.parse(recovery.resetAt);
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: command.threadId,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        rollover,
+        ...(holdsRecovery && recovery ? { limitRecovery: { ...recovery, snooze: false } } : {}),
+        ...(recoverySnoozed ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: now } : {}),
+      },
+    });
+  });
+
   // A turn keeps the modes it started with, so a thread lowered since can hold a broader one.
   // A turn that recorded none is taken as unrestricted.
   const turnStartedModes = (
@@ -8213,7 +8323,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (command.fallback !== undefined) {
       const fallback = command.fallback;
       const source = projection.runs.find((run) => run.id === fallback.ofRunId);
+      // A Stop that reached the run before its failure landed keeps it stopped, as recovery does.
+      const stopped =
+        source !== undefined && (yield* stopReachedRun(command, command.threadId, source.id));
       if (
+        stopped ||
         command.createdBy !== "agent" ||
         command.creationSource !== "server" ||
         command.dispatchMode.type !== "start_immediately" ||
@@ -8225,6 +8339,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         projection.runs.some(isActiveRun) ||
         fallback.count !== (source.fallback?.count ?? 0) + 1 ||
         fallback.count > ORCHESTRATION_V2_MAX_FALLBACKS_PER_TURN ||
+        (fallback.stalled ?? fallback.count) > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||
@@ -8351,11 +8466,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = applyToProjection(projection, event);
     }
 
-    // A run the thread queues for itself continues the task of the run that sent it.
+    // A run the thread queues for itself, a restart or a fallback continues the earlier run's task.
+    const taskRunId = command.restartContinuationOfRunId ?? command.fallback?.ofRunId;
     const continuedTaskId = projection.runs.find((run) =>
-      command.restartContinuationOfRunId === undefined
+      taskRunId === undefined
         ? command.senderThreadId === command.threadId && isActiveRun(run)
-        : run.id === command.restartContinuationOfRunId,
+        : run.id === taskRunId,
     )?.delegatedTaskId;
 
     if (projection.thread.settledOverride !== null) {
@@ -8488,6 +8604,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command,
         command.planFirst === true && runPrewalk !== undefined ? runPrewalk.from : ownSelection,
         projection.thread,
+        {
+          // A fallback names its target exactly; the guard above compares it.
+          allowPinRollover:
+            command.fallback === undefined &&
+            (yield* pinRolloverAllowed(projection.thread, command.modelSelection)),
+        },
       ));
     if (command.planFirst === true && runPrewalk !== undefined) {
       const planner = yield* providerAdapters
@@ -9496,12 +9618,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.fallback === undefined
         ? undefined
         : projection.runs.find((run) => run.id === command.fallback?.ofRunId);
-    const resentRunIds = new Set(
-      (fallbackSourceRun === undefined
-        ? []
-        : fallbackChain(fallbackSourceRun, projection.runs)
-      ).map((run) => run.id),
-    );
+    // A re-sent prompt replaces the runs that carried it; a run that did work, which a fallback
+    // continued instead, stays in the handoff with everything after it.
+    const resentRunIds = new Set<RunId>();
+    let resent = command.fallback !== undefined && command.fallback.mode !== "continue";
+    for (const run of fallbackSourceRun === undefined
+      ? []
+      : fallbackChain(fallbackSourceRun, projection.runs)) {
+      if (resent) resentRunIds.add(run.id);
+      resent = run.fallback !== undefined && run.fallback.mode !== "continue";
+    }
     const latestHandoffRun = projection.runs.findLast(
       (run) => isHandoffSourceRun(run) && !resentRunIds.has(run.id),
     );
@@ -10281,7 +10407,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               run.ordinal >= contextBoundary &&
               run.ordinal >
                 (requiresFullProviderSwitchContext ? 0 : (targetLastCompletedRun?.ordinal ?? 0)) &&
-              run.ordinal <= latestHandoffRun.ordinal,
+              run.ordinal <= latestHandoffRun.ordinal &&
+              !resentRunIds.has(run.id),
           );
     const providerSwitchNeedsFullContext =
       targetProviderThread === undefined ||
@@ -15214,14 +15341,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         };
       }
     }
-    if (recovery && (recovery !== thread.limitRecovery || recovery.autoResume)) {
+    // Stop also ends Noli's wait or offer to continue the stopped turn elsewhere.
+    const dropsRollover = thread.rollover != null;
+    if ((recovery && (recovery !== thread.limitRecovery || recovery.autoResume)) || dropsRollover) {
       thread = {
         ...thread,
-        limitRecovery: {
-          ...recovery,
-          autoResume: false,
-          requestId: input.command.commandId,
-        },
+        ...(recovery
+          ? {
+              limitRecovery: {
+                ...recovery,
+                autoResume: false,
+                requestId: input.command.commandId,
+              },
+            }
+          : {}),
+        ...(dropsRollover ? { rollover: null } : {}),
         updatedAt: input.now,
       };
       yield* emitEvent({
@@ -18234,6 +18368,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.project.adopt-folder":
         yield* dispatchThreadProjectAdoptFolder(command, events);
         break;
+      case "thread.rollover.accept":
+      case "thread.rollover.record":
+        yield* dispatchThreadRollover(command, events);
+        break;
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
@@ -18353,10 +18491,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         }
         const nextRun = selectedRun ?? queuedRunsInDeliveryOrder(projection)[0];
+        const nextSelection =
+          nextRun === undefined ? undefined : queuedRunModelSelection(projection, nextRun);
+        // The account the run starts on decides the hold: one that is out may hand the run on.
+        const nextRouted =
+          nextSelection === undefined
+            ? undefined
+            : yield* accountResolver
+                .resolve({
+                  selection: nextSelection,
+                  projectId: projection.thread.projectId,
+                  lastInstanceId: projection.thread.providerInstanceId,
+                  // As the automatic start: a run that just failed moves before the queue does.
+                  allowPinRollover:
+                    latestExecutedRun(runs)?.status !== "failed" &&
+                    (yield* pinRolloverAllowed(projection.thread, nextSelection)),
+                })
+                .pipe(Effect.orElseSucceed(() => undefined));
         const nextInstanceId =
-          nextRun === undefined
-            ? projection.thread.providerInstanceId
-            : queuedRunModelSelection(projection, nextRun).instanceId;
+          nextRouted?.selection.instanceId ??
+          nextSelection?.instanceId ??
+          projection.thread.providerInstanceId;
         // A manual start only honors a usage limit on the latest executed run.
         const latest = latestExecutedRun(runs);
         if (latest?.status === "failed" && latest.providerInstanceId === nextInstanceId) {

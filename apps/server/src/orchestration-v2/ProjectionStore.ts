@@ -237,6 +237,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "latestRunCompletedAt"
   | "updatedAt"
   | "limitRecovery"
+  | "rollover"
   | "snoozedUntil"
 >;
 
@@ -848,6 +849,11 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryWakeAt: (
     now: DateTime.Utc,
   ) => Effect.Effect<number | null, ProjectionStoreV2Error>;
+  /** Threads whose limited run waits for another account to free up, or whose accepted move is due. */
+  readonly getRolloverWaits: () => Effect.Effect<
+    ReadonlyArray<{ readonly threadId: ThreadId; readonly availableAtMs: number }>,
+    ProjectionStoreV2Error
+  >;
   readonly getSettlementCandidates: (
     threadId?: ThreadId,
   ) => Effect.Effect<ReadonlyArray<ProjectionSettlementCandidate>, ProjectionStoreV2Error>;
@@ -2322,6 +2328,7 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
+    rollover: projection.thread.rollover ?? null,
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -2640,6 +2647,7 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
+    rollover: input.state.thread.rollover ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
 }
@@ -6254,6 +6262,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             settledOverride: thread.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: thread.limitRecovery ?? null,
+            rollover: thread.rollover ?? null,
             snoozedUntil: thread.snoozedUntil ?? null,
           });
         }
@@ -6286,6 +6295,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           (value): value is number => value != null,
         );
         return wakes.length === 0 ? null : Math.round(Math.min(...wakes));
+      },
+      Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+    );
+
+    const getRolloverWaits = Effect.fn("ProjectionStore.getRolloverWaits")(
+      function* () {
+        // Only a usage-limit failure leaves a rollover, so the 099 partial index bounds the scan.
+        const rows = yield* sql<{
+          readonly thread_id: string;
+          readonly status: string;
+          readonly available_at: string | null;
+        }>`
+          SELECT thread_id,
+            json_extract(payload_json, '$.rollover.status') AS status,
+            json_extract(payload_json, '$.rollover.availableAt') AS available_at
+          FROM orchestration_v2_projection_threads
+          WHERE deleted_at IS NULL
+            AND archived_at IS NULL
+            AND thread_id IN (
+              SELECT failure.thread_id FROM orchestration_v2_projection_turn_items failure
+              -- Spelled as in 099_BackgroundRecoveryIndexes so the partial index serves it.
+              WHERE failure.type = 'error' AND failure.status = 'failed'
+                AND CASE WHEN json_valid(failure.payload_json) THEN
+                  json_extract(failure.payload_json, '$.failure.class') = 'usage_limit'
+                  ELSE 0 END
+            )
+            AND json_extract(payload_json, '$.rollover.status') IN ('waiting', 'accepted')
+        `;
+        return rows.flatMap((row) => {
+          // An acceptance left by a restart is due at once.
+          const availableAtMs =
+            row.status === "accepted"
+              ? 0
+              : row.available_at === null
+                ? NaN
+                : Date.parse(row.available_at);
+          return Number.isFinite(availableAtMs)
+            ? [{ threadId: ThreadId.make(row.thread_id), availableAtMs }]
+            : [];
+        });
       },
       Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
     );
@@ -12406,6 +12455,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getProviderControlContext: readOnReader(getProviderControlContext),
       getLimitRecoveryCandidates: readOnReader(getLimitRecoveryCandidates),
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
+      getRolloverWaits: readOnReader(getRolloverWaits),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),

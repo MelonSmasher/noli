@@ -40,6 +40,7 @@ import {
   forkSideChat,
   forkThreadFromRun,
   markThreadUnread,
+  acceptThreadRollover,
   mergeThreadBack,
   promoteQueuedRun,
   reorderQueuedRun,
@@ -358,6 +359,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     markUnread: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:mark-unread",
       execute: markThreadUnread,
+      scheduler,
+      concurrency,
+    }),
+    acceptRollover: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:accept-rollover",
+      execute: acceptThreadRollover,
       scheduler,
       concurrency,
     }),

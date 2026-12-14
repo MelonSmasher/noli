@@ -4,6 +4,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import {
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
+  type OrchestrationV2Rollover,
   type RunId,
 } from "@noli/contracts";
 import { type TimestampFormat } from "@noli/contracts/settings";
@@ -17,6 +18,14 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 
+/** Noli's decision for this run: an offer to continue elsewhere, or another account freeing up. */
+type RolloverProps = {
+  status: OrchestrationV2Rollover["status"];
+  /** The account, model or both the turn would continue on. */
+  target: string;
+  availableAt: string | null;
+};
+
 type RecoveryProps = {
   runId: RunId;
   resetAt: string | null;
@@ -29,6 +38,8 @@ type RecoveryProps = {
   resetPassed?: boolean;
   displayPassed?: boolean;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
+  rollover?: RolloverProps | null;
+  onAcceptRollover?: () => Promise<void>;
 };
 
 function parseEpochMs(isoDate: string | null): number | null {
@@ -85,9 +96,21 @@ function usageLimitRecoveryBannerItem(
   const displayAtMs = parseEpochMs(displayAt);
   const resetPassed = props.resetPassed ?? (resetAtMs !== null && resetAtMs <= Date.now());
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
-  const recoveryActions = canSchedule ? (
-    <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
-  ) : null;
+  const rollover = props.rollover ?? null;
+  const offered = rollover?.status === "offered" && !props.settled && !props.requestPending;
+  const recoveryActions =
+    canSchedule || offered ? (
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {offered && rollover !== null && props.onAcceptRollover ? (
+          <RolloverAction
+            key={`${runId}:rollover`}
+            target={rollover.target}
+            onAccept={props.onAcceptRollover}
+          />
+        ) : null}
+        {canSchedule ? <RecoveryActions key={`${runId}:${resetAt}`} {...props} /> : null}
+      </span>
+    ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -101,15 +124,62 @@ function usageLimitRecoveryBannerItem(
           ? resolve(msg`Reset ${{ time: formattedTime }}`)
           : resolve(msg`Resets ${{ time: formattedTime }}`)
       : resolve(msg("Reset time unavailable; retry manually"));
+  const availableAt =
+    rollover?.status === "waiting" && rollover.availableAt !== null
+      ? formatUpcomingTimestamp(
+          rollover.availableAt,
+          timestampFormat,
+          undefined,
+          undefined,
+          resolve,
+        )
+      : null;
+  const target = rollover?.target ?? "";
+  const description =
+    rollover?.status === "offered"
+      ? resolve(msg`${{ reset: resetDescription }} · ${{ target }} has usage left`)
+      : rollover?.status === "accepted"
+        ? resolve(msg`Continuing on ${{ target }}…`)
+        : availableAt !== null
+          ? resolve(
+              msg`${{ reset: resetDescription }} · ${{ target }} has usage again ${{ time: availableAt }}`,
+            )
+          : resetDescription;
   return {
     id: `usage-limit-recovery:${runId}`,
     variant: "warning",
     group: "environment",
     icon: <GaugeIcon />,
     title: resolve(msg("Usage limit reached")),
-    description: resetDescription,
+    description,
     actions: recoveryActions,
   };
+}
+
+/** Takes Noli's offer; the label changes at once and a failure says so and restores it. */
+function RolloverAction({ target, onAccept }: { target: string; onAccept: () => Promise<void> }) {
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+  async function accept() {
+    setPending(true);
+    try {
+      await onAccept();
+    } catch (cause) {
+      toastManager.add({
+        type: "error",
+        title: m(msg("Could not continue on another account")),
+        description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
+      });
+    } finally {
+      // Once recorded, the banner follows the thread; an offer that returns is clickable again.
+      setPending(false);
+    }
+  }
+  return (
+    <InlineButton touchTarget="padded" disabled={pending} onClick={() => void accept()}>
+      {pending ? gt`Continuing…` : gt`Continue on ${{ target }}`}
+    </InlineButton>
+  );
 }
 
 function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: RecoveryProps) {

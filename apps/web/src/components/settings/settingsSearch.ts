@@ -535,6 +535,12 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "environment-defaults",
   },
   {
+    id: "usage-limit-action",
+    title: msg("When an account reaches its limit"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota limit reset rollover switch account fallback ask wait")],
+  },
+  {
     id: "snooze-limited-threads",
     title: msg("Snooze until limits reset"),
     to: "/settings/threads",

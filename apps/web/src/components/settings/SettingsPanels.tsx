@@ -13,6 +13,7 @@ import {
   ProviderDriverKind,
   type ProviderInstanceId,
   type SidebarProjectGroupingMode,
+  UsageLimitAction,
 } from "@noli/contracts";
 import {
   DEFAULT_UNIFIED_SETTINGS,
@@ -126,6 +127,28 @@ const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string>
 };
 const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
 
+const USAGE_LIMIT_ACTIONS = {
+  move: {
+    label: msg("Continue on another account"),
+    description: msg(
+      "Continues the turn on another account that has usage, then on your fallback models. Waits for the reset only when none can serve.",
+    ),
+  },
+  ask: {
+    label: msg("Ask first"),
+    description: msg(
+      "Offers to continue on another account or model before moving the turn. Delegated and scheduled threads continue without asking.",
+    ),
+  },
+  wait: {
+    label: msg("Wait for the reset"),
+    description: msg("Keeps the turn on its account until its usage limit resets."),
+  },
+} as const satisfies Record<UsageLimitAction, unknown>;
+
+const isUsageLimitAction = (value: unknown): value is UsageLimitAction =>
+  UsageLimitAction.literals.some((action) => action === value);
+
 const TIMESTAMP_FORMAT_LABELS = {
   locale: msg("System default"),
   "12-hour": msg("12-hour"),
@@ -224,6 +247,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
       ? [gt`Auto-settle merged threads`]
+      : []),
+    ...(settings.onUsageLimit !== DEFAULT_UNIFIED_SETTINGS.onUsageLimit
+      ? [gt`When an account reaches its limit`]
       : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
@@ -409,6 +435,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      onUsageLimit: DEFAULT_UNIFIED_SETTINGS.onUsageLimit,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
@@ -1646,6 +1673,7 @@ export function ThreadsSettingsPanel() {
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
+  const mixedUsageLimitAction = useScopedSettingsMixed(["onUsageLimit"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
     (environment?.serverConfig
@@ -1767,6 +1795,41 @@ export function ThreadsSettingsPanel() {
       ) : null}
 
       <SettingsSection id="usage-limits" title={gt`Usage limits`}>
+        <SettingsRow
+          serverScoped
+          {...setting("usage-limit-action")}
+          description={messages(USAGE_LIMIT_ACTIONS[settings.onUsageLimit].description)}
+          settingKeys={["onUsageLimit"]}
+          control={
+            <Select
+              value={mixedUsageLimitAction ? null : settings.onUsageLimit}
+              onValueChange={(value) => {
+                if (isUsageLimitAction(value)) updateSettings({ onUsageLimit: value });
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="w-full sm:w-56"
+                aria-label={gt`When an account reaches its limit`}
+              >
+                <SelectValue>
+                  {(value: string | null) =>
+                    isUsageLimitAction(value)
+                      ? messages(USAGE_LIMIT_ACTIONS[value].label)
+                      : gt`Mixed`
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {UsageLimitAction.literals.map((option) => (
+                  <SelectItem key={option} hideIndicator value={option}>
+                    {messages(USAGE_LIMIT_ACTIONS[option].label)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}

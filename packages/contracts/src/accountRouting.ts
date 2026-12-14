@@ -52,7 +52,7 @@ export const DEFAULT_ACCOUNT_SCHEDULE: AccountSchedule = "your_order";
 
 /** When a turn moves to the next model in the fallback chain. */
 export const FallbackTriggers = Schema.Struct({
-  /** Every account for the model reached its usage limit. */
+  /** The account is rate limited. A usage limit follows the `onUsageLimit` setting instead. */
   limitReached: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** The model is unavailable: not found, disabled, or its accounts failed to authenticate. */
   unavailable: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -64,6 +64,13 @@ export type FallbackTriggers = typeof FallbackTriggers.Type;
 /** Whether a thread that fell back returns to its own model at the next user turn. */
 export const SwitchBack = Schema.Literals(["when_available", "never"]);
 export type SwitchBack = typeof SwitchBack.Type;
+
+/**
+ * What a turn does when its account reaches a usage limit: continue on another account or model,
+ * ask first, or wait for the reset. A rate limit's short backoff follows `switchWhen.limitReached`.
+ */
+export const UsageLimitAction = Schema.Literals(["move", "ask", "wait"]);
+export type UsageLimitAction = typeof UsageLimitAction.Type;
 
 /** Models named for a job other than a thread's turns; see `resolveRoutingRole` for what an unset role uses. */
 export const ROUTING_ROLES = ["judge", "review", "council-1", "council-2", "council-3"] as const;
