@@ -130,6 +130,7 @@ describe("streaming cursor", () => {
     expect(cursor.animation).toBe(
       `stream-cursor-blink ${seconds(STREAM_CURSOR.blinkMs)} step-end infinite`,
     );
+    expect(cursor["animation-play-state"]).toBe(visiblePlayState);
     const mask = `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleSvg(STREAM_CURSOR.pattern)))}") center / contain no-repeat`;
     expect([cursor["-webkit-mask"], cursor.mask]).toEqual([mask, mask]);
     expect(reduced[selector]).toEqual({ animation: "none" });

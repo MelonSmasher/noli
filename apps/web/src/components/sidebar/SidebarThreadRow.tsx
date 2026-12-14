@@ -197,9 +197,11 @@ function PendingSyncLabel() {
 function RelativeTimeLabel(props: { timestamp: string | null }) {
   const nowMinute = useNowMinute();
   const m = useMessages();
-  return props.timestamp === null
-    ? null
-    : compactSidebarTimeLabel(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m);
+  return props.timestamp === null ? null : (
+    <span className="font-chrome text-2xs">
+      {compactSidebarTimeLabel(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m)}
+    </span>
+  );
 }
 
 export function JumpHintBadge(props: { label: string }) {
@@ -663,7 +665,15 @@ function statusGlyph(
   name: StatusGlyphName,
   options: { halo?: boolean; held?: boolean } = {},
 ): (props: ComponentPropsWithoutRef<"svg">) => ReactNode {
-  return (props) => <BrailleGlyph pattern={STATUS_GLYPHS[name]} {...options} {...props} />;
+  // A cell keeps its tall aspect at a full line height, so its dots read as a shape.
+  return ({ className, ...props }) => (
+    <BrailleGlyph
+      pattern={STATUS_GLYPHS[name]}
+      {...options}
+      {...props}
+      className={cn(className, "h-4 w-auto")}
+    />
+  );
 }
 
 const TOP_STATUS_ICONS = {
@@ -1934,7 +1944,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   ) : variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
                     <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
                       {/* The clock tells a wake time from an age at a glance. */}
-                      <BrailleGlyph pattern={STATUS_GLYPHS.snoozed} className="size-3 shrink-0" />
+                      <BrailleGlyph
+                        pattern={STATUS_GLYPHS.snoozed}
+                        className="h-4 w-auto shrink-0"
+                      />
                       {props.snoozeWakeLabelText}
                     </span>
                   ) : (inFolder ? isWokeStatus : isWoke) ? (

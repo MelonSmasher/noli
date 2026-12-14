@@ -1506,7 +1506,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --instrument-warn: var(--warning);
   --instrument-hot: var(--error);
   --instrument-dim: var(--muted-foreground);
-  --instrument-unlit: color-mix(in srgb, var(--foreground) 13%, transparent);
+  --instrument-unlit: color-mix(in srgb, var(--foreground) 17%, transparent);
   /* Glow strength, a multiplier: off in light, on in dark, and signal.glow from a theme wins. */
   --glow: var(--app-theme-signal-glow, 0);
   --shadow-floating:
@@ -1514,6 +1514,7 @@ html[data-theme-id]:not([data-theme-id=""]) {
 
   @variant dark {
     --glow: var(--app-theme-signal-glow, 1);
+    --instrument-unlit: color-mix(in srgb, var(--foreground) 13%, transparent);
     --shadow-floating: 4px 4px 0 rgb(0 0 0 / 55%);
   }
 }
@@ -1523,7 +1524,11 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --instrument-lit-foreground: var(--app-theme-accent-foreground);
   --instrument-focus: var(--app-theme-instrument-focus, var(--app-theme-focus));
   --instrument-dim: var(--app-theme-text-muted);
-  --instrument-unlit: color-mix(in srgb, var(--app-theme-text) 13%, transparent);
+  --instrument-unlit: color-mix(in srgb, var(--app-theme-text) 17%, transparent);
+
+  @variant dark {
+    --instrument-unlit: color-mix(in srgb, var(--app-theme-text) 13%, transparent);
+  }
   /* Done, additions and info follow the signal inks of the theme for this appearance, else the defaults. */
   --success: var(--app-theme-signal-ok, var(--color-emerald-500));
   --success-foreground: var(--app-theme-signal-ok-foreground, var(--color-emerald-700));
@@ -2040,17 +2045,14 @@ body {
   box-shadow: inset 2px 0 0 var(--warning);
 }
 
-/* The composer is a hard-edged slab; focus lights its edge in the focus colour, with a static
-   glow above it in dark (scaled by --glow). */
+/* The composer is a hard-edged slab. Focus lights only its top edge in the focus colour: the
+   composer holds focus on most screens, so it must not become the brightest thing there. */
 [data-slot="composer-host"]:focus-within {
-  box-shadow:
-    0 -1px 0 0 var(--instrument-focus),
-    0 -10px 24px -16px
-      color-mix(in srgb, var(--instrument-focus) calc(var(--glow, 0) * 80%), transparent);
+  box-shadow: 0 -1px 0 0 var(--instrument-focus);
 }
 
 [data-slot="composer-host"]:focus-within::after {
-  border-color: color-mix(in srgb, var(--instrument-focus) 60%, var(--chat-composer-outline));
+  border-color: color-mix(in srgb, var(--instrument-focus) 35%, var(--chat-composer-outline));
 }
 
 .composer-tiptap {
@@ -2108,6 +2110,17 @@ body {
   /* Highlighters end on an empty line after the last newline; it gets no number. */
   & .line:last-child:empty::before {
     content: none;
+  }
+}
+
+/* Forced colors drop box-shadows, which carry the focus edge of text fields and the composer, so
+   they get a system-coloured outline there instead. */
+@media (forced-colors: active) {
+  [data-slot="input-control"]:has(:focus-visible),
+  [data-slot="textarea-control"]:has(:focus-visible),
+  [data-slot="composer-host"]:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 

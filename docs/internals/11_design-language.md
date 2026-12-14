@@ -89,8 +89,8 @@ fallbacks:
 - **Done and info:** done, diff additions and info use `--success` and `--info`, from a theme's
   optional `signal` block for that appearance, or the defaults. Never map them to `update` or
   `accent`: in several themes that would turn additions pink or orange.
-- **Glow is rare and static.** Only unread done, held approval, the composer's focus edge and the
-  wordmark trail glow. Glow is a `box-shadow` or a fixed halo dot, scaled by `--glow` (0 in light,
+- **Glow is rare and static.** Only unread done, held approval and the wordmark trail glow. The
+  composer's focus edge is lit but does not glow, because the composer holds focus on most screens. Glow is a `box-shadow` or a fixed halo dot, scaled by `--glow` (0 in light,
   1 in dark, overridable by `signal.glow`). Nothing that animates carries a `filter`.
 - **Highlight is inverse video.** The highlighted row of a menu, list or the command palette is
   `--instrument-lit` with `--instrument-lit-foreground` text. A checked row keeps a lit rule on its

@@ -1152,7 +1152,7 @@ function ThreadStatusGlyph({ status, className }: { status: ThreadStatusPill; cl
     <BrailleGlyph
       pattern={STATUS_GLYPHS[status.glyph]}
       held={status.glyph === "approval" || status.glyph === "input"}
-      className={className}
+      className={cn(className, "h-4 w-auto")}
     />
   );
 }

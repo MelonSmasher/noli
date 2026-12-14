@@ -34,6 +34,7 @@ export function BrailleGlyph({
       width={BRAILLE_CELL.width}
       height={BRAILLE_CELL.height}
       fill="currentColor"
+      overflow="visible"
       aria-hidden
       ref={held ? observeVisibleAnimation : undefined}
       data-braille-glyph={held ? "held" : ""}

@@ -508,10 +508,12 @@ function ToastCountdown({ toast }: { toast: ThreadToastObject }) {
   const visibleMs = toast.data?.dismissAfterVisibleMs;
   const durationMs =
     visibleMs && visibleMs > 0 ? visibleMs : (toast.timeout ?? BASE_UI_TOAST_TIMEOUT_MS);
-  const elapsedMs =
+  // Read once at mount: moving animation-delay on a running animation would jump the line.
+  const [elapsedMs] = useState(() =>
     visibleMs && visibleMs > 0
       ? visibleMs - (threadToastVisibleTimeoutRemainingMs.get(toast.id) ?? visibleMs)
-      : 0;
+      : 0,
+  );
   const workingWindow = useWorkingThreadPopout()?.window;
   const lineRef = useRef<HTMLSpanElement>(null);
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- mirrors window focus and visibility onto the line's play state, as the dismiss timers do
@@ -778,7 +780,8 @@ function Toasts({ position }: { position: ToastPosition }) {
                 dismissAfterVisibleMs={toast.data?.dismissAfterVisibleMs}
                 toastId={toast.id}
               />
-              <ToastCountdown toast={toast} />
+              {/* An update restarts Base UI's timer, so it restarts the line too. */}
+              <ToastCountdown key={toast.updateKey ?? 0} toast={toast} />
               <div className={toastCornerDismissClass}>
                 <button
                   aria-label={gt`Dismiss notification`}

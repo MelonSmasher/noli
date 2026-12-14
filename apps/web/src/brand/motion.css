@@ -343,6 +343,7 @@
   mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2010%2018%22%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%223%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%227%22%20r%3D%221.35%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%2211%22%20r%3D%221.35%22%2F%3E%3C%2Fsvg%3E")
     center / contain no-repeat;
   animation: stream-cursor-blink 1s step-end infinite;
+  animation-play-state: var(--visible-animation-state, paused);
 }
 
 @keyframes stream-cursor-blink {
@@ -361,6 +362,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :is(
+    .chat-markdown[data-streaming] > :last-child:not(ul, ol, pre, table, div),
+    .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child
+  )::after {
+    animation: none;
+  }
   [data-effort-meter="rainbow"] [data-effort-meter-row] {
     animation: none;
   }
