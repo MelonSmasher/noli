@@ -24,7 +24,7 @@ import type { WorkflowOpening } from "@noli/client-runtime/state/subagentRuntime
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@noli/shared/codexArtifactTemplates";
-import type { TimelineEffort } from "./runEffort";
+import { EMPTY_EFFORT_STORE, type TimelineEffortStore } from "./runEffort";
 import type { PendingApproval } from "../../session-logic";
 import { type ChatFileAttachment } from "../../types";
 import { type ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -128,11 +128,7 @@ export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
 
-export const TimelineEffortCtx = createContext<TimelineEffort>({
-  ranks: new Map(),
-  activeRunId: null,
-  liveRunId: null,
-});
+export const TimelineEffortCtx = createContext<TimelineEffortStore>(EMPTY_EFFORT_STORE);
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

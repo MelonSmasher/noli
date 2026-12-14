@@ -135,7 +135,7 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { createTimelineEffortProjector, type EffortRun } from "./runEffort";
+import { createTimelineEffortStore, type EffortRun } from "./runEffort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
@@ -826,7 +826,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // Run status/timestamps change per stream event; keep them out of shared row context.
   const runs = useStableHandoffRuns(runsProp);
-  const [projectEffort] = useState(createTimelineEffortProjector);
+  const [effort] = useState(createTimelineEffortStore);
   // A send counts as working before its run exists, so the previous run stays inactive.
   const activeRun =
     isWorking &&
@@ -843,7 +843,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     !pendingApprovals.some(isVisiblePendingApproval)
       ? activeRun
       : null;
-  const timelineEffort = projectEffort(runsProp, providerEntries, activeRun, thinkingRun);
+  effort.update(runsProp, providerEntries, activeRun, thinkingRun);
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- Publishes committed effort to the brains' store, which wakes only brains whose rank or motion changed (rule 8).
+  useLayoutEffect(effort.publish);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
   const restoreRowIndex =
@@ -1747,7 +1749,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
         <TimelineRowActivityCtx value={activityState}>
-          <TimelineEffortCtx value={timelineEffort}>
+          <TimelineEffortCtx value={effort.store}>
             <TooltipScrollDismissArea
               ref={attachTimelineViewportElement}
               className="relative h-full min-h-0"

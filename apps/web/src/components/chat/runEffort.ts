@@ -15,7 +15,12 @@ import {
   resolveSelectableModel,
 } from "@noli/shared/model";
 
-import { type EffortRank, effortRankForLevels, effortRankForName } from "~/brand/effort";
+import {
+  EFFORT_SPARKLE_MIN_RANK,
+  type EffortRank,
+  effortRankForLevels,
+  effortRankForName,
+} from "~/brand/effort";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getProviderModelCapabilities } from "../../providerModels";
 
@@ -267,3 +272,65 @@ export function createTimelineEffortProjector() {
     return value;
   };
 }
+
+/** A brain's state as one number, rank plus `LIVE`, so a brain re-renders only when it changes. */
+const LIVE = 8;
+
+export interface TimelineEffortStore {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly brain: (runId: RunId | null | undefined) => number;
+  readonly activeRunId: () => RunId | null;
+}
+
+export function brainRank(state: number): EffortRank {
+  return (state % LIVE) as EffortRank;
+}
+
+export function brainLive(state: number): boolean {
+  return state >= LIVE;
+}
+
+const EMPTY_EFFORT: TimelineEffort = { ranks: new Map(), activeRunId: null, liveRunId: null };
+
+/**
+ * The timeline's effort state behind a store. `update` runs in render; `publish` runs after commit
+ * and wakes only the brains whose rank or live state changed, not every brain in history.
+ */
+export function createTimelineEffortStore() {
+  const project = createTimelineEffortProjector();
+  const listeners = new Set<() => void>();
+  let current = EMPTY_EFFORT;
+  let published = current;
+  const store: TimelineEffortStore = {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    brain: (runId) => {
+      if (!runId) return 0;
+      const rank = current.ranks.get(runId) ?? 0;
+      // Only sparkles move, so a lower brain ignores which run is live.
+      return rank >= EFFORT_SPARKLE_MIN_RANK && runId === current.liveRunId ? rank + LIVE : rank;
+    },
+    activeRunId: () => current.activeRunId,
+  };
+  return {
+    store,
+    update: (...args: Parameters<typeof project>) => {
+      current = project(...args);
+    },
+    publish: () => {
+      if (published === current) return;
+      published = current;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+export const EMPTY_EFFORT_STORE: TimelineEffortStore = {
+  subscribe: () => () => {},
+  brain: () => 0,
+  activeRunId: () => null,
+};

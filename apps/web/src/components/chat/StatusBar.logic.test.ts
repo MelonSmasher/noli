@@ -9,7 +9,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
-import { createTimelineEffortProjector, resolveEffortGlyph } from "./runEffort";
+import {
+  brainLive,
+  brainRank,
+  createTimelineEffortProjector,
+  createTimelineEffortStore,
+  resolveEffortGlyph,
+} from "./runEffort";
 
 const opus: ServerProviderModel = {
   slug: "claude-opus",
@@ -339,5 +345,35 @@ describe("createTimelineEffortProjector", () => {
     const moved = { ...retired, modelSelection: { ...retired.modelSelection, model: "gone" } };
     const project = createTimelineEffortProjector();
     expect(project([moved], [work], null, null).ranks.get(moved.id)).toBe(6);
+  });
+});
+
+describe("createTimelineEffortStore", () => {
+  it("wakes brains only after a change is published, and only sparkling brains go live", () => {
+    const effort = createTimelineEffortStore();
+    const max = RunId.make("max");
+    const low = RunId.make("low");
+    const runs = [max, low].map((id) => ({
+      id,
+      providerInstanceId: work.instanceId,
+      modelSelection: {
+        instanceId: work.instanceId,
+        model: "gone",
+        options: [{ id: "effort", value: id }],
+      },
+    }));
+    let wakes = 0;
+    effort.store.subscribe(() => wakes++);
+
+    effort.update(runs, [work], max, max);
+    expect(wakes).toBe(0);
+    effort.publish();
+    effort.publish();
+    expect(wakes).toBe(1);
+    expect(brainRank(effort.store.brain(max))).toBe(6);
+    expect(brainLive(effort.store.brain(max))).toBe(true);
+    // A low brain reads the same state whichever run is live, so it never re-renders for it.
+    expect(effort.store.brain(low)).toBe(2);
+    expect(effort.store.activeRunId()).toBe(max);
   });
 });
