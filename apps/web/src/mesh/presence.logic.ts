@@ -55,7 +55,11 @@ export function meshServerReachOf(
 ): MeshServerReach {
   const reach = meshServerReach(status, instanceId);
   if (reach !== "offline" && reach !== "unknown") return reach;
-  return presence?.servers.find((server) => server.instanceId === instanceId)?.reachable ?? reach;
+  // Only "online" overrides: the presence snapshot is debounced and can trail the status.
+  return presence?.servers.find((server) => server.instanceId === instanceId)?.reachable ===
+    "online"
+    ? "online"
+    : reach;
 }
 
 /**

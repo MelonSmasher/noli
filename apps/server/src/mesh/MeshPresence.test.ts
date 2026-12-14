@@ -443,13 +443,13 @@ describe("MeshPresence", () => {
         yield* TestClock.adjust("1 second");
         yield* presence.serverReached(SERVER);
         yield* TestClock.adjust("1 second");
-        yield* presence.discovered(offline);
+        yield* presence.discovered(offline, false);
         expect(yield* reach(offline)).toBe("online");
 
         // Online, then gone in a later pass: an older answer no longer counts.
-        yield* presence.discovered(status({ peers: [{ ...peer, online: true }] }));
+        yield* presence.discovered(status({ peers: [{ ...peer, online: true }] }), false);
         yield* TestClock.adjust("1 second");
-        yield* presence.discovered(offline);
+        yield* presence.discovered(offline, false);
         expect(yield* reach(offline)).toBe("offline");
 
         // A status that changed something else does not restart the count.
@@ -457,8 +457,13 @@ describe("MeshPresence", () => {
         yield* presence.serverReached(SERVER);
         yield* TestClock.adjust("1 second");
         const unrelated = status({ peers: [{ ...peer, online: false }], name: "renamed" });
-        yield* presence.discovered(unrelated);
+        yield* presence.discovered(unrelated, false);
         expect(yield* reach(unrelated)).toBe("online");
+
+        // A discovery pass run now that still does not find it: that answer is old news.
+        yield* TestClock.adjust("1 second");
+        yield* presence.discovered(offline, true);
+        expect(yield* reach(offline)).toBe("offline");
       }),
     ),
   );
