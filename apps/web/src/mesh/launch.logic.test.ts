@@ -4,6 +4,7 @@ import {
   type LaunchMeshServers,
   pairedMachinesShown,
   rememberLaunchServer,
+  skippedAtLaunch,
   waitsForLaunchServers,
   waitUntilShown,
 } from "./launch.logic";
@@ -24,6 +25,20 @@ describe("a launch waiting for paired machines", () => {
     expect(waitsForLaunchServers({})).toBe(false);
     expect(waitsForLaunchServers({ laptop: { alwaysOn: false } })).toBe(false);
     expect(waitsForLaunchServers({ laptop: { alwaysOn: false }, box: {} })).toBe(true);
+  });
+
+  it("waits for a machine often offline only when the launch opens one of its threads", () => {
+    const meshEnvironments = [
+      ["environment-laptop", "laptop"],
+      ["environment-box", "box"],
+    ] as const;
+    const launchServers = { laptop: { alwaysOn: false }, box: {} };
+    expect(skippedAtLaunch(meshEnvironments, launchServers, undefined)).toEqual(
+      new Set(["environment-laptop"]),
+    );
+    expect(skippedAtLaunch(meshEnvironments, launchServers, "environment-laptop")).toEqual(
+      new Set(),
+    );
   });
 
   it("keeps an unknown uptime through storage, and writes nothing when nothing changed", () => {

@@ -54,6 +54,25 @@ export function pairedMachinesShown(input: {
 }
 
 /**
+ * The environments a launch does not wait for the threads of: those of paired machines often
+ * offline, except the one whose thread the launch opens (docs/internals/09_connection-runtime.md).
+ */
+export function skippedAtLaunch(
+  meshEnvironments: ReadonlyArray<readonly [environmentId: string, instanceId: string]>,
+  launchServers: LaunchMeshServers,
+  openedEnvironmentId: string | undefined,
+): ReadonlySet<string> {
+  return new Set(
+    meshEnvironments
+      .filter(
+        ([environmentId, instanceId]) =>
+          launchServers[instanceId]?.alwaysOn === false && environmentId !== openedEnvironmentId,
+      )
+      .map(([environmentId]) => environmentId),
+  );
+}
+
+/**
  * Resolves once `subscribe` reports true, or after `capMs`, with a release that ends the
  * subscription. The caller renders, then releases.
  */

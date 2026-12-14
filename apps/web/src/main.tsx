@@ -40,6 +40,13 @@ function launchWaitsForPairedMachines(): boolean {
   );
 }
 
+/** The environment whose thread the launch opens, if it opens one. */
+function launchOpensEnvironment(): string | undefined {
+  const params: Readonly<Record<string, unknown>> = router.state.matches.at(-1)?.params ?? {};
+  const opened = params.environmentId ?? params.viaEnvironmentId;
+  return typeof opened === "string" ? opened : undefined;
+}
+
 // Chained so settings have usually hydrated; English resolves without a chunk load.
 export const startup = initialRouteLoad
   .then(whenLocaleReady)
@@ -48,7 +55,9 @@ export const startup = initialRouteLoad
     if (chunkLoadState.reloadScheduled) return;
     // The splash (inside #root) stays while paired machines' threads arrive, so the app opens
     // with them.
-    const release = launchWaitsForPairedMachines() ? await whenPairedMachinesShown() : undefined;
+    const release = launchWaitsForPairedMachines()
+      ? await whenPairedMachinesShown(launchOpensEnvironment())
+      : undefined;
     if (!chunkLoadState.reloadScheduled) {
       ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
         <React.StrictMode>

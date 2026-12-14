@@ -195,18 +195,44 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     attempt: Opening,
   ) {
     const { instanceId } = server;
+    // Ends the burst without a route. A status that arrives during these writes starts a new
+    // attempt, not this one.
+    const giveUp = Effect.fnUntraced(function* (
+      denied: boolean,
+      cached: MeshRouteEntry | undefined,
+      nowEpochMs: number,
+    ) {
+      opening.delete(instanceId);
+      // A machine that refused this device, or did not answer a whole burst, is not waited
+      // for at the next launch; it is remembered again when its route opens.
+      if (denied || attempt.burstUntil !== undefined) {
+        yield* source.updateLaunchServers((current) =>
+          stillValid(instanceId, attempt)
+            ? keepLaunchServers(current, (id) => id !== instanceId)
+            : current,
+        );
+      }
+      // A failed reopen keeps the route it had until the next one is due.
+      if (cached !== undefined) {
+        yield* setRoute(
+          instanceId,
+          attempt,
+          {
+            registration: cached.registration,
+            refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
+          },
+          cached.registration,
+        );
+      }
+    });
     let retryMs = MESH_ROUTE_BURST_RETRY_MIN_MS;
     while (true) {
       const cached = (yield* SubscriptionRef.get(routes)).get(instanceId);
       const result = yield* Effect.exit(source.open(server, cached?.registration));
       const nowEpochMs = yield* Clock.currentTimeMillis;
       if (!isCurrent(instanceId, attempt)) return;
-      const settle = () => {
-        // A status that arrives during the writes below starts a new attempt, not this one.
-        opening.delete(instanceId);
-      };
       if (Exit.isSuccess(result)) {
-        settle();
+        opening.delete(instanceId);
         yield* setRoute(instanceId, attempt, {
           registration: result.value.registration,
           refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
@@ -226,29 +252,7 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         burstUntil === undefined ||
         nowEpochMs + (attempt.retryNow ? 0 : retryMs) > burstUntil
       ) {
-        settle();
-        // A machine that refused this device, or did not answer a whole burst, is not waited
-        // for at the next launch; it is remembered again when its route opens.
-        if (denied || burstUntil !== undefined) {
-          yield* source.updateLaunchServers((current) =>
-            stillValid(instanceId, attempt)
-              ? keepLaunchServers(current, (id) => id !== instanceId)
-              : current,
-          );
-        }
-        // A failed reopen keeps the route it had until the next one is due.
-        if (cached !== undefined) {
-          yield* setRoute(
-            instanceId,
-            attempt,
-            {
-              registration: cached.registration,
-              refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
-            },
-            cached.registration,
-          );
-        }
-        return;
+        return yield* giveUp(denied, cached, nowEpochMs);
       }
       if (!attempt.retryNow) {
         const wake = yield* Deferred.make<void>();
@@ -257,6 +261,12 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
           Effect.timeoutOrElse({ duration: retryMs, orElse: () => Effect.void }),
         );
         attempt.wake = undefined;
+        // A throttled timer (a hidden tab) can wake past the burst's end.
+        const wokeAt = yield* Clock.currentTimeMillis;
+        if (!isCurrent(instanceId, attempt)) return;
+        if (attempt.burstUntil === undefined || wokeAt > attempt.burstUntil) {
+          return yield* giveUp(false, cached, wokeAt);
+        }
       }
       // A server that just became reachable starts the backoff again.
       retryMs = attempt.retryNow
