@@ -46,7 +46,7 @@ Conventions are the port plan's. `base:` is a path at upstream v0.1.15 (`4a68c84
 4. **Add beside, never inside.** Noli's code lives in its own directories, and an upstream file gets one call into it (port plan, section 14). Every such call is listed in a registry that a gate checks.
 5. **When upstream builds what Noli has, move to upstream's** (section 8).
 6. **Rehearse every nightly; merge only stable releases.** A rehearsal is a throwaway merge that is measured and discarded.
-7. **A sync is its own train.** What is waiting on `next/staging` is promoted first, then the release is merged and promoted alone. A failure is then upstream's change or its meeting with Noli's, never a feature that happened to land beside it.
+7. **A sync is its own train.** What is waiting on `staging` is promoted first, then the release is merged and promoted alone. A failure is then upstream's change or its meeting with Noli's, never a feature that happened to land beside it.
 8. **Nobody is asked,** except for the short list in section 9.
 
 ## 3. What happens at each release
@@ -58,7 +58,7 @@ One command, `scripts/upstream-sync.ts <tag>`, does steps 2 to 6. Spike S6 did t
 3. **Rename.** Run `scripts/rebrand.ts` and commit the result on `next/upstream-noli`. The script also deletes every removed path, so upstream's edits to removed files never reach a merge.
 4. **Report.** Write the release's report (section 10) from upstream's commit titles and paths.
 5. **Promote what is waiting** (rule 7).
-6. **Merge** `next/upstream-noli` into a branch `next/sync-<tag>` cut from `next/staging`, with `git rerere` on.
+6. **Merge** `next/upstream-noli` into a branch `next/sync-<tag>` cut from `staging`, with `git rerere` on.
 7. **Resolve by rule:**
 
    | Conflict                                           | Resolution                                                                                                                                                                                                                                                                    |
@@ -72,7 +72,7 @@ One command, `scripts/upstream-sync.ts <tag>`, does steps 2 to 6. Spike S6 did t
 
 8. **Check.** Typecheck the whole repository; a merge is the one change that touches every package. Run the audit: removal gates, identity check, outbound capture against the allowed list, and the registry of Noli's calls. A new upstream file that calls removed code shows up as a type error. Fix it at the boundary, not in the new file.
 9. **Decide** the new features (section 5) and write each decision down.
-10. **Land** on `next/staging` and promote. This is where the tests run (port plan, section 18).
+10. **Land** on `staging` with a merge commit, since a squash loses the rename the next sync merges from, then promote through the `staging → main` PR. This is where the tests run (port plan, section 18).
 11. **Raise the client ceilings** for the three harnesses when upstream moved them and the qualification profiles pass (port plan, section 5.4).
 12. **Release** when the owner releases. The release notes and the About screen name the upstream release it contains.
 
@@ -145,7 +145,7 @@ That is about 70 commits a release. An agent reads each one and answers two ques
 
 **Timing.** Since v0.1.0 the longest wait between two stable releases has been nine days, so a fix reaches one within that. Noli takes the release within two.
 
-**When it cannot wait.** This is the one exception to "stable releases only". When a commit on upstream's `main` closes a hole in a boundary Noli still has, take that one commit: run the rename over its tree and its parent's, apply the difference to `next/staging`, promote and release. The next stable release carries the same change and merges cleanly. The owner can ask for this; an agent proposes it when a rehearsal's report shows such a fix.
+**When it cannot wait.** This is the one exception to "stable releases only". When a commit on upstream's `main` closes a hole in a boundary Noli still has, take that one commit: run the rename over its tree and its parent's, apply the difference to `staging`, promote and release. The next stable release carries the same change and merges cleanly. The owner can ask for this; an agent proposes it when a rehearsal's report shows such a fix.
 
 **Dependencies.** Run the package audit at every promotion. Noli may move to a newer patch release of the same Electron major before upstream does.
 
@@ -200,7 +200,7 @@ Kept in `.noli-prototype/upstream/`, which the rename leaves alone:
 
 **Targets:**
 
-- A stable release is on `next/staging` within two days of its publication.
+- A stable release is on `staging` within two days of its publication.
 - Noli is never more than one release behind.
 - Conflicted paths per release fall from 138 to under 30.
 - The owner's time per release is none, outside section 9.
