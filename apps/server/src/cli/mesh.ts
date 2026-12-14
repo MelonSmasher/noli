@@ -117,10 +117,20 @@ const formatStatus = (status: MeshControl.HelperStatus) =>
       ),
     ),
     ...section(
-      "On your tailnet, not paired",
+      "Available to pair",
       status.peers
-        .filter((peer) => !peer.paired)
-        .map((peer) => `${peer.name}  ${peer.peer_id}  ${peer.online ? "online" : "offline"}`),
+        .filter(
+          (peer) =>
+            peer.online &&
+            !peer.paired &&
+            !status.pairings.some(
+              (pairing) =>
+                pairing.direction === "outgoing" &&
+                pairing.peer_id === peer.peer_id &&
+                (pairing.state === "pending" || pairing.state === "approved"),
+            ),
+        )
+        .map((peer) => `${peer.name}  ${peer.peer_id}`),
     ),
     "",
   ].join("\n");
