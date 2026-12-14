@@ -377,6 +377,7 @@ it("finds machines once online, and leaves each incoming request to its prompt",
       authUrl: null,
       peers: [
         { peerId: "peer-box", instanceId: "box", name: "build box", online: true, paired: false },
+        { peerId: "peer-old", instanceId: "old", name: "old laptop", online: false, paired: false },
       ],
       pairings: [pairing("box", "build box"), pairing("phone", "phone")],
     }),
@@ -384,6 +385,9 @@ it("finds machines once online, and leaves each incoming request to its prompt",
   await using _screen = await mount();
   await userEvent.click(page.getByRole("button", { name: "Find machines" }));
   expect(state.meshCommands).toContainEqual({ _tag: "discover" });
+  await expect.element(page.getByText("On your tailnet, not paired.")).toBeVisible();
+  // A machine seen once but never paired is not listed while it is away.
+  await expect.element(page.getByText("old laptop")).not.toBeInTheDocument();
 
   await expect.element(page.getByText("build box wants to use this machine")).toBeVisible();
   // The prompt decides; each row only reopens it.
