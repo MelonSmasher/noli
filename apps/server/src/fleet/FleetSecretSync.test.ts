@@ -414,6 +414,52 @@ it.effect("a harness sign-in reaches a non-holder without its refresh token", ()
   ),
 );
 
+it.effect("a sign-in on a non-holder takes the lease, and the old holder keeps access only", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const [a, b] = yield* fleetOf(2);
+      yield* grantBoth(a!, b!);
+      yield* exchange(a!, b!);
+      const recordOf = (token: string) =>
+        JSON.stringify({
+          format: "codex",
+          data: {
+            auth_mode: "chatgpt",
+            tokens: { access_token: `access-${token}`, refresh_token: `rt-${token}` },
+          },
+        });
+      assert.isTrue(yield* signIn(a!, recordOf("a"), HARNESS, "codex"));
+      yield* exchange(a!, b!);
+
+      // A renewal written on B changes nothing; B signing in again moves the lease to B.
+      yield* ProviderCredentialStore.saveAccountCredential(
+        HARNESS,
+        "codex",
+        new TextEncoder().encode(recordOf("b")),
+      ).pipe(Effect.provide(b!.base));
+      assert.isFalse(yield* b!.sync.publish(HARNESS));
+      assert.isTrue(yield* b!.sync.publish(HARNESS, { signedIn: true }));
+      yield* exchange(a!, b!);
+
+      for (const machine of [a!, b!]) {
+        const lease = (yield* machine.sync.leases).get(HARNESS);
+        assert.strictEqual(lease?.holder, b!.identity.author);
+        assert.strictEqual(lease?.epoch, 2);
+      }
+      assert.deepStrictEqual(yield* b!.sync.refreshRight(HARNESS), { _tag: "Local" });
+      assert.deepStrictEqual(yield* a!.sync.refreshRight(HARNESS), {
+        _tag: "Peer",
+        holder: b!.identity.author,
+      });
+      assert.strictEqual(yield* vaultOf(b!, HARNESS, "codex"), recordOf("b"));
+      const received = JSON.parse((yield* vaultOf(a!, HARNESS, "codex"))!);
+      assert.deepStrictEqual(received.data.tokens, { access_token: "access-b", refresh_token: "" });
+      // The old holder's renewal no longer seals.
+      assert.isFalse(yield* a!.sync.publish(HARNESS));
+    }),
+  ),
+);
+
 it.effect("a veto from one machine takes a recipient out of everyone's envelopes", () =>
   Effect.scoped(
     Effect.gen(function* () {

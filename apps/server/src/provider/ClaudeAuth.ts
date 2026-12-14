@@ -519,7 +519,7 @@ export const makeClaudeAuth = Effect.fn("ClaudeAuth.make")(function* (options: {
       );
     }
     yield* options.credentials
-      .set(encodeClaudeCredential(credential))
+      .set(encodeClaudeCredential(credential), { signIn: true })
       .pipe(
         Effect.mapError((cause) =>
           failure("complete", "Could not save the Claude sign-in on this machine.", cause),

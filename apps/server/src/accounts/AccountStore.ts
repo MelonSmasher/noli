@@ -171,10 +171,12 @@ export class AccountStore extends Context.Service<
     ) => Effect.Effect<void, AccountStorePersistError>;
     /**
      * Raises the credential generation after the vault's credential for the account changed, and
-     * seals the new credential for the fleet where its kind replicates.
+     * seals the new credential for the fleet where its kind replicates. A sign-in made here also
+     * takes the account's refresh lease, so this machine renews it.
      */
     readonly noteCredentialReplaced: (
       id: AccountId,
+      options?: { readonly signedIn?: boolean },
     ) => Effect.Effect<void, AccountStorePersistError>;
     /** An API-key account's key, read from the vault. */
     readonly apiKey: (id: AccountId) => Effect.Effect<AccountApiKey, AccountApiKeyUnavailableError>;
@@ -404,10 +406,10 @@ const make = Effect.gen(function* () {
   });
 
   /** Shares a new or newly shared account's credential where its kind replicates. */
-  const publishCredential = (account: AccountRecord) =>
+  const publishCredential = (account: AccountRecord, signedIn = false) =>
     account.scope === "fleet" && FLEET_SECRET_ACCOUNT_KINDS[account.kind] !== undefined
       ? secretSync
-          .publish(account.id)
+          .publish(account.id, { signedIn })
           .pipe(
             Effect.catch((cause) =>
               Effect.logError("Could not share an account's credential with the fleet", cause),
@@ -653,11 +655,12 @@ const make = Effect.gen(function* () {
 
   const noteCredentialReplaced: AccountStore["Service"]["noteCredentialReplaced"] = Effect.fn(
     "AccountStore.noteCredentialReplaced",
-  )(function* (id) {
-    yield* followCredential(id, { replaced: true });
+  )(function* (id, options) {
     const account = (yield* SubscriptionRef.get(view)).find((candidate) => candidate.id === id);
     // Sealed for the fleet only where the kind replicates; a this-machine account never leaves.
-    if (account !== undefined) yield* publishCredential(account);
+    // Before the generation rises: the refresher restarts on it and must find the lease here.
+    if (account !== undefined) yield* publishCredential(account, options?.signedIn === true);
+    yield* followCredential(id, { replaced: true });
   });
 
   const apiKey: AccountStore["Service"]["apiKey"] = Effect.fn("AccountStore.apiKey")(

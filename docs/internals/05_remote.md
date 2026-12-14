@@ -96,7 +96,9 @@ it pairs with and, per machine, the categories it shares with it.
 - **One refresher per sign-in still.** Sign-ins are sealed for every machine accepted in
   `fleet.secrets`, including ones reached through others. A machine never takes over the refresh
   lease from a holder it is not paired with: it cannot reach that holder, so the holder would
-  always look unreachable. The paired machine between them takes over if the holder fails.
+  always look unreachable. The paired machine between them takes over if the holder fails. A
+  sign-in is not a takeover: wherever it is made, that machine takes the lease and seals the new
+  sign-in.
 - **Older machines are left out, not broken.** `fleet.members` is sent only to a machine that
   advertised the `members` capability, because older codecs refuse the domain's name. A machine
   reached through others is accepted outside `fleet.members` only once its own statement arrives,
