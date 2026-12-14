@@ -9,6 +9,7 @@ import {
   type MobileThemeId as SharedMobileThemeId,
   type ThemeAppearance,
   type ThemeColors,
+  type ThemeSignal,
 } from "@noli/shared/themePalettes";
 import { STANDARD_THEME_PREVIEW_COLORS, type ThemePreviewColors } from "@noli/shared/themePreview";
 
@@ -320,13 +321,23 @@ export function themeColorWithAlpha(color: string, alpha: number): string {
   return rgb ? `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})` : color;
 }
 
+/** The web's stock success and info text inks, for themes without a signal block. */
+const STANDARD_SIGNAL_INKS: Readonly<
+  Record<MobileThemeAppearance, Readonly<{ ok: string; info: string }>>
+> = {
+  light: { ok: "#007a55", info: "#1447e6" },
+  dark: { ok: "#00d492", info: "#51a2ff" },
+};
+
 export function createMobileThemeVariables(
   colors: ThemeColors,
   appearance: MobileThemeAppearance,
   groupedCardColor = colors.surface,
   prominentAction: readonly [string, string] = [colors.text, colors.canvas],
+  signal?: ThemeSignal,
 ) {
   const c = nativeColors(colors);
+  const standardSignal = STANDARD_SIGNAL_INKS[appearance];
   const groupedCard = themeColorToNativeColor(groupedCardColor);
   const textSurfaces = [
     c.canvas,
@@ -395,6 +406,14 @@ export function createMobileThemeVariables(
     "--color-danger": c.errorSurface,
     "--color-danger-border": withAlpha(c.error, 0.32),
     "--color-danger-foreground": c.errorForeground,
+    "--color-success": themeAccentWithContrast(
+      themeColorToNativeColor(signal?.ok ?? standardSignal.ok),
+      [c.canvas, c.surface],
+    ),
+    "--color-info": themeAccentWithContrast(
+      themeColorToNativeColor(signal?.info ?? standardSignal.info),
+      [c.canvas, c.surface],
+    ),
     "--color-update": c.updateSurface,
     "--color-update-foreground": c.updateForeground,
     "--color-input": c.surface,
@@ -456,6 +475,15 @@ export function getMobileThemeColors(
   return getThemeColorsForAppearance(theme, appearance) ?? theme.colors;
 }
 
+function getMobileThemeSignal(
+  themeId: SharedMobileThemeId,
+  appearance: MobileThemeAppearance,
+): ThemeSignal | undefined {
+  if (themeId === DEFAULT_MOBILE_THEME_ID) return undefined;
+  const theme = BUILT_IN_THEMES.find((candidate) => candidate.id === themeId) ?? NOLI_CHAT_THEME;
+  return getThemeColorsForAppearance(theme, appearance) ? theme.signal?.[appearance] : undefined;
+}
+
 export function getMobileThemeVariables(
   themeId: SharedMobileThemeId,
   appearance: MobileThemeAppearance,
@@ -494,6 +522,7 @@ export function getMobileThemeVariables(
       : themeId !== DEFAULT_MOBILE_THEME_ID && themeId !== "noli-chat"
         ? [colors.messageAction, colors.messageActionForeground]
         : undefined,
+    getMobileThemeSignal(themeId, appearance),
   );
 
   return overrides ? ({ ...baseVariables, ...overrides } as MobileThemeVariables) : baseVariables;

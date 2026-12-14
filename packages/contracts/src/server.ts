@@ -1009,6 +1009,13 @@ const EnvironmentThemeColors = Schema.Record(
 
 export const THEME_CSS_MAX_LENGTH = 100_000;
 
+/** Clients drop values they cannot paint; a bad signal must not refuse the whole theme. */
+const EnvironmentThemeSignal = Schema.Struct({
+  ok: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  info: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(64))),
+  glow: Schema.optional(Schema.Number),
+});
+
 const environmentThemeFields = {
   version: Schema.optional(Schema.Literal(1)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(48)),
@@ -1021,6 +1028,13 @@ const environmentThemeFields = {
     Schema.Struct({
       light: Schema.optional(EnvironmentThemeColors),
       dark: Schema.optional(EnvironmentThemeColors),
+    }),
+  ),
+  /** Status inks and glow strength per appearance. Older clients ignore it. */
+  signal: Schema.optional(
+    Schema.Struct({
+      light: Schema.optional(EnvironmentThemeSignal),
+      dark: Schema.optional(EnvironmentThemeSignal),
     }),
   ),
   /** Custom styles for web and desktop clients. */

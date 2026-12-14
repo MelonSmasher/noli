@@ -23,6 +23,7 @@ import {
   type ThemeColorRole,
   type ThemeColors,
   type ThemeDefinition,
+  type ThemeSignal,
   type ThemeSyntax,
   type ThemeVariants,
 } from "@noli/shared/themePalettes";
@@ -47,7 +48,14 @@ export {
   NOLI_CHAT_THEME,
   THEME_COLOR_ROLES,
 };
-export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
+export type {
+  ThemeAppearance,
+  ThemeColorRole,
+  ThemeColors,
+  ThemeDefinition,
+  ThemeSignal,
+  ThemeVariants,
+};
 
 const NOLI_CHAT_THEME_ID = "noli-chat" as const;
 const GROVE_THEME_ID = "grove" as const;
@@ -82,6 +90,7 @@ export type ThemeFile = Readonly<{
   managed?: boolean;
   css?: string;
   syntax?: ThemeDefinition["syntax"];
+  signal?: ThemeDefinition["signal"];
 }>;
 
 const customThemeListeners = new Set<() => void>();
@@ -233,6 +242,27 @@ function parseThemeSyntax(value: unknown): ThemeDefinition["syntax"] {
   return Object.keys(syntax).length > 0 ? syntax : undefined;
 }
 
+const THEME_SIGNAL_GLOW_MAX = 1.5;
+
+function parseThemeSignal(value: unknown): ThemeDefinition["signal"] {
+  if (!isRecord(value)) return undefined;
+  const signal: Partial<Record<ThemeAppearance, ThemeSignal>> = {};
+  for (const appearance of ["light", "dark"] as const) {
+    const entry = value[appearance];
+    if (!isRecord(entry)) continue;
+    const ok = toCanonicalThemeColor(entry.ok);
+    const info = toCanonicalThemeColor(entry.info);
+    const { glow } = entry;
+    const parsed: ThemeSignal = {
+      ...(ok ? { ok } : {}),
+      ...(info ? { info } : {}),
+      ...(typeof glow === "number" && glow >= 0 && glow <= THEME_SIGNAL_GLOW_MAX ? { glow } : {}),
+    };
+    if (Object.keys(parsed).length > 0) signal[appearance] = parsed;
+  }
+  return Object.keys(signal).length > 0 ? signal : undefined;
+}
+
 function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (!isRecord(value)) return null;
   if (!isThemeId(value.id) || RESERVED_THEME_IDS.has(value.id)) return null;
@@ -243,6 +273,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (value.variants !== undefined && variants === null) return null;
   const collection = parseThemeCollection(value.collection);
   const syntax = parseThemeSyntax(value.syntax);
+  const signal = parseThemeSignal(value.signal);
 
   return {
     id: value.id,
@@ -251,6 +282,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
     colors,
     ...(variants ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
+    ...(signal ? { signal } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(isThemeCss(value.css) && value.css.length > 0 ? { css: value.css } : {}),
@@ -340,6 +372,7 @@ function environmentThemeDefinition(theme: EnvironmentTheme): ThemeDefinition {
       variantColors,
     );
   }
+  const signal = parseThemeSignal(theme.signal);
 
   return {
     id: theme.id,
@@ -347,6 +380,7 @@ function environmentThemeDefinition(theme: EnvironmentTheme): ThemeDefinition {
     appearance: theme.appearance,
     colors: publishedThemeColors(theme, theme.appearance, theme.colors),
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
+    ...(signal ? { signal } : {}),
     // Only the pure seeded form is guided-generator output. An exported file,
     // or seeds carrying explicit role overrides, must open Duplicate in the
     // advanced editor -- the guided one regenerates from canvas and accent and
@@ -618,8 +652,11 @@ function decodeThemeColors(colors: ThemeColors): ThemeColors {
 }
 
 function canonicalizeThemeDefinition(theme: ThemeDefinition): ThemeDefinition {
+  const { signal: rawSignal, ...rest } = theme;
+  const signal = parseThemeSignal(rawSignal);
   return {
-    ...theme,
+    ...rest,
+    ...(signal ? { signal } : {}),
     colors: decodeThemeColors(theme.colors),
     ...(theme.variants
       ? {
@@ -790,8 +827,11 @@ const CONTEXT_CHIP_CONTRAST = 5;
 const CONTEXT_CHIP_MESSAGE_VARIABLE = "--context-chip-message";
 const CONTEXT_CHIP_INVALID_VARIABLE = "--context-chip-invalid";
 
-function contextChipVariables(colors: ThemeColors): Readonly<Record<string, string>> {
-  // CSS paints surfaces from their unrounded OKLCH, so measure them unrounded.
+/** CSS paints surfaces from their unrounded OKLCH, so measure them unrounded. */
+function paintedThemeSurfaces(colors: ThemeColors): {
+  canvas: ThemeRgbColor;
+  onCanvas: (value: string) => ThemeRgbColor;
+} {
   const parsedCanvas = parseThemeColor(colors.canvas);
   const canvas = parsedCanvas ? themeOklchToRgb(parsedCanvas.color, false) : THEME_WHITE_FOREGROUND;
   const onCanvas = (value: string) => {
@@ -800,6 +840,81 @@ function contextChipVariables(colors: ThemeColors): Readonly<Record<string, stri
       ? mixThemeRgbColors(canvas, themeOklchToRgb(parsed.color, false), parsed.alpha)
       : canvas;
   };
+  return { canvas, onCanvas };
+}
+
+/** `color` with only its lightness moved until it reaches `minContrast` on every surface. */
+function themeInkOn(
+  color: string,
+  surfaces: ReadonlyArray<ThemeRgbColor>,
+  minContrast: number,
+): string | null {
+  const parsed = parseThemeColor(color);
+  if (!parsed) return null;
+  const contrastOnSurfaces = (candidate: ThemeRgbColor) =>
+    Math.min(...surfaces.map((surface) => themeContrastRatio(candidate, surface)));
+  const blackContrast = contrastOnSurfaces(THEME_BLACK_FOREGROUND);
+  const whiteContrast = contrastOnSurfaces(THEME_WHITE_FOREGROUND);
+  const solved = solveOklchLightness(
+    parsed.color,
+    surfaces,
+    Math.min(minContrast, Math.max(blackContrast, whiteContrast)),
+    blackContrast >= whiteContrast ? "darker" : "lighter",
+  );
+  return themeRgbToHexColor(themeOklchToRgb(solved));
+}
+
+const THEME_SIGNAL_VARIABLES = {
+  ok: "--app-theme-signal-ok",
+  okForeground: "--app-theme-signal-ok-foreground",
+  info: "--app-theme-signal-info",
+  infoForeground: "--app-theme-signal-info-foreground",
+  glow: "--app-theme-signal-glow",
+  focus: "--app-theme-instrument-focus",
+} as const;
+
+/**
+ * Signal inks and the instrument focus ring for one appearance. Unset signal values are
+ * omitted so the stylesheet's fallbacks apply; foregrounds are text inks (4.5:1) and the
+ * focus ring is a non-text indicator (3:1, WCAG 1.4.11), both against canvas and surface.
+ */
+export function themeSignalVariables(
+  colors: ThemeColors,
+  signal: ThemeSignal | undefined,
+): Readonly<Record<string, string>> {
+  const { canvas, onCanvas } = paintedThemeSurfaces(colors);
+  const surfaces = [canvas, onCanvas(colors.surface)];
+  const variables: Record<string, string> = {};
+  const focus = themeInkOn(colors.focus, surfaces, 3);
+  if (focus) variables[THEME_SIGNAL_VARIABLES.focus] = focus;
+  for (const [key, variable, foregroundVariable] of [
+    ["ok", THEME_SIGNAL_VARIABLES.ok, THEME_SIGNAL_VARIABLES.okForeground],
+    ["info", THEME_SIGNAL_VARIABLES.info, THEME_SIGNAL_VARIABLES.infoForeground],
+  ] as const) {
+    const value = signal?.[key];
+    const foreground = value ? themeInkOn(value, surfaces, 4.5) : null;
+    if (!value || !foreground) continue;
+    variables[variable] = value;
+    variables[foregroundVariable] = foreground;
+  }
+  if (signal?.glow !== undefined) variables[THEME_SIGNAL_VARIABLES.glow] = String(signal.glow);
+  return variables;
+}
+
+function applyThemeSignalVariables(
+  root: HTMLElement,
+  colors: ThemeColors | null,
+  signal: ThemeSignal | undefined,
+): void {
+  for (const variable of Object.values(THEME_SIGNAL_VARIABLES)) root.style.removeProperty(variable);
+  if (!colors) return;
+  for (const [variable, value] of Object.entries(themeSignalVariables(colors, signal))) {
+    root.style.setProperty(variable, value);
+  }
+}
+
+function contextChipVariables(colors: ThemeColors): Readonly<Record<string, string>> {
+  const { canvas, onCanvas } = paintedThemeSurfaces(colors);
   const isDark = (color: ThemeRgbColor) => themeRelativeLuminance(color) < 0.179;
   const messageMatchesCanvas = isDark(onCanvas(colors.messageSurface)) === isDark(canvas);
   const surfaces = [canvas, onCanvas(colors.surface), onCanvas(colors.surfaceRaised)];
@@ -1648,6 +1763,7 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     }
   }
   const syntax = parseThemeSyntax(value.syntax);
+  const signal = parseThemeSignal(value.signal);
 
   return {
     id,
@@ -1656,6 +1772,7 @@ export function parseThemeFile(value: unknown): ThemeDefinition {
     colors: { ...fallback, ...overrides },
     ...(Object.keys(variants).length > 0 ? { variants } : {}),
     ...(syntax ? { syntax } : {}),
+    ...(signal ? { signal } : {}),
     ...(collection ? { collection } : {}),
     ...(value.managed === true ? { managed: true } : {}),
     ...(value.css ? { css: value.css } : {}),
@@ -1673,6 +1790,7 @@ export function renameTheme(theme: ThemeDefinition, name: string): ThemeDefiniti
     ...(theme.managed ? { managed: true } : {}),
     ...(theme.css ? { css: theme.css } : {}),
     ...(theme.syntax ? { syntax: theme.syntax } : {}),
+    ...(theme.signal ? { signal: theme.signal } : {}),
   });
 }
 
@@ -1689,6 +1807,7 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     ...(canonicalTheme.managed ? { managed: true } : {}),
     ...(canonicalTheme.css ? { css: canonicalTheme.css } : {}),
     ...(canonicalTheme.syntax ? { syntax: canonicalTheme.syntax } : {}),
+    ...(canonicalTheme.signal ? { signal: canonicalTheme.signal } : {}),
   };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
@@ -1769,6 +1888,7 @@ export function applyThemeColorPreview(
   appearance: ThemeAppearance,
   syntax: ThemeDefinition["syntax"],
   css?: string,
+  signal?: ThemeSignal,
 ): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -1780,6 +1900,7 @@ export function applyThemeColorPreview(
     if (isThemeColor(value)) root.style.setProperty(APP_THEME_VARIABLES[role], value);
   }
   applyContextChipVariables(root, colors);
+  applyThemeSignalVariables(root, colors, signal);
   applyThemeCss(css);
   // A draft has no published wallpaper, so the stored theme's must not show under it.
   applyThemeBackground(undefined);
@@ -1801,12 +1922,15 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
 
   if (palette) {
     root.dataset.themeId = palette.id;
-    const mode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
-    const colors = getThemeColorsForMode(palette, mode) ?? palette.colors;
+    const requestedMode = appearance ?? legacyThemeMode(theme) ?? palette.appearance;
+    const modeColors = getThemeColorsForMode(palette, requestedMode);
+    const mode = modeColors ? requestedMode : palette.appearance;
+    const colors = modeColors ?? palette.colors;
     for (const [role, value] of Object.entries(colors) as Array<[ThemeColorRole, string]>) {
       root.style.setProperty(APP_THEME_VARIABLES[role], value);
     }
     applyContextChipVariables(root, colors);
+    applyThemeSignalVariables(root, colors, palette.signal?.[mode]);
     return;
   }
 
@@ -1814,6 +1938,7 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   for (const variable of Object.values(APP_THEME_VARIABLES)) {
     root.style.removeProperty(variable);
   }
+  applyThemeSignalVariables(root, null, undefined);
   applyContextChipVariables(root, getStandardPaintedThemeColors(appearance ?? "light"));
 }
 

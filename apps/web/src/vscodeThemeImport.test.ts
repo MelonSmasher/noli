@@ -153,6 +153,23 @@ describe("VS Code theme import", () => {
     expect(parseThemeFile(JSON.parse(serializeThemeFile(theme))).syntax).toEqual(theme.syntax);
   });
 
+  it("takes the signal inks from the terminal's ANSI green and cyan", () => {
+    const theme = parseVsCodeThemeFile({
+      ...VSCODE_DARK,
+      colors: {
+        ...VSCODE_DARK.colors,
+        "terminal.ansiGreen": "#a9b665",
+        "terminal.ansiCyan": "#7daea380",
+      },
+    });
+    expect(asHex(theme.signal?.dark?.ok ?? "")).toBe("#a9b665");
+    // Translucent ANSI colors are flattened over the editor background.
+    expect(asHex(theme.signal?.dark?.info ?? "")).toBe("#4a635d");
+    expect(theme.signal?.light).toBeUndefined();
+    expect(parseThemeFile(JSON.parse(serializeThemeFile(theme))).signal).toEqual(theme.signal);
+    expect(parseVsCodeThemeFile(VSCODE_DARK).signal).toBeUndefined();
+  });
+
   it("pairs light and dark files from one family into dual-mode themes", () => {
     const make = (name: string, type: "light" | "dark") =>
       parseVsCodeThemeFile({
