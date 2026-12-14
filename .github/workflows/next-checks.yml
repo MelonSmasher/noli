@@ -7,9 +7,9 @@ name: next checks
 
 on:
   push:
-    branches: [next/staging]
+    branches: [staging]
   pull_request:
-    branches: [next/staging]
+    branches: [staging]
 
 permissions:
   contents: read

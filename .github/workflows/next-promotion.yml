@@ -1,14 +1,13 @@
-# A promotion takes one fixed commit of next/staging to next/main and runs everything on it
-# (port plan, section 18): every suite, the whole-repository typecheck and lint, the build and the
-# identity check of the built app, on both shipped systems. The Mesh end-to-end checks and the
-# outbound capture need enrolled test identities and run on the owner's machines
-# (`node scripts/promote.ts`).
+# A promotion takes one fixed commit of staging to main and runs everything on it (port plan,
+# section 18): every suite, the whole-repository typecheck and lint, the build and the identity
+# check of the built app, on both shipped systems. The Mesh end-to-end checks and the outbound
+# capture need enrolled test identities and run on the owner's machines
+# (`node .noli-prototype/promote.mjs`).
 name: next promotion
 
 on:
   pull_request:
-    branches: [next/main]
-  workflow_dispatch:
+    branches: [main]
 
 permissions:
   contents: read
@@ -28,6 +27,8 @@ jobs:
             runner: ubuntu-24.04
           - system: macOS arm64
             runner: macos-15
+    # Only this repository's staging promotes; the verdict refuses anything else.
+    if: github.head_ref == 'staging' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -56,3 +57,26 @@ jobs:
       - run: node .noli-prototype/checks/unqualified-suites.mjs --run test
       - run: pnpm exec vp run build
       - run: node scripts/check-identity.ts --built
+
+  verdict:
+    # Required by main's ruleset (require-staging-batch). Never skip a PR's verdict.
+    name: Staging batch verified
+    if: always()
+    needs: promote
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PROMOTE: ${{ needs.promote.result }}
+      HEAD_REF: ${{ github.head_ref }}
+      HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+    steps:
+      - name: Require this repository's staging, promoted on every system
+        run: |
+          if [[ "$HEAD_REF" != staging || "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::Only this repository's staging branch promotes to main, not $HEAD_REPOSITORY:$HEAD_REF."
+            exit 1
+          fi
+          if [[ "$PROMOTE" != success ]]; then
+            echo "::error::The promotion did not pass on every system: $PROMOTE."
+            exit 1
+          fi
