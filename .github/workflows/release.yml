@@ -62,6 +62,26 @@ jobs:
             echo "tag=v$version"
             echo "release=$release"
           } >> "$GITHUB_OUTPUT"
+      # The publish job takes the release notes from the tag's message; refuse before any build.
+      - name: Require an annotated tag with a message
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A signed tag's message ends in its signature, which is not part of the notes.
+          NOTES_JQ: &notes-jq >-
+            .verification.signature as $s | .message
+            | if ($s // "") != "" and endswith($s) then .[:length - ($s | length)] else . end
+        run: |
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME")
+          if [[ $(jq -r .object.type <<< "$ref") != tag ]]; then
+            echo "$GITHUB_REF_NAME is a lightweight tag; push an annotated tag whose message is the release notes" >&2
+            exit 1
+          fi
+          message=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<< "$ref")" --jq "$NOTES_JQ")
+          if [[ -z "${message//[[:space:]]/}" ]]; then
+            echo "$GITHUB_REF_NAME has an empty message; it becomes the release notes" >&2
+            exit 1
+          fi
 
   linux:
     name: Build and qualify (Linux x64)
@@ -635,8 +655,14 @@ jobs:
           path: ${{ runner.temp }}/release
       - *download-qualification
       - name: Create the draft and upload exactly the listed files
+        env:
+          NOTES_JQ: *notes-jq
         run: |
           { cat "$RUNNER_TEMP/release.list"; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/publish.list"
+          # The tag's message is the release notes (the Version job requires one). gh refuses
+          # --notes-from-tag with --repo, and the checkout holds the tag without its message.
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq "$NOTES_JQ" > "$RUNNER_TEMP/notes.md"
           cd "$RUNNER_TEMP/release"
           diff "$RUNNER_TEMP/publish.list" <(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | LC_ALL=C sort)
           mapfile -t files < "$RUNNER_TEMP/publish.list"
@@ -653,7 +679,7 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --latest=false --verify-tag \
-            --title "$TAG" --notes-from-tag
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" -- "${files[@]}"
       - name: Verify the draft's assets as downloaded
         run: |

@@ -1,7 +1,7 @@
 // Runs one promotion (port plan, section 18) of a fixed commit in its own reused worktree.
 // Usage: node .noli-prototype/promote.mjs [--commit <ref>] [--worktree <path>]
 //                                         [--only <step,...>] [--skip <step,...>]
-// Defaults: the commit next/staging points at now; the worktree is `<this checkout>-promote`.
+// Defaults: the commit origin/staging points at now; the worktree is `<this checkout>-promote`.
 // Logs, captures and report.json go to ~/.cache/noli-t3-prototype/promotion/<short sha>/, never
 // into the repository: the captures hold LAN addresses. Every step runs even after a failure;
 // the exit code is 1 when any step failed.
@@ -69,7 +69,7 @@ delete env.BUN_INSTALL;
 delete env.BUN_INSTALL_CACHE_DIR;
 
 // --- arguments -------------------------------------------------------------------------------
-const options = { commit: "next/staging", worktree: `${MAIN}-promote`, only: null, skip: [] };
+const options = { commit: "origin/staging", worktree: `${MAIN}-promote`, only: null, skip: [] };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const flag = argv[i];
