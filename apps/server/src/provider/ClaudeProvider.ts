@@ -5,7 +5,6 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   type ServerProviderSlashCommand,
-  type ServerProviderResetCredits,
 } from "@noli/contracts";
 import type { ClaudeRuntimeSettings } from "../managedTools/managedExecutable.ts";
 import * as Cause from "effect/Cause";
@@ -14,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -63,12 +61,6 @@ import {
 } from "./Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import type { ProviderWorkspaceSnapshot } from "@noli/provider-core/server/driver";
-import { makeUnavailableUsageLimits } from "@noli/provider-core/server/usageLimits";
-import {
-  type ClaudeScopedLimitNames,
-  claudeUsageResponseToLimits,
-  recordClaudeUsageResponse,
-} from "./claudeUsageLimits.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
   CLAUDE_EFFORT_LEVELS,
@@ -583,14 +575,18 @@ const encodeClaudeProbeSettingsFile = Schema.encodeEffect(
   ),
 );
 
-/** A never-yielding prompt allows local initialization IPC without sending an Anthropic request. */
+/**
+ * A never-yielding prompt allows local initialization IPC without sending an Anthropic request.
+ * Only the refresher's `usageOnly` start asks for usage: limits come from each account's own
+ * read, because `get_usage` answers from the shared home's cache, whichever account wrote it.
+ */
 const probeClaudeCapabilities = (
   claudeSettings: ClaudeRuntimeSettings,
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
   includeStatus: boolean | "usageOnly" = true,
 ) => {
-  const includeUsage = includeStatus !== false;
+  const includeUsage = includeStatus === "usageOnly";
   const includeSettings = includeStatus === true;
   const abort = new AbortController();
   const abortProbe = Effect.sync(() => {
@@ -806,9 +802,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   environment?: NodeJS.ProcessEnv,
   cwd?: string,
   modelCatalog: ClaudeModelCatalog = BUNDLED_CLAUDE_MODEL_CATALOG,
-  /** Shared with the adapter so turn events reuse the scoped-bucket names this probe saw. */
-  scopedLimitNames?: Ref.Ref<ClaudeScopedLimitNames>,
-  resolveResetCredits?: (version: string) => Effect.Effect<ServerProviderResetCredits | undefined>,
 ): Effect.fn.Return<
   ServerProviderDraft,
   never,
@@ -996,25 +989,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       authMethod: capabilities.tokenSource,
       apiKeySource: capabilities.apiKeySource,
     });
-  const usageCheckedAt = capabilities.usageCheckedAt ?? checkedAt;
-  const usageLimits = !capabilities.usage
-    ? makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" })
-    : scopedLimitNames
-      ? yield* recordClaudeUsageResponse(scopedLimitNames, {
-          response: capabilities.usage,
-          checkedAt: usageCheckedAt,
-        })
-      : claudeUsageResponseToLimits({
-          response: capabilities.usage,
-          checkedAt: usageCheckedAt,
-        }).limits;
-  const resetCredits =
-    resolveResetCredits &&
-    capabilities.subscriptionType &&
-    !usageLimits.unavailable &&
-    parsedVersion
-      ? yield* resolveResetCredits(parsedVersion)
-      : undefined;
+  // Limits are the driver's own read of the account; a status check carries none.
   const provider = buildServerProvider({
     presentation: CLAUDE_PRESENTATION,
     enabled: claudeSettings.enabled,
@@ -1034,7 +1009,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         ...(authMetadata ? authMetadata : {}),
       },
       ...(versionUpgradeMessage ? { message: versionUpgradeMessage } : {}),
-      usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
     },
   });
   // Claude Code lists gateway models only while its one gateway cache holds this base URL, and

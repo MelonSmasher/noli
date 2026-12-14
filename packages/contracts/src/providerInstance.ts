@@ -73,7 +73,10 @@ export type ResolvedProviderInstanceEnvironment = ReadonlyArray<
   Omit<ProviderInstanceEnvironmentVariable, "value"> & { readonly value: string }
 >;
 
-/** Whether Noli may read this provider's local usage files and sign-in. Unset means not asked yet. */
+/**
+ * Whether Noli may read this provider's local usage files, and a sign-in Noli's vault doesn't hold.
+ * A vault-held sign-in's own limits are read without it. Unset means not asked yet.
+ */
 export const ProviderUsageAccess = Schema.Literals(["allowed", "denied"]);
 export type ProviderUsageAccess = typeof ProviderUsageAccess.Type;
 

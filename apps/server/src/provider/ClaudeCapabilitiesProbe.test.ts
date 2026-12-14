@@ -227,27 +227,29 @@ it.effect("lets only the probes that read limits through Claude Code's nonessent
         Effect.provideService(HostProcess.HomeDirectory, workspace),
       );
 
-    yield* probe(false);
-    assert.equal(launchedEnv?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
-
-    for (const includeStatus of ["usageOnly", true] as const) {
+    // Status and workspace probes never ask for usage: it answers from the shared home's cache.
+    for (const includeStatus of [false, true] as const) {
       const probed = yield* probe(includeStatus);
-      assert.isUndefined(launchedEnv?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC);
-      assert.equal(launchedEnv?.DISABLE_TELEMETRY, "1");
-      assert.equal(launchedEnv?.DISABLE_AUTOUPDATER, "1");
-      const { limits } = claudeUsageResponseToLimits({
-        response: probed.usage!,
-        checkedAt: "2026-12-13T12:00:00Z",
-      });
-      assert.isUndefined(limits.unavailable);
-      assert.deepEqual(
-        limits.windows.map((window) => [window.id, window.usedPercent]),
-        [
-          ["five_hour", 20],
-          ["seven_day", 40],
-        ],
-      );
+      assert.equal(launchedEnv?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+      assert.isUndefined(probed.usage);
     }
+
+    const probed = yield* probe("usageOnly");
+    assert.isUndefined(launchedEnv?.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC);
+    assert.equal(launchedEnv?.DISABLE_TELEMETRY, "1");
+    assert.equal(launchedEnv?.DISABLE_AUTOUPDATER, "1");
+    const { limits } = claudeUsageResponseToLimits({
+      response: probed.usage!,
+      checkedAt: "2026-12-13T12:00:00Z",
+    });
+    assert.isUndefined(limits.unavailable);
+    assert.deepEqual(
+      limits.windows.map((window) => [window.id, window.usedPercent]),
+      [
+        ["five_hour", 20],
+        ["seven_day", 40],
+      ],
+    );
 
     usageFails = true;
     const failed = yield* probe("usageOnly");

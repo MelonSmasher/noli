@@ -431,6 +431,65 @@ describe("makeManagedServerProvider", () => {
     ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
+  it.effect(
+    "reads limits on their own after the first check, and keeps them through checks without any",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const settingsChanges = yield* PubSub.unbounded<TestSettings>();
+          const signedOut = yield* Ref.make(false);
+          const usageReads = yield* Ref.make(0);
+          const firstRead = yield* Deferred.make<void>();
+          const limits = {
+            checkedAt: "2026-04-10T00:05:00.000Z",
+            windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 42 }],
+          } as const;
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+            getSettings: Effect.succeed({ enabled: true }),
+            streamSettings: Stream.fromPubSub(settingsChanges),
+            haveSettingsChanged: () => true,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            // Like Claude's status check: it never carries limits.
+            checkProvider: Ref.get(signedOut).pipe(
+              Effect.map((out) =>
+                out
+                  ? { ...refreshedSnapshot, auth: { status: "unauthenticated" as const } }
+                  : refreshedSnapshot,
+              ),
+            ),
+            checkUsageLimits: Ref.update(usageReads, (count) => count + 1).pipe(
+              Effect.andThen(Deferred.succeed(firstRead, undefined)),
+              Effect.as(limits),
+            ),
+            usageReads: { minInterval: "5 minutes" },
+            refreshInterval: "1 hour",
+          });
+          const nextChange = Stream.take(provider.streamChanges, 1).pipe(
+            Stream.runCollect,
+            Effect.forkChild,
+          );
+
+          yield* Deferred.await(firstRead);
+          assert.deepStrictEqual((yield* provider.getSnapshot).usageLimits, limits);
+
+          const kept = yield* nextChange;
+          yield* Effect.yieldNow;
+          yield* PubSub.publish(settingsChanges, { enabled: true });
+          const [afterCheck] = Array.from(yield* Fiber.join(kept));
+          assert.deepStrictEqual(afterCheck?.usageLimits, limits);
+          assert.strictEqual(yield* Ref.get(usageReads), 1);
+
+          yield* Ref.set(signedOut, true);
+          const cleared = yield* nextChange;
+          yield* Effect.yieldNow;
+          yield* PubSub.publish(settingsChanges, { enabled: true });
+          const [afterSignOut] = Array.from(yield* Fiber.join(cleared));
+          assert.strictEqual(afterSignOut?.usageLimits, undefined);
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("keeps consuming settings changes after a provider check fails", () =>
     Effect.scoped(
       Effect.gen(function* () {

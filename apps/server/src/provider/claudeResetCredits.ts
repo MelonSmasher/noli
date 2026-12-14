@@ -12,6 +12,8 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
+import { ClaudeOauthUsage, isFieldlessClaudeOauthUsage } from "./claudeUsageLimits.ts";
+
 const API_BASE = "https://api.anthropic.com";
 const PROGRAM = "cedar_ember";
 const GRANT_ID = /^[a-z0-9_-]{1,40}$/;
@@ -41,9 +43,6 @@ const CedarEmber = Schema.Struct({
   eligible: Schema.Boolean,
   grants: Schema.optional(Schema.Array(Schema.Unknown)),
   next_grant_id: Schema.optional(Schema.NullOr(Schema.String)),
-});
-const UsageResponse = Schema.Struct({
-  cedar_ember: Schema.optional(Schema.NullOr(Schema.Unknown)),
 });
 const decodeCedarEmber = Schema.decodeUnknownOption(CedarEmber);
 const ClaimResponse = Schema.Struct({
@@ -200,26 +199,62 @@ const withClaudeHeaders = (token: string, version: string) =>
     "user-agent": `claude-cli/${version} (external, cli)`,
   });
 
-export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
+/** One read of an account's own limits and resets; never Claude Code's shared usage cache. */
+export type ClaudeOauthUsageRead =
+  | { readonly _tag: "Read"; readonly body: ClaudeOauthUsage }
+  | { readonly _tag: "RateLimited"; readonly retryAfterMs: number | undefined }
+  | { readonly _tag: "InsufficientScope" }
+  | { readonly _tag: "Failed"; readonly status: number | undefined };
+
+const retryAfterMs = (header: string | undefined, nowMs: number) => {
+  const value = header?.trim();
+  if (!value) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) && at > nowMs ? at - nowMs : undefined;
+};
+
+const decodeOauthUsage = Schema.decodeUnknownOption(ClaudeOauthUsage);
+
+export const readClaudeOauthUsage = Effect.fn("readClaudeOauthUsage")(
   function* (accessToken: string, version: string) {
     const token = accessToken.trim();
-    if (!token) return undefined;
+    if (!token) return { _tag: "Failed", status: undefined } satisfies ClaudeOauthUsageRead;
     const client = yield* HttpClient.HttpClient;
+    // The same request Claude Code makes for its resets; spend falls back to `extra_usage`.
     const response = yield* client.execute(
       HttpClientRequest.get(`${API_BASE}/api/oauth/usage`, {
         urlParams: { cedar_ember: "1", skip_spend: "1" },
       }).pipe(withClaudeHeaders(token, version)),
     );
-    const body = yield* HttpClientResponse.schemaBodyJson(UsageResponse)(
-      yield* HttpClientResponse.filterStatusOk(response),
-    );
-    return claudeResetCreditsToContract(
-      body.cedar_ember,
-      DateTime.toEpochMillis(yield* DateTime.now),
-    );
+    if (response.status === 429) {
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      return {
+        _tag: "RateLimited",
+        retryAfterMs: retryAfterMs(response.headers["retry-after"], nowMs),
+      } satisfies ClaudeOauthUsageRead;
+    }
+    if (response.status === 403) {
+      const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""));
+      return (
+        text.includes("does not meet scope requirement")
+          ? { _tag: "InsufficientScope" }
+          : { _tag: "Failed", status: 403 }
+      ) satisfies ClaudeOauthUsageRead;
+    }
+    if (response.status < 200 || response.status >= 300) {
+      return { _tag: "Failed", status: response.status } satisfies ClaudeOauthUsageRead;
+    }
+    const body = decodeOauthUsage(yield* response.json);
+    return (
+      Option.isSome(body) && !isFieldlessClaudeOauthUsage(body.value)
+        ? { _tag: "Read", body: body.value }
+        : { _tag: "Failed", status: response.status }
+    ) satisfies ClaudeOauthUsageRead;
   },
   Effect.timeout("10 seconds"),
-  Effect.orElseSucceed(() => undefined),
+  Effect.orElseSucceed((): ClaudeOauthUsageRead => ({ _tag: "Failed", status: undefined })),
 );
 
 export const readClaudeOauthAccount = (accountConfigPath: string) =>

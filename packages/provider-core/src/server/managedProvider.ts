@@ -4,6 +4,7 @@ import {
   ServerSettingsError,
 } from "@noli/contracts";
 import { resolveServerBackgroundActivitySettings } from "@noli/shared/backgroundActivitySettings";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -107,6 +108,12 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly initialSnapshot: (settings: Settings) => Effect.Effect<ServerProvider>;
   readonly checkProvider: Effect.Effect<ServerProvider, ServerSettingsError>;
   readonly checkUsageLimits?: Effect.Effect<UsageLimitsProbeResult>;
+  /**
+   * Limits come only from `checkUsageLimits`: a check carries none, and keeps the published limits
+   * unless the account signed out, changed or was turned off. Limits are read after the first
+   * check and each explicit refresh, and on the interval at most once per `minInterval`.
+   */
+  readonly usageReads?: { readonly minInterval: Duration.Input };
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
   readonly invalidateUsageCache?: Effect.Effect<void>;
@@ -140,6 +147,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
+  const lastUsageReadAt = yield* Ref.make<number | undefined>(undefined);
   const changesPubSub = yield* Effect.acquireRelease(
     PubSub.unbounded<ServerProvider>(),
     PubSub.shutdown,
@@ -356,15 +364,22 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             differs(probedSnapshot.auth.email?.toLowerCase(), previous.email?.toLowerCase()) ||
             (probedSnapshot.auth.workspaceId !== undefined &&
               probedSnapshot.auth.workspaceId !== previous.workspaceId);
-          const usageLimits = switchedAccount
-            ? probedSnapshot.usageLimits
-            : probedSnapshot.usageLimits === undefined &&
-                state.snapshot.usageLimits !== usageBeforeProbe
-              ? state.snapshot.usageLimits
-              : resolveUsageLimitsAfterProbe({
-                  published: state.snapshot.usageLimits,
-                  probed: probedSnapshot.usageLimits,
-                });
+          const usageLimits =
+            input.usageReads !== undefined
+              ? switchedAccount ||
+                !probedSnapshot.enabled ||
+                probedSnapshot.auth.status === "unauthenticated"
+                ? undefined
+                : state.snapshot.usageLimits
+              : switchedAccount
+                ? probedSnapshot.usageLimits
+                : probedSnapshot.usageLimits === undefined &&
+                    state.snapshot.usageLimits !== usageBeforeProbe
+                  ? state.snapshot.usageLimits
+                  : resolveUsageLimitsAfterProbe({
+                      published: state.snapshot.usageLimits,
+                      probed: probedSnapshot.usageLimits,
+                    });
           const workspaceId =
             usageLimits === probedSnapshot.usageLimits
               ? undefined
@@ -489,8 +504,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       forceRefresh: true,
       deferPublish: awaitEnrichmentOnRefresh,
     });
+    if (input.usageReads !== undefined) yield* refreshUsage();
     if (!awaitEnrichmentOnRefresh) {
-      return probed;
+      return input.usageReads === undefined
+        ? probed
+        : yield* Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot));
     }
     yield* awaitEnrichment();
     return yield* Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot));
@@ -512,6 +530,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   ) {
     const { snapshot: before } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(before)) return;
+    yield* Ref.set(lastUsageReadAt, yield* Clock.currentTimeMillis);
     const { usageLimits: probed, auth: probedAuth } = unpackUsageLimitsProbe(
       yield* checkUsageLimits,
     );
@@ -618,6 +637,14 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     );
   });
 
+  const readUsageIfDue = Effect.gen(function* () {
+    if (input.usageReads === undefined) return;
+    const last = yield* Ref.get(lastUsageReadAt);
+    const minInterval = Duration.toMillis(Duration.fromInputUnsafe(input.usageReads.minInterval));
+    if (last !== undefined && (yield* Clock.currentTimeMillis) - last < minInterval) return;
+    yield* refreshUsage();
+  });
+
   const needsUsageRecovery = (snapshot: ServerProvider) =>
     input.recoverUsageOnInterval === true &&
     snapshot.installed &&
@@ -717,6 +744,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
                           Effect.andThen(
                             refreshSemaphore.withPermits(1)(refreshOnInterval(!recheckPending)),
                           ),
+                          Effect.andThen(readUsageIfDue),
                         )
                       : Effect.void,
                   ),
@@ -743,6 +771,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         ),
       ),
     ),
+    Effect.andThen(input.usageReads === undefined ? Effect.void : refreshUsage()),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );

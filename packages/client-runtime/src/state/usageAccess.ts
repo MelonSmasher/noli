@@ -75,7 +75,7 @@ export function unansweredUsageAccessRequests(input: {
 /** What usage access lets Noli read for an agent, as the short note beside its switch. */
 export function usageAccessReadsLabel(driver: string, resolve: M = mFallback): string {
   switch (driver) {
-    case "claudeAgent":
+    // Every Claude sign-in is Noli's own, from its vault; reading its limits is not gated.
     case "grok":
     case "antigravity":
       return resolve(msg("Session history and sign-in"));

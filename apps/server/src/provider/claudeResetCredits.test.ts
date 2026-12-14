@@ -2,8 +2,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
-import { describe, expect, it } from "vite-plus/test";
+import { HttpClient, type HttpClientRequest, HttpClientResponse, UrlParams } from "effect/http";
+import { assert, describe, expect, it } from "vite-plus/test";
 
 import * as ClaudeResetCredits from "./claudeResetCredits.ts";
 
@@ -56,29 +56,62 @@ describe("claudeResetCreditsToContract", () => {
   });
 });
 
-effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
-  it.effect("reads the grants with the CLI's request", () =>
+effectIt.layer(NodeServices.layer)("readClaudeOauthUsage", (it) => {
+  const read = (respond: (request: HttpClientRequest.HttpClientRequest) => Response) =>
+    ClaudeResetCredits.readClaudeOauthUsage("oauth-token", "2.1.0").pipe(
+      Effect.provideService(
+        HttpClient.HttpClient,
+        HttpClient.make((request) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, respond(request))),
+        ),
+      ),
+    );
+
+  it.effect("reads the account's limits and grants with the CLI's request", () =>
     Effect.gen(function* () {
-      const client = HttpClient.make((request) => {
+      const result = yield* read((request) => {
         expect(request.method).toBe("GET");
         expect(request.url).toBe("https://api.anthropic.com/api/oauth/usage");
         expect(UrlParams.toString(request.urlParams)).toBe("cedar_ember=1&skip_spend=1");
         expect(request.headers.authorization).toBe("Bearer oauth-token");
         expect(request.headers["anthropic-beta"]).toBe("oauth-2025-04-20");
         expect(request.headers["user-agent"]).toBe("claude-cli/2.1.0 (external, cli)");
-        return Effect.succeed(
-          HttpClientResponse.fromWeb(
-            request,
-            Response.json({
-              cedar_ember: { eligible: true, next_grant_id: "grant_a", grants: [grant({})] },
-            }),
-          ),
-        );
+        return Response.json({
+          five_hour: null,
+          seven_day: { utilization: 57, resets_at: "2026-12-18T23:00:00Z" },
+          cedar_ember: { eligible: true, next_grant_id: "grant_a", grants: [grant({})] },
+        });
       });
-      const credits = yield* ClaudeResetCredits.readClaudeResetCredits("oauth-token", "2.1.0").pipe(
-        Effect.provideService(HttpClient.HttpClient, client),
-      );
-      expect(credits).toMatchObject({ availableCount: 1, nextCreditId: "grant_a" });
+      assert(result._tag === "Read");
+      expect(result.body.seven_day?.utilization).toBe(57);
+      expect(
+        ClaudeResetCredits.claudeResetCreditsToContract(result.body.cedar_ember, NOW),
+      ).toMatchObject({ availableCount: 1, nextCreditId: "grant_a" });
+    }),
+  );
+
+  it.effect("names each refusal instead of serving a reading", () =>
+    Effect.gen(function* () {
+      const cases: ReadonlyArray<[Response, ClaudeResetCredits.ClaudeOauthUsageRead]> = [
+        [
+          new Response("{}", { status: 429, headers: { "retry-after": "120" } }),
+          { _tag: "RateLimited", retryAfterMs: 120_000 },
+        ],
+        [
+          Response.json(
+            { error: { message: "OAuth token does not meet scope requirement user:profile" } },
+            { status: 403 },
+          ),
+          { _tag: "InsufficientScope" },
+        ],
+        [Response.json({ error: {} }, { status: 403 }), { _tag: "Failed", status: 403 }],
+        [Response.json({}, { status: 500 }), { _tag: "Failed", status: 500 }],
+        // A fieldless body is an in-band error, never an account without windows.
+        [Response.json({ cedar_ember: null }), { _tag: "Failed", status: 200 }],
+      ];
+      for (const [response, expected] of cases) {
+        expect(yield* read(() => response)).toEqual(expected);
+      }
     }),
   );
 });
