@@ -119,31 +119,35 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
     FleetLease.FleetExpiredCopy & { readonly expiresMs: number }
   >();
 
-  // A recipient's vault holds an access-only copy; a renewable record there, a sign-in made here
-  // or a claim that lost to another, is not the holder's to keep alive.
-  const holdsRenewable = Effect.fnUntraced(function* (
+  // When each claim made here stands, monotonic: claims made at once settle before anyone renews.
+  const claimSettles = new Map<AccountId, number>();
+
+  // A recipient's vault holds an access-only copy, or after a claim that lost, the holder's sealed
+  // record; any other renewable record there was signed in here.
+  const signedInHere = Effect.fnUntraced(function* (
     accountId: AccountId,
     harness: HarnessRefresh,
+    sealed: Uint8Array,
   ) {
     const store = yield* host.credentials(harness.namespace, accountInstanceId(accountId));
     const stored = yield* store.get.pipe(
       Effect.mapError(transient("Could not read the account's sign-in from the vault.")),
     );
-    return Option.isSome(stored) && harness.expiresAt(stored.value) !== null;
+    return (
+      Option.isSome(stored) &&
+      harness.expiresAt(stored.value) !== null &&
+      !sameBytes(stored.value, sealed)
+    );
   });
 
-  /** For an account another machine holds the lease of: when to look again. */
-  const awaitTakeover = Effect.fnUntraced(function* (
+  /** When to look again at a peer-held account, from the holder's sealed record. */
+  const takeoverStep = Effect.fnUntraced(function* (
     accountId: AccountId,
     harness: HarnessRefresh,
     holder: string,
+    sealed: Uint8Array,
   ) {
-    const sealed = yield* secretSync
-      .sealedCredential(accountId)
-      .pipe(Effect.mapError(transient("Could not read the account's fleet sign-in.")));
-    if (Option.isNone(sealed)) return { _tag: "idle" } satisfies Attempt;
-    const expiresAt = harness.expiresAt(sealed.value);
-    sealed.value.fill(0);
+    const expiresAt = harness.expiresAt(sealed);
     if (expiresAt === null) return { _tag: "idle" } satisfies Attempt;
     const wallNow = yield* Clock.currentTimeMillis;
     const untilPull = expiresAt - FleetLease.FLEET_LEASE_PULL_MS - wallNow;
@@ -157,11 +161,11 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
     // starts at this process's first look, so a machine back from sleep gives the renewal time to
     // arrive.
     let expired: FleetLease.FleetExpiredCopy | undefined;
-    if (expiresAt <= wallNow && !(yield* holdsRenewable(accountId, harness))) {
+    if (expiresAt <= wallNow && !(yield* signedInHere(accountId, harness, sealed))) {
       const seen = expiredCopies.get(accountId);
-      expired =
-        seen?.holder === holder && seen.expiresMs === expiresAt ? seen : { holder, since: now };
-      expiredCopies.set(accountId, { ...expired, expiresMs: expiresAt });
+      const since = seen?.holder === holder && seen.expiresMs === expiresAt ? seen.since : now;
+      expired = { holder, since };
+      expiredCopies.set(accountId, { holder, since, expiresMs: expiresAt });
     }
     const since = FleetLease.fleetHolderFailingSince(reachability, holder, {
       expiresMs: expiresAt,
@@ -184,7 +188,23 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
       .pipe(Effect.mapError(transient("Could not take over the account's refresh lease.")));
     if (!claimed) return { _tag: "wait", millis: Duration.toMillis(MAX_BACKOFF) } satisfies Attempt;
     expiredCopies.delete(accountId);
+    claimSettles.set(accountId, now + Duration.toMillis(CLAIM_SETTLE));
     return { _tag: "wait", millis: Duration.toMillis(CLAIM_SETTLE) } satisfies Attempt;
+  });
+
+  /** For an account another machine holds the lease of: when to look again. */
+  const awaitTakeover = Effect.fnUntraced(function* (
+    accountId: AccountId,
+    harness: HarnessRefresh,
+    holder: string,
+  ) {
+    const sealed = yield* secretSync
+      .sealedCredential(accountId)
+      .pipe(Effect.mapError(transient("Could not read the account's fleet sign-in.")));
+    if (Option.isNone(sealed)) return { _tag: "idle" } satisfies Attempt;
+    return yield* takeoverStep(accountId, harness, holder, sealed.value).pipe(
+      Effect.ensuring(Effect.sync(() => sealed.value.fill(0))),
+    );
   });
 
   // The holder's refusal is every machine's: the fleet's copies ask for a sign-in too.
@@ -204,6 +224,12 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
           .refreshRight(accountId)
           .pipe(Effect.mapError(transient("Could not read the account's refresh lease.")));
         if (right._tag === "Peer") return yield* awaitTakeover(accountId, harness, right.holder);
+        const settles = claimSettles.get(accountId);
+        if (settles !== undefined) {
+          const remaining = settles - (yield* monotonicMs);
+          if (remaining > 0) return { _tag: "wait", millis: remaining } satisfies Attempt;
+          claimSettles.delete(accountId);
+        }
         const store = yield* host.credentials(harness.namespace, accountInstanceId(accountId));
         const stored = yield* store.get.pipe(
           Effect.mapError(transient("Could not read the account's sign-in from the vault.")),
@@ -303,6 +329,7 @@ export const make = Effect.fn("AccountRefresher.make")(function* (
       if (seen.has(accountId)) continue;
       followed.delete(accountId);
       expiredCopies.delete(accountId);
+      claimSettles.delete(accountId);
       yield* FiberMap.remove(fibers, accountId);
     }
   });

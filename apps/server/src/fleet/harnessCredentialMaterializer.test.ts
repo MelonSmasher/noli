@@ -547,8 +547,12 @@ it.effect("takes the lease over once the holder is unreachable past the lease, n
       assert.strictEqual(yield* refreshIfDue(b, codex), "not_due");
       assert.deepStrictEqual(b.refreshes, []);
 
-      // Unreachable for more than fifteen minutes: B claims the next epoch and renews, once.
+      // Unreachable for more than fifteen minutes: B claims the next epoch, lets the claim
+      // settle, and renews, once.
       yield* TestClock.adjust(2 * MINUTE);
+      assert.strictEqual(yield* refreshIfDue(b, codex), "not_due");
+      assert.deepStrictEqual(b.refreshes, []);
+      yield* TestClock.adjust(MINUTE);
       yield* refreshIfDue(b, codex);
       assert.deepStrictEqual(b.refreshes, [codex]);
       const lease = yield* holderOf(b, codex);
