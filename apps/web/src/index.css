@@ -2180,6 +2180,10 @@ body {
   color: inherit;
 }
 
+[data-radio-row][data-selected] [data-slot="button"]:is(:hover, [data-pressed]) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
 [data-radio-row][data-selected] {
   --focus-mark-color: currentColor;
 
