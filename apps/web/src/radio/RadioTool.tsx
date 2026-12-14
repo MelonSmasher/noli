@@ -406,11 +406,11 @@ function RadioPicker({
             <span className="truncate">{credit.title}</span>
           </>
         ) : (
-          // The readout above shows the status; this line announces it and shows the genre.
+          // The readout above shows the status; this line announces it and names the stream's host.
           <>
             <span className="sr-only">{statusLabels[state.status]}</span>
             <span aria-hidden className="truncate text-muted-foreground">
-              {state.station.description || state.station.provider}
+              {new URL(state.station.url).hostname}
             </span>
           </>
         )}
@@ -423,7 +423,7 @@ function RadioPicker({
         aria-label={gt`Find a station`}
         placeholder={gt`Find a station…`}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div data-radio-list="" className="min-h-0 flex-1 overflow-y-auto">
         {stations.map((station) => {
           const selected = sameStation(station, state.station);
           const pinned = state.favorites.some((item) => sameStation(item, station));
@@ -433,7 +433,7 @@ function RadioPicker({
               data-radio-row=""
               data-selected={selected || undefined}
               className={cn(
-                "flex items-center gap-1 rounded-sm border-b border-border/60 py-0.5 pe-1 last:border-b-0",
+                "flex items-center gap-1 rounded-sm border-b border-border/60 pe-1 last:border-b-0",
                 selected &&
                   "border-transparent bg-(--instrument-lit) text-(--instrument-lit-foreground)",
               )}
@@ -470,6 +470,8 @@ function RadioPicker({
                 onClick={() => player.favorite(station)}
               >
                 <PinIcon
+                  // Pinned reads as a filled pin, not only a colour.
+                  fill={pinned ? "currentColor" : "none"}
                   className={cn(
                     selected
                       ? "text-current"
@@ -496,7 +498,7 @@ function RadioPicker({
           </p>
         ) : null}
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1 border-t border-border/60 pt-2">
         <Button
           variant="outline"
           size="icon-xs"

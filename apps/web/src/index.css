@@ -2114,6 +2114,7 @@ body {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   /* Lifted so any theme accent reads at 4.5:1 or better on the near-black glass. */
+  color: var(--instrument-lit);
   color: oklch(from var(--instrument-lit) max(l, 0.78) c h);
 }
 
@@ -2140,11 +2141,25 @@ body {
 
 /* Lamps are lifted to read on the dark glass whatever the theme. */
 [data-radio-vfd][data-live] [data-radio-vfd-lamp] {
+  background: var(--success);
   background: oklch(from var(--success) max(l, 0.74) c h);
 }
 
 [data-radio-vfd][data-status="connecting"] [data-radio-vfd-lamp] {
+  background: var(--instrument-warn);
   background: oklch(from var(--instrument-warn) max(l, 0.76) c h);
+}
+
+/* The station list fades out at its foot, so a row cut by the scroll edge reads as more below. */
+[data-radio-list] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+}
+
+/* Controls on the playing band take its inverse ink, not their own foreground. */
+[data-radio-row][data-selected] [data-slot="button"] {
+  --control-icon-color: currentColor;
+  color: inherit;
 }
 
 [data-radio-row][data-selected] {
@@ -2158,6 +2173,7 @@ body {
 }
 
 [data-radio-vfd][data-status="error"] [data-radio-vfd-lamp] {
+  background: var(--instrument-hot);
   background: oklch(from var(--instrument-hot) max(l, 0.72) c h);
 }
 
@@ -2170,6 +2186,17 @@ body {
     forced-color-adjust: none;
     background: Highlight;
     border-color: Highlight;
+  }
+
+  /* A hairline thumb, so a click on the meter sets the volume of the dot under it. */
+  [data-radio-volume] input::-webkit-slider-thumb {
+    width: 1px;
+    -webkit-appearance: none;
+  }
+
+  [data-radio-volume] input::-moz-range-thumb {
+    width: 1px;
+    border: 0;
   }
 
   [data-radio-volume]:has(:focus-visible) {
