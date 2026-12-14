@@ -662,7 +662,8 @@ const make = Effect.gen(function* () {
       const state = states.get(peer);
       if (state !== undefined) state.problem = null;
       // Members first, as everywhere a problem clears: the status must not count it before them.
-      yield* refreshMembership();
+      // The key is approved by now, and the next exchange refreshes members anyway.
+      yield* refreshMembership().pipe(Effect.ignoreCause({ log: true }));
       yield* publishStatus;
       yield* wake;
     }, Effect.mapError(toRpcError)),
