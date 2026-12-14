@@ -2209,10 +2209,6 @@ body {
     background: Highlight;
     border-color: Highlight;
   }
-
-  [data-radio-volume]:has(:focus-visible) {
-    outline-color: Highlight;
-  }
 }
 
 [data-radio-vfd][data-status="error"] [data-radio-vfd-status] {
@@ -2222,6 +2218,10 @@ body {
 [data-radio-volume]:has(:focus-visible) {
   outline: 2px dotted var(--instrument-focus);
   outline-offset: 2px;
+
+  @media (forced-colors: active) {
+    outline-color: Highlight;
+  }
 }
 
 /* The open thread and the current settings page carry a lit rule down their leading edge. */

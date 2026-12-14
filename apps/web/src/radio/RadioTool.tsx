@@ -219,7 +219,16 @@ function MiniTrace({ player, drawing }: { player: RadioPlayer; drawing: boolean 
 
 const SCOPE_OPACITY = ["opacity-[0.12]", "opacity-[0.28]", ""];
 
-function Scope({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
+function Scope({
+  player,
+  drawing,
+  lit,
+}: {
+  player: RadioPlayer;
+  drawing: boolean;
+  /** Live: a still frame (reduced motion) stays lit; dim only when nothing plays. */
+  lit: boolean;
+}) {
   const traces = useTraces(player, drawing, SCOPE_SAMPLES, 2, SCOPE_OPACITY.length);
   const shown = traces.length ? traces : [{ id: -1, cells: FLAT_SCOPE }];
   const width = SCOPE_SAMPLES / 2;
@@ -228,7 +237,7 @@ function Scope({ player, drawing }: { player: RadioPlayer; drawing: boolean }) {
       aria-hidden
       className={cn(
         "relative h-8",
-        traces.length ? "text-(--instrument-lit)" : "text-(--instrument-dim)",
+        traces.length || lit ? "text-(--instrument-lit)" : "text-(--instrument-dim)",
       )}
     >
       {shown.map((trace, index) => (
@@ -375,12 +384,12 @@ function RadioPicker({
             : ""}
           {state.station.name}
         </p>
-        <p data-radio-vfd-status="" className="flex items-start gap-1.5">
+        <p role="status" data-radio-vfd-status="" className="flex items-start gap-1.5">
           <span aria-hidden data-radio-vfd-lamp="" />
           {statusLabels[state.status]}
         </p>
       </div>
-      <Scope player={player} drawing={drawing} />
+      <Scope player={player} drawing={drawing} lit={live && state.meterMode !== "activity"} />
       <p
         role="status"
         className="flex h-4 min-w-0 items-center gap-1 truncate whitespace-nowrap font-chrome text-2xs"
@@ -393,7 +402,7 @@ function RadioPicker({
               credit.artistUrl ? (
                 <button
                   type="button"
-                  className="min-w-0 max-w-1/2 truncate underline-offset-2 hover:underline"
+                  className="min-w-0 max-w-1/2 cursor-pointer truncate text-(--instrument-lit-ink) underline-offset-2 hover:underline"
                   onClick={() => credit.artistUrl && openLink(credit.artistUrl)}
                 >
                   {credit.artist} ↗
@@ -406,10 +415,9 @@ function RadioPicker({
             <span className="truncate">{credit.title}</span>
           </>
         ) : (
-          // The readout above shows the status; this line announces it and names the stream's host.
+          // The readout above announces the status; this line names the stream's host.
           <>
-            <span className="sr-only">{statusLabels[state.status]}</span>
-            <span aria-hidden className="truncate text-muted-foreground">
+            <span className="truncate text-muted-foreground">
               {new URL(state.station.url).hostname}
             </span>
           </>
@@ -433,29 +441,27 @@ function RadioPicker({
               data-radio-row=""
               data-selected={selected || undefined}
               className={cn(
-                "flex items-center gap-1 rounded-sm border-b border-border/60 pe-1 last:border-b-0",
+                "flex items-center gap-1 border-b border-border/60 pe-1 last:border-b-0",
                 selected &&
-                  "border-transparent bg-(--instrument-lit) text-(--instrument-lit-foreground)",
+                  "rounded-sm border-transparent bg-(--instrument-lit) text-(--instrument-lit-foreground)",
               )}
             >
               <button
                 type="button"
                 className={cn(
-                  "min-w-0 flex-1 rounded-sm px-2 py-1 text-left",
+                  "min-w-0 flex-1 rounded-sm px-2 py-0.5 text-left",
                   !selected && "hover:bg-accent",
                 )}
-                data-radio-station=""
-                data-selected={selected || undefined}
                 aria-current={selected || undefined}
                 aria-label={gt`Play station: ${{ name: station.name }}`}
                 onClick={() => (selected ? player.toggle() : void player.play(station))}
               >
-                <span className="block truncate font-chrome text-chrome font-semibold">
+                <span className="block truncate font-chrome text-chrome leading-4 font-semibold">
                   {station.name}
                 </span>
                 <span
                   className={cn(
-                    "block truncate font-chrome text-3xs",
+                    "block truncate font-chrome text-3xs leading-3",
                     !selected && "text-muted-foreground",
                   )}
                 >
@@ -524,8 +530,8 @@ function RadioPicker({
           {state.volume ? <Volume2Icon /> : <VolumeXIcon />}
         </Button>
         {/* The volume reads as a braille meter; the real slider sits over it for input. */}
-        <span data-radio-volume="" className="relative inline-flex h-4 w-fit items-center">
-          <BrailleMeter value={state.volume} cells={10} className="h-3.5" />
+        <span data-radio-volume="" className="relative ms-1 inline-flex h-6 w-fit items-center">
+          <BrailleMeter value={state.volume} cells={10} className="h-3.5 w-auto" />
           <input
             type="range"
             min={0}
