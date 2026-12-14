@@ -2150,8 +2150,26 @@ body {
   background: oklch(from var(--instrument-warn) max(l, 0.76) c h);
 }
 
+/* A hairline thumb, so a click on the meter sets the volume of the dot under it. The input is
+   invisible over the meter; Chromium only styles the thumb once the input drops its appearance. */
+[data-radio-volume] input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+[data-radio-volume] input::-webkit-slider-thumb {
+  width: 1px;
+  -webkit-appearance: none;
+}
+
+[data-radio-volume] input::-moz-range-thumb {
+  width: 1px;
+  border: 0;
+}
+
 /* The station list fades out at its foot, so a row cut by the scroll edge reads as more below. */
 [data-radio-list] {
+  padding-bottom: 1.5rem;
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
 }
@@ -2186,17 +2204,6 @@ body {
     forced-color-adjust: none;
     background: Highlight;
     border-color: Highlight;
-  }
-
-  /* A hairline thumb, so a click on the meter sets the volume of the dot under it. */
-  [data-radio-volume] input::-webkit-slider-thumb {
-    width: 1px;
-    -webkit-appearance: none;
-  }
-
-  [data-radio-volume] input::-moz-range-thumb {
-    width: 1px;
-    border: 0;
   }
 
   [data-radio-volume]:has(:focus-visible) {
