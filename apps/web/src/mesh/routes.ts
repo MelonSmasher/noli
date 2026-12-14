@@ -3,19 +3,44 @@ import {
   BearerConnectionProfile,
   BearerConnectionRegistration,
   BearerConnectionTarget,
+  type ConnectionAttemptError,
   mapRemoteEnvironmentError,
   meshConnectionId,
   meshUpdateRequiredError,
 } from "@noli/client-runtime/connection";
 import { fetchRemoteEnvironmentDescriptor } from "@noli/client-runtime/environment";
-import { type MeshPairedServer, type MeshStatus, meshServerReach } from "@noli/contracts";
+import {
+  MeshError,
+  type MeshPairedServer,
+  type MeshStatus,
+  type MeshStatusUpdate,
+  meshServerReach,
+} from "@noli/contracts";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
-import * as Ref from "effect/Ref";
-import { FetchHttpClient } from "effect/http";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import * as MeshApi from "./api";
+import { updateLaunchMeshServers } from "./launchServers";
+import {
+  keepLaunchServers,
+  type LaunchMeshServers,
+  NO_LAUNCH_MESH_SERVERS,
+  rememberLaunchServer,
+} from "./launch.logic";
+
+export interface OpenedMeshRoute {
+  readonly registration: BearerConnectionRegistration;
+  /** The paired server's own word on whether it stays online, from its descriptor. */
+  readonly alwaysOn: boolean | undefined;
+}
 
 /**
  * A paired server that shares no protocol version with this build answers with no session; it
@@ -41,7 +66,7 @@ const loadMeshConnectionRegistration = Effect.fn("web.meshRoutes.loadRegistratio
           serverLabel: label,
           serverVersion: session.serverVersion || descriptor.serverVersion,
         });
-  return new BearerConnectionRegistration({
+  const registration = new BearerConnectionRegistration({
     target: new BearerConnectionTarget({
       environmentId: descriptor.environmentId,
       label,
@@ -68,91 +93,238 @@ const loadMeshConnectionRegistration = Effect.fn("web.meshRoutes.loadRegistratio
           },
         }),
   });
+  return { registration, alwaysOn: descriptor.alwaysOn } satisfies OpenedMeshRoute;
 });
 
 // A restart on either side changes the route: here the local port, there the session (a paired
 // server issues a new one when it restarts, and that revokes the old). Reopening picks both up.
 // The status long poll answers at least every 25 s, so a due route is reopened then.
 const MESH_ROUTE_REFRESH_MS = 20_000;
+/**
+ * How long a server is retried after the helper comes online or the server becomes reachable.
+ * The helper lists every paired server offline until its first discovery pass (up to 8 s), but
+ * dials one as soon as it is in the netmap.
+ */
+const MESH_ROUTE_BURST_MS = 8_000;
+const MESH_ROUTE_BURST_RETRY_MIN_MS = 250;
+const MESH_ROUTE_BURST_RETRY_MAX_MS = 4_000;
 // How soon to ask again when this machine's own server did not answer.
-const MESH_STATUS_RETRY = "3 seconds";
+const MESH_STATUS_RETRY_MIN_MS = 250;
+const MESH_STATUS_RETRY_MAX_MS = 3_000;
 
 interface MeshRouteEntry {
   readonly registration: BearerConnectionRegistration;
   readonly refreshAtEpochMs: number;
 }
 
-/**
- * Paired servers stay registered while they are unreachable, so they show as offline rather
- * than vanish. Only forgetting the pairing removes one.
- */
-const refreshMeshRoutes = Effect.fn("web.meshRoutes.refresh")(function* (
-  routes: Ref.Ref<ReadonlyMap<string, MeshRouteEntry>>,
-  status: MeshStatus,
-) {
-  // A helper that is restarting lists no servers; that is not the pairings being forgotten.
-  if (!status.available) return;
-  const previous = yield* Ref.get(routes);
-  const nowEpochMs = yield* Clock.currentTimeMillis;
-  const entries = yield* Effect.forEach(
-    status.servers,
-    (server) => {
-      const cached = previous.get(server.instanceId);
-      if (cached !== undefined && nowEpochMs < cached.refreshAtEpochMs) {
-        return Effect.succeed([server.instanceId, cached] as const);
-      }
-      // The helper already knows the dial would fail; ask again once discovery finds it.
-      const reach = meshServerReach(status, server.instanceId);
-      if (reach === "offline" || reach === "helper_offline") {
-        return Effect.succeed(
-          cached === undefined ? undefined : ([server.instanceId, cached] as const),
-        );
-      }
-      return loadMeshConnectionRegistration(server, cached?.registration).pipe(
-        Effect.option,
-        Effect.map((built) => {
-          const registration = Option.getOrUndefined(built) ?? cached?.registration;
-          return registration === undefined
-            ? undefined
-            : ([
-                server.instanceId,
-                { registration, refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS },
-              ] as const);
-        }),
-      );
-    },
-    { concurrency: "unbounded" },
+export interface MeshRouteSource {
+  readonly waitStatus: (afterSeq: number) => Effect.Effect<MeshStatusUpdate, MeshError>;
+  readonly open: (
+    server: MeshPairedServer,
+    cached: BearerConnectionRegistration | undefined,
+  ) => Effect.Effect<OpenedMeshRoute, MeshError | ConnectionAttemptError, HttpClient.HttpClient>;
+  /** The paired servers a launch waits for. */
+  readonly updateLaunchServers: (
+    update: (current: LaunchMeshServers) => LaunchMeshServers,
+  ) => Effect.Effect<void>;
+}
+
+const helperOnline = (status: MeshStatus | null) =>
+  status !== null && status.available && status.state === "online";
+
+const listedOnline = (status: MeshStatus | null, instanceId: string) =>
+  status !== null && helperOnline(status) && meshServerReach(status, instanceId) === "online";
+
+// Only pairing again helps a server that refused this device.
+const deniedByServer = (cause: Cause.Cause<MeshError | ConnectionAttemptError>) =>
+  Option.exists(
+    Cause.findErrorOption(cause),
+    (error) => error._tag === "MeshError" && error.reason === "denied",
   );
-  yield* Ref.set(routes, new Map(entries.filter((entry) => entry !== undefined)));
-});
+
+const registrationsOf = (routes: ReadonlyMap<string, MeshRouteEntry>) =>
+  [...routes.values()].map((entry) => entry.registration);
+
+interface Opening {
+  fiber?: Fiber.Fiber<void>;
+}
 
 /**
- * Follows this machine's Mesh status by long poll and keeps a route to each paired server, for
- * as long as the calling scope lives. Answers the registrations to show now. Dialling a paired
- * server can take seconds, so it runs beside the caller and never delays it.
+ * Follows this machine's Mesh status by long poll and keeps a route to each paired server while
+ * the calling scope lives. Each server opens on its own, so a dial that hangs holds nothing else.
  */
-export const followMeshRoutes = Effect.gen(function* () {
-  const routes = yield* Ref.make<ReadonlyMap<string, MeshRouteEntry>>(new Map());
+export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function* (
+  source: MeshRouteSource,
+) {
+  const scope = yield* Effect.scope;
+  const routes = yield* SubscriptionRef.make<ReadonlyMap<string, MeshRouteEntry>>(new Map());
+  const opening = new Map<string, Opening>();
+  let paired: ReadonlySet<string> = new Set();
+  let previous: MeshStatus | null = null;
+
+  const isCurrent = (instanceId: string, attempt: Opening) =>
+    paired.has(instanceId) && opening.get(instanceId) === attempt;
+
+  const setRoute = (instanceId: string, entry: MeshRouteEntry) =>
+    SubscriptionRef.update(routes, (current) => new Map(current).set(instanceId, entry));
+
+  /** Opens one server's route; a burst (`burstUntil`) retries until that time. */
+  const open = Effect.fn("web.meshRoutes.open")(function* (
+    server: MeshPairedServer,
+    burstUntil: number | undefined,
+    attempt: Opening,
+  ) {
+    const { instanceId } = server;
+    let retryMs = MESH_ROUTE_BURST_RETRY_MIN_MS;
+    while (true) {
+      const cached = (yield* SubscriptionRef.get(routes)).get(instanceId);
+      const result = yield* Effect.exit(source.open(server, cached?.registration));
+      const nowEpochMs = yield* Clock.currentTimeMillis;
+      if (!isCurrent(instanceId, attempt)) return;
+      if (Exit.isSuccess(result)) {
+        yield* setRoute(instanceId, {
+          registration: result.value.registration,
+          refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
+        });
+        yield* source.updateLaunchServers((current) =>
+          rememberLaunchServer(current, instanceId, result.value.alwaysOn),
+        );
+        return;
+      }
+      const denied = deniedByServer(result.cause);
+      if (denied) {
+        yield* source.updateLaunchServers((current) =>
+          keepLaunchServers(current, (id) => id !== instanceId),
+        );
+      }
+      if (denied || burstUntil === undefined || nowEpochMs + retryMs > burstUntil) {
+        // A failed reopen keeps the route it had until the next one is due.
+        if (cached !== undefined) {
+          yield* setRoute(instanceId, {
+            registration: cached.registration,
+            refreshAtEpochMs: nowEpochMs + MESH_ROUTE_REFRESH_MS,
+          });
+        }
+        return;
+      }
+      yield* Effect.sleep(retryMs);
+      retryMs = Math.min(retryMs * 2, MESH_ROUTE_BURST_RETRY_MAX_MS);
+    }
+  });
+
+  const start = Effect.fnUntraced(function* (
+    server: MeshPairedServer,
+    burstUntil: number | undefined,
+  ) {
+    const attempt: Opening = {};
+    opening.set(server.instanceId, attempt);
+    attempt.fiber = yield* open(server, burstUntil, attempt).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (opening.get(server.instanceId) === attempt) opening.delete(server.instanceId);
+        }),
+      ),
+      Effect.forkIn(scope),
+    );
+  });
+
+  const stop = Effect.fnUntraced(function* (keep: (instanceId: string) => boolean) {
+    for (const [instanceId, attempt] of opening) {
+      if (keep(instanceId)) continue;
+      opening.delete(instanceId);
+      if (attempt.fiber !== undefined) yield* Fiber.interrupt(attempt.fiber);
+    }
+  });
+
+  const follow = Effect.fnUntraced(function* (status: MeshStatus) {
+    // A helper that is restarting lists no servers; that is not the pairings being forgotten.
+    if (!status.available) {
+      yield* stop(() => false);
+      previous = status;
+      return;
+    }
+    paired = new Set(status.servers.map((server) => server.instanceId));
+    yield* stop((instanceId) => paired.has(instanceId) && helperOnline(status));
+    yield* SubscriptionRef.update(routes, (current) =>
+      [...current.keys()].every((instanceId) => paired.has(instanceId))
+        ? current
+        : new Map([...current].filter(([instanceId]) => paired.has(instanceId))),
+    );
+    // Mesh turned off leaves a launch nothing to wait for.
+    yield* source.updateLaunchServers((current) =>
+      status.enabled
+        ? keepLaunchServers(current, (instanceId) => paired.has(instanceId))
+        : Object.keys(current).length === 0
+          ? current
+          : NO_LAUNCH_MESH_SERVERS,
+    );
+    if (!helperOnline(status)) {
+      previous = status;
+      return;
+    }
+    const cameOnline = !helperOnline(previous);
+    const nowEpochMs = yield* Clock.currentTimeMillis;
+    const current = yield* SubscriptionRef.get(routes);
+    for (const server of status.servers) {
+      const { instanceId } = server;
+      if (opening.has(instanceId)) continue;
+      const cached = current.get(instanceId);
+      if (cached !== undefined && nowEpochMs < cached.refreshAtEpochMs) continue;
+      // At load the helper lists every paired server offline until its first discovery pass,
+      // but it dials one as soon as the server is in its netmap.
+      if (cameOnline || (listedOnline(status, instanceId) && !listedOnline(previous, instanceId))) {
+        yield* start(server, nowEpochMs + MESH_ROUTE_BURST_MS);
+      } else if (meshServerReach(status, instanceId) !== "offline") {
+        yield* start(server, undefined);
+      }
+    }
+    previous = status;
+  });
+
   yield* Effect.gen(function* () {
     let afterSeq = -1;
+    let retryMs = MESH_STATUS_RETRY_MIN_MS;
     while (true) {
-      const update = yield* MeshApi.waitStatus(afterSeq).pipe(Effect.option);
-      if (Option.isNone(update)) {
+      const update = yield* Effect.exit(source.waitStatus(afterSeq));
+      if (Exit.isFailure(update)) {
         // This machine's server may have restarted with new forward ports: reopen every route.
-        yield* Ref.update(
+        yield* SubscriptionRef.update(
           routes,
           (current) =>
             new Map([...current].map(([id, entry]) => [id, { ...entry, refreshAtEpochMs: 0 }])),
         );
         afterSeq = -1;
-        yield* Effect.sleep(MESH_STATUS_RETRY);
+        previous = null;
+        const delayMs = retryMs;
+        retryMs = Math.min(retryMs * 2, MESH_STATUS_RETRY_MAX_MS);
+        yield* Effect.sleep(delayMs);
         continue;
       }
+      retryMs = MESH_STATUS_RETRY_MIN_MS;
       afterSeq = update.value.seq;
-      yield* refreshMeshRoutes(routes, update.value.status);
+      yield* follow(update.value.status);
     }
-  }).pipe(Effect.provide(FetchHttpClient.layer), Effect.forkScoped);
-  return Ref.get(routes).pipe(
-    Effect.map((current) => [...current.values()].map((entry) => entry.registration)),
-  );
+  }).pipe(Effect.forkIn(scope));
+
+  return {
+    /** The registrations to show now. */
+    registrations: SubscriptionRef.get(routes).pipe(Effect.map(registrationsOf)),
+    /** Each time the registrations change. */
+    changes: SubscriptionRef.changes(routes).pipe(
+      Stream.map(registrationsOf),
+      Stream.changesWith(Equal.equals),
+      Stream.as(undefined),
+    ),
+  };
 });
+
+/**
+ * Follows this machine's Mesh status and keeps a route to each paired server, for as long as the
+ * calling scope lives. Dialling a paired server can take seconds, so it runs beside the caller and
+ * never delays it.
+ */
+export const followMeshRoutes = makeMeshRouteFollower({
+  waitStatus: MeshApi.waitStatus,
+  open: loadMeshConnectionRegistration,
+  updateLaunchServers: (update) => Effect.sync(() => updateLaunchMeshServers(update)),
+}).pipe(Effect.provide(FetchHttpClient.layer));

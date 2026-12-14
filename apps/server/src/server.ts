@@ -960,7 +960,6 @@ const layerMakeServer = Layer.unwrap(
       layerDesktopReadySignal,
       layerRuntimeState,
       HeapSnapshot.layer,
-      NoliServerLayers.layerMeshHelper,
     );
 
     return layerServerApplication.pipe(
@@ -973,6 +972,14 @@ const layerMakeServer = Layer.unwrap(
       ),
       Layer.provideMerge(McpServerIcons.layer),
       Layer.provideMerge(McpSessionRegistry.layer.pipe(Layer.provide(layerServerEnvironment))),
+      // Built before the runtime, so the embedded Tailscale login overlaps the rest of startup and
+      // the helper is answering by the time FleetSync starts following its status.
+      Layer.provideMerge(
+        NoliServerLayers.layerMeshHelper.pipe(
+          Layer.provide(layerServerEnvironment),
+          Layer.provide(ManagedPolicy.layer),
+        ),
+      ),
       Layer.provide(layerActivation),
       Layer.provideMerge(layerHttpServer),
       Layer.provide(DatabaseMigrationProgress.layer),

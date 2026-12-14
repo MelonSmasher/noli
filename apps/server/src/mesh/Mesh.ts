@@ -36,6 +36,8 @@ export const MESH_SESSION_PATH = "/api/mesh/session";
 export const MESH_UPDATE_PATH = "/api/mesh/update";
 const MESH_RESPONSE_LIMIT_BYTES = 16 * 1024;
 const MESH_REQUEST_TIMEOUT = "15 seconds";
+const HELPER_RETRY_MIN_MS = 100;
+const HELPER_RETRY_MAX_MS = 15_000;
 
 const UNAVAILABLE: MeshStatus = {
   available: false,
@@ -249,15 +251,17 @@ const make = Effect.gen(function* () {
           .pipe(Effect.andThen(SubscriptionRef.set(latest, { seq, status: next })));
       }),
     );
+  // The helper is usually still starting when the first follower asks, so the first retry is
+  // soon. Kept outside `follow` so a follower that stops and starts again keeps the backoff.
+  let helperRetryMs = HELPER_RETRY_MIN_MS;
   const follow = Effect.gen(function* () {
-    let retryMs = 1_000;
     while (true) {
       const current = yield* SubscriptionRef.get(latest);
-      retryMs = yield* control.statusWait(current?.seq ?? 0, MeshControl.MAX_STATUS_WAIT_MS).pipe(
+      yield* control.statusWait(current?.seq ?? 0, MeshControl.MAX_STATUS_WAIT_MS).pipe(
         Effect.matchEffect({
           onSuccess: (answer) =>
             (answer.status === null ? Effect.void : publish(answer.seq, answer.status)).pipe(
-              Effect.as(1_000),
+              Effect.andThen(Effect.sync(() => (helperRetryMs = HELPER_RETRY_MIN_MS))),
             ),
           onFailure: () =>
             (current?.status.available === false
@@ -265,8 +269,13 @@ const make = Effect.gen(function* () {
               : SubscriptionRef.set(latest, { seq: 0, status: UNAVAILABLE })
             ).pipe(
               // The only timer: a helper that is down is asked again, less often each time.
-              Effect.andThen(Effect.sleep(retryMs)),
-              Effect.as(Math.min(retryMs * 2, 15_000)),
+              Effect.andThen(
+                Effect.suspend(() => {
+                  const delayMs = helperRetryMs;
+                  helperRetryMs = Math.min(helperRetryMs * 2, HELPER_RETRY_MAX_MS);
+                  return Effect.sleep(delayMs);
+                }),
+              ),
             ),
         }),
       );

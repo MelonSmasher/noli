@@ -1,0 +1,153 @@
+import {
+  BearerConnectionCredential,
+  BearerConnectionProfile,
+  BearerConnectionRegistration,
+  BearerConnectionTarget,
+} from "@noli/client-runtime/connection";
+import { EnvironmentId, MeshError, type MeshStatus, type MeshStatusUpdate } from "@noli/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import { FetchHttpClient } from "effect/http";
+
+import type { LaunchMeshServers } from "./launch.logic";
+import { makeMeshRouteFollower, type MeshRouteSource } from "./routes";
+
+// What the helper reports at load: every paired server offline until its first discovery pass.
+const statusAtLoad = (...instanceIds: ReadonlyArray<string>): MeshStatusUpdate => ({
+  seq: 1,
+  status: {
+    available: true,
+    enabled: true,
+    state: "online",
+    authUrl: null,
+    error: null,
+    instanceId: "this-machine",
+    name: "This machine",
+    peers: instanceIds.map((instanceId) => ({
+      peerId: `peer-${instanceId}`,
+      instanceId,
+      name: instanceId,
+      online: false,
+      paired: true,
+    })),
+    servers: instanceIds.map((instanceId) => ({
+      instanceId,
+      peerId: `peer-${instanceId}`,
+      name: instanceId,
+    })),
+    controllers: [],
+    pairings: [],
+  } satisfies MeshStatus,
+});
+
+const opened = (instanceId: string) => ({
+  registration: new BearerConnectionRegistration({
+    target: new BearerConnectionTarget({
+      environmentId: EnvironmentId.make(`environment-${instanceId}`),
+      label: instanceId,
+      connectionId: `mesh:${instanceId}`,
+    }),
+    profile: new BearerConnectionProfile({
+      connectionId: `mesh:${instanceId}`,
+      environmentId: EnvironmentId.make(`environment-${instanceId}`),
+      label: instanceId,
+      httpBaseUrl: "http://127.0.0.1:4001/",
+      wsBaseUrl: "ws://127.0.0.1:4001/",
+    }),
+    credential: new BearerConnectionCredential({ token: "session" }),
+  }),
+  alwaysOn: undefined,
+});
+
+const notInNetmapYet = new MeshError({ reason: "unavailable", detail: "not in the netmap yet" });
+
+/** A helper whose status answers come from `updates`, and which records when each server is dialled. */
+const fakeHelper = Effect.fnUntraced(function* (
+  open: (instanceId: string, attempt: number) => ReturnType<MeshRouteSource["open"]>,
+  launch: LaunchMeshServers = {},
+) {
+  const updates = yield* Queue.unbounded<MeshStatusUpdate>();
+  const dials = yield* Queue.unbounded<string>();
+  const dialledAt = new Map<string, Array<number>>();
+  const state = { launch };
+  const follower = yield* makeMeshRouteFollower({
+    waitStatus: () => Queue.take(updates),
+    open: (server) =>
+      Effect.gen(function* () {
+        const times = dialledAt.get(server.instanceId) ?? [];
+        dialledAt.set(server.instanceId, [...times, yield* Clock.currentTimeMillis]);
+        yield* Queue.offer(dials, server.instanceId);
+        return yield* open(server.instanceId, times.length);
+      }),
+    updateLaunchServers: (update) => Effect.sync(() => (state.launch = update(state.launch))),
+  });
+  const routed = (instanceId: string) =>
+    follower.changes.pipe(
+      Stream.mapEffect(() => follower.registrations),
+      Stream.filter((registrations) =>
+        registrations.some(
+          (registration) => registration.target.connectionId === `mesh:${instanceId}`,
+        ),
+      ),
+      Stream.runHead,
+    );
+  return { updates, dials, dialledAt, state, follower, routed };
+});
+
+describe("Mesh route follower", () => {
+  it.effect("dials a server the helper lists offline as soon as the helper comes online", () =>
+    Effect.gen(function* () {
+      const helper = yield* fakeHelper((instanceId, attempt) =>
+        attempt < 2 ? Effect.fail(notInNetmapYet) : Effect.succeed(opened(instanceId)),
+      );
+      yield* Queue.offer(helper.updates, statusAtLoad("box"));
+      yield* Queue.take(helper.dials);
+      yield* TestClock.adjust("1 minute");
+
+      yield* helper.routed("box");
+      expect(helper.dialledAt.get("box")).toEqual([0, 250, 750]);
+      expect(helper.state.launch).toEqual({ box: {} });
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+
+  it.effect("does not let a server whose dial hangs hold another's route", () =>
+    Effect.gen(function* () {
+      const helper = yield* fakeHelper((instanceId) =>
+        instanceId === "asleep" ? Effect.never : Effect.succeed(opened(instanceId)),
+      );
+      yield* Queue.offer(helper.updates, statusAtLoad("asleep", "box"));
+
+      yield* helper.routed("box");
+      expect((yield* helper.follower.registrations).map((r) => r.target.connectionId)).toEqual([
+        "mesh:box",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+
+  it.effect("stops retrying at the burst's deadline, and at once for a server that refused", () =>
+    Effect.gen(function* () {
+      const helper = yield* fakeHelper(
+        (instanceId) =>
+          Effect.fail(
+            instanceId === "revoked"
+              ? new MeshError({ reason: "denied", detail: "pair with it again" })
+              : notInNetmapYet,
+          ),
+        { off: {}, revoked: {} },
+      );
+      yield* Queue.offer(helper.updates, statusAtLoad("off", "revoked"));
+      yield* Queue.take(helper.dials);
+      yield* TestClock.adjust("1 minute");
+      // Nothing runs on a timer once the burst is over: the next attempt waits for a status.
+      yield* TestClock.adjust("10 minutes");
+
+      expect(helper.dialledAt.get("off")).toEqual([0, 250, 750, 1_750, 3_750, 7_750]);
+      expect(helper.dialledAt.get("revoked")).toEqual([0]);
+      expect(helper.state.launch).toEqual({ off: {} });
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+});
