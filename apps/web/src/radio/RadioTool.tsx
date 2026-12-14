@@ -2,8 +2,11 @@
 import { T, useGT } from "gt-react";
 import {
   ExternalLinkIcon,
+  PauseIcon,
   PinIcon,
+  PlayIcon,
   RadioIcon,
+  SkipForwardIcon,
   Volume2Icon,
   VolumeXIcon,
   XIcon,
@@ -477,9 +480,7 @@ function RadioPicker({
           aria-label={active ? gt`Pause radio` : gt`Play radio`}
           onClick={player.toggle}
         >
-          <span aria-hidden className="font-chrome text-chrome">
-            {active ? "‖" : "▶"}
-          </span>
+          {active ? <PauseIcon /> : <PlayIcon />}
         </Button>
         <Button
           variant="outline"
@@ -487,9 +488,7 @@ function RadioPicker({
           aria-label={gt`Next station`}
           onClick={player.next}
         >
-          <span aria-hidden className="font-chrome text-chrome">
-            »
-          </span>
+          <SkipForwardIcon />
         </Button>
         <Button
           variant="outline"
