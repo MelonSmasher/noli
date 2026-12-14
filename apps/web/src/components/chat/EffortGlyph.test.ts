@@ -49,6 +49,12 @@ describe("resolveEffortGlyph", () => {
     });
   });
 
+  it("keeps Auto off the scale and names it, so every level ranks as the status bar ranks it", () => {
+    const auto = descriptor(["auto", "low", "medium", "high", "xhigh", "max"]);
+    expect(resolveEffortGlyph(auto, "high")).toMatchObject({ count: 4, filled: 3, rank: 4 });
+    expect(resolveEffortGlyph(auto, "auto")).toMatchObject({ rank: 0, special: "Auto" });
+  });
+
   it("ranks known levels by name on any scale, and spreads unknown names by position", () => {
     const ranks = (ids: ReadonlyArray<string>) =>
       ids.map((id) => resolveEffortGlyph(descriptor(ids), id)!.rank);

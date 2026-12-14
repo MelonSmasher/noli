@@ -16,9 +16,16 @@ import { getProviderModelCapabilities } from "../../providerModels";
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 
 // Older servers offer Ultracode as a level. It changes the workflow, so it keeps its name.
-// Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default leaves the
-// level to the agent.
-const NAMED_LEVELS = new Set(["ultracode", "max", "persistent", "default", "ultra"]);
+// Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default and Auto leave
+// the level to the agent and the judge; neither is a step on the scale.
+const NAMED_LEVELS = new Set([
+  "ultracode",
+  "max",
+  "persistent",
+  "default",
+  "ultra",
+  AUTO_EFFORT_CHOICE_ID,
+]);
 const OFF_LEVELS = new Set(["off", "none"]);
 // Longer scales show the level's name instead.
 const MAX_BARS = 7;
@@ -101,11 +108,7 @@ export function resolveRunEffort(run: EffortRun, entry: ProviderInstanceEntry): 
   const current = injected ?? getDescriptorStringValue(descriptor);
   if (current === null) return null;
   return {
-    // Auto is not a step on the scale; leaving it in would shift every level's fill.
-    descriptor: {
-      ...descriptor,
-      options: descriptor.options.filter((option) => option.id !== AUTO_EFFORT_CHOICE_ID),
-    },
+    descriptor,
     current,
     label:
       (injected === null
@@ -195,8 +198,10 @@ export function createTimelineEffortProjector() {
           const entry = entries.find(
             (candidate) => candidate.instanceId === run.providerInstanceId,
           );
+          let rank = entry ? runEffortRank(resolveRunEffort(run, entry)) : 0;
           // A model gone from the account's catalog still has its level's name.
-          const rank = (entry ? runEffortRank(resolveRunEffort(run, entry)) : 0) || rankByName(run);
+          const known = entry?.models.some((model) => model.slug === run.modelSelection.model);
+          if (rank === 0 && !known) rank = rankByName(run);
           if (rank > 0) next.set(run.id, rank);
         }
         if (!sameRanks(next, ranks)) ranks = next;

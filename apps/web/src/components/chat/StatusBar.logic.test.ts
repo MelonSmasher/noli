@@ -9,7 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { deriveStatusBarModel, formatStatusBarClock, type StatusBarInput } from "./StatusBar.logic";
-import { createTimelineEffortProjector } from "./runEffort";
+import { createTimelineEffortProjector, resolveEffortGlyph } from "./runEffort";
 
 const opus: ServerProviderModel = {
   slug: "claude-opus",
@@ -93,12 +93,8 @@ describe("deriveStatusBarModel", () => {
     expect(model.effort).toMatchObject({ current: "high", label: "High", auto: true });
     // Two accounts of one provider: the bar names the one that ran.
     expect(model.model?.showAccount).toBe(true);
-    // Auto on the scale would shift every level's fill.
-    expect(model.effort?.descriptor.options.map((option) => option.id)).toEqual([
-      "low",
-      "medium",
-      "high",
-    ]);
+    // Auto is not a step on the scale, so the level Auto chose draws at its own rank.
+    expect(resolveEffortGlyph(model.effort!.descriptor, model.effort!.current)?.rank).toBe(4);
   });
 
   it("names no account when the only other entry is the any-account router", () => {
