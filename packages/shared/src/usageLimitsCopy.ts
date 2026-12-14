@@ -1,8 +1,9 @@
-import type {
-  ProviderConsumeResetCreditInput,
-  ServerProviderResetCredits,
-  ServerProviderUsageLimits,
-  ServerProviderUsageWindow,
+import {
+  accountIdOfInstance,
+  type ProviderConsumeResetCreditInput,
+  type ServerProviderResetCredits,
+  type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
 } from "@noli/contracts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -88,6 +89,9 @@ export function collectLimitNotices(
   const notices = new Set<string>();
   // A failed hub read needs no notice when another report already shows the account's row.
   const failedAccounts = unshownFailedHubAccounts(presentations);
+  // One machine reads a fleet account and the others show its reading, so a notice they agree on
+  // is the account's, said once; machines that disagree each keep their own line.
+  const fleetNotices = new Map<string, { name: string; lines: Map<string, string> }>();
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
@@ -101,7 +105,14 @@ export function collectLimitNotices(
       }
       const notice = limits ? limitsNotice(limits, resolve) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
-      if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
+      if (!notice) continue;
+      if (accountIdOfInstance(provider.instanceId) !== undefined) {
+        const account = fleetNotices.get(provider.instanceId) ?? { name, lines: new Map() };
+        account.lines.set(`${label(environmentLabel, name)}: ${notice}`, notice);
+        fleetNotices.set(provider.instanceId, account);
+        continue;
+      }
+      notices.add(`${label(environmentLabel, name)}: ${notice}`);
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       if (source.error) {
@@ -127,6 +138,11 @@ export function collectLimitNotices(
         notices.add(`${label(environmentLabel, source.label)} · ${name}: ${notice}`);
       }
     }
+  }
+  for (const { name, lines } of fleetNotices.values()) {
+    const distinct = new Set(lines.values());
+    if (distinct.size === 1) notices.add(`${name}: ${[...distinct][0]}`);
+    else for (const line of lines.keys()) notices.add(line);
   }
   return [...notices];
 }

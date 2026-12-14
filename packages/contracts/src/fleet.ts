@@ -2,6 +2,7 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import type { McpServerConfig, McpServers, McpServerVariable } from "./agentTools.ts";
+import { ServerProviderUsageLimits } from "./providerUsageLimits.ts";
 import type { ClientSettings, ServerSettings, TextGeneratorConfig } from "./settings.ts";
 
 /**
@@ -765,6 +766,7 @@ export const FLEET_GATED_CAPABILITIES = [
   "accounts.endpoint",
   "usage",
   "members",
+  "usage.readings",
 ] as const;
 export const FleetGatedCapability = Schema.Literals(FLEET_GATED_CAPABILITIES);
 export type FleetGatedCapability = typeof FleetGatedCapability.Type;
@@ -792,6 +794,65 @@ export const fleetOperationCapabilities = (
     : [];
 };
 
+/** How an account's usage reader last fared: it read, was refused, or cannot read at all. */
+export const FleetUsageReadingStatus = Schema.Literals([
+  "ok",
+  "failed",
+  "unsupported",
+  "needs_sign_in",
+  "incapable",
+]);
+export type FleetUsageReadingStatus = typeof FleetUsageReadingStatus.Type;
+
+const FleetReadingTime = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+);
+const FleetDemandSeq = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_SEQ }));
+
+/**
+ * One fleet account's usage limits as its machines share them, outside the journal: one record
+ * per account, replaced as it changes. Each part merges on its own, so a later failure never
+ * hides an earlier success: the reader claim by epoch, the observation and the attempt by their
+ * author's clock then author, and demand by each asking machine's highest number.
+ */
+export const FleetUsageReading = Schema.Struct({
+  accountId: FleetIdentifier,
+  /** The machine that reads the account, once one took it over; until then its lease holder. */
+  reader: Schema.optionalKey(Schema.Struct({ holder: FleetIdentifier, epoch: FleetSeq })),
+  /** The last reading made. `answered` is the highest demand of each machine it answers. */
+  observation: Schema.optionalKey(
+    Schema.Struct({
+      author: FleetIdentifier,
+      at: FleetReadingTime,
+      limits: ServerProviderUsageLimits,
+      label: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+      answered: Schema.Record(FleetIdentifier, FleetDemandSeq),
+    }),
+  ),
+  /** The reader's latest attempt, read or not: its liveness and the reason it could not read. */
+  attempt: Schema.optionalKey(
+    Schema.Struct({
+      author: FleetIdentifier,
+      at: FleetReadingTime,
+      status: FleetUsageReadingStatus,
+    }),
+  ),
+  /** Machines asking for a fresher reading; `urgent` is the highest demand that skips the wait. */
+  demand: Schema.optionalKey(
+    Schema.Record(FleetIdentifier, Schema.Struct({ seq: FleetDemandSeq, urgent: FleetDemandSeq })),
+  ),
+});
+export type FleetUsageReading = typeof FleetUsageReading.Type;
+
+export const FLEET_MAX_READINGS = 256;
+
+/** Each side's version of every account it shares, and the readings whose version differs. */
+const FleetReadings = Schema.Struct({
+  versions: Schema.Record(FleetIdentifier, Schema.String.check(Schema.isMaxLength(4096))),
+  records: Schema.Array(FleetUsageReading).check(Schema.isMaxLength(FLEET_MAX_READINGS)),
+});
+export type FleetReadings = typeof FleetReadings.Type;
+
 /** One frame per request; the single key names it. */
 export const FleetReplicaRequest = Schema.Union([
   Schema.Struct({ bootstrap: FleetBootstrap }),
@@ -803,6 +864,8 @@ export const FleetReplicaRequest = Schema.Union([
   Schema.Struct({ envelope: FleetEnvelope }),
   /** Answered once the server's journal changed past `revision`, or unchanged after a while. */
   Schema.Struct({ watch: FleetWatch }),
+  /** Sent only to a peer that advertised `usage.readings`. */
+  Schema.Struct({ readings: FleetReadings }),
 ]);
 export type FleetReplicaRequest = typeof FleetReplicaRequest.Type;
 
@@ -821,6 +884,7 @@ export const FleetReplicaResponse = Schema.Union([
   Schema.Struct({ policy_capabilities: Schema.Literal(1), gated: Schema.Array(Schema.String) }),
   Schema.Struct({ envelope: FleetEnvelope }),
   Schema.Struct({ watch: FleetWatch }),
+  Schema.Struct({ readings: FleetReadings }),
   Schema.Struct({ refused: FleetRefusal }),
 ]);
 export type FleetReplicaResponse = typeof FleetReplicaResponse.Type;

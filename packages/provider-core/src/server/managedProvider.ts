@@ -145,6 +145,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   Scope.Scope | ProviderHost.ProviderHost
 > {
   const host = yield* ProviderHost.ProviderHost;
+  // A fleet account in usageReads mode is read on one machine; the others follow its readings.
+  const fleet = input.usageReads !== undefined ? host.fleetUsage : undefined;
   const refreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshSemaphore = yield* Semaphore.make(1);
   const usageRefreshQueued = yield* Ref.make<symbol | null>(null);
@@ -167,6 +169,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     published: true,
   });
   const settingsRef = yield* Ref.make(initialSettings);
+  const fleetRole = Effect.gen(function* () {
+    if (fleet === undefined) return "local" as const;
+    return yield* fleet.role((yield* Ref.get(snapshotStateRef)).snapshot.instanceId);
+  });
   const recheckPendingRef = yield* Ref.make(false);
   const refreshIntervalChanges = yield* Queue.sliding<void>(1);
   const enrichmentFiberRef = yield* Ref.make<Fiber.Fiber<void, unknown> | null>(null);
@@ -336,6 +342,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
 
     // A probe without usage must not erase a report published while its I/O was in flight.
     const usageBeforeProbe = (yield* Ref.get(snapshotStateRef)).snapshot.usageLimits;
+    // A follower shows the reader's readings even while its own copy of the sign-in lapses.
+    const following = (yield* fleetRole) === "follow";
     const probedSnapshot = yield* input.checkProvider.pipe(
       Effect.provideService(DeferringFailedCheck, options?.deferFailure === true),
     );
@@ -375,7 +383,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
               input.usageReads !== undefined
                 ? switchedAccount ||
                   !probedSnapshot.enabled ||
-                  probedSnapshot.auth.status === "unauthenticated"
+                  (!following && probedSnapshot.auth.status === "unauthenticated")
                   ? undefined
                   : state.snapshot.usageLimits
                 : switchedAccount
@@ -547,10 +555,18 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     const { snapshot: before } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(before)) return;
     const readNumber = yield* Ref.getAndUpdate(usageReadsBegun, (count) => count + 1);
+    const ticket =
+      fleet !== undefined && (yield* fleetRole) === "read"
+        ? yield* fleet.begin(before.instanceId)
+        : undefined;
     const { usageLimits: probed, auth: probedAuth } = unpackUsageLimitsProbe(
       yield* checkUsageLimits,
     );
-    if (probed === undefined) return;
+    if (probed === undefined) {
+      // No read was made (a backoff, a sign-in that changed): the reader is still alive.
+      if (ticket !== undefined) yield* fleet!.attempt(before.instanceId, "failed");
+      return;
+    }
     type UsageProbeMerge = {
       readonly next: ServerProvider | null;
       readonly applied: boolean;
@@ -632,6 +648,26 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     if (next !== null) {
       yield* PubSub.publish(changesPubSub, next);
     }
+    if (applied && ticket !== undefined) yield* shareReading(before.instanceId, probed, ticket);
+  });
+
+  // A failed read keeps the last good bars here; followers learn of it as an attempt instead.
+  const shareReading = Effect.fn("ManagedServerProvider.shareReading")(function* (
+    instanceId: ServerProvider["instanceId"],
+    probed: NonNullable<ServerProvider["usageLimits"]>,
+    ticket: ProviderHost.FleetUsageTicket,
+  ) {
+    if (fleet === undefined) return;
+    if (probed.unavailable?.reason === "probeFailed") {
+      return yield* fleet.attempt(instanceId, "failed");
+    }
+    const { snapshot } = yield* Ref.get(snapshotStateRef);
+    if (snapshot.usageLimits === undefined) return;
+    yield* fleet.publish(
+      instanceId,
+      { limits: snapshot.usageLimits, label: snapshot.auth.label },
+      ticket,
+    );
   });
 
   const usageCooldownMillis =
@@ -651,6 +687,13 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     checkUsageLimits: Effect.Effect<UsageLimitsProbeResult>,
     fresh: boolean,
   ) {
+    if (fleet !== undefined && (yield* fleetRole) === "follow") {
+      const { snapshot } = yield* Ref.get(snapshotStateRef);
+      return yield* fleet.request(snapshot.instanceId, {
+        urgent: fresh,
+        capable: canRefreshUsage(snapshot),
+      });
+    }
     const asked = yield* Ref.get(usageReadsBegun);
     yield* usageRefreshSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -708,6 +751,56 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       return;
     }
     yield* readUsageNow(input.checkUsageLimits, false);
+  });
+
+  const applyFollowedReading = Effect.fn("ManagedServerProvider.applyFollowedReading")(function* (
+    reading: ProviderHost.FleetFollowedReading,
+  ) {
+    if ((yield* fleetRole) !== "follow") return;
+    const next = yield* Ref.modify(snapshotStateRef, (state) => {
+      if (!state.snapshot.enabled) return [null, state] as const;
+      const { auth } = state.snapshot;
+      const label = reading.label ?? auth.label;
+      const snapshot = withUsageLimits(
+        label === auth.label ? state.snapshot : { ...state.snapshot, auth: { ...auth, label } },
+        reading.limits,
+      );
+      if (Equal.equals(state.snapshot, snapshot)) return [null, state] as const;
+      return [state.published ? snapshot : null, { ...state, snapshot }] as const;
+    });
+    // Received now: the cooldown for asking again runs from here.
+    yield* Ref.set(lastUsageReadAt, yield* Clock.currentTimeMillis);
+    if (next !== null) yield* PubSub.publish(changesPubSub, next);
+  });
+
+  // The reader answers the fleet even with no client of its own: a read, or its latest reading
+  // when the cooldown holds one, or the reason it cannot read.
+  const serveDemand = Effect.fn("ManagedServerProvider.serveDemand")(function* (
+    checkUsageLimits: Effect.Effect<UsageLimitsProbeResult>,
+    urgent: boolean,
+  ) {
+    if (fleet === undefined || (yield* fleetRole) !== "read") return;
+    const { snapshot } = yield* Ref.get(snapshotStateRef);
+    if (!canRefreshUsage(snapshot)) {
+      return yield* fleet.attempt(
+        snapshot.instanceId,
+        snapshot.enabled && snapshot.installed ? "needs_sign_in" : "incapable",
+      );
+    }
+    const ticket = yield* fleet.begin(snapshot.instanceId);
+    const begun = yield* Ref.get(usageReadsBegun);
+    yield* readUsageNow(checkUsageLimits, urgent);
+    if ((yield* Ref.get(usageReadsBegun)) !== begun) return;
+    const { snapshot: current } = yield* Ref.get(snapshotStateRef);
+    const limits = current.usageLimits;
+    if (limits !== undefined && limits.unavailable?.reason !== "probeFailed") {
+      return yield* fleet.publish(
+        current.instanceId,
+        { limits, label: current.auth.label },
+        ticket,
+      );
+    }
+    yield* fleet.attempt(current.instanceId, "failed");
   });
 
   const needsUsageRecovery = (snapshot: ServerProvider) =>
@@ -836,10 +929,26 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         ),
       ),
     ),
-    Effect.andThen(input.usageReads === undefined ? Effect.void : refreshUsage()),
+    Effect.andThen(input.usageReads === undefined ? Effect.void : readUsageIfDue),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,
   );
+
+  if (fleet !== undefined && input.checkUsageLimits !== undefined) {
+    const checkUsageLimits = input.checkUsageLimits;
+    yield* fleet
+      .followed(initialSnapshot.instanceId)
+      .pipe(
+        Stream.runForEach(applyFollowedReading),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkScoped,
+      );
+    yield* fleet.demands(initialSnapshot.instanceId).pipe(
+      Stream.runForEach((urgent) => serveDemand(checkUsageLimits, urgent)),
+      Effect.ignoreCause({ log: true }),
+      Effect.forkScoped,
+    );
+  }
 
   return {
     resolveMaintenance: input.resolveMaintenance,

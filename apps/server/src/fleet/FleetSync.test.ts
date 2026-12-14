@@ -1,5 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
+  AccountId,
+  accountInstanceId,
   DEFAULT_SERVER_SETTINGS,
   FLEET_DEFAULT_GROUP,
   FLEET_GATED_CAPABILITIES,
@@ -13,7 +15,9 @@ import {
   type FleetView,
   fleetSettingProvenance,
 } from "@noli/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
@@ -33,6 +37,7 @@ import * as FleetPolicy from "./FleetPolicy.ts";
 import * as FleetSecrets from "./FleetSecrets.ts";
 import * as FleetSecretSync from "./FleetSecretSync.ts";
 import * as FleetSync from "./FleetSync.ts";
+import * as FleetUsageReadings from "./FleetUsageReadings.ts";
 import * as FleetTransport from "./FleetTransport.ts";
 import { fleetPrivateKeyFromSeed, fleetPublicKeyBytes } from "./fleetSignature.ts";
 
@@ -63,6 +68,7 @@ const layerVault = Layer.effect(
 
 const layerFleet = (seed: Uint8Array) =>
   FleetPeers.layer.pipe(
+    Layer.provideMerge(FleetUsageReadings.layer),
     Layer.provideMerge(FleetSecretSync.layer),
     Layer.provideMerge(FleetMembers.layer),
     Layer.provideMerge(FleetUsage.layer),
@@ -123,6 +129,8 @@ interface Machine {
   readonly policy: FleetPolicy.FleetPolicy["Service"];
   readonly identity: FleetIdentity.FleetIdentity["Service"];
   readonly journal: FleetJournal.FleetJournal["Service"];
+  readonly accounts: FleetAccounts.FleetAccounts["Service"];
+  readonly readings: FleetUsageReadings.FleetUsageReadings["Service"];
 }
 
 const CONTROLLER_A = "a".repeat(64);
@@ -184,6 +192,8 @@ const start = (seed: Uint8Array, link: FakeLink) =>
         policy: yield* FleetPolicy.FleetPolicy,
         identity: yield* FleetIdentity.FleetIdentity,
         journal: yield* FleetJournal.FleetJournal,
+        accounts: yield* FleetAccounts.FleetAccounts,
+        readings: yield* FleetUsageReadings.FleetUsageReadings,
       };
       return machine;
     }).pipe(Effect.provide(context));
@@ -288,6 +298,99 @@ it.effect("status lists the domains a peer shares back once both machines turn t
       yield* a.sync.setGrant({ transport: toB, domain: "fleet.accounts", granted: true });
       yield* offers(a, toB, ["fleet.policy", "fleet.accounts"]);
       yield* offers(b, toA, ["fleet.policy", "fleet.accounts"]);
+    }),
+  ),
+);
+
+const READ_ACCOUNT = AccountId.make("6f1d3c2b-8a4e-4f5d-9c7b-0e1a2b3c4d5e");
+
+/** A shares a Codex account with B: A, its origin, holds the lease and reads; B follows. */
+const sharedAccount = Effect.gen(function* () {
+  const { a, b } = yield* pair(true);
+  const toB = FleetSync.serverTransport(INSTANCE_B);
+  const toA = FleetSync.controllerTransport(CONTROLLER_A);
+  yield* syncedWithB(a);
+  yield* b.sync.setGrant({ transport: toA, domain: "fleet.accounts", granted: true });
+  yield* a.sync.setGrant({ transport: toB, domain: "fleet.accounts", granted: true });
+  yield* a.accounts.publish(READ_ACCOUNT, {
+    kind: "codex",
+    label: "Work",
+    identity: { email: "work@example.com" },
+    enabled: true,
+    order: 0,
+    weight: 1,
+  });
+  const instance = accountInstanceId(READ_ACCOUNT);
+  yield* until(b, b.readings.seam.role(instance).pipe(Effect.map((role) => role === "follow")));
+  assert.strictEqual(yield* a.readings.seam.role(instance), "read");
+  return { a, b, instance };
+});
+
+it.effect("one machine reads a shared account's limits, and the other follows its readings", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, instance } = yield* sharedAccount;
+
+      const followed = yield* b.readings.seam
+        .followed(instance)
+        .pipe(Stream.runHead, Effect.forkChild);
+      const limits = {
+        checkedAt: "2026-12-14T23:00:00.000Z",
+        windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 42 }],
+      } as const;
+      yield* a.readings.seam.publish(instance, { limits, label: "Plus" }, { answered: {} });
+      assert.deepStrictEqual(Option.getOrUndefined(yield* Fiber.join(followed)), {
+        limits,
+        label: "Plus",
+      });
+
+      // B's request reaches A, its reader, as demand it answers.
+      const demanded = yield* a.readings.seam
+        .demands(instance)
+        .pipe(Stream.runHead, Effect.forkChild);
+      yield* b.readings.seam.request(instance, { urgent: false, capable: true });
+      assert.strictEqual(Option.getOrUndefined(yield* Fiber.join(demanded)), false);
+    }),
+  ),
+);
+
+it.effect("a machine that asked takes over from a reader that stays silent", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b, instance } = yield* sharedAccount;
+      // A never answers: nothing on it reads.
+      yield* b.readings.seam.request(instance, { urgent: false, capable: true });
+      yield* TestClock.adjust("2 minutes");
+      yield* until(a, a.readings.seam.role(instance).pipe(Effect.map((role) => role === "follow")));
+      // B waits for its claim to settle before its first read.
+      assert.strictEqual(yield* b.readings.seam.role(instance), "follow");
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* b.readings.seam.role(instance), "read");
+    }),
+  ),
+);
+
+it.effect("a reading stamped ahead of this machine's clock is refused", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { a, b } = yield* sharedAccount;
+      const fromA = FleetSync.controllerTransport(CONTROLLER_A);
+      const observed = (at: number) => [
+        {
+          accountId: READ_ACCOUNT,
+          observation: {
+            author: a.identity.author,
+            at,
+            limits: { checkedAt: "2026-12-14T23:00:00.000Z", windows: [] },
+            answered: {},
+          },
+        },
+      ];
+      const now = yield* Clock.currentTimeMillis;
+      yield* b.readings.receive(fromA, observed(now + 10 * 60_000));
+      assert.isUndefined((yield* b.readings.versions(fromA))[READ_ACCOUNT]);
+      yield* b.readings.receive(fromA, observed(now + 1_000));
+      assert.include((yield* b.readings.versions(fromA))[READ_ACCOUNT], `|${now + 1_000}:`);
     }),
   ),
 );

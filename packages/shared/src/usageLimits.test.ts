@@ -1,4 +1,6 @@
 import {
+  AccountId,
+  accountInstanceId,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProviderDriverKind,
@@ -25,6 +27,7 @@ import {
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import { collectLimitNotices } from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -687,6 +690,42 @@ describe("pools", () => {
     const sources = collectHttpQuotaSources(input);
     expect(sources.map((quotaSource) => quotaSource.label)).toEqual(labels);
     expect(sources.at(-1)?.quotaAccounts?.[0]?.label).toBe("2026-09-03T11:30:00.000Z");
+  });
+
+  it("names a fleet account's notice once when its machines agree, and each machine when not", () => {
+    const work = accountInstanceId(AccountId.make("6f1d3c2b-8a4e-4f5d-9c7b-0e1a2b3c4d5e"));
+    const failed = { checkedAt, windows: [], unavailable: { reason: "probeFailed" as const } };
+    const machines = (desktop: ServerProvider["usageLimits"]) =>
+      new Map([
+        [
+          EnvironmentId.make("env-a"),
+          {
+            ...laptop,
+            serverConfig: {
+              providers: [provider({ instanceId: work, displayName: "Work", usageLimits: failed })],
+            },
+          },
+        ],
+        [
+          EnvironmentId.make("env-b"),
+          {
+            entry: { target: { label: "Desktop" } },
+            serverConfig: {
+              providers: [
+                provider({ instanceId: work, displayName: "Work", usageLimits: desktop }),
+              ],
+            },
+          },
+        ],
+      ]);
+    // One machine reads the account and the other shows its reading.
+    expect(collectLimitNotices(machines(failed))).toEqual(["Work: Could not read limits."]);
+    expect(
+      collectLimitNotices(machines({ checkedAt, windows: [], needsUsageAccess: true })),
+    ).toEqual([
+      "Laptop · Work: Could not read limits.",
+      "Desktop · Work: Allow usage access to show this agent's limits.",
+    ]);
   });
 
   it("names a failed account of a hub shared by two environments once", () => {

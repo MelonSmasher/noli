@@ -41,6 +41,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import * as FleetUsage from "../usageLedger/FleetUsage.ts";
+import * as FleetUsageReadings from "./FleetUsageReadings.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
 import * as FleetJournal from "./FleetJournal.ts";
 import * as FleetMembers from "./FleetMembers.ts";
@@ -184,6 +185,7 @@ const make = Effect.gen(function* () {
   const accounts = yield* FleetAccounts.FleetAccounts;
   const secrets = yield* FleetSecretSync.FleetSecretSync;
   const usage = yield* FleetUsage.FleetUsage;
+  const readings = yield* FleetUsageReadings.FleetUsageReadings;
   const journal = yield* FleetJournal.FleetJournal;
   const peers = yield* FleetPeers.FleetPeers;
   const identity = yield* FleetIdentity.FleetIdentity;
@@ -453,11 +455,33 @@ const make = Effect.gen(function* () {
           break;
         }
       }
+      if (state.gated.has("usage.readings")) yield* exchangeReadings(state);
       state.problem = null;
       state.lastExchangeMs = yield* Clock.currentTimeMillis;
     },
     (effect, state) => effect.pipe(Effect.catch((error) => setProblem(state, refusalOf(error)))),
   );
+
+  // Usage readings, after the journal: each side's versions, then only the records that differ.
+  const exchangeReadings = Effect.fnUntraced(function* (state: PeerState) {
+    const answer = yield* post(
+      state,
+      { readings: { versions: yield* readings.versions(state.transport), records: [] } },
+      FRAME_TIMEOUT,
+    );
+    if (answer === undefined || !("readings" in answer)) return;
+    yield* readings.receive(state.transport, answer.readings.records);
+    const records = yield* readings.recordsFor(state.transport, answer.readings.versions);
+    if (records.length === 0) return;
+    const again = yield* post(
+      state,
+      { readings: { versions: yield* readings.versions(state.transport), records } },
+      FRAME_TIMEOUT,
+    );
+    if (again !== undefined && "readings" in again) {
+      yield* readings.receive(state.transport, again.readings.records);
+    }
+  });
 
   // A server's own changes reach this machine through its answer to a long poll.
   const watchServer = (state: PeerState): Effect.Effect<never> => {
@@ -588,6 +612,15 @@ const make = Effect.gen(function* () {
       }
       const authority = yield* policy.authority;
       if (!authority.members.has(peer)) return { refused: "not_member" };
+      if ("readings" in frame) {
+        yield* readings.receive(peer, frame.readings.records);
+        return {
+          readings: {
+            versions: yield* readings.versions(peer),
+            records: yield* readings.recordsFor(peer, frame.readings.versions),
+          },
+        };
+      }
       const answer = yield* Effect.gen(function* () {
         yield* journal.receive({ authority, peer, envelope: frame.envelope });
         yield* applyAll;
@@ -632,6 +665,13 @@ const make = Effect.gen(function* () {
     Effect.forkIn(scope),
   );
   yield* transport.reached.pipe(Stream.runForEach(onReached), Effect.forkIn(scope));
+  // A usage reading, demand or claim changed: peers long-polling here and servers hear of it.
+  yield* readings.changes.pipe(
+    Stream.runForEach(() =>
+      SubscriptionRef.update(revision, (value) => value + 1).pipe(Effect.andThen(wake)),
+    ),
+    Effect.forkIn(scope),
+  );
   yield* wake.pipe(Effect.repeat(Schedule.spaced(FALLBACK_INTERVAL)), Effect.forkIn(scope));
   yield* Queue.take(wakes).pipe(
     Effect.andThen(exchangeAll),

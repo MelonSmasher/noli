@@ -86,6 +86,8 @@ import * as HostProcess from "@noli/shared/HostProcess";
 const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("codex");
+// As Claude's: until one machine reads each fleet account, reads stay as far apart as probes were.
+const USAGE_READ_MIN_INTERVAL = Duration.minutes(5);
 
 export type CodexDriverEnv =
   | CodexAdapterV2DriverEnv
@@ -272,7 +274,12 @@ export const CodexDriver: ProviderDriver<
 
     const probe = Effect.zipWith(
       refreshAccess.pipe(
-        Effect.andThen(checkCodexProviderStatus(effectiveConfig, undefined, processEnv)),
+        // Limits are the usage read's alone, on its own schedule and only on the account's reader.
+        Effect.andThen(
+          checkCodexProviderStatus(effectiveConfig, undefined, processEnv, undefined, {
+            skipUsage: true,
+          }),
+        ),
         Effect.provideService(Scope.Scope, providerScope),
       ),
       currentCatalog,
@@ -330,6 +337,7 @@ export const CodexDriver: ProviderDriver<
         ),
       checkProvider,
       checkUsageLimits,
+      usageReads: { minInterval: USAGE_READ_MIN_INTERVAL },
     }).pipe(
       Effect.mapError(
         (cause) =>
