@@ -364,8 +364,9 @@ const make = Effect.gen(function* () {
     );
   };
 
-  // A server that did not answer is asked again sooner than the fallback, each time after twice
-  // as long: after a start its route needs some seconds, and until then it would read as offline.
+  // A server that did not answer is asked again as soon as any request reaches it, and failing
+  // that sooner than the fallback, each time after twice as long: after a start its route needs
+  // some seconds, and nothing else may dial it on a machine with no client open.
   let retryMs = Duration.toMillis(RETRY_DELAY);
   let retrying = false;
   const retryUnreachable = Effect.suspend(() => {
@@ -388,8 +389,25 @@ const make = Effect.gen(function* () {
     );
   });
 
+  // A server another request reaches while a pass runs is asked again after the pass if it is
+  // still unreachable: the pass may have tried it before that request got through.
+  let exchanging = false;
+  const reachedDuringPass = new Set<string>();
+  const onReached = (instanceId: string) =>
+    Effect.suspend(() => {
+      if (exchanging) {
+        reachedDuringPass.add(instanceId);
+        return Effect.void;
+      }
+      return states.get(serverTransport(instanceId))?.problem === "unreachable"
+        ? wake
+        : Effect.void;
+    });
+
   const exchangeAll = exchangeLock.withPermits(1)(
     Effect.gen(function* () {
+      exchanging = true;
+      reachedDuringPass.clear();
       // Ledger rows wait for the next exchange; usage is not worth a wake of its own.
       const published = yield* usage.publishPending.pipe(
         Effect.catchCause((cause) =>
@@ -404,9 +422,15 @@ const make = Effect.gen(function* () {
           state.watcher = yield* watchServer(state).pipe(Effect.forkIn(scope));
         }
       }
-      yield* retryUnreachable;
+      exchanging = false;
+      const missed = [...reachedDuringPass].some(
+        (instanceId) => states.get(serverTransport(instanceId))?.problem === "unreachable",
+      );
+      reachedDuringPass.clear();
+      if (missed) yield* wake;
+      else yield* retryUnreachable;
       yield* publishStatus;
-    }),
+    }).pipe(Effect.ensuring(Effect.sync(() => (exchanging = false)))),
   );
 
   const serve: FleetSync["Service"]["serve"] = Effect.fn("FleetSync.serve")(
@@ -496,6 +520,7 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkIn(scope),
   );
+  yield* transport.reached.pipe(Stream.runForEach(onReached), Effect.forkIn(scope));
   yield* wake.pipe(Effect.repeat(Schedule.spaced(FALLBACK_INTERVAL)), Effect.forkIn(scope));
   yield* Queue.take(wakes).pipe(
     Effect.andThen(exchangeAll),

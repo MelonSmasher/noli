@@ -243,7 +243,10 @@ const make = Effect.gen(function* () {
           pairedServers = servers;
           runFork(ssh.prune);
         }
-        return SubscriptionRef.set(latest, { seq, status: toStatus(helper) });
+        const next = toStatus(helper);
+        return presence
+          .discovered(next, false)
+          .pipe(Effect.andThen(SubscriptionRef.set(latest, { seq, status: next })));
       }),
     );
   const follow = Effect.gen(function* () {
@@ -318,7 +321,9 @@ const make = Effect.gen(function* () {
       case "disconnect":
         return control.request({ op: "disconnect" });
       case "discover":
-        return control.request({ op: "discover" });
+        return control
+          .statusAfter({ op: "discover" })
+          .pipe(Effect.tap((helper) => presence.discovered(toStatus(helper), true)));
       case "startPairing":
         return control.startPairing(command.peerId);
       case "confirmPairing":
@@ -348,6 +353,7 @@ const make = Effect.gen(function* () {
       responseBytes: MESH_RESPONSE_LIMIT_BYTES,
       timeout: MESH_REQUEST_TIMEOUT,
     },
+    announce = true,
   ) =>
     control.dial(instanceId).pipe(
       Effect.mapError(MeshControl.toMeshError),
@@ -363,7 +369,7 @@ const make = Effect.gen(function* () {
                 }),
               ),
           }),
-          Effect.tap(() => presence.serverReached(instanceId)),
+          Effect.tap(() => presence.serverReached(instanceId, announce)),
           Effect.ensuring(Effect.sync(() => socket.destroy())),
         ),
       ),
@@ -480,7 +486,8 @@ const make = Effect.gen(function* () {
     }),
     openRoute,
     post: Effect.fn("Mesh.post")(function* (instanceId, path, body, limits) {
-      return yield* exchange(instanceId, "POST", path, body, limits);
+      // Fleet sync is the only caller: its own requests must not wake it again.
+      return yield* exchange(instanceId, "POST", path, body, limits, false);
     }),
     updateStatus: Effect.fn("Mesh.updateStatus")(function* (instanceId) {
       return yield* update(instanceId, "GET");

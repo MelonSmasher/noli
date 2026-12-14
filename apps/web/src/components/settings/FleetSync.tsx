@@ -34,7 +34,7 @@ function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
     case "recovering":
       return gt`It is recovering its shared settings.`;
     case "unreachable":
-      return gt`Offline. Settings sync once it is back.`;
+      return gt`Settings sync when it next answers.`;
     case "invalid":
       return gt`The last sync failed. It retries on the next change.`;
     case "not_member":

@@ -428,6 +428,46 @@ describe("MeshPresence", () => {
     ),
   );
 
+  it.effect("counts an answer since discovery last saw a server online as reachable", () =>
+    withRecord(({ open }) =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("5 seconds");
+        const presence = yield* open;
+        const peer = { peerId: "node-s", instanceId: SERVER, name: "Rack", paired: true };
+        const offline = status({ peers: [{ ...peer, online: false }] });
+        const reach = (current: MeshStatus) =>
+          presence.snapshot(current).pipe(Effect.map((snapshot) => snapshot.servers[0]?.reachable));
+
+        // Answered before the helper's first status arrived, which still held a pass from
+        // before the start: the answer wins.
+        yield* TestClock.adjust("1 second");
+        yield* presence.serverReached(SERVER);
+        yield* TestClock.adjust("1 second");
+        yield* presence.discovered(offline, false);
+        expect(yield* reach(offline)).toBe("online");
+
+        // Online, then gone in a later pass: an older answer no longer counts.
+        yield* presence.discovered(status({ peers: [{ ...peer, online: true }] }), false);
+        yield* TestClock.adjust("1 second");
+        yield* presence.discovered(offline, false);
+        expect(yield* reach(offline)).toBe("offline");
+
+        // A status that changed something else does not restart the count.
+        yield* TestClock.adjust("1 second");
+        yield* presence.serverReached(SERVER);
+        yield* TestClock.adjust("1 second");
+        const unrelated = status({ peers: [{ ...peer, online: false }], name: "renamed" });
+        yield* presence.discovered(unrelated, false);
+        expect(yield* reach(unrelated)).toBe("online");
+
+        // A discovery pass run now that still does not find it: that answer is old news.
+        yield* TestClock.adjust("1 second");
+        yield* presence.discovered(offline, true);
+        expect(yield* reach(offline)).toBe("offline");
+      }),
+    ),
+  );
+
   it.effect("publishes the whole snapshot after a burst settles, and only when it changed", () =>
     withRecord(({ open }) =>
       Effect.gen(function* () {

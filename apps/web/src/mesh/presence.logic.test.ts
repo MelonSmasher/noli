@@ -78,16 +78,22 @@ describe("meshTransportOnline", () => {
 
 describe("meshServerState", () => {
   it("gives offline one reason, and none before discovery found the server", () => {
-    expect(meshServerState(status(), BOX, "connected")).toBe("online");
-    expect(meshServerState(status({ state: "disabled" }), BOX, "offline")).toBe("mesh_off");
-    expect(meshServerState(status({ available: false }), BOX, null)).toBe("mesh_off");
+    expect(meshServerState(status(), null, BOX, "connected")).toBe("online");
+    expect(meshServerState(status({ state: "disabled" }), null, BOX, "offline")).toBe("mesh_off");
+    expect(meshServerState(status({ available: false }), null, BOX, null)).toBe("mesh_off");
     const silent = status({
       peers: [{ peerId: "peer-box", instanceId: BOX, name: "box", online: false, paired: true }],
     });
-    expect(meshServerState(silent, BOX, "unsupported")).toBe("not_answering");
-    expect(meshServerState(status(), BOX, "unsupported")).toBe("needs_update");
-    expect(meshServerState(status({ peers: [] }), BOX, "offline")).toBe("not_discovered");
-    expect(meshServerState(status(), BOX, "reconnecting")).toBe("connecting");
-    expect(meshServerState(status(), BOX, null)).toBe("connecting");
+    expect(meshServerState(silent, null, BOX, "unsupported")).toBe("not_answering");
+    // It answered after that discovery pass: not "not answering" beside "last answered just now".
+    const answered = {
+      controllers: [],
+      servers: [{ instanceId: BOX, reachable: "online", lastReachedMs: 1 } as const],
+    };
+    expect(meshServerState(silent, answered, BOX, null)).toBe("connecting");
+    expect(meshServerState(status(), null, BOX, "unsupported")).toBe("needs_update");
+    expect(meshServerState(status({ peers: [] }), null, BOX, "offline")).toBe("not_discovered");
+    expect(meshServerState(status(), null, BOX, "reconnecting")).toBe("connecting");
+    expect(meshServerState(status(), null, BOX, null)).toBe("connecting");
   });
 });

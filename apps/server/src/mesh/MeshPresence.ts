@@ -12,6 +12,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PubSub from "effect/PubSub";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -72,8 +73,10 @@ export class MeshPresence extends Context.Service<
     readonly disconnected: (controllerId: string) => Effect.Effect<void>;
     /** What its session request named. A request naming no kind keeps the kind named earlier. */
     readonly observe: (controllerId: string, info: MeshClientInfo) => Effect.Effect<void>;
-    /** A request to this paired server got an answer. */
-    readonly serverReached: (instanceId: string) => Effect.Effect<void>;
+    /** A request to this paired server got an answer; `announce` also tells `reached`. */
+    readonly serverReached: (instanceId: string, announce?: boolean) => Effect.Effect<void>;
+    /** Each paired server an announced request reached, as it is reached. */
+    readonly reached: Stream.Stream<string>;
     /** The admission revision, captured before a status read for `reconcile`. */
     readonly revision: Effect.Effect<number>;
     /**
@@ -81,6 +84,12 @@ export class MeshPresence extends Context.Service<
      * the status was read: a key admitted after it is kept, so a stale read never prunes it.
      */
     readonly reconcile: (status: MeshStatus, since: number) => Effect.Effect<void>;
+    /**
+     * The helper published `status`, `fresh` when a discovery pass just ran for it. Notes since
+     * when each paired server has not been online in discovery: one that answered after that is
+     * reachable, whatever that pass said. A fresh pass restarts the count for every such server.
+     */
+    readonly discovered: (status: MeshStatus, fresh: boolean) => Effect.Effect<void>;
     /** Every controller and paired server in `status`, in its order, with what was observed. */
     readonly snapshot: (status: MeshStatus) => Effect.Effect<MeshPresenceSnapshot>;
     /** Ticks after each change a snapshot could show. */
@@ -120,6 +129,12 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
   let revision = 0;
   const version = yield* SubscriptionRef.make(0);
   const changed = SubscriptionRef.update(version, (current) => current + 1);
+  const reachedHub = yield* PubSub.unbounded<string>();
+  // The helper's first status may hold a discovery pass from before this process started, so
+  // servers it lists as not online count from the start: an answer since then still wins.
+  const startedMs = yield* Clock.currentTimeMillis;
+  const notOnlineSince = new Map<string, number>();
+  let discoveredOnce = false;
 
   // Saves coalesce: one queued save writes every change made before it runs. The lock keeps
   // writes in order and lets shutdown wait for the one in flight.
@@ -224,7 +239,7 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
       return changed;
     });
 
-  const serverReached: MeshPresence["Service"]["serverReached"] = (instanceId) =>
+  const serverReached: MeshPresence["Service"]["serverReached"] = (instanceId, announce = true) =>
     Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.suspend(() => {
         if (!servers.has(instanceId) && servers.size >= MAX_ENTRIES) {
@@ -233,7 +248,9 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
         }
         servers.set(instanceId, now);
         save();
-        return changed;
+        return announce
+          ? PubSub.publish(reachedHub, instanceId).pipe(Effect.andThen(changed))
+          : changed;
       }),
     );
 
@@ -259,6 +276,31 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
       return changed;
     });
 
+  const discovered: MeshPresence["Service"]["discovered"] = (status, fresh) =>
+    Effect.flatMap(Clock.currentTimeMillis, (now) =>
+      Effect.suspend(() => {
+        if (!status.available || status.state !== "online") return Effect.void;
+        const since = fresh || discoveredOnce ? now : startedMs;
+        discoveredOnce = true;
+        const paired = new Set<string>();
+        let restarted = false;
+        for (const server of status.servers) {
+          paired.add(server.instanceId);
+          if (meshServerReach(status, server.instanceId) === "online") {
+            notOnlineSince.delete(server.instanceId);
+          } else if (fresh || !notOnlineSince.has(server.instanceId)) {
+            notOnlineSince.set(server.instanceId, since);
+            restarted = true;
+          }
+        }
+        for (const id of notOnlineSince.keys()) {
+          if (!paired.has(id)) notOnlineSince.delete(id);
+        }
+        // A fresh pass may leave the helper's status unchanged, so nothing else re-reads it.
+        return fresh && restarted ? changed : Effect.void;
+      }),
+    );
+
   const snapshot: MeshPresence["Service"]["snapshot"] = (status) =>
     Effect.sync(() => ({
       controllers: status.controllers.map((controller) => {
@@ -273,11 +315,20 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
           lastSeenMs: entry?.record.lastSeenMs ?? null,
         };
       }),
-      servers: status.servers.map((server) => ({
-        instanceId: server.instanceId,
-        reachable: meshServerReach(status, server.instanceId),
-        lastReachedMs: servers.get(server.instanceId) ?? null,
-      })),
+      servers: status.servers.map((server) => {
+        const reach = meshServerReach(status, server.instanceId);
+        const lastReachedMs = servers.get(server.instanceId) ?? null;
+        return {
+          instanceId: server.instanceId,
+          reachable:
+            (reach === "offline" || reach === "unknown") &&
+            lastReachedMs !== null &&
+            lastReachedMs > (notOnlineSince.get(server.instanceId) ?? startedMs)
+              ? "online"
+              : reach,
+          lastReachedMs,
+        };
+      }),
     }));
 
   // Shutdown settles the record: a save in flight finishes, controllers still connected are
@@ -305,8 +356,10 @@ export const make = Effect.fn("MeshPresence.make")(function* (file: string) {
     disconnected,
     observe,
     serverReached,
+    reached: Stream.fromPubSub(reachedHub),
     revision: Effect.sync(() => revision),
     reconcile,
+    discovered,
     snapshot,
     changes: SubscriptionRef.changes(version),
     flush,
