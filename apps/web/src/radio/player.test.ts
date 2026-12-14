@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
 
 import { PRESETS } from "./core";
-import { createPlayer, DICTATION_RECORDING_EVENT, type RadioPlayer } from "./player";
+import { DICTATION_RECORDING_EVENT } from "./dictation";
+import { createPlayer, type RadioPlayer } from "./player";
 
 class FakeAudio extends EventTarget {
   dataset: Record<string, string> = {};
@@ -50,8 +51,39 @@ class FakeChannel {
 }
 
 let now = 0;
+
+/** Plays scheduled ramps on the fake clock; a direct `value` write would step the gain. */
+class FakeParam {
+  events: { at: number; value: number; ramp: boolean }[] = [];
+  steps = 0;
+  get value() {
+    const time = now / 1000;
+    let last = { at: 0, value: 1 };
+    for (const event of this.events) {
+      if (event.at <= time) last = event;
+      else if (event.ramp)
+        return last.value + ((event.value - last.value) * (time - last.at)) / (event.at - last.at);
+      else break;
+    }
+    return last.value;
+  }
+  set value(value: number) {
+    this.steps++;
+    this.events = [{ at: 0, value, ramp: false }];
+  }
+  cancelScheduledValues(at: number) {
+    this.events = this.events.filter((event) => event.at < at);
+  }
+  setValueAtTime(value: number, at: number) {
+    this.events.push({ at, value, ramp: false });
+  }
+  linearRampToValueAtTime(value: number, at: number) {
+    this.events.push({ at, value, ramp: true });
+  }
+}
+
 let audio: FakeAudio;
-let gain: { value: number };
+let gain: FakeParam;
 let saved: Map<string, unknown>;
 const players: RadioPlayer[] = [];
 
@@ -82,6 +114,9 @@ beforeEach(() => {
       state = "running";
       sampleRate = 48_000;
       destination = {};
+      get currentTime() {
+        return now / 1000;
+      }
       createAnalyser() {
         return { ...node(), fftSize: 0, getFloatTimeDomainData() {} };
       }
@@ -89,7 +124,7 @@ beforeEach(() => {
         return node();
       }
       createGain() {
-        gain = { value: 1 };
+        gain = new FakeParam();
         return { ...node(), gain };
       }
       async resume() {}
@@ -128,9 +163,9 @@ const recording = (active: boolean) =>
   window.dispatchEvent(new CustomEvent(DICTATION_RECORDING_EVENT, { detail: active }));
 
 function advance(milliseconds: number) {
-  for (let elapsed = 0; elapsed < milliseconds; elapsed += 25) {
-    now += 25;
-    vi.advanceTimersByTime(25);
+  for (let elapsed = 0; elapsed < milliseconds; elapsed += 4) {
+    now += 4;
+    vi.advanceTimersByTime(4);
   }
 }
 
@@ -138,13 +173,18 @@ test.each([
   { output: "media element", metered: false },
   { output: "Web Audio", metered: true },
 ])(
-  "$output: capped ducking keeps playback live and fades back over three seconds",
+  "$output: capped ducking ramps down, keeps playback live and fades back over three seconds",
   async ({ metered }) => {
     const player = harness(metered);
     await player.play();
     expect(player.state().meterMode).toBe(metered ? "levels" : "activity");
     const level = () => (metered ? gain.value : audio.volume);
+    expect(level()).toBeCloseTo(0.7);
     recording(true);
+    expect(level()).toBeCloseTo(0.7);
+    advance(75);
+    expect(level()).toBeCloseTo(0.4, 1);
+    advance(75);
     expect(level()).toBeCloseTo(0.1);
     expect(audio.paused).toBe(false);
     expect(player.state().status).toBe("live");
@@ -153,17 +193,27 @@ test.each([
     recording(true);
     recording(false);
     advance(1500);
-    expect(level()).toBeCloseTo(0.4);
+    expect(level()).toBeCloseTo(0.4, 1);
+    // A duck mid-restore starts from where the restore reached, not from either end.
+    recording(true);
+    expect(level()).toBeCloseTo(0.4, 1);
+    advance(150);
+    expect(level()).toBeCloseTo(0.1);
+    recording(false);
+    advance(1500);
     recording(false);
     advance(1500);
     expect(level()).toBeCloseTo(0.7);
     expect(player.state().status).toBe("live");
     player.setVolume(25);
+    advance(40);
     recording(true);
+    advance(150);
     expect(level()).toBeCloseTo(0.05);
     recording(false);
     advance(3000);
     expect(level()).toBeCloseTo(0.25);
+    if (metered) expect(gain.steps).toBe(0);
   },
 );
 
@@ -171,13 +221,15 @@ test("recording interrupts restoration; user volume and mute override an in-flig
   const player = harness();
   await player.play();
   recording(true);
+  advance(150);
   recording(false);
   advance(1500);
-  expect(audio.volume).toBeCloseTo(0.4);
+  expect(audio.volume).toBeCloseTo(0.4, 1);
   recording(true);
   advance(3000);
   expect(audio.volume).toBeCloseTo(0.1);
   player.setVolume(30);
+  advance(40);
   expect(audio.volume).toBeCloseTo(0.06);
   recording(false);
   advance(500);
@@ -186,6 +238,7 @@ test("recording interrupts restoration; user volume and mute override an in-flig
   expect(audio.volume).toBe(0);
   expect(player.state().volume).toBe(0);
   player.mute();
+  advance(40);
   expect(audio.volume).toBeCloseTo(0.3);
   recording(true);
   recording(false);
@@ -200,6 +253,7 @@ test("station replacement stays ducked; finishing dictation cannot resume an int
   const player = harness();
   await player.play();
   recording(true);
+  advance(150);
   player.next();
   await Promise.resolve();
   expect(player.state().station.id).toBe(PRESETS[1]?.id);
