@@ -6,6 +6,6 @@ After=network-online.target
 [Service]
 Type=oneshot
 # The main checkout; adjust when installing.
-WorkingDirectory=%h/Developer/github.com/melonsmasher/noli
+WorkingDirectory=%h/path/to/noli
 ExecStart=/usr/bin/env bash -lc 'source .noli-prototype/env.sh && exec node scripts/upstream-sync.ts --rehearse latest'
 Nice=10

@@ -156,17 +156,22 @@ const renameTag = (tag: string): string => {
 };
 
 /** Step 6: merges `ref` into a new branch cut from staging in the sync worktree. */
+/** The next/sync-* branch the sync worktree holds: a sync someone is resolving. */
+const openSync = (): string | undefined => {
+  if (!NodeFS.existsSync(SYNC_TREE)) return undefined;
+  const current = NodeChildProcess.spawnSync("git", ["symbolic-ref", "-q", "HEAD"], {
+    cwd: SYNC_TREE,
+    encoding: "utf8",
+  }).stdout.trim();
+  return current.startsWith("refs/heads/next/sync-") ? current : undefined;
+};
+
 const mergeIntoBranch = (branch: string, ref: string, tag: string, rerere: boolean) => {
-  if (NodeFS.existsSync(SYNC_TREE)) {
-    const current = NodeChildProcess.spawnSync("git", ["symbolic-ref", "-q", "HEAD"], {
-      cwd: SYNC_TREE,
-      encoding: "utf8",
-    }).stdout.trim();
-    if (current.startsWith("refs/heads/next/sync-")) {
-      throw new Error(
-        `${SYNC_TREE} holds ${current}, a sync in progress; land it, then \`git checkout --detach\` there and delete the branch`,
-      );
-    }
+  const open = openSync();
+  if (open !== undefined) {
+    throw new Error(
+      `${SYNC_TREE} holds ${open}, a sync in progress; land it, then \`git checkout --detach\` there and delete the branch`,
+    );
   }
   if (gitSucceeds(["rev-parse", "-q", "--verify", `refs/heads/${branch}`])) {
     throw new Error(`branch ${branch} already exists; finish it or delete it first`);
@@ -329,18 +334,20 @@ const requirePromoted = (anyway: boolean) => {
 const syncStable = async (tag: string, options: { promote: boolean; anyway: boolean }) => {
   if (!isStableTag(tag)) throw new Error(`${tag} is not a stable tag (vX.Y.Z)`);
   fetchFork();
+  // Step 5 first, so that a stop leaves both upstream branches where they were.
+  if (options.promote) requirePromoted(options.anyway);
+  else say("--no-promote: not checking that staging is promoted");
   seedUpstreamBranches();
-  const tip = tagOf(STABLE);
-  if (tip === tag && !gitSucceeds(["rev-parse", "-q", "--verify", `${STABLE}^`])) {
-    throw new Error(`staging already holds ${tag}`);
-  }
-  // The next merge's base is the last rename; a squashed or unlanded sync would lose it.
   const renamedTag = tagOf(RENAMED);
-  if (renamedTag !== tag && !gitSucceeds(["merge-base", "--is-ancestor", RENAMED, STAGING])) {
+  const renamedLanded = gitSucceeds(["merge-base", "--is-ancestor", RENAMED, STAGING]);
+  if (renamedTag === tag && renamedLanded) throw new Error(`staging already holds ${tag}`);
+  // The next merge's base is the last rename; a squashed or unlanded sync would lose it.
+  if (renamedTag !== tag && !renamedLanded) {
     throw new Error(
-      `next/upstream-noli (${renamedTag}) is not in staging: land that sync with a merge commit first`,
+      `next/upstream-noli (${renamedTag}) is not in staging: land that sync with a merge commit (squashed or abandoned: see .noli-prototype/upstream/README.md)`,
     );
   }
+  const tip = tagOf(STABLE);
   const previous = tip === tag ? tagOf(`${STABLE}^`) : tip;
 
   // Step 2: import.
@@ -374,10 +381,6 @@ const syncStable = async (tag: string, options: { promote: boolean; anyway: bool
   let report: Report = buildReport(range);
   writeFile(reportPath, report.markdown);
   say(`report: ${reportPath}`);
-
-  // Step 5: promote what is waiting.
-  if (options.promote) requirePromoted(options.anyway);
-  else say("--no-promote: not checking that staging is promoted");
 
   // Step 6: merge, resolving only the two mechanical rules.
   const branch = `next/sync-${tag}`;
@@ -432,6 +435,12 @@ const rehearse = async (requested: string) => {
     tag = newest;
   }
   if (isStableTag(tag)) throw new Error(`${tag} is a stable tag; rehearse nightlies only`);
+  // A rehearsal resets the sync worktree; never under a sync being resolved there.
+  const open = openSync();
+  if (open !== undefined) {
+    say(`skipping the rehearsal: ${SYNC_TREE} holds ${open}, a sync in progress`);
+    return;
+  }
   fetchFork();
   seedUpstreamBranches();
   const previous = tagOf(STABLE);
