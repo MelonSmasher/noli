@@ -220,7 +220,10 @@ function UsageChartPlot({
   // The guide sits on the middle of the dot column under the pointer, the column the tooltip reads.
   const hoverGuideFraction = (fraction: number) => {
     const columns = sparklineColumnCount(size.width, size.height, CHART_ROWS);
-    if (columns <= 0) return (Math.floor(fraction * periods.length) + 0.5) / periods.length;
+    if (columns <= 0)
+      return (
+        (Math.min(periods.length - 1, Math.floor(fraction * periods.length)) + 0.5) / periods.length
+      );
     return (Math.min(columns - 1, Math.floor(fraction * columns)) + 0.5) / columns;
   };
   // The period the dot column under the pointer draws, from the same mapping the sparkline uses.
