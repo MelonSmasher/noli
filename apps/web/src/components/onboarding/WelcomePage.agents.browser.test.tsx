@@ -781,7 +781,8 @@ it("moves on to the sign-in once the install finishes", async () => {
   expect(state.startProviderAuth).not.toHaveBeenCalled();
   await act(async () =>
     setProviders([
-      agent("antigravity", "Antigravity", signedOut),
+      // Antigravity reports a missing sign-in as a warning.
+      agent("antigravity", "Antigravity", { ...signedOut, status: "warning" }),
       agent("claudeAgent", "Claude Code"),
     ]),
   );

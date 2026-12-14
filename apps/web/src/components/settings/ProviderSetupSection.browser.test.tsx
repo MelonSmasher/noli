@@ -84,7 +84,7 @@ const provider: ServerProvider = {
   installed: true,
   enabled: true,
   version: "test-version",
-  status: "error",
+  status: "warning",
   auth: { status: "unauthenticated" },
   checkedAt: "2026-09-02T00:00:00.000Z",
   models: [],

@@ -71,7 +71,7 @@ import {
   type AtomCommandResult,
 } from "@noli/client-runtime/state/runtime";
 import { readComposerImageBytes } from "./chat/composerAttachmentFiles";
-import { isProviderSetupFailure } from "./settings/providerStatus";
+import { isProviderSetupFailure } from "../onboarding/providerReadiness.logic";
 import { videoMimeType } from "@noli/shared/video";
 import {
   appendCodexArtifactTemplateUsePrompt,

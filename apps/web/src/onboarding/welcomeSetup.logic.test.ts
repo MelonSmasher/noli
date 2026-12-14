@@ -74,6 +74,12 @@ describe("welcomeSetupStep", () => {
     expect(step(unverified)).toBe("done");
     expect(step({ ...unverified, driver: ProviderDriverKind.make("claudeAgent") })).toBe("done");
     expect(step({ ...unverified, driver: ProviderDriverKind.make("antigravity") })).toBe("signIn");
+    // Antigravity reports a missing sign-in as a warning; an error is a setup failure to show.
+    const antigravity = ProviderDriverKind.make("antigravity");
+    expect(step({ ...signedOut, driver: antigravity, setup: CAN_SET_UP })).toBe("done");
+    expect(step({ ...signedOut, status: "warning", driver: antigravity, setup: CAN_SET_UP })).toBe(
+      "signIn",
+    );
     // Signed in from its home files with the binary gone: the installer.
     expect(step({ installed: false, status: "error", setup: CAN_SET_UP })).toBe("install");
   });
