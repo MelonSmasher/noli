@@ -648,7 +648,13 @@ const make = Effect.gen(function* () {
     yield* ensureKey(authority);
     const group = authority.group;
     // Logged once the transaction stands, so a rolled-back move is never reported.
-    let moved: { readonly from: string; readonly epoch: number } | undefined;
+    let moved:
+      | {
+          readonly cause: "sign-in" | "shared again";
+          readonly from: string;
+          readonly epoch: number;
+        }
+      | undefined;
     const sealed = yield* sql.withTransaction(
       Effect.gen(function* () {
         const now = yield* Clock.currentTimeMillis;
@@ -667,10 +673,13 @@ const make = Effect.gen(function* () {
             ...initialFleetLease(accountId, me, now),
             epoch: Math.max(lease.epoch, barrier.version.epoch) + 1,
           };
+          if (current !== undefined && current.holder !== me) {
+            moved = { cause: "shared again", from: current.holder, epoch: lease.epoch };
+          }
         }
         // The newest sign-in is the one renewed: the holder could not renew it, so the lease moves.
         if (signedIn && lease.holder !== me && lease.epoch < Number.MAX_SAFE_INTEGER) {
-          moved = { from: lease.holder, epoch: lease.epoch + 1 };
+          moved = { cause: "sign-in", from: lease.holder, epoch: lease.epoch + 1 };
           lease = { ...lease, holder: me, epoch: lease.epoch + 1, grantedMs: now };
         }
         if (lease.holder !== me) return false;
@@ -694,7 +703,7 @@ const make = Effect.gen(function* () {
       }),
     );
     if (moved !== undefined) {
-      yield* Effect.logInfo("A sign-in here took over an account's refresh lease", {
+      yield* Effect.logInfo("This machine took over an account's refresh lease", {
         accountId,
         kind,
         ...moved,
@@ -1135,9 +1144,10 @@ const make = Effect.gen(function* () {
             }),
             Effect.ensuring(Effect.sync(() => credential.fill(0))),
           );
-          yield* Effect.logInfo("Took over an account's refresh lease", {
+          yield* Effect.logInfo("This machine took over an account's refresh lease", {
             accountId,
             kind,
+            cause: "takeover",
             from: lease.holder,
             epoch: claim.epoch,
           });
