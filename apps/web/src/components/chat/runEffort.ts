@@ -9,6 +9,7 @@ import {
 import { getDescriptorStringValue, isReasoningSelect } from "@noli/client-runtime/model-traits";
 import { REASONING_EFFORT_OPTION_IDS } from "@noli/client-runtime/state/thread-execution";
 import {
+  DEFAULT_VARIANT_CHOICE_ID,
   getProviderOptionCurrentLabel,
   getProviderOptionDescriptors,
   resolveSelectableModel,
@@ -22,7 +23,7 @@ type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 
 // Older servers offer Ultracode as a level. It changes the workflow, so it keeps its name.
 // Max, OpenAI's Persistent (its Max) and Ultra sit above the glyph's scale. Default and Auto leave
-// the level to the agent and the judge; neither is a step on the scale.
+// the level to the agent and the judge, as OpenCode's default variant does; none is a step.
 const NAMED_LEVELS = new Set([
   "ultracode",
   "max",
@@ -30,6 +31,7 @@ const NAMED_LEVELS = new Set([
   "default",
   "ultra",
   AUTO_EFFORT_CHOICE_ID,
+  DEFAULT_VARIANT_CHOICE_ID,
 ]);
 const OFF_LEVELS = new Set(["off", "none"]);
 // Longer scales show the level's name instead.
@@ -129,7 +131,12 @@ export function resolveRunEffort(run: EffortRun, entry: ProviderInstanceEntry): 
 /** How full the brain draws for a run's level; Default and unreadable levels leave it empty. */
 export function runEffortRank(effort: RunEffort | null): EffortRank {
   if (effort === null) return 0;
-  return resolveEffortGlyph(effort.descriptor, effort.current)?.rank ?? 0;
+  // A scale too short or long for the glyph still has its level's name.
+  return (
+    resolveEffortGlyph(effort.descriptor, effort.current)?.rank ??
+    effortRankForName(effort.current) ??
+    0
+  );
 }
 
 // Pi states its effort as `thinking`; Claude's boolean `thinking` is skipped as a non-string.

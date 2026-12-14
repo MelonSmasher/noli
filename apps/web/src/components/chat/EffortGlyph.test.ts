@@ -55,6 +55,12 @@ describe("resolveEffortGlyph", () => {
     expect(resolveEffortGlyph(auto, "auto")).toMatchObject({ rank: 0, special: "Auto" });
   });
 
+  it("keeps OpenCode's default variant off the scale, so its levels still rank by name", () => {
+    const opencode = descriptor(["noli:default", "low", "high", "max"]);
+    expect(resolveEffortGlyph(opencode, "high")).toMatchObject({ rank: 4, special: null });
+    expect(resolveEffortGlyph(opencode, "noli:default")).toMatchObject({ rank: 0 });
+  });
+
   it("ranks known levels by name on any scale, and spreads unknown names by position", () => {
     const ranks = (ids: ReadonlyArray<string>) =>
       ids.map((id) => resolveEffortGlyph(descriptor(ids), id)!.rank);
