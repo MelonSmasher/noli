@@ -219,8 +219,9 @@ it.effect("leaves an access-only record alone", () =>
 it.effect("takes the lease over from a reachable holder that lets this copy expire", () =>
   Effect.gen(function* () {
     const expiresAt = 3 * HOUR;
+    // After a restart: the stored group, before Mesh lists any member.
     const status = yield* SubscriptionRef.make<FleetSyncStatus>({
-      group: null,
+      group: "fleet",
       recovering: false,
       peers: [],
     });
@@ -238,7 +239,7 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
         },
       ],
     });
-    const readSolo = yield* Deferred.make<void>();
+    const readAlone = yield* Deferred.make<void>();
     const readSealed = yield* Deferred.make<void>();
     const claims: Array<Parameters<FleetSecretSync.FleetSecretSync["Service"]["takeOver"]>[1]> = [];
     const world = yield* makeWorld({
@@ -251,12 +252,12 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
             FleetSecretSync.FleetSecretSync,
             FleetSecretSync.FleetSecretSync.of({
               ...soloFleetSecretSync,
-              // As the real service: before the join, every account is this machine's to renew.
+              // As the real service: with no member listed, every account is this machine's.
               refreshRight: () =>
                 SubscriptionRef.get(status).pipe(
                   Effect.flatMap((current): Effect.Effect<FleetSecretSync.FleetRefreshRight> =>
-                    current.group === null
-                      ? Deferred.succeed(readSolo, undefined).pipe(Effect.as({ _tag: "Local" }))
+                    current.peers.length === 0
+                      ? Deferred.succeed(readAlone, undefined).pipe(Effect.as({ _tag: "Local" }))
                       : Effect.succeed(
                           claims.length > 0
                             ? { _tag: "Local" }
@@ -285,8 +286,8 @@ it.effect("takes the lease over from a reachable holder that lets this copy expi
     });
     yield* Effect.gen(function* () {
       yield* AccountRefresher.AccountRefresher;
-      // Started before the join: the access-only copy alone reads as nothing to renew.
-      yield* Deferred.await(readSolo);
+      // Started before the members: the access-only copy alone reads as nothing to renew.
+      yield* Deferred.await(readAlone);
       yield* SubscriptionRef.set(status, exchanged(1));
       yield* Deferred.await(readSealed);
       yield* TestClock.adjust(Duration.millis(expiresAt - 2 * 60_000));
