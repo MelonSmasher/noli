@@ -32,6 +32,7 @@ import {
   sparklineBucket,
   sparklineColumnCount,
   sparklineLevels,
+  sparklinePeriods,
 } from "./meter";
 import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
 import { svgMarkup, type SvgNode } from "./svg";
@@ -258,9 +259,18 @@ describe("braille meter", () => {
   });
 
   it("keeps every sparkline peak when values outnumber columns, and gaps values when there is room", () => {
-    expect(sparklineLevels([0, 10, 0, 0, 0, 40, 0, 0], 4, 4, 40)).toEqual([1, 0, 4, 0]);
-    expect(sparklineLevels([20, 40], 6, 4, 40, true)).toEqual([2, 2, 0, 4, 4, 0]);
-    expect(sparklineLevels([5], 2, 4, 0)).toEqual([0, 0]);
+    const levels = (values: number[], columns: number, max: number) =>
+      sparklineLevels(values, sparklinePeriods([values], columns), 4, max);
+    expect(levels([0, 10, 0, 0, 0, 40, 0, 0], 4, 40)).toEqual([1, 0, 4, 0]);
+    expect(levels([20, 40], 6, 40)).toEqual([2, 2, 0, 4, 4, 0]);
+    expect(levels([5], 2, 0)).toEqual([0, 0]);
+    // A compressed column shows one period for every series: the one the hover reports.
+    const providers = [
+      [100, 0],
+      [0, 80],
+    ];
+    expect(sparklinePeriods(providers, 1)).toEqual([0]);
+    expect(providers.map((values) => sparklineLevels(values, [0], 4, 100))).toEqual([[4], [0]]);
     // The chart's hover reads the same buckets the columns draw.
     expect(sparklineBucket(1, 4, 8)).toEqual([2, 4]);
     expect(sparklineBucket(3, 6, 2)).toEqual([1, 2]);

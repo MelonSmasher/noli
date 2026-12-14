@@ -5,6 +5,7 @@ import {
   SPARKLINE_DOT_RATIO,
   sparklineColumnCount,
   sparklineLevels,
+  sparklinePeriods,
 } from "~/brand/meter";
 
 export interface SparklineSeries {
@@ -40,8 +41,10 @@ export function BrailleSparkline({
   const columns = sparklineColumnCount(width, height, rows);
   const pitchX = width / columns;
   const radius = Math.min(pitchX / SPARKLINE_COLUMN_RATIO, pitchY) * SPARKLINE_DOT_RATIO;
-  const count = Math.max(0, ...series.map((entry) => entry.values.length));
-  const gap = count > 0 && columns / count >= 3;
+  const periods = sparklinePeriods(
+    series.map((entry) => entry.values),
+    columns,
+  );
   const pattern = (key: string, fill: string) => (
     <pattern
       key={key}
@@ -61,7 +64,7 @@ export function BrailleSparkline({
   );
   const runsBySeries = series.map((entry) => {
     const runs: { start: number; length: number; level: number }[] = [];
-    sparklineLevels(entry.values, columns, rows, max, gap).forEach((level, column) => {
+    sparklineLevels(entry.values, periods, rows, max).forEach((level, column) => {
       const last = runs.at(-1);
       if (level === 0) return;
       if (last && last.level === level && last.start + last.length === column) last.length++;

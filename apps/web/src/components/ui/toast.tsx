@@ -108,12 +108,12 @@ function noteToastTimerRestart(event: ToastManagerEvent) {
  * from before the first render (and while the root error view replaces the providers), so hold
  * those until a provider listens.
  */
-function createBufferedToastManager(): BaseToastManager {
+function createBufferedToastManager(tracksTimers = false): BaseToastManager {
   const manager = Toast.createToastManager<ThreadToastData>();
   const listeners = new Set<ToastManagerListener>();
   const pending: ToastManagerEvent[] = [];
   manager[" subscribe"]((event) => {
-    noteToastTimerRestart(event);
+    if (tracksTimers) noteToastTimerRestart(event);
     if (listeners.size === 0) {
       pending.push(event);
       return;
@@ -132,7 +132,8 @@ function createBufferedToastManager(): BaseToastManager {
   };
 }
 
-const toastManager = createBufferedToastManager();
+// Only ordinary toasts draw a countdown, so only their manager tracks timer restarts.
+const toastManager = createBufferedToastManager(true);
 const anchoredToastManager = createBufferedToastManager();
 type ToastId = ReturnType<typeof toastManager.add>;
 const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>();

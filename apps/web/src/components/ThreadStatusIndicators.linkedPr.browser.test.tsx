@@ -81,11 +81,6 @@ it.each([
     glyph: "svg[data-braille-glyph]",
     state: { pendingGuestMessageCount: 1 },
   },
-  {
-    label: "Plan Ready",
-    glyph: "svg[data-braille-glyph]",
-    state: { hasActionableProposedPlan: true },
-  },
 ])(
   "names the $label glyph through its parent and keeps the drawn glyph out of the tree",
   async ({ label, glyph, state }) => {

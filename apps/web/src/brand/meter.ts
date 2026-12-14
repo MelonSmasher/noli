@@ -97,40 +97,56 @@ export const SPARKLINE_COLUMN_RATIO = COLUMN_PITCH / (BRAILLE_CELL.rows[1] - BRA
 export const SPARKLINE_DOT_RATIO =
   BRAILLE_CELL.radius / (BRAILLE_CELL.rows[1] - BRAILLE_CELL.rows[0]);
 
-/**
- * Lit dots per sparkline column for `values` spread over `columns` dot columns, `rows` high at
- * `max`. A column covering several values shows the highest, so no peak is lost; a column
- * covering a slice of one value repeats it. With `gap`, the last column of each value stays dark
- * to set the values apart. Any positive value lights at least one dot.
- */
 /** How many dot columns a sparkline of this size draws; the chart's hit testing uses it too. */
 export function sparklineColumnCount(width: number, height: number, rows: number): number {
   if (width <= 0 || height <= 0 || rows <= 0) return 0;
   return Math.max(1, Math.floor(width / ((height / rows) * SPARKLINE_COLUMN_RATIO)));
 }
 
-/** The values one dot column stands for, [start, end): the column draws their peak. */
+/** The periods one dot column stands for, [start, end). */
 export function sparklineBucket(column: number, columns: number, count: number): [number, number] {
   const start = Math.floor((column * count) / columns);
   return [start, Math.max(start + 1, Math.floor(((column + 1) * count) / columns))];
 }
 
+/**
+ * The one period each dot column draws, shared by the drawing and the chart's hover. A column
+ * covering several periods draws the one with the highest total across series, so every series
+ * in it shows the period the tooltip reports. When columns are plentiful (three or more per
+ * period) the last column of each period is a dark gap (null) to set periods apart.
+ */
+export function sparklinePeriods(
+  series: readonly (readonly number[])[],
+  columns: number,
+): (number | null)[] {
+  const count = Math.max(0, ...series.map((values) => values.length));
+  const gap = count > 0 && columns / count >= 3;
+  return Array.from({ length: columns }, (_, column) => {
+    if (count === 0) return null;
+    const [start, end] = sparklineBucket(column, columns, count);
+    if (gap && Math.floor(((column + 1) * count) / columns) > start) return null;
+    let period = start;
+    let peak = -1;
+    for (let index = start; index < Math.min(end, count); index++) {
+      const total = series.reduce((sum, values) => sum + (values[index] ?? 0), 0);
+      if (total > peak) {
+        period = index;
+        peak = total;
+      }
+    }
+    return period;
+  });
+}
+
+/** Lit dots per column for one series at the columns' periods, `rows` high at `max`. Any positive value lights at least one dot. */
 export function sparklineLevels(
   values: readonly number[],
-  columns: number,
+  periods: readonly (number | null)[],
   rows: number,
   max: number,
-  gap = false,
 ): number[] {
-  const count = values.length;
-  return Array.from({ length: columns }, (_, column) => {
-    if (count === 0 || max <= 0) return 0;
-    const [start, end] = sparklineBucket(column, columns, count);
-    if (gap && Math.floor(((column + 1) * count) / columns) > start) return 0;
-    let peak = 0;
-    for (let index = start; index < end && index < count; index++)
-      peak = Math.max(peak, values[index]!);
-    if (!(peak > 0)) return 0;
-    return Math.min(rows, Math.max(1, Math.round((peak / max) * rows)));
+  return periods.map((period) => {
+    const value = period === null || max <= 0 ? 0 : (values[period] ?? 0);
+    return value > 0 ? Math.min(rows, Math.max(1, Math.round((value / max) * rows))) : 0;
   });
 }

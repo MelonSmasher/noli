@@ -77,6 +77,8 @@ function runTrace(path: SVGPathElement, threadRef: ScopedThreadRef, state: Trace
   const onVisibility = () => {
     if (!visible()) {
       stop();
+      // A half-counted window must not inflate the first window after showing again.
+      pending = 0;
       if (reducedMotion?.matches) {
         state.levels = emptyTrace();
         path.setAttribute("d", tracePath(state.levels));

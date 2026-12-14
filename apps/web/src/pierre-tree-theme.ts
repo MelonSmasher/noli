@@ -21,6 +21,14 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   [data-truncate-marker] { display: none; }
   button[data-type='item'], button[data-type='item']::before { border-radius: 2px; }
   button[data-type='item']::before { outline-style: dotted !important; }
+  button[data-item-selected='true'] {
+    --trees-status-added: var(--instrument-lit-foreground);
+    --trees-status-modified: var(--instrument-lit-foreground);
+    --trees-status-deleted: var(--instrument-lit-foreground);
+    --trees-status-renamed: var(--instrument-lit-foreground);
+    --trees-status-untracked: var(--instrument-lit-foreground);
+    --trees-status-ignored: var(--instrument-lit-foreground);
+  }
   svg[data-icon-name='noli-tree-icon-loading'] { opacity: 0.6; }
   @media (forced-colors: active) {
     :host {
