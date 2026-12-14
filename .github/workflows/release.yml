@@ -28,6 +28,7 @@ jobs:
       version: ${{ steps.classify.outputs.version }}
       tag: ${{ steps.classify.outputs.tag }}
       release: ${{ steps.classify.outputs.release }}
+      tag_object: ${{ steps.annotated.outputs.object }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,6 +65,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # The publish job takes the release notes from the tag's message; refuse before any build.
       - name: Require an annotated tag with a message
+        id: annotated
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,11 +79,18 @@ jobs:
             echo "$GITHUB_REF_NAME is a lightweight tag; push an annotated tag whose message is the release notes" >&2
             exit 1
           fi
-          message=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$(jq -r .object.sha <<< "$ref")" --jq "$NOTES_JQ")
+          object=$(jq -r .object.sha <<< "$ref")
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$object")
+          if [[ $(jq -r .object.sha <<< "$tag") != "$GITHUB_SHA" ]]; then
+            echo "$GITHUB_REF_NAME no longer points at $GITHUB_SHA, the commit this run builds" >&2
+            exit 1
+          fi
+          message=$(jq -r "$NOTES_JQ" <<< "$tag")
           if [[ -z "${message//[[:space:]]/}" ]]; then
             echo "$GITHUB_REF_NAME has an empty message; it becomes the release notes" >&2
             exit 1
           fi
+          echo "object=$object" >> "$GITHUB_OUTPUT"
 
   linux:
     name: Build and qualify (Linux x64)
@@ -657,12 +666,16 @@ jobs:
       - name: Create the draft and upload exactly the listed files
         env:
           NOTES_JQ: *notes-jq
+          TAG_OBJECT: ${{ needs.version.outputs.tag_object }}
         run: |
           { cat "$RUNNER_TEMP/release.list"; echo SHA256SUMS; } | LC_ALL=C sort > "$RUNNER_TEMP/publish.list"
-          # The tag's message is the release notes (the Version job requires one). gh refuses
+          # The notes are the message of the tag object the Version job checked. gh refuses
           # --notes-from-tag with --repo, and the checkout holds the tag without its message.
-          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)
-          gh api "repos/$GITHUB_REPOSITORY/git/tags/$object" --jq "$NOTES_JQ" > "$RUNNER_TEMP/notes.md"
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha) != "$TAG_OBJECT" ]]; then
+            echo "$TAG has moved since this run started; refusing to publish" >&2
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/tags/$TAG_OBJECT" --jq "$NOTES_JQ" > "$RUNNER_TEMP/notes.md"
           cd "$RUNNER_TEMP/release"
           diff "$RUNNER_TEMP/publish.list" <(find . -mindepth 1 -maxdepth 1 -printf '%P\n' | LC_ALL=C sort)
           mapfile -t files < "$RUNNER_TEMP/publish.list"

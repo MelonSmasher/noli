@@ -8,7 +8,6 @@ name: next promotion
 on:
   pull_request:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,6 +27,8 @@ jobs:
             runner: ubuntu-24.04
           - system: macOS arm64
             runner: macos-15
+    # Only this repository's staging promotes; the verdict refuses anything else.
+    if: github.head_ref == 'staging' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -60,7 +61,7 @@ jobs:
   verdict:
     # Required by main's ruleset (require-staging-batch). Never skip a PR's verdict.
     name: Staging batch verified
-    if: always() && github.event_name == 'pull_request'
+    if: always()
     needs: promote
     runs-on: ubuntu-24.04
     timeout-minutes: 5
