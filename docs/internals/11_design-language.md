@@ -51,7 +51,9 @@ Every braille shape is SVG dots on the shared cell in
 - `font-chrome` (JetBrains Mono, self-hosted) is for chrome: buttons, badges, keycaps, labels,
   paths, counters, clocks, crumbs, status and table headers. `text-chrome` (13px) is its default
   size, because mono runs about 15% wider than the sans. Never set it below 10px.
-- `--font-sans` stays for prose, titles, messages and names (threads, projects, settings pages).
+- `--font-sans` stays for prose, titles, messages and names (threads, projects, settings pages,
+  file names in the narrow file tree, where mono would truncate them). Full paths, such as diff file
+  headers, are chrome.
 - `--font-mono` stays the code font that the diff viewer and terminal follow. It is a separate
   token from `--font-chrome`, so a user's code font never changes the chrome.
 
