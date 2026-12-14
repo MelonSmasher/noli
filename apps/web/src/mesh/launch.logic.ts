@@ -52,3 +52,27 @@ export function pairedMachinesShown(input: {
     )
   );
 }
+
+/**
+ * Resolves once `subscribe` reports true, or after `capMs`, with a release that ends the
+ * subscription. The caller renders first, then releases, so what it waited for stays mounted.
+ */
+export function waitUntilShown(
+  subscribe: (onChange: (shown: boolean) => void) => () => void,
+  capMs: number,
+): Promise<() => void> {
+  return new Promise((resolve) => {
+    let unsubscribe: (() => void) | undefined;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(() => unsubscribe?.());
+    };
+    const timer = setTimeout(finish, capMs);
+    unsubscribe = subscribe((shown) => {
+      if (shown) finish();
+    });
+  });
+}

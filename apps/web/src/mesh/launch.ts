@@ -4,7 +4,7 @@ import { Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { allEnvironmentShellsBootstrappedAtom } from "../state/shell";
-import { pairedMachinesShown, waitsForLaunchServers } from "./launch.logic";
+import { pairedMachinesShown, waitsForLaunchServers, waitUntilShown } from "./launch.logic";
 import { launchMeshServersAtom, readLaunchMeshServers } from "./launchServers";
 
 /** The longest a launch holds the splash for paired machines. */
@@ -34,22 +34,8 @@ export function whenPairedMachinesShown(): Promise<() => void> {
   if (navigator.onLine === false || !waitsForLaunchServers(readLaunchMeshServers())) {
     return Promise.resolve(() => {});
   }
-  return new Promise((resolve) => {
-    let unsubscribe: (() => void) | undefined;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(() => unsubscribe?.());
-    };
-    const timer = setTimeout(finish, LAUNCH_WAIT_MS);
-    unsubscribe = appAtomRegistry.subscribe(
-      pairedMachinesShownAtom,
-      (shown) => {
-        if (shown) finish();
-      },
-      { immediate: true },
-    );
-  });
+  return waitUntilShown(
+    (onChange) => appAtomRegistry.subscribe(pairedMachinesShownAtom, onChange, { immediate: true }),
+    LAUNCH_WAIT_MS,
+  );
 }

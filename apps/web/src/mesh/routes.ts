@@ -18,6 +18,7 @@ import {
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
@@ -29,12 +30,7 @@ import { FetchHttpClient, type HttpClient } from "effect/http";
 
 import * as MeshApi from "./api";
 import { updateLaunchMeshServers } from "./launchServers";
-import {
-  keepLaunchServers,
-  type LaunchMeshServers,
-  NO_LAUNCH_MESH_SERVERS,
-  rememberLaunchServer,
-} from "./launch.logic";
+import { keepLaunchServers, type LaunchMeshServers, rememberLaunchServer } from "./launch.logic";
 
 export interface OpenedMeshRoute {
   readonly registration: BearerConnectionRegistration;
@@ -101,9 +97,9 @@ const loadMeshConnectionRegistration = Effect.fn("web.meshRoutes.loadRegistratio
 // The status long poll answers at least every 25 s, so a due route is reopened then.
 const MESH_ROUTE_REFRESH_MS = 20_000;
 /**
- * How long a server is retried after the helper comes online or the server becomes reachable.
- * The helper lists every paired server offline until its first discovery pass (up to 8 s), but
- * dials one as soon as it is in the netmap.
+ * How long a server is retried after the helper comes online or lists the server online. A
+ * paired server reads offline until a discovery pass reaches it, and can join the netmap a moment
+ * after the helper is online; the helper dials it as soon as it is in the netmap.
  */
 const MESH_ROUTE_BURST_MS = 8_000;
 const MESH_ROUTE_BURST_RETRY_MIN_MS = 250;
@@ -147,6 +143,10 @@ const registrationsOf = (routes: ReadonlyMap<string, MeshRouteEntry>) =>
 
 interface Opening {
   fiber?: Fiber.Fiber<void>;
+  /** Retried until then; a burst a status extends while it runs. Undefined for one attempt. */
+  burstUntil: number | undefined;
+  /** Ends the current wait between retries, when the server becomes reachable meanwhile. */
+  wake: Deferred.Deferred<void> | undefined;
 }
 
 /**
@@ -168,10 +168,9 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
   const setRoute = (instanceId: string, entry: MeshRouteEntry) =>
     SubscriptionRef.update(routes, (current) => new Map(current).set(instanceId, entry));
 
-  /** Opens one server's route; a burst (`burstUntil`) retries until that time. */
+  /** Opens one server's route, retrying until the attempt's `burstUntil`. */
   const open = Effect.fn("web.meshRoutes.open")(function* (
     server: MeshPairedServer,
-    burstUntil: number | undefined,
     attempt: Opening,
   ) {
     const { instanceId } = server;
@@ -192,12 +191,15 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         return;
       }
       const denied = deniedByServer(result.cause);
-      if (denied) {
-        yield* source.updateLaunchServers((current) =>
-          keepLaunchServers(current, (id) => id !== instanceId),
-        );
-      }
+      const burstUntil = attempt.burstUntil;
       if (denied || burstUntil === undefined || nowEpochMs + retryMs > burstUntil) {
+        // A machine that refused this device, or did not answer a whole burst, is not waited
+        // for at the next launch; it is remembered again when its route opens.
+        if (denied || burstUntil !== undefined) {
+          yield* source.updateLaunchServers((current) =>
+            keepLaunchServers(current, (id) => id !== instanceId),
+          );
+        }
         // A failed reopen keeps the route it had until the next one is due.
         if (cached !== undefined) {
           yield* setRoute(instanceId, {
@@ -207,7 +209,12 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         }
         return;
       }
-      yield* Effect.sleep(retryMs);
+      const wake = yield* Deferred.make<void>();
+      attempt.wake = wake;
+      yield* Deferred.await(wake).pipe(
+        Effect.timeoutOrElse({ duration: retryMs, orElse: () => Effect.void }),
+      );
+      attempt.wake = undefined;
       retryMs = Math.min(retryMs * 2, MESH_ROUTE_BURST_RETRY_MAX_MS);
     }
   });
@@ -216,9 +223,9 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     server: MeshPairedServer,
     burstUntil: number | undefined,
   ) {
-    const attempt: Opening = {};
+    const attempt: Opening = { burstUntil, wake: undefined };
     opening.set(server.instanceId, attempt);
-    attempt.fiber = yield* open(server, burstUntil, attempt).pipe(
+    attempt.fiber = yield* open(server, attempt).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           if (opening.get(server.instanceId) === attempt) opening.delete(server.instanceId);
@@ -250,13 +257,10 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
         ? current
         : new Map([...current].filter(([instanceId]) => paired.has(instanceId))),
     );
-    // Mesh turned off leaves a launch nothing to wait for.
+    // A helper that is off, signed out or failed gives a launch nothing to wait for.
+    const canConnect = status.enabled && (status.state === "starting" || status.state === "online");
     yield* source.updateLaunchServers((current) =>
-      status.enabled
-        ? keepLaunchServers(current, (instanceId) => paired.has(instanceId))
-        : Object.keys(current).length === 0
-          ? current
-          : NO_LAUNCH_MESH_SERVERS,
+      keepLaunchServers(current, (instanceId) => canConnect && paired.has(instanceId)),
     );
     if (!helperOnline(status)) {
       previous = status;
@@ -264,16 +268,26 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     }
     const cameOnline = !helperOnline(previous);
     const nowEpochMs = yield* Clock.currentTimeMillis;
+    const burstUntil = nowEpochMs + MESH_ROUTE_BURST_MS;
     const current = yield* SubscriptionRef.get(routes);
     for (const server of status.servers) {
       const { instanceId } = server;
-      if (opening.has(instanceId)) continue;
+      // A paired server reads offline until a discovery pass reaches it, but the helper dials
+      // it as soon as it is in the netmap.
+      const burst =
+        cameOnline || (listedOnline(status, instanceId) && !listedOnline(previous, instanceId));
+      const attempt = opening.get(instanceId);
+      if (attempt !== undefined) {
+        if (burst) {
+          attempt.burstUntil = Math.max(attempt.burstUntil ?? 0, burstUntil);
+          if (attempt.wake !== undefined) yield* Deferred.succeed(attempt.wake, undefined);
+        }
+        continue;
+      }
       const cached = current.get(instanceId);
       if (cached !== undefined && nowEpochMs < cached.refreshAtEpochMs) continue;
-      // At load the helper lists every paired server offline until its first discovery pass,
-      // but it dials one as soon as the server is in its netmap.
-      if (cameOnline || (listedOnline(status, instanceId) && !listedOnline(previous, instanceId))) {
-        yield* start(server, nowEpochMs + MESH_ROUTE_BURST_MS);
+      if (burst) {
+        yield* start(server, burstUntil);
       } else if (meshServerReach(status, instanceId) !== "offline") {
         yield* start(server, undefined);
       }
@@ -287,6 +301,8 @@ export const makeMeshRouteFollower = Effect.fn("web.meshRoutes.follow")(function
     while (true) {
       const update = yield* Effect.exit(source.waitStatus(afterSeq));
       if (Exit.isFailure(update)) {
+        // An open in flight would write its old route back after this.
+        yield* stop(() => false);
         // This machine's server may have restarted with new forward ports: reopen every route.
         yield* SubscriptionRef.update(
           routes,

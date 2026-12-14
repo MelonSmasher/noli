@@ -16,13 +16,17 @@ import { FetchHttpClient } from "effect/http";
 import type { LaunchMeshServers } from "./launch.logic";
 import { makeMeshRouteFollower, type MeshRouteSource } from "./routes";
 
-// What the helper reports at load: every paired server offline until its first discovery pass.
-const statusAtLoad = (...instanceIds: ReadonlyArray<string>): MeshStatusUpdate => ({
-  seq: 1,
+// What the helper reports: at load every paired server reads offline until discovery reaches it.
+const helperStatus = (
+  seq: number,
+  { online = false, state = "online" }: { readonly online?: boolean; readonly state?: string },
+  ...instanceIds: ReadonlyArray<string>
+): MeshStatusUpdate => ({
+  seq,
   status: {
     available: true,
     enabled: true,
-    state: "online",
+    state,
     authUrl: null,
     error: null,
     instanceId: "this-machine",
@@ -31,7 +35,7 @@ const statusAtLoad = (...instanceIds: ReadonlyArray<string>): MeshStatusUpdate =
       peerId: `peer-${instanceId}`,
       instanceId,
       name: instanceId,
-      online: false,
+      online,
       paired: true,
     })),
     servers: instanceIds.map((instanceId) => ({
@@ -43,6 +47,7 @@ const statusAtLoad = (...instanceIds: ReadonlyArray<string>): MeshStatusUpdate =
     pairings: [],
   } satisfies MeshStatus,
 });
+const statusAtLoad = (...instanceIds: ReadonlyArray<string>) => helperStatus(1, {}, ...instanceIds);
 
 const opened = (instanceId: string) => ({
   registration: new BearerConnectionRegistration({
@@ -147,7 +152,43 @@ describe("Mesh route follower", () => {
 
       expect(helper.dialledAt.get("off")).toEqual([0, 250, 750, 1_750, 3_750, 7_750]);
       expect(helper.dialledAt.get("revoked")).toEqual([0]);
-      expect(helper.state.launch).toEqual({ off: {} });
+      // Neither holds the next launch's splash.
+      expect(helper.state.launch).toEqual({});
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+
+  it.effect("dials a waiting server again as soon as the helper lists it online", () =>
+    Effect.gen(function* () {
+      const helper = yield* fakeHelper((instanceId, attempt) =>
+        attempt < 3 ? Effect.fail(notInNetmapYet) : Effect.succeed(opened(instanceId)),
+      );
+      yield* Queue.offer(helper.updates, statusAtLoad("box"));
+      yield* Queue.take(helper.dials);
+      // Failed at 0, 250 and 750 ms; the next retry would be at 1750 ms.
+      yield* TestClock.adjust("1 second");
+      yield* Queue.offer(helper.updates, helperStatus(2, { online: true }, "box"));
+
+      yield* helper.routed("box");
+      expect(helper.dialledAt.get("box")).toEqual([0, 250, 750, 1_000]);
+    }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
+  );
+
+  it.effect("stops dialling when the helper goes offline or forgets the server", () =>
+    Effect.gen(function* () {
+      const stopped = yield* Queue.unbounded<string>();
+      const helper = yield* fakeHelper((instanceId) =>
+        Effect.never.pipe(Effect.onInterrupt(() => Queue.offer(stopped, instanceId))),
+      );
+      yield* Queue.offer(helper.updates, statusAtLoad("box"));
+      yield* Queue.take(helper.dials);
+      yield* Queue.offer(helper.updates, helperStatus(2, { state: "needs_login" }, "box"));
+      expect(yield* Queue.take(stopped)).toBe("box");
+
+      yield* Queue.offer(helper.updates, helperStatus(3, {}, "box"));
+      yield* Queue.take(helper.dials);
+      yield* Queue.offer(helper.updates, helperStatus(4, {}));
+      expect(yield* Queue.take(stopped)).toBe("box");
+      expect(yield* helper.follower.registrations).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
   );
 });

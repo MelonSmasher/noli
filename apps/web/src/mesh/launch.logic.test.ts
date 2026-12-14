@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   type LaunchMeshServers,
   pairedMachinesShown,
   rememberLaunchServer,
   waitsForLaunchServers,
+  waitUntilShown,
 } from "./launch.logic";
 
 describe("a launch waiting for paired machines", () => {
@@ -29,5 +30,32 @@ describe("a launch waiting for paired machines", () => {
     const servers = rememberLaunchServer({}, "box", undefined);
     expect(JSON.parse(JSON.stringify(servers))).toEqual({ box: {} });
     expect(rememberLaunchServer(servers, "box", undefined)).toBe(servers);
+  });
+});
+
+describe("the launch wait", () => {
+  it("releases when the paired machines show, and at the cap when they never do", async () => {
+    vi.useFakeTimers();
+    try {
+      let report: (shown: boolean) => void = () => {};
+      const unsubscribe = vi.fn();
+      const shown = waitUntilShown((onChange) => {
+        report = onChange;
+        return unsubscribe;
+      }, 5_000);
+      report(false);
+      report(true);
+      const release = await shown;
+      expect(vi.getTimerCount()).toBe(0);
+      release();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+
+      const capped = waitUntilShown(() => () => {}, 5_000);
+      vi.advanceTimersByTime(5_000);
+      await capped;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
