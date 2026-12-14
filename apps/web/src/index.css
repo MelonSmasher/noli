@@ -106,7 +106,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
    * Compact UI geometry. Keep these values semantic so sidebar, palette,
    * tooltip, and toolbar controls cannot quietly drift apart.
    */
-  --control-radius: 0.5rem;
+  --control-radius: 2px;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
@@ -123,9 +123,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up), including the
      thread details card when it opens as a popover and the composer suggestion menu. */
   --z-sheet: 46;
-  --glass-blur: 12px;
-  --glass-opacity: 80%;
-  --glass-saturation: 1.14;
+  --glass-opacity: 85%;
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
@@ -160,8 +158,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
     --app-scrollbar-thumb: rgb(255 255 255 / 36%);
     --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
-    --glass-blur: 16px;
-    --glass-saturation: 1.08;
   }
 }
 
@@ -186,6 +182,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  /* Interface chrome that speaks for the machine: labels, paths, counters, keycaps and status.
+     Separate from --font-mono, which the diff viewer and terminal follow. Prose stays sans. */
+  --font-chrome:
+    "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
 }
 
 @theme inline {
@@ -304,12 +305,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   --color-sidebar-row-active: var(--contrast-sidebar-row-active);
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
+  /* Hard edges: 2px controls, 3px cards, 4px floating surfaces. The whole scale is fixed rather
+     than offset from --radius, so a rounded-2xl composer cannot drift back to a soft corner. */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 3px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+  --radius-4xl: 4px;
   @keyframes skeleton {
     /* The single loading-bar breath used by every skeleton: one opacity pulse
        per container, stepped so however many bars sit under it, the compositor
@@ -400,26 +405,32 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   }
 }
 
+/* Floating cards and controls over the conversation. Glass opacity (85-100%) is the one setting
+   that still reaches a surface: nothing in the app blurs what is behind it. */
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
 
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
-  }
+@utility floating-glass {
+  background: color-mix(in srgb, var(--popover) var(--glass-opacity), transparent);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--contrast-foreground) 14%, transparent),
+      var(--foreground) var(--appearance-contrast-border-boost)
+    );
+  box-shadow: var(--shadow-floating);
 }
 
 @utility alert-glass {
   --alert-glass-tint: transparent;
   background:
     linear-gradient(
-      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent),
-      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
+      color-mix(in srgb, var(--alert-glass-tint) 6%, transparent),
+      color-mix(in srgb, var(--alert-glass-tint) 6%, transparent)
     ),
-    color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    var(--background) !important;
+  border-inline-start: 2px solid var(--alert-glass-tint);
 
   &[data-variant="error"] {
     --alert-glass-tint: var(--destructive);
@@ -435,10 +446,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
   &[data-variant="warning"] {
     --alert-glass-tint: var(--warning);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
   }
 }
 
@@ -497,40 +504,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   text-decoration-color: var(--read-aloud-word);
 }
 
+/* Overlays are opaque, edged and dropped on a hard offset shadow; none of them blur. */
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  background: var(--popover);
   border-color: color-mix(
     in srgb,
-    color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+    color-mix(in srgb, var(--contrast-foreground) 14%, transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(
-      in srgb,
-      color-mix(in srgb, var(--color-white) 8%, transparent),
-      var(--foreground) var(--appearance-contrast-border-boost)
-    );
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
+  box-shadow: var(--shadow-floating);
 }
 
 @utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--background) 72%, transparent);
 
   @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
+    background: color-mix(in srgb, var(--background) 78%, transparent);
   }
 }
 
@@ -539,23 +528,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   @supports (color: oklch(from white l c h / 1)) {
     --dropdown-glass-surface: oklch(from var(--popover) l c h / 1);
   }
-  background: color-mix(
-    in srgb,
-    var(--dropdown-glass-surface) 18%,
-    color-mix(in srgb, var(--dropdown-glass-surface) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  backdrop-filter: blur(var(--glass-blur));
+  background: var(--dropdown-glass-surface);
   border: 1px solid
     color-mix(
       in srgb,
-      color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+      color-mix(in srgb, var(--contrast-foreground) 14%, transparent),
       var(--foreground) var(--appearance-contrast-border-boost)
     );
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--dropdown-glass-surface) !important;
-  }
+  box-shadow: var(--shadow-floating) !important;
 }
 
 @utility topbar-scroll-fade {
@@ -1042,7 +1022,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   [data-settings-page-scroll] div.settings-search-target-pulse,
   [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
     animation: settings-search-target-pulse 650ms ease-in-out 2;
-    border-radius: 0.75rem;
+    border-radius: 3px;
   }
 
   /* The pulse is the destination indicator; without it (reduced motion), the
@@ -1089,7 +1069,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
   .settings-slider::-webkit-slider-runnable-track {
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: linear-gradient(
       to right,
       var(--primary) 0 var(--settings-slider-fill-position),
@@ -1101,14 +1081,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
   .settings-slider::-moz-range-track {
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: color-mix(in srgb, var(--contrast-muted-foreground) 22%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-border) 55%, transparent);
   }
 
   .settings-slider::-moz-range-progress {
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: var(--primary);
   }
 
@@ -1118,7 +1098,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     height: 1rem;
     margin-top: -0.3125rem;
     border: 2px solid var(--primary);
-    border-radius: 9999px;
+    border-radius: 1px;
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
@@ -1130,7 +1110,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     width: 1rem;
     height: 1rem;
     border: 2px solid var(--primary);
-    border-radius: 9999px;
+    border-radius: 1px;
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
@@ -1227,7 +1207,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: 3px;
   --background: var(--color-zinc-25);
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
@@ -1508,6 +1488,73 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
 }
 
+/* Instruments: every lit dot, meter, clock, spinner and glow reads these tokens and nothing
+   else, so a theme recolours all of them at once. Standard mode (no theme) has its own values. */
+:root {
+  --instrument-lit: var(--primary);
+  --instrument-lit-foreground: var(--primary-foreground);
+  --instrument-focus: var(--ring);
+  --instrument-warn: var(--warning);
+  --instrument-hot: var(--error);
+  --instrument-dim: var(--muted-foreground);
+  --instrument-unlit: color-mix(in srgb, var(--foreground) 13%, transparent);
+  /* Glow strength, a multiplier: off in light, on in dark, and a theme's signal.glow wins. */
+  --glow: var(--app-theme-signal-glow, 0);
+  --shadow-floating:
+    4px 4px 0 color-mix(in srgb, var(--foreground) 9%, transparent), 0 1px 2px rgb(0 0 0 / 6%);
+
+  @variant dark {
+    --glow: var(--app-theme-signal-glow, 1);
+    --shadow-floating: 4px 4px 0 rgb(0 0 0 / 55%);
+  }
+}
+
+html[data-theme-id]:not([data-theme-id=""]) {
+  --instrument-lit: var(--app-theme-accent);
+  --instrument-lit-foreground: var(--app-theme-accent-foreground);
+  --instrument-focus: var(--app-theme-instrument-focus, var(--app-theme-focus));
+  --instrument-dim: var(--app-theme-text-muted);
+  --instrument-unlit: color-mix(in srgb, var(--app-theme-text) 13%, transparent);
+  /* Done, additions and info follow the theme's signal inks for this appearance, else today's. */
+  --success: var(--app-theme-signal-ok, var(--color-emerald-500));
+  --success-foreground: var(--app-theme-signal-ok-foreground, var(--color-emerald-700));
+  --info: var(--app-theme-signal-info, var(--color-blue-500));
+  --info-foreground: var(--app-theme-signal-info-foreground, var(--color-blue-700));
+
+  @variant dark {
+    --success-foreground: var(--app-theme-signal-ok-foreground, var(--color-emerald-400));
+    --info-foreground: var(--app-theme-signal-info-foreground, var(--color-blue-400));
+  }
+}
+
+/* Inverse video: the highlighted row of a menu or list is lit like a terminal selection, and a
+   checked row keeps a lit rule on its left edge. Unlayered so it outranks each item's own hover
+   fill; forced colors keep the system highlight. */
+@media not (forced-colors: active) {
+  :is(
+      [data-slot="menu-item"],
+      [data-slot="menu-checkbox-item"],
+      [data-slot="menu-radio-item"],
+      [data-slot="select-item"],
+      [data-slot="combobox-item"],
+      [data-slot="autocomplete-item"]
+    )[data-highlighted]:not([data-disabled]) {
+    --control-icon-color: currentColor;
+    background-color: var(--instrument-lit);
+    color: var(--instrument-lit-foreground);
+
+    & * {
+      color: inherit;
+      border-color: color-mix(in srgb, currentColor 35%, transparent);
+    }
+  }
+
+  :is([data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"])[data-checked],
+  :is([data-slot="select-item"], [data-slot="combobox-item"])[data-selected] {
+    box-shadow: inset 2px 0 0 var(--instrument-lit);
+  }
+}
+
 /* Theme-token dependency probes are restored synchronously, before paint. Keep
    transitions from observing the temporary sentinel color in between. */
 html[data-theme-token-probe],
@@ -1562,7 +1609,7 @@ html[data-theme-token-probe] *::after {
   overflow: hidden;
   padding: 0.2rem 0.45rem;
   border: 1px solid color-mix(in oklab, var(--ring) 48%, var(--contrast-border));
-  border-radius: 0.4rem;
+  border-radius: 2px;
   background: var(--popover);
   box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
   color: var(--contrast-popover-foreground);
@@ -2014,18 +2061,70 @@ code {
   -webkit-app-region: initial;
 }
 
+@layer base {
+  /* Nothing blurs what is behind it. This also neutralises backdrop-blur utilities arriving from
+     upstream, so they never cost a per-frame backdrop pass. Important declarations in this early
+     layer outrank every later layer. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* One focus mark everywhere: a 2px dotted rectangle inside the control, like a terminal's
+     cursor box, in a colour kept at 3:1 or better against the surface. Text fields keep their own
+     edge (an underline or the composer's focus edge), and popups take focus without a mark. */
+  :focus-visible:not(
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    textarea,
+    select,
+    [contenteditable="true"],
+    [contenteditable=""],
+    [role="textbox"],
+    [data-slot$="-popup"],
+    [data-slot="command-input"]
+  ) {
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+    outline: 2px dotted var(--instrument-focus) !important;
+    outline-offset: -2px !important;
+  }
+
+  ::selection {
+    background-color: var(--instrument-lit);
+    color: var(--instrument-lit-foreground);
+  }
+
+  /* Square terminals and mitred joins on every line icon; CSS outranks lucide's attributes. */
+  svg.lucide {
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+  }
+
+  /* Chromium ignores ::-webkit-scrollbar once scrollbar-color is set, so only other engines get it. */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-color: var(--app-scrollbar-thumb) transparent;
+    }
+  }
+}
+
 /* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops: https://webkit.org/b/324485 */
 :where(:not(iframe))::-webkit-scrollbar {
   width: var(--app-scrollbar-width);
 }
 
+/* A dotted rail with a square thumb. */
 :where(:not(iframe))::-webkit-scrollbar-track {
-  background: transparent;
+  background: radial-gradient(circle, var(--instrument-unlit) 1px, transparent 1.25px) center top /
+    var(--app-scrollbar-width) 4px repeat-y;
 }
 
 :where(:not(iframe))::-webkit-scrollbar-thumb {
   background: var(--app-scrollbar-thumb);
-  border-radius: 3px;
+  border-radius: 0;
 }
 
 :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
@@ -2331,7 +2430,7 @@ code {
   min-width: 1rem;
   align-items: center;
   justify-content: center;
-  border-radius: 0.25rem;
+  border-radius: 2px;
   text-decoration: none;
   font-size: 0.6875rem;
   font-weight: 600;
@@ -2339,7 +2438,7 @@ code {
 
 .chat-markdown :not(pre) > code {
   border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border-radius: 2px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
@@ -2361,7 +2460,7 @@ code {
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--contrast-border);
-  border-radius: 0.5rem;
+  border-radius: 3px;
   background: var(--muted);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
@@ -2379,7 +2478,7 @@ code {
 }
 
 .chat-markdown pre::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--app-scrollbar-thumb);
 }
 
@@ -2738,7 +2837,7 @@ code {
   font-family: var(--font-mono);
   font-size: 0.92em;
   background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
-  border-radius: 0.3em;
+  border-radius: 2px;
   padding: 0.05em 0.25em;
 }
 
@@ -2760,7 +2859,7 @@ code {
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;
-  border-radius: 6px;
+  border-radius: 2px;
 }
 
 .composer-tiptap .composer-chip-range-selected {
@@ -2771,7 +2870,7 @@ code {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 6px;
+  border-radius: 2px;
   background: Highlight;
   opacity: 0.3;
   pointer-events: none;
