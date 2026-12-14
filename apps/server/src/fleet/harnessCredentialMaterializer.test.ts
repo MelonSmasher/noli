@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   type AccountId,
+  type ProviderInstanceId,
   DEFAULT_SERVER_SETTINGS,
   FLEET_ACCOUNTS_DOMAIN,
   FLEET_SECRETS_DOMAIN,
@@ -10,6 +11,7 @@ import {
   accountIdOfInstance,
   accountInstanceId,
 } from "@noli/contracts";
+import type { ProviderInstance } from "@noli/provider-core/server/driver";
 import * as ProviderHost from "@noli/provider-core/server/ProviderHost";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -35,6 +37,7 @@ import { decodeCodexCredential, encodeCodexCredential } from "../provider/accoun
 import { codexExpiresAt } from "../provider/codexRefresh.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
@@ -105,6 +108,8 @@ interface Machine {
   readonly status: SubscriptionRef.SubscriptionRef<FleetSyncStatus>;
   /** Each refresh the vendor client ran here. */
   readonly refreshes: Array<AccountId>;
+  /** Each instance asked to check its sign-in again. */
+  readonly looks: Queue.Queue<ProviderInstanceId>;
 }
 
 /** A machine whose vendor client cannot renew (`renews: false`) stands for one that is down. */
@@ -119,6 +124,22 @@ const start = (transport: string, seed: number, renews = true) =>
       peers: [],
     });
     const refreshes: Array<AccountId> = [];
+    const looks = yield* Queue.unbounded<ProviderInstanceId>();
+    // Every instance still says "sign in", as one built before its sign-in arrived does.
+    const layerInstances = Layer.succeed(
+      ProviderInstanceRegistry.ProviderInstanceRegistry,
+      ProviderInstanceRegistry.ProviderInstanceRegistry.of({
+        getInstance: (instanceId) =>
+          Effect.succeed({
+            snapshot: { getSnapshot: Effect.succeed({ auth: { status: "unauthenticated" } }) },
+            refreshModels: () => Queue.offer(looks, instanceId).pipe(Effect.asVoid),
+          } as unknown as ProviderInstance),
+        listInstances: Effect.succeed([]),
+        listUnavailable: Effect.succeed([]),
+        streamChanges: Stream.empty,
+        subscribeChanges: Effect.die("unused"),
+      }),
+    );
 
     const layerVault = Layer.succeed(
       ServerSecretStore.ServerSecretStore,
@@ -250,6 +271,7 @@ const start = (transport: string, seed: number, renews = true) =>
       AccountRefresher.layerWith([codex]),
     ).pipe(
       Layer.provideMerge(layerHost),
+      Layer.provideMerge(layerInstances),
       Layer.provideMerge(layerFleetSync),
       Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(FetchHttpClient.layer))),
       Layer.provideMerge(
@@ -263,7 +285,7 @@ const start = (transport: string, seed: number, renews = true) =>
       Layer.provideMerge(layerPlatform),
     );
     const context = yield* Layer.build(layer).pipe(Effect.orDie);
-    return { transport, context, vault, writes, files, status, refreshes } satisfies Machine;
+    return { transport, context, vault, writes, files, status, refreshes, looks } satisfies Machine;
   });
 
 const service = <I extends MachineServices, S>(machine: Machine, key: Context.Key<I, S>) =>
@@ -438,6 +460,9 @@ it.effect(
         const authPath = codexAuthPath(b, codex);
         const tokenPath = yield* antigravityTokenPath(b, antigravity);
         yield* takeFiles(b, authPath, tokenPath);
+        // Only Antigravity holds "sign in" from when it was built, so only it is asked again.
+        assert.strictEqual(yield* Queue.take(b.looks), accountInstanceId(antigravity));
+        assert.strictEqual(yield* Queue.size(b.looks), 0);
 
         const auth = JSON.parse(Option.getOrThrow(yield* readFile(b, authPath)));
         assert.strictEqual(auth.tokens.access_token, accessToken("a-1", 3 * HOUR));

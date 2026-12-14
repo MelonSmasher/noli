@@ -22,6 +22,7 @@ import {
 } from "../provider/antigravitySignIn.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 import { ANTIGRAVITY_CREDENTIAL_NAMESPACE } from "../provider/ProviderCredentialStore.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { FleetSecretSync } from "./FleetSecretSync.ts";
 
 /** An account's Antigravity launch token file, in the profile its driver instance uses. */
@@ -38,6 +39,8 @@ export const accountAntigravityLaunchTokenPath = Effect.fn("accountAntigravityLa
 const make = Effect.gen(function* () {
   const secretSync = yield* FleetSecretSync;
   const host = yield* ProviderHost.ProviderHost;
+  const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+  const scope = yield* Effect.scope;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const digest = yield* Digest.Digest;
@@ -76,6 +79,20 @@ const make = Effect.gen(function* () {
           yield* accountAntigravityLaunchTokenPath(stateDir, accountId),
           token,
         );
+        // Built before its sign-in arrived, the driver says "sign in" until it runs once. Look
+        // again as the Providers refresh does; it starts the client, so later installs go on.
+        const instance = yield* registry.getInstance(accountInstanceId(accountId));
+        if (
+          instance?.refreshModels !== undefined &&
+          (yield* instance.snapshot.getSnapshot).auth.status === "unauthenticated"
+        ) {
+          yield* instance.refreshModels().pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not check an Antigravity sign-in that arrived", cause),
+            ),
+            Effect.forkIn(scope),
+          );
+        }
         return;
       }
       default:
