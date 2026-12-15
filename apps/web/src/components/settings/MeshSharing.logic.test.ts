@@ -101,8 +101,8 @@ describe("fleetPeerSharing", () => {
 
 describe("fixing sharing from the other machine", () => {
   it("names this machine and only the categories still waiting", () => {
-    expect(fleetShareCommand("4b64fd4b", ["fleet.secrets", "fleet.usage"])).toBe(
-      "noli mesh share 4b64fd4b --sign-ins on --usage on",
+    expect(fleetShareCommand("4b64fd4b".repeat(8), ["fleet.secrets", "fleet.usage"])).toBe(
+      "noli mesh share 4b64fd4b4b64 --sign-ins on --usage on",
     );
   });
 

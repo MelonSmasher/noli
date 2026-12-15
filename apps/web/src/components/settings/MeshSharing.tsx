@@ -151,7 +151,7 @@ export function MeshSharing({
       peerName === undefined ? null : (
         <p>
           {gt`Fix: on ${{ machine: peerName }}, turn on ${{ domains: new Intl.ListFormat(locale, { type: "conjunction" }).format(waiting) }} for ${{ thisMachine }} in Settings → Environments, or run:`}{" "}
-          <code className="select-all font-mono text-foreground">
+          <code className="mt-1 block w-fit select-all font-mono text-foreground">
             {fleetShareCommand(meshStatus.instanceId, waitingDomains)}
           </code>
         </p>

@@ -65,7 +65,8 @@ const SHARE_FLAGS: Partial<Record<FleetDomain, string>> = {
 export const fleetShareCommand = (thisMachineId: string, waiting: ReadonlyArray<FleetDomain>) =>
   [
     "noli mesh share",
-    thisMachineId,
+    // `mesh share` takes the one machine whose id starts with this; the full id only wraps.
+    thisMachineId.slice(0, 12),
     ...waiting.flatMap((domain) => SHARE_FLAGS[domain] ?? []),
   ].join(" ");
 

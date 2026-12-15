@@ -59,6 +59,7 @@ export function MeshMap({
     unknown: gt`not checked yet`,
     relayed: gt`reached through another machine`,
   };
+  const selfY = map.nodes.find((node) => node.kind === "self")?.y ?? 0;
   const nameOf = (id: string) => map.nodes.find((node) => node.id === id)?.name ?? id;
   const description = map.edges
     .map((edge) => `${nameOf(edge.from)} – ${nameOf(edge.to)}: ${stateLabels[edge.state]}`)
@@ -94,7 +95,10 @@ export function MeshMap({
         role="img"
         aria-label={gt`Mesh map as seen from ${{ machine: status.name }}, ${{ layer: layerLabels[layer] }}: ${{ links: description || gt`no links` }}`}
         viewBox={`0 0 ${map.width} ${map.height}`}
-        className="h-auto max-h-80 w-full text-muted-foreground"
+        // Drawn at its own size, so names keep one size as layers add machines.
+        width={map.width}
+        height={map.height}
+        className="mx-auto block h-auto max-w-full text-muted-foreground"
       >
         <defs>
           <marker
@@ -158,11 +162,14 @@ export function MeshMap({
               )}
               fill="currentColor"
             />
+            {/* Outside the ring, away from its links; the halo keeps a crossing link off the text. */}
             <text
               x={node.x}
-              y={node.kind === "self" ? node.y - 12 : node.y + 20}
+              y={node.kind === "self" || node.y < selfY ? node.y - 12 : node.y + 20}
               textAnchor="middle"
-              className="fill-current font-chrome text-3xs text-foreground"
+              strokeWidth={4}
+              strokeLinejoin="round"
+              className="fill-current stroke-background font-chrome text-3xs text-foreground [paint-order:stroke]"
             >
               {node.kind === "self" ? gt`${{ machine: node.name }} (this machine)` : node.name}
             </text>

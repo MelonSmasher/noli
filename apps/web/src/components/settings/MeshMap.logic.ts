@@ -49,7 +49,7 @@ export interface MeshMap {
 
 const SELF = "self";
 // Wide enough that names around the ring do not overlap as machines are added.
-const ringFor = (count: number) => Math.max(96, count * 16);
+const ringFor = (count: number) => Math.max(128, count * 20);
 const RELAY_STEP = 64;
 // Room for a centered name on each side, a label above this machine and names below the rest.
 const MARGIN_X = 104;
