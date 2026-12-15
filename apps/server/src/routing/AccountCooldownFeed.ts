@@ -32,7 +32,12 @@ export const layer = Layer.effectDiscard(
     const generations = new Map<AccountId, number>();
     const followCredentials = Stream.runForEach(accounts.changes, (list) =>
       Effect.forEach(
-        list,
+        // A removed account's generation goes with it.
+        (() => {
+          const present = new Set(list.map((account) => account.id));
+          for (const id of generations.keys()) if (!present.has(id)) generations.delete(id);
+          return list;
+        })(),
         (account) => {
           const previous = generations.get(account.id);
           generations.set(account.id, account.credentialGeneration);

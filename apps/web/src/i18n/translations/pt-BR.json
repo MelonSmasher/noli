@@ -16431,10 +16431,12 @@
   "4d3f4841355b39a1": "Compartilhar contas e configurações",
   "283395ed33f697dd": "Tudo é compartilhado nos dois sentidos.",
   "ed81b09955e87868": ["Aguardando aquela máquina também ativar ", ["domains"], "."],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Solução: em ",
     ["machine"],
-    ", ative-os para ",
+    ", ative ",
+    ["domains"],
+    " para ",
     ["thisMachine"],
     " em Configurações → Ambientes, ou execute:"
   ],

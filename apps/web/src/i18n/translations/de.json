@@ -16452,10 +16452,12 @@
     ["domains"],
     " ebenfalls einschaltet."
   ],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Lösung: Schalte auf ",
     ["machine"],
-    " unter Einstellungen → Umgebungen alles für ",
+    " unter Einstellungen → Umgebungen ",
+    ["domains"],
+    " für ",
     ["thisMachine"],
     " ein, oder führe dort aus:"
   ],

@@ -17794,10 +17794,12 @@
   "4d3f4841355b39a1": "Udostępniaj konta i ustawienia",
   "283395ed33f697dd": "Wszystko jest udostępniane w obie strony.",
   "ed81b09955e87868": ["Oczekiwanie, aż tamta maszyna też włączy: ", ["domains"], "."],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Rozwiązanie: na ",
     ["machine"],
-    " włącz je dla ",
+    " włącz ",
+    ["domains"],
+    " dla ",
     ["thisMachine"],
     " w Ustawienia → Środowiska albo uruchom:"
   ],

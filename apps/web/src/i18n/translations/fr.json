@@ -16472,10 +16472,12 @@
   "4d3f4841355b39a1": "Partager comptes et réglages",
   "283395ed33f697dd": "Tout est partagé dans les deux sens.",
   "ed81b09955e87868": ["En attente que cette machine active aussi ", ["domains"], "."],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Solution : sur ",
     ["machine"],
-    ", activez-les pour ",
+    ", activez ",
+    ["domains"],
+    " pour ",
     ["thisMachine"],
     " dans Paramètres → Environnements, ou exécutez :"
   ],

@@ -144,7 +144,7 @@ const usageRowOf = (origin: string, value: FleetUsageValue): FleetUsageRow => ({
  */
 export const sharedUsageOrigins = (sql: SqlClient.SqlClient) =>
   sql<{ readonly public_key: string }>`
-    SELECT p.public_key FROM peers p
+    SELECT DISTINCT p.public_key FROM peers p
     JOIN domain_grants g ON g.peer = p.transport
     WHERE g.domain = 'fleet.usage' AND g.revoked_ms IS NULL
   `.pipe(

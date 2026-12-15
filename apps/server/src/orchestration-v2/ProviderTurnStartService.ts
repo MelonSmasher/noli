@@ -292,8 +292,6 @@ const isProviderAdapterOpenSessionError = Schema.is(
 
 // Repeated starts on an account that is not signed in warn once in this long.
 const SIGN_IN_WARNING_INTERVAL_MS = 10 * 60 * 1000;
-// Keyed by provider instance, so bounded by the instances this machine has.
-const signInWarnedAt = new Map<string, number>();
 
 const SIGN_IN_REQUIRED_MESSAGE =
   "This account isn't signed in on this machine. Sign in to it in Settings → Providers.";
@@ -491,6 +489,8 @@ export const layer: Layer.Layer<
 > = Layer.effect(
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
+    // Keyed by provider instance, so bounded by the instances this machine has.
+    const signInWarnedAt = new Map<string, number>();
     const eventSink = yield* EventSink.EventSinkV2;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;

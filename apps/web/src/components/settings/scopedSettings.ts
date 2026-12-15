@@ -353,10 +353,12 @@ export function fleetWriteRoute(
     ),
   );
   const members = environments.flatMap((environment) => {
+    // Either transport of a machine paired both ways may be the one that syncs Settings.
     const author =
       environment.meshInstanceId === null
         ? undefined
-        : memberAuthors.get(`server.${environment.meshInstanceId}`);
+        : (memberAuthors.get(`server.${environment.meshInstanceId}`) ??
+          memberAuthors.get(`controller.${environment.meshInstanceId}`));
     return author === undefined ? [] : [{ environmentId: environment.environmentId, author }];
   });
   const receivers = new Map<string, ReadonlySet<EnvironmentId>>();
@@ -485,9 +487,16 @@ export function planScopedSettingsPatch(
                     )
                   : serverPatch;
               if (Object.keys(destination).length === 0) return [];
+              // Only a shared setting has a place to choose; a server that predates scoped
+              // writes still takes an edit of settings kept on that machine alone.
+              const placesShared = Object.keys(destination).some((key) =>
+                (FLEET_PORTABLE_SETTINGS as ReadonlyArray<string>).includes(key),
+              );
               const fleetScope =
                 scope.kind === "environment"
-                  ? ("machine" as const)
+                  ? placesShared
+                    ? ("machine" as const)
+                    : undefined
                   : options?.fleetRoute?.primaryEnvironmentId === environment.environmentId
                     ? ("fleet" as const)
                     : undefined;

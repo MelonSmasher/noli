@@ -526,8 +526,12 @@ const make = Effect.gen(function* () {
             ...changedFields,
             ...(requested ?? [])
               .filter(
+                // A field with parts kept on this machine (an MCP server's local secrets) is named
+                // by edits that change only those parts; it is placed only when its shared form
+                // changed, or the edit would pin this machine to its own copy of the list.
                 (name) =>
                   (PORTABLE_POLICY_FIELDS as ReadonlySet<string>).has(name) &&
+                  !(LOCAL_PART_POLICY_FIELDS as ReadonlySet<string>).has(name) &&
                   !changedFields.some((entry) => entry.field === `/${name}`),
               )
               .map((name) => ({ field: `/${name}`, value: afterRecord[name] })),

@@ -12,12 +12,14 @@ import * as Exit from "effect/Exit";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
 import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
+import RequeueOverlongUsage from "../fleet/Migrations/014_RequeueOverlongUsage.ts";
 import * as FleetSync from "../fleet/FleetSync.ts";
 import * as Prices from "../routing/prices.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -466,4 +468,35 @@ it.effect("shortens values past the usage limit so delegated-task turns still re
     // A raw value can never pass for a digest.
     assert.notEqual(yield* FleetUsage.fleetUsageText(value.turnId), value.turnId);
   }).pipe(Effect.provide(Digest.layerWebCrypto)),
+);
+
+it.effect("migration 014 queues again only the turns the old limits refused", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { sql } = yield* FleetDatabase.FleetDatabase;
+      const insert = (turnId: string, models: string | null) =>
+        sql`INSERT INTO usage_ledger_turns (turn_id, origin_author, thread_id, run_id,
+              provider_thread_id, turn_ordinal, provider_instance_id, model, models_json, status,
+              finished_at_ms, usage_status, cost_partial, recorded_at_ms)
+            VALUES (${turnId}, 'me', 'thread:1', 'run:1', 'provider-thread:1', 1, 'codex',
+              'gpt-5.4', ${models}, 'completed', 1, 'complete', 0, 1)`;
+      yield* insert("turn:short", null);
+      yield* insert(`turn:${"x".repeat(260)}`, null);
+      yield* insert(
+        "turn:many-models",
+        JSON.stringify(Array.from({ length: 33 }, (_, i) => `m${i}`)),
+      );
+      yield* insert("turn:long-model", JSON.stringify(["y".repeat(257)]));
+      // As after publishing or dropping: nothing waits.
+      yield* sql`DELETE FROM fleet_usage_outbox`;
+      yield* RequeueOverlongUsage.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const queued = yield* sql<{ readonly turn_id: string }>`
+        SELECT turn_id FROM fleet_usage_outbox ORDER BY turn_id
+      `;
+      assert.deepEqual(
+        queued.map((row) => row.turn_id.slice(0, 16)),
+        ["turn:long-model", "turn:many-models", `turn:${"x".repeat(11)}`],
+      );
+    }),
+  ).pipe(Effect.provide(layerBase(seedOf(1)))),
 );

@@ -16398,10 +16398,12 @@
   "4d3f4841355b39a1": "Compartir cuentas y ajustes",
   "283395ed33f697dd": "Se comparte todo en ambos sentidos.",
   "ed81b09955e87868": ["Esperando a que esa máquina también active ", ["domains"], "."],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Solución: en ",
     ["machine"],
-    ", actívalos para ",
+    ", activa ",
+    ["domains"],
+    " para ",
     ["thisMachine"],
     " en Ajustes → Entornos, o ejecuta:"
   ],

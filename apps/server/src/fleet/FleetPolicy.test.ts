@@ -211,6 +211,18 @@ it.effect("puts an edit where the user chose: this machine, or every machine", (
       const shared = yield* a.policy.snapshot;
       assert.deepEqual(shared.fleet.get("/branchNamePrefix"), set("mine"));
       assert.deepEqual(shared.machine.get("/branchNamePrefix"), { mode: "inherit" });
+
+      // The same edit again finds every layer already holding it and signs nothing.
+      const signed = (yield* policyKeys(a)).length;
+      const current = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+      yield* a.policy.recordSettingsEdit({
+        before: current,
+        after: current,
+        stored,
+        scope: "fleet",
+        requested: ["branchNamePrefix"],
+      });
+      assert.strictEqual((yield* policyKeys(a)).length, signed);
     }),
   ),
 );

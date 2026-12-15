@@ -51,7 +51,10 @@ const SELF = "self";
 // Wide enough that names around the ring do not overlap as machines are added.
 const ringFor = (count: number) => Math.max(96, count * 16);
 const RELAY_STEP = 64;
-const MARGIN = 56;
+// Room for a centered name on each side, a label above this machine and names below the rest.
+const MARGIN_X = 104;
+const MARGIN_TOP = 40;
+const MARGIN_BOTTOM = 40;
 
 interface Machine {
   readonly id: string;
@@ -99,8 +102,9 @@ const sharingState = (
   );
   // Not a fleet peer: it controls or is controlled, but nothing is shared with it.
   if (peers.length === 0) return undefined;
+  const syncing = peers.map((peer) => peer.transport);
   const granted = view.grants.some(
-    (grant) => transports.includes(grant.transport) && grant.domain === domain && grant.granted,
+    (grant) => syncing.includes(grant.transport) && grant.domain === domain && grant.granted,
   );
   if (!granted) return "off_here";
   const known = peers.flatMap((peer) => (peer.offers === undefined ? [] : [peer.offers]));
@@ -125,8 +129,9 @@ export function buildMeshMap(
     { id: SELF, name: status.name, kind: "self", x: center.x, y: center.y },
   ];
   const edges: Array<MeshMapEdge> = [];
+  // Half a step off north, so no link runs straight up through this machine's label above it.
   const angleOf = (index: number, count: number) =>
-    -Math.PI / 2 + (2 * Math.PI * index) / Math.max(count, 1);
+    -Math.PI / 2 + (Math.PI * (2 * index + 1)) / Math.max(count, 1);
   machines.forEach((machine, index) => {
     const angle = angleOf(index, machines.length);
     nodes.push({
@@ -182,12 +187,12 @@ export function buildMeshMap(
 
   const xs = nodes.map((node) => node.x);
   const ys = nodes.map((node) => node.y);
-  const minX = Math.min(...xs) - MARGIN;
-  const minY = Math.min(...ys) - MARGIN / 2;
+  const minX = Math.min(...xs) - MARGIN_X;
+  const minY = Math.min(...ys) - MARGIN_TOP;
   return {
     nodes: nodes.map((node) => ({ ...node, x: node.x - minX, y: node.y - minY })),
     edges,
-    width: Math.max(...xs) - minX + MARGIN,
-    height: Math.max(...ys) - minY + MARGIN,
+    width: Math.max(...xs) - minX + MARGIN_X,
+    height: Math.max(...ys) - minY + MARGIN_BOTTOM,
   };
 }

@@ -997,28 +997,28 @@ const make = Effect.gen(function* () {
       // to a different key is another identity and keeps its own rows.
       const memberKey = Buffer.from(member.publicKey.bytes).toString("base64");
       const siblings = fleetMachineTransports(peer);
-      const otherKeys = new Set(
-        (yield* sql<{ readonly transport: string }>`
-          SELECT transport FROM peers
-          WHERE transport IN ${sql.in(siblings)} AND public_key <> ${memberKey}
-        `).map((row) => row.transport),
-      );
-      const aligned = siblings.filter(
-        (transport) => transport === peer || !otherKeys.has(transport),
-      );
+      // The key check and the writes are one transaction, so a pin or approval in between
+      // cannot change which transports belong to this machine.
       yield* sql.withTransaction(
-        Effect.forEach(
-          aligned,
-          (transport) => sql`
-            INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
-            VALUES (${transport}, ${domain}, ${nowMs}, ${revokedMs})
-            ON CONFLICT (peer, domain) DO UPDATE SET
-              granted_ms = CASE WHEN excluded.revoked_ms IS NULL THEN excluded.granted_ms ELSE granted_ms END,
-              revoked_ms = excluded.revoked_ms
-            WHERE (revoked_ms IS NULL) <> (excluded.revoked_ms IS NULL)
-          `,
-          { discard: true },
-        ),
+        Effect.gen(function* () {
+          const otherKeys = new Set(
+            (yield* sql<{ readonly transport: string }>`
+              SELECT transport FROM peers
+              WHERE transport IN ${sql.in(siblings)} AND public_key <> ${memberKey}
+            `).map((row) => row.transport),
+          );
+          for (const transport of siblings) {
+            if (transport !== peer && otherKeys.has(transport)) continue;
+            yield* sql`
+              INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+              VALUES (${transport}, ${domain}, ${nowMs}, ${revokedMs})
+              ON CONFLICT (peer, domain) DO UPDATE SET
+                granted_ms = CASE WHEN excluded.revoked_ms IS NULL THEN excluded.granted_ms ELSE granted_ms END,
+                revoked_ms = excluded.revoked_ms
+              WHERE (revoked_ms IS NULL) <> (excluded.revoked_ms IS NULL)
+            `;
+          }
+        }),
       );
     },
   );

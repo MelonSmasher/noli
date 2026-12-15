@@ -320,7 +320,7 @@ const make = Effect.gen(function* () {
     yield* usage.applyReceived;
   });
 
-  const reconcile = Effect.fnUntraced(function* (current: FleetTransport.FleetTransportPeers) {
+  const reconcileWith = Effect.fnUntraced(function* (current: FleetTransport.FleetTransportPeers) {
     const listed = new Map<
       string,
       { direction: "server" | "controller"; name: string; instanceId?: string }
@@ -373,6 +373,12 @@ const make = Effect.gen(function* () {
     yield* refreshMembership();
     yield* publishStatus;
   });
+
+  // Reconciling writes pairings and forgets grants, so it runs one at a time on the newest
+  // status: a stream event older than a bootstrap's own read must never undo what it granted.
+  const reconcileLock = yield* Semaphore.make(1);
+  const reconcile = (_trigger: FleetTransport.FleetTransportPeers) =>
+    reconcileLock.withPermits(1)(transport.peers.pipe(Effect.flatMap(reconcileWith)));
 
   const recordCapabilities = (state: PeerState, gated: ReadonlyArray<string>) => {
     state.gated = new Set(gated);

@@ -68,6 +68,7 @@ export function MeshMap({
       ["both", gt`both ways`],
       ["waiting_there", gt`waiting on them`],
       ["off_here", gt`off here`],
+      ["unknown", gt`not checked yet`],
       ["relayed", gt`through another machine`],
     ] as const
   ).filter(([state]) => layer !== "control" && map.edges.some((edge) => edge.state === state));
@@ -159,7 +160,7 @@ export function MeshMap({
             />
             <text
               x={node.x}
-              y={node.y + 20}
+              y={node.kind === "self" ? node.y - 12 : node.y + 20}
               textAnchor="middle"
               className="fill-current font-chrome text-3xs text-foreground"
             >

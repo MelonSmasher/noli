@@ -16331,10 +16331,12 @@
   "4d3f4841355b39a1": "Dela konton och inställningar",
   "283395ed33f697dd": "Allt delas åt båda hållen.",
   "ed81b09955e87868": ["Väntar på att den datorn också slår på ", ["domains"], "."],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Åtgärd: på ",
     ["machine"],
-    ", slå på dem för ",
+    ", slå på ",
+    ["domains"],
+    " för ",
     ["thisMachine"],
     " under Inställningar → Miljöer, eller kör:"
   ],

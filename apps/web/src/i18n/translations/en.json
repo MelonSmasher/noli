@@ -16225,10 +16225,12 @@
   "4d3f4841355b39a1": "Share accounts and settings",
   "283395ed33f697dd": "Sharing everything both ways.",
   "ed81b09955e87868": ["Waiting for that machine to turn on ", ["domains"], " too."],
-  "0f4abab3bc197401": [
+  "67166c59f4a4eaed": [
     "Fix: on ",
     ["machine"],
-    ", turn them on for ",
+    ", turn on ",
+    ["domains"],
+    " for ",
     ["thisMachine"],
     " in Settings → Environments, or run:"
   ],
