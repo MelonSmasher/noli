@@ -457,6 +457,8 @@ interface AcpPromptOutcomeFailure {
   readonly threadDisposition: "reusable" | "broken";
   /** The native session can carry on: the turn resends this prompt once before failing. */
   readonly resumeWith?: string;
+  /** The agent is healthy, so failing the turn does not restart it. */
+  readonly keepsRuntime?: boolean;
 }
 
 type AcpPromptOutcomeCheck = (
@@ -490,6 +492,12 @@ export interface AcpAdapterV2Flavor {
     sessionId: string,
     turnStart?: AcpPromptOutcomeCheck,
   ) => Effect.Effect<AcpPromptOutcomeCheck>;
+  /**
+   * The agent ends its prompt when Noli's policy denies a tool call, as if a user had stopped it.
+   * The turn resends this text once, then fails visibly if the agent stops that way again. Flavors
+   * that follow agent work state settle elsewhere and ignore it.
+   */
+  readonly continueAfterPolicyDenial?: string;
   readonly requiresSignIn?: (cause: unknown) => boolean;
   /**
    * Runs before attachment paths, Noli instructions and native slash-command detection,
@@ -588,7 +596,10 @@ export interface AcpAdapterV2Flavor {
    * `reasoningEffort` is its `effortLevel`).
    */
   readonly ownedModelOptionIds?: ReadonlyArray<string>;
-  readonly lockSessionModeToPolicy?: true;
+  /** The policy's mode stands: a picked mode cannot replace it. */
+  readonly lockSessionModeToPolicy?: (
+    policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  ) => boolean;
   readonly sessionModeForPolicy?: (
     policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   ) => string | undefined;
@@ -2180,6 +2191,8 @@ interface ActiveAcpTurn {
   promptSequence: number;
   /** The turn already resent a prompt after a resumable outcome failure. */
   outcomeResumed: boolean;
+  /** The current prompt's last root request Noli's policy denied, until the agent replies. */
+  policyDenial: { readonly toolCallId: string; readonly toolCount: number } | undefined;
   /** Clock millis just before `session/prompt` was handed to the runtime. */
   promptSentAt: number | null;
   /** Completed when an update after dispatch matches `cancelAfterPromptStarts.isStart`. */
@@ -4447,6 +4460,43 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const lastAssistantReply = (context: ActiveAcpTurn): ActiveTextSegment | null =>
           context.assistant.current ?? context.closingAssistantSegments.at(-1) ?? null;
 
+        // The agent stopped on Noli's own denial: no tool call or reply followed the denied call.
+        const policyDenialHalt = (
+          context: ActiveAcpTurn,
+          stopReason: EffectAcpSchema.StopReason,
+        ): AcpPromptOutcomeFailure | undefined => {
+          const denial = context.policyDenial;
+          const resumeWith = flavor.continueAfterPolicyDenial;
+          if (
+            denial === undefined ||
+            resumeWith === undefined ||
+            stopReason !== "end_turn" ||
+            context.interrupted
+          ) {
+            return undefined;
+          }
+          // agy reports the denied call, and the parallel calls it cancels, as failed tools.
+          let index = 0;
+          for (const tool of context.tools.values()) {
+            if (index++ < denial.toolCount || tool.toolCallId === denial.toolCallId) continue;
+            if (toolStatus(tool.status) !== "failed") return undefined;
+          }
+          return {
+            failure: makeProviderFailure({
+              class: "permission_error",
+              // Says nothing about the account, so it cools none and starts no fallback.
+              reason: "validation",
+              code: "POLICY_DENIED",
+              message:
+                "The agent stopped after this thread's permissions denied one of its tool calls.",
+              retryable: false,
+            }),
+            threadDisposition: "reusable",
+            resumeWith,
+            keepsRuntime: true,
+          };
+        };
+
         const closeTextStreams = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
           yield* closeTextStream(context, "user");
           yield* closeTextStream(context, "reasoning");
@@ -4691,6 +4741,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             segment.sourceMessageId = sourceMessageId;
           }
           segment.text += text;
+          // A reply after Noli's denial means the agent carried on.
+          if (kind === "assistant" && text.trim().length > 0) context.policyDenial = undefined;
           yield* publishTextSegment(context, kind);
         });
 
@@ -4707,6 +4759,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (segment?.sourceMessageId !== messageId) {
             yield* closeTextStream(context, kind);
             segment = yield* openTextSegment(context, kind, messageId);
+          }
+          if (kind === "assistant" && segment.text.trim() !== text.trim()) {
+            context.policyDenial = undefined;
           }
           segment.text = text;
           yield* publishTextSegment(context, kind);
@@ -9578,14 +9633,22 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const context = followsAgentWorkState
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
+                  const rootRequest = params.sessionId === (yield* Ref.get(activeSessionId));
                   const disposition = dispositionFor(
                     context?.input.runtimePolicy ?? latestRuntimePolicy,
                     policyRequest(
-                      params.sessionId === (yield* Ref.get(activeSessionId))
-                        ? context?.tools.get(params.toolCall.toolCallId)
-                        : undefined,
+                      rootRequest ? context?.tools.get(params.toolCall.toolCallId) : undefined,
                     ),
                   );
+                  if (rootRequest && context !== null && disposition !== "allow") {
+                    // A policy deny can halt the agent unasked; a request the user answers cannot.
+                    context.policyDenial =
+                      disposition === "deny" &&
+                      flavor.continueAfterPolicyDenial !== undefined &&
+                      !context.finalized
+                        ? { toolCallId: params.toolCall.toolCallId, toolCount: context.tools.size }
+                        : undefined;
+                  }
                   if (disposition === "allow") {
                     const optionId = selectAutoApprovedPermissionOption(answerableParams);
                     return {
@@ -10562,7 +10625,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* runtime.setConfigOption(selection.id, selection.value);
           }
           const policyMode = flavor.sessionModeForPolicy?.(runtimePolicy);
-          const modeLocked = flavor.lockSessionModeToPolicy && policyMode !== undefined;
+          const modeLocked =
+            flavor.lockSessionModeToPolicy?.(runtimePolicy) === true && policyMode !== undefined;
           if (policyMode !== undefined) {
             yield* runtime.setMode(policyMode);
           }
@@ -11804,6 +11868,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         ): Effect.Effect<void> => {
           const sequence = ++context.promptSequence;
           const superseded = () => context.promptSequence !== sequence;
+          // A permission request names no prompt, so a late deny from the one this supersedes
+          // still lands here; at worst that costs one extra continue or a visible failure.
+          context.policyDenial = undefined;
           const rollbackOfferedAppContext = () => {
             if (
               settle.appContext?.offered !== undefined &&
@@ -11905,7 +11972,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     result.stopReason === "cancelled"
                       ? undefined
                       : yield* settle.checkPromptOutcome(result);
-                  const hiddenFailure = outcome === "completed" ? undefined : outcome;
+                  const hiddenFailure =
+                    outcome === "completed"
+                      ? undefined
+                      : (outcome ?? policyDenialHalt(context, result.stopReason));
                   const resumeWith = hiddenFailure?.resumeWith;
                   if (
                     hiddenFailure !== undefined &&
@@ -11933,6 +12003,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                           settle.generation,
                           Effect.gen(function* () {
                             if (context.finalized || context.interrupted) return;
+                            // A failed resume is broken transport, even after `keepsRuntime`.
                             yield* requireRuntimeRestart;
                             yield* terminalizeOpenForegroundTools(context, "failed");
                             yield* finalizeTurn(context, "failed", hiddenFailure.failure, {
@@ -11946,7 +12017,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     );
                     return;
                   }
-                  if (hiddenFailure !== undefined) {
+                  if (hiddenFailure !== undefined && hiddenFailure.keepsRuntime !== true) {
                     yield* requireRuntimeRestart;
                   }
                   const failure =
@@ -12062,7 +12133,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       error.success._tag === "AcpRequestError" &&
                       error.success.code === -32800);
                   const failure = Cause.squash(cause);
-                  // A resumed prompt stands in for an outcome failure, which always restarts.
+                  // A resumed prompt that errors leaves the agent in an unknown state, so it restarts.
                   if (
                     !interrupted &&
                     (context.outcomeResumed ||
@@ -12343,6 +12414,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               foregroundIdle: yield* Deferred.make<void>(),
               promptSequence: 0,
               outcomeResumed: false,
+              policyDenial: undefined,
               promptSentAt: null,
               promptStarted,
               promptUsage: undefined,
