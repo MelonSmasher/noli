@@ -15,12 +15,12 @@ import {
   type FleetView,
   fleetSettingProvenance,
 } from "@noli/contracts";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -370,27 +370,25 @@ it.effect("a machine that asked takes over from a reader that stays silent", () 
   ),
 );
 
-it.effect("a reading stamped ahead of this machine's clock is refused", () =>
+it.effect("a machine asks again once its reader answered with a failure", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const { a, b } = yield* sharedAccount;
-      const fromA = FleetSync.controllerTransport(CONTROLLER_A);
-      const observed = (at: number) => [
-        {
-          accountId: READ_ACCOUNT,
-          observation: {
-            author: a.identity.author,
-            at,
-            limits: { checkedAt: "2026-12-14T23:00:00.000Z", windows: [] },
-            answered: {},
-          },
-        },
-      ];
-      const now = yield* Clock.currentTimeMillis;
-      yield* b.readings.receive(fromA, observed(now + 10 * 60_000));
-      assert.isUndefined((yield* b.readings.versions(fromA))[READ_ACCOUNT]);
-      yield* b.readings.receive(fromA, observed(now + 1_000));
-      assert.include((yield* b.readings.versions(fromA))[READ_ACCOUNT], `|${now + 1_000}:`);
+      const { a, b, instance } = yield* sharedAccount;
+      const asked = yield* Queue.unbounded<boolean>();
+      yield* a.readings.seam.demands(instance).pipe(
+        Stream.runForEach((urgent) => Queue.offer(asked, urgent)),
+        Effect.forkChild,
+      );
+      yield* b.readings.seam.request(instance, { urgent: false, capable: true });
+      assert.strictEqual(yield* Queue.take(asked), false);
+      // A's read fails; B hears of it, so its next ask is a new demand A answers again.
+      const heard = yield* b.readings.seam
+        .followed(instance)
+        .pipe(Stream.runHead, Effect.forkChild);
+      yield* a.readings.seam.attempt(instance, "failed");
+      yield* Fiber.join(heard);
+      yield* b.readings.seam.request(instance, { urgent: false, capable: true });
+      assert.strictEqual(yield* Queue.take(asked), false);
     }),
   ),
 );

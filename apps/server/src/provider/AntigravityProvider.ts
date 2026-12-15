@@ -250,6 +250,8 @@ interface AntigravityProviderOptions {
   >;
   readonly supportsTextGeneration: Effect.Effect<boolean>;
   readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
+  /** Shows a fleet account's readings from the machine that reads it, which `probeUsage` shares. */
+  readonly showsFleetReadings?: boolean;
   /** Whether the user lets `probeUsage` read the sign-in. Absent means not allowed. */
   readonly usageAccess?: Effect.Effect<boolean>;
   readonly clearUsage?: Effect.Effect<void>;
@@ -583,6 +585,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     haveSettingsChanged: () => false,
     initialSnapshot: () => getSnapshot,
     checkProvider: checkProvider(),
+    ...(options.showsFleetReadings ? { showsFleetReadings: true } : {}),
     enrichSnapshot: ({ publishSnapshot }) =>
       Stream.merge(
         SubscriptionRef.changes(metadata),
@@ -876,6 +879,18 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       Effect.asVoid,
     ),
     onSignedOut: clearAccountMetadata(),
+    /** Shows a reading the fleet shared for this account, as a read of its own would. */
+    showFleetReading: (limits: ServerProviderUsageLimits) =>
+      SubscriptionRef.update(metadata, (state) => ({
+        ...state,
+        draft: {
+          ...state.draft,
+          usageLimits: resolveUsageLimitsAfterProbe({
+            published: state.draft.usageLimits,
+            probed: limits,
+          }),
+        },
+      })),
     onAuthRequired: clearAccountMetadata(),
     snapshotForCwd,
   };

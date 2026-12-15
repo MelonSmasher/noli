@@ -813,20 +813,19 @@ const FleetDemandSeq = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 
  * One fleet account's usage limits as its machines share them, outside the journal: one record
  * per account, replaced as it changes. Each part merges on its own, so a later failure never
  * hides an earlier success: the reader claim by epoch, the observation and the attempt by their
- * author's clock then author, and demand by each asking machine's highest number.
+ * author's clock then author, and demand and its answers by each asking machine's highest number.
  */
 export const FleetUsageReading = Schema.Struct({
   accountId: FleetIdentifier,
   /** The machine that reads the account, once one took it over; until then its lease holder. */
   reader: Schema.optionalKey(Schema.Struct({ holder: FleetIdentifier, epoch: FleetSeq })),
-  /** The last reading made. `answered` is the highest demand of each machine it answers. */
+  /** The last reading made. */
   observation: Schema.optionalKey(
     Schema.Struct({
       author: FleetIdentifier,
       at: FleetReadingTime,
       limits: ServerProviderUsageLimits,
       label: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
-      answered: Schema.Record(FleetIdentifier, FleetDemandSeq),
     }),
   ),
   /** The reader's latest attempt, read or not: its liveness and the reason it could not read. */
@@ -841,6 +840,8 @@ export const FleetUsageReading = Schema.Struct({
   demand: Schema.optionalKey(
     Schema.Record(FleetIdentifier, Schema.Struct({ seq: FleetDemandSeq, urgent: FleetDemandSeq })),
   ),
+  /** Each asking machine's highest demand a reading has answered. */
+  answered: Schema.optionalKey(Schema.Record(FleetIdentifier, FleetDemandSeq)),
 });
 export type FleetUsageReading = typeof FleetUsageReading.Type;
 

@@ -261,5 +261,15 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
         : Effect.undefined,
     // Sign-out removes the copied credential with the instance's own.
     clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    /** Whether this machine can read at all: a launch token, and an `agy` new enough to read. */
+    canRead: Effect.gen(function* () {
+      if (input.authMethod !== "oauth-personal") return true;
+      const token = yield* readAntigravityToken(tokenPath).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+      );
+      if (token === undefined) return false;
+      const { version } = yield* Effect.scoped(input.executable);
+      return version === null || compareSemverVersions(version, ANTIGRAVITY_USAGE_MIN_VERSION) >= 0;
+    }).pipe(Effect.orElseSucceed(() => false)),
   };
 });

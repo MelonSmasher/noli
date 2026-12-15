@@ -455,7 +455,7 @@ const make = Effect.gen(function* () {
           break;
         }
       }
-      if (state.gated.has("usage.readings")) yield* exchangeReadings(state);
+      if (state.gated.has("usage.readings") && !(yield* exchangeReadings(state))) return;
       state.problem = null;
       state.lastExchangeMs = yield* Clock.currentTimeMillis;
     },
@@ -463,24 +463,33 @@ const make = Effect.gen(function* () {
   );
 
   // Usage readings, after the journal: each side's versions, then only the records that differ.
+  // False once a request failed, which then is the peer's problem.
   const exchangeReadings = Effect.fnUntraced(function* (state: PeerState) {
     const answer = yield* post(
       state,
       { readings: { versions: yield* readings.versions(state.transport), records: [] } },
       FRAME_TIMEOUT,
     );
-    if (answer === undefined || !("readings" in answer)) return;
+    if (answer === undefined) return false;
+    if (!("readings" in answer)) {
+      yield* setProblem(state, "invalid");
+      return false;
+    }
     yield* readings.receive(state.transport, answer.readings.records);
     const records = yield* readings.recordsFor(state.transport, answer.readings.versions);
-    if (records.length === 0) return;
+    if (records.length === 0) return true;
     const again = yield* post(
       state,
       { readings: { versions: yield* readings.versions(state.transport), records } },
       FRAME_TIMEOUT,
     );
-    if (again !== undefined && "readings" in again) {
-      yield* readings.receive(state.transport, again.readings.records);
+    if (again === undefined) return false;
+    if (!("readings" in again)) {
+      yield* setProblem(state, "invalid");
+      return false;
     }
+    yield* readings.receive(state.transport, again.readings.records);
+    return true;
   });
 
   // A server's own changes reach this machine through its answer to a long poll.

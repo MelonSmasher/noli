@@ -14,6 +14,7 @@ import * as HostProcess from "@noli/shared/HostProcess";
 import { resolveSelfInvocation } from "@noli/shared/nodeRuntime";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,6 +25,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
@@ -115,6 +117,9 @@ import { discoverAntigravitySkills } from "./AntigravitySkills.ts";
 import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
+// A fleet account's reader answers demand with a reading this young; a fresh ask only coalesces.
+const FLEET_READ_INTERVAL_MS = 5 * 60_000;
+const FLEET_READ_COALESCE_MS = 10_000;
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
 const isAcpRequestError = Schema.is(AcpErrors.AcpRequestError);
 const isProviderSetupError = Schema.is(ProviderSetupError);
@@ -718,29 +723,49 @@ export const AntigravityDriver: ProviderDriver<
     // One machine reads a fleet account's limits with `agy usage`; the others show its readings.
     const fleet = host.fleetUsage;
     const followedLimits = yield* Ref.make<ServerProviderUsageLimits | undefined>(undefined);
-    const usageReads = yield* Ref.make(0);
+    const lastRead = yield* Ref.make<
+      { readonly at: number; readonly limits: ServerProviderUsageLimits } | undefined
+    >(undefined);
+    const readLock = yield* Semaphore.make(1);
+    const canRead = settings.enabled ? usage.canRead : Effect.succeed(false);
+    // The reader's read: one at a time, a read younger than `maxAgeMs` answering instead, and
+    // shared with the fleet. A machine that cannot read says so, so another machine may.
+    const readForFleet = (fleetUsage: ProviderHost.ProviderFleetUsage, maxAgeMs: number) =>
+      readLock.withPermits(1)(
+        Effect.gen(function* () {
+          const ticket = yield* fleetUsage.begin(instanceId);
+          const now = yield* Clock.currentTimeMillis;
+          const last = yield* Ref.get(lastRead);
+          const fresh = last !== undefined && now - last.at < maxAgeMs;
+          if (!fresh && !(yield* canRead)) {
+            yield* fleetUsage.attempt(instanceId, "incapable");
+            return yield* usage.probe;
+          }
+          const limits = fresh ? last.limits : yield* usage.probe;
+          if (!fresh) yield* Ref.set(lastRead, { at: now, limits });
+          yield* limits.unavailable?.reason === "probeFailed"
+            ? fleetUsage.attempt(instanceId, "failed")
+            : fleetUsage.publish(instanceId, { limits }, ticket);
+          return limits;
+        }),
+      );
     const probeUsage =
       fleet === undefined
         ? usage.probe
         : Effect.gen(function* () {
             const role = yield* fleet.role(instanceId);
             if (role === "local") return yield* usage.probe;
-            if (role === "follow") {
-              yield* fleet.request(instanceId, { urgent: false, capable: true });
-              const followed = yield* Ref.get(followedLimits);
-              if (followed !== undefined) return followed;
-              return makeUnavailableUsageLimits({
-                checkedAt: DateTime.formatIso(yield* DateTime.now),
-                reason: "probeFailed",
-              });
-            }
-            const ticket = yield* fleet.begin(instanceId);
-            yield* Ref.update(usageReads, (count) => count + 1);
-            const limits = yield* usage.probe;
-            yield* limits.unavailable?.reason === "probeFailed"
-              ? fleet.attempt(instanceId, "failed")
-              : fleet.publish(instanceId, { limits }, ticket);
-            return limits;
+            if (role === "read") return yield* readForFleet(fleet, FLEET_READ_COALESCE_MS);
+            const answered = yield* fleet.request(instanceId, {
+              urgent: false,
+              capable: yield* canRead,
+            });
+            const followed = answered?.limits ?? (yield* Ref.get(followedLimits));
+            if (followed !== undefined) return followed;
+            return makeUnavailableUsageLimits({
+              checkedAt: DateTime.formatIso(yield* DateTime.now),
+              reason: "probeFailed",
+            });
           });
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
@@ -748,6 +773,7 @@ export const AntigravityDriver: ProviderDriver<
       canInstall: true,
       probe,
       probeUsage,
+      showsFleetReadings: fleet !== undefined,
       // A fleet account's sign-in is Noli's own, from its vault: reading its limits needs no
       // usage access, which covers the files of a sign-in Noli doesn't hold.
       usageAccess: accountBound ? Effect.succeed(true) : usageAccess,
@@ -812,7 +838,7 @@ export const AntigravityDriver: ProviderDriver<
       ),
       profileDirectory,
       // Only a quota failure reads usage, so a refused prompt does not cool the account.
-      quotaSpent: quotaSpentFromUsage(usage.probe),
+      quotaSpent: quotaSpentFromUsage(probeUsage),
       ...(credentialWatch === undefined ? {} : { credentialWatch }),
       onSessionStarted: (started, cwd, session) =>
         provider
@@ -905,29 +931,21 @@ export const AntigravityDriver: ProviderDriver<
     );
 
     if (fleet !== undefined) {
-      // A reading from the reader: the next usage refresh shows it without running agy.
+      // The fleet's readings show here as this machine's own reads would; the latest also answers
+      // the next follower probe.
       yield* fleet.followed(instanceId).pipe(
         Stream.runForEach((reading) =>
           Ref.set(followedLimits, reading.limits).pipe(
-            Effect.andThen(provider.snapshot.refreshUsage?.({ fresh: true }) ?? Effect.void),
+            Effect.andThen(provider.showFleetReading(reading.limits)),
           ),
         ),
         Effect.ignoreCause({ log: true }),
         Effect.forkScoped,
       );
-      // Fleet demand on the reader: a read, or when its own interval holds one, its latest reading.
+      // Fleet demand on the reader: within the read interval its latest reading answers.
       yield* fleet.demands(instanceId).pipe(
         Stream.runForEach((urgent) =>
-          Effect.gen(function* () {
-            const ticket = yield* fleet.begin(instanceId);
-            const before = yield* Ref.get(usageReads);
-            yield* provider.snapshot.refreshUsage?.({ fresh: urgent }) ?? Effect.void;
-            if ((yield* Ref.get(usageReads)) !== before) return;
-            const limits = (yield* provider.snapshot.getSnapshot).usageLimits;
-            yield* limits !== undefined && limits.unavailable?.reason !== "probeFailed"
-              ? fleet.publish(instanceId, { limits }, ticket)
-              : fleet.attempt(instanceId, "failed");
-          }),
+          readForFleet(fleet, urgent ? FLEET_READ_COALESCE_MS : FLEET_READ_INTERVAL_MS),
         ),
         Effect.ignoreCause({ log: true }),
         Effect.forkScoped,

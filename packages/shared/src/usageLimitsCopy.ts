@@ -91,7 +91,10 @@ export function collectLimitNotices(
   const failedAccounts = unshownFailedHubAccounts(presentations);
   // One machine reads a fleet account and the others show its reading, so a notice they agree on
   // is the account's, said once; machines that disagree each keep their own line.
-  const fleetNotices = new Map<string, { name: string; lines: Map<string, string> }>();
+  const fleetNotices = new Map<
+    string,
+    { name: string; machines: number; lines: Map<string, string> }
+  >();
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
@@ -105,14 +108,18 @@ export function collectLimitNotices(
       }
       const notice = limits ? limitsNotice(limits, resolve) : null;
       const name = provider.displayName?.trim() || String(provider.driver);
-      if (!notice) continue;
       if (accountIdOfInstance(provider.instanceId) !== undefined) {
-        const account = fleetNotices.get(provider.instanceId) ?? { name, lines: new Map() };
-        account.lines.set(`${label(environmentLabel, name)}: ${notice}`, notice);
+        const account = fleetNotices.get(provider.instanceId) ?? {
+          name,
+          machines: 0,
+          lines: new Map(),
+        };
+        account.machines += 1;
+        if (notice) account.lines.set(`${label(environmentLabel, name)}: ${notice}`, notice);
         fleetNotices.set(provider.instanceId, account);
         continue;
       }
-      notices.add(`${label(environmentLabel, name)}: ${notice}`);
+      if (notice) notices.add(`${label(environmentLabel, name)}: ${notice}`);
     }
     for (const source of presentation.serverConfig?.usageLimitSources ?? []) {
       if (source.error) {
@@ -139,10 +146,13 @@ export function collectLimitNotices(
       }
     }
   }
-  for (const { name, lines } of fleetNotices.values()) {
+  for (const { name, machines, lines } of fleetNotices.values()) {
     const distinct = new Set(lines.values());
-    if (distinct.size === 1) notices.add(`${name}: ${[...distinct][0]}`);
-    else for (const line of lines.keys()) notices.add(line);
+    if (machines > 1 && lines.size === machines && distinct.size === 1) {
+      notices.add(`${name}: ${[...distinct][0]}`);
+    } else {
+      for (const line of lines.keys()) notices.add(line);
+    }
   }
   return [...notices];
 }

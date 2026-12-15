@@ -72,14 +72,15 @@ export interface ProviderFleetUsage {
     status: FleetUsageReadingStatus,
   ) => Effect.Effect<void>;
   /**
-   * A follower asks the reader for a fresher reading. An urgent request waits, bounded, for its
-   * answer; `capable` says this machine could read the account itself if the reader cannot.
+   * A follower asks the reader for a fresher reading. An urgent request waits, bounded, for the
+   * reading that answers it and returns it; `capable` says this machine could read the account
+   * itself if the reader cannot.
    */
   readonly request: (
     instanceId: ProviderInstanceId,
     options: { readonly urgent: boolean; readonly capable: boolean },
-  ) => Effect.Effect<void>;
-  /** The reader's readings as they arrive. */
+  ) => Effect.Effect<FleetFollowedReading | undefined>;
+  /** The fleet's readings as they arrive, on every machine the fleet reads the account for. */
   readonly followed: (instanceId: ProviderInstanceId) => Stream.Stream<FleetFollowedReading>;
   /** Fleet demand this machine, as reader, answers; `true` is urgent. */
   readonly demands: (instanceId: ProviderInstanceId) => Stream.Stream<boolean>;

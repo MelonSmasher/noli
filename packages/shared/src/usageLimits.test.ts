@@ -726,6 +726,10 @@ describe("pools", () => {
       "Laptop · Work: Could not read limits.",
       "Desktop · Work: Allow usage access to show this agent's limits.",
     ]);
+    // A machine showing bars disagrees too, so the failing machine keeps its name.
+    expect(collectLimitNotices(machines({ checkedAt, windows: [window] }))).toEqual([
+      "Laptop · Work: Could not read limits.",
+    ]);
   });
 
   it("names a failed account of a hub shared by two environments once", () => {
