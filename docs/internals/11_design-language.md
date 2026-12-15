@@ -1,10 +1,10 @@
 # Noli design language
 
-This is Noli's visual design document. It supersedes the look Noli inherits from upstream T3
-Code: Inter everywhere, soft radii, glass blur, pill buttons, round-capped stroke icons and fixed
+This is Noli's visual design document. It supersedes the look Noli inherits from upstream:
+Inter everywhere, soft radii, glass blur, pill buttons, round-capped stroke icons and fixed
 Tailwind status hues. Upstream has no design document of its own, only those defaults. Where
 upstream code, an upstream merge or an older note disagrees with this page, this page wins. Layout
-and behavior are a separate matter: they stay upstream's (see "What stays T3" below).
+and behavior are a separate matter: they stay upstream's (see "What stays upstream's" below).
 
 The decisions here come from the owner (2026-12-14, issue #248). The code that carries them is in
 [`index.css`](../../apps/web/src/index.css), [`brand/`](../../apps/web/src/brand) and
@@ -17,13 +17,13 @@ the machine, edges are hard, and only what is live is lit, on a quiet, faintly t
 character comes from Noli 0.1.x (the Evergruv palette, braille drawn as dots, the mono status bar,
 the phosphor radio) and goes further than 0.1.x did.
 
-A T3 user should still find everything where they expect it. Someone who knows Noli should
+An upstream user should still find everything where they expect it. Someone who knows Noli should
 recognize it at a glance.
 
-## What stays T3
+## What stays upstream's
 
 - **Layout:** regions, element order, component heights and when things show stay upstream's.
-  Familiarity for T3 users and cheap upstream merges both depend on it.
+  Familiarity for upstream users and cheap upstream merges both depend on it.
 - **Restyle and new:** a change either restyles an element upstream already shows (theme,
   glyphs, type, edges, motion) or adds something. Additions need the owner's sign-off. Approved
   ones are recorded in #248.
