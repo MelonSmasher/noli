@@ -4,11 +4,9 @@ import { assert, it } from "@effect/vitest";
 import {
   type AccountId,
   type ProviderInstanceId,
-  DEFAULT_SERVER_SETTINGS,
   FLEET_ACCOUNTS_DOMAIN,
   FLEET_SECRETS_DOMAIN,
   type FleetSyncStatus,
-  accountIdOfInstance,
   accountInstanceId,
 } from "@noli/contracts";
 import type { ProviderInstance } from "@noli/provider-core/server/driver";
@@ -32,12 +30,15 @@ import * as AccountRefresher from "../accounts/AccountRefresher.ts";
 import * as AccountStore from "../accounts/AccountStore.ts";
 import { AccountRefreshError, type HarnessRefresh } from "../accounts/harnessRefresh.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
 import { decodeCodexCredential, encodeCodexCredential } from "../provider/accountApiKey.ts";
 import { codexExpiresAt } from "../provider/codexRefresh.ts";
 import { codexManagedShadowHome } from "../provider/managedHomes.ts";
 import * as ProviderCredentialStore from "../provider/ProviderCredentialStore.ts";
+import * as ProviderHostLive from "../provider/ProviderHostLive.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as FleetAccounts from "./FleetAccounts.ts";
 import * as FleetDatabase from "./FleetDatabase.ts";
 import * as FleetIdentity from "./FleetIdentity.ts";
@@ -175,52 +176,39 @@ const start = (transport: string, seed: number, renews = true) =>
     );
     const layerConfig = ServerConfig.layerTest(process.cwd(), { prefix: `fleet-${transport}` });
 
-    // As the live host does: a credential written for an account raises its generation and seals it.
-    const layerHost = Layer.effect(
-      ProviderHost.ProviderHost,
+    // The live host: a credential written for an account raises its generation and seals it.
+    const layerHost = ProviderHostLive.layer.pipe(
+      Layer.provide(
+        Layer.merge(
+          ServerSettings.layerTest(),
+          Layer.succeed(
+            BackgroundPolicy.BackgroundPolicy,
+            BackgroundPolicy.BackgroundPolicy.of({
+              reportClientActivity: () => Effect.die("unused"),
+              removeRpcClient: () => Effect.die("unused"),
+              snapshot: Effect.die("unused"),
+              shouldRunScopeWork: () => Effect.succeed(true),
+              shouldRunOpportunisticWork: Effect.succeed(true),
+              shouldRunHostWork: Effect.succeed(true),
+            }),
+          ),
+        ),
+      ),
+    );
+    // Reports each account whose credential reached the store through the host.
+    const layerAccounts = Layer.effect(
+      AccountStore.AccountStore,
       Effect.gen(function* () {
-        const accounts = yield* AccountStore.AccountStore;
-        const config = yield* ServerConfig.ServerConfig;
-        const services = yield* Effect.context<
-          ServerSecretStore.ServerSecretStore | Digest.Digest
-        >();
-        return ProviderHost.ProviderHost.of({
-          compatibility: () => Effect.undefined,
-          paths: {
-            cwd: "/",
-            baseDir: config.baseDir,
-            stateDir: config.stateDir,
-            providerStatusCacheDir: config.stateDir,
-            attachmentsDir: config.attachmentsDir,
-          },
-          settings: {
-            get: Effect.succeed(DEFAULT_SERVER_SETTINGS),
-            withSnapshot: (use) => use(DEFAULT_SERVER_SETTINGS),
-            changes: Stream.empty,
-            subscribe: Effect.succeed(Stream.empty),
-          },
-          shouldRunBackgroundWork: () => Effect.succeed(true),
-          resolveAttachmentPath: () => null,
-          credentials: (namespace, bindingId) =>
-            ProviderCredentialStore.make(namespace, bindingId).pipe(
-              Effect.map((store) => ({
-                binding: store.binding,
-                get: store.get.pipe(Effect.orDie),
-                set: (bytes: Uint8Array) =>
-                  Effect.gen(function* () {
-                    yield* store.set(bytes).pipe(Effect.orDie);
-                    const accountId = accountIdOfInstance(bindingId);
-                    if (accountId === undefined) return;
-                    yield* accounts.noteCredentialReplaced(accountId).pipe(Effect.orDie);
-                    yield* Queue.offer(writes, accountId);
-                  }),
-                remove: store.remove.pipe(Effect.orDie),
-              })),
-              Effect.provide(services),
-            ),
+        const store = yield* AccountStore.AccountStore;
+        return AccountStore.AccountStore.of({
+          ...store,
+          noteCredentialReplaced: (accountId, options) =>
+            store
+              .noteCredentialReplaced(accountId, options)
+              .pipe(Effect.tap(() => Queue.offer(writes, accountId))),
         });
       }),
-    );
+    ).pipe(Layer.provide(AccountStore.layer.pipe(Layer.provide(FetchHttpClient.layer))));
     const layerFleetSync = Layer.succeed(
       FleetSync.FleetSync,
       FleetSync.FleetSync.of({
@@ -273,7 +261,7 @@ const start = (transport: string, seed: number, renews = true) =>
       Layer.provideMerge(layerHost),
       Layer.provideMerge(layerInstances),
       Layer.provideMerge(layerFleetSync),
-      Layer.provideMerge(AccountStore.layer.pipe(Layer.provide(FetchHttpClient.layer))),
+      Layer.provideMerge(layerAccounts),
       Layer.provideMerge(
         FleetSecretSync.layer.pipe(
           Layer.provideMerge(FleetAccounts.layer),

@@ -263,7 +263,7 @@ const layerService = (input: {
     Layer.provide(Layer.mock(CursorAccountReader.CursorAccountReader)({})),
     Layer.provideMerge(AntigravityUsage.layer),
     Layer.provideMerge(MuseUsageHome.layer),
-    Layer.provideMerge(ProviderHostLive.layer),
+    Layer.provideMerge(ProviderHostLive.layerWithoutAccounts),
     Layer.provideMerge(
       Layer.merge(
         CodexUsageHistory.layer,

@@ -33,7 +33,8 @@ import { ANTIGRAVITY_CREDENTIAL_NAMESPACE } from "./ProviderCredentialStore.ts";
 
 const PROXY_VARIABLE = /^(?:https?|all|no)_proxy$/i;
 // A grant Google no longer honours; anything else may pass and is retried.
-const REJECTED = /invalid_grant|please sign in/i;
+const INVALID_GRANT = /invalid_grant/i;
+const PLEASE_SIGN_IN = /please sign in/i;
 
 /** The access token's expiry, or null for a record the refresher cannot renew. */
 export const antigravityExpiresAt = (credential: Uint8Array) => {
@@ -135,7 +136,7 @@ export const makeAntigravityRefresh = Effect.gen(function* () {
           stdin: "ignore",
         }),
       );
-      const [, stderr] = yield* Effect.all(
+      const [, stderr, exitCode] = yield* Effect.all(
         [
           collectUint8StreamText({ stream: child.stdout, maxBytes: 256 * 1024 }),
           collectUint8StreamText({ stream: child.stderr, maxBytes: 16 * 1024 }),
@@ -154,8 +155,15 @@ export const makeAntigravityRefresh = Effect.gen(function* () {
         after.token.access_token === before.token.access_token ||
         !(expiresAt > (yield* Clock.currentTimeMillis) + 30_000)
       ) {
+        // Which refusal matched goes in the trace, never stderr itself.
+        const refusal = INVALID_GRANT.test(stderr.text)
+          ? "invalid_grant"
+          : PLEASE_SIGN_IN.test(stderr.text)
+            ? "please_sign_in"
+            : "none";
+        yield* Effect.annotateCurrentSpan({ refusal, exitCode });
         return yield* new AccountRefreshError({
-          reason: REJECTED.test(stderr.text) ? "rejected" : "transient",
+          reason: refusal === "none" ? "transient" : "rejected",
           detail: "Antigravity did not renew the account's sign-in.",
         });
       }

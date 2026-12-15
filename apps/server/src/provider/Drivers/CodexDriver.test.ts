@@ -100,7 +100,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
-const layerTest = ProviderHostLive.layer.pipe(Layer.provideMerge(layerDeps));
+const layerTest = ProviderHostLive.layerWithoutAccounts.pipe(Layer.provideMerge(layerDeps));
 
 const noSpawn = ChildProcessSpawner.make(() =>
   Effect.die("Disabled Codex must not spawn a process"),
@@ -213,7 +213,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const vault = new Map([
         [`account:${accountId}:codex-api-key`, new TextEncoder().encode("sk-test-key")],
       ]);
-      const layerVaultHost = Layer.fresh(ProviderHostLive.layer).pipe(
+      const layerVaultHost = Layer.fresh(ProviderHostLive.layerWithoutAccounts).pipe(
         Layer.provide(
           Layer.succeed(
             ServerSecretStore.ServerSecretStore,
@@ -254,7 +254,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
       const accountId = AccountId.make("5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a");
       const instanceId = accountInstanceId(accountId);
       const vault = new Map<string, Uint8Array>();
-      const layerVaultHost = Layer.fresh(ProviderHostLive.layer).pipe(
+      const layerVaultHost = Layer.fresh(ProviderHostLive.layerWithoutAccounts).pipe(
         Layer.provide(
           Layer.succeed(
             ServerSecretStore.ServerSecretStore,
