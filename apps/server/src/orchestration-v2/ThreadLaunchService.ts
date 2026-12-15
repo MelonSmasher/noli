@@ -1872,7 +1872,8 @@ const make = Effect.gen(function* () {
         if (!autoModelHoldHandedOff) yield* autoModelWorkspaceHold;
         // An agent's or workflow's launch reports its first run; the user's own launch never waits.
         if (heldByAutoModel && input.createdBy !== "user") {
-          yield* threads.awaitAutoModelDispatch(threadId);
+          // Everything is committed by now, so a caller that gives up may stop only this wait.
+          yield* Effect.interruptible(threads.awaitAutoModelDispatch(threadId));
         }
         const projection = yield* threads
           .getThreadProjection(threadId)

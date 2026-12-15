@@ -8249,13 +8249,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     // A pick the user made while Auto chose wins over Auto's choice; this lock orders the two.
     const heldSelection = autoModelHeldSelections.get(received.commandId);
+    const currentSelection =
+      heldSelection === undefined || received.autoModel === undefined
+        ? undefined
+        : (yield* findThread(received.threadId))?.modelSelection;
     const pickedMeanwhile =
       heldSelection !== undefined &&
-      received.autoModel !== undefined &&
-      !modelSelectionsEqual(
-        (yield* findThread(received.threadId))?.modelSelection ?? heldSelection,
-        heldSelection,
-      );
+      currentSelection !== undefined &&
+      !isAutoModelSelection(currentSelection) &&
+      !modelSelectionsEqual(currentSelection, heldSelection);
     const command = pickedMeanwhile ? withoutAutoModelChoice(received) : received;
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
@@ -20053,6 +20055,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const pickedMeanwhile =
       request.threadSelection !== undefined &&
       (held.modelSelection === undefined || isAutoModelSelection(held.modelSelection)) &&
+      !isAutoModelSelection(thread.modelSelection) &&
       !modelSelectionsEqual(thread.modelSelection, request.threadSelection);
     const prepared = pickedMeanwhile
       ? withoutAutoModelChoice(held)
