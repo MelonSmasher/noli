@@ -49,12 +49,17 @@ export function VoiceLevelLine(props: {
       canvas.width = Math.round(width * scale);
       canvas.height = Math.round(height * scale);
     }
-    context.setTransform(scale, 0, 0, scale, 0, 0);
-    context.clearRect(0, 0, width, height);
+    // Drawn in device pixels on a whole-pixel grid, so every dot is the same crisp size at any
+    // pixel ratio instead of blurring into a band at 1x.
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.clearRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = view.getComputedStyle(canvas).color;
-    const columns = Math.max(1, Math.floor(width / VOICE_DOT_PITCH_X));
-    const middle = height / 2;
-    const halfRows = Math.max(1, Math.floor((middle - VOICE_DOT_RADIUS) / VOICE_DOT_PITCH_Y));
+    const pitchX = Math.max(2, Math.round(VOICE_DOT_PITCH_X * scale));
+    const pitchY = Math.max(2, Math.round(VOICE_DOT_PITCH_Y * scale));
+    const dot = Math.max(1, Math.round(VOICE_DOT_RADIUS * 2 * scale));
+    const columns = Math.max(1, Math.floor(canvas.width / pitchX));
+    const middle = Math.floor((canvas.height - dot) / 2);
+    const halfRows = Math.max(1, Math.floor(middle / pitchY));
     // Ordinary speech sits low on the meter's scale, so the gain and curve lift it to fill the row.
     const lift = (level: number) => Math.min(1, Math.max(0, level) * LEVEL_GAIN) ** LEVEL_CURVE;
     const current = lift(history[history.length - 1] ?? 0);
@@ -70,12 +75,15 @@ export function VoiceLevelLine(props: {
       const reach = level < SILENCE ? 0 : Math.max(1, Math.round(level * halfRows));
       context.globalAlpha =
         (prefersReducedMotion ? 0.3 + current * 0.6 : reach === 0 ? QUIET_ALPHA : 1) * edge;
-      const x = column * VOICE_DOT_PITCH_X + VOICE_DOT_PITCH_X / 2;
+      const x = column * pitchX + Math.floor((pitchX - dot) / 2);
       context.beginPath();
       for (let row = -reach; row <= reach; row++) {
-        const y = middle + row * VOICE_DOT_PITCH_Y;
-        context.moveTo(x + VOICE_DOT_RADIUS, y);
-        context.arc(x, y, VOICE_DOT_RADIUS, 0, Math.PI * 2);
+        const y = middle + row * pitchY;
+        // Two device pixels and up are round; a single pixel is already a dot.
+        if (dot > 2) {
+          context.moveTo(x + dot, y + dot / 2);
+          context.arc(x + dot / 2, y + dot / 2, dot / 2, 0, Math.PI * 2);
+        } else context.rect(x, y, dot, dot);
       }
       context.fill();
     }

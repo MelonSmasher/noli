@@ -256,7 +256,7 @@ export function ComposerDictationLevel(props: {
       history={session?.getLevelHistory() ?? SILENT_LEVEL_HISTORY}
       fadeEdges
       className={cn(
-        "text-(--instrument-lit)",
+        "text-(--instrument-lit-ink)",
         props.size === "pill"
           ? "h-5 w-40 shrink-0"
           : props.size === "compact"
