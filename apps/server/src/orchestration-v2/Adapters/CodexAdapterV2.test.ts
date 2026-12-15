@@ -2974,6 +2974,32 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("probes the sandbox only for a sandboxed turn nobody can approve", () =>
+    Effect.gen(function* () {
+      const policy = (
+        fields: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy>,
+      ): ProviderAdapter.ProviderAdapterV2RuntimePolicy =>
+        ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          ...CODEX_TEST_RUNTIME_POLICY,
+          ...fields,
+        });
+      const roleSandbox = { type: "readOnly", access: { type: "fullAccess" } };
+      assert.isTrue(
+        yield* CodexAdapterV2.codexTurnNeedsSandbox(
+          policy({ approvalPolicy: "never", sandboxPolicy: roleSandbox }),
+        ),
+      );
+      assert.isFalse(
+        yield* CodexAdapterV2.codexTurnNeedsSandbox(policy({ runtimeMode: "auto-accept-edits" })),
+      );
+      assert.isFalse(
+        yield* CodexAdapterV2.codexTurnNeedsSandbox(
+          policy({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } }),
+        ),
+      );
+    }),
+  );
+
   it.effect("lets a role thread read Noli threads without an approval nobody can give", () =>
     Effect.gen(function* () {
       const scenario = "role-thread-read";

@@ -62,7 +62,9 @@ profile noli_unpriv_bwrap flags=(attach_disconnected,mediate_deleted) {
 }
 `;
 
-const ATTACHES_TO_SYSTEM_BWRAP = /^\s*(?:profile\s+\S+\s+)?\/usr\/bin\/bwrap[\s{]/m;
+// The literal path, or the variable and alternation spellings community profile sets use.
+const ATTACHES_TO_SYSTEM_BWRAP =
+  /^\s*(?:profile\s+\S+\s+)?(?:\/usr\/bin|@\{bin\}|\/\{,usr\/\}bin)\/bwrap[\s{]/m;
 
 /** Two profiles attached to one path make AppArmor refuse to run it, so only one may exist. */
 export const profileAttachesToSystemBwrap = (content: string) =>
@@ -80,6 +82,9 @@ export const otherSystemBwrapProfiles = Effect.gen(function* () {
   for (const name of names) {
     const file = path.join(APPARMOR_DIRECTORY, name);
     if (file === APPARMOR_PROFILE_PATH) continue;
+    // A profile linked from disable/ is not loaded.
+    const disabled = path.join(APPARMOR_DIRECTORY, "disable", name);
+    if (yield* fs.exists(disabled).pipe(Effect.orElseSucceed(() => false))) continue;
     const content = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
     if (profileAttachesToSystemBwrap(content)) found.push(file);
   }
@@ -98,11 +103,11 @@ export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlo
   override get message(): string {
     switch (this.reason) {
       case "restricted":
-        return `This host blocks the sandbox Codex runs commands in (AppArmor restricts user namespaces on Ubuntu 23.10+), so this read-only agent cannot run any command. Run \`${this.setupCommand}\` on the host once, then try again.`;
+        return `This host blocks the sandbox Codex runs commands in (AppArmor restricts user namespaces on Ubuntu 23.10+), so this agent cannot run any command. Run \`${this.setupCommand}\` on the host once, then try again.`;
       case "shadowed":
         return `Codex runs its sandbox with ${this.bwrapPath ?? "a bwrap"} found on PATH before ${SYSTEM_BWRAP}, and this host blocks it. \`${this.setupCommand}\` only allows ${SYSTEM_BWRAP}; remove the other bwrap from the Noli server's PATH, then try again.`;
       case "failed":
-        return `Codex could not start its sandbox on this host${this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`}, so this read-only agent cannot run any command. Check that \`codex sandbox -- true\` works for the Noli server's user.`;
+        return `Codex could not start its sandbox on this host${this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`}, so this agent cannot run any command. Check that \`codex sandbox -- true\` works for the Noli server's user.`;
     }
   }
 }
@@ -152,15 +157,16 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
     }),
   ).pipe(
     Effect.timeout("15 seconds"),
-    Effect.orElseSucceed(() => ({ output: "", exitCode: undefined })),
+    Effect.orElseSucceed(() => undefined),
   );
-  if (outcome.exitCode === 0) return undefined;
+  // A slow cold start or a spawn error says nothing about the sandbox; the turn decides.
+  if (outcome === undefined || outcome.exitCode === 0) return undefined;
   const setupCommand = yield* resolveRootCliCommand(SETUP_SUBCOMMAND);
   if (!NAMESPACE_DENIED.test(outcome.output)) {
     return new CodexSandboxBlockedError({
       reason: "failed",
       setupCommand,
-      ...(outcome.exitCode === undefined ? {} : { exitCode: outcome.exitCode }),
+      exitCode: outcome.exitCode,
     });
   }
   // With no bwrap on PATH Codex uses its bundled copy; setup installs the system one.

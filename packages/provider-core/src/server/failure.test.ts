@@ -163,6 +163,24 @@ it("preserves actionable Noli errors wrapped by turn startup", () => {
     }).message,
     unanswered.message,
   );
+  const sandboxBlocked = {
+    _tag: "CodexSandboxBlockedError",
+    message: "This host blocks the sandbox Codex runs commands in. Run `noli sandbox setup`.",
+  };
+  assert.equal(
+    makeProviderFailure({
+      cause: Cause.fail(
+        new ProviderAdapter.ProviderAdapterTurnStartError({
+          driver: ProviderDriverKind.make("codex"),
+          threadId: ThreadId.make("thread:sandbox"),
+          providerThreadId: ProviderThreadId.make("provider-thread:sandbox"),
+          runId: RunId.make("run:sandbox"),
+          cause: sandboxBlocked,
+        }),
+      ),
+    }).message,
+    sandboxBlocked.message,
+  );
 });
 
 it("tells the user to sign in only when an ACP agent answers auth_required", () => {

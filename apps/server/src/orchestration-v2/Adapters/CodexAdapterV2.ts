@@ -989,6 +989,18 @@ const codexLoadPermissions = Effect.fnUntraced(function* (
   };
 });
 
+/**
+ * Only a turn nobody can approve is stuck without Codex's sandbox: Codex offers any other turn a
+ * rerun outside it, and a full-access turn never enters it.
+ */
+export const codexTurnNeedsSandbox = Effect.fn("CodexAdapterV2.codexTurnNeedsSandbox")(function* (
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+) {
+  if (runtimePolicy.approvalPolicy !== "never") return false;
+  const { sandboxPolicy } = yield* codexTurnPermissions(runtimePolicy);
+  return sandboxPolicy != null && sandboxPolicy.type !== "dangerFullAccess";
+});
+
 const isCodexCyberAccessProgram = Schema.is(CodexSchema.V2TurnStartParams__CyberAccessProgram);
 
 function codexCyberAccess(
@@ -2489,19 +2501,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             adapterOptions.environment,
           ),
         });
-        // Only a turn nobody can approve is stuck without the sandbox: Codex offers any other
-        // turn a rerun outside it. Such a turn fails before Codex sees it, with the fix named.
+        // A blocked sandbox fails such a turn before Codex sees it, with the fix named.
         const refuseBlockedSandbox = Effect.fn("CodexAdapterV2.refuseBlockedSandbox")(function* (
           runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
         ) {
           if (
             clientFactory.probeSandbox === undefined ||
-            runtimePolicy.approvalPolicy !== "never"
+            !(yield* codexTurnNeedsSandbox(runtimePolicy))
           ) {
             return;
           }
-          const { sandboxPolicy } = yield* codexTurnPermissions(runtimePolicy);
-          if (sandboxPolicy == null || sandboxPolicy.type === "dangerFullAccess") return;
           const blocked = yield* clientFactory.probeSandbox({
             providerSessionId: input.providerSessionId,
           });

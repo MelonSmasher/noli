@@ -148,6 +148,19 @@ it.effect.each([
   }),
 );
 
+it.effect("noli sandbox setup ignores a bwrap profile that is disabled", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetup({
+      profiles: {
+        [UBUNTU_BWRAP_PROFILE]: "profile bwrap /usr/bin/bwrap {\n}\n",
+        [`${CodexSandbox.APPARMOR_DIRECTORY}/disable/bwrap-userns-restrict`]: "",
+      },
+    });
+    expect(result.profile).toBe(CodexSandbox.APPARMOR_PROFILE);
+    expect(result.commands).toEqual([LOAD]);
+  }),
+);
+
 it.effect("noli sandbox setup removes its profile when another one attaches to bwrap", () =>
   Effect.gen(function* () {
     const result = yield* runSetup({
@@ -176,6 +189,8 @@ it.effect("noli sandbox setup --remove unloads and deletes the profile", () =>
 it("finds profiles attached to /usr/bin/bwrap, ignoring comments and other paths", () => {
   expect(CodexSandbox.profileAttachesToSystemBwrap(CodexSandbox.APPARMOR_PROFILE)).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("/usr/bin/bwrap {\n}\n")).toBe(true);
+  expect(CodexSandbox.profileAttachesToSystemBwrap("profile bwrap @{bin}/bwrap {\n")).toBe(true);
+  expect(CodexSandbox.profileAttachesToSystemBwrap("profile b /{,usr/}bin/bwrap {\n")).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("# profile x /usr/bin/bwrap {\n")).toBe(false);
   expect(CodexSandbox.profileAttachesToSystemBwrap("profile x /usr/bin/bwrapper {\n")).toBe(false);
 });
