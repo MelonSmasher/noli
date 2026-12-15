@@ -111,6 +111,9 @@ export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlo
 const NAMESPACE_DENIED =
   /bwrap: .*(?:Operation not permitted|Permission denied)|setting up uid map/;
 
+/** Codex's built-in read-only profile, so a configured full-access default cannot skip bwrap. */
+export const PROBE_ARGS = ["sandbox", "-P", ":read-only", "--", "true"];
+
 const resolveOnPath = Effect.fn("CodexSandbox.resolveOnPath")(function* (
   name: string,
   environment: Readonly<Record<string, string | undefined>>,
@@ -136,7 +139,7 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
   const outcome = yield* Effect.scoped(
     Effect.gen(function* () {
       const handle = yield* spawner.spawn(
-        ChildProcess.make(input.binaryPath, ["sandbox", "--", "true"], {
+        ChildProcess.make(input.binaryPath, PROBE_ARGS, {
           env: input.environment,
           stdin: "ignore",
         }),
@@ -171,9 +174,8 @@ type ProbeResult = CodexSandboxBlockedError | undefined;
 type ProbeServices = ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path;
 
 /**
- * Whether Codex can start its sandbox, asked through Codex itself so its own choice of bwrap
- * and flags is what gets tested. Only hosts that restrict user namespaces are asked. A pass is
- * kept per binary; a failure is not, so a setup run in another process counts on the next turn.
+ * Asks Codex itself, so its own bwrap choice is tested. A pass is kept per binary, PATH and Codex
+ * home, which pick the bwrap; a failure is not, so a setup run elsewhere counts on the next turn.
  * Concurrent asks share one run, which outlives an interrupted asker.
  */
 export const makeSandboxProbe = Effect.gen(function* () {
@@ -184,19 +186,20 @@ export const makeSandboxProbe = Effect.gen(function* () {
     readonly binaryPath: string;
     readonly environment: Readonly<Record<string, string | undefined>>;
   }) {
-    if (passed.has(input.binaryPath)) return undefined;
+    const key = [input.binaryPath, input.environment.PATH, input.environment.CODEX_HOME].join("\0");
+    if (passed.has(key)) return undefined;
     if (!(yield* usernsRestricted.pipe(Effect.provide(services)))) return undefined;
-    const pending = inFlight.get(input.binaryPath);
+    const pending = inFlight.get(key);
     if (pending !== undefined) return yield* Deferred.await(pending);
     const done = yield* Deferred.make<ProbeResult>();
-    inFlight.set(input.binaryPath, done);
+    inFlight.set(key, done);
     yield* runProbe(input).pipe(
       Effect.provide(services),
       Effect.exit,
       Effect.flatMap((exit) =>
         Effect.sync(() => {
-          inFlight.delete(input.binaryPath);
-          if (Exit.isSuccess(exit) && exit.value === undefined) passed.add(input.binaryPath);
+          inFlight.delete(key);
+          if (Exit.isSuccess(exit) && exit.value === undefined) passed.add(key);
         }).pipe(Effect.andThen(Deferred.done(done, exit))),
       ),
       Effect.forkDetach,

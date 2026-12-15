@@ -1808,10 +1808,9 @@ export interface CodexAppServerClientFactoryShape {
     ProviderAdapter.ProviderAdapterOpenSessionError,
     Scope.Scope
   >;
-  /** Whether the app-server's Codex can start its command sandbox on this host. */
+  /** Whether the session's app-server Codex, as `open` started it, can start its command sandbox. */
   readonly probeSandbox?: (input: {
-    readonly settings: CodexSessionSettings;
-    readonly environment: NodeJS.ProcessEnv;
+    readonly providerSessionId: OrchestrationV2ProviderSession["id"];
   }) => Effect.Effect<CodexSandbox.CodexSandboxBlockedError | undefined>;
 }
 
@@ -2245,25 +2244,18 @@ export const layerAppServerClientFactory: Layer.Layer<
     const portDiscovery = yield* PortScanner.PortDiscovery;
     const store = yield* ManagedToolStore.ManagedToolStore;
     const sandboxProbe = yield* CodexSandbox.makeSandboxProbe;
+    // What each open session's app-server was started with, so a probe tests that binary even
+    // after an update makes another release active.
+    const launchedSessions = new Map<
+      string,
+      { readonly binaryPath: string; readonly environment: NodeJS.ProcessEnv }
+    >();
 
     return CodexAppServerClientFactory.of({
-      probeSandbox: Effect.fn("CodexAppServerClientFactory.probeSandbox")(
-        function* (input) {
-          const { executablePath } = yield* acquireManagedExecutable("codex").pipe(
-            Effect.provideService(ManagedToolStore.ManagedToolStore, store),
-          );
-          return yield* sandboxProbe({
-            binaryPath: executablePath,
-            environment: {
-              ...codexAppServerEnvironment(input.environment),
-              CODEX_HOME: input.settings.homePath,
-            },
-          });
-        },
-        Effect.scoped,
-        // No managed Codex means no app-server either; the session reports that itself.
-        Effect.orElseSucceed(() => undefined),
-      ),
+      probeSandbox: Effect.fn("CodexAppServerClientFactory.probeSandbox")(function* (input) {
+        const launched = launchedSessions.get(input.providerSessionId);
+        return launched === undefined ? undefined : yield* sandboxProbe(launched);
+      }),
       open: Effect.fn("CodexAdapterV2.open")(function* (input) {
         const scope = yield* Scope.Scope;
         const environment = {
@@ -2282,6 +2274,11 @@ export const layerAppServerClientFactory: Layer.Layer<
                 cause,
               }),
           ),
+        );
+        launchedSessions.set(input.providerSessionId, { binaryPath, environment });
+        yield* Scope.addFinalizer(
+          scope,
+          Effect.sync(() => launchedSessions.delete(input.providerSessionId)),
         );
         const args = yield* resolveCodexAppServerArgs({
           binaryPath,
@@ -2481,17 +2478,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
-        const sessionEnvironment = yield* forgeReach.environment(
-          input.runtimePolicy.cwd,
-          adapterOptions.environment,
-        );
         const client = yield* clientFactory.open({
           instanceId: adapterOptions.instanceId,
           threadId: input.threadId,
           providerSessionId: input.providerSessionId,
           runtimePolicy: input.runtimePolicy,
           settings: adapterOptions.settings,
-          environment: sessionEnvironment,
+          environment: yield* forgeReach.environment(
+            input.runtimePolicy.cwd,
+            adapterOptions.environment,
+          ),
         });
         // Only a turn nobody can approve is stuck without the sandbox: Codex offers any other
         // turn a rerun outside it. Such a turn fails before Codex sees it, with the fix named.
@@ -2507,8 +2503,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           const { sandboxPolicy } = yield* codexTurnPermissions(runtimePolicy);
           if (sandboxPolicy == null || sandboxPolicy.type === "dangerFullAccess") return;
           const blocked = yield* clientFactory.probeSandbox({
-            settings: adapterOptions.settings,
-            environment: sessionEnvironment,
+            providerSessionId: input.providerSessionId,
           });
           if (blocked !== undefined) return yield* blocked;
         });
