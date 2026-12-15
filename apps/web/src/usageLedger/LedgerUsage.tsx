@@ -231,7 +231,9 @@ function LedgerTable({
   unattributed,
   plan,
   total,
+  label,
 }: {
+  readonly label: string;
   readonly lines: readonly LedgerLine[];
   readonly heading: string;
   readonly groupBy: FleetUsageGroupBy | "plans";
@@ -255,7 +257,11 @@ function LedgerTable({
   const cell = "py-2 ps-3 text-right first:ps-0 first:text-left";
   const renderRow = (line: LedgerLine) => (
     <tr key={line.id} className="border-b border-border">
-      <td className={cn(cell, "max-w-64 font-sans text-sm")}>{line.name}</td>
+      <td className={cn(cell, "font-sans text-sm")}>
+        <div data-ledger-label="" className="truncate">
+          {line.name}
+        </div>
+      </td>
       <td className={cell}>{formatCount(line.turns, locale)}</td>
       {usage ? (
         <>
@@ -295,7 +301,7 @@ function LedgerTable({
       data-ledger-scroll=""
       role="region"
       tabIndex={0}
-      aria-label={gt`Ledger figures`}
+      aria-label={label}
       className="overflow-x-auto rounded-xs"
     >
       <table
@@ -554,6 +560,7 @@ export function LedgerUsageView({
               groupBy={groupBy}
               labelOf={labelOf}
               accountOf={accountOf}
+              name={name}
             />
           )}
         </div>
@@ -567,11 +574,13 @@ function LedgerDetail({
   groupBy,
   labelOf,
   accountOf,
+  name,
 }: {
   readonly overview: FleetUsageOverview;
   readonly groupBy: FleetUsageGroupBy;
   readonly labelOf: (key: string | null) => string;
   readonly accountOf: (accountId: string) => AccountPresentation;
+  readonly name: string;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -636,6 +645,7 @@ function LedgerDetail({
         </p>
       ) : null}
       <LedgerTable
+        label={name}
         lines={lines}
         heading={groupHeading ? m(groupHeading) : gt`Group`}
         groupBy={groupBy}
@@ -697,6 +707,7 @@ function PlanValueDisclosure({
       {open ? (
         <div id={detailId}>
           <LedgerTable
+            label={gt`Plan value by account`}
             lines={plans.accounts.map((plan) => ({
               id: plan.accountId,
               name: <GroupName {...accountOf(plan.accountId)} />,

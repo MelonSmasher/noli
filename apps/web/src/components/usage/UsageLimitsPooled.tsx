@@ -499,7 +499,7 @@ function SegmentTriggers({
             </span>
           ) : null}
         </span>
-        <span className="inline-flex w-18 shrink-0 justify-end @3xl/limits:ms-auto @3xl/limits:w-auto">
+        <span className="inline-flex min-w-18 shrink-0 justify-end @3xl/limits:ms-auto @3xl/limits:min-w-0">
           <ResetClock window={window} now={now} />
         </span>
       </span>
@@ -695,10 +695,7 @@ function PoolGrid({
             <CreditCount count={account.limits.resetCredits?.availableCount ?? 0} />
           </span>
         ))}
-        <span
-          role="columnheader"
-          className="flex items-center justify-end px-3.5 whitespace-nowrap"
-        >
+        <span role="columnheader" className="flex items-center justify-end px-3.5 py-1 text-end">
           <T>Next pool refill</T>
         </span>
       </div>
@@ -823,7 +820,7 @@ function PoolSection({
         </span>
       </div>
       {/* Accounts keep a readable width, so a crowded pool scrolls sideways instead of clipping. */}
-      <div className="overflow-x-auto">
+      <div data-limits-scroll="" className="overflow-x-auto">
         <PoolGrid pool={pool} windows={displayLimitWindows(pool)} now={now} />
       </div>
     </section>

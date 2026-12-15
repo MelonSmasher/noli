@@ -3438,14 +3438,30 @@ code {
   }
 }
 @supports (animation-timeline: scroll()) {
-  [data-ledger-scroll] {
+  :is([data-ledger-scroll], [data-limits-scroll]) {
     animation: ledger-edge linear both;
     animation-timeline: scroll(self inline);
     mask-image: linear-gradient(to left, transparent, #000 var(--ledger-edge), #000);
   }
-  [dir="rtl"] [data-ledger-scroll] {
+  [dir="rtl"] :is([data-ledger-scroll], [data-limits-scroll]) {
     mask-image: linear-gradient(to right, transparent, #000 var(--ledger-edge), #000);
   }
+}
+/* A crowded limits pool scrolls sideways under its pinned window column. */
+@container limits (min-width: 48rem) {
+  [data-limits-scroll] :is([role="columnheader"]:first-child, [role="rowheader"]) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background-color: var(--background);
+  }
+  [data-limits-scroll] [role="columnheader"]:first-child {
+    background-color: var(--card);
+  }
+}
+/* The pinned name column never takes more than a share of the ledger, so figures keep room. */
+[data-ledger-label] {
+  max-width: min(16rem, 40cqi);
 }
 [data-ledger-multiple] {
   min-width: 6ch;

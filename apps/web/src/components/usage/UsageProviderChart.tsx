@@ -288,11 +288,14 @@ function UsageChartFigure({
     const x = Math.min(bounds.width - 1, Math.max(0, event.clientX - bounds.left));
     return Math.floor((x / bounds.width) * count);
   };
-  // A mouse inspects while it hovers; a tap or a pen pins the column until the next one.
-  const pick = (event: React.PointerEvent<HTMLDivElement>) => {
-    const index = indexAt(event);
-    if (event.pointerType === "mouse") setHoverIndex(index);
-    else if (index !== null) setFocusIndex(index);
+  // A mouse inspects while it hovers. A tap pins its column on release, so a swipe that scrolls
+  // the page (the browser cancels it) never selects a day.
+  const hover = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse") setHoverIndex(indexAt(event));
+  };
+  const tap = (event: React.PointerEvent<HTMLDivElement>) => {
+    const index = event.pointerType === "mouse" ? null : indexAt(event);
+    if (index !== null) setFocusIndex(index);
   };
   const moveFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (count === 0) return;
@@ -372,11 +375,16 @@ function UsageChartFigure({
               : gt`Daily totals. Use arrow keys to inspect each day.`
           }
           className="relative h-54 min-w-0 flex-1 cursor-crosshair outline-none"
-          onPointerMove={pick}
-          onPointerDown={pick}
+          onPointerMove={hover}
+          onPointerDown={hover}
+          onPointerUp={tap}
           onPointerLeave={() => setHoverIndex(null)}
           onKeyDown={moveFocus}
-          onFocus={() => setFocusIndex((current) => current ?? activeIndex ?? count - 1)}
+          onFocus={(event) => {
+            // Only a keyboard arrival picks a period; a tap or click picks its own on release.
+            if (!event.currentTarget.matches(":focus-visible")) return;
+            setFocusIndex((current) => current ?? activeIndex ?? count - 1);
+          }}
           onBlur={() => setFocusIndex(null)}
         >
           {scale.ticks.map((tick) => (
