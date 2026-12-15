@@ -2,6 +2,8 @@ import "~/index.css";
 import {
   EnvironmentId,
   NodeId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ThreadId,
   type OrchestrationV2ThreadFamily,
   type ServerProvider,
@@ -9,7 +11,7 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -19,8 +21,7 @@ const state = vi.hoisted(() => ({
   relatedShells: [] as unknown[],
   remoteShells: new Map<string, { title: string }>(),
   connectedEnvironment: null as EnvironmentId | null,
-  family: null as OrchestrationV2ThreadFamily | null,
-  familyQuery: {},
+  families: new Map<string, OrchestrationV2ThreadFamily>(),
   providers: new Map<EnvironmentId, ReadonlyArray<ServerProvider>>(),
   threadTitles: {} as Record<string, string>,
   threadTitlesLookup: "settled" as "settled" | "pending" | "failed",
@@ -32,9 +33,10 @@ vi.mock(import("../../state/query"), async (original) => ({
   useEnvironmentQuery: ((atom: unknown) =>
     atom === null
       ? { data: null, isSuccess: false, isPending: false }
-      : atom === state.familyQuery || state.threadTitlesLookup === "settled"
+      : typeof atom === "string" || state.threadTitlesLookup === "settled"
         ? {
-            data: atom === state.familyQuery ? state.family : state.threadTitles,
+            data:
+              typeof atom === "string" ? (state.families.get(atom) ?? null) : state.threadTitles,
             isSuccess: true,
             isPending: false,
             error: null,
@@ -53,7 +55,7 @@ vi.mock(import("../../state/orchestration"), async (original) => {
     ...actual,
     orchestrationEnvironment: {
       ...actual.orchestrationEnvironment,
-      threadFamily: () => state.familyQuery as never,
+      threadFamily: ({ input }) => input.threadId as never,
     },
   };
 });
@@ -108,7 +110,7 @@ import { scopeThreadRef } from "@noli/client-runtime/environment";
 import { render } from "../../../test/render";
 import { isMacPlatform } from "../../lib/utils";
 import { selectThreadRightPanelState, useRightPanelStore } from "../../rightPanelStore";
-import { makeThreadProjectionFixture } from "../../test-fixtures";
+import { makeThreadFixture, makeThreadProjectionFixture } from "../../test-fixtures";
 import { ToastProvider } from "../ui/toast";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
@@ -121,7 +123,7 @@ function setup() {
   state.relatedShells = [];
   state.remoteShells.clear();
   state.connectedEnvironment = null;
-  state.family = null;
+  state.families.clear();
   state.providers = new Map();
   state.threadTitles = { source: "Source" };
   state.threadTitlesLookup = "settled";
@@ -219,6 +221,102 @@ it("waits for the title lookup before showing a transfer whose thread has no she
   state.threadTitlesLookup = "failed";
   await using failed = await render(panel);
   await expect.element(failed.getByText(deletedSideChat, { exact: true })).toBeVisible();
+});
+
+it("shows routed accounts and updates the badge and hover when the family supplies a newer child", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const provider = (driver: string, id: string, displayName: string): ServerProvider => ({
+    driver: ProviderDriverKind.make(driver),
+    instanceId: ProviderInstanceId.make(id),
+    displayName,
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [{ slug: "review", name: "Review", isCustom: false, capabilities: {} }],
+    slashCommands: [],
+    skills: [],
+  });
+  const claude = provider("claudeAgent", "account-studio", "Studio Cloud");
+  const codex = provider("codex", "account-personal", "Personal Engineering");
+  const work = provider("codex", "account-work", "Work Bench");
+  state.providers.set(environmentId, [
+    provider("claudeAgent", "claudeAgent", "Any Claude account"),
+    provider("codex", "codex", "Any Codex account"),
+    claude,
+    codex,
+    work,
+  ]);
+  const child = (account: ServerProvider) =>
+    makeThreadFixture({
+      id: ThreadId.make(account.driver),
+      title: account.driver,
+      providerInstanceId: account.instanceId,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make(account.driver),
+        model: "review",
+        options: [{ id: "reasoningEffort", value: account === work ? "high" : "medium" }],
+      },
+      lineage: {
+        rootThreadId: projection.thread.id,
+        parentThreadId: projection.thread.id,
+        relationshipToParent: "subagent",
+      },
+    }).source;
+  state.relatedShells = [child(claude)];
+  state.projection = {
+    ...projection,
+    subagents: [claude, codex].map(({ driver, instanceId }) => ({
+      id: NodeId.make(driver),
+      threadId: projection.thread.id,
+      childThreadId: ThreadId.make(driver),
+      parentNodeId: NodeId.make("parent"),
+      runId: null,
+      origin: "app_owned",
+      createdBy: "agent",
+      driver,
+      providerInstanceId: instanceId,
+      providerThreadId: null,
+      nativeTaskRef: null,
+      prompt: "Review",
+      title: driver,
+      model: "original",
+      status: "running",
+      result: null,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: projection.thread.updatedAt,
+    })),
+  };
+  const panel = () => (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />
+  );
+  await using screen = await render(panel());
+  const claudeRow = screen.getByRole("button", { name: /claudeAgent/ });
+  const codexRow = screen.getByRole("button", { name: /codex/ });
+  await expect.element(claudeRow).toHaveTextContent("SC");
+  await expect.element(codexRow).toHaveTextContent("PE");
+  await userEvent.hover(claudeRow);
+  await expect.element(page.getByText(/Studio Cloud/)).toBeVisible();
+  const updated = child(work);
+  const family = { snapshotSequence: 1, threads: [updated] };
+  state.families.set(updated.id, family);
+  await userEvent.hover(codexRow);
+  await expect.element(page.getByText(/Work Bench/)).toBeVisible();
+  await expect.element(page.getByText(/· high/)).toBeVisible();
+  await expect.element(codexRow).toHaveTextContent("PE");
+  state.families.set(projection.thread.id, family);
+  await screen.rerender(panel());
+  await expect.element(codexRow).toHaveTextContent("WB");
+  await expect.element(page.getByText(/Work Bench/)).toBeVisible();
 });
 
 it("opens an idle child beside the thread, and in its place with the modifier", async () => {

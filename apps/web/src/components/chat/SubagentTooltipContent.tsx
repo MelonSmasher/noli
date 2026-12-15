@@ -36,7 +36,8 @@ export function SubagentTooltipContent(props: {
   model: string | null;
   providerInstanceId: ProviderInstanceId;
   origin: OrchestrationV2Subagent["origin"];
-  modelSelection?: OrchestrationV2Subagent["modelSelection"];
+  /** Null suppresses the saved child pick when a fallback ran on another driver. */
+  modelSelection?: OrchestrationV2Subagent["modelSelection"] | null;
   provider?: ServerProvider | undefined;
   providers?: ReadonlyArray<ServerProvider> | undefined;
   driver?: ProviderDriverKind | undefined;
@@ -54,8 +55,9 @@ export function SubagentTooltipContent(props: {
   const gt = useGT();
   const messages = useMessages();
   const childSelection =
-    props.modelSelection ??
-    (props.origin === "app_owned" ? props.childThread?.modelSelection : undefined);
+    props.modelSelection === undefined && props.origin === "app_owned"
+      ? props.childThread?.modelSelection
+      : (props.modelSelection ?? undefined);
   const {
     modelLabel,
     modelSlug,

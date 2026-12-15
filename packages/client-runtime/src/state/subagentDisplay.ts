@@ -1,9 +1,12 @@
-import type {
-  ModelSelection,
-  OrchestrationV2TurnItemStatus,
-  OrchestrationV2ThreadShell,
-  OrchestrationProjectShell,
-  ServerProvider,
+import {
+  anyAccountDriverOf,
+  threadRunInstanceId,
+  type ModelSelection,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItemStatus,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationProjectShell,
+  type ServerProvider,
 } from "@noli/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@noli/shared/model";
 import { fileDisplayName } from "@noli/shared/path";
@@ -78,6 +81,42 @@ export function formatSubagentDisplayTitle(title: string): string {
 
   const name = path[1]!.replace(/[_\s]+/gu, " ").trim();
   return name.replace(/(^|\s)\S/gu, (letter) => letter.toUpperCase()) || displayTitle;
+}
+
+export function resolveAppOwnedSubagentDisplay<
+  Provider extends Pick<ServerProvider, "instanceId" | "driver">,
+>(
+  agent: Pick<OrchestrationV2Subagent, "providerInstanceId" | "model"> & {
+    readonly driver?: OrchestrationV2Subagent["driver"] | undefined;
+    readonly modelSelection?: ModelSelection | null | undefined;
+  },
+  child:
+    | Pick<OrchestrationV2ThreadShell, "providerInstanceId" | "modelSelection">
+    | null
+    | undefined,
+  providers: ReadonlyArray<Provider> | undefined,
+) {
+  const providerInstanceId = child ? threadRunInstanceId(child) : agent.providerInstanceId;
+  const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
+  const sameAccount = agent.providerInstanceId === providerInstanceId;
+  const driver = provider?.driver ?? (sameAccount ? agent.driver : undefined);
+  const pick = child?.modelSelection;
+  let modelSelection: ModelSelection | null = null;
+  if (pick?.instanceId === providerInstanceId) {
+    modelSelection = pick;
+  } else if (pick && driver && anyAccountDriverOf(pick.instanceId) === driver) {
+    modelSelection = { ...pick, instanceId: providerInstanceId };
+  } else if (agent.modelSelection?.instanceId === providerInstanceId) {
+    // A fallback can leave the old driver's pick on the child for the next turn.
+    modelSelection = agent.modelSelection;
+  }
+  return {
+    providerInstanceId,
+    provider,
+    driver,
+    model: modelSelection?.model ?? (sameAccount ? agent.model : null),
+    modelSelection,
+  };
 }
 
 export function resolveSubagentMetadata(
