@@ -234,12 +234,14 @@ const PRIMED: ResourceMonitorHostCountersPayload = {
   disk: { readBytes: 8 * MiB, writtenBytes: 0 },
 };
 const FAILED = "fail" as const;
+// A request that waits out the client's 1 s timeout before failing.
+const TIMED_OUT = "timeout" as const;
 
 // A macOS host whose sidecar answers from a script, then with PRIMED.
 const withSidecar = <A, E>(
   test: (sidecar: {
     requests: number;
-    readonly script: Array<ResourceMonitorHostCountersPayload | typeof FAILED>;
+    readonly script: Array<ResourceMonitorHostCountersPayload | typeof FAILED | typeof TIMED_OUT>;
     readonly setReady: (ready: boolean) => Effect.Effect<void>;
   }) => Effect.Effect<A, E, HostMetrics.HostMetrics>,
   initiallyReady: boolean,
@@ -248,7 +250,7 @@ const withSidecar = <A, E>(
   let current = health(initiallyReady);
   const sidecar = {
     requests: 0,
-    script: [] as Array<ResourceMonitorHostCountersPayload | typeof FAILED>,
+    script: [] as Array<ResourceMonitorHostCountersPayload | typeof FAILED | typeof TIMED_OUT>,
     setReady: (ready: boolean) =>
       Effect.sync(() => {
         current = health(ready);
@@ -275,9 +277,12 @@ const withSidecar = <A, E>(
     hostCounters: Effect.suspend(() => {
       sidecar.requests += 1;
       const next = sidecar.script.shift() ?? PRIMED;
+      const failed = new NativeTelemetryClient.NativeTelemetryUnavailable({ reason: "timed out" });
       return next === FAILED
-        ? Effect.fail(new NativeTelemetryClient.NativeTelemetryUnavailable({ reason: "timed out" }))
-        : Effect.succeed(next);
+        ? Effect.fail(failed)
+        : next === TIMED_OUT
+          ? Effect.sleep("1 second").pipe(Effect.andThen(Effect.fail(failed)))
+          : Effect.succeed(next);
     }),
   });
   return test(sidecar).pipe(
@@ -308,6 +313,8 @@ describe("HostMetrics from the resource monitor", () => {
 
           sidecar.script.push(UNPRIMED);
           yield* sidecar.setReady(true);
+          // Lets the woken sampler reach its sleep before the clock moves.
+          yield* TestClock.adjust("0 millis");
           yield* TestClock.adjust("1 second");
           const [sample] = [...(yield* Fiber.join(samples))];
           assert.strictEqual(sidecar.requests, 2);
@@ -337,6 +344,25 @@ describe("HostMetrics from the resource monitor", () => {
             [null, null, null, null],
           );
           assert.strictEqual(sidecar.requests, 6);
+        }),
+      true,
+    ),
+  );
+
+  it.effect("keeps its rate through a request that times out, so the traces see no gap", () =>
+    withSidecar(
+      (sidecar) =>
+        Effect.gen(function* () {
+          sidecar.script.push(UNPRIMED, PRIMED, TIMED_OUT, PRIMED);
+          const samples = yield* take(2);
+          yield* TestClock.adjust("1 second");
+          // The timed-out tick takes 1 s of the next tick's 2 s wait, not 1 s on top of it.
+          yield* TestClock.adjust("2 seconds");
+          yield* TestClock.adjust("1 second");
+          yield* TestClock.adjust("1 second");
+          const [before, after] = [...(yield* Fiber.join(samples))];
+          assert.strictEqual((after?.sampledAt ?? 0) - (before?.sampledAt ?? 0), 4_000);
+          assert.strictEqual(sidecar.requests, 4);
         }),
       true,
     ),

@@ -160,7 +160,8 @@ export const isSidecarReady = (health: NativeTelemetryClient.NativeTelemetryClie
   (health.status === "healthy" || health.status === "degraded") &&
   Option.getOrUndefined(health.hello)?.capabilities.hostCounters === true;
 
-const monotonicMillis = Effect.map(Clock.currentTimeNanos, (nanos) => Number(nanos / 1_000_000n));
+// Not currentTimeNanos, which follows wall-clock corrections and would skew the rates.
+const monotonicMillis = Effect.map(Clock.monotonicTimeNanos, (nanos) => Number(nanos / 1_000_000n));
 const epochMillis = Effect.map(DateTime.now, DateTime.toEpochMillis);
 
 export const make = Effect.fn("makeHostMetrics")(function* () {
@@ -261,6 +262,12 @@ export const make = Effect.fn("makeHostMetrics")(function* () {
     } satisfies LinuxReading;
   });
 
+  // Ticks keep a fixed rate: the wait after a tick is its delay less the time the tick took, so a
+  // slow read (a sidecar request that times out) does not push the next sample into a trace gap.
+  const delayAfter = Effect.fnUntraced(function* (startedAt: number, delayMs: number) {
+    return Math.max(0, delayMs - ((yield* monotonicMillis) - startedAt));
+  });
+
   // Outlives the sampler, so a viewer back within MAX_DELTA_AGE_MS gets a value at once.
   const lastLinuxReading = yield* Ref.make<LinuxReading | null>(null);
 
@@ -270,12 +277,13 @@ export const make = Effect.fn("makeHostMetrics")(function* () {
       return Stream.fromEffectRepeat(
         Effect.gen(function* () {
           if (delayMs !== null) yield* Effect.sleep(`${delayMs} millis`);
+          const startedAt = yield* monotonicMillis;
           const next = yield* readLinux();
           const previous = yield* Ref.getAndSet(lastLinuxReading, next);
           const cadence = yield* cadenceMs;
           const sample =
             previous === null ? null : linuxSample(previous, next, yield* epochMillis, cadence);
-          delayMs = sample === null ? PRIME_DELAY_MS : cadence;
+          delayMs = yield* delayAfter(startedAt, sample === null ? PRIME_DELAY_MS : cadence);
           return sample;
         }),
       );
@@ -314,6 +322,7 @@ export const make = Effect.fn("makeHostMetrics")(function* () {
           } else if (delayMs !== null) {
             yield* Effect.sleep(`${delayMs} millis`);
           }
+          const startedAt = yield* monotonicMillis;
           if (!isSidecarReady(yield* native.health)) {
             parked = true;
             failures = 0;
@@ -324,12 +333,12 @@ export const make = Effect.fn("makeHostMetrics")(function* () {
           if (answer._tag === "Failure") {
             // One failure (a timeout behind a process sample) holds the values shown.
             failures += 1;
-            delayMs = cadence;
+            delayMs = yield* delayAfter(startedAt, cadence);
             return failures >= SIDECAR_FAILURES_BEFORE_CLEAR ? yield* clear : null;
           }
           failures = 0;
           const sample = sidecarSample(answer.success, yield* epochMillis, cadence);
-          delayMs = sample === null ? PRIME_DELAY_MS : cadence;
+          delayMs = yield* delayAfter(startedAt, sample === null ? PRIME_DELAY_MS : cadence);
           if (sample !== null) showing = "values";
           return sample;
         }),

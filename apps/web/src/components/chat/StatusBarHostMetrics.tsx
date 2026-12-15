@@ -34,20 +34,16 @@ import {
 } from "./StatusBarHostMetrics.logic";
 import { tracePath } from "./StatusBarTrace.logic";
 
-// The last tier measured in each window, so a bar that remounts (a thread switch) opens in its
-// first render and keeps the machine's subscription and traces instead of dropping them.
-const lastTiers = new WeakMap<Window, HostMetricsTier>();
-
 /**
- * The status bar footer's room for machine load. It measures in the footer's ref callback, so the
- * first commit already knows, and follows resizes with the footer window's own observer.
+ * The status bar footer's room for machine load. It starts closed, so a narrow bar never
+ * subscribes, measures in the footer's ref callback (the commit that mounts it), and follows
+ * resizes with the footer window's own observer.
  */
 export function useHostMetricsTier(): readonly [
   HostMetricsTier | null,
   (footer: HTMLElement | null) => (() => void) | undefined,
 ] {
-  const view = useOwnerWindow();
-  const [tier, setTier] = useState<HostMetricsTier | null>(() => lastTiers.get(view) ?? null);
+  const [tier, setTier] = useState<HostMetricsTier | null>(null);
   const attach = (footer: HTMLElement | null) => {
     const owner = footer?.ownerDocument.defaultView;
     if (!footer || !owner) return undefined;
@@ -56,9 +52,7 @@ export function useHostMetricsTier(): readonly [
       const width =
         footer.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
       const rem = parseFloat(owner.getComputedStyle(owner.document.documentElement).fontSize);
-      const next = hostMetricsTier(width, rem);
-      lastTiers.set(owner, next);
-      setTier(next);
+      setTier(hostMetricsTier(width, rem));
     };
     measure();
     const observer = new owner.ResizeObserver(measure);
@@ -114,15 +108,21 @@ const toneText = (tone: MeterTone) =>
       ? "text-warning-foreground"
       : null;
 
+/** A rate such as `1023K` is five characters wide; a percentage at most four. */
 function Value({
   children,
   className,
+  rate = false,
 }: {
   readonly children: string;
   readonly className?: string | null;
+  readonly rate?: boolean;
 }) {
   return (
-    <span data-status-bar-host-value className={cn("text-foreground/80", className)}>
+    <span
+      data-status-bar-host-value={rate ? "rate" : ""}
+      className={cn("text-foreground/80", className)}
+    >
       {children}
     </span>
   );
@@ -261,9 +261,9 @@ function HostMetricsGroup({
             <NetworkIcon aria-hidden className="size-3.5 shrink-0" />
             <HostTrace values={history.network} floorBytes={HOST_NETWORK_TRACE_FLOOR_BYTES} />
             <span aria-hidden>↓</span>
-            <Value>{formatByteRateCompact(network.receivedBytesPerSecond, locale)}</Value>
+            <Value rate>{formatByteRateCompact(network.receivedBytesPerSecond, locale)}</Value>
             <span aria-hidden>↑</span>
-            <Value>{formatByteRateCompact(network.transmittedBytesPerSecond, locale)}</Value>
+            <Value rate>{formatByteRateCompact(network.transmittedBytesPerSecond, locale)}</Value>
           </span>
         ) : null}
         {tier === "full" && disk !== null ? (
@@ -271,9 +271,9 @@ function HostMetricsGroup({
             <HardDriveIcon aria-hidden className="size-3.5 shrink-0" />
             <HostTrace values={history.disk} floorBytes={HOST_DISK_TRACE_FLOOR_BYTES} />
             <span aria-hidden>{gt({ context: "disk read, one letter" })`r`}</span>
-            <Value>{formatByteRateCompact(disk.readBytesPerSecond, locale)}</Value>
+            <Value rate>{formatByteRateCompact(disk.readBytesPerSecond, locale)}</Value>
             <span aria-hidden>{gt({ context: "disk written, one letter" })`w`}</span>
-            <Value>{formatByteRateCompact(disk.writtenBytesPerSecond, locale)}</Value>
+            <Value rate>{formatByteRateCompact(disk.writtenBytesPerSecond, locale)}</Value>
           </span>
         ) : null}
       </SharedTooltipTrigger>

@@ -13,6 +13,9 @@ use sysinfo::{
 const PROTOCOL_VERSION: u32 = 3;
 const MIN_SAMPLE_INTERVAL_MS: u64 = 250;
 const MAX_SAMPLE_INTERVAL_MS: u64 = 60_000;
+/// Once the status bar stops asking, the host collector is dropped: on Windows that releases the
+/// disk performance counters it holds. Its deltas expire after the same gap anyway.
+const HOST_COLLECTOR_IDLE: Duration = Duration::from_secs(30);
 const PROCESS_START_TIME_PRECISION_MS: u64 = 1_000;
 const HISTORY_RETENTION_MS: u64 = 60 * 60_000;
 const MAX_HISTORY_SNAPSHOTS: usize = 3_600;
@@ -1231,9 +1234,16 @@ fn main() -> io::Result<()> {
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
     let mut streaming_enabled = false;
-    let mut host_collector: Option<host_counters::HostCollector> = None;
+    let mut host_collector: Option<(host_counters::HostCollector, Instant)> = None;
 
     loop {
+        if host_collector
+            .as_ref()
+            .is_some_and(|(_, used_at)| used_at.elapsed() >= HOST_COLLECTOR_IDLE)
+        {
+            host_collector = None;
+        }
+
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
             if let Some(current) = config.as_ref() {
                 if let Some(interval) = current.sample_interval {
@@ -1255,6 +1265,11 @@ fn main() -> io::Result<()> {
         let timeout = next_sample_at
             .map(|deadline| deadline.saturating_duration_since(Instant::now()))
             .unwrap_or(Duration::from_secs(60));
+        let timeout = match &host_collector {
+            Some((_, used_at)) => timeout
+                .min((*used_at + HOST_COLLECTOR_IDLE).saturating_duration_since(Instant::now())),
+            None => timeout,
+        };
 
         match receiver.recv_timeout(timeout) {
             Ok(Input::Invalid(message)) => {
@@ -1404,9 +1419,11 @@ fn main() -> io::Result<()> {
                     }
                     Command::HostCounters { request_id, .. } => {
                         if host_counters::SUPPORTED {
-                            let payload = host_collector
-                                .get_or_insert_with(host_counters::HostCollector::new)
-                                .collect();
+                            let (collector, used_at) = host_collector.get_or_insert_with(|| {
+                                (host_counters::HostCollector::new(), Instant::now())
+                            });
+                            *used_at = Instant::now();
+                            let payload = collector.collect();
                             write_event(
                                 &mut writer,
                                 &HostCountersEvent {

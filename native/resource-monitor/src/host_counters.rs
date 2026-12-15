@@ -268,7 +268,7 @@ mod platform {
     use super::{CpuTicks, Memory, Pair, Reading};
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
-    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
     use windows::Win32::NetworkManagement::Ndis::MediaConnectStateConnected;
     use windows::Win32::Storage::FileSystem::{
@@ -276,7 +276,9 @@ mod platform {
         FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetDriveTypeW, OPEN_EXISTING,
     };
     use windows::Win32::System::IO::DeviceIoControl;
-    use windows::Win32::System::Ioctl::{DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE};
+    use windows::Win32::System::Ioctl::{
+        DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE, IOCTL_DISK_PERFORMANCE_OFF,
+    };
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     use windows::Win32::System::Threading::GetSystemTimes;
     use windows::core::PCWSTR;
@@ -287,17 +289,101 @@ mod platform {
     const HARDWARE_INTERFACE: u8 = 1 << 0;
     const FILTER_INTERFACE: u8 = 1 << 1;
 
+    /// A fixed volume's open handle. Every IOCTL_DISK_PERFORMANCE takes a reference on the
+    /// volume's performance counters, so the first read keeps one (the counters stay on, and
+    /// cumulative, while the collector lives) and every later read is balanced at once with
+    /// IOCTL_DISK_PERFORMANCE_OFF. Dropping the volume releases the kept reference.
+    struct Volume {
+        handle: HANDLE,
+        holds_counters: bool,
+    }
+
+    impl Volume {
+        fn open(path: &str) -> Option<Self> {
+            let path = wide(path);
+            // Zero access rights: enough for the performance IOCTLs, and needs no elevation.
+            let handle = unsafe {
+                CreateFileW(
+                    PCWSTR(path.as_ptr()),
+                    0,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    None,
+                    OPEN_EXISTING,
+                    FILE_FLAGS_AND_ATTRIBUTES(0),
+                    None,
+                )
+            }
+            .ok()?;
+            Some(Self {
+                handle,
+                holds_counters: false,
+            })
+        }
+
+        /// None when the query fails, so the volume is skipped rather than repeating old counters.
+        fn read(&mut self) -> Option<Pair> {
+            let mut performance = DISK_PERFORMANCE::default();
+            let mut returned = 0u32;
+            unsafe {
+                DeviceIoControl(
+                    self.handle,
+                    IOCTL_DISK_PERFORMANCE,
+                    None,
+                    0,
+                    Some((&raw mut performance).cast()),
+                    size_of::<DISK_PERFORMANCE>() as u32,
+                    Some(&mut returned),
+                    None,
+                )
+            }
+            .ok()?;
+            if self.holds_counters {
+                self.release();
+            } else {
+                self.holds_counters = true;
+            }
+            Some(Pair(
+                u64::try_from(performance.BytesRead).ok()?,
+                u64::try_from(performance.BytesWritten).ok()?,
+            ))
+        }
+
+        fn release(&self) {
+            let _ = unsafe {
+                DeviceIoControl(
+                    self.handle,
+                    IOCTL_DISK_PERFORMANCE_OFF,
+                    None,
+                    0,
+                    None,
+                    0,
+                    None,
+                    None,
+                )
+            };
+        }
+    }
+
+    impl Drop for Volume {
+        fn drop(&mut self) {
+            if self.holds_counters {
+                self.release();
+            }
+            let _ = unsafe { CloseHandle(self.handle) };
+        }
+    }
+
     pub struct State {
         /// Fixed volumes by GUID path (`\\?\Volume{…}`): one entry per volume, however many
         /// drive letters or folders mount it.
-        volumes: Vec<String>,
+        volumes: HashMap<String, Volume>,
         listed_at: Option<Instant>,
     }
 
     impl State {
         pub fn new() -> Self {
             Self {
-                volumes: Vec::new(),
+                volumes: HashMap::new(),
                 listed_at: None,
             }
         }
@@ -307,7 +393,16 @@ mod platform {
                 .listed_at
                 .is_none_or(|at| at.elapsed() >= VOLUME_RELIST)
             {
-                self.volumes = fixed_volumes();
+                let listed = fixed_volumes();
+                // Volumes that went away release their counters as they drop.
+                self.volumes.retain(|path, _| listed.contains(path));
+                for path in listed {
+                    if !self.volumes.contains_key(&path)
+                        && let Some(volume) = Volume::open(&path)
+                    {
+                        self.volumes.insert(path, volume);
+                    }
+                }
                 self.listed_at = Some(Instant::now());
             }
             Reading {
@@ -316,9 +411,8 @@ mod platform {
                 network: network(),
                 disks: Some(
                     self.volumes
-                        .iter()
-                        // A failed query skips the volume rather than repeating stale counters.
-                        .filter_map(|volume| Some((volume.clone(), volume_io(volume)?)))
+                        .iter_mut()
+                        .filter_map(|(path, volume)| Some((path.clone(), volume.read()?)))
                         .collect(),
                 ),
             }
@@ -411,43 +505,6 @@ mod platform {
         }
         let _ = unsafe { FindVolumeClose(find) };
         volumes
-    }
-
-    fn volume_io(volume: &str) -> Option<Pair> {
-        let path = wide(volume);
-        // Zero access rights: enough for IOCTL_DISK_PERFORMANCE, and needs no elevation.
-        let handle = unsafe {
-            CreateFileW(
-                PCWSTR(path.as_ptr()),
-                0,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                None,
-                OPEN_EXISTING,
-                FILE_FLAGS_AND_ATTRIBUTES(0),
-                None,
-            )
-        }
-        .ok()?;
-        let mut performance = DISK_PERFORMANCE::default();
-        let mut returned = 0u32;
-        let result = unsafe {
-            DeviceIoControl(
-                handle,
-                IOCTL_DISK_PERFORMANCE,
-                None,
-                0,
-                Some((&raw mut performance).cast()),
-                size_of::<DISK_PERFORMANCE>() as u32,
-                Some(&mut returned),
-                None,
-            )
-        };
-        let _ = unsafe { CloseHandle(handle) };
-        result.ok()?;
-        Some(Pair(
-            u64::try_from(performance.BytesRead).ok()?,
-            u64::try_from(performance.BytesWritten).ok()?,
-        ))
     }
 }
 
