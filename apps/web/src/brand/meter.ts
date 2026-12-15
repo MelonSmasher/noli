@@ -97,6 +97,14 @@ export const SPARKLINE_COLUMN_RATIO = COLUMN_PITCH / (BRAILLE_CELL.rows[1] - BRA
 export const SPARKLINE_DOT_RATIO =
   BRAILLE_CELL.radius / (BRAILLE_CELL.rows[1] - BRAILLE_CELL.rows[0]);
 
+/**
+ * The voice waveforms' fine dots, shared by the canvas level line and the fixed SVG one: rows
+ * 1.76px apart keep nine in a 16px strip, and columns keep the cell's 5:4 pitch.
+ */
+export const VOICE_DOT_PITCH_Y = 1.76;
+export const VOICE_DOT_PITCH_X = VOICE_DOT_PITCH_Y * SPARKLINE_COLUMN_RATIO;
+export const VOICE_DOT_RADIUS = VOICE_DOT_PITCH_Y * SPARKLINE_DOT_RATIO;
+
 /** How many dot columns a sparkline of this size draws; the chart's hit testing uses it too. */
 export function sparklineColumnCount(width: number, height: number, rows: number): number {
   if (width <= 0 || height <= 0 || rows <= 0) return 0;

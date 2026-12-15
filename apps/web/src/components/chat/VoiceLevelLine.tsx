@@ -1,27 +1,29 @@
 import { useEffect, useRef } from "react";
 
+import { VOICE_DOT_PITCH_X, VOICE_DOT_PITCH_Y, VOICE_DOT_RADIUS } from "~/brand/meter";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 
-const BAR_WIDTH = 2;
-const BAR_PITCH = 5;
-const MIN_BAR_HEIGHT = 2;
 const LEVEL_GAIN = 2.5;
 const LEVEL_CURVE = 0.75;
-// Fractions of the row over which bars fade in from the oldest end and out at the newest.
+// Below this lifted level a column is silence: only its middle dot shows, dimmed.
+const SILENCE = 0.04;
+const QUIET_ALPHA = 0.32;
+// Fractions of the row over which dots fade in from the oldest end and out at the newest.
 const OLD_EDGE_FADE = 0.28;
 const NEW_EDGE_FADE = 0.06;
 
 /**
- * One row of thin bars that scrolls the microphone level across its full width, in the
- * text color it inherits. It draws `history` (newest last) when `revision` changes, never on a
- * timer; the history lives with the recording, so a remounted row shows the same bars.
+ * One row of braille dot columns that scrolls the microphone level across its full width, in the
+ * text color it inherits. Each level lights a run of dots out from the middle row; silence leaves
+ * the middle row alone, a quiet dotted line. It draws `history` (newest last) when `revision` changes, never on a
+ * timer; the history lives with the recording, so a remounted row shows the same dots.
  */
 export function VoiceLevelLine(props: {
   /** Changes whenever `history`, which is mutated in place, gains a level. */
   revision: number;
   history: Float32Array;
-  /** Bars dissolve toward both ends, the older end more slowly, so a full-width row has no hard edge. */
+  /** Dots dissolve toward both ends, the older end more slowly, so a full-width row has no hard edge. */
   fadeEdges?: boolean;
   className?: string;
 }) {
@@ -50,22 +52,31 @@ export function VoiceLevelLine(props: {
     context.setTransform(scale, 0, 0, scale, 0, 0);
     context.clearRect(0, 0, width, height);
     context.fillStyle = view.getComputedStyle(canvas).color;
-    const bars = Math.max(1, Math.floor((width + BAR_PITCH - BAR_WIDTH) / BAR_PITCH));
+    const columns = Math.max(1, Math.floor(width / VOICE_DOT_PITCH_X));
+    const middle = height / 2;
+    const halfRows = Math.max(1, Math.floor((middle - VOICE_DOT_RADIUS) / VOICE_DOT_PITCH_Y));
     // Ordinary speech sits low on the meter's scale, so the gain and curve lift it to fill the row.
     const lift = (level: number) => Math.min(1, Math.max(0, level) * LEVEL_GAIN) ** LEVEL_CURVE;
     const current = lift(history[history.length - 1] ?? 0);
-    for (let bar = 0; bar < bars; bar++) {
-      // Reduced motion holds every bar still and lets only its opacity follow the voice.
-      const level = prefersReducedMotion ? 0.4 : lift(history[history.length - bars + bar] ?? 0);
-      const barHeight = Math.max(MIN_BAR_HEIGHT, level * height);
-      const position = bars > 1 ? bar / (bars - 1) : 1;
+    for (let column = 0; column < columns; column++) {
+      // Reduced motion holds a still dotted line and lets only its brightness follow the voice.
+      const level = prefersReducedMotion
+        ? 0
+        : lift(history[history.length - columns + column] ?? 0);
+      const position = columns > 1 ? column / (columns - 1) : 1;
       const edge = fadeEdges
         ? Math.min(1, position / OLD_EDGE_FADE, (1 - position) / NEW_EDGE_FADE)
         : 1;
-      const voice = prefersReducedMotion ? 0.3 + current * 0.6 : 0.4 + level * 0.6;
-      context.globalAlpha = voice * edge;
+      const reach = level < SILENCE ? 0 : Math.max(1, Math.round(level * halfRows));
+      context.globalAlpha =
+        (prefersReducedMotion ? 0.3 + current * 0.6 : reach === 0 ? QUIET_ALPHA : 1) * edge;
+      const x = column * VOICE_DOT_PITCH_X + VOICE_DOT_PITCH_X / 2;
       context.beginPath();
-      context.roundRect(bar * BAR_PITCH, (height - barHeight) / 2, BAR_WIDTH, barHeight, 1);
+      for (let row = -reach; row <= reach; row++) {
+        const y = middle + row * VOICE_DOT_PITCH_Y;
+        context.moveTo(x + VOICE_DOT_RADIUS, y);
+        context.arc(x, y, VOICE_DOT_RADIUS, 0, Math.PI * 2);
+      }
       context.fill();
     }
   }, [prefersReducedMotion, history, revision, fadeEdges]);

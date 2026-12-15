@@ -3381,9 +3381,6 @@ code {
 [data-voice-wave-frame] {
   mask-image: linear-gradient(to right, transparent, #000 35%);
 }
-[dir="rtl"] [data-voice-wave-frame] {
-  mask-image: linear-gradient(to left, transparent, #000 35%);
-}
 [data-voice-wave] circle {
   fill: transparent;
 }

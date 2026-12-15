@@ -1,22 +1,18 @@
 import { memo, useEffect, useRef, type ReactNode } from "react";
+import { VOICE_DOT_PITCH_X, VOICE_DOT_PITCH_Y, VOICE_DOT_RADIUS } from "~/brand/meter";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 
-const WAVEFORM_COLUMNS = 40;
-const WAVEFORM_COLUMN_IDS = Array.from({ length: WAVEFORM_COLUMNS }, (_, index) => index);
-// Nine fine dot rows: a lit run grows out from the middle row, which alone is the quiet line.
-// 16px tall and 96px wide, the footprint of upstream's bars; across, the dots keep the braille
-// cell's 5:4 pitch ratio.
-const WAVEFORM_HALF_ROWS = 4;
+const WAVEFORM_HEIGHT = 16;
+const WAVEFORM_HALF_ROWS = Math.floor((WAVEFORM_HEIGHT / 2 - VOICE_DOT_RADIUS) / VOICE_DOT_PITCH_Y);
 const WAVEFORM_ROWS = Array.from(
   { length: WAVEFORM_HALF_ROWS * 2 + 1 },
   (_, index) => index - WAVEFORM_HALF_ROWS,
 );
-const WAVEFORM_HEIGHT = 16;
-const WAVEFORM_PITCH_Y = 1.75;
-const WAVEFORM_PITCH_X = 2.4;
-const WAVEFORM_DOT_RADIUS = 0.62;
-const WAVEFORM_WIDTH = WAVEFORM_COLUMNS * WAVEFORM_PITCH_X;
+// As many columns as fill the 96px footprint of upstream's bars.
+const WAVEFORM_COLUMNS = Math.floor(96 / VOICE_DOT_PITCH_X);
+const WAVEFORM_COLUMN_IDS = Array.from({ length: WAVEFORM_COLUMNS }, (_, index) => index);
+const WAVEFORM_WIDTH = WAVEFORM_COLUMNS * VOICE_DOT_PITCH_X;
 
 /** 0 is silence (the dotted line); each step lights one more row above and below the middle. */
 export function waveformStep(level: number): number {
@@ -28,28 +24,36 @@ export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number 
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const columnsRef = useRef<Array<SVGGElement | null>>([]);
   const stepsRef = useRef(Array<number>(WAVEFORM_COLUMNS).fill(0));
+  // What each column shows now, so a level only touches the columns that change.
+  const drawnRef = useRef(Array<number>(WAVEFORM_COLUMNS).fill(0));
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- lights waveform dots as microphone levels arrive, without a render per level
   useEffect(() => {
+    const steps = stepsRef.current;
     if (prefersReducedMotion) {
       // A still frame: nothing scrolls; the line brightens with the level, as upstream's did.
-      columnsRef.current.forEach((column) => column?.setAttribute("data-level", "1"));
+      steps.fill(1);
       svgRef.current?.style.setProperty("opacity", String(0.3 + props.level * 0.55));
-      return;
+    } else {
+      svgRef.current?.style.removeProperty("opacity");
+      steps.copyWithin(0, 1);
+      steps[steps.length - 1] = waveformStep(props.level);
     }
-    svgRef.current?.style.removeProperty("opacity");
-    const steps = stepsRef.current;
-    steps.copyWithin(0, 1);
-    steps[steps.length - 1] = waveformStep(props.level);
+    const drawn = drawnRef.current;
     columnsRef.current.forEach((column, index) => {
-      column?.setAttribute("data-level", String(steps[index] ?? 0));
+      const step = steps[index] ?? 0;
+      if (!column || drawn[index] === step) return;
+      drawn[index] = step;
+      column.setAttribute("data-level", String(step));
     });
   }, [prefersReducedMotion, props.level]);
 
   return (
     <div
       aria-hidden
+      // Time runs left to right in every language, so the newest column stays in view.
+      dir="ltr"
       data-voice-wave-frame=""
       className="flex h-4 min-w-0 flex-1 items-center justify-end overflow-hidden"
     >
@@ -73,9 +77,9 @@ export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number 
               <circle
                 key={row}
                 data-d={Math.abs(row)}
-                cx={index * WAVEFORM_PITCH_X + WAVEFORM_PITCH_X / 2}
-                cy={WAVEFORM_HEIGHT / 2 + row * WAVEFORM_PITCH_Y}
-                r={WAVEFORM_DOT_RADIUS}
+                cx={index * VOICE_DOT_PITCH_X + VOICE_DOT_PITCH_X / 2}
+                cy={WAVEFORM_HEIGHT / 2 + row * VOICE_DOT_PITCH_Y}
+                r={VOICE_DOT_RADIUS}
               />
             ))}
           </g>
