@@ -966,10 +966,15 @@ const make = Effect.gen(function* () {
         // Again whenever a member joins: one paired anew may carry a veto from before, or need
         // one its refused Sign-ins call for.
         const members = new Set([...authority.members.values()].map((member) => member.author));
-        const previousMembers = yield* Ref.getAndSet(reconciledMembers, members);
+        const previousMembers = yield* Ref.get(reconciledMembers);
         const memberJoined = [...members].some((author) => !previousMembers.has(author));
         if (!(yield* Ref.get(vetoesReconciled)) || joined || memberJoined) {
-          yield* Ref.set(vetoesReconciled, yield* reconcileVetoesLocked);
+          // Pending until it settles, so a pass that fails or must wait is tried again.
+          yield* Ref.set(vetoesReconciled, false);
+          if (yield* reconcileVetoesLocked) {
+            yield* Ref.set(vetoesReconciled, true);
+            yield* Ref.set(reconciledMembers, members);
+          }
         }
         yield* installPending;
         return total;

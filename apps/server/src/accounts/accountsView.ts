@@ -15,11 +15,6 @@ import type * as SqlError from "effect/sql/SqlError";
 import type { FleetRefreshRight, FleetSecretChange } from "../fleet/FleetSecretSync.ts";
 
 /**
- * The account list with the machine that renews each sign-in, the lease holder (§6.2), named as
- * this machine knows the peer. Sent again when the accounts, a peer's name or a lease change,
- * never per fleet exchange.
- */
-/**
  * Why the holder's sign-ins do not reach this machine, from what this machine knows for certain:
  * its own Sign-ins switch, and what the holder offered at the last exchange. Nothing when the
  * holder is reached only through another machine, or before any exchange.

@@ -536,49 +536,57 @@ const make = Effect.gen(function* () {
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const snapshot = yield* Ref.get(snapshotRef);
+        const appends: Array<{
+          readonly profile: string;
+          readonly field: string;
+          readonly desired: FleetDesiredValue;
+        }> = [];
+        // A scoped edit compares with the layer it writes, never with what shows here, and
+        // writes nothing that layer already holds.
+        const holds = (layer: FleetDesiredValue | undefined, value: FleetDesiredValue) =>
+          layer !== undefined && canonicalJson(layer) === canonicalJson(value);
+        for (const { field, value } of changed) {
+          const encoded = value === undefined ? undefined : encodePolicySetting(field, value);
+          if (value !== undefined && encoded === undefined) {
+            return yield* new FleetJournal.FleetInvalidOperationError();
+          }
+          const desired: FleetDesiredValue =
+            encoded === undefined
+              ? { mode: "default" }
+              : { mode: "set", value: encoded as Schema.Json };
+          const own = snapshot.machine.get(field);
+          const ownValue = own !== undefined && own.mode !== "inherit";
+          const excluded = snapshot.excluded.has(field);
+          if (scope === "machine") {
+            if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+          } else if (scope === "fleet") {
+            if (!holds(snapshot.fleet.get(field), desired)) {
+              appends.push({ profile: "fleet", field, desired });
+            }
+            // The fleet's value skips a machine it excludes, so the edit is also this machine's
+            // own; otherwise this machine follows the fleet again.
+            if (excluded) {
+              if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+            } else if (ownValue) {
+              appends.push({ profile: machineProfile, field, desired: { mode: "inherit" } });
+            }
+          } else {
+            // A field this machine set for itself, or one the fleet's value skips here, is
+            // edited here.
+            appends.push({
+              profile: ownValue || excluded ? machineProfile : "fleet",
+              field,
+              desired,
+            });
+          }
+        }
+        // Nothing to write: no transaction, no refresh, nothing published.
+        if (appends.length === 0) return;
         // Every field of one edit lands together, published once it commits.
         yield* sql.withTransaction(
           Effect.forEach(
-            changed,
-            Effect.fnUntraced(function* ({ field, value }) {
-              const encoded = value === undefined ? undefined : encodePolicySetting(field, value);
-              if (value !== undefined && encoded === undefined) {
-                return yield* new FleetJournal.FleetInvalidOperationError();
-              }
-              const desired: FleetDesiredValue =
-                encoded === undefined
-                  ? { mode: "default" }
-                  : { mode: "set", value: encoded as Schema.Json };
-              const own = snapshot.machine.get(field);
-              const ownValue = own !== undefined && own.mode !== "inherit";
-              const excluded = snapshot.excluded.has(field);
-              // A scoped edit compares with the layer it writes, never with what shows here, and
-              // writes nothing that layer already holds.
-              const holds = (layer: FleetDesiredValue | undefined, value: FleetDesiredValue) =>
-                layer !== undefined && canonicalJson(layer) === canonicalJson(value);
-              if (scope === "machine") {
-                if (!holds(own, desired)) yield* appendLocked(machineProfile, field, desired);
-              } else if (scope === "fleet") {
-                if (!holds(snapshot.fleet.get(field), desired)) {
-                  yield* appendLocked("fleet", field, desired);
-                }
-                // The fleet's value skips a machine it excludes, so the edit is also this
-                // machine's own; otherwise this machine follows the fleet again.
-                if (excluded) {
-                  if (!holds(own, desired)) yield* appendLocked(machineProfile, field, desired);
-                } else if (ownValue) {
-                  yield* appendLocked(machineProfile, field, { mode: "inherit" });
-                }
-              } else {
-                // A field this machine set for itself, or one the fleet's value skips here, is
-                // edited here.
-                yield* appendLocked(
-                  ownValue || excluded ? machineProfile : "fleet",
-                  field,
-                  desired,
-                );
-              }
-            }),
+            appends,
+            ({ profile, field, desired }) => appendLocked(profile, field, desired),
             { discard: true },
           ),
         );
