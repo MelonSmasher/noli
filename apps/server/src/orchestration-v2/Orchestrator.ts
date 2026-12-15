@@ -8724,6 +8724,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (isAutoModelSelection(requestedSelection) && projection.runs.length === 0))
     ) {
       // What can be refused now is refused now, not after the hold where no one would see it.
+      if (
+        projection.thread.worktreePath === null &&
+        (yield* worktreeSetupTracker.workspaceFailure(command.threadId)) !== null
+      ) {
+        return yield* new OrchestratorCommandRejectedError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause:
+            "This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again.",
+        });
+      }
       const heldSchemaProblem =
         command.outputSchema === undefined
           ? null
