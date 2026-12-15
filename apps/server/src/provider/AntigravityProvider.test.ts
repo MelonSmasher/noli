@@ -116,7 +116,7 @@ const expectedCommands = [
 ];
 
 const makeLayerTest = (runBackgroundWork: boolean) =>
-  ProviderHostLive.layer.pipe(
+  ProviderHostLive.layerWithoutAccounts.pipe(
     Layer.provideMerge(
       Layer.mock(BackgroundPolicy.BackgroundPolicy)({
         shouldRunScopeWork: () => Effect.succeed(runBackgroundWork),

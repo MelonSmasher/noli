@@ -105,7 +105,8 @@ export const layerServices = Layer.mergeAll(
   ManagedTools.layer,
   AccountSignIn.layer,
   CodexTokenSharingRetirement.layer,
-  // Writes renewed sign-ins through the provider host, so the account's generation follows.
+  // Writes renewed sign-ins through the provider host, so the account's generation follows and
+  // the fleet gets the renewal.
   AccountRefresher.layer.pipe(Layer.provide(ProviderHostLive.layer)),
   ForgeAccounts.layer,
   HarnessCredentialMaterializer.layer.pipe(Layer.provide(ProviderHostLive.layer)),

@@ -296,7 +296,12 @@ const layerUsage = UsageService.layer.pipe(
       MuseUsageHome.layer,
       CodexUsageHistory.layer,
       CursorUsageAccounts.layer.pipe(Layer.provide(CursorAccountReader.layer)),
-    ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
+    ).pipe(
+      // Built below the accounts; these readers never write a sign-in.
+      Layer.provide(
+        ProviderHostLive.layerWithoutAccounts.pipe(Layer.provide(ServerSecretStore.layer)),
+      ),
+    ),
   ),
   Layer.provide(layerServerSettings),
 );
