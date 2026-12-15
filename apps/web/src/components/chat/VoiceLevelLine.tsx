@@ -18,6 +18,8 @@ interface DrawInput {
   readonly history: Float32Array;
   readonly fadeEdges: boolean;
   readonly still: boolean;
+  /** Dictation's history gets upstream's gain and curve; a fed level is drawn as given. */
+  readonly boost: boolean;
 }
 
 /**
@@ -33,17 +35,23 @@ function drawLevels(canvas: HTMLCanvasElement, scale: number, input: DrawInput) 
   context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.fillStyle = view?.getComputedStyle(canvas).color ?? "currentColor";
+  // Whole-pixel pitches both ways, so columns and rows sit evenly at every pixel ratio.
+  const pitchX = Math.max(2, Math.round(VOICE_DOT_PITCH_X * scale));
   const pitchY = Math.max(2, Math.round(VOICE_DOT_PITCH_Y * scale));
-  const dot = Math.max(1, Math.min(Math.round(VOICE_DOT_RADIUS * 2 * scale), pitchY - 1));
-  // Columns come from the CSS pitch, so a row shows the same stretch of time at every ratio;
-  // only their positions snap to pixels.
-  const columnWidth = VOICE_DOT_PITCH_X * scale;
-  const columns = Math.max(1, Math.floor(canvas.width / columnWidth));
+  const dot = Math.max(
+    1,
+    Math.min(Math.round(VOICE_DOT_RADIUS * 2 * scale), pitchX - 1, pitchY - 1),
+  );
+  const columns = Math.max(1, Math.floor(canvas.width / pitchX));
   const middle = Math.floor((canvas.height - dot) / 2);
   const halfRows = Math.max(1, Math.floor(middle / pitchY));
-  const { history, fadeEdges, still } = input;
-  // Ordinary speech sits low on the meter's scale, so the gain and curve lift it to fill the row.
-  const lift = (level: number) => Math.min(1, Math.max(0, level) * LEVEL_GAIN) ** LEVEL_CURVE;
+  const { history, fadeEdges, still, boost } = input;
+  // Ordinary dictation sits low on the meter's scale, so the gain and curve lift it to fill the
+  // row; level-fed callers scale their own level already.
+  const lift = (level: number) =>
+    boost
+      ? Math.min(1, Math.max(0, level) * LEVEL_GAIN) ** LEVEL_CURVE
+      : Math.min(1, Math.max(0, level));
   const current = lift(history[history.length - 1] ?? 0);
   for (let column = 0; column < columns; column++) {
     // Reduced motion holds a still dotted line and lets only its brightness follow the voice.
@@ -54,7 +62,7 @@ function drawLevels(canvas: HTMLCanvasElement, scale: number, input: DrawInput) 
       : 1;
     const reach = level < SILENCE ? 0 : Math.max(1, Math.round(level * halfRows));
     context.globalAlpha = (still ? 0.3 + current * 0.6 : reach === 0 ? QUIET_ALPHA : 1) * edge;
-    const x = Math.round(column * columnWidth + (columnWidth - dot) / 2);
+    const x = column * pitchX + Math.floor((pitchX - dot) / 2);
     context.beginPath();
     for (let row = -reach; row <= reach; row++) {
       const y = middle + row * pitchY;
@@ -67,13 +75,13 @@ function drawLevels(canvas: HTMLCanvasElement, scale: number, input: DrawInput) 
   }
 }
 
-// Longer than any row draws at the narrowest dot pitch, so the oldest column is always real.
-const OWN_HISTORY = 128;
+// Enough samples for a row about 1100px wide at the narrowest pitch; level-fed rows are 96px.
+const OWN_HISTORY = 512;
 
 /**
  * Braille dot columns that scroll the microphone level across the row, in the inherited text
  * color; silence leaves only a dim middle row. It draws when a level arrives or the row resizes,
- * never on a timer. Fed a `level` at a time, it keeps its own short history.
+ * never on a timer. Fed a `level` at a time, it keeps its own history.
  */
 export function VoiceLevelLine(
   props: (
@@ -91,33 +99,37 @@ export function VoiceLevelLine(
 ) {
   const fadeEdges = props.fadeEdges ?? false;
   const level = "level" in props ? props.level : null;
-  const revision = "revision" in props ? props.revision : null;
+  const revision = "revision" in props ? props.revision : 0;
   const history = "history" in props ? props.history : null;
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const still = useMediaQuery("(prefers-reduced-motion: reduce)");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ownHistoryRef = useRef<Float32Array | null>(null);
   const inputRef = useRef<DrawInput | null>(null);
 
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- appends each fed level to this row's own history, once per level
+  useEffect(() => {
+    if (level === null) return;
+    const own = ownHistoryRef.current ?? new Float32Array(OWN_HISTORY);
+    ownHistoryRef.current = own;
+    own.copyWithin(0, 1);
+    own[own.length - 1] = level;
+  }, [level]);
+
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- draws each microphone level on the canvas as it arrives
   useEffect(() => {
     const canvas = canvasRef.current;
-    // Reading the revision is what ties this draw to each new level.
-    if (!canvas || (revision !== null && revision < 0)) return;
-    let drawn = history;
-    if (level !== null) {
-      drawn = ownHistoryRef.current ??= new Float32Array(OWN_HISTORY);
-      drawn.copyWithin(0, 1);
-      drawn[drawn.length - 1] = level;
-    }
-    if (!drawn) return;
-    inputRef.current = { history: drawn, fadeEdges, still: prefersReducedMotion };
+    const drawn = history ?? ownHistoryRef.current;
+    // Reading the revision and level is what ties this draw to each new level.
+    if (!canvas || !drawn || revision < 0 || level === -1) return;
+    inputRef.current = { history: drawn, fadeEdges, still, boost: history !== null };
     // A pop-out window has its own pixel ratio.
     drawLevels(canvas, canvas.ownerDocument.defaultView?.devicePixelRatio || 1, inputRef.current);
-  }, [prefersReducedMotion, history, revision, level, fadeEdges]);
+  }, [still, history, revision, level, fadeEdges]);
 
   // The backing store follows the device-pixel box, so a held frame stays sharp through a resize.
-  const measure = (canvas: HTMLCanvasElement | null) => {
-    canvasRef.current = canvas;
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- sizes the canvas backing store to the element's device pixels
+  useEffect(() => {
+    const canvas = canvasRef.current;
     if (!canvas) return;
     return observeResize(canvas, (entries) => {
       const entry = entries.at(-1);
@@ -137,7 +149,7 @@ export function VoiceLevelLine(
       canvas.height = height;
       if (inputRef.current) drawLevels(canvas, scale, inputRef.current);
     });
-  };
+  }, []);
 
-  return <canvas ref={measure} aria-hidden className={cn("block min-w-0", props.className)} />;
+  return <canvas ref={canvasRef} aria-hidden className={cn("block min-w-0", props.className)} />;
 }
