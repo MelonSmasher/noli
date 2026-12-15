@@ -154,14 +154,14 @@ function useTraces(
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- samples the live audio analyser while the trace is on screen
   useEffect(() => {
     if (!drawing) return;
-    let sequence = 0;
     // Display only: scale by a slowly decaying peak so quiet streams still fill the scope.
-    let peak = 0.05;
+    const scope = { sequence: 0, peak: 0.05 };
     const timer = setInterval(() => {
       const wave = player.waveform(samples);
-      peak = Math.max(0.05, peak * 0.97, ...wave.map(Math.abs));
-      const scaled = wave.map((value) => (value / peak) * 0.9);
-      const frame = { id: sequence++, cells: brailleTrace(scaled, rows) };
+      scope.peak = Math.max(0.05, scope.peak * 0.97, ...wave.map(Math.abs));
+      const scaled = wave.map((value) => (value / scope.peak) * 0.9);
+      scope.sequence += 1;
+      const frame = { id: scope.sequence, cells: brailleTrace(scaled, rows) };
       setTraces((previous) => [...previous.slice(previous.length - depth + 1), frame]);
     }, FRAME_MS);
     return () => {
