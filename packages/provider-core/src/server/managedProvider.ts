@@ -807,10 +807,12 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       return [state.published ? snapshot : null, { ...state, snapshot, usageAuthLabel }] as const;
     });
     // A follower asks again once the reading is as old as a read would be: aged from when it
-    // was read, so a cached or replayed reading does not hold the next ask back.
+    // was read, so a cached or replayed reading does not hold the next ask back, but at least half
+    // a cooldown apart, so a reader whose reads keep failing is not asked on every tick.
     const now = yield* Clock.currentTimeMillis;
     const readAt = Date.parse(reading.limits.checkedAt);
-    yield* Ref.set(lastFollowedAt, Number.isFinite(readAt) ? Math.min(now, readAt) : now);
+    const aged = Number.isFinite(readAt) ? Math.min(now, readAt) : now;
+    yield* Ref.set(lastFollowedAt, Math.max(aged, now - usageCooldownMillis / 2));
     if (next !== null) yield* PubSub.publish(changesPubSub, next);
   });
 

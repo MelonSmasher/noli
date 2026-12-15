@@ -117,7 +117,8 @@ import { discoverAntigravitySkills } from "./AntigravitySkills.ts";
 import * as ForgeAgentReach from "../ForgeAgentReach.ts";
 
 const DRIVER = ProviderDriverKind.make("antigravity");
-// A fleet account's reader answers demand with a reading this young; a fresh ask only coalesces.
+// A fleet account's reader answers ordinary demand with a reading this young; its own refreshes
+// only coalesce, and urgent demand always reads.
 const FLEET_READ_INTERVAL_MS = 5 * 60_000;
 const FLEET_READ_COALESCE_MS = 10_000;
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -732,37 +733,35 @@ export const AntigravityDriver: ProviderDriver<
       makeUnavailableUsageLimits({ checkedAt: DateTime.formatIso(now), reason: "probeFailed" }),
     );
     // The reader's read: one at a time, a good read younger than `maxAgeMs` answering instead, and
-    // shared with the fleet. A machine that cannot read says so, so another machine may.
+    // shared with the fleet. A machine that cannot read says so, so another machine may. Undefined
+    // once the account was handed over while this waited.
     const readForFleet = (fleetUsage: ProviderHost.ProviderFleetUsage, maxAgeMs: number) =>
       readLock.withPermits(1)(
         Effect.gen(function* () {
-          // A read queued behind another may find the account handed over meanwhile.
-          if ((yield* fleetUsage.role(instanceId)) !== "read") {
-            return (yield* Ref.get(followedLimits)) ?? (yield* unreadable);
-          }
+          if ((yield* fleetUsage.role(instanceId)) !== "read") return undefined;
           const ticket = yield* fleetUsage.begin(instanceId);
           const last = yield* Ref.get(lastRead);
           if (last !== undefined && (yield* Clock.currentTimeMillis) - last.at < maxAgeMs) {
             yield* fleetUsage.publish(instanceId, { limits: last.limits }, ticket);
             return last.limits;
           }
-          if (!(yield* canRead)) {
+          if (!settings.enabled) {
             yield* fleetUsage.attempt(instanceId, "incapable");
-            // Without a spawn: a disabled instance shows nothing, and the other refusals return
-            // before `agy` runs.
-            return settings.enabled ? yield* usage.probe : yield* unreadable;
+            return yield* unreadable;
           }
-          const limits = yield* usage.probe;
-          const here = antigravityUnreadableHere(limits);
-          if (here !== undefined) {
-            yield* fleetUsage.attempt(instanceId, here);
-          } else if (limits.unavailable?.reason === "probeFailed") {
-            yield* fleetUsage.attempt(instanceId, "failed");
+          // Without a launch token or a new enough agy the probe answers before running agy.
+          const limits = (yield* canRead) ? yield* usage.probe : undefined;
+          const probed = limits ?? (yield* usage.probe);
+          const here = antigravityUnreadableHere(probed) ?? (limits ? undefined : "incapable");
+          if (here !== undefined || probed.unavailable?.reason === "probeFailed") {
+            // Only a good read answers from the cache: a refusal lets another machine take over.
+            yield* Ref.set(lastRead, undefined);
+            yield* fleetUsage.attempt(instanceId, here ?? "failed");
           } else {
-            yield* Ref.set(lastRead, { at: yield* Clock.currentTimeMillis, limits });
-            yield* fleetUsage.publish(instanceId, { limits }, ticket);
+            yield* Ref.set(lastRead, { at: yield* Clock.currentTimeMillis, limits: probed });
+            yield* fleetUsage.publish(instanceId, { limits: probed }, ticket);
           }
-          return limits;
+          return probed;
         }),
       );
     const probeUsage =
@@ -771,7 +770,9 @@ export const AntigravityDriver: ProviderDriver<
         : Effect.gen(function* () {
             const role = yield* fleet.role(instanceId);
             if (role === "local") return yield* usage.probe;
-            if (role === "read") return yield* readForFleet(fleet, FLEET_READ_COALESCE_MS);
+            const read =
+              role === "read" ? yield* readForFleet(fleet, FLEET_READ_COALESCE_MS) : undefined;
+            if (read !== undefined) return read;
             const answered = yield* fleet.request(instanceId, {
               urgent: false,
               capable: yield* canRead,
@@ -786,7 +787,8 @@ export const AntigravityDriver: ProviderDriver<
         : Effect.gen(function* () {
             const role = yield* fleet.role(instanceId);
             if (role === "local") return yield* usage.probe;
-            if (role === "read") return yield* readForFleet(fleet, FLEET_READ_COALESCE_MS);
+            // A read of its own made now, never one from before the failure.
+            if (role === "read") return (yield* readForFleet(fleet, 0)) ?? (yield* unreadable);
             const answered = yield* fleet.request(instanceId, {
               urgent: true,
               capable: yield* canRead,
@@ -800,6 +802,11 @@ export const AntigravityDriver: ProviderDriver<
       probe,
       probeUsage,
       showsFleetReadings: fleet !== undefined,
+      ...(fleet === undefined
+        ? {}
+        : {
+            followsFleet: fleet.role(instanceId).pipe(Effect.map((role) => role === "follow")),
+          }),
       // A fleet account's sign-in is Noli's own, from its vault: reading its limits needs no
       // usage access, which covers the files of a sign-in Noli doesn't hold.
       usageAccess: accountBound ? Effect.succeed(true) : usageAccess,
@@ -970,9 +977,7 @@ export const AntigravityDriver: ProviderDriver<
       );
       // Fleet demand on the reader: within the read interval its latest reading answers.
       yield* fleet.demands(instanceId).pipe(
-        Stream.runForEach((urgent) =>
-          readForFleet(fleet, urgent ? FLEET_READ_COALESCE_MS : FLEET_READ_INTERVAL_MS),
-        ),
+        Stream.runForEach((urgent) => readForFleet(fleet, urgent ? 0 : FLEET_READ_INTERVAL_MS)),
         Effect.ignoreCause({ log: true }),
         Effect.forkScoped,
       );
@@ -994,7 +999,11 @@ export const AntigravityDriver: ProviderDriver<
               refreshUsage: Effect.fn("AntigravityDriver.refreshUsage")(function* (options?: {
                 readonly fresh?: boolean;
               }) {
-                if (options?.fresh === true && (yield* fleet.role(instanceId)) === "follow") {
+                if (
+                  settings.enabled &&
+                  options?.fresh === true &&
+                  (yield* fleet.role(instanceId)) === "follow"
+                ) {
                   const answered = yield* fleet.request(instanceId, {
                     urgent: true,
                     capable: yield* canRead,

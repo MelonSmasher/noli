@@ -252,6 +252,8 @@ interface AntigravityProviderOptions {
   readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
   /** Shows a fleet account's readings from the machine that reads it, which `probeUsage` shares. */
   readonly showsFleetReadings?: boolean;
+  /** Whether another machine reads this account for the fleet now. */
+  readonly followsFleet?: Effect.Effect<boolean>;
   /** Whether the user lets `probeUsage` read the sign-in. Absent means not allowed. */
   readonly usageAccess?: Effect.Effect<boolean>;
   readonly clearUsage?: Effect.Effect<void>;
@@ -846,7 +848,17 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   return {
     snapshot: {
       ...managed,
-      getSnapshot,
+      // A follower's draft can lose the fleet's limits (a missing install, a sign-in to redo) that
+      // the managed snapshot keeps; the snapshot reads them from there.
+      getSnapshot:
+        options.followsFleet === undefined
+          ? getSnapshot
+          : Effect.gen(function* () {
+              const own = yield* getSnapshot;
+              if (own.usageLimits !== undefined || !(yield* options.followsFleet!)) return own;
+              const { usageLimits } = yield* managed.getSnapshot;
+              return usageLimits === undefined ? own : { ...own, usageLimits };
+            }),
       // A revoked grant clears limits without a health check, which can hang. Each read launches
       // agy, so only a user's refresh skips the interval, and it joins a read already running.
       refreshUsage: ({ fresh = false } = {}) =>

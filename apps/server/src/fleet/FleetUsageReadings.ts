@@ -421,21 +421,26 @@ const make = Effect.gen(function* () {
         if (!options.urgent) return undefined;
         // A redemption or a user's refresh waits, bounded, for the reading that answers it, or for
         // the reader's word that it could not read.
-        const failedSinceAsk = (record: FleetUsageReading) =>
+        const failedSinceAsk = (record: FleetUsageReading, reader: string) =>
           record.attempt !== undefined &&
           record.attempt.status !== "ok" &&
-          record.attempt.author !== me &&
+          record.attempt.author === reader &&
+          reader !== me &&
           (record.attempt.at !== attemptAtAsk?.at || record.attempt.author !== attemptAtAsk.author);
         const answer = yield* Stream.concat(
           Stream.make(accountId),
           Stream.fromSubscription(subscription),
         ).pipe(
           Stream.filter((id) => id === accountId),
-          Stream.mapEffect(() => recordOf(accountId)),
-          Stream.filter(
-            (record): record is FleetUsageReading =>
-              record !== undefined && (answeredFor(record, me) >= target || failedSinceAsk(record)),
+          Stream.mapEffect(() =>
+            Effect.map(Effect.all([recordOf(accountId), readerOf(accountId)]), ([record, reader]) =>
+              record !== undefined &&
+              (answeredFor(record, me) >= target || failedSinceAsk(record, reader))
+                ? record
+                : undefined,
+            ),
           ),
+          Stream.filter((record): record is FleetUsageReading => record !== undefined),
           Stream.runHead,
           Effect.timeoutOption(URGENT_WAIT),
         );
@@ -545,7 +550,8 @@ const make = Effect.gen(function* () {
       const shared = yield* sharedAccounts;
       for (const record of incoming.slice(0, FLEET_MAX_READINGS)) {
         if (!shared.has(record.accountId)) continue;
-        let claimed = false;
+        let rearmAt: number | undefined;
+        const now = yield* Clock.currentTimeMillis;
         const after = yield* update(record.accountId, (current) => {
           const merged = mergeReading(current, record);
           const heard = (part: "observation" | "attempt") =>
@@ -554,7 +560,7 @@ const make = Effect.gen(function* () {
             (current[part]?.at !== merged[part]!.at ||
               current[part]?.author !== merged[part]!.author);
           // A new claim is word too: its holder settles before it reads.
-          claimed =
+          const claimed =
             merged.reader !== undefined &&
             merged.reader.holder !== me &&
             (current.reader?.holder !== merged.reader.holder ||
@@ -564,19 +570,21 @@ const make = Effect.gen(function* () {
           if (heard("observation") || heard("attempt") || claimed) {
             readerSignals.set(record.accountId, (readerSignals.get(record.accountId) ?? 0) + 1);
           }
+          // A new reader may go silent too: a demand still waiting gives it the grace from now.
+          const mine = merged.demand?.[me];
+          if (
+            claimed &&
+            mine !== undefined &&
+            Math.max(mine.seq, mine.urgent) > answeredFor(merged, me)
+          ) {
+            rearmAt = now;
+            raisedAt.set(record.accountId, now);
+            signalsAtRaise.set(record.accountId, readerSignals.get(record.accountId) ?? 0);
+          }
           return merged;
         });
-        // A new reader may go silent too: a demand still waiting gives it the grace from now.
-        const mine = after.demand?.[me];
-        if (
-          claimed &&
-          mine !== undefined &&
-          Math.max(mine.seq, mine.urgent) > answeredFor(after, me)
-        ) {
-          const now = yield* Clock.currentTimeMillis;
-          raisedAt.set(record.accountId, now);
-          signalsAtRaise.set(record.accountId, readerSignals.get(record.accountId) ?? 0);
-          yield* handOffIfSilent(record.accountId, now).pipe(
+        if (rearmAt !== undefined) {
+          yield* handOffIfSilent(record.accountId, rearmAt).pipe(
             Effect.ignoreCause({ log: true }),
             Effect.forkIn(scope),
           );
@@ -627,7 +635,7 @@ const make = Effect.gen(function* () {
     Effect.forkIn(scope),
   );
   yield* policy.changes.pipe(
-    Stream.runForEach(() => noticeFleetMode.pipe(Effect.andThen(announceAll))),
+    Stream.runForEach(() => noticeFleetMode),
     Effect.ignoreCause({ log: true }),
     Effect.forkIn(scope),
   );

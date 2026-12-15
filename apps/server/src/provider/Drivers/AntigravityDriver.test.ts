@@ -1253,6 +1253,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         const role = yield* Ref.make<ProviderHost.FleetUsageRole>("follow");
         const requests = yield* Ref.make(0);
         const published = yield* Queue.unbounded<ServerProviderUsageLimits>();
+        const attempts = yield* Queue.unbounded<string>();
         const followed = yield* PubSub.unbounded<ProviderHost.FleetFollowedReading>();
         const demands = yield* PubSub.unbounded<boolean>();
         const firstAsk = yield* Deferred.make<void>();
@@ -1279,7 +1280,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             begin: () => Effect.succeed({ answered: {} }),
             publish: (_instanceId, reading) =>
               Queue.offer(published, reading.limits).pipe(Effect.asVoid),
-            attempt: () => Effect.void,
+            attempt: (_instanceId, status) => Queue.offer(attempts, status).pipe(Effect.asVoid),
             request: () =>
               Ref.update(requests, (count) => count + 1).pipe(
                 Effect.andThen(Deferred.succeed(firstAsk, undefined)),
@@ -1317,6 +1318,18 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         yield* PubSub.publish(demands, false);
         expect(yield* Queue.take(published)).toEqual(shared);
         expect(usageRuns()).toBe(1);
+        // Urgent demand, such as a quota check, always reads: never a reading from before it.
+        yield* PubSub.publish(demands, true);
+        yield* Queue.take(published);
+        expect(usageRuns()).toBe(2);
+        // A read that cannot run lets another machine take over: the old reading answers nothing.
+        h.controls.failResolution = true;
+        yield* PubSub.publish(demands, true);
+        expect(yield* Queue.take(attempts)).toBe("incapable");
+        yield* PubSub.publish(demands, false);
+        expect(yield* Queue.take(attempts)).toBe("incapable");
+        expect(yield* Queue.size(published)).toBe(0);
+        h.controls.failResolution = false;
         yield* h.assertClosed;
       }),
   );
