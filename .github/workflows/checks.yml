@@ -2,8 +2,8 @@
 # typecheck, the identity check and the rename gate, plus an unsigned macOS arm64 package with its
 # Mesh helper, a smoke run of its headless archive (section 9) and its in-app update from a 0.0.0
 # build of the same source (section 15, S8). No test suite runs here; a promotion runs them all at
-# once (next-promotion.yml).
-name: next checks
+# once (promotion.yml).
+name: checks
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: next-checks-${{ github.event.pull_request.number || github.ref }}
+  group: checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -22,7 +22,7 @@ Written 2026-12-11 and revised the same day against Noli's `staging` branch. It 
   11. The owner said Mesh Core changes are made as needed, without asking: section 5.2.
   12. The owner set how the work is run: fast, with tests written per change and run in bulk at promotion. Section 18 is new.
   13. The owner said build caches are kept between trains. Sections 18.1 and 18.2 are new.
-  14. Section 18.3 is new: branch names and guards until the cut-over, and the subagent profiles.
+  14. Section 18.3 is new: guards until the cut-over, and the subagent profiles.
 
 ## 1. The decisions this plan makes
 
@@ -933,7 +933,7 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 - T3's Pi and ACP-registry drivers stay hidden (section 5.6).
 - The Tauri shell, the WebKit runtime build and the Svelte UI.
 - `noli-client-mobile` and the Noli wire protocol.
-- Docker integration (design and mockups in issue #196): not started until noli-next is a working MVP (owner, 2026-12-13).
+- Docker integration (design and mockups in issue #196): not started until the new Noli is a working MVP (owner, 2026-12-13).
 
 ## 14. Upstream sync
 
@@ -942,14 +942,14 @@ Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature c
 The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial merge of upstream `main` at `be97dbc7`, 1,206 commits later, conflicted in 314 paths: 225 were upstream edits to files the fork deleted, and 89 were content conflicts with 180 hunks. That is the cost a careless merge pays, and the reason for the rules below.
 
 - **Follow stable releases only.** Decided by the owner. Upstream's latest stable release is v0.1.15, published 2026-12-08, and it is the prototype's base. There is nothing to replay today. Upstream `main` and its nightlies (several a day, now at `v0.1.16-nightly`) are never merged. The first merge is v0.1.16 when it is released.
-- **Rename upstream, then merge.** Keep three branches (until the cut-over they carry the prefix `next/`, section 18.3):
-  1. `next/upstream-stable`: one commit per upstream stable tag, holding that tag's tree untouched. Import each tag with a shallow fetch; upstream's full history is about 1.7 GB and is not needed. The prototype's root commit `d37fa757` already holds v0.1.15's tree and is its first commit.
-  2. `next/upstream-noli`: one commit per stable tag. Its tree is `scripts/rebrand.ts` (section 5.7) applied to that tag, and its parent is the previous such commit. The first one has no parent.
-  3. The fork's own branch, `next/staging`, which merges `next/upstream-noli`.
+- **Rename upstream, then merge.** Keep three branches:
+  1. `upstream-stable`: one commit per upstream stable tag, holding that tag's tree untouched. Import each tag with a shallow fetch; upstream's full history is about 1.7 GB and is not needed. The prototype's root commit `d37fa757` already holds v0.1.15's tree and is its first commit.
+  2. `upstream-noli`: one commit per stable tag. Its tree is `scripts/rebrand.ts` (section 5.7) applied to that tag, and its parent is the previous such commit. The first one has no parent.
+  3. The fork's own branch, `staging`, which merges `upstream-noli`.
 
   The merge base is then the previous renamed release, so the rename never conflicts with itself. Only real overlaps between upstream's changes and the fork's are left.
 
-- **Starting point.** The first `next/upstream-noli` commit is the script applied to v0.1.15. The fork's first commit on top of it is the script applied to the prototype's tree; it also has the prototype's last commit as a parent, so the prototype's history stays reachable.
+- **Starting point.** The first `upstream-noli` commit is the script applied to v0.1.15. The fork's first commit on top of it is the script applied to the prototype's tree; it also has the prototype's last commit as a parent, so the prototype's history stays reachable.
 - **Deletions are in the rename.** The script deletes every path the fork removed (section 5.7, `REMOVED_PATHS`), so an upstream edit to a removed file never reaches a merge. A new upstream file that calls removed code shows up as a type error in the merge's audit. When the fork restores a removed file, take it off the list in the same commit.
 - **Keep additions apart.** New directories: `apps/server/src/{mesh,fleet,accounts,routing,managedTools,references,skills,usageLedger}`, `apps/web/src/{mesh,radio,firstRun,references,skills,usageLedger}`. Each upstream file gets one call into fork code. The resolver of section 6.1 is one line in `Orchestrator.ts`.
 - **Own storage.** A separate SQLite file for fork tables (section 5.5).
@@ -959,7 +959,7 @@ The prototype is 1,253 files away from v0.1.15 (+10,249, −224,349). A trial me
   1. The removal and rename gates (`.noli-prototype/checks/gate.mjs`).
   2. The identity check of section 5.7.
   3. An outbound capture of a scripted session (`.noli-prototype/checks/outbound.mjs`), compared with a checked-in list of allowed destinations. A new destination fails the merge until it is removed, or added to the list on purpose.
-- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. The fork uses the same flow, under the rules of section 18. Until the cut-over its branches carry the prefix `next/` (section 18.3).
+- **Noli's own branch flow.** Since 0.1.1, feature pull requests target `staging`, and CI runs on the promotion from `staging` to `main` (`noli:.github/workflows/ci.yml`). Read Noli from `staging`, not `main`. The fork uses the same flow, under the rules of section 18.
 
 ## 15. Spikes to run in M0
 
@@ -1025,7 +1025,7 @@ Each is small, and each can change a design above.
 - Workspace packages take the scope `@noli/`, the home directory is `~/.noli` and the command is `noli` (section 5.7).
 - Antigravity's two Google Cloud sign-in methods are left out of the first version (section 5.6).
 - Voice defaults to Noli's model, Parakeet TDT v3. Read-aloud stays off until its engine library is hosted or built in Noli's own releases (section 11.2).
-- Until the cut-over the fork's branches are `next/staging`, `next/main`, `next/upstream-stable` and `next/upstream-noli`, and nothing is tagged or released from the fork (section 18.3).
+- Until the cut-over nothing is tagged or released from the fork (section 18.3).
 - `apps/marketing`, `apps/docs` and `docs/user` are deleted. `docs/internals` and `docs/operations` stay (section 18.2).
 
 ## 17. Gaps found on review
@@ -1157,12 +1157,11 @@ A review of this plan against both codebases, made after the decisions above.
 
 ### 18.3 Until the cut-over
 
-`MelonSmasher/noli` still holds today's Noli: its `main`, its `staging` and its releases. The cut-over (section 17) is not decided. Until it is:
+`staging` is the fork's train and replaces today's `main` at the cut-over (section 17). Until then `main` and the latest release are still today's Noli:
 
-- **Branch names.** The fork's branches carry the prefix `next/`: `next/staging` and `next/main` for the trains of this section, and `next/upstream-stable` and `next/upstream-noli` for section 14. The branch `noli-t3-prototype` takes commits until the rename lands (spike S6) and is frozen after it.
-- **Never push to `main` or `staging`.** They are the released product.
+- **Branch names.** Feature branches take no required prefix and their pull requests target `staging`; a promotion takes `staging` to `main`. Section 14's upstream branches are `upstream-stable` and `upstream-noli`.
+- **Never push directly to `main` or `staging`.** Changes reach them through pull requests.
 - **No tag and no release.** Installed Noli apps ask GitHub for this repository's latest release (section 8.1). Nothing is tagged or released from the fork until the owner says so. The updater is qualified against a loopback feed (spike S8).
 - **Never run against the live Noli's data.** After the rename the fork's default home is `~/.noli`, where the installed Noli keeps its data. Every development run names its own `--base-dir` and sources `.noli-prototype/env.sh`. The refusal to open a Noli 0.1.x data directory lands with the rename, not after it.
-- **Hosted caches.** GitHub's default branch stays Noli's `main`, so the "save from `main`" rule of section 18.1 does not apply to `next/main`. A promotion reads `next/main`'s caches only when it runs as a pull request into `next/main`. That is from GitHub's documentation and not re-checked. It is one more reason to run promotions on the owner's machines.
 
 **Subagent profiles.** `.omp/agents/` holds three, each pinned to an Anthropic model: `noli-mapper` (read-only mapping), `noli-collector` (read-only fact collection) and `noli-builder` (one assigned change, no commits). Use them where the built-in subagents are not available.

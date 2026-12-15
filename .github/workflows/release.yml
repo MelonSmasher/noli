@@ -2,7 +2,7 @@
 # macOS arm64 (port plan, sections 8.1 and 9). See docs/operations/releasing.md.
 #
 # A stable tag vX.Y.Z, which only the owner pushes, runs everything and publishes. A push to
-# next/release-dry-run runs the same pipeline with a throwaway updater key generated in the job,
+# release-dry-run runs the same pipeline with a throwaway updater key generated in the job,
 # outside the release-signing environment, and stops at workflow artifacts: no release step runs.
 # Nothing here creates a tag.
 name: Release
@@ -10,7 +10,7 @@ name: Release
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
-    branches: [next/release-dry-run]
+    branches: [release-dry-run]
 
 permissions:
   contents: read

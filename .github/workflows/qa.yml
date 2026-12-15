@@ -9,7 +9,7 @@ name: QA build
 
 on:
   push:
-    branches: [next/qa]
+    branches: [qa]
   workflow_dispatch:
 
 permissions:
