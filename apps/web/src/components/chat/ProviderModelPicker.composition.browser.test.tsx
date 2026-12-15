@@ -130,7 +130,7 @@ const routedModelOptions = new Map(
   ]),
 );
 
-function RoutedPicker() {
+function RoutedPicker({ runAccountInstanceId }: { runAccountInstanceId?: ProviderInstanceId }) {
   const [selection, setSelection] = useState({
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "sonnet",
@@ -143,6 +143,7 @@ function RoutedPicker() {
         activeInstanceId={selection.instanceId}
         model={selection.model}
         lockedProvider={null}
+        {...(runAccountInstanceId ? { runAccountInstanceId } : {})}
         instanceEntries={routedEntries}
         keybindings={[]}
         modelOptionsByInstance={routedModelOptions}
@@ -189,4 +190,18 @@ it("offers each provider once and pins an account from the footer", async () => 
   await expect.element(page.getByRole("button", { name: "Claude work" })).not.toBeInTheDocument();
   await page.getByRole("option", { name: /Sonnet/ }).click();
   await expect.element(selected).toHaveTextContent("claudeAgent sonnet");
+});
+
+it("shows the latest automatic account as a badge on the model picker", async () => {
+  await using screen = await render(
+    <RoutedPicker
+      runAccountInstanceId={ProviderInstanceId.make("account-00000000-0000-4000-8000-00000000000a")}
+    />,
+  );
+  const trigger = screen.getByRole("button", {
+    name: "Choose model, The latest turn ran on Claude work",
+  });
+  await expect.element(trigger.getByText("CW", { exact: true })).toBeVisible();
+  await expect.element(trigger.getByText("Sonnet", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Claude work", { exact: true })).not.toBeInTheDocument();
 });

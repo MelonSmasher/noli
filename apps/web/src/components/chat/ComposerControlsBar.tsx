@@ -2,18 +2,18 @@ import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
+import { useEffect } from "react";
 import { useGT, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import { CircleAlertIcon, ListChecksIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
-import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
+import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
 import {
-  anyAccountDriverOf,
   type EnvironmentId,
   type ModelSelection,
   PREWALK_PLANNER_DRIVERS,
@@ -30,9 +30,15 @@ import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { clearAutoModel, pickAutoModel, useAutoModelPicked } from "./autoModelPicks";
-import { armPlanFirst, disarmPlanFirst, usePlanFirstArmed } from "./planFirstArms";
+import {
+  armPlanFirst,
+  canPlanFirstOn,
+  canSendPlanFirst,
+  disarmPlanFirst,
+  planningEdits,
+  usePlanFirstArmed,
+} from "./planFirstArms";
 import {
   ComposerEffortColumn,
   ComposerPickerFooter,
@@ -99,8 +105,7 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
-  /** The account the latest turn ran on, when the composer names it; see `composerRunAccountLabel`. */
-  runAccountLabel: string | null;
+  runAccountInstanceId: ProviderInstanceId | null;
 }) {
   const {
     environmentId,
@@ -146,7 +151,7 @@ export function ComposerControlsBar(props: {
     onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
-    runAccountLabel,
+    runAccountInstanceId,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -180,21 +185,31 @@ export function ComposerControlsBar(props: {
     environmentId,
     (settings) => settings.accountRouting.prewalk.from,
   );
-  const plannerInstanceId = prewalkFrom?.instanceId ?? selectedInstanceId;
-  const plannerDriver =
-    providerInstanceEntries.find((entry) => entry.instanceId === plannerInstanceId)?.driverKind ??
-    anyAccountDriverOf(plannerInstanceId);
-  // Only Claude and Codex honour plan mode, so another planner would implement while it plans.
+  const plannerSupported = canPlanFirstOn(
+    prewalkFrom?.instanceId ?? selectedInstanceId,
+    providerInstanceEntries,
+  );
+  const pendingPlanningEdit = useAtomValue(planningEdits(environmentId));
   const planFirstOffered =
     !autoModelPicked &&
     multipleModelSelections === null &&
-    plannerDriver !== undefined &&
-    PREWALK_PLANNER_DRIVERS.includes(plannerDriver);
-  const planFirstArmed = usePlanFirstArmed(threadKey) && planFirstOffered;
-  // An effort pick is a manual selection: it ends Auto and Plan first like a model pick does.
+    (plannerSupported ||
+      providerInstanceEntries.some(
+        (entry) => entry.enabled && PREWALK_PLANNER_DRIVERS.includes(entry.driverKind),
+      ));
+  const canArmPlanFirst = canSendPlanFirst(
+    selectedInstanceId,
+    prewalkFrom,
+    pendingPlanningEdit,
+    providerInstanceEntries,
+  );
+  const planFirstArmed = usePlanFirstArmed(threadKey) && planFirstOffered && canArmPlanFirst;
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- a settings update can invalidate a pending arm held in the thread's store
+  useEffect(() => {
+    if (!providerCatalogPending && !plannerSupported) disarmPlanFirst(threadKey);
+  }, [plannerSupported, providerCatalogPending, threadKey]);
   const onModelOptionsChange = useStableCallback(() => {
     clearAutoModel(threadKey);
-    disarmPlanFirst(threadKey);
     if (routeKind === "server") applyThreadModelPick(routeThreadRef);
   });
   const traitsInput = resolveComposerTraitsInput({
@@ -239,6 +254,7 @@ export function ComposerControlsBar(props: {
       workspaceCwd={props.workspaceCwd}
       compact={false}
       isComposerOwned
+      runAccountInstanceId={runAccountInstanceId}
       // The trigger grows away from this edge when its model or effort label changes.
       popupAlign={composerControlsCollapsed ? "start" : "end"}
       disabled={providerCatalogPending || isSendBusy}
@@ -269,11 +285,23 @@ export function ComposerControlsBar(props: {
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
       // Auto chooses the effort with the model.
-      triggerSuffix={autoModelPicked ? null : effort.suffix}
-      triggerDetail={autoModelPicked ? null : effort.detail}
+      triggerSuffix={
+        autoModelPicked ? null : (
+          <>
+            {effort.suffix}
+            {planFirstArmed ? <ListChecksIcon aria-hidden className="size-3.5 shrink-0" /> : null}
+          </>
+        )
+      }
+      triggerDetail={
+        autoModelPicked
+          ? null
+          : [effort.detail, planFirstArmed ? gt`Plan first` : null].filter(Boolean).join(", ")
+      }
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
+      planningFor={planFirstOffered ? selectedModelSelection : null}
       effortColumn={<ComposerEffortColumn traits={traitsInput} />}
       footer={
         <ComposerPickerFooter
@@ -281,6 +309,16 @@ export function ComposerControlsBar(props: {
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={handleRuntimeModeChange}
+          planFirst={
+            planFirstOffered
+              ? {
+                  armed: planFirstArmed,
+                  disabled: !canArmPlanFirst,
+                  onToggle: () =>
+                    planFirstArmed ? disarmPlanFirst(threadKey) : armPlanFirst(threadKey),
+                }
+              : null
+          }
         />
       }
       terminalOpen={terminalOpen}
@@ -320,51 +358,6 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
-      {runAccountLabel === null ? null : (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                data-composer-run-account
-                className="min-w-0 max-w-32 shrink truncate text-muted-foreground text-xs"
-              />
-            }
-          >
-            {runAccountLabel}
-          </TooltipTrigger>
-          <TooltipPopup side="top">
-            {gt`The latest turn ran on ${{ account: runAccountLabel }}`}
-          </TooltipPopup>
-        </Tooltip>
-      )}
-      {planFirstOffered ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <ComposerControl
-                size={controlSize}
-                aria-pressed={planFirstArmed}
-                data-composer-plan-first
-                onClick={() =>
-                  planFirstArmed ? disarmPlanFirst(threadKey) : armPlanFirst(threadKey)
-                }
-              />
-            }
-          >
-            <ComposerControlIcon icon={ListChecksIcon} size={controlSize} />
-            <span
-              data-composer-control-label
-              className={composerControlsCollapsed ? "sr-only" : undefined}
-            >
-              {gt`Plan first`}
-            </span>
-          </TooltipTrigger>
-          <TooltipPopup side="top">
-            {gt`The next message makes a plan in plan mode, then another turn carries it out.`}
-          </TooltipPopup>
-        </Tooltip>
-      ) : null}
-
       <>
         {restingBlockDefs.map((def, index) => {
           const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;

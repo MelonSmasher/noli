@@ -5,7 +5,12 @@ import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@noli/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
-import { disarmPlanFirst, readPlanFirstArm } from "./planFirstArms";
+import {
+  canSendPlanFirst,
+  disarmPlanFirst,
+  planningEdits,
+  readPlanFirstArm,
+} from "./planFirstArms";
 import { clearAutoModel, readAutoModelPick } from "./autoModelPicks";
 import {
   mergeDirectPreviewAnnotation,
@@ -911,13 +916,26 @@ export function useComposerSend(input: ComposerSendInput) {
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
     // Auto chooses a new thread's model on the server, from data only some builds carry.
+    const sendConfig = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
     const autoModel =
       isLocalDraftThread &&
       multipleModelSelections === null &&
       readAutoModelPick(routeThreadKey) &&
-      appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.autoModel === true;
-    // A thread on Auto does not prewalk.
-    const planFirstArm = autoModel ? undefined : readPlanFirstArm(routeThreadKey);
+      sendConfig?.autoModel === true;
+    const arm = readPlanFirstArm(routeThreadKey);
+    const planFirstArm =
+      arm !== undefined &&
+      !autoModel &&
+      multipleModelSelections === null &&
+      canSendPlanFirst(
+        ctxSelectedModelSelection.instanceId,
+        sendConfig?.settings.accountRouting.prewalk.from,
+        appAtomRegistry.get(planningEdits(environmentId)),
+        providerInstanceEntries,
+      )
+        ? arm
+        : undefined;
+    if (arm !== undefined && planFirstArm === undefined) disarmPlanFirst(routeThreadKey, arm);
     if (!hasSendableContent) {
       if (expiredTerminalContextCount > 0) {
         const toastCopy = buildExpiredTerminalContextToastCopy(

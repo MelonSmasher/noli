@@ -1,3 +1,11 @@
+import {
+  anyAccountDriverOf,
+  PREWALK_PLANNER_DRIVERS,
+  type EnvironmentId,
+  type ModelSelection,
+  type ProviderInstanceId,
+} from "@noli/contracts";
+import type { ProviderInstanceEntry } from "../../providerInstances";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 
@@ -27,4 +35,32 @@ export function readPlanFirstArm(threadKey: string): number | undefined {
 
 export function usePlanFirstArmed(threadKey: string): boolean {
   return useAtomValue(planFirstArmsAtom)[threadKey] !== undefined;
+}
+
+export const planningEdits = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make<{ selection: ModelSelection | null; cancel: () => void } | null>(null).pipe(
+    Atom.keepAlive,
+  ),
+);
+
+export function canPlanFirstOn(
+  instanceId: ProviderInstanceId,
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): boolean {
+  const driver =
+    entries.find((entry) => entry.instanceId === instanceId)?.driverKind ??
+    anyAccountDriverOf(instanceId);
+  return driver !== undefined && PREWALK_PLANNER_DRIVERS.includes(driver);
+}
+
+export function canSendPlanFirst(
+  threadInstanceId: ProviderInstanceId,
+  savedPlanner: ModelSelection | null | undefined,
+  pending: { selection: ModelSelection | null } | null,
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+): boolean {
+  return (
+    canPlanFirstOn(savedPlanner?.instanceId ?? threadInstanceId, entries) &&
+    (!pending || canPlanFirstOn(pending.selection?.instanceId ?? threadInstanceId, entries))
+  );
 }
