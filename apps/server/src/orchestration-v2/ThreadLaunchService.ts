@@ -1276,6 +1276,11 @@ const make = Effect.gen(function* () {
         }
         workspaceReleased = true;
         yield* releaseWorkspace;
+        // Released first, so a held message committing from now on starts at once; one that
+        // committed as a preparing run starts here, not after an async setup script.
+        if (runId === null) {
+          yield* settleHeldRuns(input, threadId, undefined).pipe(Effect.forkIn(preparationScope));
+        }
       }).pipe(Effect.uninterruptible);
       yield* setupTracker.stageStatus(threadId, "agent", "done");
       yield* awaitAsyncSetup;
@@ -1480,7 +1485,10 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     failure: unknown,
   ) =>
-    threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing"] }).pipe(
+    // A held message that saw the workspace held commits its run under the thread's lock; once
+    // the held messages settle, every such run is readable here.
+    threads.awaitAutoModelDispatch(threadId).pipe(
+      Effect.andThen(threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing"] })),
       Effect.flatMap(({ runs }) =>
         Effect.forEach(
           runs.filter((run) => run.status === "preparing"),
@@ -1524,11 +1532,7 @@ const make = Effect.gen(function* () {
     const holdsAnyWorkspace = holdsWorkspace || heldWorkspace !== undefined;
     const preparation = Effect.gen(function* () {
       const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
-      if (runId === null) {
-        yield* prepare;
-        // The workspace is released first, so a held message committing now starts at once.
-        return yield* settleHeldRuns(input, threadId, undefined);
-      }
+      if (runId === null) return yield* prepare;
       if (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined) {
         return yield* prepare;
       }
@@ -1710,6 +1714,7 @@ const make = Effect.gen(function* () {
           : Effect.void;
       // The claim records an existing worktree's path itself, before preparation would mark it.
       if (
+        Option.isNone(launchReceipt) &&
         initialMessage !== undefined &&
         isAutoModelSelection(input.modelSelection) &&
         workspaceStrategy.type === "existing_worktree"
