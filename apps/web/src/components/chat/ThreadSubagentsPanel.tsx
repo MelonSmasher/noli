@@ -8,6 +8,7 @@ import {
 import { threadKey } from "@noli/client-runtime/state/entities";
 import {
   formatSubagentDisplayTitle,
+  resolveAppOwnedSubagentDisplay,
   resolveSubagentMetadata,
   subagentCardDetail,
   subagentDetailPreview,
@@ -426,6 +427,27 @@ function RemoteSubagentRow(props: {
   );
 }
 
+function resolvePanelSubagentDisplay(
+  { subagent, childShell }: ThreadSubagentOverviewRow,
+  providers: PanelCtxValue["providers"],
+) {
+  if (subagent?.origin === "app_owned") {
+    return resolveAppOwnedSubagentDisplay(subagent, childShell, providers);
+  }
+  const providerInstanceId =
+    subagent?.modelSelection?.instanceId ??
+    subagent?.providerInstanceId ??
+    childShell?.providerInstanceId;
+  const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
+  return {
+    providerInstanceId,
+    provider,
+    driver: provider?.driver ?? subagent?.driver,
+    model: subagent?.model ?? null,
+    modelSelection: subagent?.modelSelection,
+  };
+}
+
 function SubagentRowItem(props: {
   readonly row: ThreadSubagentOverviewRow;
   readonly depthOverride?: number;
@@ -455,17 +477,14 @@ function SubagentRowItem(props: {
       (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
       gt`Subagent`,
   );
-  const childSelection =
-    subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
-  const providerInstanceId =
-    childSelection?.instanceId ?? subagent?.providerInstanceId ?? childShell?.providerInstanceId;
-  const provider = ctx.providers?.find((entry) => entry.instanceId === providerInstanceId);
-  const driver = provider?.driver ?? subagent?.driver;
+  const { providerInstanceId, provider, driver, model, modelSelection } =
+    resolvePanelSubagentDisplay(row, ctx.providers);
   const childProject = ctx.projects.find((project) => project.id === childShell?.projectId);
   const metadata = resolveSubagentMetadata(
     {
-      model: subagent?.model ?? null,
-      modelSelection: childSelection ?? childShell?.modelSelection,
+      model,
+      modelSelection:
+        modelSelection === undefined ? childShell?.modelSelection : (modelSelection ?? undefined),
       provider,
       parentThread: ctx.currentThread,
       childThread: childShell,
@@ -677,10 +696,10 @@ function SubagentRowItem(props: {
             <ThreadHoverCardPopup side="left">
               <SubagentTooltipContent
                 title={title}
-                model={subagent.model ?? null}
+                model={model}
                 providerInstanceId={providerInstanceId}
                 origin={subagent.origin}
-                modelSelection={childSelection}
+                modelSelection={modelSelection}
                 provider={provider}
                 providers={ctx.providers}
                 driver={driver}

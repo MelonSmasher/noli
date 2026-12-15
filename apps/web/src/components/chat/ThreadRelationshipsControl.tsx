@@ -11,7 +11,10 @@ import {
   deriveWorkflowGroups,
   projectedSubagentsToRuntime,
 } from "@noli/client-runtime/state/subagentRuntime";
-import { formatSubagentDisplayTitle } from "@noli/client-runtime/state/subagent-display";
+import {
+  formatSubagentDisplayTitle,
+  resolveAppOwnedSubagentDisplay,
+} from "@noli/client-runtime/state/subagent-display";
 import { deriveProviderSubagentStatus } from "@noli/client-runtime/state/thread-execution";
 import {
   deriveThreadRelationshipGraph,
@@ -278,8 +281,9 @@ function LineageTooltipContent(props: { readonly title: string; readonly hint: s
 function LineageSubagentTooltip({
   childRef,
   ...props
-}: Omit<ComponentProps<typeof SubagentTooltipContent>, "provider"> & {
+}: Omit<ComponentProps<typeof SubagentTooltipContent>, "childThread"> & {
   readonly childRef: ScopedThreadRef;
+  readonly childThread: OrchestrationV2ThreadShell | undefined;
 }) {
   // Idle children may be omitted from the shell. Read their family only while the card is open.
   const family = useEnvironmentQuery(
@@ -290,22 +294,10 @@ function LineageSubagentTooltip({
         })
       : null,
   );
-  const child =
-    props.childThread ?? family.data?.threads.find((thread) => thread.id === childRef.threadId);
-  const selection = props.origin === "app_owned" ? child?.modelSelection : undefined;
-  const providerInstanceId = selection?.instanceId ?? props.providerInstanceId;
-  const provider = props.providers?.find((provider) => provider.instanceId === providerInstanceId);
-  return (
-    <SubagentTooltipContent
-      {...props}
-      model={selection?.model ?? props.model}
-      providerInstanceId={providerInstanceId}
-      modelSelection={selection ?? props.modelSelection}
-      provider={provider}
-      driver={provider?.driver ?? props.driver}
-      childThread={child}
-    />
-  );
+  const child = family.data?.threads.find((thread) => thread.id === childRef.threadId);
+  if (!child || props.childThread) return <SubagentTooltipContent {...props} />;
+  const display = resolveAppOwnedSubagentDisplay(props, child, props.providers);
+  return <SubagentTooltipContent {...props} {...display} childThread={child} />;
 }
 
 /**
@@ -919,11 +911,17 @@ export function ThreadRelationshipsPanel(props: {
         threadId,
       isSubagent,
     });
-    const childSelection = agent?.origin === "app_owned" ? childThread?.modelSelection : undefined;
-    const providerInstanceId =
-      childSelection?.instanceId ?? agent?.providerInstanceId ?? childThread?.providerInstanceId;
-    const provider = providers?.find((entry) => entry.instanceId === providerInstanceId);
-    const providerDriver = provider?.driver ?? agent?.driver;
+    const display =
+      agent?.origin === "app_owned"
+        ? resolveAppOwnedSubagentDisplay(agent, childThread, providers)
+        : undefined;
+    const provider = display
+      ? display.provider
+      : providers?.find(
+          (entry) =>
+            entry.instanceId === (agent?.providerInstanceId ?? childThread?.providerInstanceId),
+        );
+    const providerDriver = display ? display.driver : (provider?.driver ?? agent?.driver);
     const canStopWorkflow =
       canOperateWorkflow &&
       workflowGroup?.workflow.status === "running" &&
@@ -944,10 +942,11 @@ export function ThreadRelationshipsPanel(props: {
       <LineageSubagentTooltip
         childRef={scopeThreadRef(props.environmentId, threadId)}
         title={threadTitle}
-        model={agent.model}
-        providerInstanceId={agent.providerInstanceId}
+        model={display ? display.model : agent.model}
+        providerInstanceId={display?.providerInstanceId ?? agent.providerInstanceId}
+        provider={provider}
         origin={agent.origin}
-        modelSelection={agent.modelSelection}
+        modelSelection={display ? display.modelSelection : agent.modelSelection}
         providers={providers}
         driver={providerDriver}
         elapsed={<AgentElapsed agent={agent} />}

@@ -1,10 +1,105 @@
+import { ANY_ACCOUNT_DRIVERS, ProviderDriverKind, ProviderInstanceId } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  resolveAppOwnedSubagentDisplay,
   subagentCardDetail,
   subagentCardPreview,
   subagentDetailPreview,
 } from "./subagentDisplay.js";
+
+describe("resolveAppOwnedSubagentDisplay", () => {
+  const launch = ProviderInstanceId.make("account-launch");
+  const current = ProviderInstanceId.make("account-current");
+  const agent = {
+    driver: ProviderDriverKind.make("codex"),
+    providerInstanceId: launch,
+    model: "original",
+    modelSelection: { instanceId: launch, model: "original" },
+  };
+
+  it.each(ANY_ACCOUNT_DRIVERS)(
+    "follows the current %s account without changing the pick",
+    (driver) => {
+      const providers = [{ instanceId: current, driver }];
+      const pick = {
+        instanceId: ProviderInstanceId.make(driver),
+        model: "updated",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      };
+      const child = { providerInstanceId: current, modelSelection: pick };
+      expect(resolveAppOwnedSubagentDisplay(agent, child, providers)).toMatchObject({
+        providerInstanceId: current,
+        model: "updated",
+        modelSelection: { ...pick, instanceId: current },
+      });
+      expect(pick.instanceId).toBe(driver);
+    },
+  );
+
+  it("respects a pin and uses the projected account only while the shell is missing", () => {
+    const resolve = (providerInstanceId: ProviderInstanceId, instanceId: ProviderInstanceId) =>
+      resolveAppOwnedSubagentDisplay(
+        agent,
+        {
+          providerInstanceId,
+          modelSelection: { instanceId, model: "model" },
+        },
+        [],
+      );
+    expect(resolveAppOwnedSubagentDisplay(agent, null, [])).toMatchObject(agent);
+    expect(resolve(launch, current).providerInstanceId).toBe(current);
+    const pending = ProviderInstanceId.make("codex");
+    expect(resolve(pending, pending).providerInstanceId).toBe(pending);
+  });
+
+  it("uses the projected driver only for the same account while the catalog is missing", () => {
+    const pick = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "updated",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    };
+    const child = { providerInstanceId: launch, modelSelection: pick };
+    expect(resolveAppOwnedSubagentDisplay(agent, child, undefined)).toMatchObject({
+      driver: agent.driver,
+      model: pick.model,
+      modelSelection: { ...pick, instanceId: launch },
+    });
+    expect(
+      resolveAppOwnedSubagentDisplay(agent, { ...child, providerInstanceId: current }, undefined),
+    ).toMatchObject({
+      driver: undefined,
+      model: null,
+      modelSelection: null,
+    });
+  });
+
+  it("never attributes saved model options to another driver", () => {
+    const child = {
+      providerInstanceId: current,
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "saved",
+        options: [{ id: "reasoningEffort", value: "high" }],
+      },
+    };
+    const fallback = { instanceId: current, driver: ProviderDriverKind.make("claudeAgent") };
+    expect(resolveAppOwnedSubagentDisplay(agent, child, [fallback])).toMatchObject({
+      providerInstanceId: current,
+      driver: fallback.driver,
+      model: null,
+      modelSelection: null,
+    });
+    const matched = {
+      ...agent,
+      providerInstanceId: current,
+      driver: fallback.driver,
+      modelSelection: { instanceId: current, model: "fallback" },
+      model: "fallback",
+    };
+    expect(resolveAppOwnedSubagentDisplay(matched, child, [])).toMatchObject(matched);
+  });
+});
 
 describe("subagentDetailPreview", () => {
   it("prefers progress for live work and results for settled work", () => {
