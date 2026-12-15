@@ -1137,8 +1137,8 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
       const livenessPollIntervalMs = Number.isFinite(requestedLivenessPollIntervalMs)
         ? Math.max(1, Math.floor(requestedLivenessPollIntervalMs))
         : DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS;
-      // Titles can run for minutes and Auto's choice up to its judge budget. Each kind is capped
-      // on its own, so neither waits behind the other, and each leaves a worker for turn work.
+      // Model calls (titles for minutes, Auto's choice up to its judge budget) leave a worker for
+      // turn work; titles also leave one of theirs to Auto's choice.
       const claimLimits = concurrency > 1 ? { maxRunningModelCalls: concurrency - 1 } : {};
       // Notifications wake promptly; availableAt persists retry timing, and liveness polling recovers missed wakeups.
       const runWorker = Effect.gen(function* () {

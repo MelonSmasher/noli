@@ -378,8 +378,12 @@ export class AutoModel extends Context.Service<
     /**
      * Intake's cheap step: Auto on a thread that already ran uses the default. A first message
      * keeps Auto, so dispatch accepts it at once and `prepareChoice` chooses after the receipt.
+     * One dispatch cannot hold (a notification, say) runs on the default, with no judge.
      */
-    readonly prepareMessage: (command: MessageDispatch) => Effect.Effect<MessageDispatch>;
+    readonly prepareMessage: (
+      command: MessageDispatch,
+      options?: { readonly holdable: boolean },
+    ) => Effect.Effect<MessageDispatch>;
     /** Replaces Auto in a thread's first message with Auto's concrete choice; may ask the judge. */
     readonly prepareChoice: (command: MessageDispatch) => Effect.Effect<MessageDispatch>;
     /** Ends a judge still choosing for this thread; its message then runs on the thread's pick. */
@@ -508,10 +512,16 @@ const make = Effect.gen(function* () {
 
   const prepareMessage = Effect.fn("AutoModel.prepareMessage")(function* (
     command: MessageDispatch,
+    options?: { readonly holdable: boolean },
   ) {
     const records = yield* autoThreadRecords(command);
-    if (records === undefined || records.runs.length === 0) return command;
-    return withChoice(command, yield* fallBack(records.thread.projectId, "already_started"));
+    if (records === undefined) return command;
+    if (records.runs.length > 0) {
+      return withChoice(command, yield* fallBack(records.thread.projectId, "already_started"));
+    }
+    if (options?.holdable !== false) return command;
+    const fallback = yield* fallBack(records.thread.projectId, "judge_no_opinion");
+    return fallback === undefined ? command : { ...command, modelSelection: fallback.selection };
   });
 
   const prepareChoice = Effect.fn("AutoModel.prepareChoice")(function* (command: MessageDispatch) {

@@ -432,11 +432,24 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
             : sql`(
                 candidate.effect_type NOT IN ('thread-title.generate', 'auto-model.dispatch')
                 OR (
-                  SELECT COUNT(*)
-                  FROM orchestration_v2_effect_outbox AS running_model_call
-                  WHERE running_model_call.status = 'running'
-                    AND running_model_call.effect_type = candidate.effect_type
-                ) < ${maxRunningModelCalls}
+                  (
+                    SELECT COUNT(*)
+                    FROM orchestration_v2_effect_outbox AS running_model_call
+                    WHERE running_model_call.status = 'running'
+                      AND running_model_call.effect_type IN
+                        ('thread-title.generate', 'auto-model.dispatch')
+                  ) < ${maxRunningModelCalls}
+                  -- Titles leave one of those slots to Auto's choice, which a new turn waits on.
+                  AND (
+                    candidate.effect_type != 'thread-title.generate'
+                    OR (
+                      SELECT COUNT(*)
+                      FROM orchestration_v2_effect_outbox AS running_title
+                      WHERE running_title.status = 'running'
+                        AND running_title.effect_type = 'thread-title.generate'
+                    ) < ${Math.max(1, maxRunningModelCalls - 1)}
+                  )
+                )
               )`
         }
       `;

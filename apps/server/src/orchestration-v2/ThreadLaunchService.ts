@@ -1462,13 +1462,14 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     runId: RunId | null,
     reservation: CommandId = input.commandId,
+    /** A hold the caller took earlier, which this preparation now owns and releases. */
+    heldWorkspace?: Effect.Effect<void>,
   ) {
     // Hold before forking, so a message sent once the launch returns sees the pending worktree.
     const holdsWorkspace =
       input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined;
-    const releaseWorkspace = holdsWorkspace
-      ? yield* setupTracker.holdWorkspace(threadId)
-      : Effect.void;
+    const releaseWorkspace =
+      heldWorkspace ?? (holdsWorkspace ? yield* setupTracker.holdWorkspace(threadId) : Effect.void);
     const preparation = Effect.gen(function* () {
       const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
       if (
@@ -1631,14 +1632,15 @@ const make = Effect.gen(function* () {
               ...(input.initialMessage.planFirst === true ? { planFirst: true as const } : {}),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
-      // Auto holds the first message, and its own dispatch waits for a held workspace. Holding it
-      // from before the claim until preparation holds it keeps that dispatch out of the checkout.
+      // Auto holds the first message, whose own dispatch waits for this workspace hold. Taken
+      // before the claim and handed to preparation, which releases it once setup is done.
       const autoModelWorkspaceHold =
         initialMessage !== undefined &&
         isAutoModelSelection(input.modelSelection) &&
-        workspaceStrategy.type === "worktree"
+        workspaceStrategy.type !== "root"
           ? yield* setupTracker.holdWorkspace(candidateThreadId)
           : Effect.void;
+      let autoModelHoldHandedOff = false;
       return yield* Effect.gen(function* () {
         const claimDispatch =
           input.reuseExistingThread === true
@@ -1862,11 +1864,12 @@ const make = Effect.gen(function* () {
               threadId,
               runId,
               input.commandId,
+              heldByAutoModel ? autoModelWorkspaceHold : undefined,
             );
+            autoModelHoldHandedOff = heldByAutoModel;
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
-        // Preparation holds the workspace itself by now; the held message waits for that release.
-        yield* autoModelWorkspaceHold;
+        if (!autoModelHoldHandedOff) yield* autoModelWorkspaceHold;
         // An agent's or workflow's launch reports its first run; the user's own launch never waits.
         if (heldByAutoModel && input.createdBy !== "user") {
           yield* threads.awaitAutoModelDispatch(threadId);
@@ -1886,7 +1889,11 @@ const make = Effect.gen(function* () {
               : messageWasAlreadyAccepted,
           ...(messageSequence === undefined ? {} : { sequence: messageSequence }),
         };
-      }).pipe(Effect.ensuring(autoModelWorkspaceHold));
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => (autoModelHoldHandedOff ? Effect.void : autoModelWorkspaceHold)),
+        ),
+      );
     },
     // The message commits a preparing run that only this call schedules, so a
     // caller that goes away must not stop the launch between the two.

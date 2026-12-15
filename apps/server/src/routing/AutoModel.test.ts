@@ -375,6 +375,10 @@ describe("AutoModel.prepareMessage", () => {
     return Effect.gen(function* () {
       const autoModel = yield* AutoModel;
       expect(yield* autoModel.prepareMessage(message())).toEqual(message());
+      // One Auto cannot hold, such as a notification, runs on the default without a judge.
+      expect(
+        (yield* autoModel.prepareMessage(message(), { holdable: false })).modelSelection,
+      ).toEqual(defaultSelection);
       expect(asked).toEqual([]);
     }).pipe(Effect.provide(layerAutoModel({ snapshot, asked, verdict: "never" })));
   });

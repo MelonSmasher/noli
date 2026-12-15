@@ -1035,8 +1035,6 @@ function holdsForAutoModel(
     command.steerFollowUpOfRunId === undefined &&
     command.fallback === undefined &&
     command.prewalk === undefined &&
-    command.planFirst !== true &&
-    parseGoalCommand(command) === null &&
     command.autoModel === undefined
   );
 }
@@ -19375,14 +19373,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // Auto on a thread that already ran falls back here; a first message is held for its choice.
       const intakeDispatch =
         command.type === "message.dispatch"
-          ? (holdsForAutoModel(command)
-              ? autoModel.prepareMessage(command)
-              : autoModel.prepareChoice(command)
-            ).pipe(
-              Effect.flatMap((prepared) =>
-                threadDispatch.withLock(prepared.threadId, dispatchWithReceiptEffect(prepared)),
-              ),
-            )
+          ? autoModel
+              .prepareMessage(command, { holdable: holdsForAutoModel(command) })
+              .pipe(
+                Effect.flatMap((prepared) =>
+                  threadDispatch.withLock(prepared.threadId, dispatchWithReceiptEffect(prepared)),
+                ),
+              )
           : dispatch;
       return yield* messageIntake.withLock(
         message.threadId,
@@ -20064,13 +20061,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (request.threadSelection !== undefined) {
       autoModelHeldSelections.set(commandId, request.threadSelection);
     }
+    const launch = prepared.dispatchMode.type === "defer_start" ? prepared.dispatchMode : undefined;
+    if (launch !== undefined && launch.workspaceStrategy?.type !== "root") {
+      // The launch prepares this thread's workspace and holds it until setup is done.
+      yield* worktreeSetupTracker.awaitWorkspaceRelease(held.threadId);
+      const launched = yield* findThread(held.threadId);
+      if (
+        launched?.worktreePath === null &&
+        (yield* worktreeSetupTracker.workspaceFailure(held.threadId)) === null
+      ) {
+        // A restart dropped the preparation. Dispatch then refuses rather than use the checkout.
+        yield* worktreeSetupTracker.failWorkspace(
+          held.threadId,
+          "Noli restarted before this thread's worktree was made.",
+        );
+      }
+    }
+    // Prewalk is off while a thread is on Auto (port plan §6.5).
+    const { planFirst: _planFirst, ...withoutPlanFirst } = prepared;
     yield* dispatchWithReceipt({
-      ...prepared,
+      ...(prepared.autoModel === undefined ? prepared : withoutPlanFirst),
       commandId,
-      // The launch already prepares this thread's workspace; the message waits for it there.
-      ...(prepared.dispatchMode.type === "defer_start"
-        ? { dispatchMode: { type: "start_immediately" as const } }
-        : {}),
+      // The message runs in the workspace the launch prepared.
+      ...(launch === undefined ? {} : { dispatchMode: { type: "start_immediately" as const } }),
     }).pipe(Effect.ensuring(Effect.sync(() => autoModelHeldSelections.delete(commandId))));
   });
 
