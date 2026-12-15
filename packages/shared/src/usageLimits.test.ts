@@ -730,6 +730,9 @@ describe("pools", () => {
     expect(collectLimitNotices(machines({ checkedAt, windows: [window] }))).toEqual([
       "Laptop · Work: Could not read limits.",
     ]);
+    // Bars read after the failure answer it: the failing machine's line is past.
+    const later = "2099-01-01T00:00:00.000Z";
+    expect(collectLimitNotices(machines({ checkedAt: later, windows: [window] }))).toEqual([]);
   });
 
   it("names a failed account of a hub shared by two environments once", () => {

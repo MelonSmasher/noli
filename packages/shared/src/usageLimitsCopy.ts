@@ -93,7 +93,13 @@ export function collectLimitNotices(
   // is the account's, said once; machines that disagree each keep their own line.
   const fleetNotices = new Map<
     string,
-    { name: string; machines: number; noticed: number; lines: Map<string, string> }
+    {
+      name: string;
+      machines: number;
+      /** The newest reading of the account that showed its limits, from any machine. */
+      freshestReadingMs: number;
+      lines: Map<string, { readonly notice: string; readonly checkedAtMs: number }>;
+    }
   >();
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
@@ -112,13 +118,18 @@ export function collectLimitNotices(
         const account = fleetNotices.get(provider.instanceId) ?? {
           name,
           machines: 0,
-          noticed: 0,
+          freshestReadingMs: Number.NEGATIVE_INFINITY,
           lines: new Map(),
         };
         account.machines += 1;
+        const checkedAtMs = limits ? Date.parse(limits.checkedAt) : Number.NaN;
         if (notice) {
-          account.noticed += 1;
-          account.lines.set(`${label(environmentLabel, name)}: ${notice}`, notice);
+          account.lines.set(`${label(environmentLabel, name)}: ${notice}`, {
+            notice,
+            checkedAtMs,
+          });
+        } else if (limits && Number.isFinite(checkedAtMs)) {
+          account.freshestReadingMs = Math.max(account.freshestReadingMs, checkedAtMs);
         }
         fleetNotices.set(provider.instanceId, account);
         continue;
@@ -150,12 +161,14 @@ export function collectLimitNotices(
       }
     }
   }
-  for (const { name, machines, noticed, lines } of fleetNotices.values()) {
-    const distinct = new Set(lines.values());
-    if (machines > 1 && noticed === machines && distinct.size === 1) {
+  for (const { name, machines, freshestReadingMs, lines } of fleetNotices.values()) {
+    // A machine's notice from before another machine read the account's limits is past.
+    const current = [...lines].filter(([, line]) => !(line.checkedAtMs < freshestReadingMs));
+    const distinct = new Set(current.map(([, line]) => line.notice));
+    if (machines > 1 && current.length === machines && distinct.size === 1) {
       notices.add(`${name}: ${[...distinct][0]}`);
     } else {
-      for (const line of lines.keys()) notices.add(line);
+      for (const [line] of current) notices.add(line);
     }
   }
   return [...notices];

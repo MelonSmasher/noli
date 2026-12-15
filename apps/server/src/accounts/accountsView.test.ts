@@ -11,7 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import type { FleetSecretChange } from "../fleet/FleetSecretSync.ts";
-import { accountsViewChanges } from "./accountsView.ts";
+import { accountsViewChanges, renewerSharing } from "./accountsView.ts";
 
 const LOCAL = AccountId.make("00000000-0000-4000-8000-000000000001");
 const LEASED = AccountId.make("00000000-0000-4000-8000-000000000002");
@@ -55,6 +55,7 @@ it.effect("names the machine that renews each sign-in, and skips fleet exchanges
         status(peer("author-mac", "Studio Mac", 2)),
       ),
       secretChanges: Stream.empty,
+      sharesSignIns: Effect.succeed(() => true),
       refreshRight: (id) =>
         Effect.succeed(
           id === LOCAL
@@ -87,6 +88,7 @@ it.effect("follows a lease taken over elsewhere without waiting for an account c
         Stream.never,
       ),
       secretChanges: Stream.fromQueue(leaseChanges),
+      sharesSignIns: Effect.succeed(() => true),
       refreshRight: () => Effect.sync(() => ({ _tag: "Peer", holder }) as const),
     }).pipe(
       Stream.runForEach((view) => Queue.offer(views, view)),
@@ -103,3 +105,25 @@ it.effect("follows a lease taken over elsewhere without waiting for an account c
     });
   }).pipe(Effect.scoped),
 );
+
+it("says why a renewer's sign-ins don't arrive only when this machine knows", () => {
+  const reaching = (offers?: FleetPeerStatus["offers"]): FleetPeerStatus => ({
+    ...peer("author-mac", "Studio Mac", 1),
+    ...(offers === undefined ? {} : { offers }),
+  });
+  const shares = () => true;
+  assert.strictEqual(
+    renewerSharing("author-mac", [reaching()], () => false),
+    "off_here",
+  );
+  assert.strictEqual(
+    renewerSharing("author-mac", [reaching(["fleet.policy"])], shares),
+    "off_there",
+  );
+  assert.isUndefined(
+    renewerSharing("author-mac", [reaching(["fleet.policy", "fleet.secrets"])], shares),
+  );
+  // Before any exchange, or for a holder reached only through another machine: no diagnosis.
+  assert.isUndefined(renewerSharing("author-mac", [reaching()], shares));
+  assert.isUndefined(renewerSharing("author-relayed", [reaching(["fleet.policy"])], shares));
+});
