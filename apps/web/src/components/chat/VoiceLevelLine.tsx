@@ -56,7 +56,11 @@ export function VoiceLevelLine(props: {
     context.fillStyle = view.getComputedStyle(canvas).color;
     const pitchX = Math.max(2, Math.round(VOICE_DOT_PITCH_X * scale));
     const pitchY = Math.max(2, Math.round(VOICE_DOT_PITCH_Y * scale));
-    const dot = Math.max(1, Math.round(VOICE_DOT_RADIUS * 2 * scale));
+    // At fractional ratios both round alike, so the dot stays a pixel smaller than its pitch.
+    const dot = Math.max(
+      1,
+      Math.min(Math.round(VOICE_DOT_RADIUS * 2 * scale), pitchX - 1, pitchY - 1),
+    );
     const columns = Math.max(1, Math.floor(canvas.width / pitchX));
     const middle = Math.floor((canvas.height - dot) / 2);
     const halfRows = Math.max(1, Math.floor(middle / pitchY));
@@ -79,7 +83,7 @@ export function VoiceLevelLine(props: {
       context.beginPath();
       for (let row = -reach; row <= reach; row++) {
         const y = middle + row * pitchY;
-        // Two device pixels and up are round; a single pixel is already a dot.
+        // Three device pixels and up are round; smaller ones are already dots as squares.
         if (dot > 2) {
           context.moveTo(x + dot, y + dot / 2);
           context.arc(x + dot / 2, y + dot / 2, dot / 2, 0, Math.PI * 2);
