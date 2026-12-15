@@ -1029,52 +1029,39 @@ function UsageOverview({
       <UsageJudge environments={selectedEnvironments} />
       <LedgerUsage environments={selectedEnvironments} />
 
-      {metric === "tokens" ? (
-        <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2">
-          {hasShares ? (
-            <section className={figureClass(loadingPartial)}>
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2">
+        {hasShares ? (
+          <section className={cn("flex min-w-0 flex-col gap-8", figureClass(loadingPartial))}>
+            {metric === "tokens" ? (
               <UsageShareBar
                 label={gt`Tokens by type`}
                 segments={tokenTypeSegments(merged)}
                 format={(value) => formatTokens(value, locale)}
               />
-            </section>
-          ) : null}
-          <section className={cn("flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}>
-            {breakdownHeading}
-            {breakdownTable}
-          </section>
-        </div>
-      ) : (
-        <>
-          {hasShares ? (
-            <section
-              className={cn(
-                "grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2",
-                figureClass(loadingPartial),
-              )}
-            >
-              <UsageShareBar
-                label={gt`Cost by type`}
-                segments={costTypeSegments(merged.categoryCost)}
-                format={(value: number) => formatUsd(value, locale)}
-              />
-              {merged.speedCost.fast + merged.speedCost.ultrafast > 0 ? (
+            ) : (
+              <>
                 <UsageShareBar
-                  label={gt`Cost by speed`}
-                  segments={speedCostSegments(merged.speedCost)}
+                  label={gt`Cost by type`}
+                  segments={costTypeSegments(merged.categoryCost)}
                   format={(value: number) => formatUsd(value, locale)}
-                  aside={<SpeedPremium premiumUsd={merged.speedCost.premium} />}
                 />
-              ) : null}
-            </section>
-          ) : null}
-          <section className="flex min-w-0 flex-col gap-2">
-            {breakdownHeading}
-            {breakdownTable}
+                {merged.speedCost.fast + merged.speedCost.ultrafast > 0 ? (
+                  <UsageShareBar
+                    label={gt`Cost by speed`}
+                    segments={speedCostSegments(merged.speedCost)}
+                    format={(value: number) => formatUsd(value, locale)}
+                    aside={<SpeedPremium premiumUsd={merged.speedCost.premium} />}
+                  />
+                ) : null}
+              </>
+            )}
           </section>
-        </>
-      )}
+        ) : null}
+        <section className={cn("flex min-w-0 flex-col gap-2", !hasShares && "lg:col-span-2")}>
+          {breakdownHeading}
+          {breakdownTable}
+        </section>
+      </div>
     </div>
   );
 }
@@ -1111,7 +1098,7 @@ function Metric({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 border-s border-border px-5 first:border-s-0 first:ps-0 max-md:odd:border-s-0 max-md:odd:ps-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="font-chrome text-xs text-muted-foreground">{label}</dt>
       <dd
         className={cn(
           "font-chrome text-lg font-semibold text-foreground tabular-nums",

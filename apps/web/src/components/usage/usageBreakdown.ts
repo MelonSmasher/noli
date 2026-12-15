@@ -58,12 +58,13 @@ export function costPerMillionTokens(model: ModelTotals): number | null {
 const ink = (percent: number) =>
   `color-mix(in oklab, var(--foreground) ${percent}%, var(--background))`;
 
+// One ramp in bar order, at least 20 points apart, so neighbouring types never read alike.
 const TYPE_COLORS = {
-  input: ink(60),
-  cacheRead: ink(30),
-  cacheWrite: ink(72),
+  input: ink(28),
+  cacheRead: ink(50),
+  cacheWrite: ink(74),
   output: ink(100),
-  other: ink(44),
+  other: ink(40),
 };
 
 export function costTypeSegments(cost: CategoryCost): readonly ShareSegment[] {

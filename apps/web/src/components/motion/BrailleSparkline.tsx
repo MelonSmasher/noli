@@ -3,6 +3,7 @@ import { useId } from "react";
 import { BRAILLE_CELL, ICON_DOT_RADIUS } from "~/brand/braille";
 import {
   COLUMN_PITCH,
+  meterShareColumns,
   SPARKLINE_COLUMN_RATIO,
   SPARKLINE_DOT_RATIO,
   sparklineColumnCount,
@@ -237,18 +238,19 @@ function SlotStacks({
       ))}
     </pattern>
   );
-  // Levels stack from the bottom in series order; any positive value lights at least one row.
+  // A period's height comes from its total alone (any positive total lights one row); the
+  // series then share those rows, so several small parts never stand taller than one big one.
   const stacks = Array.from({ length: count }, (_, period) => {
-    let total = 0;
+    const values = series.map((entry) => entry.values[period] ?? 0);
+    const sum = values.reduce((acc, value) => acc + Math.max(0, value), 0);
+    const level =
+      sum > 0 && max > 0 ? Math.min(rows, Math.max(1, Math.round((sum / max) * rows))) : 0;
+    const shares = meterShareColumns(values, level);
     let below = 0;
-    const segments = series.flatMap((entry) => {
-      const value = entry.values[period] ?? 0;
-      if (!(value > 0) || max <= 0) return [];
-      total += value;
-      const top = Math.min(rows, Math.max(below + 1, Math.round((total / max) * rows)));
-      const segment = { entry, low: below, high: top };
-      below = top;
-      return top > segment.low ? [segment] : [];
+    const segments = series.flatMap((entry, index) => {
+      const segment = { entry, low: below, high: below + shares[index]! };
+      below = segment.high;
+      return segment.high > segment.low ? [segment] : [];
     });
     return { period, segments };
   });

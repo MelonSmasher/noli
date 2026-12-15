@@ -69,6 +69,8 @@ const GROUP_OPTIONS = [
   { value: "machine", label: msg("Machine") },
 ] as const satisfies ReadonlyArray<{ value: FleetUsageGroupBy; label: string }>;
 
+const REST_LINE = "rest";
+
 /** Rows shown before the rest fold away; a fold always hides at least two. */
 const LEDGER_VISIBLE_ROWS = 4;
 /** Plan value meters stop here, so one busy account cannot flatten the others. */
@@ -241,14 +243,61 @@ function LedgerTable({
   const gt = useGT();
   const locale = useLocale();
   const [unfolded, setUnfolded] = useState(false);
-  const sorted = lines.toSorted((a, b) => b.turns - a.turns);
+  // The server's "N more groups" total can outweigh any one group, so it sits last, after the fold.
+  const sorted = lines
+    .filter((line) => line.id !== REST_LINE)
+    .toSorted((a, b) => b.turns - a.turns);
+  const rest = lines.filter((line) => line.id === REST_LINE);
   const folds = sorted.length > LEDGER_VISIBLE_ROWS + 1;
   const shown = folds && !unfolded ? sorted.slice(0, LEDGER_VISIBLE_ROWS) : sorted;
   const columns = 3 + (usage ? 2 : 0) + (unattributed ? 1 : 0) + (plan ? 2 : 0);
   const head = "py-2 ps-3 text-right font-normal first:ps-0 first:text-left";
   const cell = "py-2 ps-3 text-right first:ps-0 first:text-left";
+  const renderRow = (line: LedgerLine) => (
+    <tr key={line.id} className="border-b border-border">
+      <td className={cn(cell, "max-w-64 font-sans text-sm")}>{line.name}</td>
+      <td className={cell}>{formatCount(line.turns, locale)}</td>
+      {usage ? (
+        <>
+          <td className={cell}>
+            {line.summary === null ? <Absent /> : <TokenValue summary={line.summary} />}
+          </td>
+          <td className={cell}>
+            <CostValue
+              cost={line.summary === null ? undefined : costOf(line.summary, "api_estimate")}
+            />
+          </td>
+        </>
+      ) : null}
+      <td className={cell}>
+        <CostValue cost={line.subscription} />
+      </td>
+      {unattributed ? (
+        <td className={cell}>
+          <CostValue cost={line.summary === null ? undefined : costOf(line.summary, null)} />
+        </td>
+      ) : null}
+      {plan ? (
+        <>
+          <td className={cell}>
+            <PlanPrice plan={line.plan} />
+          </td>
+          <td className={cell}>
+            <PlanMultiple plan={line.plan} />
+          </td>
+        </>
+      ) : null}
+    </tr>
+  );
   return (
-    <div className="overflow-x-auto">
+    // Focusable so the figures that scroll sideways on narrow screens stay reachable by keyboard.
+    <div
+      data-ledger-scroll=""
+      role="region"
+      tabIndex={0}
+      aria-label={gt`Ledger figures`}
+      className="overflow-x-auto rounded-xs"
+    >
       <table
         data-ledger-table=""
         className="w-full font-chrome text-chrome whitespace-nowrap tabular-nums"
@@ -279,46 +328,7 @@ function LedgerTable({
           </tr>
         </thead>
         <tbody>
-          {shown.map((line) => (
-            <tr key={line.id} className="border-b border-border">
-              <td className={cn(cell, "max-w-64 font-sans text-sm")}>{line.name}</td>
-              <td className={cell}>{formatCount(line.turns, locale)}</td>
-              {usage ? (
-                <>
-                  <td className={cell}>
-                    {line.summary === null ? <Absent /> : <TokenValue summary={line.summary} />}
-                  </td>
-                  <td className={cell}>
-                    <CostValue
-                      cost={
-                        line.summary === null ? undefined : costOf(line.summary, "api_estimate")
-                      }
-                    />
-                  </td>
-                </>
-              ) : null}
-              <td className={cell}>
-                <CostValue cost={line.subscription} />
-              </td>
-              {unattributed ? (
-                <td className={cell}>
-                  <CostValue
-                    cost={line.summary === null ? undefined : costOf(line.summary, null)}
-                  />
-                </td>
-              ) : null}
-              {plan ? (
-                <>
-                  <td className={cell}>
-                    <PlanPrice plan={line.plan} />
-                  </td>
-                  <td className={cell}>
-                    <PlanMultiple plan={line.plan} />
-                  </td>
-                </>
-              ) : null}
-            </tr>
-          ))}
+          {shown.map(renderRow)}
           {folds ? (
             <tr className="border-b border-border">
               <td colSpan={columns} className="py-1">
@@ -343,13 +353,13 @@ function LedgerTable({
               </td>
             </tr>
           ) : null}
+          {rest.map(renderRow)}
         </tbody>
         {plan && total !== null ? (
           <tfoot className="font-semibold">
             <tr>
-              <td colSpan={usage ? 4 : 2} className={cn(cell, "pt-3 font-sans text-sm")}>
-                <span>{gt`All plans`}</span>
-              </td>
+              <td className={cn(cell, "pt-3 font-sans text-sm")}>{gt`All plans`}</td>
+              <td colSpan={usage ? 3 : 1} />
               <td className={cn(cell, "pt-3")}>
                 <CostValue cost={{ costMicros: total.valueMicros, partial: total.partial }} />
               </td>
@@ -366,6 +376,35 @@ function LedgerTable({
       </table>
     </div>
   );
+}
+
+const BUCKET_MS: Record<FleetUsageBucket, number> = {
+  hour: 3_600_000,
+  day: 86_400_000,
+  week: 604_800_000,
+};
+// Weeks start on Monday, as the server buckets them: 1970-01-05 is the first Monday.
+const FIRST_MONDAY_MS = 4 * 86_400_000;
+
+function bucketStart(ms: number, bucket: FleetUsageBucket) {
+  const offset = bucket === "week" ? FIRST_MONDAY_MS : 0;
+  return Math.floor((ms - offset) / BUCKET_MS[bucket]) * BUCKET_MS[bucket] + offset;
+}
+
+/** Turns for every bucket in the period: the server sends only buckets with turns, so a quiet
+ * stretch would otherwise close up and two bursts days apart would look continuous. */
+function traceTurns(
+  overview: Pick<FleetUsageOverview, "sinceMs" | "untilMs" | "points">,
+  bucket: FleetUsageBucket,
+): number[] {
+  const byStart = new Map(overview.points.map((point) => [point.startMs, point.turns]));
+  const last = bucketStart(Math.max(overview.sinceMs, overview.untilMs - 1), bucket);
+  const turns: number[] = [];
+  for (let at = bucketStart(overview.sinceMs, bucket); at <= last && turns.length < 400;) {
+    turns.push(byStart.get(at) ?? 0);
+    at += BUCKET_MS[bucket];
+  }
+  return turns;
 }
 
 /** Turns per bucket as a braille trace, the same instrument as the usage chart. */
@@ -478,7 +517,7 @@ export function LedgerUsageView({
           {overview === null ? (
             <Skeleton className="h-7 w-full" />
           ) : (
-            <LedgerTurnsTrace turns={overview.points.map((point) => point.turns)} />
+            <LedgerTurnsTrace turns={traceTurns(overview, bucket)} />
           )}
         </div>
         <dl className="contents">
@@ -565,7 +604,7 @@ function LedgerDetail({
       ? []
       : [
           {
-            id: "rest",
+            id: REST_LINE,
             name: (
               <Dim>{gt`${{ count: formatCount(overview.rest.groups, locale) }} more groups`}</Dim>
             ),
@@ -774,7 +813,7 @@ export function LedgerUsage({
   return (
     <section data-ledger="" className="flex flex-col gap-3" aria-labelledby="usage-ledger-heading">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="usage-ledger-heading" className="me-auto text-sm font-medium text-foreground">
+        <h2 id="usage-ledger-heading" className="me-auto text-base font-semibold text-foreground">
           <T context="usage section for the per-turn usage ledger">Ledger</T>
         </h2>
         <ToggleGroup

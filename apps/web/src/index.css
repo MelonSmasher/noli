@@ -3382,7 +3382,10 @@ code {
 }
 [data-ledger-summary] {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) 6.5rem repeat(5, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.5fr) 6.5rem repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr) minmax(
+      0,
+      1fr
+    );
   align-items: center;
   gap: 0.75rem 1.125rem;
   min-height: 4.25rem;
@@ -3397,7 +3400,15 @@ code {
     inset 0 -1px 0 var(--border);
 }
 [data-ledger-summary] [data-ledger-stat] {
+  align-self: end;
   text-align: end;
+}
+/* Labels wrap on their own line so a long one (or a long translation) never runs into its
+   neighbour; the figures below stay on one line. */
+[data-ledger-summary] [data-ledger-stat] > dt {
+  text-wrap: balance;
+}
+[data-ledger-summary] [data-ledger-stat] > dd {
   white-space: nowrap;
 }
 [data-ledger-table] [data-braille-columns] {
@@ -3411,14 +3422,36 @@ code {
   z-index: 1;
   background-color: var(--background);
 }
-[data-ledger-table] td[colspan] > span {
-  display: inline-block;
+/* A fading end edge says more figures sit off to the side; it is gone once scrolled to the end,
+   and never drawn when nothing overflows (the scroll timeline is then inactive). */
+@property --ledger-edge {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes ledger-edge {
+  from {
+    --ledger-edge: 2rem;
+  }
+  to {
+    --ledger-edge: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  [data-ledger-scroll] {
+    animation: ledger-edge linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to left, transparent, #000 var(--ledger-edge), #000);
+  }
+  [dir="rtl"] [data-ledger-scroll] {
+    mask-image: linear-gradient(to right, transparent, #000 var(--ledger-edge), #000);
+  }
 }
 [data-ledger-multiple] {
   min-width: 6ch;
   text-align: end;
 }
-@container (max-width: 52rem) {
+@container (max-width: 56rem) {
   [data-ledger-summary] {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -3429,9 +3462,7 @@ code {
     grid-column: span 2;
   }
   [data-ledger-summary] [data-ledger-stat] {
-    align-self: end;
     text-align: start;
-    white-space: normal;
   }
 }
 @container (max-width: 32rem) {

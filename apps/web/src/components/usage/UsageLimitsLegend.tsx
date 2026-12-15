@@ -1,4 +1,10 @@
-import { RotateCwIcon, TicketIcon } from "lucide-react";
+import {
+  GaugeIcon,
+  RotateCwIcon,
+  TicketIcon,
+  TrendingDownIcon,
+  TrendingUpIcon,
+} from "lucide-react";
 import { T } from "gt-react";
 import type { ReactNode } from "react";
 
@@ -14,7 +20,7 @@ function Key({ swatch, children }: { readonly swatch: ReactNode; readonly childr
   );
 }
 
-/** The meter key above the pools: what lit, unlit, the tee and the clock stand for. */
+/** The key above the pools: what lit, unlit, the tee, the pace arrows and the clock stand for. */
 export function UsageLimitsLegend() {
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   return (
@@ -40,6 +46,15 @@ export function UsageLimitsLegend() {
           }
         >
           <T>Even pace</T>
+        </Key>
+        <Key swatch={<TrendingUpIcon aria-hidden className="size-3.5" />}>
+          <T>Ahead of pace</T>
+        </Key>
+        <Key swatch={<GaugeIcon aria-hidden className="size-3.5" />}>
+          <T>On pace</T>
+        </Key>
+        <Key swatch={<TrendingDownIcon aria-hidden className="size-3.5" />}>
+          <T>Under pace</T>
         </Key>
         <Key swatch={<RotateCwIcon aria-hidden className="size-3.5" />}>
           <T>Time to reset</T>

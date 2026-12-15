@@ -16,6 +16,13 @@ const TICK_COUNT = 4;
 const CHART_ROWS = 48;
 /** The axis and readout are 12px mono, whose advance is 0.6em; labels are spaced from that width. */
 const LABEL_CHAR_PX = 7.2;
+
+/** A mono label's width: CJK and other wide characters take two cells. */
+function textWidth(text: string) {
+  let cells = 0;
+  for (const char of text) cells += char.codePointAt(0)! >= 0x2e80 ? 2 : 1;
+  return cells * LABEL_CHAR_PX;
+}
 const LABEL_GAP_PX = 18;
 const CHIP_PADDING_PX = 16;
 const DAY_LABEL_STEPS = [1, 2, 3, 5, 7, 10, 14, 15, 30, 45];
@@ -191,17 +198,22 @@ function UsageChartReadout({
         </span>
       </span>
       {providers.length > 1 ? (
-        <span className="ms-auto flex flex-wrap items-center justify-end gap-x-5 gap-y-1">
+        <span className="grid w-full grid-cols-3 gap-x-3 gap-y-1 sm:ms-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end sm:gap-x-5">
           {providers.map((provider) => {
             const { label: providerLabel, driverKind } = PROVIDER_PRESENTATION[provider];
             return (
-              <span key={provider} className="flex items-center gap-1.5">
-                <ProviderInstanceIcon
-                  driverKind={driverKind}
-                  displayName={providerLabel}
-                  iconClassName="size-3.5"
-                />
-                {providerLabel}
+              <span
+                key={provider}
+                className="flex min-w-0 items-center gap-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-0.5"
+              >
+                <span className="flex min-w-0 max-w-full items-center gap-1.5">
+                  <ProviderInstanceIcon
+                    driverKind={driverKind}
+                    displayName={providerLabel}
+                    iconClassName="size-3.5"
+                  />
+                  <span className="truncate">{providerLabel}</span>
+                </span>
                 <span
                   className={cn(
                     "text-chrome font-semibold tabular-nums",
@@ -224,9 +236,7 @@ function UsageChartFigure({
   columns,
   series,
   scale,
-  metric,
   hourly,
-  providers,
   loadingProviders,
   format,
   formatAxis,
@@ -237,9 +247,7 @@ function UsageChartFigure({
   readonly columns: readonly DayColumn[];
   readonly series: ReturnType<typeof buildChart>["series"];
   readonly scale: ReturnType<typeof buildChart>["scale"];
-  readonly metric: UsageChartMetric;
   readonly hourly: boolean;
-  readonly providers: readonly UsageProviderKind[];
   readonly loadingProviders: ReadonlySet<UsageProviderKind>;
   readonly format: (value: number) => string;
   readonly formatAxis: (value: number) => string;
@@ -270,11 +278,8 @@ function UsageChartFigure({
   );
   const average = count === 0 ? 0 : columns.reduce((sum, column) => sum + column.total, 0) / count;
   const inRange = (index: number | null) => (index !== null && index < count ? index : null);
-  // Tokens open on the busiest period; cost opens on its average and peak.
-  const activeIndex =
-    inRange(hoverIndex) ??
-    inRange(focusIndex) ??
-    (metric === "tokens" && peak.index >= 0 ? peak.index : null);
+  // At rest the readout shows the average and peak; a period lights only while inspected.
+  const activeIndex = inRange(hoverIndex) ?? inRange(focusIndex);
   const activePeriod = activeIndex === null ? undefined : periods[activeIndex];
 
   const indexAt = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -282,6 +287,12 @@ function UsageChartFigure({
     if (bounds.width === 0 || count === 0) return null;
     const x = Math.min(bounds.width - 1, Math.max(0, event.clientX - bounds.left));
     return Math.floor((x / bounds.width) * count);
+  };
+  // A mouse inspects while it hovers; a tap or a pen pins the column until the next one.
+  const pick = (event: React.PointerEvent<HTMLDivElement>) => {
+    const index = indexAt(event);
+    if (event.pointerType === "mouse") setHoverIndex(index);
+    else if (index !== null) setFocusIndex(index);
   };
   const moveFocus = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (count === 0) return;
@@ -302,10 +313,9 @@ function UsageChartFigure({
     setFocusIndex(next);
   };
 
-  const labelWidth =
-    Math.max(0, ...periods.map((period) => formatPeriod(period).length)) * LABEL_CHAR_PX;
+  const labelWidth = Math.max(0, ...periods.map((period) => textWidth(formatPeriod(period))));
   const chipLabel = activePeriod === undefined ? "" : formatPeriod(activePeriod);
-  const chipWidth = chipLabel.length * LABEL_CHAR_PX + CHIP_PADDING_PX;
+  const chipWidth = textWidth(chipLabel) + CHIP_PADDING_PX;
   const centerOf = (index: number, width: number) =>
     Math.min(
       size.width - width / 2,
@@ -316,7 +326,7 @@ function UsageChartFigure({
     const period = periods[index];
     if (period === undefined || index === activeIndex) return [];
     const text = formatPeriod(period);
-    const width = text.length * LABEL_CHAR_PX;
+    const width = textWidth(text);
     return [{ index, text, width, center: centerOf(index, width) }];
   });
   // Clamping the ends inward can crowd their neighbours, and the lit chip covers the labels
@@ -362,8 +372,8 @@ function UsageChartFigure({
               : gt`Daily totals. Use arrow keys to inspect each day.`
           }
           className="relative h-54 min-w-0 flex-1 cursor-crosshair outline-none"
-          onPointerMove={(event) => setHoverIndex(indexAt(event))}
-          onPointerDown={(event) => setHoverIndex(indexAt(event))}
+          onPointerMove={pick}
+          onPointerDown={pick}
           onPointerLeave={() => setHoverIndex(null)}
           onKeyDown={moveFocus}
           onFocus={() => setFocusIndex((current) => current ?? activeIndex ?? count - 1)}
@@ -444,7 +454,8 @@ function UsageChartFigure({
       </div>
 
       <div
-        aria-live="polite"
+        // Announce keyboard and tap steps, not every pixel a mouse crosses.
+        aria-live={hoverIndex === null ? "polite" : "off"}
         className="flex min-h-8.5 flex-wrap items-center gap-x-5 gap-y-1 rounded-xs bg-card px-2.5 py-1.5 font-chrome text-xs text-muted-foreground"
         style={activePeriod === undefined ? undefined : { boxShadow: `inset 2px 0 0 ${LIT}` }}
       >
@@ -482,7 +493,7 @@ function UsageChartFigure({
           <UsageChartReadout
             label={formatReadoutPeriod(activePeriod)}
             column={activeIndex === null ? undefined : columns[activeIndex]}
-            providers={providers}
+            providers={series.map((entry) => entry.provider)}
             loadingProviders={loadingProviders}
             format={format}
           />
@@ -552,9 +563,7 @@ export function UsageProviderChart({
         columns={columns}
         series={series}
         scale={scale}
-        metric={metric}
         hourly={resolution === "hour"}
-        providers={providers}
         loadingProviders={loadingProviders}
         format={format}
         formatAxis={formatAxis}

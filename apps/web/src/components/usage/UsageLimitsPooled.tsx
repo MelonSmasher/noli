@@ -481,7 +481,7 @@ function SegmentTriggers({
           onPointerLeave={focus.leave}
           onFocus={focus.enter}
           onBlur={focus.leave}
-          className="flex w-full min-w-0 cursor-pointer flex-col gap-1.5 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className="flex w-full min-w-0 cursor-pointer flex-col gap-1.5 rounded-sm text-start"
         />
       }
     >
