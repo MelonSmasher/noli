@@ -99,8 +99,8 @@ export const SPARKLINE_DOT_RATIO =
 
 /**
  * The voice level line's fine dots, in CSS pixels: rows 1.76px apart, columns at the cell's 5:4
- * ratio. The canvas snaps rows and dots to whole device pixels, so at 1x and 2x the grid it draws
- * is square; columns keep this pitch so a row covers the same time at every pixel ratio.
+ * ratio. The canvas rounds both pitches to whole device pixels so the grid stays even, which makes
+ * it square at 1x and 2x and lets a row cover slightly more or less time at other ratios.
  */
 export const VOICE_DOT_PITCH_Y = 1.76;
 export const VOICE_DOT_PITCH_X = VOICE_DOT_PITCH_Y * SPARKLINE_COLUMN_RATIO;
