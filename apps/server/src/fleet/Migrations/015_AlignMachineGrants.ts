@@ -60,8 +60,9 @@ export default Effect.gen(function* () {
     if (machine === undefined) continue;
     byMachine.set(machine, [...(byMachine.get(machine) ?? []), pin]);
   }
-  // Two transports pinned to different keys: the one pinned last keeps the machine's key, the
-  // other's waits for a local approval like any changed key and receives nothing until then.
+  // Two transports pinned to different keys: the one pinned last keeps the machine's key and the
+  // other takes it. The other's own grants are dropped below; if it presents its old key again,
+  // `admit` refuses it as a changed key until a local approval.
   const quarantined = new Set<string>();
   for (const machinePins of byMachine.values()) {
     if (machinePins.length < 2) continue;

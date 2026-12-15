@@ -40,15 +40,17 @@ export const renewerSharing = (
 
 const sharingKey = (
   peers: ReadonlyArray<FleetPeerStatus>,
-  grants: ReadonlyArray<FleetDomainGrant>,
+  grants: ReadonlyArray<FleetDomainGrant> | undefined,
 ) =>
   [
     ...peers.map(
       (peer) => `${peer.transport}=${peer.author ?? ""}:${(peer.offers ?? ["?"]).join(",")}`,
     ),
-    ...grants
-      .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
-      .map((grant) => grant.transport),
+    ...(grants === undefined
+      ? ["?"]
+      : grants
+          .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
+          .map((grant) => grant.transport)),
   ].join("|");
 
 /**
@@ -61,7 +63,8 @@ export const accountsViewChanges = (input: {
   /** The fleet's status with this machine's switches; a switch changed here is seen at once. */
   readonly fleet: Stream.Stream<{
     readonly status: FleetSyncStatus;
-    readonly grants: ReadonlyArray<FleetDomainGrant>;
+    /** Undefined when they could not be read: no switch is then said to be off. */
+    readonly grants: ReadonlyArray<FleetDomainGrant> | undefined;
   }>;
   readonly secretChanges: Stream.Stream<FleetSecretChange>;
   readonly refreshRight: (id: AccountId) => Effect.Effect<FleetRefreshRight, SqlError.SqlError>;
@@ -103,12 +106,15 @@ export const accountsViewChanges = (input: {
     ),
     Stream.mapEffect(([[accounts, { names, peers, grants }]]) =>
       Effect.gen(function* () {
-        const signInsOn = new Set(
-          grants
-            .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
-            .map((grant) => grant.transport),
-        );
-        const sharesSignIns = (transport: string) => signInsOn.has(transport);
+        const signInsOn =
+          grants === undefined
+            ? undefined
+            : new Set(
+                grants
+                  .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
+                  .map((grant) => grant.transport),
+              );
+        const sharesSignIns = (transport: string) => signInsOn?.has(transport) ?? true;
         const rows = yield* Effect.forEach(accounts, (account) =>
           input.refreshRight(account.id).pipe(
             Effect.map((right): readonly [string, AccountRenewer] => {

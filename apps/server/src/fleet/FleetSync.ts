@@ -338,11 +338,12 @@ const make = Effect.gen(function* () {
         name: controller.name,
       });
     }
-    // An unavailable helper lists nothing; only an answer says what is still paired.
-    const answered = current.available !== false;
-    if (answered) yield* peers.recordPairingBaseline([...listed.keys()]);
+    // A helper that is not on and online lists nothing, even when it answers: only a complete
+    // listing says what is still paired.
+    const complete = current.available !== false;
+    if (complete) yield* peers.recordPairingBaseline([...listed.keys()]);
     // From the recorded pairings, so one removed while this process was not watching goes too.
-    if (answered) {
+    if (complete) {
       yield* peers.forgetUnlisted(new Set(listed.keys()), new Set(current.pairedControllers ?? []));
     }
     for (const [key, state] of states) {
@@ -412,8 +413,9 @@ const make = Effect.gen(function* () {
     const granted = yield* peers.grantNewPairing(state.transport);
     yield* refreshMembership(admission.group);
     if (granted) {
-      // A machine paired again may still carry this machine's earlier Sign-ins veto.
-      yield* secrets.setGrant(state.transport, true);
+      // A machine paired again may still carry this machine's earlier Sign-ins veto. Best effort:
+      // reconciliation lifts it when the machine joins if this cannot.
+      yield* secrets.setGrant(state.transport, true).pipe(Effect.ignoreCause({ log: true }));
       yield* bumpView;
     }
     // Fails closed: a peer that does not answer the probe exactly gets nothing.
@@ -644,7 +646,7 @@ const make = Effect.gen(function* () {
         yield* refreshMembership(admission.group).pipe(Effect.orDie);
         yield* publishStatus;
         if (granted) {
-          yield* secrets.setGrant(peer, true).pipe(Effect.orDie);
+          yield* secrets.setGrant(peer, true).pipe(Effect.ignoreCause({ log: true }));
           yield* bumpView;
           yield* wake;
         }

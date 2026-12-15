@@ -1110,3 +1110,16 @@ it.effect("forgets only the pairings Mesh no longer lists", () =>
     );
   }).pipe(Effect.provide(layerFleet(seedOf(1)))),
 );
+
+it.effect("the pinned key coming back clears a key that waited instead", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    yield* peers.admit("server.w", { publicKey: keyOf(5), group: null });
+    yield* peers.admit("server.w", { publicKey: keyOf(6), group: null });
+    assert.isTrue((yield* peers.pins).get("server.w")?.keyChanged);
+    const back = yield* peers.admit("server.w", { publicKey: keyOf(5), group: null });
+    assert.strictEqual(back._tag, "Admitted");
+    assert.isFalse((yield* peers.pins).get("server.w")?.keyChanged);
+    assert.strictEqual((yield* peers.members(["server.w"])).size, 1);
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);

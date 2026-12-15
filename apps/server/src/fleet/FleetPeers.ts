@@ -79,8 +79,8 @@ export class FleetPeers extends Context.Service<
       listed: ReadonlySet<string>,
     ) => Effect.Effect<void, SqlError.SqlError>;
     /**
-     * Forgets every recorded pairing Mesh no longer lists, from an answered status, so one
-     * removed while this process was not watching is forgotten too. A controller still paired
+     * Forgets every recorded pairing Mesh no longer lists, from a complete listing (an online
+     * helper), so one removed while this process was not watching is forgotten too. A controller still paired
      * at lower access keeps its record and choices.
      */
     readonly forgetUnlisted: (
@@ -112,6 +112,44 @@ const make = Effect.gen(function* () {
     `,
   );
 
+  /**
+   * Pins a first key, or records a different one as waiting, in one transaction so two
+   * transports of one machine admitted at once agree on its key. True when the key changed.
+   */
+  const checkAndPin = (transport: string, presented: string) =>
+    sql.withTransaction(
+      Effect.gen(function* () {
+        const [pinned] = yield* sql<{
+          readonly public_key: string;
+          readonly pending_key: string | null;
+        }>`SELECT public_key, pending_key FROM peers WHERE transport = ${transport}`;
+        if (pinned !== undefined) {
+          if (pinned.public_key === presented) return false;
+          if (pinned.pending_key !== presented) {
+            yield* sql`UPDATE peers SET pending_key = ${presented} WHERE transport = ${transport}`;
+          }
+          return true;
+        }
+        // The machine's other transport already pinned its key: a different one waits here.
+        const siblings = fleetMachineTransports(transport).filter((other) => other !== transport);
+        const [sibling] =
+          siblings.length === 0
+            ? []
+            : yield* sql<{ readonly public_key: string }>`
+                SELECT public_key FROM peers
+                WHERE transport IN ${sql.in(siblings)} AND public_key <> ${presented}
+                ORDER BY pinned_ms DESC, transport LIMIT 1
+              `;
+        const nowMs = yield* Clock.currentTimeMillis;
+        yield* sql`
+          INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+          VALUES (${transport}, ${sibling?.public_key ?? presented},
+            ${sibling === undefined ? null : presented}, ${nowMs})
+        `;
+        return sibling !== undefined;
+      }),
+    );
+
   const admit: FleetPeers["Service"]["admit"] = Effect.fn("FleetPeers.admit")(
     function* (transport, bootstrap) {
       const member = FleetJournal.fleetMember(
@@ -127,46 +165,18 @@ const make = Effect.gen(function* () {
           SELECT public_key, pending_key FROM peers WHERE transport = ${transport}
         `,
       );
-      // One check-and-pin, so two transports of one machine admitted at once agree on its key.
+      if (current?.public_key === bootstrap.publicKey && current.pending_key !== null) {
+        // The pinned key came back: a key that waited instead is no longer presented here, and
+        // approving it would re-key the machine to a key nothing uses.
+        yield* sql`
+          UPDATE peers SET pending_key = NULL
+          WHERE transport = ${transport} AND pending_key = ${current.pending_key}
+        `;
+      }
       const changed =
         current?.public_key === bootstrap.publicKey
           ? false
-          : yield* sql.withTransaction(
-              Effect.gen(function* () {
-                const [pinned] = yield* sql<{
-                  readonly public_key: string;
-                  readonly pending_key: string | null;
-                }>`
-            SELECT public_key, pending_key FROM peers WHERE transport = ${transport}
-          `;
-                if (pinned === undefined) {
-                  // The machine's other transport already pinned its key: a different one waits here.
-                  const siblings = fleetMachineTransports(transport).filter(
-                    (other) => other !== transport,
-                  );
-                  const [sibling] =
-                    siblings.length === 0
-                      ? []
-                      : yield* sql<{ readonly public_key: string }>`
-                    SELECT public_key FROM peers
-                    WHERE transport IN ${sql.in(siblings)} AND public_key <> ${bootstrap.publicKey}
-                    ORDER BY pinned_ms DESC, transport LIMIT 1
-                  `;
-                  const nowMs = yield* Clock.currentTimeMillis;
-                  yield* sql`
-              INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
-              VALUES (${transport}, ${sibling?.public_key ?? bootstrap.publicKey},
-                ${sibling === undefined ? null : bootstrap.publicKey}, ${nowMs})
-            `;
-                  return sibling !== undefined;
-                }
-                if (pinned.public_key === bootstrap.publicKey) return false;
-                if (pinned.pending_key !== bootstrap.publicKey) {
-                  yield* sql`UPDATE peers SET pending_key = ${bootstrap.publicKey} WHERE transport = ${transport}`;
-                }
-                return true;
-              }),
-            );
+          : yield* checkAndPin(transport, bootstrap.publicKey);
       if (changed) return { _tag: "Refused", refusal: "key_changed" } as const;
       const local = yield* joinedGroup;
       if (local !== null && bootstrap.group !== null && local !== bootstrap.group) {

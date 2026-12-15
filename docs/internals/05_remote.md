@@ -80,8 +80,10 @@ dials it) and `controller.<id>` (it dials this machine). They are one machine: o
 and one decision per domain.
 
 - **The grant rows stay per transport and are kept equal.** Changing a grant writes every
-  transport of the machine that holds the same key; a transport new to a known machine copies
-  its sibling's rows before any default is offered. Every reader therefore sees one decision
+  transport of the machine, including a direction not paired yet, so pairing it later cannot
+  bring back a category turned off; only a transport pinned to a different key keeps its own
+  rows. A transport new to a known machine copies its sibling's rows before any default is
+  offered. Every reader therefore sees one decision
   without knowing about machines, and an older build reading the same database sees consistent
   grants, so a downgrade needs nothing.
 - **A second transport cannot bring its own key.** Admission pins per machine: a transport whose
@@ -96,12 +98,15 @@ machine after its first successful admission, which shows the server allows sync
 local; no machine ever changes another's.
 
 - **Pairings from before keep their choices.** `known_machines` records every sync pairing per
-  direction from the first status Mesh answers, plus every machine already pinned or granted.
-  An unavailable helper lists nothing, so nothing is granted automatically until that baseline
-  exists; otherwise a restart during an upgrade would widen sharing silently.
+  direction from the first complete listing, plus every machine already pinned or granted. A
+  helper that is not on and online lists nothing, even when it answers, so only a listing from an
+  online helper counts and nothing is granted automatically until that baseline exists;
+  otherwise a restart during an upgrade would widen sharing silently.
 - **Forget means a fresh choice.** Forgetting or revoking a pairing makes that direction new;
-  once the machine is gone both ways its grants go too. A controller lowered to control-only is
-  not forgotten and keeps its choices.
+  once the machine is gone both ways its grants go too, so pairing it again shares everything.
+  A controller lowered to control-only is not forgotten and keeps its choices. This relies on an
+  online helper listing every pairing it keeps, as `ssh.prune` already does: a listing that left
+  one out would forget it and widen sharing when it returned.
 - **A one-way Sign-ins grant splits renewal.** A sign-in takes the lease wherever it is made, but
   a renewer that does not receive this machine's `fleet.secrets` never sees the move, so both
   machines renew. Settings names that cause next to Sign in rather than relying on it.
