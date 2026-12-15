@@ -3414,6 +3414,12 @@ code {
 [data-ledger-table] [data-braille-columns] {
   font-size: 0.875rem;
 }
+/* On the smallest screens the plan meters shorten so none hides behind the pinned name column. */
+@container (max-width: 20rem) {
+  [data-ledger-table] [data-braille-columns] {
+    width: 3.75rem;
+  }
+}
 /* On narrow screens the figures scroll sideways under the name column, which stays put. */
 [data-ledger-table] :is(th, td):first-child:not([colspan]),
 [data-ledger-table] td[colspan] > * {
