@@ -1,5 +1,10 @@
 # Noli
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/noli-wordmark-evergruv-dark.svg" />
+  <img src="assets/brand/noli-wordmark-evergruv-light.svg" alt="Noli" height="64" />
+</picture>
+
 A desktop and web control surface for coding agents, run across your own machines.
 
 Noli runs agent threads per project with live, structured activity: turns, tool calls, questions, subagents, terminals and diffs. It manages three agent harnesses, Claude Code, Codex and Antigravity: it installs each client, owns its home and settings, and supplies its sign-in. Noli Mesh connects your own machines privately, so the desktop app can drive agents on any of them.
