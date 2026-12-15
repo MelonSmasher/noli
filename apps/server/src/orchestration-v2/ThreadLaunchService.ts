@@ -1481,34 +1481,60 @@ const make = Effect.gen(function* () {
   // Auto's held first message becomes a run while this launch still prepares its workspace;
   // the run then waits for this preparation, as a launch's own run does.
   const settleHeldRuns = (
-    input: Pick<PreparationInput, "commandId">,
+    input: Pick<PreparationInput, "commandId" | "projectId">,
     threadId: ThreadId,
     failure: unknown,
   ) =>
     // A held message that saw the workspace held commits its run under the thread's lock; once
     // the held messages settle, every such run is readable here.
     threads.awaitAutoModelDispatch(threadId).pipe(
-      Effect.andThen(threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing"] })),
-      Effect.flatMap(({ runs }) =>
-        Effect.forEach(
-          runs.filter((run) => run.status === "preparing"),
-          (run) =>
-            failure === undefined
-              ? threads
-                  .dispatch({
-                    type: "prepared-run.release",
-                    commandId: CommandId.make(`${input.commandId}:release:${run.id}`),
-                    threadId,
-                    runId: run.id,
-                  })
-                  .pipe(Effect.asVoid)
-              : failPreparedRun(
-                  { commandId: CommandId.make(`${input.commandId}:${run.id}`) },
+      Effect.andThen(
+        threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing"] }).pipe(
+          Effect.flatMap(({ runs }) =>
+            Effect.forEach(
+              runs.filter((run) => run.status === "preparing"),
+              (run) =>
+                failure === undefined
+                  ? threads
+                      .dispatch({
+                        type: "prepared-run.release",
+                        commandId: CommandId.make(`${input.commandId}:release:${run.id}`),
+                        threadId,
+                        runId: run.id,
+                      })
+                      .pipe(Effect.asVoid)
+                  : failPreparedRun(
+                      { commandId: CommandId.make(`${input.commandId}:${run.id}`) },
+                      threadId,
+                      run.id,
+                      failure,
+                    ),
+              { discard: true },
+            ),
+          ),
+          // Nothing else moves these runs out of preparing, so a storage hiccup is retried; each
+          // attempt reads again, and a run already released is not preparing any more.
+          Effect.catchCauseIf(
+            (cause) => !Cause.hasInterruptsOnly(cause),
+            (cause) =>
+              Effect.fail(
+                new ThreadLaunchError({
+                  operation: "release-run",
+                  commandId: input.commandId,
+                  projectId: input.projectId,
                   threadId,
-                  run.id,
-                  failure,
-                ),
-          { discard: true },
+                  cause: Cause.squash(cause),
+                }),
+              ),
+          ),
+          Effect.retry(
+            Schedule.exponential("1 second").pipe(
+              Schedule.modifyDelay(({ duration }) =>
+                Effect.succeed(Duration.min(duration, Duration.seconds(30))),
+              ),
+              Schedule.upTo({ duration: Duration.minutes(30) }),
+            ),
+          ),
         ),
       ),
       Effect.catchCause((cause) =>
@@ -1706,12 +1732,25 @@ const make = Effect.gen(function* () {
             };
       // Auto holds the first message, whose own dispatch waits for this workspace hold. Taken
       // before the claim and handed to preparation, which releases it once setup is done.
-      const autoModelWorkspaceHold =
+      const takesAutoModelHold =
+        Option.isNone(launchReceipt) &&
         initialMessage !== undefined &&
         isAutoModelSelection(input.modelSelection) &&
-        workspaceStrategy.type !== "root"
-          ? yield* setupTracker.holdWorkspace(candidateThreadId)
-          : Effect.void;
+        workspaceStrategy.type !== "root";
+      const autoModelWorkspaceHold = takesAutoModelHold
+        ? yield* setupTracker.holdWorkspace(candidateThreadId)
+        : Effect.void;
+      // A hold no preparation took over: a message that became a preparing run under it is
+      // released here instead.
+      const releaseUnclaimedHold = takesAutoModelHold
+        ? Effect.andThen(
+            autoModelWorkspaceHold,
+            settleHeldRuns(input, candidateThreadId, undefined).pipe(
+              Effect.forkIn(preparationScope),
+              Effect.asVoid,
+            ),
+          )
+        : Effect.void;
       // The claim records an existing worktree's path itself, before preparation would mark it.
       if (
         Option.isNone(launchReceipt) &&
@@ -1951,7 +1990,7 @@ const make = Effect.gen(function* () {
             autoModelHoldHandedOff = heldByAutoModel;
           }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
         }
-        if (!autoModelHoldHandedOff) yield* autoModelWorkspaceHold;
+        if (!autoModelHoldHandedOff) yield* releaseUnclaimedHold;
         // An agent's or workflow's launch reports its first run; the user's own launch never waits.
         if (heldByAutoModel && input.createdBy !== "user") {
           // Everything is committed by now, so a caller that gives up may stop only this wait.
@@ -1974,7 +2013,7 @@ const make = Effect.gen(function* () {
         };
       }).pipe(
         Effect.ensuring(
-          Effect.suspend(() => (autoModelHoldHandedOff ? Effect.void : autoModelWorkspaceHold)),
+          Effect.suspend(() => (autoModelHoldHandedOff ? Effect.void : releaseUnclaimedHold)),
         ),
       );
     },
