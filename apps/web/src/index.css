@@ -3375,42 +3375,6 @@ code {
   outline: none;
 }
 
-/* Voice waveform: braille dot columns that scroll in from the right as levels arrive. A lit run
-   grows out from the middle row; silence leaves only the middle row, a quiet dotted line. Dots snap
-   between levels (no easing), like every other meter, and the oldest columns fade out. */
-[data-voice-wave-frame] {
-  mask-image: linear-gradient(to right, transparent, #000 35%);
-}
-[data-voice-wave] circle {
-  fill: transparent;
-}
-[data-voice-wave] circle[data-d="0"] {
-  fill: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
-}
-[data-voice-wave] [data-level="1"] circle:is([data-d="0"]),
-[data-voice-wave] [data-level="2"] circle:is([data-d="0"], [data-d="1"]),
-[data-voice-wave] [data-level="3"] circle:is([data-d="0"], [data-d="1"], [data-d="2"]),
-[data-voice-wave]
-  [data-level="4"]
-  circle:is([data-d="0"], [data-d="1"], [data-d="2"], [data-d="3"]),
-[data-voice-wave] [data-level="5"] circle {
-  fill: var(--instrument-lit);
-}
-@media (forced-colors: active) {
-  [data-voice-wave] circle[data-d="0"] {
-    fill: GrayText;
-  }
-  [data-voice-wave] [data-level="1"] circle:is([data-d="0"]),
-  [data-voice-wave] [data-level="2"] circle:is([data-d="0"], [data-d="1"]),
-  [data-voice-wave] [data-level="3"] circle:is([data-d="0"], [data-d="1"], [data-d="2"]),
-  [data-voice-wave]
-    [data-level="4"]
-    circle:is([data-d="0"], [data-d="1"], [data-d="2"], [data-d="3"]),
-  [data-voice-wave] [data-level="5"] circle {
-    fill: CanvasText;
-  }
-}
-
 /* Usage ledger: one disclosure per machine. The summary row is a fixed grid so the totals line up
    from one machine to the next, folded or not, and the open one carries the lit leading rule. */
 [data-ledger] {

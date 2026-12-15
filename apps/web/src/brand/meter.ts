@@ -98,8 +98,9 @@ export const SPARKLINE_DOT_RATIO =
   BRAILLE_CELL.radius / (BRAILLE_CELL.rows[1] - BRAILLE_CELL.rows[0]);
 
 /**
- * The voice waveforms' fine dots, shared by the canvas level line and the fixed SVG one: rows
- * 1.76px apart keep nine in a 16px strip, and columns keep the cell's 5:4 pitch.
+ * The voice level line's fine dots, in CSS pixels: rows 1.76px apart, columns at the cell's 5:4
+ * ratio. The canvas snaps rows and dots to whole device pixels, so at 1x and 2x the grid it draws
+ * is square; columns keep this pitch so a row covers the same time at every pixel ratio.
  */
 export const VOICE_DOT_PITCH_Y = 1.76;
 export const VOICE_DOT_PITCH_X = VOICE_DOT_PITCH_Y * SPARKLINE_COLUMN_RATIO;
