@@ -42,8 +42,29 @@ export function LabsSettingsPanel() {
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
         <RadioSettingsRow />
+        <StatusBarRow />
       </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function StatusBarRow() {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("status-bar")}
+      description={gt`Show a bar under the chat with the thread's status, how long its turn has run, its effort, its model, and how much context it uses.`}
+      control={
+        <Switch
+          checked={settings.statusBarEnabled}
+          onCheckedChange={(checked) => updateSettings({ statusBarEnabled: Boolean(checked) })}
+          aria-label={gt`Status bar`}
+        />
+      }
+    />
   );
 }
 

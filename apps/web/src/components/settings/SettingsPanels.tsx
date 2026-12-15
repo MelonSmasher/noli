@@ -299,9 +299,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt`Tool calls in chat`]
       : []),
-    ...(settings.statusBarEnabled !== DEFAULT_UNIFIED_SETTINGS.statusBarEnabled
-      ? [gt`Status bar`]
-      : []),
     ...(settings.screenReaderAnnouncements !== DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements
       ? [gt`Screen reader announcements`]
       : []),
@@ -427,7 +424,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       followUpBehavior: DEFAULT_UNIFIED_SETTINGS.followUpBehavior,
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
-      statusBarEnabled: DEFAULT_UNIFIED_SETTINGS.statusBarEnabled,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
@@ -1186,7 +1182,6 @@ export function ChatSettingsPanel() {
 
       <SettingsSection id="activity" title={gt`Activity`}>
         <ToolCallVisibilityRow />
-        <StatusBarRow />
       </SettingsSection>
 
       <SettingsSection id="screen-reader" title={gt`Screen reader`}>
@@ -1308,36 +1303,6 @@ function ScreenReaderAnnouncementsRow() {
             ))}
           </SelectPopup>
         </Select>
-      }
-    />
-  );
-}
-
-function StatusBarRow() {
-  const setting = useSearchableSetting();
-  const gt = useGT();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  return (
-    <SettingsRow
-      {...setting("status-bar")}
-      description={gt`Show a bar under the chat with the thread's status, how long its turn has run, its effort, its model, and how much context it uses.`}
-      resetAction={
-        settings.statusBarEnabled !== DEFAULT_UNIFIED_SETTINGS.statusBarEnabled ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset status bar to default`}
-            onClick={() =>
-              updateSettings({ statusBarEnabled: DEFAULT_UNIFIED_SETTINGS.statusBarEnabled })
-            }
-          />
-        ) : null
-      }
-      control={
-        <Switch
-          checked={settings.statusBarEnabled}
-          onCheckedChange={(checked) => updateSettings({ statusBarEnabled: checked })}
-          aria-label={gt`Status bar`}
-        />
       }
     />
   );
