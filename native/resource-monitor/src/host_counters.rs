@@ -349,6 +349,8 @@ mod platform {
         }
 
         fn release(&self) {
+            // A synchronous DeviceIoControl needs lpBytesReturned even when nothing is returned.
+            let mut returned = 0u32;
             let _ = unsafe {
                 DeviceIoControl(
                     self.handle,
@@ -357,7 +359,7 @@ mod platform {
                     0,
                     None,
                     0,
-                    None,
+                    Some(&mut returned),
                     None,
                 )
             };
