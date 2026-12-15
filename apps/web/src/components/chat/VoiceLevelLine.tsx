@@ -119,11 +119,20 @@ export function VoiceLevelLine(
   useEffect(() => {
     const canvas = canvasRef.current;
     const drawn = history ?? ownHistoryRef.current;
-    // Reading the revision and level is what ties this draw to each new level.
-    if (!canvas || !drawn || revision < 0 || level === -1) return;
-    inputRef.current = { history: drawn, fadeEdges, still, boost: history !== null };
-    // A pop-out window has its own pixel ratio.
-    drawLevels(canvas, canvas.ownerDocument.defaultView?.devicePixelRatio || 1, inputRef.current);
+    // Reading the revision is what ties this draw to each new dictation level.
+    if (!canvas || !drawn || revision < 0) return;
+    // A fed level is already scaled for this meter; dictation history gets the boost.
+    inputRef.current = { history: drawn, fadeEdges, still, boost: level === null };
+    // A pop-out window has its own pixel ratio, and zoom or a move to another screen changes it
+    // without resizing the element, so the backing store is checked on every draw too.
+    const scale = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
+    const width = Math.round(canvas.clientWidth * scale);
+    const height = Math.round(canvas.clientHeight * scale);
+    if (Math.abs(canvas.width - width) > 1 || Math.abs(canvas.height - height) > 1) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    drawLevels(canvas, scale, inputRef.current);
   }, [still, history, revision, level, fadeEdges]);
 
   // The backing store follows the device-pixel box, so a held frame stays sharp through a resize.
