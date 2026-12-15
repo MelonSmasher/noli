@@ -25,6 +25,7 @@ import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as ThreadStats from "./threadStats/ThreadStats.ts";
+import * as HostMetrics from "./resourceTelemetry/HostMetrics.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 
 const legacyTools = (state: ManagedToolsState) => ({
@@ -32,7 +33,7 @@ const legacyTools = (state: ManagedToolsState) => ({
   tools: state.tools.filter(({ tool }) => !isProfileCliTool(tool)),
 });
 
-// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics and thread reference RPC
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics, host metrics and thread reference RPC
 // handlers, which ws.ts spreads into its handler object.
 export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
@@ -51,6 +52,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const threadReferences = yield* ThreadReferences.ThreadReferences;
   const ledgerUsage = yield* LedgerUsage.LedgerUsage;
   const threadStats = yield* ThreadStats.ThreadStats;
+  const hostMetrics = yield* HostMetrics.HostMetrics;
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
   const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
@@ -124,6 +126,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.skillsRemove]: (input) => skills.remove(input),
     [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
     [WS_METHODS.threadStatsSubscribe]: ({ threadId }) => threadStats.subscribe(threadId),
+    [WS_METHODS.hostMetricsSubscribe]: (_input) => hostMetrics.samples,
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>
       MeshPresence.snapshots(meshPresence, mesh.statusChanges),

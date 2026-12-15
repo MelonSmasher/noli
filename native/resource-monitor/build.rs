@@ -4,5 +4,11 @@ fn main() {
         cc::Build::new()
             .file("src/process_identities.c")
             .compile("process_identities");
+        println!("cargo:rerun-if-changed=src/host_counters.c");
+        cc::Build::new()
+            .file("src/host_counters.c")
+            .compile("host_counters");
+        println!("cargo:rustc-link-lib=framework=IOKit");
+        println!("cargo:rustc-link-lib=framework=CoreFoundation");
     }
 }

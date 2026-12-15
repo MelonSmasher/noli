@@ -10047,6 +10047,52 @@
   ],
   "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Thread status bar",
+  "d4181280214434fb": [["amount"], "/s"],
+  "65f313168c5434b5": "Load on this thread's machine",
+  "d5a0f5732e30e19a": ["Load on ", ["machine"]],
+  "a249c54a2e2de3b4": "CPU",
+  "4454891953daedaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["percent"], " of ", ["count"], " core"],
+        "other": [["percent"], " of ", ["count"], " cores"]
+      }
+    ]
+  ],
+  "74e11fa4858279e7": "Memory",
+  "f45c5612976eaac5": [["used"], " of ", ["total"], " used"],
+  "e464fbad1cd7a216": "Network",
+  "f6ba7694bca1d630": ["↓ ", ["received"], " in, ↑ ", ["sent"], " out"],
+  "b4d3e3d43fd03323": "Disk",
+  "4938b2bd643414fb": [["read"], " read, ", ["written"], " written"],
+  "480a92a1fef62cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Traces show up to 16 recent samples, newest at the right. Updated every second while shown.",
+        "other": [
+          "Traces show up to 16 recent samples, newest at the right. Updated every ",
+          ["count"],
+          " seconds while shown."
+        ]
+      }
+    ]
+  ],
+  "806f1d5b912bd6c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Updated every second while shown.",
+        "other": ["Updated every ", ["count"], " seconds while shown."]
+      }
+    ]
+  ],
+  "8f265d8a7e88bcdd": "r",
+  "45ac68805c5ccafe": "w",
   "89052811c1c99cf6": "idle",
   "912e2ec7f0916961": "pending",
   "ee09132fd00f7052": "running",
@@ -10200,7 +10246,6 @@
   "58a95270c996a4c9": ["Running low on disk space · ", ["free"], " free"],
   "8c4d63afc3ec27fc": "Running low on disk space",
   "6db1a671fe0d556c": "Machine load",
-  "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Unavailable",
   "9086c514bf648d6b": [
     [
@@ -10213,10 +10258,8 @@
     ]
   ],
   "84abaaf04253aea5": "Work waits for a free CPU or for the disk, so agents run slowly.",
-  "74e11fa4858279e7": "Memory",
   "1c528b5b00db717f": [["available"], " available"],
   "2a38ecc77815d9a8": "Agents keep waiting while the system frees up memory.",
-  "b4d3e3d43fd03323": "Disk",
   "41301931ddd142c7": [["used"], " of ", ["total"], " used, ", ["free"], " free"],
   "8ab1235557b08956": "Choose what to show",
   "f3e7ef7251a8e6f4": "Added to the composer",
@@ -16150,7 +16193,7 @@
   "d4345c90894a3220": "Open keybindings.json",
   "e56a8d51219efaa0": "No keybindings match your search.",
   "9d32746c0e493ffb": "Beta",
-  "37c2ded7e42ef297": "Show a bar under the chat with the thread's status, how long its turn has run, its effort, its model, and how much context it uses.",
+  "3c7d64332f7e2fd3": "Show a bar under the chat with the thread's status, how long its turn has run, its effort, its model, how much context it uses, and the load on its machine.",
   "b1a2de7c00fdf427": "Status bar",
   "305873990baf4738": "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",

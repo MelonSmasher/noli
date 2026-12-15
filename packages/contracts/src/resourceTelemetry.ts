@@ -175,6 +175,8 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   processStartTime: Schema.Boolean,
   processTree: Schema.Boolean,
   processIdentities: Schema.optionalKey(Schema.Boolean),
+  /** Answers `hostCounters` (macOS and Windows; Linux reads `/proc` in the server). */
+  hostCounters: Schema.optionalKey(Schema.Boolean),
 });
 export type ResourceMonitorCapabilities = typeof ResourceMonitorCapabilities.Type;
 
@@ -259,6 +261,13 @@ export const ResourceMonitorMemoryPressureCommand = Schema.Struct({
 });
 export type ResourceMonitorMemoryPressureCommand = typeof ResourceMonitorMemoryPressureCommand.Type;
 
+export const ResourceMonitorHostCountersCommand = Schema.Struct({
+  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  type: Schema.Literal("hostCounters"),
+  requestId: TrimmedNonEmptyString,
+});
+export type ResourceMonitorHostCountersCommand = typeof ResourceMonitorHostCountersCommand.Type;
+
 export const ResourceMonitorShutdownCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("shutdown"),
@@ -274,6 +283,7 @@ export const ResourceMonitorCommand = Schema.Union([
   ResourceMonitorProcessTableCommand,
   ResourceMonitorReadHistoryCommand,
   ResourceMonitorMemoryPressureCommand,
+  ResourceMonitorHostCountersCommand,
   ResourceMonitorShutdownCommand,
 ]);
 export type ResourceMonitorCommand = typeof ResourceMonitorCommand.Type;
@@ -339,6 +349,44 @@ export const ResourceMonitorMemoryPressureEvent = Schema.Struct({
 });
 export type ResourceMonitorMemoryPressureEvent = typeof ResourceMonitorMemoryPressureEvent.Type;
 
+/**
+ * Host-wide deltas since the sidecar's previous `hostCounters` request. Absent metrics were not
+ * readable; `primed` is false on the first request or after a long gap, when no deltas exist.
+ */
+export const ResourceMonitorHostCountersPayload = Schema.Struct({
+  primed: Schema.Boolean,
+  elapsedMs: NonNegativeInt,
+  collectionDurationMicros: NonNegativeInt,
+  cpu: Schema.optionalKey(
+    Schema.Struct({
+      utilization: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+      cores: PositiveInt,
+    }),
+  ),
+  memory: Schema.optionalKey(
+    Schema.Struct({ totalBytes: NonNegativeInt, availableBytes: NonNegativeInt }),
+  ),
+  network: Schema.optionalKey(
+    Schema.Struct({ receivedBytes: NonNegativeInt, transmittedBytes: NonNegativeInt }),
+  ),
+  disk: Schema.optionalKey(
+    Schema.Struct({ readBytes: NonNegativeInt, writtenBytes: NonNegativeInt }),
+  ),
+});
+export type ResourceMonitorHostCountersPayload = typeof ResourceMonitorHostCountersPayload.Type;
+
+/**
+ * The payload stays unknown here and is decoded by the request that asked for it, so a
+ * malformed one fails that request only, never the event stream that carries process telemetry.
+ */
+export const ResourceMonitorHostCountersEvent = Schema.Struct({
+  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  type: Schema.Literal("hostCounters"),
+  requestId: TrimmedNonEmptyString,
+  payload: Schema.Unknown,
+});
+export type ResourceMonitorHostCountersEvent = typeof ResourceMonitorHostCountersEvent.Type;
+
 export const ResourceMonitorErrorEvent = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("error"),
@@ -354,6 +402,7 @@ export const ResourceMonitorEvent = Schema.Union([
   ResourceMonitorProcessTableEvent,
   ResourceMonitorHistoryChunkEvent,
   ResourceMonitorMemoryPressureEvent,
+  ResourceMonitorHostCountersEvent,
   ResourceMonitorErrorEvent,
 ]);
 export type ResourceMonitorEvent = typeof ResourceMonitorEvent.Type;

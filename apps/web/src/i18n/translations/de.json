@@ -10270,6 +10270,52 @@
   ],
   "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Statusleiste des Threads",
+  "d4181280214434fb": [["amount"], "/s"],
+  "65f313168c5434b5": "Auslastung des Rechners dieses Threads",
+  "d5a0f5732e30e19a": ["Auslastung von ", ["machine"]],
+  "a249c54a2e2de3b4": "CPU",
+  "4454891953daedaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["percent"], " von ", ["count"], " Kern"],
+        "other": [["percent"], " von ", ["count"], " Kernen"]
+      }
+    ]
+  ],
+  "74e11fa4858279e7": "Arbeitsspeicher",
+  "f45c5612976eaac5": [["used"], " von ", ["total"], " belegt"],
+  "e464fbad1cd7a216": "Netzwerk",
+  "f6ba7694bca1d630": ["↓ ", ["received"], " empfangen, ↑ ", ["sent"], " gesendet"],
+  "b4d3e3d43fd03323": "Festplatte",
+  "4938b2bd643414fb": [["read"], " gelesen, ", ["written"], " geschrieben"],
+  "480a92a1fef62cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Verläufe zeigen bis zu 16 aktuelle Messwerte, die neuesten rechts. Wird jede Sekunde aktualisiert, solange sichtbar.",
+        "other": [
+          "Verläufe zeigen bis zu 16 aktuelle Messwerte, die neuesten rechts. Wird alle ",
+          ["count"],
+          " Sekunden aktualisiert, solange sichtbar."
+        ]
+      }
+    ]
+  ],
+  "806f1d5b912bd6c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Wird jede Sekunde aktualisiert, solange sichtbar.",
+        "other": ["Wird alle ", ["count"], " Sekunden aktualisiert, solange sichtbar."]
+      }
+    ]
+  ],
+  "8f265d8a7e88bcdd": "l",
+  "45ac68805c5ccafe": "s",
   "89052811c1c99cf6": "inaktiv",
   "912e2ec7f0916961": "ausstehend",
   "ee09132fd00f7052": "läuft",
@@ -10422,7 +10468,6 @@
   "58a95270c996a4c9": ["Wenig Speicherplatz · ", ["free"], " frei"],
   "8c4d63afc3ec27fc": "Wenig Speicherplatz",
   "6db1a671fe0d556c": "Rechnerauslastung",
-  "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Nicht verfügbar",
   "9086c514bf648d6b": [
     [
@@ -10435,10 +10480,8 @@
     ]
   ],
   "84abaaf04253aea5": "Die Arbeit wartet auf eine freie CPU oder auf die Festplatte, daher laufen Agents langsam.",
-  "74e11fa4858279e7": "Arbeitsspeicher",
   "1c528b5b00db717f": [["available"], " verfügbar"],
   "2a38ecc77815d9a8": "Agents warten immer wieder, während das System Arbeitsspeicher freigibt.",
-  "b4d3e3d43fd03323": "Festplatte",
   "41301931ddd142c7": [["used"], " von ", ["total"], " belegt, ", ["free"], " frei"],
   "8ab1235557b08956": "Wähle, was angezeigt wird",
   "f3e7ef7251a8e6f4": "Zum Eingabefeld hinzugefügt",
@@ -16381,7 +16424,7 @@
   "d4345c90894a3220": "keybindings.json öffnen",
   "e56a8d51219efaa0": "Keine Tastenkürzel entsprechen deiner Suche.",
   "9d32746c0e493ffb": "Beta",
-  "37c2ded7e42ef297": "Unter dem Chat eine Leiste mit dem Status des Threads anzeigen: wie lange seine Runde schon läuft, sein Aufwand, sein Modell und wie viel Kontext er belegt.",
+  "3c7d64332f7e2fd3": "Unter dem Chat eine Leiste mit dem Status des Threads anzeigen: wie lange seine Runde schon läuft, sein Aufwand, sein Modell, wie viel Kontext er belegt und die Auslastung seines Rechners.",
   "b1a2de7c00fdf427": "Statusleiste",
   "305873990baf4738": "Threads in der Seitenleiste in Projektordnern gruppieren. Angeheftete Threads bleiben oben, Zurückgestellte und Erledigte bleiben unter den Ordnern.",
   "ccc1e5c173b087a2": "Schlichte Seitenleiste (nach Projekt gruppieren)",
