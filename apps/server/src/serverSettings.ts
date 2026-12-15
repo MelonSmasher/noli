@@ -370,8 +370,10 @@ export class ServerSettingsService extends Context.Service<
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /** `scope` places replicated settings explicitly: on this machine, or on every machine. */
     readonly updateSettings: (
       patch: ServerSettingsPatch,
+      options?: { readonly scope?: "machine" | "fleet" },
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly updateProviderInstance: (
@@ -1492,6 +1494,7 @@ const make = Effect.gen(function* () {
   const updateAndPersistSettings = (
     patch: ServerSettingsPatch,
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+    scope?: "machine" | "fleet",
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
@@ -1547,6 +1550,7 @@ const make = Effect.gen(function* () {
             before: shown,
             after: vettedProviders.settings,
             stored: current,
+            ...(scope === undefined ? {} : { scope, requested: Object.keys(patch) }),
           })
           .pipe(
             Effect.mapError(
@@ -1759,11 +1763,14 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
-    updateSettings: (patch) =>
-      updateAndPersistSettings(patch, (current) =>
-        ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-          Effect.as(applyServerSettingsPatch(current, patch)),
-        ),
+    updateSettings: (patch, options) =>
+      updateAndPersistSettings(
+        patch,
+        (current) =>
+          ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
+            Effect.as(applyServerSettingsPatch(current, patch)),
+          ),
+        options?.scope,
       ),
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(patch, (current) =>

@@ -8445,7 +8445,7 @@
   "3a046338454e5d36": "Filer",
   "45968526e8d37a62": "Den här förfrågan har gått ut. Parkoppla igen från den andra datorn.",
   "ea98a12c39166c5e": "Full kontroll och delning",
-  "9c880b904a6ab2f3": "Den kan använda den här datorn, och de två kan dela inställningar, konton, inloggningar och användning. Var och en delas när båda datorerna har slagit på den.",
+  "8a28989701ea1059": "Den kan använda den här datorn, och de två delar inställningar, konton, inloggningar och användning när den synkar. Stäng av något av dem senare under Inställningar → Miljöer.",
   "b6148e17248a68bd": "Full kontroll",
   "748e1a2fc5857569": "Den kan använda den här datorn. Inget delas. Du kan ändra det senare i inställningarna.",
   "161e6289c701ee68": "Endast chatt",
@@ -8886,13 +8886,15 @@
   "f28a71884ef49005": "Återställer…",
   "cba77c4627facf1f": "Månadspris för planen",
   "0f90fd428e5949d9": "Vad planen kostar per månad. Huvudboken jämför det med vad kontots turer skulle kosta till API-priser. Lämna tomt för att hoppa över.",
+  "0f31682a17c49180": [["used"], " % använt"],
+  "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
+  "30813c599d67ccde": ["Använt ", ["amount"]],
+  "1169b596fdf97219": ["Gräns ", ["amount"]],
   "a4be8d28bf20e685": "Tidpunkt inte rapporterad",
   "fe02cd6c19f0cab2": ["Inaktuell · senast rapporterad ", ["ago"]],
   "b91945e0d4b3865b": ["Rapporterad ", ["ago"]],
   "51b7a4502718bb66": "Obegränsat",
   "617bae43fefce648": [["amount"], " kvar"],
-  "30813c599d67ccde": ["Använt ", ["amount"]],
-  "1169b596fdf97219": ["Gräns ", ["amount"]],
   "e42fd25c651cf773": "Inaktiverad",
   "ef16db3f2d70ff0e": "Belopp inte rapporterat",
   "450109362c117f68": "Leverantörskrediter",
@@ -9337,6 +9339,7 @@
   "4545020c43b6a859": "Trådens modell",
   "19358e0c4f16936c": "Standardmodell för planering",
   "efdd1c54c4d6766b": "Gäller alla trådar i den här miljön.",
+  "95fcf13ff18f4fd5": "Modellväljaren är inaktiverad",
   "809ef971b9fb3c98": "Den här uppgiften kan gå bättre om den planeras först",
   "05a33932f3a110d5": "Planera först startar om den: den planeras först och sedan genomförs planen.",
   "428abe4fb2b23e86": "Planera först",
@@ -9898,7 +9901,6 @@
       }
     ]
   ],
-  "95fcf13ff18f4fd5": "Modellväljaren är inaktiverad",
   "35a1dee7fb2b21b7": "Väljer en modell och en nivå för den här uppgiften",
   "3c51037d13118ac9": [
     "Öppna leverantörskonfigurationen för att installera ",
@@ -10373,7 +10375,6 @@
   "4dd4656ecbf1e048": "Konfigurera",
   "f70dcd91536eb023": "Kontextfönster",
   "000eb0d8ff801e9b": "Kontext",
-  "0f31682a17c49180": [["used"], " % använt"],
   "dd447f5d45485234": [["usedTokens"], " token använda"],
   "a082cfba804653ff": ["Kontext: ", ["used"], " % använt"],
   "c881c77ced4aa81e": ["Kontext: ", ["usedTokens"], " token använda"],
@@ -11106,6 +11107,7 @@
   "a43cf2a1a5360b1d": ["Ingen pull request matchar ", ["query"], "."],
   "44de1e00d6788061": "Inga pull requests hittades i det här repot.",
   "3dfea5720723bed0": "Kunde inte återuppta tråden.",
+  "6526628c1a28d2a6": "Utkastet ändrades medan meddelandet förbereddes. Granska det och skicka igen.",
   "6d933a30db34b594": "Anteckning bifogad till utkastet",
   "e6df81b10404ce9e": "Det går inte att skicka just nu. Slutför den aktuella åtgärden och skicka sedan.",
   "02da35530eecabd3": "Skickar fortfarande ditt förra meddelande.",
@@ -11135,7 +11137,6 @@
   "e18c29458a24c692": "Ett köat meddelande kan inte flyttas till en sidochatt. Ta bort /side eller /btw för att spara det.",
   "7d90f8c7db46c3e9": "Välj ett projekt först",
   "b9d6cc05ed639b3c": "Det här utkastet pekar inte längre på ett tillgängligt projekt.",
-  "6526628c1a28d2a6": "Utkastet ändrades medan meddelandet förbereddes. Granska det och skicka igen.",
   "513b28420718a6d7": "Välj en basgren innan du skickar i läget Ny worktree.",
   "6a9c2e98a1163321": "Försök igen eller ta bort misslyckade uppladdningar innan du skickar.",
   "71ee8b6390cd3633": "Skicka igen när det är redo.",
@@ -11209,9 +11210,9 @@
       }
     ]
   ],
+  "f7f2709e6c390635": "Kunde inte byta dator",
   "c9cebcbb002b8170": "Behåll bilagorna på den här datorn",
   "57c5c4fe882f1167": "Ta bort bilagorna innan du väljer automatisk routning och bifoga dem sedan på den valda datorn.",
-  "f7f2709e6c390635": "Kunde inte byta dator",
   "1d682d16a7fd7437": "Projektet är inte längre tillgängligt.",
   "36a3e7febd54104c": "Kontrollerar datorer…",
   "74030afb758bbdd2": "Automatisk balansering är inte tillgänglig",
@@ -14690,6 +14691,22 @@
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Kopiera version",
   "1fe342e49df05a88": "Förnyas av den här datorn",
+  "3360e93d34097e31": "Förnyas av en annan dator, men den här datorn delar inte inloggningar med den. Slå på inloggningar för den under Inställningar → Miljöer.",
+  "f6c02051e86f35c6": [
+    "Förnyas av ",
+    ["machine"],
+    ", men den här datorn delar inte inloggningar med den. Slå på inloggningar för ",
+    ["machine"],
+    " under Inställningar → Miljöer."
+  ],
+  "156d87c27614dded": "Förnyas av en annan dator som inte delar inloggningar med den här. Slå på inloggningar för den här datorn där.",
+  "6c376f2a1bbe634b": [
+    "Förnyas av ",
+    ["machine"],
+    ", som inte delar inloggningar med den här datorn. Slå på inloggningar för den här datorn på ",
+    ["machine"],
+    "."
+  ],
   "d2b0ce576386fa3e": "Förnyas av en annan dator",
   "4e83c936f219a88e": ["Förnyas av ", ["machine"]],
   "f76b74a6db9e2f23": "Redo",
@@ -16250,6 +16267,28 @@
   "25a4a012dd886310": "Det här namnet används redan ovan.",
   "00d8e3b4b0df9b81": "Ange ett värde eller ta bort det.",
   "5528dc2da8d80128": "Hemlig",
+  "0e09a48199bf0d36": "Styrning",
+  "35f02a53788ecdf6": "Inställningar",
+  "8f1721de25c5a7fa": "Konton",
+  "1ab3295eb2283176": "Inloggningar",
+  "ff5e36a7fa5e0fc0": "Användning",
+  "a7888426084597b0": "Medlemmar",
+  "bebc3b5acc41eed1": "Färdigheter",
+  "b683c1e8a6562f46": "den här datorn använder den",
+  "e05f1472577dbd7f": "den använder den här datorn",
+  "665d95ff331f2d2c": "de använder varandra",
+  "a08f6feff1a19f25": "delas åt båda hållen",
+  "4851e8add0733728": "väntar på att den andra datorn slår på det",
+  "fa38515d53cd87ce": "avstängt på den här datorn",
+  "a15d94848f85a51f": "inte kontrollerat än",
+  "10a3acc22dd84f6a": "nås via en annan dator",
+  "5ce92b62e608d2df": "åt båda hållen",
+  "8fbbe9da5ce8326e": "väntar på den andra",
+  "344735fb135e4fd5": "avstängt här",
+  "2de3011408c1188e": "via en annan dator",
+  "5e4bf0ddab4480a4": "Lager i Mesh-kartan",
+  "56aa6afba18d342f": ["Mesh-karta sedd från ", ["machine"], ", ", ["layer"], ": ", ["links"]],
+  "f981bbbe8048c0db": "inga länkar",
   "0884cb572e2ae0e6": "Den servern släpper inte längre in den här enheten. Parkoppla den igen.",
   "a5e6f7fdded34621": ["Uppdaterar till Noli ", ["version"], "…"],
   "fbccdd822aec5d43": [
@@ -16274,6 +16313,11 @@
   "1e67486d5c74281b": "Noli Mesh-hjälpen körs inte på den här datorn.",
   "2b488db0ae3a6b39": "Det enda sättet för den här appen att nå en annan dator. Ingenting går att nå förrän du parkopplar.",
   "688280f8a1e75025": "Stäng av",
+  "9514de6fddf774ac": "Mesh-karta",
+  "4c33da007087d05a": "Vad den här datorn ser: vem som kan använda vem och hur varje sorts delning flödar.",
+  "8baa7c0942029540": "Den använder också den här datorn, med full kontroll och delning.",
+  "ff83c15042757a57": "Den använder också den här datorn, med full kontroll.",
+  "2c7ce00e5a0ef36d": "Den använder också den här datorn, bara för chatt.",
   "22ead0e4af301600": "Full kontroll. Den kan använda den här datorn.",
   "29d200ff8c731c05": "Endast chatt. Inga terminaler, filer, förhandsvisningar eller SSH på den här datorn.",
   "90cf510e0f6a16f2": "Inställningar",
@@ -16285,7 +16329,17 @@
   "5c8d06e35dc84672": "Användning",
   "90f735d9b5e6a8de": "Tokens och kostnader för varje tur, utan prompter eller svar.",
   "4d3f4841355b39a1": "Dela konton och inställningar",
+  "283395ed33f697dd": "Allt delas åt båda hållen.",
   "ed81b09955e87868": ["Väntar på att den datorn också slår på ", ["domains"], "."],
+  "67166c59f4a4eaed": [
+    "Åtgärd: på ",
+    ["machine"],
+    ", slå på ",
+    ["domains"],
+    " för ",
+    ["thisMachine"],
+    " under Inställningar → Miljöer, eller kör:"
+  ],
   "3f06553ad50ef5c2": "Den här enheten kan inte ändra vad som delas.",
   "c0eaa784499b3bef": "Delningen ändrades inte. Försök igen.",
   "cf6dd5eb5d624b4b": "Mikrofoner, föredragen först",
@@ -17882,7 +17936,7 @@
   "d797fbfe831c7e34": "Öppna alla miljöer",
   "f8b3f2e302dc515d": "Miljöomfång",
   "6cecf6b05caea42f": "Inga miljöer",
-  "51bac5d7ec223674": "Alla miljöer",
+  "a08f0c505329b6d9": "Alla mina datorer",
   "6a89b55580e58502": "Sök miljöer",
   "70443e30b2fc80c8": "Utcheckningsomfång",
   "123cfce37039602e": "Utcheckningen är inte tillgänglig",
@@ -17890,7 +17944,7 @@
   "acceecbca182eb36": "Sök utcheckningar",
   "5e169fb3b957638c": "Projektomfång",
   "3a062e698b951ddc": "Projektet är inte tillgängligt",
-  "4621c679ba854397": [
+  "d6ab64907062ccce": [
     {
       "t": "span",
       "i": 1,
@@ -17913,7 +17967,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "på"
+          "c": "bara på"
         },
         {
           "i": 6,
@@ -17937,7 +17991,7 @@
       ]
     }
   ],
-  "351f6930c132a3fc": [
+  "290d60799ae68844": [
     {
       "t": "span",
       "i": 1,
@@ -17960,7 +18014,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "på"
+          "c": "bara på"
         },
         {
           "i": 6,
@@ -20207,7 +20261,6 @@
   ],
   "1ce8ed8a85af072d": [["used"], " % använt · ", ["timeLeft"], " % av fönstret kvar"],
   "6977df3fb154ad9c": [["remaining"], " % kvar · ", ["timeLeft"], " % av fönstret kvar"],
-  "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
   "8916271b7399914a": ["Återställs ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Återställs ", ["resetsAt"]],
   "c517732cc9303a51": "Använder…",
@@ -20348,6 +20401,7 @@
   "4d2f2a8680252882": "Utdata",
   "3871b65032981a52": "Cachebesparingar",
   "59e2cb8caa77614c": ["Räknas en gång för miljöer som delar en transkriptkatalog: ", ["sources"]],
+  "51bac5d7ec223674": "Alla miljöer",
   "5758f87ffa26c1a3": [
     [
       "count",

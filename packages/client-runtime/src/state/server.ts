@@ -1204,6 +1204,26 @@ export function createServerEnvironmentAtoms<R, E>(
     },
   });
 
+  // A server that predates the method refuses it, so an edit meant for one machine fails loudly.
+  const updateScopedSettings = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:server:update-scoped-settings",
+    tag: WS_METHODS.serverUpdateScopedSettings,
+    scheduler: configScheduler,
+    concurrency: configConcurrency,
+    execute: (input) =>
+      requestGuarded(
+        WS_METHODS.serverUpdateScopedSettings,
+        options.sparseSettings === true
+          ? {
+              ...input,
+              sparseResult: true,
+              settingsDefaultsDigest:
+                input.settingsDefaultsDigest ?? SERVER_SETTINGS_DEFAULTS_DIGEST,
+            }
+          : input,
+      ),
+  });
+
   return {
     configValueAtom,
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
@@ -1658,6 +1678,7 @@ export function createServerEnvironmentAtoms<R, E>(
       },
     }),
     updateSettings,
+    updateScopedSettings,
     mutateProviderInstance: updateSettings,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:acp-registry:prepare",

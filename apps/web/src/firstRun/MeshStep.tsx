@@ -141,19 +141,25 @@ export function MeshStep({
           </FirstRunRow>
         );
       })}
-      {fleetControllers.map((controller) => (
-        <MeshRow
-          key={controller.controllerId}
-          title={controller.name}
-          description={gt`Full control. It can use this machine and sync with it.`}
-          control={null}
-        >
-          <MeshControllerPresenceText
-            device={meshControllerPresence(status, presence, controller.controllerId)}
-          />
-          <FleetPeerSync transport={`controller.${controller.controllerId}`} />
-        </MeshRow>
-      ))}
+      {/* A machine paired both ways is shown once, under the machine this one uses. */}
+      {fleetControllers
+        .filter(
+          (controller) =>
+            !status.servers.some((server) => server.instanceId === controller.controllerId),
+        )
+        .map((controller) => (
+          <MeshRow
+            key={controller.controllerId}
+            title={controller.name}
+            description={gt`Full control. It can use this machine and sync with it.`}
+            control={null}
+          >
+            <MeshControllerPresenceText
+              device={meshControllerPresence(status, presence, controller.controllerId)}
+            />
+            <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+          </MeshRow>
+        ))}
       <MeshPeerRows status={status} action={action} row={MeshRow} />
       {canManage ? null : (
         <FirstRunNote>{gt`This connection cannot change Noli Mesh.`}</FirstRunNote>

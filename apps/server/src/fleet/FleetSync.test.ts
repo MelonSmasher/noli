@@ -3,9 +3,12 @@ import {
   AccountId,
   accountInstanceId,
   DEFAULT_SERVER_SETTINGS,
+  FLEET_ACTIVE_DOMAINS,
   FLEET_DEFAULT_GROUP,
   FLEET_GATED_CAPABILITIES,
   FLEET_PORTABLE_SETTINGS,
+  FLEET_SECRETS_DOMAIN,
+  FLEET_USAGE_DOMAIN,
   type FleetDesiredValue,
   type FleetDomain,
   type FleetEnvelope,
@@ -15,6 +18,7 @@ import {
   type FleetView,
   fleetSettingProvenance,
 } from "@noli/contracts";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -22,6 +26,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -38,6 +43,7 @@ import * as FleetSecrets from "./FleetSecrets.ts";
 import * as FleetSecretSync from "./FleetSecretSync.ts";
 import * as FleetSync from "./FleetSync.ts";
 import * as FleetUsageReadings from "./FleetUsageReadings.ts";
+import AlignMachineGrants from "./Migrations/015_AlignMachineGrants.ts";
 import * as FleetTransport from "./FleetTransport.ts";
 import { fleetPrivateKeyFromSeed, fleetPublicKeyBytes } from "./fleetSignature.ts";
 
@@ -79,6 +85,7 @@ const layerFleet = (seed: Uint8Array) =>
     Layer.provideMerge(FleetSecrets.layer),
     Layer.provideMerge(FleetIdentity.layerFromSeed(seed)),
     Layer.provideMerge(Layer.fresh(layerVault)),
+    Layer.provideMerge(Digest.layerWebCrypto),
   );
 
 it.effect("pins a peer's first key and refuses a changed one until it is approved", () =>
@@ -100,6 +107,102 @@ it.effect("pins a peer's first key and refuses a changed one until it is approve
 
     const own = yield* peers.admit("server.self", { publicKey: keyOf(1), group: null });
     assert.deepEqual(own, { _tag: "Refused", refusal: "invalid" });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("keeps one key per machine across the transports that reach it", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    yield* peers.admit("server.m", { publicKey: keyOf(5), group: null });
+    // The same machine dialling in with another key gets nothing until a local approval.
+    const other = yield* peers.admit("controller.m", { publicKey: keyOf(6), group: null });
+    assert.deepEqual(other, { _tag: "Refused", refusal: "key_changed" });
+    assert.strictEqual((yield* peers.members(["server.m", "controller.m"])).size, 1);
+    const same = yield* peers.admit("controller.n", { publicKey: keyOf(7), group: null });
+    assert.strictEqual(same._tag, "Admitted");
+
+    // Approval names the key the approver saw; a different one waiting is refused.
+    const shown = (yield* peers.pins).get("controller.m")?.pendingAuthor;
+    assert.isDefined(shown);
+    assert.isFalse(yield* peers.approveKey("controller.m", "someone-else"));
+    assert.isTrue(yield* peers.approveKey("controller.m", shown));
+    // The approved key is the machine's: the transport that kept the old one now waits.
+    assert.deepEqual(yield* peers.admit("controller.m", { publicKey: keyOf(6), group: null }), {
+      _tag: "Admitted",
+      group: FLEET_DEFAULT_GROUP,
+    });
+    assert.deepEqual(yield* peers.admit("server.m", { publicKey: keyOf(5), group: null }), {
+      _tag: "Refused",
+      refusal: "key_changed",
+    });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("shares every category with a new sync pairing, once, and only after the baseline", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const journal = yield* FleetJournal.FleetJournal;
+    const { sql } = yield* FleetDatabase.FleetDatabase;
+    const grantedFor = (transport: string) =>
+      journal.grants.pipe(
+        Effect.map((grants) =>
+          grants
+            .filter((grant) => grant.peer === transport && grant.granted)
+            .map((grant) => grant.domain)
+            .sort(),
+        ),
+      );
+    // Until Mesh has answered once, no pairing can be told apart from one made before.
+    assert.isFalse(yield* peers.grantNewPairing("server.new"));
+    yield* peers.recordPairingBaseline(["server.old", "controller.chosen"]);
+    assert.isFalse(yield* peers.grantNewPairing("server.old"));
+
+    assert.isTrue(yield* peers.grantNewPairing("server.new"));
+    assert.deepEqual(yield* grantedFor("server.new"), [...FLEET_ACTIVE_DOMAINS].sort());
+    // The same machine dialling in later is that machine, with the same choices.
+    assert.deepEqual(yield* grantedFor("controller.new"), [...FLEET_ACTIVE_DOMAINS].sort());
+    assert.isFalse(yield* peers.grantNewPairing("server.new"));
+
+    // Reached the other way with a choice made, a machine keeps it.
+    yield* sql`
+      INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+      VALUES ('controller.chosen', ${FLEET_SECRETS_DOMAIN}, 1, 2)
+    `;
+    assert.isFalse(yield* peers.grantNewPairing("server.chosen"));
+    assert.deepEqual(yield* grantedFor("server.chosen"), []);
+
+    // Forgotten both ways, pairing it again is a fresh choice.
+    yield* peers.forgetPairing("server.new", new Set());
+    yield* peers.forgetPairing("controller.new", new Set());
+    assert.deepEqual(yield* grantedFor("server.new"), []);
+    assert.isTrue(yield* peers.grantNewPairing("server.new"));
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("a category turned off stays off for the direction paired later", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const journal = yield* FleetJournal.FleetJournal;
+    yield* peers.recordPairingBaseline([]);
+    yield* peers.admit("server.m", { publicKey: keyOf(5), group: null });
+    assert.isTrue(yield* peers.grantNewPairing("server.m"));
+    const member = FleetJournal.fleetMember("server.m", Buffer.from(keyOf(5), "base64"));
+    assert.isDefined(member);
+    yield* journal.setGrant({
+      authority: { group: "g", members: new Map([["server.m", member!]]) },
+      peer: "server.m",
+      domain: FLEET_USAGE_DOMAIN,
+      granted: false,
+    });
+    // The machine dialling in later is the same machine, with usage still off.
+    const usage = (yield* journal.grants).filter((grant) => grant.domain === FLEET_USAGE_DOMAIN);
+    assert.deepEqual(
+      usage.map((grant) => [grant.peer, grant.granted]),
+      [
+        ["controller.m", false],
+        ["server.m", false],
+      ],
+    );
   }).pipe(Effect.provide(layerFleet(seedOf(1)))),
 );
 
@@ -717,11 +820,11 @@ it.effect(
         assert.deepEqual(
           view.value.grants.filter((grant) => grant.transport === transport),
           [
+            // A sync pairing made after the baseline shares every category.
             { transport, domain: "fleet.policy", granted: true },
-            // Accounts, their sign-ins and usage are shared only by an explicit grant.
-            { transport, domain: "fleet.accounts", granted: false },
-            { transport, domain: "fleet.secrets", granted: false },
-            { transport, domain: "fleet.usage", granted: false },
+            { transport, domain: "fleet.accounts", granted: true },
+            { transport, domain: "fleet.secrets", granted: true },
+            { transport, domain: "fleet.usage", granted: true },
           ],
         );
 
@@ -900,3 +1003,123 @@ it("counts pairing again with a server as a change, so it is asked again at once
     FleetTransport.samePeers(paired, FleetTransport.peersOf(status(["first", "second"]))),
   );
 });
+
+it("counts a Mesh listing as complete only when the helper is on and online", () => {
+  const status = (fields: object) =>
+    ({ servers: [], controllers: [], pairings: [], ...fields }) as unknown as Parameters<
+      typeof FleetTransport.peersOf
+    >[0];
+  assert.isTrue(
+    FleetTransport.peersOf(status({ available: true, enabled: true, state: "online" })).available,
+  );
+  for (const fields of [
+    { available: false, enabled: true, state: "online" },
+    { available: true, enabled: false, state: "disabled" },
+    { available: true, enabled: true, state: "needs_login" },
+    { available: true, enabled: true, state: "starting" },
+  ]) {
+    assert.isFalse(FleetTransport.peersOf(status(fields)).available);
+  }
+});
+
+it.effect("migration 015 gives each machine one key and one decision per domain", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* FleetDatabase.FleetDatabase;
+    const insertGrant = (peer: string, domain: string, granted: number, revoked: number | null) =>
+      sql`INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+          VALUES (${peer}, ${domain}, ${granted}, ${revoked})`;
+    // Machine a: two keys; controller.a was pinned last and keeps the machine's key.
+    yield* sql`INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+               VALUES ('server.a', ${keyOf(5)}, NULL, 1), ('controller.a', ${keyOf(6)}, NULL, 2)`;
+    yield* insertGrant("server.a", FLEET_SECRETS_DOMAIN, 1, null);
+    yield* insertGrant("server.a", "fleet.policy", 20, null);
+    yield* insertGrant("controller.a", "fleet.policy", 1, 10);
+    yield* insertGrant("controller.a", FLEET_USAGE_DOMAIN, 3, null);
+    // Machine b: one key; choices differ per transport.
+    yield* sql`INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+               VALUES ('server.b', ${keyOf(7)}, NULL, 1), ('controller.b', ${keyOf(7)}, NULL, 1)`;
+    yield* insertGrant("server.b", "fleet.policy", 5, null);
+    yield* insertGrant("controller.b", "fleet.policy", 1, 3);
+    yield* insertGrant("server.b", "fleet.accounts", 1, 10);
+    yield* insertGrant("controller.b", "fleet.accounts", 10, null);
+    yield* insertGrant("server.b", FLEET_USAGE_DOMAIN, 1, 4);
+    yield* insertGrant("controller.b", FLEET_USAGE_DOMAIN, 9, null);
+    // Machine c: reached one way only, with Settings refused.
+    yield* insertGrant("server.c", "fleet.policy", 1, 2);
+
+    yield* AlignMachineGrants.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+    const pins = yield* sql<{
+      readonly transport: string;
+      readonly public_key: string;
+      readonly pending_key: string | null;
+    }>`SELECT transport, public_key, pending_key FROM peers WHERE transport LIKE '%.a'`;
+    // The other transport takes the kept key and waits on nothing it would never present.
+    for (const pin of pins) {
+      assert.strictEqual(pin.public_key, keyOf(6));
+      assert.isNull(pin.pending_key);
+    }
+    const decisions = yield* sql<{
+      readonly peer: string;
+      readonly domain: string;
+      readonly granted: number;
+    }>`SELECT peer, domain, revoked_ms IS NULL AS granted FROM domain_grants ORDER BY peer, domain`;
+    const of = (peer: string) =>
+      Object.fromEntries(
+        decisions.filter((row) => row.peer === peer).map((row) => [row.domain, row.granted === 1]),
+      );
+    // The quarantined key's own choices are gone; it takes the machine's.
+    assert.deepEqual(of("server.a"), of("controller.a"));
+    assert.deepEqual(of("controller.a"), { "fleet.policy": false, "fleet.usage": true });
+    // Any refusal of Settings stands; a refusal wins a tie; otherwise the latest choice wins.
+    assert.deepEqual(of("server.b"), of("controller.b"));
+    assert.deepEqual(of("server.b"), {
+      "fleet.accounts": false,
+      "fleet.policy": false,
+      "fleet.usage": true,
+    });
+    // The direction never seen yet carries the refusal too, for when it pairs.
+    assert.deepEqual(of("controller.c"), { "fleet.policy": false });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("forgets only the pairings Mesh no longer lists", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const { sql } = yield* FleetDatabase.FleetDatabase;
+    yield* peers.recordPairingBaseline(["server.x", "controller.x", "controller.low", "server.y"]);
+    for (const peer of ["server.x", "controller.x", "controller.low", "server.y", "server.z"]) {
+      yield* sql`INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+                 VALUES (${peer}, ${FLEET_SECRETS_DOMAIN}, 1, NULL)`;
+    }
+    yield* peers.forgetUnlisted(new Set(["server.x"]), new Set(["low"]));
+    const known = yield* sql<{ readonly machine_id: string; readonly direction: string }>`
+      SELECT machine_id, direction FROM known_machines ORDER BY machine_id, direction
+    `;
+    assert.deepEqual(
+      known.map((row) => `${row.machine_id}:${row.direction}`),
+      ["low:controller_sync", "x:dialed"],
+    );
+    const granted = yield* sql<{ readonly peer: string }>`
+      SELECT peer FROM domain_grants ORDER BY peer
+    `;
+    // Still paired the other way, or lowered to control: choices stay. Gone both ways: gone.
+    assert.deepEqual(
+      granted.map((row) => row.peer),
+      ["controller.low", "controller.x", "server.x"],
+    );
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("the pinned key coming back clears a key that waited instead", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    yield* peers.admit("server.w", { publicKey: keyOf(5), group: null });
+    yield* peers.admit("server.w", { publicKey: keyOf(6), group: null });
+    assert.isTrue((yield* peers.pins).get("server.w")?.keyChanged);
+    const back = yield* peers.admit("server.w", { publicKey: keyOf(5), group: null });
+    assert.strictEqual(back._tag, "Admitted");
+    assert.isFalse((yield* peers.pins).get("server.w")?.keyChanged);
+    assert.strictEqual((yield* peers.members(["server.w"])).size, 1);
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);

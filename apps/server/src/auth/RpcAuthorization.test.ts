@@ -844,3 +844,47 @@ it.effect("lets a full-control Mesh controller manage accounts but never who may
     expect(cancelled).toEqual([account.id]);
   }).pipe(Effect.scoped),
 );
+
+describe("scoped settings authorization", () => {
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (
+        tag,
+      ): tag is Exclude<
+        keyof typeof RPC_REQUIRED_SCOPES,
+        typeof WS_METHODS.serverUpdateScopedSettings
+      > => tag !== WS_METHODS.serverUpdateScopedSettings,
+    ),
+  );
+
+  it.effect("asks the same grants per patch as an unscoped settings write", () =>
+    Effect.gen(function* () {
+      let handled = 0;
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.serverUpdateScopedSettings, () =>
+              Effect.sync(() => {
+                handled++;
+                return DEFAULT_SERVER_SETTINGS;
+              }),
+            ),
+            RpcAuthorization.layer([AuthSettingsWriteScope]),
+          ),
+        ),
+      );
+      yield* client[WS_METHODS.serverUpdateScopedSettings]({
+        patch: { defaultRuntimeMode: "full-access" },
+        scope: "machine",
+      });
+      expect(handled).toBe(1);
+      expect(
+        yield* client[WS_METHODS.serverUpdateScopedSettings]({
+          patch: { secretProviders: { [SecretProviderId.make("personal")]: null } },
+          scope: "fleet",
+        }).pipe(Effect.flip),
+      ).toMatchObject({ requiredPermission: AuthProvidersManageScope });
+      expect(handled).toBe(1);
+    }),
+  );
+});

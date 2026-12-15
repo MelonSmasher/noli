@@ -23,6 +23,7 @@ import {
   FleetUnsignedOperation,
   type FleetUnsignedOperation as FleetUnsignedOperationType,
   canonicalJson,
+  fleetMachineTransports,
   decodeFleetPolicyValue,
   fleetEncodedLength,
   fleetMembersStatementOf,
@@ -445,9 +446,31 @@ const make = Effect.gen(function* () {
           ) AS missing
         `.pipe(Effect.map((rows) => rows[0]?.missing === 1));
 
-  // INSERT OR IGNORE keeps a revocation across restarts and membership changes.
+  // INSERT OR IGNORE keeps a revocation across restarts and membership changes. A transport new
+  // to a machine already reached another way takes that machine's decisions before any default.
   const offerDefaults = Effect.fnUntraced(function* (authority: FleetAuthority, nowMs: number) {
     if (!(yield* defaultsMissing(authority))) return;
+    const withRows = new Set(
+      (yield* sql<{ readonly peer: string }>`
+        SELECT DISTINCT peer FROM domain_grants
+        WHERE peer IN (SELECT value FROM json_each(${transports(authority)}))
+      `).map((row) => row.peer),
+    );
+    for (const member of authority.members.values()) {
+      if (withRows.has(member.transport)) continue;
+      const sibling = fleetMachineTransports(member.transport).find(
+        (transport) =>
+          transport !== member.transport &&
+          withRows.has(transport) &&
+          authority.members.get(transport)?.author === member.author,
+      );
+      if (sibling === undefined) continue;
+      yield* sql`
+        INSERT OR IGNORE INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+        SELECT ${member.transport}, domain, granted_ms, revoked_ms FROM domain_grants
+        WHERE peer = ${sibling}
+      `;
+    }
     yield* sql`
       INSERT OR IGNORE INTO domain_grants (peer, domain, granted_ms, revoked_ms)
       SELECT m.value, d.value, ${nowMs}, NULL
@@ -964,18 +987,39 @@ const make = Effect.gen(function* () {
 
   const setGrant: FleetJournal["Service"]["setGrant"] = Effect.fn("FleetJournal.setGrant")(
     function* ({ authority, peer, domain, granted }) {
-      if (!authority.members.has(peer)) return yield* new FleetUnauthorizedError();
+      const member = authority.members.get(peer);
+      if (member === undefined) return yield* new FleetUnauthorizedError();
       if (!FLEET_ACTIVE_DOMAINS.includes(domain)) return yield* new FleetInvalidOperationError();
       const nowMs = yield* Clock.currentTimeMillis;
       const revokedMs = granted ? null : nowMs;
-      yield* sql`
-      INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
-      VALUES (${peer}, ${domain}, ${nowMs}, ${revokedMs})
-      ON CONFLICT (peer, domain) DO UPDATE SET
-        granted_ms = CASE WHEN excluded.revoked_ms IS NULL THEN excluded.granted_ms ELSE granted_ms END,
-        revoked_ms = excluded.revoked_ms
-      WHERE (revoked_ms IS NULL) <> (excluded.revoked_ms IS NULL)
-    `;
+      // One decision per machine: every transport of it follows, connected or not yet, so a
+      // direction paired later cannot bring back a category turned off. Only a transport pinned
+      // to a different key is another identity and keeps its own rows.
+      const memberKey = Buffer.from(member.publicKey.bytes).toString("base64");
+      const siblings = fleetMachineTransports(peer);
+      // The key check and the writes are one transaction, so a pin or approval in between
+      // cannot change which transports belong to this machine.
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const otherKeys = new Set(
+            (yield* sql<{ readonly transport: string }>`
+              SELECT transport FROM peers
+              WHERE transport IN ${sql.in(siblings)} AND public_key <> ${memberKey}
+            `).map((row) => row.transport),
+          );
+          for (const transport of siblings) {
+            if (transport !== peer && otherKeys.has(transport)) continue;
+            yield* sql`
+              INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+              VALUES (${transport}, ${domain}, ${nowMs}, ${revokedMs})
+              ON CONFLICT (peer, domain) DO UPDATE SET
+                granted_ms = CASE WHEN excluded.revoked_ms IS NULL THEN excluded.granted_ms ELSE granted_ms END,
+                revoked_ms = excluded.revoked_ms
+              WHERE (revoked_ms IS NULL) <> (excluded.revoked_ms IS NULL)
+            `;
+          }
+        }),
+      );
     },
   );
 

@@ -14,6 +14,7 @@ import {
   type EnvironmentId,
   type ProjectScopedServerSettingKey,
   type ServerSettings,
+  type ServerSettingsPatch,
   type UnifiedSettings,
 } from "@noli/contracts";
 
@@ -63,7 +64,22 @@ export function useScopedSettingSource(keys: readonly (keyof ServerSettings)[]) 
 }
 
 function useRunScopedPlan() {
-  const persistServer = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const persistUnscoped = useAtomCommand(serverEnvironment.updateSettings, {
+    reportFailure: false,
+  });
+  const persistScoped = useAtomCommand(serverEnvironment.updateScopedSettings, {
+    reportFailure: false,
+  });
+  // A write placed on one machine or on every machine must not fall back to the server's choice.
+  const persistServer = (request: {
+    readonly environmentId: EnvironmentId;
+    readonly input: { readonly patch: ServerSettingsPatch; readonly scope?: "machine" | "fleet" };
+  }) => {
+    const { scope, patch } = request.input;
+    return scope === undefined
+      ? persistUnscoped({ environmentId: request.environmentId, input: { patch } })
+      : persistScoped({ environmentId: request.environmentId, input: { patch, scope } });
+  };
   return (
     environments: Parameters<typeof writeScopedSettings>[0],
     planner: Parameters<typeof writeScopedSettings>[1],
@@ -170,7 +186,12 @@ export function useUpdateScopedSettings() {
   return (patch: ScopedSettingsPatch, options?: { readonly onFailed?: () => void }) =>
     run(
       environments,
-      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly, fleetRoute }),
+      (current) =>
+        planScopedSettingsPatch(scope, current, patch, {
+          deviceOnly,
+          fleetRoute,
+          primaryEnvironmentId,
+        }),
       options?.onFailed,
     );
 }

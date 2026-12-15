@@ -96,6 +96,12 @@ revocation and ceilings hold, not what a full-scope session can do once issued.
   statement brings back a key this one pinned (paired now or once), a category this one turned
   off, or a key change this one has not approved, or when a machine is accepted after every statement that
   named it is gone (see 4 and [remote environments](docs/internals/05_remote.md)).
+- A new sync pairing between your own machines shares settings, accounts, sign-ins and usage
+  by default, each machine granting for itself, so pairing one machine also seals the sign-ins
+  of the machines it reaches through others for it. Pairings made before that keep their
+  choices. It is a finding when a machine grants a category it did not grant itself, when a
+  control-only pairing receives grants, or when a pairing made before the change gains a
+  category without a local choice.
 - A full-access agent can do whatever the user can. Prompt injection that stays
   within the agent's mode is the provider's concern; one that lets it act above
   that mode is in scope (see 3).

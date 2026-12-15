@@ -17,6 +17,7 @@ import {
 } from "./AccountRouter.ts";
 import {
   classifyFailure,
+  clearAuth,
   coolingUntil,
   cooldownDelayMs,
   noteFailure,
@@ -452,5 +453,23 @@ describe("cooldowns", () => {
     noteSuccess(table, id(1), "claude-sonnet-4");
     expect(coolingUntil(table, id(1), "claude-sonnet-4", NOW)).toBe(undefined);
     expect(coolingUntil(table, id(1), "claude-opus-4", NOW)).not.toBe(undefined);
+  });
+
+  it("a new credential lifts a refused sign-in but not the account's usage limit", () => {
+    const table = new Map();
+    noteFailure(table, id(1), "gemini-3-pro", failure({ reason: "auth" }), NOW);
+    clearAuth(table, id(1));
+    expect(coolingUntil(table, id(1), "gemini-3-pro", NOW)).toBe(undefined);
+
+    noteFailure(
+      table,
+      id(1),
+      "gemini-3-pro",
+      failure({ class: "usage_limit", reason: "usage_limit" }),
+      NOW,
+    );
+    noteFailure(table, id(1), "gemini-3-pro", failure({ reason: "auth" }), NOW);
+    clearAuth(table, id(1));
+    expect(coolingUntil(table, id(1), "gemini-3-pro", NOW)).not.toBe(undefined);
   });
 });

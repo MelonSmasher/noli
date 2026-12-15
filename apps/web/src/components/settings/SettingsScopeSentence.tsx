@@ -108,7 +108,7 @@ export function SettingsScopeSentence() {
             <Var>{project}</Var>
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
+            <span className="shrink-0">only on</span>
             <Var>{environment}</Var>
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -123,7 +123,7 @@ export function SettingsScopeSentence() {
             <Var>{project}</Var>
           </span>
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
+            <span className="shrink-0">only on</span>
             <Var>{environment}</Var>
           </span>
         </T>
@@ -521,7 +521,7 @@ export function EnvironmentScopeMenu({
             ? gt`Unavailable environment`
             : singleEnvironment
               ? gt`No environments`
-              : gt`All environments`
+              : gt`All my machines`
       }
       value={environmentValue}
       onChange={(next) => onChange(selectEnvironmentAxis(value, next))}
@@ -531,7 +531,7 @@ export function EnvironmentScopeMenu({
           ? null
           : {
               value: ALL_ENVIRONMENTS_VALUE,
-              label: gt`All environments`,
+              label: gt`All my machines`,
               icon: <LayersIcon aria-hidden className="size-3.5 shrink-0" />,
             }
       }

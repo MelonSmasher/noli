@@ -3,6 +3,7 @@ import {
   ClientSettingsSchema,
   type ClientSettingsPatch,
   type EnvironmentId,
+  FLEET_POLICY_DOMAIN,
   FLEET_PORTABLE_SETTINGS,
   type FleetView,
   globalIdleCompaction,
@@ -266,6 +267,11 @@ interface ScopedServerWrite {
   readonly label: string;
   readonly patch: ServerSettingsPatch;
   readonly previous: ServerSettings;
+  /**
+   * Where the server keeps replicated settings: `machine` for one machine picked by name,
+   * `fleet` for the write that gives a value to every machine. Absent: the server's own choice.
+   */
+  readonly fleetScope?: "machine" | "fleet";
 }
 
 function projectOverrideWrites(
@@ -331,30 +337,35 @@ export function fleetWriteRoute(
   }[],
 ): FleetWriteRoute | null {
   if (view.status.group === null) return null;
+  // Only a machine that receives Settings from this one gets the fleet value by replication:
+  // Settings on here (the default) and, once an exchange said, shared back.
+  const receivesSettings = (peer: FleetView["status"]["peers"][number]) =>
+    (view.grants.find(
+      (grant) => grant.transport === peer.transport && grant.domain === FLEET_POLICY_DOMAIN,
+    )?.granted ??
+      true) &&
+    (peer.offers === undefined || peer.offers.includes(FLEET_POLICY_DOMAIN));
   const memberAuthors = new Map(
     view.status.peers.flatMap((peer) =>
-      peer.author !== null && RECEIVING_PEER_PROBLEMS.has(peer.problem)
+      peer.author !== null && RECEIVING_PEER_PROBLEMS.has(peer.problem) && receivesSettings(peer)
         ? [[peer.transport, peer.author] as const]
         : [],
     ),
   );
   const members = environments.flatMap((environment) => {
+    // Either transport of a machine paired both ways may be the one that syncs Settings.
     const author =
       environment.meshInstanceId === null
         ? undefined
-        : memberAuthors.get(`server.${environment.meshInstanceId}`);
+        : (memberAuthors.get(`server.${environment.meshInstanceId}`) ??
+          memberAuthors.get(`controller.${environment.meshInstanceId}`));
     return author === undefined ? [] : [{ environmentId: environment.environmentId, author }];
   });
   const receivers = new Map<string, ReadonlySet<EnvironmentId>>();
   for (const setting of FLEET_PORTABLE_SETTINGS) {
     const except = view.targets?.find((target) => target.setting === setting)?.except ?? [];
-    // The primary's own value goes to its machine layer then, which reaches no other machine.
-    if (
-      view.machineSettings.includes(setting) ||
-      (view.author !== undefined && except.includes(view.author))
-    ) {
-      continue;
-    }
+    // The primary's write is marked for every machine, so it reaches the fleet's value even when
+    // the primary keeps its own value or is skipped; the receivers never write it again.
     const overriding = view.overrides?.find((override) => override.setting === setting)?.machines;
     receivers.set(
       setting,
@@ -382,7 +393,11 @@ export function planScopedSettingsPatch(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   patch: ScopedSettingsPatch,
-  options?: { readonly deviceOnly?: boolean; readonly fleetRoute?: FleetWriteRoute | null },
+  options?: {
+    readonly deviceOnly?: boolean;
+    readonly fleetRoute?: FleetWriteRoute | null;
+    readonly primaryEnvironmentId?: EnvironmentId | null;
+  },
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const refusesClientKeys = isProjectScope && options?.deviceOnly !== true;
@@ -476,11 +491,27 @@ export function planScopedSettingsPatch(
                     )
                   : serverPatch;
               if (Object.keys(destination).length === 0) return [];
+              // Only a shared setting has a place to choose; a server that predates scoped
+              // writes still takes an edit of settings kept on that machine alone.
+              const placesShared = Object.keys(destination).some((key) =>
+                (FLEET_PORTABLE_SETTINGS as ReadonlyArray<string>).includes(key),
+              );
+              const fleetScope =
+                scope.kind === "environment"
+                  ? placesShared
+                    ? ("machine" as const)
+                    : undefined
+                  : // The primary places the edit for the fleet even before the route loads.
+                    (options?.fleetRoute?.primaryEnvironmentId ?? options?.primaryEnvironmentId) ===
+                      environment.environmentId
+                    ? ("fleet" as const)
+                    : undefined;
               return [
                 {
                   environmentId: environment.environmentId,
                   label: environment.label,
                   previous,
+                  ...(fleetScope === undefined ? {} : { fleetScope }),
                   patch: forDestination(
                     previous,
                     previous.worktreeCleanup != null &&
@@ -725,7 +756,7 @@ type ScopedSettingsPlan = ReturnType<typeof planScopedSettingsPatch>;
 
 type ScopedSettingsPersistServer = (input: {
   environmentId: EnvironmentId;
-  input: { patch: ServerSettingsPatch };
+  input: { patch: ServerSettingsPatch; scope?: "machine" | "fleet" };
 }) => Promise<{
   readonly _tag: "Success" | "Failure";
   readonly cause?: Cause.Cause<unknown>;
@@ -800,7 +831,13 @@ export function createScopedSettingsWriter(
             settings === null ? null : plan(withSettings(environments, environmentId, settings));
           const write =
             replanned?.serverWrites.find((next) => next.environmentId === environmentId) ?? planned;
-          const result = await persistServer({ environmentId, input: { patch: write.patch } });
+          const result = await persistServer({
+            environmentId,
+            input: {
+              patch: write.patch,
+              ...(write.fleetScope === undefined ? {} : { scope: write.fleetScope }),
+            },
+          });
           const savedCopy = readSettings(environmentId);
           if (result._tag === "Success" && result.value !== undefined && savedCopy !== null) {
             // A changed copy may be a newer remote push or the delayed echo of our previous save.

@@ -8370,7 +8370,7 @@
   "3a046338454e5d36": "Files",
   "45968526e8d37a62": "This request expired. Pair again from the other machine.",
   "ea98a12c39166c5e": "Full control and sharing",
-  "9c880b904a6ab2f3": "It can use this machine, and the two can share settings, accounts, sign-ins and usage. Each one is shared once both machines turn it on.",
+  "8a28989701ea1059": "It can use this machine, and the two share settings, accounts, sign-ins and usage once it syncs. Turn any of them off later in Settings → Environments.",
   "b6148e17248a68bd": "Full control",
   "748e1a2fc5857569": "It can use this machine. Nothing is shared. You can change this later in Settings.",
   "161e6289c701ee68": "Chat only",
@@ -8801,13 +8801,15 @@
   "f28a71884ef49005": "Rolling back…",
   "cba77c4627facf1f": "Monthly plan price",
   "0f90fd428e5949d9": "What this plan costs each month. The Ledger compares it with what the account's turns would cost at API prices. Leave empty to skip.",
+  "0f31682a17c49180": [["used"], "% used"],
+  "b7d2b3e87fd73e81": [["remaining"], "% left"],
+  "30813c599d67ccde": ["Used ", ["amount"]],
+  "1169b596fdf97219": ["Limit ", ["amount"]],
   "a4be8d28bf20e685": "Time not reported",
   "fe02cd6c19f0cab2": ["Stale · last reported ", ["ago"]],
   "b91945e0d4b3865b": ["Reported ", ["ago"]],
   "51b7a4502718bb66": "Unlimited",
   "617bae43fefce648": [["amount"], " remaining"],
-  "30813c599d67ccde": ["Used ", ["amount"]],
-  "1169b596fdf97219": ["Limit ", ["amount"]],
   "e42fd25c651cf773": "Disabled",
   "ef16db3f2d70ff0e": "Amount not reported",
   "450109362c117f68": "Provider credits",
@@ -9252,6 +9254,7 @@
   "4545020c43b6a859": "Thread's model",
   "19358e0c4f16936c": "Default planning model",
   "efdd1c54c4d6766b": "Applies to all threads on this environment.",
+  "95fcf13ff18f4fd5": "Model picker is disabled",
   "809ef971b9fb3c98": "This task may go better planned first",
   "05a33932f3a110d5": "Plan first restarts it: it plans, then implements the plan.",
   "428abe4fb2b23e86": "Plan first",
@@ -9798,7 +9801,6 @@
       }
     ]
   ],
-  "95fcf13ff18f4fd5": "Model picker is disabled",
   "35a1dee7fb2b21b7": "Chooses a model and effort for this task",
   "3c51037d13118ac9": ["Open provider setup to install ", ["provider"], " on this environment."],
   "6a49813d2ae570a1": "Open provider setup to sign in with Google.",
@@ -10265,7 +10267,6 @@
   "4dd4656ecbf1e048": "Set up",
   "f70dcd91536eb023": "Context window",
   "000eb0d8ff801e9b": "Context",
-  "0f31682a17c49180": [["used"], "% used"],
   "dd447f5d45485234": [["usedTokens"], " tokens used"],
   "a082cfba804653ff": ["Context: ", ["used"], "% used"],
   "c881c77ced4aa81e": ["Context: ", ["usedTokens"], " tokens used"],
@@ -10989,6 +10990,7 @@
   "a43cf2a1a5360b1d": ["No pull request matches ", ["query"], "."],
   "44de1e00d6788061": "No pull requests found in this repository.",
   "3dfea5720723bed0": "Could not resume thread.",
+  "6526628c1a28d2a6": "Draft changed while preparing this message. Review it and send again.",
   "6d933a30db34b594": "Annotation attached to draft",
   "e6df81b10404ce9e": "Sending is unavailable right now. Finish the current action, then send.",
   "02da35530eecabd3": "Still sending your previous message.",
@@ -11018,7 +11020,6 @@
   "e18c29458a24c692": "A queued message can't move to a side chat. Remove /side or /btw to save it.",
   "7d90f8c7db46c3e9": "Choose a project first",
   "b9d6cc05ed639b3c": "This draft no longer points to an available project.",
-  "6526628c1a28d2a6": "Draft changed while preparing this message. Review it and send again.",
   "513b28420718a6d7": "Select a base branch before sending in New worktree mode.",
   "6a9c2e98a1163321": "Retry or remove failed uploads before sending.",
   "71ee8b6390cd3633": "Send again when it's ready.",
@@ -11089,9 +11090,9 @@
       }
     ]
   ],
+  "f7f2709e6c390635": "Could not switch machine",
   "c9cebcbb002b8170": "Keep attachments on this machine",
   "57c5c4fe882f1167": "Remove attachments before choosing automatic routing, then attach them on the selected machine.",
-  "f7f2709e6c390635": "Could not switch machine",
   "1d682d16a7fd7437": "This project is no longer available.",
   "36a3e7febd54104c": "Checking machines…",
   "74030afb758bbdd2": "Auto balance unavailable",
@@ -14588,6 +14589,22 @@
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copy version",
   "1fe342e49df05a88": "Renewed by this machine",
+  "3360e93d34097e31": "Renewed by another machine, but this machine doesn't share sign-ins with it. Turn on Sign-ins for it in Settings → Environments.",
+  "f6c02051e86f35c6": [
+    "Renewed by ",
+    ["machine"],
+    ", but this machine doesn't share sign-ins with it. Turn on Sign-ins for ",
+    ["machine"],
+    " in Settings → Environments."
+  ],
+  "156d87c27614dded": "Renewed by another machine that doesn't share sign-ins with this one. Turn on Sign-ins for this machine there.",
+  "6c376f2a1bbe634b": [
+    "Renewed by ",
+    ["machine"],
+    ", which doesn't share sign-ins with this machine. Turn on Sign-ins for this machine on ",
+    ["machine"],
+    "."
+  ],
   "d2b0ce576386fa3e": "Renewed by another machine",
   "4e83c936f219a88e": ["Renewed by ", ["machine"]],
   "f76b74a6db9e2f23": "Ready",
@@ -16144,6 +16161,28 @@
   "25a4a012dd886310": "This name is already used above.",
   "00d8e3b4b0df9b81": "Enter a value, or remove it.",
   "5528dc2da8d80128": "Secret",
+  "0e09a48199bf0d36": "Control",
+  "35f02a53788ecdf6": "Settings",
+  "8f1721de25c5a7fa": "Accounts",
+  "1ab3295eb2283176": "Sign-ins",
+  "ff5e36a7fa5e0fc0": "Usage",
+  "a7888426084597b0": "Members",
+  "bebc3b5acc41eed1": "Skills",
+  "b683c1e8a6562f46": "this machine uses it",
+  "e05f1472577dbd7f": "it uses this machine",
+  "665d95ff331f2d2c": "they use each other",
+  "a08f6feff1a19f25": "shared both ways",
+  "4851e8add0733728": "waiting for that machine to turn it on",
+  "fa38515d53cd87ce": "off on this machine",
+  "a15d94848f85a51f": "not checked yet",
+  "10a3acc22dd84f6a": "reached through another machine",
+  "5ce92b62e608d2df": "both ways",
+  "8fbbe9da5ce8326e": "waiting on them",
+  "344735fb135e4fd5": "off here",
+  "2de3011408c1188e": "through another machine",
+  "5e4bf0ddab4480a4": "Mesh map layer",
+  "56aa6afba18d342f": ["Mesh map as seen from ", ["machine"], ", ", ["layer"], ": ", ["links"]],
+  "f981bbbe8048c0db": "no links",
   "0884cb572e2ae0e6": "That server no longer lets this device in. Pair with it again.",
   "a5e6f7fdded34621": ["Updating to Noli ", ["version"], "…"],
   "fbccdd822aec5d43": [
@@ -16168,6 +16207,11 @@
   "1e67486d5c74281b": "The Noli Mesh helper is not running on this machine.",
   "2b488db0ae3a6b39": "The only way this app reaches another machine. Nothing is reachable until you pair.",
   "688280f8a1e75025": "Turn off",
+  "9514de6fddf774ac": "Mesh map",
+  "4c33da007087d05a": "What this machine sees: who can use whom, and how each kind of sharing flows.",
+  "8baa7c0942029540": "It also uses this machine, with full control and sharing.",
+  "ff83c15042757a57": "It also uses this machine, with full control.",
+  "2c7ce00e5a0ef36d": "It also uses this machine, for chat only.",
   "22ead0e4af301600": "Full control. It can use this machine.",
   "29d200ff8c731c05": "Chat only. No terminals, files, previews or SSH on this machine.",
   "90cf510e0f6a16f2": "Settings",
@@ -16179,7 +16223,17 @@
   "5c8d06e35dc84672": "Usage",
   "90f735d9b5e6a8de": "Tokens and costs of each turn, without prompts or replies.",
   "4d3f4841355b39a1": "Share accounts and settings",
+  "283395ed33f697dd": "Sharing everything both ways.",
   "ed81b09955e87868": ["Waiting for that machine to turn on ", ["domains"], " too."],
+  "67166c59f4a4eaed": [
+    "Fix: on ",
+    ["machine"],
+    ", turn on ",
+    ["domains"],
+    " for ",
+    ["thisMachine"],
+    " in Settings → Environments, or run:"
+  ],
   "3f06553ad50ef5c2": "This device cannot change what is shared.",
   "c0eaa784499b3bef": "Sharing did not change. Try again.",
   "cf6dd5eb5d624b4b": "Microphones, preferred first",
@@ -17780,7 +17834,7 @@
   "d797fbfe831c7e34": "Open all environments",
   "f8b3f2e302dc515d": "Environment scope",
   "6cecf6b05caea42f": "No environments",
-  "51bac5d7ec223674": "All environments",
+  "a08f0c505329b6d9": "All my machines",
   "6a89b55580e58502": "Search environments",
   "70443e30b2fc80c8": "Checkout scope",
   "123cfce37039602e": "Unavailable checkout",
@@ -17788,7 +17842,7 @@
   "acceecbca182eb36": "Search checkouts",
   "5e169fb3b957638c": "Project scope",
   "3a062e698b951ddc": "Unavailable project",
-  "4621c679ba854397": [
+  "d6ab64907062ccce": [
     {
       "t": "span",
       "i": 1,
@@ -17811,7 +17865,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "on"
+          "c": "only on"
         },
         {
           "i": 6,
@@ -17835,7 +17889,7 @@
       ]
     }
   ],
-  "351f6930c132a3fc": [
+  "290d60799ae68844": [
     {
       "t": "span",
       "i": 1,
@@ -17858,7 +17912,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "on"
+          "c": "only on"
         },
         {
           "i": 6,
@@ -20062,7 +20116,6 @@
   ],
   "1ce8ed8a85af072d": [["used"], "% used · ", ["timeLeft"], "% of the window left"],
   "6977df3fb154ad9c": [["remaining"], "% left · ", ["timeLeft"], "% of the window left"],
-  "b7d2b3e87fd73e81": [["remaining"], "% left"],
   "8916271b7399914a": ["Resets ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Resets ", ["resetsAt"]],
   "c517732cc9303a51": "Using…",
@@ -20215,6 +20268,7 @@
     "Counted once across environments sharing a transcript directory: ",
     ["sources"]
   ],
+  "51bac5d7ec223674": "All environments",
   "5758f87ffa26c1a3": [
     [
       "count",

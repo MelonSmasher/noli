@@ -109,6 +109,8 @@ interface CooldownEntry {
 export type CooldownTable = Map<string, CooldownEntry>;
 
 const keyOf = (accountId: AccountId, model: string) => `${accountId}\u0000${model}`;
+// A refused sign-in is kept apart so a new credential can lift it without lifting a usage limit.
+const authKeyOf = (accountId: AccountId) => `${accountId}\u0001auth`;
 
 export const noteFailure = (
   table: CooldownTable,
@@ -123,7 +125,10 @@ export const noteFailure = (
   for (const [key, entry] of table) {
     if (entry.until + MAX_BACKOFF_MS <= now) table.delete(key);
   }
-  const key = keyOf(accountId, cooldown.scope === "model" ? model : "");
+  const key =
+    cooldown.cause === "auth"
+      ? authKeyOf(accountId)
+      : keyOf(accountId, cooldown.scope === "model" ? model : "");
   const failures = table.get(key)?.failures ?? 0;
   const until = now + cooldownDelayMs(cooldown.cause, failures, now, cooldown.resetAtMs);
   table.set(key, { until: Math.max(until, table.get(key)?.until ?? 0), failures: failures + 1 });
@@ -133,6 +138,12 @@ export const noteFailure = (
 export const noteSuccess = (table: CooldownTable, accountId: AccountId, model: string): void => {
   table.delete(keyOf(accountId, ""));
   table.delete(keyOf(accountId, model));
+  table.delete(authKeyOf(accountId));
+};
+
+/** A new credential answers a refused sign-in; a usage limit on the account still stands. */
+export const clearAuth = (table: CooldownTable, accountId: AccountId): void => {
+  table.delete(authKeyOf(accountId));
 };
 
 /** When the account can serve the model again, or undefined when it can now. */
@@ -145,6 +156,7 @@ export const coolingUntil = (
   const until = Math.max(
     table.get(keyOf(accountId, ""))?.until ?? 0,
     table.get(keyOf(accountId, model))?.until ?? 0,
+    table.get(authKeyOf(accountId))?.until ?? 0,
   );
   return until > now ? until : undefined;
 };
@@ -159,6 +171,7 @@ export class AccountCooldowns extends Context.Service<
       readonly now: number;
     }) => Effect.Effect<void>;
     readonly noteSuccess: (accountId: AccountId, model: string) => Effect.Effect<void>;
+    readonly clearAuth: (accountId: AccountId) => Effect.Effect<void>;
     /** When each account can serve a model again, as of `now`. */
     readonly read: Effect.Effect<
       (accountId: AccountId, model: string, now: number) => number | undefined
@@ -176,6 +189,9 @@ export const layer = Layer.sync(AccountCooldowns, () => {
     }),
     noteSuccess: Effect.fn("AccountCooldowns.noteSuccess")(function* (accountId, model) {
       yield* Effect.sync(() => noteSuccess(table, accountId, model));
+    }),
+    clearAuth: Effect.fn("AccountCooldowns.clearAuth")(function* (accountId) {
+      yield* Effect.sync(() => clearAuth(table, accountId));
     }),
     read: Effect.sync(() => {
       const snapshot = new Map(table);

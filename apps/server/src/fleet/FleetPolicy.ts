@@ -222,6 +222,16 @@ export class FleetPolicy extends Context.Service<
       readonly before: ServerSettings;
       readonly after: ServerSettings;
       readonly stored: ServerSettings;
+      /**
+       * Where the edit goes when the user chose: `machine` keeps it on this machine, `fleet`
+       * gives it to every machine and to this one. Absent: wherever the field is set now.
+       */
+      readonly scope?: "machine" | "fleet";
+      /**
+       * The settings the edit names. With a scope each is placed even when this machine already
+       * shows that value (its own value can match what every machine should get).
+       */
+      readonly requested?: ReadonlyArray<string>;
     }) => Effect.Effect<ServerSettings, FleetJournal.JournalError>;
     /** Fields whose heads disagree, for the fleet and this machine's profile. */
     readonly conflicts: Effect.Effect<ReadonlyArray<FleetPolicyConflict>, SqlError.SqlError>;
@@ -506,12 +516,39 @@ const make = Effect.gen(function* () {
 
   const recordSettingsEdit: FleetPolicy["Service"]["recordSettingsEdit"] = Effect.fn(
     "FleetPolicy.recordSettingsEdit",
-  )(function* ({ before, after, stored }) {
-    const changed = changedPortableFields(before, after);
+  )(function* ({ before, after, stored, scope, requested }) {
+    const afterRecord: Record<string, unknown> = after;
+    const changedFields = changedPortableFields(before, after);
+    const changed =
+      scope === undefined
+        ? changedFields
+        : [
+            ...changedFields,
+            ...(requested ?? [])
+              .filter(
+                // A field with parts kept on this machine (an MCP server's local secrets) is named
+                // by edits that change only those parts; it is placed only when its shared form
+                // changed, or the edit would pin this machine to its own copy of the list.
+                (name) =>
+                  (PORTABLE_POLICY_FIELDS as ReadonlySet<string>).has(name) &&
+                  !(LOCAL_PART_POLICY_FIELDS as ReadonlySet<string>).has(name) &&
+                  !changedFields.some((entry) => entry.field === `/${name}`),
+              )
+              .map((name) => ({ field: `/${name}`, value: afterRecord[name] })),
+          ];
     if (changed.length === 0) return withStoredPortableFields(after, stored);
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const snapshot = yield* Ref.get(snapshotRef);
+        const appends: Array<{
+          readonly profile: string;
+          readonly field: string;
+          readonly desired: FleetDesiredValue;
+        }> = [];
+        // A scoped edit compares with the layer it writes, never with what shows here, and
+        // writes nothing that layer already holds.
+        const holds = (layer: FleetDesiredValue | undefined, value: FleetDesiredValue) =>
+          layer !== undefined && canonicalJson(layer) === canonicalJson(value);
         for (const { field, value } of changed) {
           const encoded = value === undefined ? undefined : encodePolicySetting(field, value);
           if (value !== undefined && encoded === undefined) {
@@ -521,14 +558,42 @@ const make = Effect.gen(function* () {
             encoded === undefined
               ? { mode: "default" }
               : { mode: "set", value: encoded as Schema.Json };
-          // A field this machine set for itself, or one the fleet's value skips here, is edited here.
           const own = snapshot.machine.get(field);
-          const profile =
-            (own !== undefined && own.mode !== "inherit") || snapshot.excluded.has(field)
-              ? machineProfile
-              : "fleet";
-          yield* appendLocked(profile, field, desired);
+          const ownValue = own !== undefined && own.mode !== "inherit";
+          const excluded = snapshot.excluded.has(field);
+          if (scope === "machine") {
+            if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+          } else if (scope === "fleet") {
+            if (!holds(snapshot.fleet.get(field), desired)) {
+              appends.push({ profile: "fleet", field, desired });
+            }
+            // The fleet's value skips a machine it excludes, so the edit is also this machine's
+            // own; otherwise this machine follows the fleet again.
+            if (excluded) {
+              if (!holds(own, desired)) appends.push({ profile: machineProfile, field, desired });
+            } else if (ownValue) {
+              appends.push({ profile: machineProfile, field, desired: { mode: "inherit" } });
+            }
+          } else {
+            // A field this machine set for itself, or one the fleet's value skips here, is
+            // edited here.
+            appends.push({
+              profile: ownValue || excluded ? machineProfile : "fleet",
+              field,
+              desired,
+            });
+          }
         }
+        // Nothing to write: no transaction, no refresh, nothing published.
+        if (appends.length === 0) return;
+        // Every field of one edit lands together, published once it commits.
+        yield* sql.withTransaction(
+          Effect.forEach(
+            appends,
+            ({ profile, field, desired }) => appendLocked(profile, field, desired),
+            { discard: true },
+          ),
+        );
         yield* refresh(true);
       }),
     );

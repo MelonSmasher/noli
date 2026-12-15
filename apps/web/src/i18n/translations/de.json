@@ -8531,7 +8531,7 @@
   "3a046338454e5d36": "Dateien",
   "45968526e8d37a62": "Diese Anfrage ist abgelaufen. Kopple erneut vom anderen Rechner aus.",
   "ea98a12c39166c5e": "Volle Kontrolle und Teilen",
-  "9c880b904a6ab2f3": "Er kann diesen Rechner nutzen, und beide können Einstellungen, Konten, Anmeldungen und Nutzung teilen. Geteilt wird jeweils erst, wenn beide Rechner es einschalten.",
+  "8a28989701ea1059": "Er kann diesen Rechner nutzen, und beide teilen Einstellungen, Konten, Anmeldungen und Nutzung, sobald er synchronisiert. Einzelnes kannst du später unter Einstellungen → Umgebungen ausschalten.",
   "b6148e17248a68bd": "Volle Kontrolle",
   "748e1a2fc5857569": "Er kann diesen Rechner nutzen. Nichts wird geteilt. Du kannst das später in den Einstellungen ändern.",
   "161e6289c701ee68": "Nur Chat",
@@ -8973,13 +8973,15 @@
   "f28a71884ef49005": "Wird zurückgesetzt…",
   "cba77c4627facf1f": "Monatlicher Planpreis",
   "0f90fd428e5949d9": "Was dieser Plan im Monat kostet. Das Ledger vergleicht es damit, was die Turns des Kontos zu API-Preisen kosten würden. Leer lassen, um es zu überspringen.",
+  "0f31682a17c49180": [["used"], " % genutzt"],
+  "b7d2b3e87fd73e81": [["remaining"], " % übrig"],
+  "30813c599d67ccde": [["amount"], " verbraucht"],
+  "1169b596fdf97219": ["Limit ", ["amount"]],
   "a4be8d28bf20e685": "Zeitpunkt nicht gemeldet",
   "fe02cd6c19f0cab2": ["Veraltet · zuletzt gemeldet ", ["ago"]],
   "b91945e0d4b3865b": ["Gemeldet ", ["ago"]],
   "51b7a4502718bb66": "Unbegrenzt",
   "617bae43fefce648": [["amount"], " verbleibend"],
-  "30813c599d67ccde": [["amount"], " verbraucht"],
-  "1169b596fdf97219": ["Limit ", ["amount"]],
   "e42fd25c651cf773": "Deaktiviert",
   "ef16db3f2d70ff0e": "Betrag nicht gemeldet",
   "450109362c117f68": "Guthaben beim Anbieter",
@@ -9424,6 +9426,7 @@
   "4545020c43b6a859": "Modell des Threads",
   "19358e0c4f16936c": "Standardmodell für die Planung",
   "efdd1c54c4d6766b": "Gilt für alle Threads in dieser Umgebung.",
+  "95fcf13ff18f4fd5": "Modellauswahl ist deaktiviert",
   "809ef971b9fb3c98": "Diese Aufgabe gelingt wahrscheinlich besser mit einem Plan",
   "05a33932f3a110d5": "„Zuerst planen“ startet sie neu: Sie wird erst geplant, dann wird der Plan umgesetzt.",
   "428abe4fb2b23e86": "Zuerst planen",
@@ -9988,7 +9991,6 @@
       }
     ]
   ],
-  "95fcf13ff18f4fd5": "Modellauswahl ist deaktiviert",
   "35a1dee7fb2b21b7": "Wählt ein Modell und einen Aufwand für diese Aufgabe",
   "3c51037d13118ac9": [
     "Öffne die Anbietereinrichtung, um ",
@@ -10504,7 +10506,6 @@
   "4dd4656ecbf1e048": "Einrichten",
   "f70dcd91536eb023": "Kontextfenster",
   "000eb0d8ff801e9b": "Kontext",
-  "0f31682a17c49180": [["used"], " % genutzt"],
   "dd447f5d45485234": [["usedTokens"], " Tokens genutzt"],
   "a082cfba804653ff": ["Kontext: ", ["used"], " % genutzt"],
   "c881c77ced4aa81e": ["Kontext: ", ["usedTokens"], " Tokens genutzt"],
@@ -11236,6 +11237,7 @@
   "a43cf2a1a5360b1d": ["Kein Pull Request passt zu ", ["query"], "."],
   "44de1e00d6788061": "In diesem Repository wurden keine Pull Requests gefunden.",
   "3dfea5720723bed0": "Thread konnte nicht fortgesetzt werden.",
+  "6526628c1a28d2a6": "Der Entwurf hat sich während der Vorbereitung dieser Nachricht geändert. Prüfe ihn und sende erneut.",
   "6d933a30db34b594": "Anmerkung an Entwurf angehängt",
   "e6df81b10404ce9e": "Senden ist gerade nicht möglich. Schließe die aktuelle Aktion ab und sende dann.",
   "02da35530eecabd3": "Deine vorherige Nachricht wird noch gesendet.",
@@ -11265,7 +11267,6 @@
   "e18c29458a24c692": "Eine eingereihte Nachricht kann nicht in einen Nebenchat verschoben werden. Entferne /side oder /btw, um sie zu speichern.",
   "7d90f8c7db46c3e9": "Wähle zuerst ein Projekt",
   "b9d6cc05ed639b3c": "Dieser Entwurf verweist nicht mehr auf ein verfügbares Projekt.",
-  "6526628c1a28d2a6": "Der Entwurf hat sich während der Vorbereitung dieser Nachricht geändert. Prüfe ihn und sende erneut.",
   "513b28420718a6d7": "Wähle einen Basis-Branch, bevor du im Modus „Neuer Worktree“ sendest.",
   "6a9c2e98a1163321": "Wiederhole oder entferne fehlgeschlagene Uploads vor dem Senden.",
   "71ee8b6390cd3633": "Sende erneut, wenn es bereit ist.",
@@ -11339,9 +11340,9 @@
       }
     ]
   ],
+  "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
   "c9cebcbb002b8170": "Anhänge auf diesem Rechner behalten",
   "57c5c4fe882f1167": "Entferne die Anhänge, bevor du automatisches Routing wählst, und hänge sie dann auf dem ausgewählten Rechner an.",
-  "f7f2709e6c390635": "Rechner konnte nicht gewechselt werden",
   "1d682d16a7fd7437": "Dieses Projekt ist nicht mehr verfügbar.",
   "36a3e7febd54104c": "Rechner werden geprüft…",
   "74030afb758bbdd2": "Automatische Verteilung nicht verfügbar",
@@ -14787,6 +14788,22 @@
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Version kopieren",
   "1fe342e49df05a88": "Erneuert von diesem Rechner",
+  "3360e93d34097e31": "Erneuert von einem anderen Rechner, aber dieser Rechner teilt keine Anmeldungen mit ihm. Schalte Anmeldungen für ihn unter Einstellungen → Umgebungen ein.",
+  "f6c02051e86f35c6": [
+    "Erneuert von ",
+    ["machine"],
+    ", aber dieser Rechner teilt keine Anmeldungen mit ihm. Schalte Anmeldungen für ",
+    ["machine"],
+    " unter Einstellungen → Umgebungen ein."
+  ],
+  "156d87c27614dded": "Erneuert von einem anderen Rechner, der keine Anmeldungen mit diesem teilt. Schalte dort Anmeldungen für diesen Rechner ein.",
+  "6c376f2a1bbe634b": [
+    "Erneuert von ",
+    ["machine"],
+    ", der keine Anmeldungen mit diesem Rechner teilt. Schalte auf ",
+    ["machine"],
+    " Anmeldungen für diesen Rechner ein."
+  ],
   "d2b0ce576386fa3e": "Erneuert von einem anderen Rechner",
   "4e83c936f219a88e": ["Erneuert von ", ["machine"]],
   "f76b74a6db9e2f23": "Bereit",
@@ -16367,6 +16384,28 @@
   "25a4a012dd886310": "Dieser Name wird oben bereits verwendet.",
   "00d8e3b4b0df9b81": "Gib einen Wert ein oder entferne ihn.",
   "5528dc2da8d80128": "Geheim",
+  "0e09a48199bf0d36": "Steuerung",
+  "35f02a53788ecdf6": "Einstellungen",
+  "8f1721de25c5a7fa": "Konten",
+  "1ab3295eb2283176": "Anmeldungen",
+  "ff5e36a7fa5e0fc0": "Nutzung",
+  "a7888426084597b0": "Mitglieder",
+  "bebc3b5acc41eed1": "Skills",
+  "b683c1e8a6562f46": "dieser Rechner nutzt ihn",
+  "e05f1472577dbd7f": "er nutzt diesen Rechner",
+  "665d95ff331f2d2c": "sie nutzen sich gegenseitig",
+  "a08f6feff1a19f25": "in beide Richtungen geteilt",
+  "4851e8add0733728": "wartet, bis der andere Rechner es einschaltet",
+  "fa38515d53cd87ce": "auf diesem Rechner aus",
+  "a15d94848f85a51f": "noch nicht geprüft",
+  "10a3acc22dd84f6a": "über einen anderen Rechner erreicht",
+  "5ce92b62e608d2df": "in beide Richtungen",
+  "8fbbe9da5ce8326e": "wartet auf den anderen",
+  "344735fb135e4fd5": "hier aus",
+  "2de3011408c1188e": "über einen anderen Rechner",
+  "5e4bf0ddab4480a4": "Ebene der Mesh-Karte",
+  "56aa6afba18d342f": ["Mesh-Karte aus Sicht von ", ["machine"], ", ", ["layer"], ": ", ["links"]],
+  "f981bbbe8048c0db": "keine Verbindungen",
   "0884cb572e2ae0e6": "Dieser Server lässt dieses Gerät nicht mehr zu. Koppeln Sie es erneut.",
   "a5e6f7fdded34621": ["Aktualisierung auf Noli ", ["version"], "…"],
   "fbccdd822aec5d43": [
@@ -16391,6 +16430,11 @@
   "1e67486d5c74281b": "Der Noli-Mesh-Helfer läuft auf diesem Rechner nicht.",
   "2b488db0ae3a6b39": "Der einzige Weg, wie diese App einen anderen Rechner erreicht. Bis zur Kopplung ist nichts erreichbar.",
   "688280f8a1e75025": "Ausschalten",
+  "9514de6fddf774ac": "Mesh-Karte",
+  "4c33da007087d05a": "Was dieser Rechner sieht: wer wen nutzen kann und wie jede Art des Teilens fließt.",
+  "8baa7c0942029540": "Er nutzt auch diesen Rechner, mit voller Kontrolle und Teilen.",
+  "ff83c15042757a57": "Er nutzt auch diesen Rechner, mit voller Kontrolle.",
+  "2c7ce00e5a0ef36d": "Er nutzt auch diesen Rechner, nur zum Chatten.",
   "22ead0e4af301600": "Volle Kontrolle. Er kann diesen Rechner nutzen.",
   "29d200ff8c731c05": "Nur Chat. Keine Terminals, Dateien, Vorschauen oder SSH auf diesem Rechner.",
   "90cf510e0f6a16f2": "Einstellungen",
@@ -16402,10 +16446,20 @@
   "5c8d06e35dc84672": "Nutzung",
   "90f735d9b5e6a8de": "Tokens und Kosten jedes Turns, ohne Prompts oder Antworten.",
   "4d3f4841355b39a1": "Konten und Einstellungen teilen",
+  "283395ed33f697dd": "Alles wird in beide Richtungen geteilt.",
   "ed81b09955e87868": [
     "Wartet darauf, dass der andere Rechner ",
     ["domains"],
     " ebenfalls einschaltet."
+  ],
+  "67166c59f4a4eaed": [
+    "Lösung: Schalte auf ",
+    ["machine"],
+    " unter Einstellungen → Umgebungen ",
+    ["domains"],
+    " für ",
+    ["thisMachine"],
+    " ein, oder führe dort aus:"
   ],
   "3f06553ad50ef5c2": "Dieses Gerät kann nicht ändern, was geteilt wird.",
   "c0eaa784499b3bef": "Die Freigabe wurde nicht geändert. Versuche es erneut.",
@@ -17999,7 +18053,7 @@
   "d797fbfe831c7e34": "Alle Umgebungen öffnen",
   "f8b3f2e302dc515d": "Umgebungsbereich",
   "6cecf6b05caea42f": "Keine Umgebungen",
-  "51bac5d7ec223674": "Alle Umgebungen",
+  "a08f0c505329b6d9": "Alle meine Rechner",
   "6a89b55580e58502": "Umgebungen durchsuchen",
   "70443e30b2fc80c8": "Checkout-Bereich",
   "123cfce37039602e": "Checkout nicht verfügbar",
@@ -18007,7 +18061,7 @@
   "acceecbca182eb36": "Checkouts durchsuchen",
   "5e169fb3b957638c": "Projektbereich",
   "3a062e698b951ddc": "Projekt nicht verfügbar",
-  "4621c679ba854397": [
+  "d6ab64907062ccce": [
     {
       "t": "span",
       "i": 1,
@@ -18030,7 +18084,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "auf"
+          "c": "nur auf"
         },
         {
           "i": 6,
@@ -18054,7 +18108,7 @@
       ]
     }
   ],
-  "351f6930c132a3fc": [
+  "290d60799ae68844": [
     {
       "t": "span",
       "i": 1,
@@ -18077,7 +18131,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "auf"
+          "c": "nur auf"
         },
         {
           "i": 6,
@@ -20331,7 +20385,6 @@
   ],
   "1ce8ed8a85af072d": [["used"], " % verbraucht · ", ["timeLeft"], " % des Zeitfensters übrig"],
   "6977df3fb154ad9c": [["remaining"], " % übrig · ", ["timeLeft"], " % des Zeitfensters übrig"],
-  "b7d2b3e87fd73e81": [["remaining"], " % übrig"],
   "8916271b7399914a": ["Zurückgesetzt ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Zurückgesetzt ", ["resetsAt"]],
   "c517732cc9303a51": "Wird verwendet…",
@@ -20484,6 +20537,7 @@
     "Einmal gezählt über Umgebungen mit gemeinsamem Transkriptverzeichnis: ",
     ["sources"]
   ],
+  "51bac5d7ec223674": "Alle Umgebungen",
   "5758f87ffa26c1a3": [
     [
       "count",

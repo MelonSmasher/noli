@@ -222,7 +222,15 @@ export const accountIdOfInstance = (instanceId: string): AccountId | undefined =
 export const AccountRenewer = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("this_machine") }),
   /** `name` is null when this machine does not know the holder as a peer. */
-  Schema.Struct({ kind: Schema.Literal("peer"), name: Schema.NullOr(TrimmedNonEmptyString) }),
+  Schema.Struct({
+    kind: Schema.Literal("peer"),
+    name: Schema.NullOr(TrimmedNonEmptyString),
+    /**
+     * Why the renewer's sign-ins do not reach this machine, only when known: this machine turned
+     * Sign-ins off for it, or it shares no sign-ins back as of the last exchange. Absent otherwise.
+     */
+    sharing: Schema.optionalKey(Schema.Literals(["off_here", "off_there"])),
+  }),
 ]);
 export type AccountRenewer = typeof AccountRenewer.Type;
 

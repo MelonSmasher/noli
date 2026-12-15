@@ -23,6 +23,7 @@ import {
   type ServerSettings,
   decodeFleetPolicyValue,
   fleetOperationCapabilities,
+  fleetMachineTransports,
   fleetPeerProblemExcludes,
 } from "@noli/contracts";
 import * as Exit from "effect/Exit";
@@ -93,7 +94,10 @@ export class FleetSync extends Context.Service<
     /** Pushes the whole view on each change: status, grants, conflicts and machine-only settings. */
     readonly view: Stream.Stream<FleetView>;
     /** Local administrators only: accepts a peer's changed key, then syncs. */
-    readonly approveKey: (transport: string) => Effect.Effect<void, FleetRpcError>;
+    readonly approveKey: (
+      transport: string,
+      pendingAuthor?: string,
+    ) => Effect.Effect<void, FleetRpcError>;
     /** Local administrators only. */
     readonly setGrant: (input: FleetSetGrantInput) => Effect.Effect<void, FleetRpcError>;
     readonly resolveConflict: (
@@ -236,6 +240,9 @@ const make = Effect.gen(function* () {
           name: state.name,
           author: pins.get(state.transport)?.author ?? null,
           problem: pins.get(state.transport)?.keyChanged === true ? "key_changed" : state.problem,
+          ...(pins.get(state.transport)?.pendingAuthor === undefined
+            ? {}
+            : { pendingAuthor: pins.get(state.transport)?.pendingAuthor }),
           lastExchangeMs: state.lastExchangeMs,
           ...(Option.isSome(known)
             ? {
@@ -313,7 +320,7 @@ const make = Effect.gen(function* () {
     yield* usage.applyReceived;
   });
 
-  const reconcile = Effect.fnUntraced(function* (current: FleetTransport.FleetTransportPeers) {
+  const reconcileWith = Effect.fnUntraced(function* (current: FleetTransport.FleetTransportPeers) {
     const listed = new Map<
       string,
       { direction: "server" | "controller"; name: string; instanceId?: string }
@@ -330,6 +337,14 @@ const make = Effect.gen(function* () {
         direction: "controller",
         name: controller.name,
       });
+    }
+    // A helper that is not on and online lists nothing, even when it answers: only a complete
+    // listing says what is still paired.
+    const complete = current.available !== false;
+    if (complete) yield* peers.recordPairingBaseline([...listed.keys()]);
+    // From the recorded pairings, so one removed while this process was not watching goes too.
+    if (complete) {
+      yield* peers.forgetUnlisted(new Set(listed.keys()), new Set(current.pairedControllers ?? []));
     }
     for (const [key, state] of states) {
       if (listed.has(key)) continue;
@@ -358,6 +373,12 @@ const make = Effect.gen(function* () {
     yield* refreshMembership();
     yield* publishStatus;
   });
+
+  // Reconciling writes pairings and forgets grants, so it runs one at a time on the newest
+  // status: a stream event older than a bootstrap's own read must never undo what it granted.
+  const reconcileLock = yield* Semaphore.make(1);
+  const reconcile = (_trigger: FleetTransport.FleetTransportPeers) =>
+    reconcileLock.withPermits(1)(transport.peers.pipe(Effect.flatMap(reconcileWith)));
 
   const recordCapabilities = (state: PeerState, gated: ReadonlyArray<string>) => {
     state.gated = new Set(gated);
@@ -394,7 +415,15 @@ const make = Effect.gen(function* () {
       return false;
     }
     state.problem = null;
+    // Answering the bootstrap shows the server lets this machine sync: a new pairing shares all.
+    const granted = yield* peers.grantNewPairing(state.transport);
     yield* refreshMembership(admission.group);
+    if (granted) {
+      // A machine paired again may still carry this machine's earlier Sign-ins veto. Best effort:
+      // reconciliation lifts it when the machine joins if this cannot.
+      yield* secrets.setGrant(state.transport, true).pipe(Effect.ignoreCause({ log: true }));
+      yield* bumpView;
+    }
     // Fails closed: a peer that does not answer the probe exactly gets nothing.
     const probe = yield* post(state, { policy_capabilities: 1 }, FRAME_TIMEOUT);
     if (probe === undefined || !("policy_capabilities" in probe)) {
@@ -611,12 +640,22 @@ const make = Effect.gen(function* () {
         const admission = yield* peers.admit(peer, frame.bootstrap).pipe(Effect.orDie);
         if (admission._tag === "Refused") {
           if (state !== undefined) state.problem = admission.refusal;
+          // A refused key must not keep the membership its old key earned for the next frame.
+          if (fleetPeerProblemExcludes(admission.refusal)) {
+            yield* refreshMembership().pipe(Effect.orDie);
+          }
           yield* publishStatus;
           return { refused: admission.refusal };
         }
         if (state !== undefined) state.problem = null;
+        const granted = yield* peers.grantNewPairing(peer).pipe(Effect.orDie);
         yield* refreshMembership(admission.group).pipe(Effect.orDie);
         yield* publishStatus;
+        if (granted) {
+          yield* secrets.setGrant(peer, true).pipe(Effect.ignoreCause({ log: true }));
+          yield* bumpView;
+          yield* wake;
+        }
         return { bootstrap: yield* peers.bootstrap };
       }
       const authority = yield* policy.authority;
@@ -786,11 +825,16 @@ const make = Effect.gen(function* () {
     statusChanges: SubscriptionRef.changes(statusRef),
     view,
     serve,
-    approveKey: Effect.fn("FleetSync.approveKey")(function* (peer) {
-      if (!(yield* peers.approveKey(peer)))
+    approveKey: Effect.fn("FleetSync.approveKey")(function* (peer, pendingAuthor) {
+      if (!(yield* peers.approveKey(peer, pendingAuthor)))
         return yield* new FleetRpcError({ reason: "unknown_peer" });
       const state = states.get(peer);
       if (state !== undefined) state.problem = null;
+      // The approved key is the machine's: its other transport may wait on the same change.
+      for (const transport of fleetMachineTransports(peer)) {
+        const sibling = states.get(transport);
+        if (sibling?.problem === "key_changed") sibling.problem = null;
+      }
       // Members first, as everywhere a problem clears: the status must not count it before them.
       // If they cannot be read, the approval stands and the next exchange publishes both.
       yield* refreshMembership().pipe(

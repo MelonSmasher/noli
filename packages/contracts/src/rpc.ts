@@ -699,6 +699,7 @@ export const WS_METHODS = {
   peerLinksThreadItem: "peerLinks.threadItem",
   serverGetSettings: "server.getSettings",
   serverUpdateSettings: "server.updateSettings",
+  serverUpdateScopedSettings: "server.updateScopedSettings",
   serverDiscoverSourceControl: "server.discoverSourceControl",
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
@@ -1338,6 +1339,22 @@ const WsServerUpdateSettingsRpc = Rpc.make(WS_METHODS.serverUpdateSettings, {
     /** Opt-in: encode the reply as default-stripped sparse settings when `settingsDefaultsDigest` matches. */
     sparseResult: Schema.optionalKey(Schema.Boolean),
     /** Compiled digest of client default `ServerSettings`; mismatches fall back to full settings. */
+    settingsDefaultsDigest: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  success: ServerSettingsUpdateResult,
+  error: Schema.Union([ServerSettingsError, EnvironmentAuthorizationError]),
+});
+
+/**
+ * `server.updateSettings` with the place chosen: `machine` keeps replicated settings on this
+ * machine, `fleet` gives them to every machine. A server without it refuses the method, so an
+ * edit meant for one machine never reaches the others.
+ */
+const WsServerUpdateScopedSettingsRpc = Rpc.make(WS_METHODS.serverUpdateScopedSettings, {
+  payload: Schema.Struct({
+    patch: ClientServerSettingsPatch,
+    scope: Schema.Literals(["machine", "fleet"]),
+    sparseResult: Schema.optionalKey(Schema.Boolean),
     settingsDefaultsDigest: Schema.optionalKey(TrimmedNonEmptyString),
   }),
   success: ServerSettingsUpdateResult,
@@ -2923,6 +2940,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillsRemoveRpc,
   WsUsageLedgerOverviewRpc,
   WsServerUpdateSettingsRpc,
+  WsServerUpdateScopedSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,
   WsThreadHandoffOptionsRpc,

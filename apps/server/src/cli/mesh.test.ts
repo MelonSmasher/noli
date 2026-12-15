@@ -100,3 +100,21 @@ it("finds a paired machine by name or the start of its id, and lists the others 
     problem: "No machine is paired with this one. Pair one with `mesh pair` first.",
   });
 });
+
+it("lists a machine paired both ways once, under the transport this machine dials", () => {
+  const candidates = shareCandidates({
+    servers: [{ instance_id: "inst-b1", peer_id: "peer-b", name: "box" }],
+    controllers: [
+      {
+        controller_id: "inst-b1",
+        name: "box",
+        created_ms: 0,
+        generation: "1",
+        request_id: "r1",
+        role: "control_fleet_sync",
+      },
+    ],
+  });
+  expect(candidates).toEqual([{ name: "box", id: "inst-b1", transport: "server.inst-b1" }]);
+  expect(resolveShareMachine(candidates, "box")).toEqual(candidates[0]);
+});

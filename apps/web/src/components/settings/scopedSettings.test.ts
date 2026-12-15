@@ -245,7 +245,7 @@ describe("scoped settings writes", () => {
     const old = environment("Old");
     const targets = [laptop, server, old];
     const everywhere = resolveSettingsScope({}, [], targets);
-    const fleetView = (except: readonly string[]): FleetView => ({
+    const fleetView = (except: readonly string[], grants: FleetView["grants"] = []): FleetView => ({
       status: {
         group: "fleet-1",
         recovering: false,
@@ -260,7 +260,7 @@ describe("scoped settings writes", () => {
           },
         ],
       },
-      grants: [],
+      grants,
       conflicts: [],
       machineSettings: [],
       author: "author-a",
@@ -292,6 +292,49 @@ describe("scoped settings writes", () => {
       ["Server", both],
       ["Old", both],
     ]);
+    // A machine this one does not share Settings with gets nothing by replication: it is written.
+    expect(
+      writes(
+        fleetView(
+          [],
+          [{ transport: "server.server-instance", domain: "fleet.policy", granted: false }],
+        ),
+      ),
+    ).toEqual([
+      ["Laptop", both],
+      ["Server", both],
+      ["Old", both],
+    ]);
+    // The primary's write gives the value to every machine even where the primary is skipped,
+    // so the machines that follow the fleet never write it again themselves.
+    expect(writes(fleetView(["author-a"]))).toEqual([
+      ["Laptop", both],
+      ["Server", { worktreesDirectory: "/work" }],
+      ["Old", both],
+    ]);
+    const scopes = planScopedSettingsPatch(
+      everywhere,
+      targets,
+      { reviewGuidesEnabled: true },
+      {
+        fleetRoute: fleetWriteRoute(fleetView([]), laptop.environmentId, [
+          { environmentId: laptop.environmentId, meshInstanceId: null },
+          { environmentId: server.environmentId, meshInstanceId: "server-instance" },
+        ]),
+      },
+    ).serverWrites.map((write) => [write.label, write.fleetScope]);
+    expect(scopes).toEqual([
+      ["Laptop", "fleet"],
+      ["Old", undefined],
+    ]);
+    // Before the fleet view loads, the primary still places the edit for every machine.
+    const loading = planScopedSettingsPatch(
+      everywhere,
+      targets,
+      { reviewGuidesEnabled: true },
+      { fleetRoute: null, primaryEnvironmentId: laptop.environmentId },
+    ).serverWrites.map((write) => [write.label, write.fleetScope]);
+    expect(loading).toEqual(expect.arrayContaining([["Laptop", "fleet"]]));
   });
 
   describe("an environment that saves but drops keys it does not know", () => {

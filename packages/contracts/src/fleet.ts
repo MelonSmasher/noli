@@ -927,6 +927,8 @@ export const FleetPeerStatus = Schema.Struct({
   /** The peer's fleet author once its key is pinned. */
   author: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(FleetPeerProblem),
+  /** While `key_changed`: the author of the key waiting for approval, so approving names it. */
+  pendingAuthor: Schema.optional(Schema.String),
   lastExchangeMs: Schema.NullOr(Schema.Number),
   /**
    * The domains this machine shares that the peer shares back, as of the last exchange. Absent
@@ -1076,7 +1078,30 @@ export const FleetResolveConflictInput = Schema.Struct({
 });
 export type FleetResolveConflictInput = typeof FleetResolveConflictInput.Type;
 
-export const FleetApproveKeyInput = Schema.Struct({ transport: Schema.String });
+export const FleetApproveKeyInput = Schema.Struct({
+  transport: Schema.String,
+  /** The waiting key's author the approver was shown; a different key waiting now is refused. */
+  pendingAuthor: Schema.optional(Schema.String),
+});
+
+/**
+ * The Mesh machine a fleet transport reaches. A machine paired both ways is reached as
+ * `server.<id>` and `controller.<id>`; both name one machine with one key and one set of grants.
+ */
+export const fleetMachineIdOf = (transport: string): string | undefined => {
+  for (const prefix of ["server.", "controller."]) {
+    if (transport.startsWith(prefix) && transport.length > prefix.length) {
+      return transport.slice(prefix.length);
+    }
+  }
+  return undefined;
+};
+
+/** Every transport that can reach the machine `transport` reaches, itself included. */
+export const fleetMachineTransports = (transport: string): ReadonlyArray<string> => {
+  const machine = fleetMachineIdOf(transport);
+  return machine === undefined ? [transport] : [`server.${machine}`, `controller.${machine}`];
+};
 
 export const FleetSetScopeInput = Schema.Struct({
   setting: Schema.Literals(FLEET_PORTABLE_SETTINGS),

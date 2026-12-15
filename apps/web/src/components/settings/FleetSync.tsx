@@ -4,6 +4,8 @@ import {
   type FleetDesiredValue,
   type FleetPeerStatus,
   type FleetView,
+  fleetMachineTransports,
+  fleetPeerProblemExcludes,
 } from "@noli/contracts";
 import { Link } from "@tanstack/react-router";
 import { Num, part, Plural, plural, T, useGT, Var } from "gt-react";
@@ -52,12 +54,52 @@ function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
   }
 }
 
-/** The sync line and the sharing switches for one paired machine, once it is a fleet peer. */
+/**
+ * The sync line and the sharing switches for one paired machine, once it is a fleet peer. A
+ * machine paired both ways syncs over either transport with one set of grants; this shows the
+ * one that syncs.
+ */
 export function FleetPeerSync({ transport }: { readonly transport: string }) {
   const environmentId = usePrimaryEnvironmentId();
   const view = useFleetView(environmentId);
   if (environmentId === null || view === null) return null;
-  return <PeerSync environmentId={environmentId} view={view} transport={transport} />;
+  const reaching = fleetMachineTransports(transport).flatMap(
+    (candidate) => view.status.peers.find((peer) => peer.transport === candidate) ?? [],
+  );
+  const eligible = (peer: FleetPeerStatus) =>
+    peer.author !== null && (peer.problem === null || !fleetPeerProblemExcludes(peer.problem));
+  // One transport can be unreachable while the other syncs; show the one that synced last.
+  const healthy = reaching
+    .filter((peer) => peer.author !== null && peer.problem === null)
+    .reduce<FleetPeerStatus | undefined>(
+      (best, peer) =>
+        best === undefined || (peer.lastExchangeMs ?? 0) > (best.lastExchangeMs ?? 0) ? peer : best,
+      undefined,
+    );
+  const syncing =
+    healthy ??
+    reaching.find(eligible) ??
+    reaching.find((peer) => peer.author !== null) ??
+    reaching[0];
+  // A key change waiting on the other transport still needs its approval shown here.
+  const waitingKey = reaching.filter((peer) => peer !== syncing && peer.problem === "key_changed");
+  return (
+    <>
+      <PeerSync
+        environmentId={environmentId}
+        view={view}
+        transport={syncing?.transport ?? transport}
+      />
+      {waitingKey.map((peer) => (
+        <PeerSync
+          key={peer.transport}
+          environmentId={environmentId}
+          view={view}
+          transport={peer.transport}
+        />
+      ))}
+    </>
+  );
 }
 
 /** Conflicts between machines' choices, as rows under Noli Mesh. */
@@ -99,7 +141,19 @@ function PeerSync({
             size="xs"
             variant="outline"
             disabled={pending}
-            onClick={() => void run(() => approveKey({ environmentId, input: { transport } }))}
+            onClick={() =>
+              void run(() =>
+                approveKey({
+                  environmentId,
+                  input: {
+                    transport,
+                    ...(peer.pendingAuthor === undefined
+                      ? {}
+                      : { pendingAuthor: peer.pendingAuthor }),
+                  },
+                }),
+              )
+            }
           >
             {gt`Approve new key`}
           </Button>

@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 
 import { syncCodexAccountAuth } from "../provider/accountApiKey.ts";
 import { resolveAntigravityInstanceDirectories } from "../provider/antigravityAuthSupport.ts";
+import { antigravityUnreadableHere } from "../provider/antigravityUsageLimits.ts";
 import {
   antigravityLaunchTokenPath,
   decodeAntigravityCredential,
@@ -82,13 +83,27 @@ const make = Effect.gen(function* () {
         // Built before its sign-in arrived, the driver says "sign in" until it runs once. Look
         // again as the Providers refresh does; it starts the client, so later installs go on.
         const instance = yield* registry.getInstance(accountInstanceId(accountId));
-        if (
-          instance?.refreshModels !== undefined &&
-          (yield* instance.snapshot.getSnapshot).auth.status === "unauthenticated"
-        ) {
+        if (instance === undefined) return;
+        const snapshot = yield* instance.snapshot.getSnapshot;
+        if (instance.refreshModels !== undefined && snapshot.auth.status === "unauthenticated") {
           yield* instance.refreshModels().pipe(
             Effect.catch((cause) =>
               Effect.logWarning("Could not check an Antigravity sign-in that arrived", cause),
+            ),
+            Effect.forkIn(scope),
+          );
+          return;
+        }
+        // Limits read while this machine had no usable sign-in still say "sign in"; read again
+        // now. A renewal of a sign-in that already reads fine changes nothing, so it reads nothing.
+        if (
+          snapshot.usageLimits !== undefined &&
+          antigravityUnreadableHere(snapshot.usageLimits) === "needs_sign_in" &&
+          instance.snapshot.refreshUsage !== undefined
+        ) {
+          yield* instance.snapshot.refreshUsage({ fresh: true }).pipe(
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not read Antigravity limits after a sign-in arrived", cause),
             ),
             Effect.forkIn(scope),
           );

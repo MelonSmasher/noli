@@ -264,6 +264,14 @@ describe("fallback limit", () => {
     expect(fallbackSource(projection(chainOf(3), "usage_limit"), ALL_ON)).toBe(null);
   });
 
+  it("an account refused for its sign-in does not use up a move after runs that did no work", () => {
+    expect(fallbackSource(projection(chainOf(3), "auth"), ALL_ON)).toMatchObject({
+      count: 4,
+      stalled: 3,
+      mode: "resend",
+    });
+  });
+
   it("a turn that keeps working moves through up to eight fallbacks", () => {
     const working = (length: number) => {
       const runs = [run(1)];

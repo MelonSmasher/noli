@@ -153,6 +153,15 @@ export const make = Effect.gen(function* () {
       scores,
       pace,
     );
+    // The trace keeps why each account was passed over, so a surprising pick can be read back.
+    yield* Effect.annotateCurrentSpan({
+      "routing.driver": driver,
+      "routing.picked": decision?.instanceId ?? "none",
+      "routing.reason": decision?.reason ?? "none",
+      "routing.skipped": (decision?.skipped ?? [])
+        .map((entry) => `${entry.accountId}:${entry.reason}`)
+        .join(","),
+    });
     if (decision === undefined) return yield* new AccountRouteUnavailableError({ driver });
     return {
       selection: { ...input.selection, instanceId: decision.instanceId },

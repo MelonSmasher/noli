@@ -11,7 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import type { FleetSecretChange } from "../fleet/FleetSecretSync.ts";
-import { accountsViewChanges } from "./accountsView.ts";
+import { accountsViewChanges, renewerSharing } from "./accountsView.ts";
 
 const LOCAL = AccountId.make("00000000-0000-4000-8000-000000000001");
 const LEASED = AccountId.make("00000000-0000-4000-8000-000000000002");
@@ -49,11 +49,11 @@ it.effect("names the machine that renews each sign-in, and skips fleet exchanges
   Effect.gen(function* () {
     const views = yield* accountsViewChanges({
       accounts: Stream.make([account(LOCAL), account(LEASED), account(UNKNOWN_HOLDER)]),
-      fleetStatus: Stream.make(
+      fleet: Stream.make(
         status(peer("author-mac", "Studio Mac", 1)),
         // Only an exchange time changed: no second list goes out.
         status(peer("author-mac", "Studio Mac", 2)),
-      ),
+      ).pipe(Stream.map((current) => ({ status: current, grants: undefined }))),
       secretChanges: Stream.empty,
       refreshRight: (id) =>
         Effect.succeed(
@@ -82,10 +82,10 @@ it.effect("follows a lease taken over elsewhere without waiting for an account c
     const views = yield* Queue.unbounded<AccountsView>();
     yield* accountsViewChanges({
       accounts: Stream.concat(Stream.make([account(LEASED)]), Stream.never),
-      fleetStatus: Stream.concat(
+      fleet: Stream.concat(
         Stream.make(status(peer("author-mac", "Studio Mac", 1), peer("author-pc", "Desk PC", 1))),
         Stream.never,
-      ),
+      ).pipe(Stream.map((current) => ({ status: current, grants: undefined }))),
       secretChanges: Stream.fromQueue(leaseChanges),
       refreshRight: () => Effect.sync(() => ({ _tag: "Peer", holder }) as const),
     }).pipe(
@@ -103,3 +103,25 @@ it.effect("follows a lease taken over elsewhere without waiting for an account c
     });
   }).pipe(Effect.scoped),
 );
+
+it("says why a renewer's sign-ins don't arrive only when this machine knows", () => {
+  const reaching = (offers?: FleetPeerStatus["offers"]): FleetPeerStatus => ({
+    ...peer("author-mac", "Studio Mac", 1),
+    ...(offers === undefined ? {} : { offers }),
+  });
+  const shares = () => true;
+  assert.strictEqual(
+    renewerSharing("author-mac", [reaching()], () => false),
+    "off_here",
+  );
+  assert.strictEqual(
+    renewerSharing("author-mac", [reaching(["fleet.policy"])], shares),
+    "off_there",
+  );
+  assert.isUndefined(
+    renewerSharing("author-mac", [reaching(["fleet.policy", "fleet.secrets"])], shares),
+  );
+  // Before any exchange, or for a holder reached only through another machine: no diagnosis.
+  assert.isUndefined(renewerSharing("author-mac", [reaching()], shares));
+  assert.isUndefined(renewerSharing("author-relayed", [reaching(["fleet.policy"])], shares));
+});

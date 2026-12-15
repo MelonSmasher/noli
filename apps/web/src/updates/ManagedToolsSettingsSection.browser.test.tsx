@@ -72,7 +72,7 @@ describe("ManagedToolsSettingsView", () => {
     await using screen = await render(view(undefined, true));
 
     await userEvent.click(
-      screen.getByRole("button", { name: "Environment scope: All environments" }),
+      screen.getByRole("button", { name: "Environment scope: All my machines" }),
     );
     await userEvent.click(page.getByRole("menuitemradio", { name: /^Box/ }));
     expect(onSelectMachine).toHaveBeenCalledWith({ machine: BOX });

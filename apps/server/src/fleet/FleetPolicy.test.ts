@@ -170,6 +170,63 @@ it.effect("appends a changed portable field and never a local-only one", () =>
   ),
 );
 
+it.effect("puts an edit where the user chose: this machine, or every machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const stored: ServerSettings = DEFAULT_SERVER_SETTINGS;
+      const edit = (branchNamePrefix: string, scope: "machine" | "fleet") =>
+        Effect.gen(function* () {
+          const before = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+          yield* a.policy.recordSettingsEdit({
+            before,
+            after: { ...before, branchNamePrefix },
+            stored,
+            scope,
+          });
+          return yield* a.policy.snapshot;
+        });
+      // "Only on this machine" never reaches the fleet's value.
+      const mine = yield* edit("mine", "machine");
+      assert.deepEqual(mine.machine.get("/branchNamePrefix"), set("mine"));
+      assert.isUndefined(mine.fleet.get("/branchNamePrefix"));
+      // "All my machines" sets the fleet's value and this machine follows it again.
+      const all = yield* edit("team", "fleet");
+      assert.deepEqual(all.fleet.get("/branchNamePrefix"), set("team"));
+      assert.deepEqual(all.machine.get("/branchNamePrefix"), { mode: "inherit" });
+      assert.strictEqual(FleetPolicy.applyPolicySnapshot(stored, all).branchNamePrefix, "team");
+
+      // This machine already shows the value every machine should get, from its own layer: the
+      // fleet's value still changes.
+      yield* edit("mine", "machine");
+      const before = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+      assert.strictEqual(before.branchNamePrefix, "mine");
+      yield* a.policy.recordSettingsEdit({
+        before,
+        after: before,
+        stored,
+        scope: "fleet",
+        requested: ["branchNamePrefix"],
+      });
+      const shared = yield* a.policy.snapshot;
+      assert.deepEqual(shared.fleet.get("/branchNamePrefix"), set("mine"));
+      assert.deepEqual(shared.machine.get("/branchNamePrefix"), { mode: "inherit" });
+
+      // The same edit again finds every layer already holding it and signs nothing.
+      const signed = (yield* policyKeys(a)).length;
+      const current = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+      yield* a.policy.recordSettingsEdit({
+        before: current,
+        after: current,
+        stored,
+        scope: "fleet",
+        requested: ["branchNamePrefix"],
+      });
+      assert.strictEqual((yield* policyKeys(a)).length, signed);
+    }),
+  ),
+);
+
 it.effect("shares a fractional value and shows it back as the number it was", () =>
   Effect.scoped(
     Effect.gen(function* () {

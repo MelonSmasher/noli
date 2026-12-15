@@ -21,14 +21,27 @@ import { AccountPlanPriceRow } from "../../usageLedger/AccountPlanPrice";
 
 const NO_GROUPING = { useGrouping: false } as const;
 
-/** "Renewed by …": the machine holding the account's refresh lease; null before the server says. */
+/**
+ * "Renewed by …": the machine holding the account's refresh lease; null before the server says.
+ * When that machine's sign-ins cannot reach this one, says why, so signing in here is not the
+ * only way out.
+ */
 export function useRenewedByLabel(renewer: AccountRenewer | undefined): string | null {
   const gt = useGT();
   if (renewer === undefined) return null;
   if (renewer.kind === "this_machine") return gt`Renewed by this machine`;
-  return renewer.name === null
-    ? gt`Renewed by another machine`
-    : gt`Renewed by ${{ machine: renewer.name }}`;
+  const machine = renewer.name;
+  if (renewer.sharing === "off_here") {
+    return machine === null
+      ? gt`Renewed by another machine, but this machine doesn't share sign-ins with it. Turn on Sign-ins for it in Settings → Environments.`
+      : gt`Renewed by ${{ machine }}, but this machine doesn't share sign-ins with it. Turn on Sign-ins for ${{ machine }} in Settings → Environments.`;
+  }
+  if (renewer.sharing === "off_there") {
+    return machine === null
+      ? gt`Renewed by another machine that doesn't share sign-ins with this one. Turn on Sign-ins for this machine there.`
+      : gt`Renewed by ${{ machine }}, which doesn't share sign-ins with this machine. Turn on Sign-ins for this machine on ${{ machine }}.`;
+  }
+  return machine === null ? gt`Renewed by another machine` : gt`Renewed by ${{ machine }}`;
 }
 
 /**

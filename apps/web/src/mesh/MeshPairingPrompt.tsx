@@ -124,7 +124,7 @@ function MeshPairingPrompt({
           {
             role: "control_fleet_sync" as const,
             title: gt`Full control and sharing`,
-            detail: gt`It can use this machine, and the two can share settings, accounts, sign-ins and usage. Each one is shared once both machines turn it on.`,
+            detail: gt`It can use this machine, and the two share settings, accounts, sign-ins and usage once it syncs. Turn any of them off later in Settings → Environments.`,
           },
         ]
       : []),

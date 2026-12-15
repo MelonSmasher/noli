@@ -4,17 +4,22 @@ import {
   FLEET_USAGE_DOMAIN,
   type FleetEnvelope,
   type FleetUsageOverview,
+  decodeFleetUsageValue,
   fleetUsageKey,
 } from "@noli/contracts";
+import * as Digest from "effect/crypto/Digest";
+import * as Exit from "effect/Exit";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as FleetDatabase from "../fleet/FleetDatabase.ts";
 import * as FleetIdentity from "../fleet/FleetIdentity.ts";
 import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
+import RequeueOverlongUsage from "../fleet/Migrations/014_RequeueOverlongUsage.ts";
 import * as FleetSync from "../fleet/FleetSync.ts";
 import * as Prices from "../routing/prices.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -44,7 +49,10 @@ const layerBase = (seed: Uint8Array) =>
   );
 // Fresh on every build, as after a restart over the same database.
 const layerUsage = Layer.fresh(
-  FleetUsage.layer.pipe(Layer.provideMerge(Layer.fresh(FleetPolicy.layer))),
+  FleetUsage.layer.pipe(
+    Layer.provideMerge(Layer.fresh(FleetPolicy.layer)),
+    Layer.provide(Digest.layerWebCrypto),
+  ),
 );
 
 type Base = Context.Context<
@@ -415,4 +423,80 @@ it.effect("a replicated row rolls up under its origin and a replay never counts 
       assert.deepEqual(replayed.totals, rolledUp.totals);
     }),
   ),
+);
+
+it.effect("shortens values past the usage limit so delegated-task turns still replicate", () =>
+  Effect.gen(function* () {
+    const long = `provider-turn:${"delegated-task%2525253A".repeat(14)}`;
+    const value = yield* FleetUsage.usageValueOf({
+      turn_id: long,
+      origin_author: "a",
+      thread_id: long,
+      run_id: "run:1",
+      project_id: null,
+      provider_thread_id: "provider-thread:1",
+      turn_ordinal: 1,
+      account_id: null,
+      driver: "claudeAgent",
+      provider_instance_id: "claudeAgent",
+      model: "claude-opus-5-5",
+      models_json: JSON.stringify(Array.from({ length: 40 }, (_, index) => `model-${index}`)),
+      status: "completed",
+      started_at_ms: 1,
+      finished_at_ms: 2,
+      uncached_input_tokens: 1,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
+      output_tokens: 1,
+      reasoning_tokens: null,
+      usage_status: "complete",
+      reported_cost: null,
+      reported_currency: null,
+      reported_session_cost: null,
+      cost_micros: null,
+      cost_partial: 0,
+      price_card_id: null,
+      cost_kind: null,
+      recorded_at_ms: 2,
+    });
+    assert.isAbove(long.length, 256);
+    assert.match(value.turnId, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(value.threadId, value.turnId);
+    assert.equal(value.runId, "run:1");
+    assert.lengthOf(value.models ?? [], 32);
+    assert.isTrue(Exit.isSuccess(decodeFleetUsageValue(value)));
+    // A raw value can never pass for a digest.
+    assert.notEqual(yield* FleetUsage.fleetUsageText(value.turnId), value.turnId);
+  }).pipe(Effect.provide(Digest.layerWebCrypto)),
+);
+
+it.effect("migration 014 queues again only the turns the old limits refused", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { sql } = yield* FleetDatabase.FleetDatabase;
+      const insert = (turnId: string, models: string | null) =>
+        sql`INSERT INTO usage_ledger_turns (turn_id, origin_author, thread_id, run_id,
+              provider_thread_id, turn_ordinal, provider_instance_id, model, models_json, status,
+              finished_at_ms, usage_status, cost_partial, recorded_at_ms)
+            VALUES (${turnId}, 'me', 'thread:1', 'run:1', 'provider-thread:1', 1, 'codex',
+              'gpt-5.4', ${models}, 'completed', 1, 'complete', 0, 1)`;
+      yield* insert("turn:short", null);
+      yield* insert(`turn:${"x".repeat(260)}`, null);
+      yield* insert(
+        "turn:many-models",
+        JSON.stringify(Array.from({ length: 33 }, (_, i) => `m${i}`)),
+      );
+      yield* insert("turn:long-model", JSON.stringify(["y".repeat(257)]));
+      // As after publishing or dropping: nothing waits.
+      yield* sql`DELETE FROM fleet_usage_outbox`;
+      yield* RequeueOverlongUsage.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+      const queued = yield* sql<{ readonly turn_id: string }>`
+        SELECT turn_id FROM fleet_usage_outbox ORDER BY turn_id
+      `;
+      assert.deepEqual(
+        queued.map((row) => row.turn_id.slice(0, 16)),
+        ["turn:long-model", "turn:many-models", `turn:${"x".repeat(11)}`],
+      );
+    }),
+  ).pipe(Effect.provide(layerBase(seedOf(1)))),
 );
