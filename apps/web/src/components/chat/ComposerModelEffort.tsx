@@ -8,7 +8,13 @@ import type { ProviderOptionDescriptor, RuntimeMode } from "@noli/contracts";
 import type { EffortDisplay } from "@noli/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@noli/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  ListChecksIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -29,6 +35,7 @@ import type { EffortRank } from "~/brand/effort";
 import { EffortMeter } from "../motion/EffortMeter";
 import { EffortGlyph, FastBolt } from "./EffortGlyph";
 import { resolveEffortGlyph } from "./runEffort";
+import { PlanningTriggerContext } from "./ComposerPlanningModel";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -765,11 +772,42 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  planFirst: { armed: boolean; disabled: boolean; onToggle: () => void } | null;
 }) {
+  const gt = useGT();
+  const { planFirst } = props;
+  const planningTrigger = use(PlanningTriggerContext);
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
       {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <UltracodeControl traits={props.traits} /> : null}
+      {planFirst ? (
+        <div className="flex shrink-0 items-center rounded-lg bg-input/40 p-0.5">
+          <SharedTooltipTrigger
+            label={gt`The next message makes a plan in plan mode, then another turn carries it out.`}
+            render={
+              <button
+                type="button"
+                aria-pressed={planFirst.armed}
+                disabled={planFirst.disabled}
+                className={cn(
+                  FOOTER_SEGMENT,
+                  "font-chrome disabled:cursor-default disabled:opacity-50 disabled:hover:text-muted-foreground aria-pressed:bg-(--instrument-lit) aria-pressed:text-(--instrument-lit-foreground) aria-pressed:hover:text-(--instrument-lit-foreground) forced-colors:aria-pressed:outline-2",
+                )}
+                onClick={planFirst.onToggle}
+              />
+            }
+          >
+            {planFirst.armed ? (
+              <CheckIcon aria-hidden className="size-3" />
+            ) : (
+              <ListChecksIcon aria-hidden className="size-3" />
+            )}
+            {gt`Plan first`}
+          </SharedTooltipTrigger>
+          {planningTrigger}
+        </div>
+      ) : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}

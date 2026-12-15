@@ -70,7 +70,7 @@ export function accountSwitchedRunIds(runs: ReadonlyArray<TimelineSourceRun>): R
 }
 
 /**
- * The account the composer names beside the model picker: the one the thread last ran on, when the
+ * The account the composer identifies in the model picker: the one the thread last ran on, when the
  * pick is "any account" or its harness has more than one account. Null hides it.
  */
 export function composerRunAccountLabel(input: {

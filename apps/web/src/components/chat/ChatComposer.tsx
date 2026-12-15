@@ -142,7 +142,6 @@ import {
 import { buildDraftThreadRouteParams, buildThreadRouteParams } from "../../threadRoutes";
 import { ComposerStashBadge } from "./ComposerStashBadge";
 import { ComposerStashMenu } from "./ComposerStashMenu";
-import { ComposerRoleActions } from "../../roles/ComposerRoleActions";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
@@ -3211,16 +3210,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onModelPickerOpenChange={setIsComposerModelPickerOpen}
         modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
         getModelDisabledReason={getModelDisabledReason}
-        runAccountLabel={
-          activeThread === undefined ||
-          activeThread.latestRun === null ||
-          multipleModelSelections !== null
-            ? null
-            : composerRunAccountLabel({
-                selectedInstanceId,
-                runInstanceId: activeThread.providerInstanceId,
-                providers: providerStatuses,
-              })
+        runAccountInstanceId={
+          activeThread !== undefined &&
+          activeThread.latestRun !== null &&
+          multipleModelSelections === null &&
+          composerRunAccountLabel({
+            selectedInstanceId,
+            runInstanceId: activeThread.providerInstanceId,
+            providers: providerStatuses,
+          }) !== null
+            ? activeThread.providerInstanceId
+            : null
         }
       />
     </RuntimeModeLimitsTargetContext>
@@ -4910,7 +4910,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
-                <ComposerRoleActions threadRef={routeKind === "server" ? routeThreadRef : null} />
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
