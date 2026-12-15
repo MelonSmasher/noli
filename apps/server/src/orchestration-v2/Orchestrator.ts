@@ -20061,24 +20061,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ? withoutAutoModelChoice(held)
       : yield* autoModel.prepareChoice(held);
     const commandId = autoModelContinuationCommandId(effectId);
-    if (request.threadSelection !== undefined) {
-      autoModelHeldSelections.set(commandId, request.threadSelection);
-    }
     const launch = prepared.dispatchMode.type === "defer_start" ? prepared.dispatchMode : undefined;
     if (launch !== undefined && launch.workspaceStrategy?.type !== "root") {
       // The launch prepares this thread's workspace and holds it until setup is done.
       yield* worktreeSetupTracker.awaitWorkspaceRelease(held.threadId);
-      const launched = yield* findThread(held.threadId);
-      if (
-        launched?.worktreePath === null &&
-        (yield* worktreeSetupTracker.workspaceFailure(held.threadId)) === null
-      ) {
+      // A failed setup is shown on the thread; the message stays unsent, as with a failed launch.
+      if ((yield* worktreeSetupTracker.workspaceFailure(held.threadId)) !== null) return;
+      if ((yield* findThread(held.threadId))?.worktreePath === null) {
         // A restart dropped the preparation. Dispatch then refuses rather than use the checkout.
         yield* worktreeSetupTracker.failWorkspace(
           held.threadId,
           "Noli restarted before this thread's worktree was made.",
         );
+        return;
       }
+    }
+    if (request.threadSelection !== undefined) {
+      autoModelHeldSelections.set(commandId, request.threadSelection);
     }
     // Prewalk is off while a thread is on Auto (port plan §6.5).
     const { planFirst: _planFirst, ...withoutPlanFirst } = prepared;

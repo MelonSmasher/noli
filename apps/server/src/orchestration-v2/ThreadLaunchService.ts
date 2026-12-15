@@ -1710,7 +1710,8 @@ const make = Effect.gen(function* () {
             result.storedEvents.some(
               (stored) =>
                 stored.event.type === "message.updated" &&
-                stored.event.payload.id === initialMessage.messageId &&
+                stored.event.payload.role === "user" &&
+                // A replayed receipt carries the id the first attempt allocated, not this one's.
                 stored.event.payload.runId === null,
             );
           // A new thread's claim carries its first message. A reused thread, or a replayed
