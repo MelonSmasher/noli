@@ -1,4 +1,8 @@
+import { sourceControlInstallHintText } from "@noli/client-runtime/contract-labels";
+import * as Option from "effect/Option";
 import type {
+  SourceControlProviderKind,
+  SourceControlProviderDiscoveryItem,
   GitRunStackedActionResult,
   GitStackedAction,
   PullRequestChangeBreakdown,
@@ -733,4 +737,63 @@ export function resolveChangesTotals(
           )
         : null,
   };
+}
+
+export function isReviewedDestinationCurrent(
+  reviewed: SourceControlProviderDiscoveryItem,
+  destinations: readonly SourceControlProviderDiscoveryItem[],
+  offered: boolean,
+) {
+  return (
+    offered &&
+    destinations.some(
+      (item) =>
+        item.kind === reviewed.kind &&
+        item.publishRevision === reviewed.publishRevision &&
+        item.status === reviewed.status &&
+        item.auth.status === reviewed.auth.status &&
+        Option.getOrNull(item.auth.host) === Option.getOrNull(reviewed.auth.host) &&
+        Option.getOrNull(item.auth.account) === Option.getOrNull(reviewed.auth.account),
+    )
+  );
+}
+
+export function getPublishProviderReadiness(
+  input: {
+    provider: SourceControlProviderKind;
+    scopedDiscovery?: boolean;
+    sourceControlProviders: ReadonlyArray<SourceControlProviderDiscoveryItem>;
+  },
+  resolve: MessageResolver = m,
+): { readonly ready: boolean; readonly hint: string | null } {
+  const discovered = input.sourceControlProviders.find(
+    (provider) => provider.kind === input.provider,
+  );
+  const unavailable = () => ({
+    ready: false,
+    hint: resolve(
+      msg("Provider status unavailable. Open Settings -> Source control & issues and rescan."),
+    ),
+  });
+  if (!discovered) return unavailable();
+  if (discovered.status !== "available" || discovered.devopsExtension === false) {
+    return { ready: false, hint: sourceControlInstallHintText(discovered.installHint, resolve) };
+  }
+  if (discovered.auth.status === "unauthenticated") {
+    return {
+      ready: false,
+      hint:
+        Option.getOrNull(discovered.auth.detail) ??
+        resolve(
+          msg`${{ provider: discovered.label }} is not authenticated. Open Settings -> Source control & issues for setup guidance.`,
+        ),
+    };
+  }
+  if (input.scopedDiscovery && !discovered.publishRevision) {
+    const detail = Option.getOrNull(discovered.auth.detail);
+    return discovered.auth.status === "unknown" && detail
+      ? { ready: false, hint: detail }
+      : unavailable();
+  }
+  return { ready: true, hint: null };
 }

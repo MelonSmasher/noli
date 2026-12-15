@@ -216,6 +216,8 @@ export interface StrictArchiveLimits {
   readonly portablePaths?: boolean;
   /** Opt-in: the tar is not gzipped. */
   readonly plainTar?: boolean;
+  /** Ignore a redundant zero-byte hard link without ever materializing it. */
+  readonly omitHardLink?: { readonly name: string; readonly target: string };
 }
 
 export const STRICT_ARCHIVE_LIMITS: StrictArchiveLimits = {
@@ -308,6 +310,14 @@ export async function extractUpdateArchive(
       if (strict !== undefined) {
         if (seen.has(relative)) throw refuse("duplicate_entry", relative);
         seen.add(relative);
+        if (
+          type === "1" &&
+          size === 0 &&
+          strict.omitHardLink?.name === relative &&
+          strict.omitHardLink.target === link &&
+          files.has(link)
+        )
+          continue;
         if (type === "1" || type === "2") throw refuse("link", relative);
         if (size > strict.fileBytes) throw refuse("file_limit", relative);
       }

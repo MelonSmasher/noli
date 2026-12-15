@@ -33,7 +33,36 @@ export type AccountSignInKind = typeof AccountSignInKind.Type;
 export const AccountForgeKind = Schema.Literals(["github", "gitlab"]);
 export type AccountForgeKind = typeof AccountForgeKind.Type;
 
+export const SourceControlProfileKind = Schema.Literals([
+  "cursor-origin",
+  "azure-devops",
+  "forgejo",
+  "gitcafe",
+  "bitbucket",
+  "tanstack-source",
+]);
+export type SourceControlProfileKind = typeof SourceControlProfileKind.Type;
+export const isSourceControlProfileKind = Schema.is(SourceControlProfileKind);
+
 export const isAccountForgeKind = Schema.is(AccountForgeKind);
+
+/** A managed forge assignment names the HTTPS API, independent of how Git connects. */
+export const forgeAuthority = (host: string) => host.replace(/:0*443$/, "");
+
+/** The bare key wins over an old explicit HTTPS port. Either spelling can pause a host. */
+export function canonicalForgeHosts<T>(
+  values: Readonly<Record<string, T>>,
+): Readonly<Record<string, T>> {
+  let result: Record<string, T> | undefined;
+  for (const [key, value] of Object.entries(values)) {
+    const host = forgeAuthority(key);
+    if (host === key) continue;
+    result ??= { ...values };
+    delete result[key];
+    if (!Object.hasOwn(result, host) || value === true) result[host] = value;
+  }
+  return result ?? values;
+}
 
 /** The host a forge account signs in to when it names none. */
 export const FORGE_DEFAULT_HOSTS: Record<AccountForgeKind, string> = {
@@ -350,17 +379,23 @@ export type AccountRemoveInput = typeof AccountRemoveInput.Type;
  */
 export const ForgeActingAccountInput = Schema.Union([
   Schema.Struct({ kind: AccountForgeKind, cwd: TrimmedNonEmptyString }),
-  Schema.Struct({ kind: AccountForgeKind, projectId: ProjectId, host: TrimmedNonEmptyString }),
+  Schema.Struct({
+    kind: Schema.Union([AccountForgeKind, SourceControlProfileKind]),
+    projectId: ProjectId,
+    host: TrimmedNonEmptyString,
+  }),
 ]);
 export type ForgeActingAccountInput = typeof ForgeActingAccountInput.Type;
 
 /**
- * The server's binding for that write: a forge account it keeps (`login` once signed in), this
- * machine's own `gh` or `glab` login, or no login at all.
+ * The provider API identity. A machine-local assignment identifies the selected profile
+ * by label. Git transport credentials can differ from the API login.
  */
 export const ForgeActingAccount = Schema.Struct({
   host: TrimmedNonEmptyString,
   source: Schema.Literals(["account", "own", "none"]),
+  profileLabel: Schema.optionalKey(Schema.String),
+  apiCredential: Schema.optionalKey(Schema.Literals(["saved", "blocked"])),
   accountId: Schema.optionalKey(AccountId),
   login: Schema.optionalKey(TrimmedNonEmptyString),
 });

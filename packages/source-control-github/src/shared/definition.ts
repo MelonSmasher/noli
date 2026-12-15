@@ -72,7 +72,7 @@ export const definition = defineSourceControl({
   repositoryPathHint: "owner/repo",
   publicHost: "github.com",
   publishDescription: "github.com",
-  publishHost: () => "github.com",
+  publishHost: (signedInHost) => signedInHost ?? "github.com",
   newRepositoryOwner: (account) => ({ owner: account }),
   defaultCloneTransport: "https",
   changeRequestUrl: ({ host, repository, number, remoteUrl, webUrl }) => {

@@ -50,6 +50,55 @@ it.layer(ProjectStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemor
           type: "project.meta-updated",
           payload: { projectId, title: "Renamed", updatedAt: at },
         });
+        const reader = yield* ProjectStore.make;
+        const owners = yield* reader.checkoutOwners;
+        assert.strictEqual(owners.get("/tmp/project-shared"), projectId);
+        assert.strictEqual(yield* reader.checkoutOwners, owners);
+        const child = ProjectId.make("project-child");
+        const created = {
+          ...event,
+          ...meta,
+          aggregateId: child,
+          sequence: 4,
+          eventId: EventId.make("event-child-created"),
+          type: "project.created",
+          payload: {
+            projectId: child,
+            title: "Child",
+            workspaceRoot: "/tmp/project-shared",
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: at,
+            updatedAt: at,
+          },
+        } as const;
+        yield* projects.apply(created);
+        yield* projects.updateCheckoutOwners(created);
+        assert.strictEqual(yield* reader.checkoutOwners, owners);
+        assert.strictEqual(owners.get("/tmp/project-shared"), child);
+        const duplicate = ProjectId.make("duplicate-root");
+        yield* projects.updateCheckoutOwners({
+          ...created,
+          aggregateId: duplicate,
+          payload: { ...created.payload, projectId: duplicate },
+        });
+        assert.isNull(owners.get("/tmp/project-shared"));
+        yield* projects.updateCheckoutOwners({
+          ...created,
+          type: "project.deleted",
+          aggregateId: duplicate,
+          payload: { projectId: duplicate, deletedAt: at },
+        });
+        assert.strictEqual(owners.get("/tmp/project-shared"), child);
+        const deleted = {
+          ...created,
+          type: "project.deleted",
+          sequence: 5,
+          payload: { projectId: child, deletedAt: at },
+        } as const;
+        yield* projects.apply(deleted);
+        yield* projects.updateCheckoutOwners(deleted);
+        assert.strictEqual(owners.get("/tmp/project-shared"), projectId);
         const project = Option.getOrNull(yield* projects.get(projectId));
         assert.strictEqual(project?.pinnedAt, at);
         assert.strictEqual(project?.archivedAt, at);

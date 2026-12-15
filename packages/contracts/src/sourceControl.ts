@@ -83,6 +83,9 @@ export const SourceControlCloneRepositoryResult = Schema.Struct({
 export type SourceControlCloneRepositoryResult = typeof SourceControlCloneRepositoryResult.Type;
 
 export const SourceControlPublishRepositoryInput = Schema.Struct({
+  newProjectId: Schema.optionalKey(TrimmedNonEmptyString),
+  publishRevision: Schema.optionalKey(TrimmedNonEmptyString),
+  host: Schema.optionalKey(TrimmedNonEmptyString),
   cwd: TrimmedNonEmptyString,
   provider: SourceControlProviderKind,
   repository: TrimmedNonEmptyString,
@@ -151,7 +154,15 @@ export const VcsDiscoveryItem = Schema.Struct({
 });
 export type VcsDiscoveryItem = typeof VcsDiscoveryItem.Type;
 
+export const SourceControlClientDiscovery = Schema.Struct({
+  ...SourceControlDiscoverySharedFields,
+  auth: SourceControlProviderAuth,
+});
 export const SourceControlProviderDiscoveryItem = Schema.Struct({
+  publishRevision: Schema.optionalKey(TrimmedNonEmptyString),
+  cliInstalled: Schema.optionalKey(Schema.Boolean),
+  devopsExtension: Schema.optionalKey(Schema.Boolean),
+  clients: Schema.optionalKey(Schema.Array(SourceControlClientDiscovery)),
   kind: SourceControlProviderKind,
   ...SourceControlDiscoverySharedFields,
   auth: SourceControlProviderAuth,
@@ -159,6 +170,7 @@ export const SourceControlProviderDiscoveryItem = Schema.Struct({
 export type SourceControlProviderDiscoveryItem = typeof SourceControlProviderDiscoveryItem.Type;
 
 export const SourceControlDiscoveryResult = Schema.Struct({
+  settingsUnavailable: Schema.optionalKey(Schema.Boolean),
   versionControlSystems: Schema.Array(VcsDiscoveryItem),
   sourceControlProviders: Schema.Array(SourceControlProviderDiscoveryItem),
 });

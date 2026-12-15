@@ -21,6 +21,7 @@ const project = (
   environmentId: environmentId as EnvironmentId,
   repositoryIdentity: canonicalKey === undefined ? null : { canonicalKey },
   workspaceRoot: `/srv/${environmentId}/${id}`,
+  viewerScope: "shared",
 });
 
 const envs = (...ids: ReadonlyArray<string>) => ids as ReadonlyArray<EnvironmentId>;
@@ -64,7 +65,22 @@ describe("host read results", () => {
   });
 });
 
-describe("one server per repository", () => {
+describe("one server per repository and viewer", () => {
+  it.each([undefined, "second-account"])(
+    "queries distinct or unknown assignments on both servers (%s)",
+    (viewerScope) => {
+      const a = project("a", "env-1", "github.com/acme/app");
+      const b = project("b", "env-2", "github.com/acme/app");
+      const assignment = assignProjectsToEnvironments(
+        [
+          { ...a, viewerScope: viewerScope ? "first-account" : undefined },
+          { ...b, viewerScope },
+        ],
+        envs("env-1", "env-2"),
+      );
+      expect(plain(assignment)).toEqual({ "env-1": ["a"], "env-2": ["b"] });
+    },
+  );
   it("lets the first server list a repository both hold", () => {
     const assignment = assignProjectsToEnvironments(
       [

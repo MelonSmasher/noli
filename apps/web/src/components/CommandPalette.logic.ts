@@ -921,6 +921,7 @@ export interface AddProjectEnvironmentOption {
 
 export type AddProjectCloneFlow =
   | {
+      readonly serverUrl?: string;
       readonly step: "repository";
       readonly environmentId: EnvironmentId;
       readonly source: AddProjectRemoteSource;
@@ -944,7 +945,7 @@ export function remoteProjectInputPlaceholder(
     return resolve(msg("Enter Git clone URL"));
   }
   return resolve(
-    msg`Enter ${{ source: addProjectRemoteSourceLabel(flow.source, resolve) }} repository (${{ hint: addProjectRemoteSourcePathHint(flow.source, resolve) }})`,
+    msg`Enter ${{ source: flow.serverUrl ?? addProjectRemoteSourceLabel(flow.source, resolve) }} repository (${{ hint: addProjectRemoteSourcePathHint(flow.source, resolve) }})`,
   );
 }
 

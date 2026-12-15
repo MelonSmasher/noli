@@ -1,4 +1,9 @@
-import { type EnvironmentId, isAccountForgeKind, type ProjectId } from "@noli/contracts";
+import {
+  type EnvironmentId,
+  isAccountForgeKind,
+  isSourceControlProfileKind,
+  type ProjectId,
+} from "@noli/contracts";
 import { useGT, useMessages } from "gt-react";
 
 import { accounts } from "../state/accounts";
@@ -6,9 +11,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { cn } from "../lib/utils";
 
 /**
- * The account a forge write acts as, from the server's binding, shown before the write: in the
- * checkout at `cwd`, else on `project`'s host. Nothing for a host whose writes run on the user's
- * own tools.
+ * The provider identity for an API write. Git may use SSH or a separate credential helper.
  */
 export function ForgeActingAccount(props: {
   readonly environmentId: EnvironmentId | null;
@@ -17,19 +20,18 @@ export function ForgeActingAccount(props: {
   readonly project?: { readonly projectId: ProjectId; readonly host: string } | undefined;
   /** The source control provider kind, as git status or the pull request reports it. */
   readonly provider: string | undefined;
+  readonly supportsProfiles?: boolean;
   readonly className?: string;
 }) {
   const gt = useGT();
-  const kind =
-    props.provider !== undefined && isAccountForgeKind(props.provider) ? props.provider : null;
+  const kind = props.provider;
   const input =
-    kind === null
-      ? null
-      : props.cwd !== null
+    props.project &&
+    (isAccountForgeKind(kind) || (props.supportsProfiles && isSourceControlProfileKind(kind)))
+      ? { kind, ...props.project }
+      : props.cwd !== null && isAccountForgeKind(kind)
         ? { kind, cwd: props.cwd }
-        : props.project === undefined
-          ? null
-          : { kind, projectId: props.project.projectId, host: props.project.host };
+        : null;
   const acting = useEnvironmentQuery(
     input === null || props.environmentId === null
       ? null
@@ -39,16 +41,22 @@ export function ForgeActingAccount(props: {
   if (acting === null) return null;
   const host = acting.host;
   const text =
-    acting.source === "own"
-      ? gt`As this machine's login on ${{ host }}`
-      : acting.source === "none"
-        ? gt`No account on ${{ host }}`
-        : acting.login === undefined
-          ? gt`As a Noli account on ${{ host }}`
-          : gt`As ${{ login: acting.login }} on ${{ host }}`;
+    acting.profileLabel !== undefined
+      ? gt`Using profile ${{ label: acting.profileLabel }} on ${{ host }}`
+      : acting.apiCredential === "saved"
+        ? gt`Using a saved token on ${{ host }}`
+        : acting.apiCredential === "blocked"
+          ? gt`Access blocked on ${{ host }}`
+          : acting.source === "own"
+            ? gt`As this machine's login on ${{ host }}`
+            : acting.source === "none"
+              ? gt`No account on ${{ host }}`
+              : acting.login === undefined
+                ? gt`As a Noli account on ${{ host }}`
+                : gt`As ${{ login: acting.login }} on ${{ host }}`;
   return (
     <p className={cn("truncate px-2 py-1.5 text-xs text-muted-foreground", props.className)}>
-      {text}
+      {props.cwd ? gt`Provider API · ${{ text }}` : text}
     </p>
   );
 }

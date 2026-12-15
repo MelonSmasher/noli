@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -71,6 +72,18 @@ export function RedactedSensitiveText(props: {
         </button>
       }
       label={revealed ? props.hideTooltip : props.revealTooltip}
+    />
+  );
+}
+
+export function RedactedAccount(props: { readonly account: string | null }) {
+  const gt = useGT();
+  return (
+    <RedactedSensitiveText
+      value={props.account}
+      ariaLabel={gt`Toggle source control account visibility`}
+      revealTooltip={gt`Click to reveal account`}
+      hideTooltip={gt`Click to hide account`}
     />
   );
 }

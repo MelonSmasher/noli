@@ -9,7 +9,7 @@ import { squashAtomCommandFailure } from "@noli/client-runtime/state/runtime";
 import type { EnvironmentId, IssueCommentAudience, IssueRef } from "@noli/contracts";
 import { msg, useGT } from "gt-react";
 import { ArrowUpIcon, ChevronDownIcon } from "lucide-react";
-import { useContext, useRef } from "react";
+import { type ReactNode, useContext, useRef } from "react";
 import { flushSync } from "react-dom";
 
 import { m } from "~/i18n/messages";
@@ -35,12 +35,14 @@ export function IssueCommentComposer({
   environmentId,
   reference,
   issueUrl,
+  actingAccount,
   blocked,
   audiences,
 }: {
   environmentId: EnvironmentId;
   reference: IssueRef;
   issueUrl: string;
+  actingAccount?: ReactNode;
   /** Why the viewer cannot comment here; null when they can. */
   blocked: string | null;
   /** Each comment is an internal note unless the viewer picks a reply to the customer. */
@@ -144,6 +146,7 @@ export function IssueCommentComposer({
               />
             </TextFieldDictationCover>
             <div className="flex flex-wrap items-center justify-end gap-2 px-2.5 pb-2.5">
+              {actingAccount}
               {audiences ? (
                 <Menu>
                   <MenuTrigger

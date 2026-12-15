@@ -50,7 +50,7 @@ describe("ForgeActingAccount", () => {
     await using _screen = await render(
       <ForgeActingAccount environmentId={environmentId} cwd="/work/repo" provider="github" />,
     );
-    await expect.element(page.getByText("As octo-work on github.com")).toBeVisible();
+    await expect.element(page.getByText("Provider API · As octo-work on github.com")).toBeVisible();
     expect(state.asked).toContainEqual({
       environmentId,
       input: { kind: "github", cwd: "/work/repo" },
@@ -62,7 +62,9 @@ describe("ForgeActingAccount", () => {
     await using _screen = await render(
       <ForgeActingAccount environmentId={environmentId} cwd="/work/repo" provider="gitlab" />,
     );
-    await expect.element(page.getByText("As this machine's login on gitlab.com")).toBeVisible();
+    await expect
+      .element(page.getByText("Provider API · As this machine's login on gitlab.com"))
+      .toBeVisible();
   });
 
   it("asks by project and host where a pull request has no checkout", async () => {
@@ -82,6 +84,32 @@ describe("ForgeActingAccount", () => {
       environmentId,
       input: { kind: "github", projectId, host: "github.com" },
     });
+  });
+
+  it("shows a local profile only for a project on a capable machine", async () => {
+    const project = { projectId: ProjectId.make("web"), host: "bitbucket.org" };
+    state.asked = [];
+    state.acting = { host: project.host, source: "account", profileLabel: "Work" };
+    await using screen = await render(
+      <ForgeActingAccount
+        environmentId={environmentId}
+        cwd={null}
+        project={project}
+        provider="bitbucket"
+      />,
+    );
+    expect(state.asked).toEqual([]);
+    await screen.rerender(
+      <ForgeActingAccount
+        environmentId={environmentId}
+        cwd={null}
+        project={project}
+        provider="bitbucket"
+        supportsProfiles
+      />,
+    );
+    await expect.element(page.getByText("Using profile Work on bitbucket.org")).toBeVisible();
+    expect(state.asked).toContainEqual({ environmentId, input: { ...project, kind: "bitbucket" } });
   });
 
   it("shows nothing for a host whose writes use the user's own tools", async () => {

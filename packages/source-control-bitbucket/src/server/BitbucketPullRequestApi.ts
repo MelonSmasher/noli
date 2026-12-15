@@ -1,3 +1,4 @@
+import { checkoutProfile } from "@noli/source-control-core/server/SourceControlHost";
 import { isCommitSha } from "@noli/source-control-core/server/pullRequestUtils";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
@@ -132,10 +133,10 @@ const REVISION_PATCH_CAPACITY = 16;
 const WORKSPACE_MEMBERS_TTL = Duration.minutes(1);
 const WORKSPACE_MEMBERS_CAPACITY = 4;
 const encodeMembersKey = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String, Schema.String])),
 );
 const encodeRevisionKey = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Number])),
+  Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.Number, Schema.String])),
 );
 export interface BitbucketPullRequestBatch {
   readonly items: ReadonlyArray<BitbucketPullRequest>;
@@ -643,9 +644,14 @@ export const make = Effect.gen(function* () {
     getFileRevisions: Effect.fn("BitbucketPullRequestApi.getFileRevisions")(function* (input) {
       if (input.paths.length === 0)
         return { revisions: new Map<string, string>(), complete: false };
+      const profile = yield* checkoutProfile;
       return yield* Cache.get(
         revisionPatches,
-        encodeRevisionKey([input.repository, input.number]),
+        encodeRevisionKey([
+          input.repository,
+          input.number,
+          (profile?.id ?? "") + ":" + (profile?.revision ?? 0),
+        ]),
       ).pipe(
         Effect.map((diff) => {
           const revisions = new Map(diff.revisions);
@@ -736,7 +742,16 @@ export const make = Effect.gen(function* () {
                       // Without an account to key the cache by, walk uncached.
                       onFailure: () => allMembers(workspace),
                       onSuccess: (account) =>
-                        Cache.get(workspaceMembers, encodeMembersKey([account, workspace])),
+                        Effect.flatMap(checkoutProfile, (profile) =>
+                          Cache.get(
+                            workspaceMembers,
+                            encodeMembersKey([
+                              account,
+                              workspace,
+                              (profile?.id ?? "") + ":" + (profile?.revision ?? 0),
+                            ]),
+                          ),
+                        ),
                     }),
                     Effect.map((items) => ({ items, next: null })),
                   ),

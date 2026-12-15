@@ -7,6 +7,7 @@ import {
   type PullRequestComment,
   type PullRequestDetail,
   type PullRequestRef,
+  type ServerSettings,
   type PullRequestThreadCommentsResult,
   type ThreadPullRequestLink,
   type ThreadId,
@@ -15,6 +16,7 @@ import {
 import { resolveNoliMcpToolId } from "@noli/shared/noliMcpToolPresentation";
 import { commandIndicatesFailure, compactDynamicToolOutput } from "@noli/shared/toolOutput";
 import {
+  sourceControlDefinitions,
   changeRequestsClosedBy,
   isChangeRequestCloseCommand,
 } from "../sourceControl/sourceControlDefinitions.ts";
@@ -44,6 +46,9 @@ import {
   PullRequestProviderError,
 } from "@noli/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import { resolveAccount } from "../sourceControl/accountRouting.ts";
+import { watchCredentialChanges } from "../sourceControl/profileEnvironment.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -278,6 +283,7 @@ export class PullRequestWatchSource extends Context.Service<
 export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource")(function* (
   pullRequests: PullRequestWatchSource["Service"],
 ) {
+  const settings = Option.getOrUndefined(yield* Effect.serviceOption(ServerSettingsService));
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const random = yield* SecureRandom.SecureRandom;
@@ -814,12 +820,14 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
 
   /** Every watch, or with `changed`, only that pull request's after its host reported a change. */
   // The sweep and change reads each name their own span.
-  const pass = Effect.fnUntraced(function* (changed: string | undefined) {
+  let feedProjects = new Map<string, Set<string>>();
+  const pass = Effect.fnUntraced(function* (changed: string | undefined, feed?: string) {
     held = [];
     const threads = yield* projections.getThreadsWithPullRequests();
     const targets = threads.flatMap((thread) =>
       visibleThreadPullRequests(thread.pullRequests ?? []).flatMap((link) =>
         link.watch === undefined ||
+        (feed !== undefined && !feedProjects.get(feed)?.has(thread.projectId)) ||
         (changed !== undefined && threadPullRequestKeyOf(link) !== changed)
           ? []
           : [{ thread, link, watch: link.watch }],
@@ -921,8 +929,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
 
   const pullRequestOf = (group: WatchGroup) => threadPullRequestKeyOf(group.targets[0]!.link);
 
-  const readOnChange = (pullRequest: string) =>
-    pass(pullRequest).pipe(
+  const readOnChange = (pullRequest: string, feed?: string) =>
+    pass(pullRequest, feed).pipe(
       Effect.catchCause(logFailure("pull request watch change read failed", { pullRequest })),
       Effect.withSpan("PullRequestWatchReactor.readOnChange"),
     );
@@ -1014,8 +1022,36 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     );
     // One feed per pull request: the host keeps one subscription per pull request and account.
     const feeds = yield* FiberMap.make<string>();
+    let tanstackRevision = 0;
     const follow = Effect.gen(function* () {
-      const wanted = new Map(currentGroups.map((group) => [pullRequestOf(group), group]));
+      let assignments: ServerSettings | null | undefined;
+      const wanted = new Map<string, WatchGroup>();
+      const members = new Map<string, Set<string>>();
+      for (const group of currentGroups) {
+        const { projectId, host } = referenceOf(group);
+        let feed = pullRequestOf(group);
+        if (sourceControlDefinitions.findByPublicHost(host)?.kind === "tanstack-source") {
+          if (assignments === undefined && settings)
+            assignments = yield* settings.credentialSettings.pipe(Effect.orElseSucceed(() => null));
+          const account = resolveAccount(assignments ?? null, {
+            kind: "tanstack-source",
+            projectId,
+            host,
+          });
+          const profile =
+            account.source === "profile"
+              ? account.id
+              : account.source === "machine"
+                ? ""
+                : projectId;
+          feed += " " + tanstackRevision + " " + account.source + " " + profile;
+        }
+        wanted.set(feed, group);
+        const projects = members.get(feed) ?? new Set<string>();
+        projects.add(projectId);
+        members.set(feed, projects);
+      }
+      feedProjects = members;
       const stale = Array.from(feeds, ([pullRequest]) => pullRequest).filter(
         (pullRequest) => !wanted.has(pullRequest),
       );
@@ -1028,11 +1064,19 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           pullRequests.changes(referenceOf(group)).pipe(
             // A review sends an event per comment; those landing during a read make one more.
             Stream.buffer({ capacity: 1, strategy: "sliding" }),
-            Stream.runForEach(() => readOnChange(pullRequest)),
+            Stream.runForEach(() => readOnChange(pullRequestOf(group), pullRequest)),
           ),
         );
       }
     });
+    if (settings)
+      yield* watchCredentialChanges(
+        settings,
+        Effect.sync(() => {
+          tanstackRevision++;
+        }).pipe(Effect.andThen(follow)),
+        "tanstack-source",
+      );
     // A watch's first read is its baseline, so it reads now: CI that finishes before the next
     // sweep would otherwise be taken as old news and never wake the thread.
     yield* forkParked(
@@ -1043,7 +1087,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             ? []
             : [threadPullRequestKeyOf(link)],
         );
-        return Effect.forEach(new Set(unread), readOnChange, { discard: true });
+        return Effect.forEach(new Set(unread), (key) => readOnChange(key), { discard: true });
       }).pipe(Effect.catchCause(logFailure("pull request watch event stream failed", {}))),
     );
     yield* forkParked(

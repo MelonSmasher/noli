@@ -86,6 +86,15 @@ describe("ForgeAccountsSettings", () => {
     await expect.element(page.getByText(/Renewed by Studio Mac/)).toBeVisible();
   });
 
+  it("protects an account pinned by another project on an older server", async () => {
+    setup({ "github.com": WORK });
+    await using _screen = await render(<ForgeAccountsSettings environmentId={environmentId} />);
+    await expect.element(page.getByRole("button", { name: "Remove account" })).toBeDisabled();
+    await expect.element(page.getByText(/Clear or replace this account/)).toBeVisible();
+    await userEvent.click(page.getByRole("button", { name: "Manage" }));
+    await expect.element(page.getByRole("switch", { name: "Share with my fleet" })).toBeDisabled();
+  });
+
   it("saves the project's own account for a host beside its other overrides", async () => {
     setup();
     state.settings = {

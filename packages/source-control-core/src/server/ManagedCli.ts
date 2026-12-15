@@ -1,4 +1,8 @@
-import { type SourceControlProviderDiscoveryItem, VcsProcessSpawnError } from "@noli/contracts";
+import {
+  type SourceControlProviderDiscoveryItem,
+  VcsProcessSpawnError,
+  type VcsProcessExitError,
+} from "@noli/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -27,6 +31,7 @@ export type ManagedCliLogin =
       readonly token: Redacted.Redacted<string>;
     }
   | { readonly kind: "own" }
+  | { readonly kind: "blocked"; readonly detail?: string }
   | { readonly kind: "none" };
 
 /**
@@ -50,7 +55,7 @@ export class ManagedCli extends Context.Service<
     readonly environment: (
       tool: ManagedCliTool,
       input: SourceControlHost.SourceControlProcessInput,
-    ) => Effect.Effect<NodeJS.ProcessEnv>;
+    ) => Effect.Effect<NodeJS.ProcessEnv, VcsProcessExitError>;
     /**
      * The credential a forge call to `host` carries: for `checkout`, its project's bound account;
      * with none, the host's.
@@ -71,6 +76,21 @@ export class ManagedCli extends Context.Service<
   }
 >()("@noli/source-control-core/server/ManagedCli") {}
 
+export const blockedMessages: Readonly<Record<string, string>> = {
+  paused: "Host access is paused. Turn it on in Settings → Source control.",
+  project:
+    "Could not identify the checkout’s project. Check the repository and whether multiple projects track the same folder.",
+  settings: "Could not read source control settings. Check the settings file and retry.",
+  waiting:
+    "Waiting for the assigned account’s sign-in from another machine. Check Settings → Source control.",
+  signin: "The assigned account needs to sign in again. Open Settings → Source control.",
+  disabled:
+    "The assigned account is disabled. Enable it or change the assignment in Settings → Source control.",
+  unavailable:
+    "The assigned account is unavailable. Change or clear the assignment in Settings → Source control.",
+};
+export const blockedHostDetail =
+  "Host access is paused or the assigned account is unavailable. Check Settings → Source control.";
 /** The text a host shows for a tool with no managed release. */
 export const notInstalledDetail = (tool: ManagedCliTool) =>
   `\`${tool}\` is not installed. Install it in Settings → About → Tools.`;

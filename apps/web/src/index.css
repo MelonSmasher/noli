@@ -2444,7 +2444,8 @@ code {
 
   /* One focus mark everywhere: a 2px dotted rectangle inside the control, like a terminal
      cursor box, in a colour kept at 3:1 or better against the surface. Text fields keep their own
-     edge (an underline or the composer focus edge), and popups take focus without a mark. */
+     edge (an underline or the composer focus edge). Popups and static headings used to announce
+     navigation take focus without a mark. */
   :focus-visible:not(
     input:not([type="checkbox"], [type="radio"], [type="range"]),
     textarea,
@@ -2452,6 +2453,7 @@ code {
     [contenteditable="true"],
     [contenteditable=""],
     [role="textbox"],
+    :where(h1, h2, h3, h4, h5, h6)[tabindex="-1"]:not([role]),
     [data-slot$="-popup"],
     [data-slot="command-input"]
   ) {

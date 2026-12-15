@@ -142,6 +142,20 @@ Each environment hashes the value into its own database record and keeps indepen
 signing keys, and revocation state. Normal credentials always take precedence: a rejected normal
 credential never falls back to the reusable dev credential.
 
+## Source control identity
+
+A project pin or host default selects an identity for writes. Removing a profile deletes its credentials and leaves its assignments blocked until someone clears or replaces them. When settings cannot be decoded, even the list of paused hosts is unknown. Until settings recover, the server blocks provider CLI calls, including discovery, and suppresses inherited HTTPS credential helpers for all hosts in new Git operations. Running shell sessions keep their launch environment and need a restart.
+
+Git selects a helper per HTTPS host, while a shell inherits one configuration directory per CLI. In a checkout using the machine login, the CLI shim refuses explicitly addressed secondary hosts with managed or paused accounts. Their Git helpers already select an isolated profile or block access. A helper must clear the machine-login guard before invoking the managed executable so the shim cannot redirect the request to the machine keyring.
+
+A first sign-in can set a default only when no default exists. The default follows the account's sharing scope, so a fleet account can become active on peers. Keep the check and update in the same settings mutation to prevent a concurrent sign-in from replacing the choice.
+
+Lookup and cloning for a new project have no checkout owner. Neither the server's startup directory nor the chosen parent directory should supply an existing project's credentials. Discovery for publishing must use the checkout owner and destination that creation will use. A new project has no checkout yet, so its confirmation starts with the machine defaults and creation verifies the newly allocated project against the checkout. Changes to ownership or credential revisions require another confirmation. Older clients omit the confirmation, so write-time checks still apply but the server cannot verify which identity the user saw earlier. Declare the destination of each adapter operation in [the routing table](../../apps/server/src/sourceControl/routeDriver.ts), including live streams and verification reads. [Account selection](../../apps/server/src/sourceControl/accountRouting.ts) preserves the project through to the credential lookup because a managed CLI command can name a different server from the checkout remote.
+
+Forgejo and Gitea defaults are per HTTPS host and port. A different SSH name can be an alias for a managed server. When a host default exists and the SSH name has no match, pin the intended profile or explicitly choose the machine login in project Settings. When two Gitea instances share that authority under different URL paths, use a project pin for each instance. The CLI matches the repository path inside the selected profile.
+
+Machine-local CLI profiles isolate the integration's home directory. Only the dedicated login terminal shares that home. Deletion first renames the directory to `.retiring`. The committed settings decide whether crash recovery restores or destroys that directory, so cleanup must never infer deletion from the rename alone.
+
 ## The environment is the filesystem boundary
 
 Projects are organizational boundaries, not filesystem sandboxes. `filesystem:read` permits reading

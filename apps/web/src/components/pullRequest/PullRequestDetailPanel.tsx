@@ -523,19 +523,20 @@ export function PullRequestDetailPanel({
     observedAt,
   } = usePullRequestDetail(environmentId, reference, matchingListEntry, { loadActivity });
   const codeTabAvailable = detail === null || detail.capabilities.diff;
-  const forgeHost =
-    reference.host ??
-    (detail === null
-      ? undefined
-      : sourceControlClients.parseChangeRequestUrl(detail.url)?.link.host);
+  const detailLink = detail && sourceControlClients.parseChangeRequestUrl(detail.url)?.link;
+  const forgeHost = reference.host ?? detailLink?.authority ?? detailLink?.host;
   // Shown before a merge and a comment: the account those writes act as for this project.
   const actingAccount =
     detail === null || forgeHost === undefined ? null : (
       <ForgeActingAccount
         environmentId={environmentId}
         cwd={null}
-        project={{ projectId: reference.projectId, host: forgeHost }}
+        project={{ projectId: detail.projectId, host: forgeHost }}
         provider={detail.provider}
+        supportsProfiles={
+          environmentConfigs.get(environmentId)?.environment.capabilities.sourceControlProfiles ===
+          true
+        }
         className="px-0 py-0"
       />
     );

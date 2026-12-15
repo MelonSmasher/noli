@@ -69,7 +69,7 @@ export function pullRequestGroups({
       : involvementEntries;
   };
 
-  const entries = (() => {
+  const candidates = (() => {
     const narrowedEntries = narrowRows(known);
     if (text.length === 0) {
       return narrowedEntries.toSorted(comparePullRequestsByRecency);
@@ -89,6 +89,13 @@ export function pullRequestGroups({
     return missed.length === 0 ? matched : [...matched, ...rankPullRequestMatches(missed, text)];
   })();
 
+  const unique = new Map<string, EnvironmentPullRequestEntry>();
+  for (const row of candidates) {
+    const held = unique.get(row.url);
+    if (!held || (row.viewerReviewRequested && !held.viewerReviewRequested))
+      unique.set(row.url, row);
+  }
+  const entries = [...unique.values()];
   const groups = (() => {
     if (involvement !== "all") return [{ key: "others" as const, label: "", entries }];
     if (baselineEmpty) {

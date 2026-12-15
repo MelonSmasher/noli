@@ -903,13 +903,22 @@ export const make = Effect.gen(function* () {
   // Best-effort cleanup releases disabled instances kept alive by overrides; crashes have no replay to revisit deletion.
   const clearProjectSettingsOverrides = (projectId: ProjectId) =>
     serverSettings.getSettings.pipe(
-      Effect.flatMap(({ projectSettingsOverrides }) =>
-        serverSettings.updateSettings({
+      Effect.flatMap(({ projectSettingsOverrides, sourceControlProfileIds }) => {
+        const pins = Object.keys(sourceControlProfileIds).filter(
+          (key) =>
+            !key.startsWith("forgejo@") &&
+            key.includes(":") &&
+            key.slice(key.indexOf(":") + 1) === projectId,
+        );
+        return serverSettings.updateSettings({
+          ...(pins.length
+            ? { sourceControlProfileIds: Object.fromEntries(pins.map((key) => [key, null])) }
+            : {}),
           projectSettingsOverrides: {
             [projectId]: deletedProjectOverridePatch(projectSettingsOverrides[projectId]),
           },
-        }),
-      ),
+        });
+      }),
       Effect.asVoid,
       Effect.catchCause((cause) =>
         Effect.logWarning(

@@ -25,6 +25,31 @@ printf 'username=x-access-token\\npassword=%s\\n' "$token"
 `;
 
 describe("forgeGitCredentialConfig", () => {
+  it("resets all inherited helpers when the configured host list is unavailable", () => {
+    assert.deepStrictEqual(
+      ForgeGitCredentials.forgeGitCredentialConfig([{ host: "", helper: "" }]),
+      [["credential.helper", ""]],
+    );
+  });
+  it.effect(
+    "isolates the Origin credential helper and suppresses inherited helpers on lookup failure",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const entries = (home: string | null | undefined) =>
+          ForgeGitCredentials.forgeGitCredentialConfig(
+            ForgeGitCredentials.originGitCredentials(path, home),
+          );
+        assert.deepStrictEqual(entries(undefined), []);
+        assert.deepStrictEqual(entries(null), [
+          ["credential.https://origin.cursor.com.helper", ""],
+        ]);
+        const config = entries("/profiles/work");
+        assert.deepStrictEqual(config[0], entries(null)[0]);
+        assert.include(config[1]?.[1] ?? "", "HOME='/profiles/work'");
+        assert.include(config[1]?.[1] ?? "", "GIT_CONFIG_COUNT");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
   it("resets and then sets each bound host's helper, and touches no other key", () => {
     assert.deepStrictEqual(
       ForgeGitCredentials.forgeGitCredentialConfig([

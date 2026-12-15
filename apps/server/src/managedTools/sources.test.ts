@@ -29,6 +29,7 @@ import {
 } from "./sources/common.ts";
 import { ghSource } from "./sources/gh.ts";
 import { glabSource } from "./sources/glab.ts";
+import { profileCliSources } from "./sources/profileClis.ts";
 import { opencodeSource } from "./sources/opencode.ts";
 import {
   BUNDLED_TOOL_COMPATIBILITY,
@@ -163,6 +164,8 @@ async function publisher(): Promise<Publisher> {
     PRODUCTION_PUBLIC_KEY,
   );
   const endpoints: ManagedToolEndpoints = {
+    cursor: origin + "/co",
+    gitea: origin + "/gitea-cli",
     npm: `${origin}/npm`,
     githubApi: `${origin}/github-api`,
     githubWeb: `${origin}/github`,
@@ -326,6 +329,42 @@ function publishGlab(p: Publisher, versions: ReadonlyArray<string>) {
   }
 }
 
+function publishProfileClis(p: Publisher) {
+  const version = "2026.12.10-14-21-52-3332ebe";
+  const sha256 = "a".repeat(64);
+  p.serve(
+    "/co/" + version + "/manifest.json",
+    json({
+      version,
+      platforms: Object.fromEntries(
+        ["linux-x64", "darwin-arm64"].map((target) => [
+          target,
+          { url: p.endpoints.cursor + "/" + version + "/" + target + "/co.tar.gz", sha256 },
+        ]),
+      ),
+    }),
+  );
+  p.serve(
+    "/gitea-cli/2.1.0/checksums.txt",
+    ["linux-amd64", "darwin-arm64"]
+      .map((host) => sha256 + "  gitea-cli-2.1.0-" + host + "\n")
+      .join(""),
+  );
+  for (const [name, release] of [
+    ["@gitcafe/cli", "0.14.0"],
+    ["@oven/bun-linux-x64-baseline", "1.4.5"],
+    ["@oven/bun-darwin-aarch64", "1.4.5"],
+  ] as const) {
+    const tarball =
+      p.endpoints.npm + "/" + name + "/-/" + name.split("/")[1] + "-" + release + ".tgz";
+    const integrity = "sha512-" + sha("sha512", Buffer.from(name)).digest("base64");
+    p.serve(
+      "/npm/" + name + "/" + release,
+      json({ name, version: release, dist: { tarball, integrity } }),
+    );
+  }
+}
+
 function publishAntigravity(p: Publisher, version: string) {
   for (const [manifest, folder, file] of [
     ["linux_amd64", "linux-x64", "cli_linux_x64.tar.gz"],
@@ -407,7 +446,11 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
       publishGlab(p, ["1.137.0", "1.138.0"]);
       publishAntigravity(p, "1.5.29");
       publishOpenCode(p, ["2.4.5", "2.5.1", "2.6.0"]);
+      publishProfileClis(p);
       const expected = {
+        origin: "2026.12.10",
+        cafe: "0.14.0",
+        gt: "2.1.0",
         "claude-code": "2.1.346",
         codex: "0.177.3",
         gh: "2.107.0",
@@ -422,6 +465,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("managed tool s
         glabSource,
         antigravitySource,
         opencodeSource,
+        ...profileCliSources,
       ]) {
         for (const host of [LINUX, MAC]) {
           const release = yield* source.check(p.context(host));

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { type AccountId, AccountSignInError, ProjectId } from "@noli/contracts";
+import { DEFAULT_SERVER_SETTINGS, AccountId, AccountSignInError, ProjectId } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as ManagedCli from "@noli/source-control-core/server/ManagedCli";
 import * as Context from "effect/Context";
@@ -26,6 +26,7 @@ import * as FleetJournal from "../fleet/FleetJournal.ts";
 import * as FleetPolicy from "../fleet/FleetPolicy.ts";
 import * as FleetSecrets from "../fleet/FleetSecrets.ts";
 import * as FleetSecretSync from "../fleet/FleetSecretSync.ts";
+import { forgeScopePatch } from "../sourceControl/profileEnvironment.ts";
 import * as ForgeAccounts from "./ForgeAccounts.ts";
 import { ForgeCredentialRecord } from "./ForgeCredential.ts";
 import {
@@ -229,6 +230,24 @@ const accountOf = (id: AccountId) =>
   Effect.flatMap(AccountStore.AccountStore, (store) =>
     Effect.map(store.list, (accounts) => accounts.find((account) => account.id === id)),
   );
+
+it("copies local assignments without removing unavailable bindings on other machines", () => {
+  const id = AccountId.make("2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d");
+  const project = ProjectId.make("project-1");
+  const current = {
+    ...DEFAULT_SERVER_SETTINGS,
+    forgeHostAccounts: { "github.com": id },
+    projectSettingsOverrides: { [project]: { forgeHostAccounts: { "github.com": id } } },
+  };
+  const local = { "github.com": id };
+  assert.deepStrictEqual(forgeScopePatch(current, new Set([id])), {
+    localForgeHostAccounts: local,
+  });
+  assert.isUndefined(
+    forgeScopePatch({ ...DEFAULT_SERVER_SETTINGS, localForgeHostAccounts: local }, new Set()),
+  );
+  assert.isUndefined(forgeScopePatch(current, new Set()));
+});
 
 describe("parseDeviceSignInPrompt", () => {
   it("reads gh's and glab's one-time code and verification address", () => {
@@ -473,6 +492,9 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
       const added = yield* store.add({ kind: "github" });
       yield* forge.signInWithToken(added.id, Redacted.make("ghp_pasted"));
 
+      yield* (yield* ServerSettingsService).updateSettings({
+        sourceControlHosts: { github: { tokens: { "github.com": "fixture" } } },
+      });
       binding = {
         kind: "account",
         host: "github.com",
@@ -487,6 +509,23 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
         login: "octo",
       });
       assert.deepStrictEqual(bound.at(-1), { tool: "gh", input: { cwd: "/work/repo" } });
+
+      const saved = { host: "github.com", source: "account", apiCredential: "saved" } as const;
+      const acting = forge.acting({ kind: "github", cwd: "/work/repo" });
+      binding = { kind: "own", host: "github.com" };
+      assert.deepStrictEqual(yield* acting, saved);
+      binding = {
+        kind: "none",
+        host: "github.com",
+        profile: forgeProfile(path, stateDir, added.id),
+      };
+      assert.deepStrictEqual(yield* acting, saved);
+      binding = { ...binding, blocked: true };
+      assert.deepStrictEqual(yield* acting, {
+        host: "github.com",
+        source: "none",
+        apiCredential: "blocked",
+      });
 
       binding = { kind: "own", host: "gitlab.example.com" };
       assert.deepStrictEqual(yield* forge.acting({ kind: "gitlab", cwd: "/work/other" }), {
@@ -513,6 +552,40 @@ it.layer(layerUnderTest)("ForgeAccounts", (it) => {
     }),
   );
 
+  it.effect("reports the selected API profile and a blocked pin after removal", () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      const forge = yield* ForgeAccounts.ForgeAccounts;
+      const id = "00000000-0000-4000-8000-000000000001";
+      const input = {
+        kind: "bitbucket",
+        projectId: ProjectId.make("site"),
+        host: "bitbucket.org",
+      } as const;
+      yield* settings.updateSettings({
+        sourceControlProfiles: { [id]: { kind: "bitbucket", label: "Work", token: "fixture" } },
+        sourceControlProfileIds: { "bitbucket:site": id },
+      });
+      assert.equal((yield* forge.acting(input)).profileLabel, "Work");
+      yield* settings.updateSettings({ sourceControlProfiles: { [id]: null } });
+      assert.equal((yield* forge.acting(input)).apiCredential, "blocked");
+    }),
+  );
+
+  it.effect("keeps a machine-only sign-in out of portable host assignments", () =>
+    Effect.gen(function* () {
+      const store = yield* AccountStore.AccountStore;
+      const forge = yield* ForgeAccounts.ForgeAccounts;
+      const settings = yield* ServerSettingsService;
+      const host = "gitlab.local.example";
+      const first = yield* store.add({ kind: "gitlab", host });
+      yield* store.update({ id: first.id, scope: "this_machine" });
+      yield* forge.signInWithToken(first.id, Redacted.make("glpat-local"));
+      const saved = yield* settings.getSettings;
+      assert.strictEqual(saved.localForgeHostAccounts[host], first.id);
+      assert.isUndefined(saved.forgeHostAccounts[host]);
+    }),
+  );
   it.effect("makes the first account signed in on a host its default, and keeps it", () =>
     Effect.gen(function* () {
       const store = yield* AccountStore.AccountStore;

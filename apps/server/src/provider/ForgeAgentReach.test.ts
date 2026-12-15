@@ -88,6 +88,16 @@ describe("forgeAgentEnvironment", () => {
     assert.isUndefined(env.GIT_CONFIG_COUNT);
   });
 
+  it("keeps machine CLI resolution when only Origin supplies a Git helper", () => {
+    const env = forgeAgentEnvironment(HOST_ENVIRONMENT, {
+      binDirectory: BIN,
+      configDirectories: {},
+      gitConfig: [["credential.https://origin.cursor.com.helper", "!profile-helper"]],
+    });
+    assert.strictEqual(env.PATH, HOST_ENVIRONMENT.PATH);
+    assert.strictEqual(env.GH_TOKEN, HOST_ENVIRONMENT.GH_TOKEN);
+    assert.strictEqual(env.GIT_CONFIG_VALUE_1, "!profile-helper");
+  });
   it("leaves the environment as it is when nothing is bound", () => {
     const env = forgeAgentEnvironment(HOST_ENVIRONMENT, {
       binDirectory: BIN,
@@ -159,12 +169,17 @@ const layerAccounts = (changes: Stream.Stream<ReadonlyArray<AccountRecord>>) =>
 const layerReach = (
   bound: AccountId | null,
   options: {
+    readonly blocked?: boolean;
+    readonly secondaryBlocked?: boolean;
+    readonly secondaryAssigned?: boolean;
+    readonly noPrimaryLogin?: boolean;
+    readonly customHost?: string;
     readonly tool?: ManagedCliTool;
     readonly changes?: Stream.Stream<ReadonlyArray<AccountRecord>>;
   } = {},
 ) => {
   const boundTool = options.tool ?? "gh";
-  const boundHost = ForgeProfiles.DEFAULT_FORGE_HOSTS[boundTool];
+  const boundHost = options.customHost ?? ForgeProfiles.DEFAULT_FORGE_HOSTS[boundTool];
   return ForgeAgentReach.layer.pipe(
     Layer.provide(
       Layer.effect(
@@ -175,28 +190,51 @@ const layerReach = (
           return ForgeProfiles.ForgeProfiles.of({
             bind: (tool) =>
               Effect.succeed(
-                bound !== null && tool === boundTool
+                options.blocked && tool === boundTool
                   ? {
-                      kind: "account",
+                      kind: "none",
                       host: boundHost,
-                      accountId: bound,
-                      profile: ForgeProfiles.forgeProfile(path, stateDir, bound),
-                      ownLogin: true,
+                      blocked: true,
+                      profile: ForgeProfiles.forgeNoLoginProfile(path, stateDir),
                     }
-                  : { kind: "own", host: tool === "gh" ? "github.com" : "gitlab.com" },
+                  : bound !== null && !options.secondaryAssigned && tool === boundTool
+                    ? {
+                        kind: "account",
+                        host: boundHost,
+                        accountId: bound,
+                        profile: ForgeProfiles.forgeProfile(path, stateDir, bound),
+                        ownLogin: true,
+                      }
+                    : options.noPrimaryLogin && tool === boundTool
+                      ? {
+                          kind: "none",
+                          host: ForgeProfiles.DEFAULT_FORGE_HOSTS[tool],
+                          profile: ForgeProfiles.forgeNoLoginProfile(path, stateDir),
+                        }
+                      : { kind: "own", host: tool === "gh" ? "github.com" : "gitlab.com" },
               ),
             boundHosts: () =>
               Effect.succeed(
-                bound === null
-                  ? []
-                  : [
+                options.blocked || options.secondaryBlocked
+                  ? [
                       {
                         host: boundHost,
-                        tool: boundTool,
-                        accountId: bound,
-                        profile: ForgeProfiles.forgeProfile(path, stateDir, bound),
+                        tool: null,
+                        blockedTool: boundTool,
+                        accountId: null,
+                        profile: ForgeProfiles.forgeNoLoginProfile(path, stateDir),
                       },
-                    ],
+                    ]
+                  : bound === null
+                    ? []
+                    : [
+                        {
+                          host: boundHost,
+                          tool: boundTool,
+                          accountId: bound,
+                          profile: ForgeProfiles.forgeProfile(path, stateDir, bound),
+                        },
+                      ],
               ),
           });
         }),
@@ -229,6 +267,8 @@ describe("ForgeAgentReach.layer", () => {
       const bin = path.join(stateDir, "forge-bin");
       const agent = ForgeProfiles.forgeAgentProfile(path, stateDir, ACCOUNT);
       assert.strictEqual(env.PATH, `${bin}:/usr/local/bin:/usr/bin:/bin`);
+      assert.strictEqual(env.NOLI_GLAB_MACHINE_PATH, HOST_ENVIRONMENT.PATH);
+      assert.isUndefined(env.NOLI_GH_MACHINE_PATH);
       assert.isTrue(yield* fs.exists(path.join(bin, "gh")));
       assert.strictEqual(env.GH_CONFIG_DIR, agent.gh);
       for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"]) {
@@ -246,6 +286,95 @@ describe("ForgeAgentReach.layer", () => {
     }).pipe(Effect.provide(layerReach(ACCOUNT))),
   );
 
+  it.effect.each(["none", "own"])(
+    "guards a managed secondary GitLab host with primary binding %s",
+    (primary) =>
+      Effect.gen(function* () {
+        yield* saveForgeCredential(GITLAB_ACCOUNT, {
+          ...GITLAB_RECORD,
+          account: { ...GITLAB_RECORD.account, host: "gitlab.example.test" },
+        });
+        const reach = yield* ForgeAgentReach.ForgeAgentReach;
+        const env = yield* reach.environment("/work/repo", HOST_ENVIRONMENT);
+        assert.strictEqual(env.NOLI_GLAB_DEFAULT_HOST, "gitlab.com");
+        assert.strictEqual(env.NOLI_GLAB_DENIED_HOSTS, "gitlab.example.test");
+        assert.strictEqual(env.GITLAB_TOKEN, HOST_ENVIRONMENT.GITLAB_TOKEN);
+        assert.include(env.PATH, "/forge-bin:");
+        assert.include(env.GIT_CONFIG_VALUE_2, "NOLI_GLAB_DENIED_HOSTS");
+        assert.include(env.GIT_CONFIG_VALUE_2, GITLAB_ACCOUNT + "/agent/glab");
+      }).pipe(
+        Effect.provide(
+          layerReach(GITLAB_ACCOUNT, {
+            secondaryAssigned: true,
+            noPrimaryLogin: primary === "none",
+            tool: "glab",
+            customHost: "gitlab.example.test",
+          }),
+        ),
+      ),
+  );
+
+  it.effect("pausing a self-hosted GitLab host leaves GitHub machine credentials alone", () =>
+    Effect.gen(function* () {
+      const reach = yield* ForgeAgentReach.ForgeAgentReach;
+      const env = yield* reach.environment("/work/repo", HOST_ENVIRONMENT);
+      assert.include(env.PATH, "/forge-bin:");
+      assert.strictEqual(env.GH_TOKEN, HOST_ENVIRONMENT.GH_TOKEN);
+      assert.strictEqual(env.GITLAB_TOKEN, HOST_ENVIRONMENT.GITLAB_TOKEN);
+      assert.strictEqual(env.NOLI_GLAB_DENIED_HOSTS, "gitlab.example.test");
+      assert.strictEqual(env.GH_CONFIG_DIR, HOST_ENVIRONMENT.GH_CONFIG_DIR);
+    }).pipe(
+      Effect.provide(
+        layerReach(null, {
+          secondaryBlocked: true,
+          tool: "glab",
+          customHost: "gitlab.example.test",
+        }),
+      ),
+    ),
+  );
+  it.effect("allows github.com while an enterprise host is paused", () =>
+    Effect.gen(function* () {
+      const reach = yield* ForgeAgentReach.ForgeAgentReach;
+      const env = yield* reach.environment("/work/repo", HOST_ENVIRONMENT);
+      assert.equal(env.NOLI_GH_DEFAULT_HOST, "github.com");
+      assert.equal(env.NOLI_GH_DENIED_HOSTS, "company.example.test");
+      assert.equal(env.GH_TOKEN, HOST_ENVIRONMENT.GH_TOKEN);
+      assert.equal(env.GH_CONFIG_DIR, HOST_ENVIRONMENT.GH_CONFIG_DIR);
+      assert.equal(env.GIT_CONFIG_KEY_1, "credential.https://company.example.test.helper");
+      assert.equal(env.GIT_CONFIG_VALUE_1, "");
+    }).pipe(
+      Effect.provide(
+        layerReach(null, { secondaryBlocked: true, customHost: "company.example.test" }),
+      ),
+    ),
+  );
+  it.effect("isolates a blocked secondary GitHub host in a different checkout", () =>
+    Effect.gen(function* () {
+      const reach = yield* ForgeAgentReach.ForgeAgentReach;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const env = yield* reach.environment("/another/repo", HOST_ENVIRONMENT);
+      assert.isUndefined(env.GH_TOKEN);
+      assert.isUndefined(env.GITHUB_TOKEN);
+      assert.strictEqual(env.GH_CONFIG_DIR, ForgeProfiles.forgeNoLoginProfile(path, stateDir).gh);
+    }).pipe(Effect.provide(layerReach(null, { secondaryBlocked: true }))),
+  );
+  it.effect("a blocked host clears the inherited helper and isolates its CLI", () =>
+    Effect.gen(function* () {
+      const reach = yield* ForgeAgentReach.ForgeAgentReach;
+      const path = yield* Path.Path;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const env = yield* reach.environment("/work/repo", HOST_ENVIRONMENT);
+      assert.isUndefined(env.GH_TOKEN);
+      assert.isUndefined(env.GITHUB_TOKEN);
+      assert.isUndefined(env.GH_ENTERPRISE_TOKEN);
+      assert.strictEqual(env.GH_CONFIG_DIR, ForgeProfiles.forgeNoLoginProfile(path, stateDir).gh);
+      assert.strictEqual(env.GIT_CONFIG_KEY_1, "credential.https://github.com.helper");
+      assert.strictEqual(env.GIT_CONFIG_VALUE_1, "");
+      assert.strictEqual(env.GIT_CONFIG_COUNT, "2");
+    }).pipe(Effect.provide(layerReach(null, { blocked: true }))),
+  );
   it.effect("leaves a bound client signed out when its account has no credential here", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

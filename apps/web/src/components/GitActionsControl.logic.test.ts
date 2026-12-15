@@ -1,8 +1,12 @@
+import { SourceControlProviderKind } from "@noli/contracts";
+import * as Option from "effect/Option";
 import { type VcsStatusResult } from "@noli/contracts";
 import { resolveAutoFeatureBranchName } from "@noli/shared/git";
 import { assert, describe, it } from "vite-plus/test";
 import {
   buildMenuItems,
+  getPublishProviderReadiness,
+  isReviewedDestinationCurrent,
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
   resolveLiveThreadBranchUpdate,
@@ -224,4 +228,53 @@ describe("resolveChangesTotals", () => {
       { insertions: 7, deletions: 2, baseRef: null, breakdown: null },
     );
   });
+});
+
+it("shows an actionable publishing problem before asking for a fresh confirmation", () => {
+  const provider = SourceControlProviderKind.make("gitlab");
+  const item = {
+    kind: provider,
+    label: "GitLab",
+    status: "available" as const,
+    version: Option.none<string>(),
+    installHint: "Install glab",
+    detail: Option.none<string>(),
+    auth: {
+      status: "unauthenticated" as const,
+      host: Option.some("gitlab.com"),
+      account: Option.none<string>(),
+      detail: Option.some("Host access paused"),
+    },
+  };
+  const input = { provider, scopedDiscovery: true };
+  assert.deepEqual(getPublishProviderReadiness({ ...input, sourceControlProviders: [item] }), {
+    ready: false,
+    hint: "Host access paused",
+  });
+  assert.deepEqual(
+    getPublishProviderReadiness({
+      ...input,
+      sourceControlProviders: [{ ...item, status: "missing" }],
+    }),
+    { ready: false, hint: "Install glab" },
+  );
+  const ready = {
+    ...item,
+    auth: { ...item.auth, status: "authenticated" as const, detail: Option.none<string>() },
+  };
+  const reviewed = { ...ready, publishRevision: "fresh" };
+  const destinations = [reviewed, { ...reviewed, kind: SourceControlProviderKind.make("github") }];
+  assert.isTrue(isReviewedDestinationCurrent(reviewed, destinations, true));
+  assert.isFalse(isReviewedDestinationCurrent(reviewed, destinations, false));
+  assert.isFalse(isReviewedDestinationCurrent(reviewed, destinations.slice(1), true));
+  assert.isFalse(
+    isReviewedDestinationCurrent(reviewed, [{ ...reviewed, publishRevision: "changed" }], true),
+  );
+  assert.isFalse(getPublishProviderReadiness({ ...input, sourceControlProviders: [ready] }).ready);
+  assert.isTrue(
+    getPublishProviderReadiness({
+      ...input,
+      sourceControlProviders: [{ ...ready, publishRevision: "fresh" }],
+    }).ready,
+  );
 });

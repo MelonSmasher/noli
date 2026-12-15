@@ -100,10 +100,15 @@ export class GitHubNotSignedInError extends Schema.TaggedError<GitHubNotSignedIn
     host: Schema.String,
     account: Schema.optional(Schema.String),
     /** No account is bound to the host and this machine's own login is off. */
+    blocked: Schema.optional(Schema.Boolean),
+    blockedDetail: Schema.optional(Schema.String),
     noAccount: Schema.optional(Schema.Boolean),
   },
 ) {
   override get message(): string {
+    if (this.blockedDetail) return this.blockedDetail;
+    if (this.blocked)
+      return "GitHub host access is paused or the assigned account is unavailable. Check Source control in Settings.";
     if (this.noAccount === true) {
       return `No GitHub account for ${this.host}: add one in ${SETTINGS}, or turn on "Use this machine's own gh and glab login" there.`;
     }
@@ -147,6 +152,11 @@ export type GitHubCredentialUnavailableError =
   | GitHubCliFailedError
   | GitHubCliTimeoutError
   | SettingsSecretUnresolvedError;
+
+/** A publish confirmation must observe an external gh account switch even with a warm cache. */
+export const refreshGitHubLogin = Context.Reference<boolean>("noli/github/refreshLogin", {
+  defaultValue: () => false,
+});
 
 export class GitHubCredentials extends Context.Service<
   GitHubCredentials,
@@ -214,6 +224,7 @@ export const make = Effect.gen(function* () {
     process
       .run({
         operation: "GitHubCredentials.get",
+        machineLoginHost: host,
         command: "gh",
         args: [
           "auth",
@@ -259,6 +270,7 @@ export const make = Effect.gen(function* () {
     process
       .run({
         operation: "GitHubCredentials.activeAccount",
+        machineLoginHost: host,
         command: "gh",
         args: ["config", "get", "user", "--host", host],
         cwd: workingDirectory,
@@ -367,6 +379,12 @@ export const make = Effect.gen(function* () {
       return yield* new GitHubHostDisabledError({ host });
     }
     const login = yield* cli.login("gh", host, checkout ?? undefined);
+    if (login.kind === "blocked")
+      return yield* new GitHubNotSignedInError({
+        host,
+        blocked: true,
+        blockedDetail: login.detail,
+      });
     if (login.kind === "account") {
       const token = Redacted.value(login.token);
       return {
@@ -402,7 +420,8 @@ export const make = Effect.gen(function* () {
       const { host, ownLogin, credential } = yield* ranked(rawHost, checkout);
       if (Option.isSome(credential)) return credential.value;
       if (!ownLogin) return yield* new GitHubNotSignedInError({ host, noAccount: true });
-      return yield* Cache.get(cache, cacheKey(host, (yield* hostChoice(host))?.account));
+      const key = cacheKey(host, (yield* hostChoice(host))?.account);
+      return yield* (yield* refreshGitHubLogin) ? Cache.refresh(cache, key) : Cache.get(cache, key);
     }),
     fingerprint: fingerprintOf,
     invalidate: Effect.fn("GitHubCredentials.invalidate")(function (rawHost) {

@@ -1,3 +1,4 @@
+import * as ProfileSettings from "../../../serverSettings.ts";
 import {
   EnvironmentId,
   IssueTrackerKind,
@@ -256,6 +257,7 @@ describe("issue toolkit handlers", () => {
           ),
       };
       const issueLayer = IssueService.layer.pipe(
+        Layer.provide(ProfileSettings.layerTest().pipe(Layer.orDie)),
         Layer.provide(
           Layer.mergeAll(
             projectLayer,
@@ -310,6 +312,7 @@ describe("issue toolkit handlers", () => {
           ),
       };
       const issueLayer = IssueService.layer.pipe(
+        Layer.provide(ProfileSettings.layerTest().pipe(Layer.orDie)),
         Layer.provide(
           Layer.mergeAll(
             projectLayer,

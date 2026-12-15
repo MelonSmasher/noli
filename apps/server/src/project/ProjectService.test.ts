@@ -7,6 +7,7 @@ import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AccountId,
   CommandId,
   type Project,
   ProjectId,
@@ -386,11 +387,26 @@ it.layer(layerTest)("ProjectService", (it) => {
         [projectId],
       );
 
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const profile = "00000000-0000-4000-8000-000000000001";
+      const account = AccountId.make("2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d");
+      yield* settings.updateSettings({
+        sourceControlProfiles: {
+          [profile]: { kind: "bitbucket", label: "Work", token: "work-token" },
+        },
+        sourceControlProfileIds: { bitbucket: profile, ["bitbucket:" + projectId]: profile },
+        localForgeHostAccounts: { "github.com": account },
+        projectSettingsOverrides: { [projectId]: { forgeHostAccounts: { "github.com": account } } },
+      });
       const deleted = yield* service.delete({
         commandId: CommandId.make("command:project:delete"),
         projectId,
       });
       assert.isNotNull(deleted.deletedAt);
+      const remaining = yield* settings.getSettings;
+      assert.deepEqual(remaining.sourceControlProfileIds, { bitbucket: profile });
+      assert.isUndefined(remaining.projectSettingsOverrides[projectId]?.forgeHostAccounts);
+      assert.deepEqual(remaining.localForgeHostAccounts, { "github.com": account });
       assert.isTrue(Option.isNone(yield* service.getById(projectId)));
       assert.isTrue(Option.isSome(yield* service.getById(projectId, { includeDeleted: true })));
       assert.deepEqual((yield* service.snapshot).projects, []);

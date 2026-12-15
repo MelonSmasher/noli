@@ -63,6 +63,8 @@ export const ManagedToolProvenance = Schema.Struct({
   executable: Schema.String,
   /** SHA-256 of the executable as installed. */
   sha256: Schema.String,
+  bunSha256: Schema.optionalKey(Schema.String),
+  scriptSha256: Schema.optionalKey(Schema.String),
 });
 export type ManagedToolProvenance = typeof ManagedToolProvenance.Type;
 
@@ -211,6 +213,8 @@ export interface ManagedToolInstallPlan {
   readonly redirects: ManagedToolRedirects;
   readonly digest: ManagedToolDigest;
   readonly maxBytes: number;
+  /** GitCafe needs a private Bun runtime, verified separately from the CLI tarball. */
+  readonly bun?: { readonly url: string; readonly digest: ManagedToolDigest };
   /**
    * An archive whose entries sit below the single top-level folder `top` (null: at the archive
    * root), or the executable itself.
@@ -332,6 +336,8 @@ function validRelease(tool: string, release: ManagedToolProvenance): boolean {
     release.release.startsWith(prefix) &&
     UUID_V4.test(release.release.slice(prefix.length)) &&
     safeRelative(release.executable) &&
+    (tool !== "cafe" ||
+      (SHA256_HEX.test(release.bunSha256 ?? "") && SHA256_HEX.test(release.scriptSha256 ?? ""))) &&
     SHA256_HEX.test(release.sha256)
   );
 }
@@ -498,32 +504,47 @@ const make = Effect.gen(function* () {
 
   /** Noli's `VerifiedExecutable`: rehashes only when the file's stamp changed. */
   async function intact(tool: string, release: ManagedToolProvenance): Promise<boolean> {
+    if (
+      tool === "cafe" &&
+      (!(await intactFile(tool, release, "runtime/package/bin/bun", release.bunSha256!)) ||
+        !(await intactFile(tool, release, "package/cafe.js", release.scriptSha256!, false)))
+    )
+      return false;
+    return intactFile(tool, release, release.executable, release.sha256);
+  }
+  async function intactFile(
+    tool: string,
+    release: ManagedToolProvenance,
+    relative: string,
+    expected: string,
+    executable = true,
+  ) {
     const directory = releaseDir(tool, release.release);
-    const parts = ["files", ...release.executable.split("/")];
+    const parts = ["files", ...relative.split("/")];
     let current = directory;
     for (const part of parts.slice(0, -1)) {
       current = NodePath.join(current, part);
       if (!(await isRealDirectory(current))) return false;
     }
-    const path = executablePath(tool, release);
+    const path = NodePath.join(directory, ...parts);
     const before = await lstatOrNull(path);
     if (before === null || !before.isFile() || before.size === 0) return false;
-    if (platform !== "win32" && (before.mode & 0o100) === 0) return false;
+    if (executable && platform !== "win32" && (before.mode & 0o100) === 0) return false;
     const stamp = stampOf(before);
     const known = verified.get(path);
-    if (known !== undefined && known.sha256 === release.sha256 && sameStamp(known.stamp, stamp)) {
+    if (known !== undefined && known.sha256 === expected && sameStamp(known.stamp, stamp)) {
       verified.delete(path);
       verified.set(path, known);
       return true;
     }
     const digest = await hashFile(path).catch(() => null);
     const after = await lstatOrNull(path);
-    if (digest !== release.sha256 || after === null || !sameStamp(stamp, stampOf(after))) {
+    if (digest !== expected || after === null || !sameStamp(stamp, stampOf(after))) {
       return false;
     }
     verified.delete(path);
     if (verified.size >= VERIFIED_LIMIT) verified.delete(verified.keys().next().value!);
-    verified.set(path, { sha256: release.sha256, stamp });
+    verified.set(path, { sha256: expected, stamp });
     return true;
   }
 
@@ -713,6 +734,16 @@ const make = Effect.gen(function* () {
       destination: payload,
     });
 
+    const runtime = NodePath.join(staging, "runtime.tar.gz");
+    if (plan.bun)
+      yield* downloadManagedTool({
+        feed: plan.feed,
+        url: plan.bun.url,
+        redirects: "none",
+        digest: plan.bun.digest,
+        maxBytes: plan.maxBytes,
+        destination: runtime,
+      });
     yield* phase("installing");
     if (plan.payload._tag === "Archive") {
       const { format, top } = plan.payload;
@@ -721,7 +752,14 @@ const make = Effect.gen(function* () {
         try: () =>
           format === "zip"
             ? extractUpdateZip(payload, files, acceptTop, STRICT_ARCHIVE_LIMITS)
-            : extractUpdateArchive(payload, files, acceptTop, STRICT_ARCHIVE_LIMITS),
+            : extractUpdateArchive(
+                payload,
+                files,
+                acceptTop,
+                tool === "origin"
+                  ? { ...STRICT_ARCHIVE_LIMITS, omitHardLink: { name: "co", target: "origin" } }
+                  : STRICT_ARCHIVE_LIMITS,
+              ),
         catch: (cause) =>
           new ManagedToolPackageError({
             tool,
@@ -738,6 +776,28 @@ const make = Effect.gen(function* () {
       });
     }
 
+    const runtimeHashes = plan.bun
+      ? yield* attempt(tool, "stage", async () => {
+          const directory = NodePath.join(files, "runtime");
+          await NodeFSP.mkdir(directory, { mode: 0o700 });
+          await extractUpdateArchive(
+            runtime,
+            directory,
+            (name) => name === "package",
+            STRICT_ARCHIVE_LIMITS,
+          );
+          await NodeFSP.rm(runtime);
+          const bun = NodePath.join(directory, "package", "bin", "bun");
+          await NodeFSP.chmod(bun, 0o700);
+          const script = NodePath.join(files, "package", "cafe.js");
+          await NodeFSP.writeFile(
+            executable,
+            '#!/bin/sh\nbase="${0%/*}"\nexec "$base/../runtime/package/bin/bun" "$base/cafe.js" "$@"\n',
+            { flag: "wx", mode: 0o700 },
+          );
+          return { bunSha256: await hashFile(bun), scriptSha256: await hashFile(script) };
+        })
+      : {};
     const sha256 = yield* attempt(tool, "stage", async () => {
       const stat = await lstatOrNull(executable);
       if (stat === null || !stat.isFile() || stat.size === 0) return null;
@@ -786,6 +846,7 @@ const make = Effect.gen(function* () {
       digest: formatDigest(plan.digest),
       offerId: plan.offerId,
       executable: plan.executable,
+      ...runtimeHashes,
       sha256,
     };
     yield* attempt(tool, "stage", async () => {
@@ -811,7 +872,12 @@ const make = Effect.gen(function* () {
         stat !== null &&
         stat.isFile() &&
         (platform === "win32" || (stat.mode & 0o100) !== 0) &&
-        (await hashFile(executable)) === sha256
+        (await hashFile(executable)) === sha256 &&
+        (!plan.bun ||
+          ((await hashFile(NodePath.join(files, "package", "cafe.js"))) ===
+            provenance.scriptSha256 &&
+            (await hashFile(NodePath.join(files, "runtime", "package", "bin", "bun"))) ===
+              provenance.bunSha256))
       );
     });
     if (!unchanged) {

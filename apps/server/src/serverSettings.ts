@@ -1,4 +1,16 @@
+import { defaultForgeAccount } from "./sourceControl/accountRouting.ts";
 import {
+  writeProvider,
+  writeRevision,
+  forgeScopePatch,
+  profileHome,
+  credentialFields,
+  validProfileBindings,
+} from "./sourceControl/profileEnvironment.ts";
+import {
+  type AccountId,
+  type AccountRecord,
+  type AccountScope,
   DEFAULT_SERVER_SETTINGS,
   type McpServerName,
   type McpServerProjectOverride,
@@ -18,6 +30,7 @@ import {
   ResponseStreamingMode,
   ServerSettings,
   ServerSettingsError,
+  type SourceControlLoginKind,
   type ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
@@ -44,6 +57,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Semaphore from "effect/Semaphore";
+import * as Queue from "effect/Queue";
+
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -358,6 +373,48 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+type ForgeAssignmentChange =
+  | { localIds: ReadonlySet<AccountId> }
+  | { host: string; id: AccountId; scope: AccountScope };
+
+function reconcileForgeAssignments(current: ServerSettings, change: ForgeAssignmentChange) {
+  if ("localIds" in change) {
+    const patch = forgeScopePatch(current, change.localIds);
+    return patch ? applyServerSettingsPatch(current, patch) : current;
+  }
+  const { host, id, scope } = change;
+  if (defaultForgeAccount(current, host) !== undefined) return current;
+  return applyServerSettingsPatch(
+    current,
+    scope === "this_machine"
+      ? { localForgeHostAccounts: { [host]: id } }
+      : { forgeHostAccounts: { [host]: id } },
+  );
+}
+
+export interface CredentialState {
+  readonly subscribeChanges: Effect.Effect<Stream.Stream<void>, never, Scope.Scope>;
+  readonly profileSessions: {
+    readonly active: Effect.Effect<ReadonlySet<string>>;
+    readonly register: (
+      sessions: Effect.Effect<ReadonlySet<string>>,
+    ) => Effect.Effect<void, never, Scope.Scope>;
+    withOpening: <A, E, R>(id: string, open: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  };
+  readonly credentialEpoch: (kind?: string) => number;
+}
+
+function applySettingsEdit(
+  current: ServerSettings,
+  patch: ServerSettingsPatch,
+  options: Parameters<ServerSettingsService["Service"]["updateSettings"]>[1],
+) {
+  const accounts = patch.allowUsageFor?.length ? options?.usageAccounts : undefined;
+  return Effect.map(accounts ?? Effect.undefined, (list) =>
+    applyServerSettingsPatch(current, patch, list),
+  );
+}
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -370,10 +427,18 @@ export class ServerSettingsService extends Context.Service<
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    readonly reconcileForgeAssignments: (
+      change: ForgeAssignmentChange,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
     /** `scope` places replicated settings explicitly: on this machine, or on every machine. */
     readonly updateSettings: (
       patch: ServerSettingsPatch,
-      options?: { readonly scope?: "machine" | "fleet" },
+      options?: {
+        readonly scope?: "machine" | "fleet";
+        readonly usageAccounts?: Effect.Effect<
+          ReadonlyArray<Pick<AccountRecord, "kind" | "id" | "enabled">>
+        >;
+      },
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly updateProviderInstance: (
@@ -394,6 +459,13 @@ export class ServerSettingsService extends Context.Service<
 
     readonly streamChanges: Stream.Stream<ServerSettings>;
 
+    readonly credentialSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly credentialState: Effect.Effect<CredentialState>;
+    readonly notifyMachineLogin: (kind: SourceControlLoginKind) => Effect.Effect<void>;
+    readonly notifyProfileLogin: (id: string) => Effect.Effect<void>;
+    readonly notifyForgeLogins: (
+      providers: readonly ("github" | "gitlab")[],
+    ) => Effect.Effect<void>;
     /** Subscribe before reading a snapshot to retain changes before lazy stream startup. */
     readonly subscribeChanges: Effect.Effect<Stream.Stream<ServerSettings>, never, Scope.Scope>;
   }
@@ -404,7 +476,123 @@ export class ServerSettingsService extends Context.Service<
   ) => layerTest(overrides, managedPolicy);
 }
 
-const makeTest = Effect.fn("serverSettings.makeTest")(function* (
+const makeCredentialState = Effect.fn("ServerSettings.makeCredentialState")(function* (
+  writeSemaphore: Semaphore.Semaphore,
+) {
+  const sourceControlLogins = yield* PubSub.sliding<void>({ capacity: 1 });
+  const retiring = new Set<string>();
+  const opening = new Map<string, number>();
+  const readers = new Set<Effect.Effect<ReadonlySet<string>>>();
+  const profileSessions: CredentialState["profileSessions"] = {
+    active: Effect.suspend(() =>
+      Effect.all([...readers]).pipe(
+        Effect.map((groups) => new Set(groups.flatMap((group) => [...group]))),
+      ),
+    ),
+    register: (sessions) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          readers.add(sessions);
+        }),
+        () =>
+          Effect.sync(() => {
+            readers.delete(sessions);
+          }),
+      ),
+    // The reservation and retirement check must be synchronous. Only a conflicting
+    // removal needs to settle before the caller can revalidate the profile.
+    withOpening: (id, open) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          opening.set(id, (opening.get(id) ?? 0) + 1);
+          return retiring.has(id);
+        }),
+        (wait) => (wait ? Effect.andThen(writeSemaphore.withPermits(1)(Effect.void), open) : open),
+        () =>
+          Effect.sync(() => {
+            const left = (opening.get(id) ?? 1) - 1;
+            if (left) opening.set(id, left);
+            else opening.delete(id);
+          }),
+      ),
+  };
+  let epoch = 0;
+  const revisions = new Map<string, number>();
+  const revisionOf = (kind?: string) =>
+    kind === undefined
+      ? epoch
+      : Math.max(
+          revisions.get(kind) ?? 0,
+          kind === "github" || kind === "gitlab" ? (revisions.get("forge") ?? 0) : 0,
+        );
+  const bumpCredentials = (kinds: readonly string[]) =>
+    Effect.suspend(() => {
+      epoch++;
+      for (const kind of kinds) revisions.set(kind, epoch);
+      return PubSub.publish(sourceControlLogins, undefined).pipe(Effect.asVoid);
+    });
+  let previousCredentials: ReturnType<typeof credentialFields> | undefined;
+  const onSettingsChange = Effect.fn("ServerSettings.onSettingsChange")(function* (
+    settings: ServerSettings,
+  ) {
+    const next = credentialFields(settings);
+    const changed = Array.from(
+      new Set([...next.keys(), ...(previousCredentials?.keys() ?? [])]),
+    ).filter((kind) => !Equal.equals(previousCredentials?.get(kind), next.get(kind)));
+    previousCredentials = next;
+    if (changed.length) yield* bumpCredentials(changed);
+  });
+  return {
+    retiring,
+    opening,
+    profileSessions,
+    onSettingsChange,
+    initialize: (settings: ServerSettings) => {
+      previousCredentials ??= credentialFields(settings);
+    },
+    service: (
+      trusted: ServerSettingsService["Service"]["credentialSettings"],
+      settingsPath: string,
+    ) => ({
+      credentialSettings: trusted.pipe(
+        Effect.flatMap((settings) =>
+          Effect.flatMap(Effect.all([writeRevision, writeProvider]), ([revision, kind]) =>
+            revision === undefined || revision >= revisionOf(kind)
+              ? Effect.succeed(settings)
+              : Effect.fail(
+                  new ServerSettingsError({
+                    settingsPath,
+                    operation: "read-file",
+                    cause: new Error(
+                      "Source control credentials changed during this operation. Retry the write.",
+                    ),
+                  }),
+                ),
+          ),
+        ),
+      ),
+      credentialState: Effect.succeed({
+        subscribeChanges: PubSub.subscribe(sourceControlLogins).pipe(
+          Effect.map((changes) => Stream.fromSubscription(changes)),
+        ),
+        profileSessions,
+        credentialEpoch: revisionOf,
+      }),
+      notifyForgeLogins: bumpCredentials,
+      notifyMachineLogin: (kind: SourceControlLoginKind) => bumpCredentials([kind]),
+      notifyProfileLogin: (id: string) =>
+        trusted.pipe(
+          Effect.flatMap((settings) => {
+            const profile = settings.sourceControlProfiles[id];
+            return profile ? bumpCredentials([profile.kind]) : Effect.void;
+          }),
+          Effect.catch(() => Effect.logWarning("Could not refresh profile login")),
+        ),
+    }),
+  };
+});
+
+export const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
 ) {
@@ -424,6 +612,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
+  const credentials = yield* makeCredentialState(writeSemaphore);
+  credentials.initialize(initialSettings);
   const updateTestSettings = (
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
@@ -432,6 +622,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.flatMap(update),
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
+        Effect.tap(credentials.onSettingsChange),
         Effect.map(resolveTextGenerationProvider),
       ),
     );
@@ -441,10 +632,11 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
-    updateSettings: (patch) =>
-      updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
-      ),
+    ...credentials.service(getSettings, "test settings"),
+    reconcileForgeAssignments: (change) =>
+      updateTestSettings((current) => Effect.succeed(reconcileForgeAssignments(current, change))),
+    updateSettings: (patch, options = {}) =>
+      updateTestSettings((currentSettings) => applySettingsEdit(currentSettings, patch, options)),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
@@ -945,7 +1137,7 @@ function foldLegacyProjectSettings(
 }
 
 const make = Effect.gen(function* () {
-  const { settingsPath } = yield* ServerConfig.ServerConfig;
+  const { settingsPath, stateDir } = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const secretStore = yield* ServerSecretStore.ServerSecretStore;
@@ -968,14 +1160,77 @@ const make = Effect.gen(function* () {
     );
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
+  const credentials = yield* makeCredentialState(writeSemaphore);
+  const { retiring, opening, profileSessions } = credentials;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const startedRef = yield* Ref.make(false);
   const startedDeferred = yield* Deferred.make<void, ServerSettingsError>();
   const watcherScope = yield* Scope.make("sequential");
   yield* Effect.addFinalizer(() => Scope.close(watcherScope, Exit.void));
 
-  const emitChange = (settings: ServerSettings) =>
-    PubSub.publish(changesPubSub, settings).pipe(Effect.asVoid);
+  const cleanup = yield* Queue.bounded<string>(64);
+  yield* Effect.forever(
+    Queue.take(cleanup).pipe(
+      Effect.flatMap((home) =>
+        fs
+          .remove(home, { recursive: true, force: true })
+          .pipe(
+            Effect.catch(() =>
+              Effect.logWarning("Could not remove a retired source control CLI profile"),
+            ),
+          ),
+      ),
+    ),
+  ).pipe(Effect.forkIn(watcherScope));
+  const profileDir = pathService.join(stateDir, "source-control-profiles");
+  // A crash can leave the home detached before the settings write commits. Only
+  // the committed settings can distinguish rollback from pending cleanup.
+  const resumeCleanup = Effect.fn("ServerSettings.resumeProfileCleanup")(
+    function* (settings: ServerSettings) {
+      const pending: string[] = [];
+      const entries = yield* fs.readDirectory(profileDir).pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.succeed([]),
+        ),
+      );
+      for (const entry of entries) {
+        if (!entry.endsWith(".retiring")) {
+          // A command still exiting during removal can recreate its old home.
+          const orphan = profileHome(pathService, stateDir, entry);
+          if (orphan && !settings.sourceControlProfiles[entry]) {
+            const retired = orphan + ".retiring";
+            if (yield* fs.exists(retired)) pending.push(orphan);
+            else {
+              yield* fs.rename(orphan, retired);
+              pending.push(retired);
+            }
+          }
+          continue;
+        }
+        const id = entry.slice(0, -".retiring".length);
+        const home = profileHome(pathService, stateDir, id);
+        if (!home) continue;
+        const detached = home + ".retiring";
+        if (!settings.sourceControlProfiles[id]) pending.push(detached);
+        else if (!(yield* fs.exists(home))) yield* fs.rename(detached, home);
+        else
+          yield* Effect.logWarning(
+            "Could not restore a source control profile because its directory already exists",
+          );
+      }
+      yield* Effect.forEach(pending, (dir) => Queue.offer(cleanup, dir), { discard: true }).pipe(
+        Effect.forkIn(watcherScope),
+      );
+    },
+    Effect.catch(() =>
+      Effect.logWarning("Could not reconcile interrupted source control profile removal"),
+    ),
+  );
+  const emitChange = Effect.fn("ServerSettings.emitChange")(function* (settings: ServerSettings) {
+    yield* credentials.onSettingsChange(settings);
+    yield* PubSub.publish(changesPubSub, settings);
+  });
 
   const readConfigExists = fs.exists(settingsPath).pipe(
     Effect.mapError(
@@ -1218,9 +1473,7 @@ const make = Effect.gen(function* () {
     timeToLive: (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero),
   });
 
-  const getSettingsFromCache = Cache.get(settingsCache, cacheKey).pipe(
-    Effect.map((loaded) => loaded.settings),
-  );
+  const getSettingsFromCache = Cache.get(settingsCache, cacheKey);
   const reloadSettings = Cache.invalidate(settingsCache, cacheKey).pipe(
     Effect.andThen(Cache.get(settingsCache, cacheKey)),
   );
@@ -1286,11 +1539,21 @@ const make = Effect.gen(function* () {
   const bumpSecretWriteGeneration = Effect.sync(() => {
     secretWriteGeneration++;
   });
-  const getMaterializedSettings: Effect.Effect<ServerSettings, ServerSettingsError> =
+  // The UI can recover with defaults after a decode failure. A credential resolver
+  // must never interpret those defaults as permission to use a machine login.
+  const materialize = (trusted: boolean): Effect.Effect<ServerSettings, ServerSettingsError> =>
     Effect.suspend(() => {
       const generation = secretWriteGeneration;
       return Effect.all([getSettingsFromCache, readFleetSnapshot]).pipe(
-        Effect.flatMap(([source, fleet]) => {
+        Effect.flatMap(([{ settings: source, parseFailure }, fleet]) => {
+          if (trusted && Option.isSome(parseFailure))
+            return Effect.fail(
+              new ServerSettingsError({
+                settingsPath,
+                operation: "read-file",
+                cause: parseFailure.value,
+              }),
+            );
           if (materialized?.source === source && materialized.fleet === fleet) {
             return Effect.succeed(materialized.value);
           }
@@ -1298,10 +1561,11 @@ const make = Effect.gen(function* () {
             Effect.flatMap((settings) => {
               if (generation % 2 === 0 && generation === secretWriteGeneration) {
                 materialized = { source, fleet, value: toEffective(settings, fleet) };
+                credentials.initialize(materialized.value);
                 return Effect.succeed(materialized.value);
               }
-              return materialized === null
-                ? writeSemaphore.withPermits(1)(getMaterializedSettings)
+              return materialized === null || trusted
+                ? writeSemaphore.withPermits(1)(materialize(trusted))
                 : Effect.succeed(materialized.value);
             }),
           );
@@ -1309,6 +1573,7 @@ const make = Effect.gen(function* () {
       );
     });
 
+  const getMaterializedSettings = materialize(false);
   type SecretChange = {
     readonly secretName: string;
   } & (
@@ -1496,109 +1761,198 @@ const make = Effect.gen(function* () {
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
     scope?: "machine" | "fleet",
   ): Effect.Effect<ServerSettings, ServerSettingsError> =>
-    writeSemaphore.withPermits(1)(
-      Effect.gen(function* () {
-        const { settings: current, parseFailure } = yield* reloadSettings;
-        if (Option.isSome(parseFailure)) {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "read-file",
-            cause: parseFailure.value,
-          });
-        }
-        // An older client echoes a reference as the redacted marker; restore it before vetting so
-        // a removed provider's reference is cleared below rather than restored by persistence.
-        // Replicated values are edited as they show; the fleet journal takes them below.
-        const shown = FleetPolicy.applyPolicySnapshot(current, yield* readFleetSnapshot);
-        const updated = withoutRedirectedSecrets(
-          current,
-          withEchoedObservabilityUrls(
-            current,
-            withEchoedSecretReferences(current, yield* update(shown)),
-          ),
-        );
-        // Vet before secrets: a variable the policy hides from clients is not one they removed.
-        const vetted = managed.vetWrite(shown, yield* normalizeServerSettings(updated), patch);
-        if (vetted._tag === "Locked") {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "write-managed-setting",
-            managedSetting: vetted.path,
-            managedBy: managedPolicy?.organization,
-          });
-        }
-        const vettedProviders = managedProviders.vetWrite(current, vetted.settings);
-        if (vettedProviders._tag === "Locked") {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "write-managed-setting",
-            managedSetting: vettedProviders.path,
-            managedBy: managedPolicy?.organization,
-          });
-        }
-        if (vettedProviders._tag === "Disallowed") {
-          return yield* new ServerSettingsError({
-            settingsPath,
-            operation: "use-disallowed-provider",
-            providerInstanceId: vettedProviders.instanceId,
-            providerLabel: vettedProviders.label,
-            managedBy: managedPolicy?.organization,
-          });
-        }
-        const local = yield* fleetPolicy
-          .recordSettingsEdit({
-            before: shown,
-            after: vettedProviders.settings,
-            stored: current,
-            ...(scope === undefined ? {} : { scope, requested: Object.keys(patch) }),
-          })
-          .pipe(
-            Effect.mapError(
-              (cause) =>
-                new ServerSettingsError({
-                  settingsPath,
-                  operation: "write-fleet-setting",
-                  cause,
-                }),
-            ),
-          );
-        // After vetting, which can keep stored variables a policy hides from clients.
-        const persisted = yield* persistSettingsSecrets(
-          current,
-          withoutRemovedSecretProviderReferences(current, local),
-        );
-        const next = yield* normalizeServerSettings(persisted.settings);
-        const resolved = yield* Effect.uninterruptibleMask(() =>
-          Effect.gen(function* () {
-            yield* bumpSecretWriteGeneration;
-            const rollbackSecretChanges = yield* applySettingsSecretChanges(persisted.changes);
-            const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
-            if (Exit.isFailure(materializedExit)) {
-              yield* rollbackSecretChanges;
-              return yield* Effect.failCause(materializedExit.cause);
-            }
-            const writeExit = yield* Effect.exit(writeSettingsAtomically(next));
-            if (Exit.isFailure(writeExit)) {
-              yield* rollbackSecretChanges;
-              return yield* Effect.failCause(writeExit.cause);
-            }
-            yield* Cache.set(settingsCache, cacheKey, {
-              settings: next,
-              parseFailure: Option.none(),
+    writeSemaphore
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const { settings: current, parseFailure } = yield* reloadSettings;
+          if (Option.isSome(parseFailure)) {
+            return yield* new ServerSettingsError({
+              settingsPath,
+              operation: "read-file",
+              cause: parseFailure.value,
             });
-            const fleet = yield* readFleetSnapshot;
-            materialized = {
-              source: next,
-              fleet,
-              value: toEffective(materializedExit.value, fleet),
+          }
+          // An older client echoes a reference as the redacted marker; restore it before vetting so
+          // a removed provider's reference is cleared below rather than restored by persistence.
+          // Replicated values are edited as they show; the fleet journal takes them below.
+          const shown = FleetPolicy.applyPolicySnapshot(current, yield* readFleetSnapshot);
+          const proposed = yield* update(shown);
+          if (proposed === shown)
+            return {
+              resolved: yield* getMaterializedSettings,
+              retiredHomes: new Map<string, string>(),
             };
-            return materialized.value;
-          }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
-        );
-        yield* emitChange(resolved);
-        return resolved;
-      }),
-    );
+          const updated = withoutRedirectedSecrets(
+            current,
+            withEchoedObservabilityUrls(current, withEchoedSecretReferences(current, proposed)),
+          );
+          if (
+            (patch.sourceControlProfiles || patch.sourceControlProfileIds) &&
+            !validProfileBindings(updated, current, SECRET_REDACTED, patch)
+          ) {
+            return yield* new ServerSettingsError({
+              operation: "normalize",
+              settingsPath,
+              cause: "Invalid source control profile or assignment.",
+            });
+          }
+          const removed = Object.keys(patch.sourceControlProfiles ?? {}).filter(
+            (id) => current.sourceControlProfiles[id] && !updated.sourceControlProfiles[id],
+          );
+          for (const id of Object.keys(patch.sourceControlProfiles ?? {})) {
+            if (!updated.sourceControlProfiles[id] || current.sourceControlProfiles[id]) continue;
+            const home = profileHome(pathService, stateDir, id);
+            if (
+              !home ||
+              (yield* fs.exists(home).pipe(Effect.orElseSucceed(() => true))) ||
+              (yield* fs.exists(home + ".retiring").pipe(Effect.orElseSucceed(() => true)))
+            )
+              return yield* new ServerSettingsError({
+                operation: "normalize",
+                settingsPath,
+                cause: "The profile directory is already in use. Create a new profile.",
+              });
+          }
+          if (removed.length) {
+            for (const id of removed) retiring.add(id);
+            const reserved = removed.some((id) => opening.has(id));
+            const active = yield* profileSessions.active;
+            if (reserved || removed.some((id) => active.has(id)))
+              return yield* new ServerSettingsError({
+                operation: "normalize",
+                settingsPath,
+                cause:
+                  "This profile is in use. Close its sign-in terminal or wait for the command to finish and retry.",
+              });
+          }
+          // Vet before secrets: a variable the policy hides from clients is not one they removed.
+          const vetted = managed.vetWrite(shown, yield* normalizeServerSettings(updated), patch);
+          if (vetted._tag === "Locked") {
+            return yield* new ServerSettingsError({
+              settingsPath,
+              operation: "write-managed-setting",
+              managedSetting: vetted.path,
+              managedBy: managedPolicy?.organization,
+            });
+          }
+          const vettedProviders = managedProviders.vetWrite(current, vetted.settings);
+          if (vettedProviders._tag === "Locked") {
+            return yield* new ServerSettingsError({
+              settingsPath,
+              operation: "write-managed-setting",
+              managedSetting: vettedProviders.path,
+              managedBy: managedPolicy?.organization,
+            });
+          }
+          if (vettedProviders._tag === "Disallowed") {
+            return yield* new ServerSettingsError({
+              settingsPath,
+              operation: "use-disallowed-provider",
+              providerInstanceId: vettedProviders.instanceId,
+              providerLabel: vettedProviders.label,
+              managedBy: managedPolicy?.organization,
+            });
+          }
+          const local = yield* fleetPolicy
+            .recordSettingsEdit({
+              before: shown,
+              after: vettedProviders.settings,
+              stored: current,
+              ...(scope === undefined ? {} : { scope, requested: Object.keys(patch) }),
+            })
+            .pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ServerSettingsError({
+                    settingsPath,
+                    operation: "write-fleet-setting",
+                    cause,
+                  }),
+              ),
+            );
+          // After vetting, which can keep stored variables a policy hides from clients.
+          const persisted = yield* persistSettingsSecrets(
+            current,
+            withoutRemovedSecretProviderReferences(current, local),
+          );
+          const next = yield* normalizeServerSettings(persisted.settings);
+          const retiredHomes = new Map<string, string>();
+          const resolved = yield* Effect.uninterruptibleMask(() =>
+            Effect.gen(function* () {
+              yield* bumpSecretWriteGeneration;
+              const rollbackSecretChanges = yield* applySettingsSecretChanges(persisted.changes);
+              const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
+              if (Exit.isFailure(materializedExit)) {
+                yield* rollbackSecretChanges;
+                return yield* Effect.failCause(materializedExit.cause);
+              }
+              // A failed retirement leaves the assignment recoverable. Only a rename runs here;
+              // the cleanup worker removes detached CLI caches after publication.
+              const writeExit = yield* Effect.exit(
+                Effect.gen(function* () {
+                  for (const id of removed) {
+                    const home = profileHome(pathService, stateDir, id);
+                    if (!home) continue;
+                    const retired = home + ".retiring";
+                    const moved = yield* fs.rename(home, retired).pipe(
+                      Effect.as(true),
+                      Effect.catch((cause) =>
+                        cause.reason._tag === "NotFound"
+                          ? Effect.succeed(false)
+                          : Effect.fail(
+                              new ServerSettingsError({
+                                operation: "write-file",
+                                settingsPath,
+                                cause,
+                              }),
+                            ),
+                      ),
+                    );
+                    if (moved) retiredHomes.set(home, retired);
+                  }
+                  yield* writeSettingsAtomically(next);
+                }),
+              );
+              if (Exit.isFailure(writeExit)) {
+                for (const [home, retired] of retiredHomes)
+                  yield* fs
+                    .rename(retired, home)
+                    .pipe(
+                      Effect.catch(() =>
+                        Effect.logWarning(
+                          "Could not restore a source control profile after a failed settings write",
+                        ),
+                      ),
+                    );
+                yield* rollbackSecretChanges;
+                return yield* Effect.failCause(writeExit.cause);
+              }
+              yield* Cache.set(settingsCache, cacheKey, {
+                settings: next,
+                parseFailure: Option.none(),
+              });
+              const fleet = yield* readFleetSnapshot;
+              materialized = {
+                source: next,
+                fleet,
+                value: toEffective(materializedExit.value, fleet),
+              };
+              return materialized.value;
+            }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
+          );
+          yield* emitChange(resolved);
+
+          return { resolved, retiredHomes };
+        }).pipe(Effect.ensuring(Effect.sync(() => retiring.clear()))),
+      )
+      .pipe(
+        Effect.tap(({ retiredHomes }) =>
+          Effect.forEach(retiredHomes.values(), (home) => Queue.offer(cleanup, home), {
+            discard: true,
+          }),
+        ),
+        Effect.map(({ resolved }) => resolved),
+      );
 
   const withSettingsSnapshot: ServerSettingsService["Service"]["withSettingsSnapshot"] = (use) =>
     writeSemaphore.withPermits(1)(getMaterializedSettings.pipe(Effect.flatMap(use)));
@@ -1746,7 +2100,12 @@ const make = Effect.gen(function* () {
 
     const startup = Effect.gen(function* () {
       yield* startWatcher;
-      yield* reloadSettings;
+      const committed = yield* reloadSettings;
+      if (
+        Option.isNone(committed.parseFailure) &&
+        (yield* fs.exists(settingsPath).pipe(Effect.orElseSucceed(() => false)))
+      )
+        yield* resumeCleanup(committed.settings);
     });
 
     const startupExit = yield* Effect.exit(startup);
@@ -1763,12 +2122,17 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
-    updateSettings: (patch, options) =>
+    ...credentials.service(materialize(true), settingsPath),
+    reconcileForgeAssignments: (change) =>
+      updateAndPersistSettings({}, (current) =>
+        Effect.succeed(reconcileForgeAssignments(current, change)),
+      ),
+    updateSettings: (patch, options = {}) =>
       updateAndPersistSettings(
         patch,
         (current) =>
           ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
-            Effect.as(applyServerSettingsPatch(current, patch)),
+            Effect.andThen(() => applySettingsEdit(current, patch, options)),
           ),
         options?.scope,
       ),

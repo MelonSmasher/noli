@@ -1,7 +1,7 @@
+import { RedactedAccount } from "./settings/RedactedSensitiveText";
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
-import { sourceControlInstallHintText } from "@noli/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { m } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { ForgeActingAccount } from "./ForgeActingAccount";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
@@ -9,6 +9,7 @@ import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  isSourceControlProfileKind,
   SourceControlProviderKind,
   type ProjectId,
   type ScopedThreadRef,
@@ -67,6 +68,8 @@ import {
   resolveGitActionResultToastTiming,
   resolveLiveThreadBranchUpdate,
   getMenuActionDisabledReason,
+  getPublishProviderReadiness,
+  isReviewedDestinationCurrent,
   resolveThreadBranchMetadataPatch,
   resolveQuickAction,
   resolveThreadBranchUpdate,
@@ -248,40 +251,6 @@ function publishProviderOption(provider: SourceControlProviderKind) {
   );
 }
 
-function getPublishProviderReadiness(
-  input: {
-    provider: SourceControlProviderKind;
-    sourceControlProviders: ReadonlyArray<SourceControlProviderDiscoveryItem>;
-  },
-  resolve: MessageResolver = m,
-): { readonly ready: boolean; readonly hint: string | null } {
-  const discovered = input.sourceControlProviders.find(
-    (provider) => provider.kind === input.provider,
-  );
-  if (!discovered) {
-    return {
-      ready: false,
-      hint: resolve(
-        msg("Provider status unavailable. Open Settings -> Source control & issues and rescan."),
-      ),
-    };
-  }
-  if (discovered.status !== "available") {
-    return { ready: false, hint: sourceControlInstallHintText(discovered.installHint, resolve) };
-  }
-  if (discovered.auth.status === "unauthenticated") {
-    return {
-      ready: false,
-      hint:
-        Option.getOrNull(discovered.auth.detail) ??
-        resolve(
-          msg`${{ provider: discovered.label }} is not authenticated. Open Settings -> Source control & issues for setup guidance.`,
-        ),
-    };
-  }
-  return { ready: true, hint: null };
-}
-
 const COMMIT_DIALOG_TITLE = msg("Commit changes");
 const COMMIT_DIALOG_DESCRIPTION = msg(
   "Review and confirm your commit. Leave the message blank to auto-generate one.",
@@ -449,6 +418,7 @@ function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSu
 }
 
 interface PublishRepositoryDialogProps {
+  readonly scopedDiscovery: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: ScopedThreadRef["environmentId"] | null;
@@ -463,11 +433,11 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   const openLink = useOpenLink(props.threadRef);
   const navigate = useNavigate();
   const sourceControlDiscovery = useEnvironmentQuery(
-    props.environmentId === null
+    props.environmentId === null || !props.open
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: props.environmentId,
-          input: {},
+          input: props.scopedDiscovery ? { publishCwd: props.gitCwd } : {},
         }),
   );
   const [selectedPublishProvider, setSelectedPublishProvider] =
@@ -490,17 +460,28 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     cwd: props.gitCwd,
   };
   const publishRepositoryAction = useSourceControlPublishRepositoryAction(sourceControlScope);
-  const publishAccountByProvider = new Map<string, string | null>();
-  for (const provider of sourceControlDiscovery.data?.sourceControlProviders ?? []) {
-    publishAccountByProvider.set(provider.kind, Option.getOrNull(provider.auth.account));
-  }
-  const publishSourceControlProviders = sourceControlDiscovery.data?.sourceControlProviders ?? [];
+  const [reviewed, setReviewed] = useState<SourceControlProviderDiscoveryItem>();
+  const [selectedHost, setPublishHost] = useState<string>();
+  const destinations = sourceControlDiscovery.data?.sourceControlProviders ?? [];
+  const confirmed = publishWizardStep > 0 ? reviewed : undefined;
+  const needsConfirmation =
+    confirmed &&
+    !isReviewedDestinationCurrent(
+      confirmed,
+      destinations,
+      isSourceControlProviderOffered(props.offeredProviders, confirmed.kind),
+    );
+  // Several servers may share a provider. A ready destination wins over a failed probe.
+  const publishSourceControlProviders = destinations.toSorted(
+    (a, b) => Number(!!b.publishRevision) - Number(!!a.publishRevision),
+  );
   const publishReadinessByProvider = new Map(
     PUBLISH_PROVIDER_OPTIONS.map((option) => [
       option.value,
       getPublishProviderReadiness(
         {
           provider: option.value,
+          scopedDiscovery: props.scopedDiscovery,
           sourceControlProviders: publishSourceControlProviders,
         },
         messages,
@@ -532,22 +513,28 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     isSourceControlProviderOffered(props.offeredProviders, selectedPublishProvider)
       ? selectedPublishProvider
       : null;
-  const publishProvider =
+  const suggestedProvider =
     offeredSelection !== null && publishProviderReadiness(offeredSelection).ready
       ? offeredSelection
       : (firstReadyPublishProvider ?? offeredSelection ?? sourceControlClients.get(undefined).kind);
+  const publishProvider = confirmed?.kind ?? suggestedProvider;
+  const servers = destinations.filter(
+    (item) =>
+      item.kind === publishProvider && item.publishRevision && Option.isSome(item.auth.host),
+  );
+  const selectedDestination =
+    confirmed ??
+    servers.find((item) => Option.getOrUndefined(item.auth.host) === selectedHost) ??
+    publishSourceControlProviders.find((item) => item.kind === publishProvider);
   const selectedPublishProviderReadiness = publishProviderReadiness(publishProvider);
-  const publishAccount = publishAccountByProvider.get(publishProvider) ?? null;
+  const publishAccount = selectedDestination
+    ? Option.getOrNull(selectedDestination.auth.account)
+    : null;
   const publishRepositoryPrefill = publishAccount ? `${publishAccount}/` : "";
   const publishRepository = publishRepositoryOverride ?? publishRepositoryPrefill;
   const currentPublishProvider = publishProviderOption(publishProvider);
-  const publishHost = currentPublishProvider.definition.publishHost(
-    Option.getOrNull(
-      sourceControlDiscovery.data?.sourceControlProviders.find(
-        (provider) => provider.kind === publishProvider,
-      )?.auth.host ?? Option.none(),
-    ),
-  );
+  const destination = selectedDestination && Option.getOrUndefined(selectedDestination.auth.host);
+  const publishHost = currentPublishProvider.definition.publishHost(destination ?? null);
   const publishPathPlaceholder = currentPublishProvider.pathPlaceholder;
   const publishProviderLabel = currentPublishProvider.label;
   const publishedProvider = publishResult
@@ -564,6 +551,8 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
   const publishRepositoryOwner = publishRepositoryParts[0]?.trim() ?? "";
   const publishRepositoryName = publishRepositoryParts.slice(1).join("/").trim();
   const canSubmitPublishRepository =
+    !!confirmed &&
+    !needsConfirmation &&
     publishRepositoryAction.isAllowed &&
     hasReadyPublishProvider &&
     selectedPublishProviderReadiness.ready &&
@@ -580,8 +569,17 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     const opening = openingRef.current;
 
     void (async () => {
+      const publishRevision = confirmed.publishRevision;
       const result = await publishRepositoryAction.run({
+        ...(props.scopedDiscovery && publishRevision ? { publishRevision } : {}),
         provider: publishProvider,
+        ...(props.scopedDiscovery &&
+        destination &&
+        (publishProvider === "forgejo" ||
+          publishProvider === "gitlab" ||
+          publishProvider === "github")
+          ? { host: destination }
+          : {}),
         repository: publishRepository.trim(),
         visibility: publishVisibility,
         remoteName: publishRemoteName.trim() || "origin",
@@ -593,6 +591,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
+          sourceControlDiscovery.refresh();
           setPublishError(thrownErrorMessage(error, m) ?? gt`An error occurred.`);
         }
         return;
@@ -609,6 +608,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     openingRef.current += 1;
     setPublishRemoteName("origin");
     setPublishRepositoryOverride(null);
+    setReviewed(undefined);
     setPublishWizardStep(0);
     setPublishAdvancedOpen(false);
     setPublishError(null);
@@ -624,7 +624,10 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
 
   const openSourceControlSettings = () => {
     handleOpenChange(false);
-    void navigate({ to: "/settings/source-control" });
+    void navigate({
+      to: "/settings/source-control",
+      search: props.environmentId ? { machine: props.environmentId } : {},
+    });
   };
 
   return (
@@ -657,6 +660,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
               value={publishProvider}
               onValueChange={(value) => {
                 setSelectedPublishProvider(value as SourceControlProviderKind);
+                setPublishHost(undefined);
                 setPublishRepositoryOverride(null);
               }}
               aria-labelledby="publish-provider-cards-label"
@@ -719,9 +723,43 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 );
               })}
             </RadioGroup>
+            {servers.length > 1 ? (
+              <RadioGroup
+                aria-label={gt`Host for the new repository`}
+                value={destination}
+                onValueChange={(value) => {
+                  setPublishHost(String(value));
+                  setPublishRepositoryOverride(null);
+                }}
+              >
+                {servers.map((server) => {
+                  const host = Option.getOrThrow(server.auth.host);
+                  return (
+                    <RadioPrimitive.Root
+                      key={host}
+                      value={host}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm data-checked:border-primary data-checked:bg-primary/10"
+                    >
+                      <RadioPrimitive.Indicator className="size-2 rounded-full bg-primary" />
+                      {host}
+                    </RadioPrimitive.Root>
+                  );
+                })}
+              </RadioGroup>
+            ) : null}
           </div>
 
           <div className={cn("space-y-5", publishWizardStep !== 1 && "hidden")}>
+            {confirmed && publishAccount ? (
+              <div className="text-xs text-muted-foreground">
+                <T>
+                  Authenticated as{" "}
+                  <Var>
+                    <RedactedAccount key={publishAccount} account={publishAccount} />
+                  </Var>
+                </T>
+              </div>
+            ) : null}
             <div className="space-y-2">
               <label
                 htmlFor="publish-repository-path"
@@ -884,6 +922,11 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 </T>
               </div>
             ) : null}
+            {needsConfirmation && !publishRepositoryAction.isPending ? (
+              <p role="alert" className="text-sm text-warning">
+                {gt`The publishing destination changed. Go back and confirm the provider and account again.`}
+              </p>
+            ) : null}
             {publishError && !publishRepositoryAction.isPending ? (
               <div
                 role="alert"
@@ -966,6 +1009,8 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 <Button
                   disabled={!hasReadyPublishProvider || !selectedPublishProviderReadiness.ready}
                   onClick={() => {
+                    setReviewed(selectedDestination);
+                    setPublishError(null);
                     flushSync(() => setPublishWizardStep((step) => Math.min(1, step + 1)));
                     repositoryInputRef.current?.focus();
                   }}
@@ -1062,6 +1107,14 @@ function CheckoutGitActionsControl({
   });
   const { data: gitStatus, error: gitStatusError } = gitStatusQuery;
   const sourceControlPresentation = getSourceControlPresentation(gitStatus?.sourceControlProvider);
+  const provider = gitStatus?.sourceControlProvider;
+  const profileProject =
+    owner?.projectId &&
+    provider &&
+    isSourceControlProfileKind(provider.kind) &&
+    URL.canParse(provider.baseUrl)
+      ? { projectId: owner.projectId, host: new URL(provider.baseUrl).host }
+      : undefined;
   const changeRequestTerminology = sourceControlPresentation.terminology;
   const SourceControlIcon = sourceControlPresentation.Icon;
   const isRepo = gitStatus?.isRepo ?? true;
@@ -1537,7 +1590,9 @@ function CheckoutGitActionsControl({
       <ForgeActingAccount
         environmentId={activeEnvironmentId}
         cwd={gitCwd}
-        provider={gitStatus?.sourceControlProvider?.kind}
+        provider={provider?.kind}
+        project={profileProject}
+        supportsProfiles={serverConfig?.environment.capabilities.sourceControlProfiles === true}
       />
       {gitActionMenuItems.map((item) => {
         const disabledReason = getMenuActionDisabledReason(
@@ -2081,6 +2136,7 @@ function CheckoutGitActionsControl({
       {/* Its discovery query should stop when the Git actions row that opens it is hidden. */}
       {showActions ? (
         <PublishRepositoryDialog
+          scopedDiscovery={serverConfig?.environment.capabilities.sourceControlProfiles === true}
           open={isPublishDialogOpen}
           onOpenChange={setIsPublishDialogOpen}
           environmentId={activeEnvironmentId}

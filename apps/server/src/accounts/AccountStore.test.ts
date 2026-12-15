@@ -366,7 +366,7 @@ it.layer(layerDeps)("AccountStore", (it) => {
       const store = yield* openStore;
       const github = yield* store.add({ kind: "github" });
       const gitlab = yield* store.add({ kind: "gitlab" });
-      const selfManaged = yield* store.add({ kind: "gitlab", host: "gitlab.example.com" });
+      const selfManaged = yield* store.add({ kind: "gitlab", host: "gitlab.example.com:443" });
 
       assert.deepStrictEqual(
         [github, gitlab, selfManaged].map((account) => ({

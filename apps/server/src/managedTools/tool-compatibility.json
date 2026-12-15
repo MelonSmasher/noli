@@ -47,5 +47,20 @@
       { "range": ">=2.0.18 <=2.5.1", "status": "supported" },
       { "range": ">2.5.1", "status": "unsupported" }
     ]
+  },
+  {
+    "driver": "origin",
+    "noliRange": ">=0.0.0",
+    "ranges": [{ "range": ">=2026.12.10 <=2026.12.10", "status": "supported" }]
+  },
+  {
+    "driver": "cafe",
+    "noliRange": ">=0.0.0",
+    "ranges": [{ "range": ">=0.14.0 <=0.14.0", "status": "supported" }]
+  },
+  {
+    "driver": "gt",
+    "noliRange": ">=0.0.0",
+    "ranges": [{ "range": ">=2.1.0 <=2.1.0", "status": "supported" }]
   }
 ]

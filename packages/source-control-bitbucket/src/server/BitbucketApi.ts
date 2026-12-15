@@ -574,13 +574,17 @@ const resolveCredential = Effect.fn("BitbucketApi.resolveCredential")(function* 
   settings: BitbucketClient.BitbucketSettings,
   secretProviders: ServerSettings["secretProviders"],
   env: Config.Success<typeof BitbucketApiEnvConfig>,
+  assigned: boolean,
 ) {
   const accessToken = yield* requireSettingsSecretLiteral(settings.accessToken, secretProviders);
   const apiToken = HEADER_SAFE.test(accessToken)
     ? ""
     : yield* requireSettingsSecretLiteral(settings.apiToken, secretProviders);
+  const saved = credentialFrom({ accessToken, email: settings.email, apiToken });
+  if (assigned && !saved)
+    return yield* new SettingsSecretUnresolvedError({ provider: "Bitbucket" });
   return (
-    credentialFrom({ accessToken, email: settings.email, apiToken }) ??
+    saved ??
     credentialFrom({
       accessToken: Option.getOrElse(Option.map(env.accessToken, Redacted.value), () => ""),
       email: Option.getOrElse(env.email, () => ""),
@@ -678,25 +682,17 @@ export const make = Effect.gen(function* () {
 
   const currentCredential = host.settings.getWithSecrets(BitbucketClient.definition.kind).pipe(
     Effect.map((settings) => ({
+      assigned: settings.sourceControlProfileIds.bitbucket !== undefined,
       bitbucket: readSourceControlHostSettings(
         BitbucketClient.settings,
         settings.sourceControlHosts[BitbucketClient.definition.kind],
       ),
       secretProviders: settings.secretProviders,
     })),
-    Effect.catch((error) =>
-      // No cause: a settings decode error can quote a hand-edited token.
-      Effect.logWarning("failed to read Bitbucket credentials from settings", {
-        operation: error.operation,
-      }).pipe(
-        Effect.as({
-          bitbucket: readSourceControlHostSettings(BitbucketClient.settings, {}),
-          secretProviders: {},
-        }),
-      ),
-    ),
-    Effect.flatMap(({ bitbucket, secretProviders }) =>
-      resolveCredential(bitbucket, secretProviders, config),
+    Effect.tapError(SourceControlHost.warnCredentialRead),
+    Effect.mapError(() => new SettingsSecretUnresolvedError({ provider: "Bitbucket" })),
+    Effect.flatMap(({ bitbucket, secretProviders, assigned }) =>
+      resolveCredential(bitbucket, secretProviders, config, assigned),
     ),
   );
 

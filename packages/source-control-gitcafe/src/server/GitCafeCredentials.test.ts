@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as HostProcess from "@noli/shared/HostProcess";
-import type * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
+import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
 
 import * as GitCafeCredentials from "./GitCafeCredentials.ts";
@@ -15,10 +15,12 @@ function harness(
   run: SourceControlHost.SourceControlHost["Service"]["process"]["run"],
   env: NodeJS.ProcessEnv = {},
 ) {
+  let epoch = 0;
   const calls: Array<SourceControlHost.SourceControlProcessInput> = [];
   const layer = GitCafeCredentials.layer.pipe(
-    Layer.provide(
+    Layer.provideMerge(
       TestSourceControlHost.layer({
+        credentialEpoch: () => epoch,
         process: {
           run: (input) => {
             calls.push(input);
@@ -30,10 +32,73 @@ function harness(
     Layer.provide(Layer.succeed(HostProcess.Environment, env)),
     Layer.provide(Layer.succeed(HostProcess.WorkingDirectory, "/server")),
   );
-  return { layer, calls };
+  return { layer, calls, refresh: () => epoch++ };
 }
 
 describe("GitCafeCredentials", () => {
+  it.effect("verifies a fresh login per publish and reuses it for creation", () => {
+    let login = "first";
+    const { layer, calls } = harness(() =>
+      Effect.succeed(processOutput("password=" + login + "\n")),
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitCafeCredentials.GitCafeCredentials;
+      const read = credentials
+        .get("git.cafe")
+        .pipe(Effect.map((held) => Redacted.value(held.token)));
+      assert.equal(yield* read, "first");
+      login = "second";
+      const submit = Effect.provideService(read, SourceControlHost.publishSession, "submit");
+      assert.equal(yield* submit, "second");
+      login = "third";
+      assert.equal(yield* submit, "second");
+      assert.equal(
+        yield* Effect.provideService(read, SourceControlHost.publishSession, "next"),
+        "third",
+      );
+      assert.equal(calls.length, 3);
+    }).pipe(Effect.provide(layer));
+  });
+  it.effect("replaces a cached machine login after setup sign-in", () => {
+    let login = "one";
+    const { layer, calls, refresh } = harness(() =>
+      Effect.succeed(processOutput("password=" + login + "\n")),
+    );
+    return Effect.gen(function* () {
+      const credentials = yield* GitCafeCredentials.GitCafeCredentials;
+      const read = credentials.get("git.cafe").pipe(Effect.map((c) => Redacted.value(c.token)));
+      assert.strictEqual(yield* read, "one");
+      login = "two";
+      refresh();
+      assert.strictEqual(yield* read, "two");
+      assert.strictEqual(calls.length, 2);
+    }).pipe(Effect.provide(layer));
+  });
+  it.effect("reuses a managed login until a new sign-in refreshes the same profile", () => {
+    let login = "first";
+    const { layer, calls, refresh } = harness(
+      () => Effect.succeed(processOutput("password=" + login + "\n")),
+      { CAFE_TOKEN: "machine" },
+    );
+    return Effect.gen(function* () {
+      const host = yield* SourceControlHost.SourceControlHost;
+      const id = "2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d";
+      yield* host.settings.update({
+        sourceControlProfiles: { [id]: { kind: "gitcafe", label: "Work", cliLogin: true } },
+        sourceControlProfileIds: { gitcafe: id },
+      });
+      const credentials = yield* GitCafeCredentials.GitCafeCredentials;
+      const read = credentials
+        .get("git.cafe")
+        .pipe(Effect.map((result) => Redacted.value(result.token)));
+      assert.strictEqual(yield* read, "first");
+      login = "second";
+      assert.strictEqual(yield* read, "first");
+      refresh();
+      assert.strictEqual(yield* read, "second");
+      assert.strictEqual(calls.length, 2);
+    }).pipe(Effect.provide(layer));
+  });
   it("hands CAFE_TOKEN only to the host cafe itself targets", () => {
     const token = { CAFE_TOKEN: "env-token" };
     assert.strictEqual(GitCafeCredentials.environmentToken("git.cafe", token), "env-token");

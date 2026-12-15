@@ -123,6 +123,7 @@ layer("GitLabCli.layer", (it) => {
       const call = mockedRun.mock.calls.at(-1)?.[0];
       expect(call?.args.join(" ")).not.toContain(bodyFile);
       expect(call?.args).toContain("description=@-");
+      assert.strictEqual(call?.gitlabTarget, "checkout");
       assert.strictEqual(call?.stdin, "## Summary\n\nFixes the thing.\n");
     }).pipe(Effect.scoped),
   );
@@ -267,7 +268,11 @@ layer("GitLabCli.layer", (it) => {
   );
 
   it.effect.each([
-    { repository: "group/project", args: ["api", "projects/group%2Fproject"], env: {} },
+    {
+      repository: "group/project",
+      args: ["api", "projects/group%2Fproject"],
+      env: { GITLAB_HOST: "gitlab.com" },
+    },
     {
       repository: "https://gitlab.example.com:8443/group/sub/project.git",
       args: ["api", "--hostname", "gitlab.example.com:8443", "projects/group%2Fsub%2Fproject"],
@@ -296,6 +301,48 @@ layer("GitLabCli.layer", (it) => {
         expect.objectContaining({ command: "glab", args, env }),
       );
     }),
+  );
+
+  it.effect(
+    "carries the configured default host into lookup and creation despite another bound host",
+    () =>
+      Effect.gen(function* () {
+        const host = "gitlab.example.test:8443";
+        const calls: Array<string | undefined> = [];
+        const glab = yield* GitLabCli.make.pipe(
+          Effect.provide(
+            TestSourceControlHost.layer({
+              managedBoundHosts: () => ["gitlab.com"],
+              process: {
+                run: (input) => {
+                  calls.push(input.env?.GITLAB_HOST);
+                  return Effect.succeed(
+                    processOutput(
+                      JSON.stringify({
+                        path_with_namespace: "group/project",
+                        web_url: "https://" + host + "/group/project",
+                        http_url_to_repo: "https://" + host + "/group/project.git",
+                        ssh_url_to_repo: "git@gitlab.example.test:group/project.git",
+                      }),
+                    ),
+                  );
+                },
+              },
+            }),
+          ),
+          Effect.provideService(HostProcess.Environment, {
+            GITLAB_HOST: host,
+            GITLAB_TOKEN: "fixture",
+          }),
+        );
+        yield* glab.getRepositoryCloneUrls({ cwd: "/repo", repository: "group/project" });
+        yield* glab.createRepository({
+          cwd: "/repo",
+          repository: "project",
+          visibility: "private",
+        });
+        assert.deepStrictEqual(calls, [host, host]);
+      }),
   );
 
   it.effect.each([
@@ -360,6 +407,12 @@ layer("GitLabCli.layer", (it) => {
 
   it.effect.each([
     { remote: "git@gitlab.com:group/project.git", reference: "42", withheld: {} },
+    { remote: "ssh://git@altssh.gitlab.com:443/group/project.git", reference: "42", withheld: {} },
+    {
+      remote: "https://gitlab.com:8443/group/project.git",
+      reference: "42",
+      withheld: { GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
+    },
     {
       remote: "https://gitlab.example.com/group/project.git",
       reference: "42",

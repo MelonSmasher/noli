@@ -3,6 +3,8 @@ import {
   type VcsDiscoveryItem,
   type VcsDriverKind,
 } from "@noli/contracts";
+import * as SourceControlHost from "@noli/source-control-core/server/SourceControlHost";
+import type { ServerSettingsService } from "../serverSettings.ts";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -72,6 +74,21 @@ export class SourceControlDiscovery extends Context.Service<
   }
 >()("noli/sourceControl/SourceControlDiscovery") {}
 
+export const discoverProfile = Effect.fn("SourceControlDiscovery.discoverProfile")(function* (
+  discovery: SourceControlDiscovery["Service"],
+  settings: ServerSettingsService["Service"],
+  id: string,
+) {
+  const current = yield* settings.credentialSettings.pipe(Effect.orElseSucceed(() => null));
+  const profile = current?.sourceControlProfiles[id];
+  if (!profile) return { versionControlSystems: [], sourceControlProviders: [] };
+  return yield* Effect.provideService(discovery.discover, SourceControlHost.checkoutProfile, {
+    kind: profile.kind,
+    id,
+    revision: (yield* settings.credentialState).credentialEpoch(profile.kind),
+  });
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -137,33 +154,42 @@ export const make = Effect.gen(function* () {
   };
 
   return SourceControlDiscovery.of({
-    discover: Effect.andThen(
-      refreshPath,
-      Effect.all(
-        {
-          versionControlSystems: Effect.all(
-            VCS_PROBES.map((entry) =>
-              Effect.flatMap(isExecutableOnPath(entry.executable), (found) =>
-                found
-                  ? probe(entry)
-                  : Effect.succeed({
-                      kind: entry.kind,
-                      label: entry.label,
-                      executable: entry.executable,
-                      implemented: entry.implemented,
-                      status: "missing" as const,
-                      version: Option.none<string>(),
-                      installHint: entry.installHint,
-                      detail: Option.none<string>(),
-                    }),
-              ),
-            ) as ReadonlyArray<Effect.Effect<VcsDiscoveryItem>>,
-            { concurrency: "unbounded" },
+    discover: Effect.flatMap(SourceControlHost.checkoutProfile, (profile) =>
+      profile
+        ? sourceControlProviders.discover.pipe(
+            Effect.map((sourceControlProviders) => ({
+              versionControlSystems: [],
+              sourceControlProviders,
+            })),
+          )
+        : Effect.andThen(
+            refreshPath,
+            Effect.all(
+              {
+                versionControlSystems: Effect.all(
+                  VCS_PROBES.map((entry) =>
+                    Effect.flatMap(isExecutableOnPath(entry.executable), (found) =>
+                      found
+                        ? probe(entry)
+                        : Effect.succeed({
+                            kind: entry.kind,
+                            label: entry.label,
+                            executable: entry.executable,
+                            implemented: entry.implemented,
+                            status: "missing" as const,
+                            version: Option.none<string>(),
+                            installHint: entry.installHint,
+                            detail: Option.none<string>(),
+                          }),
+                    ),
+                  ) as ReadonlyArray<Effect.Effect<VcsDiscoveryItem>>,
+                  { concurrency: "unbounded" },
+                ),
+                sourceControlProviders: sourceControlProviders.discover,
+              },
+              { concurrency: "unbounded" },
+            ),
           ),
-          sourceControlProviders: sourceControlProviders.discover,
-        },
-        { concurrency: "unbounded" },
-      ),
     ),
   });
 });

@@ -63,7 +63,7 @@ import {
   PreviewViewportSetting,
   PreviewZoomFactor,
 } from "./preview.ts";
-import { AccountId, accountIdOfInstance } from "./accounts.ts";
+import { AccountId, accountIdOfInstance, SourceControlProfileKind } from "./accounts.ts";
 import {
   ProviderInstanceConfig,
   ProviderInstanceId,
@@ -1087,6 +1087,27 @@ const SecretProviderConfigWrite = Schema.Struct({
   label: SecretProviderLabel,
 });
 
+/** A Forgejo client login belongs to a server. Project keys use a separate colon namespace. */
+export const forgejoDefaultKey = (host: string) => "forgejo@" + host.toLowerCase();
+export const SourceControlProfileId = Schema.String.check(
+  Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+// Only a project can explicitly choose the machine login for an ambiguous Forgejo SSH remote.
+export const FORGEJO_MACHINE_LOGIN = "machine";
+const SourceControlProfileBinding = Schema.Union([
+  SourceControlProfileId,
+  Schema.Literal(FORGEJO_MACHINE_LOGIN),
+]);
+export const SourceControlProfile = Schema.Struct({
+  kind: SourceControlProfileKind,
+  cliLogin: Schema.optionalKey(Schema.Literal(true)),
+  label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+  forgeClient: Schema.optionalKey(Schema.Literals(["fj", "gt"])),
+  host: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  email: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(320))),
+  token: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(16384))),
+});
+export type SourceControlProfile = typeof SourceControlProfile.Type;
 export const SourceControlHostSettings = Schema.Record(Schema.String, Schema.Unknown);
 export type SourceControlHostSettings = typeof SourceControlHostSettings.Type;
 
@@ -1700,6 +1721,29 @@ export const ServerSettings = Schema.Struct({
   forgeHostAccounts: Schema.Record(Schema.String, AccountId).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  sourceControlProfiles: Schema.Record(SourceControlProfileId, SourceControlProfile).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  sourceControlProfileIds: Schema.Record(Schema.String, SourceControlProfileBinding).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Display labels for identities detected by machine-owned provider clients. */
+  sourceControlProfileNames: Schema.Record(
+    Schema.String,
+    Schema.String.check(Schema.isMaxLength(120)),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Machine-local host defaults take precedence over shared defaults. */
+  localForgeHostAccounts: Schema.Record(Schema.String, AccountId).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Retain the client of a blocked host when its last account disappears. */
+  forgeHostTools: Schema.Record(Schema.String, Schema.Literals(["gh", "glab"])).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Pausing a host also suppresses project overrides and fallback. */
+  pausedForgeHosts: Schema.Record(Schema.String, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   /**
    * Lets a forge call with no bound account use this machine's own `gh` and `glab` login and the
    * server's `GH_TOKEN`-style variables. Off: such a call carries no credential. Not replicated.
@@ -2208,6 +2252,22 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  setProjectForgeAccount: Schema.optionalKey(
+    Schema.Struct({
+      projectId: ProjectId,
+      host: TrimmedNonEmptyString,
+      accountId: Schema.NullOr(AccountId),
+    }),
+  ),
+  allowUsageFor: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        instanceId: ProviderInstanceId,
+        driver: ProviderDriverKind,
+        implicitDefault: Schema.Boolean,
+      }),
+    ),
+  ),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
   ),
@@ -2385,6 +2445,20 @@ export const ServerSettingsPatch = Schema.Struct({
   offeredSourceControlProviders: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
   // Merge per host; null unbinds it.
   forgeHostAccounts: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(AccountId))),
+  sourceControlProfiles: Schema.optionalKey(
+    Schema.Record(SourceControlProfileId, Schema.NullOr(SourceControlProfile)),
+  ),
+  sourceControlProfileIds: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(SourceControlProfileBinding)),
+  ),
+  sourceControlProfileNames: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(Schema.String.check(Schema.isMaxLength(120)))),
+  ),
+  localForgeHostAccounts: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.NullOr(AccountId)),
+  ),
+  forgeHostTools: Schema.optionalKey(Schema.Record(Schema.String, Schema.Literals(["gh", "glab"]))),
+  pausedForgeHosts: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.Boolean))),
   useOwnForgeLogin: Schema.optionalKey(Schema.Boolean),
   // Replace whole maps to avoid half-merged driver configs.
   providerInstances: Schema.optionalKey(Schema.Record(ProviderInstanceId, ProviderInstanceConfig)),
@@ -2453,6 +2527,7 @@ export function requiredScopesForServerSettingsPatch(
     } else if (
       key === "providers" ||
       key === "providerInstances" ||
+      key === "allowUsageFor" ||
       key === "usageLimitSources" ||
       key === "textGenerators" ||
       key === "secretProviders" ||

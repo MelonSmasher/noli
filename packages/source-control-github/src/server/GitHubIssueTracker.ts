@@ -232,7 +232,7 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  return {
+  return GitHubRequestPolicy.withGitHubCheckouts({
     kind: KIND,
     capabilities: CAPABILITIES,
 
@@ -597,5 +597,5 @@ export const make = Effect.gen(function* () {
             : Effect.succeed(toIssueCandidates(repository)),
         ),
       ),
-  } satisfies IssueTrackerApi;
+  } satisfies IssueTrackerApi);
 });

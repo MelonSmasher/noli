@@ -29,7 +29,7 @@ export function useMeshCommand() {
   const gt = useGT();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const run = async (command: MeshCommand) => {
+  const run = async (command: MeshCommand, onSuccess?: () => void) => {
     setPending(true);
     setFailure(null);
     const exit = await Effect.runPromiseExit(MeshApi.run(command));
@@ -38,6 +38,7 @@ export function useMeshCommand() {
       setFailure(error instanceof Error ? error.message : gt`Noli Mesh did not answer.`);
     }
     setPending(false);
+    if (Exit.isSuccess(exit)) onSuccess?.();
   };
   return { pending, failure, run };
 }

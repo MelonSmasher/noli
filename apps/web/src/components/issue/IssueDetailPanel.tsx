@@ -45,6 +45,8 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { preloadPullRequestDetailPanel } from "~/components/chat/rightPanelSurfacePreload";
 import { m } from "~/i18n/messages";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
+import { serverEnvironment } from "~/state/server";
+import { ForgeActingAccount } from "../ForgeActingAccount";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
@@ -464,6 +466,7 @@ export function IssueDetailPanel({
   const { comments, nextCursor, loadingOlder, canLoadOlder } = useAtomValue(pager.view);
   const detail = detailQuery.data;
   const canWrite = useAtomValue(issueEnvironment.comment.permissionAtom(environmentId));
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const projects = useProjects();
   const cwd =
     projects.find((p) => p.environmentId === environmentId && p.id === reference.projectId)
@@ -1070,6 +1073,20 @@ export function IssueDetailPanel({
           environmentId={environmentId}
           reference={reference}
           issueUrl={detail.url}
+          actingAccount={
+            canComment ? (
+              <ForgeActingAccount
+                environmentId={environmentId}
+                className="mr-auto min-w-0 flex-1 px-0.5 py-0"
+                cwd={null}
+                project={{ projectId: reference.projectId, host: reference.host ?? detail.host }}
+                provider={reference.tracker}
+                supportsProfiles={
+                  serverConfig?.environment.capabilities.sourceControlProfiles === true
+                }
+              />
+            ) : null
+          }
           blocked={canComment ? null : (blocked ?? gt`You cannot comment here.`)}
           audiences={detail.commentAudiences === true}
         />

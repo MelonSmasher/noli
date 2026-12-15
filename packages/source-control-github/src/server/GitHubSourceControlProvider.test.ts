@@ -636,6 +636,57 @@ describe("GitHubSourceControlProvider writes", () => {
     }).pipe(Effect.provide(Layer.merge(layer, NodeServices.layer)));
   });
 
+  it.effect("keeps the verified GitHub credential for both the owner lookup and creation", () => {
+    const requests: string[] = [];
+    let active = "confirmed";
+    const { layer } = harness({
+      remotes: "",
+      api: {
+        credential: () =>
+          Effect.map(GitHubCredentials.refreshGitHubLogin, (refresh) => {
+            assert.isTrue(refresh);
+            return { token: Redacted.make(active), fingerprint: active, source: "gh" as const };
+          }),
+        rest: (input) =>
+          Effect.map(GitHubRequestPolicy.PinnedGitHubCredential, (held) => {
+            const login = held ? Redacted.value(held.token) : active;
+            requests.push(login + " " + input.path);
+            return restResponse(
+              input.path === "user"
+                ? { login }
+                : {
+                    full_name: "org/new",
+                    html_url: "https://github.com/org/new",
+                    ssh_url: "git@github.com:org/new.git",
+                  },
+            );
+          }),
+      },
+    });
+    return Effect.gen(function* () {
+      const discovery = yield* GitHubSourceControlProvider.makeDiscovery;
+      const gh = yield* GitHubSourceControlProvider.make;
+      const checked = yield* discovery.probeHost("/repo", "github.com");
+      assert.deepStrictEqual(checked.auth.account, Option.some("confirmed"));
+      if (!("withCredential" in checked)) return assert.fail("Expected a verified credential");
+      active = "replacement";
+      yield* checked.withCredential(
+        gh.createRepository({
+          cwd: "/repo",
+          host: "github.com",
+          repository: "org/new",
+          visibility: "private",
+        }),
+      );
+      assert.deepStrictEqual(requests, [
+        "confirmed user",
+        "confirmed user",
+        "confirmed orgs/org/repos",
+      ]);
+      assert.isNull(yield* GitHubRequestPolicy.PinnedGitHubCredential);
+    }).pipe(Effect.provide(layer));
+  });
+
   it.effect("creates a repository under an organization the viewer is not", () => {
     const requests: Array<string> = [];
     const { layer } = harness({

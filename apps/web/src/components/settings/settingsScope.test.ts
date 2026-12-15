@@ -1,3 +1,4 @@
+import { selectCheckoutAxis } from "./settingsScopeAxis";
 import { EnvironmentId, ProjectId } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -69,6 +70,18 @@ describe("settings scope resolution", () => {
       members: [first, second, third],
       environmentIds: [laptopId, serverId],
     });
+  });
+
+  it("keeps a checkout selection on the chosen machine and restores the group on clear", () => {
+    const all = { project: "noli", machine: laptopId };
+    const chosen = selectCheckoutAxis(all, second);
+    expect(resolveSettingsScope(chosen, groups, environments).members).toEqual([second]);
+    expect(
+      resolveSettingsScope(selectCheckoutAxis(chosen, null), groups, environments).members,
+    ).toEqual([first, second]);
+    expect(
+      resolveSettingsScope(selectCheckoutAxis(all, third), groups, environments).members,
+    ).toEqual([third]);
   });
 
   it("narrows a checkout target to exactly one member, deriving its environment when omitted", () => {

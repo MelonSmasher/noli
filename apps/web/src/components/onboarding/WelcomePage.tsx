@@ -1,3 +1,5 @@
+import { firstRunChoicesKey, StoredFirstRunChoices } from "../../firstRun/firstRunState";
+import { SetupTerminal, type AgentTerminalSession } from "./SetupTerminal";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
@@ -8,7 +10,7 @@ import type {
   ServerConfig,
   ServerProvider,
 } from "@noli/contracts";
-import { scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
+import { scopeProjectRef } from "@noli/client-runtime/environment";
 import { resolveProviderInstanceDisplayName as agentName } from "@noli/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -22,7 +24,6 @@ import {
   AuthOrchestrationOperateScope,
   isManagedDriverAllowed,
   ProviderDriverKind,
-  ThreadId,
   withProviderUsageAccess,
 } from "@noli/contracts";
 import { Link, useBlocker } from "@tanstack/react-router";
@@ -35,11 +36,10 @@ import {
   TerminalIcon,
 } from "lucide-react";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { isElectron } from "../../env";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
@@ -68,7 +68,7 @@ import {
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
-import { newProjectId, randomUUID } from "../../lib/utils";
+import { newProjectId } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
@@ -81,14 +81,11 @@ import {
   useEnvironmentScope,
   useEnvironmentsWithScope,
 } from "../../state/session";
-import { terminalEnvironment } from "../../state/terminal";
-import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { getProviderSummary } from "../settings/providerStatus";
 import { AddProviderInstanceDialog } from "../settings/AddProviderInstanceDialog";
 import { providerClients } from "../settings/providerDriverMeta";
 import { useDesktopCliCommand } from "../settings/CliCommandSettingsRow";
-import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   AgentRowLayout,
@@ -98,7 +95,7 @@ import {
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
 import { ACPRegistryIcon } from "../Icons";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ScrollArea } from "../ui/scroll-area";
@@ -109,7 +106,6 @@ import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 const SCAN_LIMIT_MESSAGE = msg(
   "Scan limit reached. Some projects or conversations may be missing.",
 );
@@ -135,7 +131,39 @@ export function WelcomePage({
   const label =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt`this computer`;
-  const { readyCount } = useWelcomeAgents(environmentId);
+  const { readyCount, providers, serverConfig } = useWelcomeAgents(environmentId);
+  const update = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
+  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const [includeUsage, setIncludeUsage] = useState(false);
+  const saveUsage = async () => {
+    if (!includeUsage || !serverConfig) return;
+    const allowUsageFor = (providers ?? []).flatMap(({ driver, instanceId, enabled }) => {
+      const instance = serverConfig.settings.providerInstances[instanceId];
+      return enabled && isImportSource(driver) && instance?.usageAccess === undefined
+        ? [{ instanceId, driver, implicitDefault: !instance }]
+        : [];
+    });
+    if (!allowUsageFor.length) return;
+    const results = serverConfig.environment.capabilities?.batchUsageConsent
+      ? [await update({ environmentId, input: { patch: { allowUsageFor } } })]
+      : await Promise.all(
+          allowUsageFor.map(({ instanceId, driver }) =>
+            persistProviderInstance({
+              operation: "upsert",
+              instanceId,
+              instance: withProviderUsageAccess(
+                serverConfig.settings.providerInstances[instanceId],
+                driver,
+                "allowed",
+              ),
+            }),
+          ),
+        );
+    if (results.some((result) => result._tag === "Failure" && !isAtomCommandInterrupted(result))) {
+      toastManager.add({ type: "error", title: gt`Could not save usage access` });
+    }
+  };
+
   const agentReady = readyCount > 0;
   // Projects wait for an agent, unless Settings opened the page to import them.
   const projectsOpen = agentReady || reviewProjects;
@@ -191,7 +219,8 @@ export function WelcomePage({
     }
 
     holdPageRef.current = true;
-    const completion = completeOnboarding()
+    const completion = (scanRequested ? Promise.resolve() : saveUsage())
+      .then(() => completeOnboarding())
       .then(async () => {
         if (completionErrorToastIdRef.current !== null) {
           toastManager.close(completionErrorToastIdRef.current);
@@ -200,6 +229,13 @@ export function WelcomePage({
         // Release before onDone so its own navigation is not blocked.
         holdPageRef.current = false;
         await onDone(projectRef);
+        if (!reviewProjects)
+          writeLocalStorageValue(
+            firstRunChoicesKey(environmentId),
+            (current) => (current ? { ...current, resumeAccounts: false } : null),
+            null,
+            StoredFirstRunChoices,
+          );
         if (!keepChoicesRef.current) setImportSelection(null);
         if (importWarning) {
           toastManager.add({
@@ -281,52 +317,49 @@ export function WelcomePage({
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
             <FirstRunSteps
-              environmentId={environmentId}
-              isPrimary={isPrimary}
-              setupInstanceId={setupInstanceId}
-              onImportSourceEnabled={() => scans[0]?.refresh()}
-            />
-            <AgentsSection
-              environmentId={environmentId}
+              key={environmentId}
               label={label}
+              reviewProjects={reviewProjects}
+              hasAccountsOrImport={agentReady || scanRequested}
+              onStart={start}
+              environmentId={environmentId}
               isPrimary={isPrimary}
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
-            />
-            {projectsOpen ? (
-              <div id={`projects:${environmentId}`}>
-                {scanRequested ? (
-                  <ProjectsSection
-                    environmentId={environmentId}
-                    scan={scans[0]}
-                    projectImport={projectImport}
-                    isImporting={isImporting}
-                    initiallyReviewing={reviewProjects}
-                  />
-                ) : (
-                  <FindProjectsSection
-                    environmentId={environmentId}
-                    disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
-                  />
-                )}
-              </div>
-            ) : null}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+            >
+              <AgentsSection
+                environmentId={environmentId}
+                label={label}
+                isPrimary={isPrimary}
+                setupInstanceId={setupInstanceId}
+                onImportSourceEnabled={() => scans[0]?.refresh()}
+              />
               {projectsOpen ? (
-                <span />
-              ) : (
-                <span className="text-sm text-muted-foreground/60">
-                  {gt`Projects · after your first agent is ready`}
-                </span>
-              )}
-              <div className="flex items-center gap-3">
-                {agentReady ? null : (
-                  <InlineButton tone="muted" disabled={isImporting} onClick={start}>
-                    <T>Start without an agent</T>
-                  </InlineButton>
-                )}
-                <Button disabled={!agentReady || isImporting} onClick={start}>
+                <div id={`projects:${environmentId}`}>
+                  {scanRequested ? (
+                    <ProjectsSection
+                      environmentId={environmentId}
+                      scan={scans[0]}
+                      projectImport={projectImport}
+                      isImporting={isImporting}
+                      initiallyReviewing={reviewProjects}
+                    />
+                  ) : (
+                    <FindProjectsSection
+                      environmentId={environmentId}
+                      disabled={isImporting}
+                      includeUsage={includeUsage}
+                      setIncludeUsage={setIncludeUsage}
+                      onFind={() => {
+                        setScanRequested(true);
+                        void saveUsage();
+                      }}
+                    />
+                  )}
+                </div>
+              ) : null}
+              <div className="mt-6 flex justify-end">
+                <Button disabled={isImporting} onClick={start}>
                   {isImporting
                     ? selected.length > 0
                       ? gt`Importing…`
@@ -341,55 +374,16 @@ export function WelcomePage({
                         )}`
                       : selected.length > 0
                         ? gt`Import threads and start`
-                        : gt({ context: "verb, finishes setup" })`Start`}
+                        : agentReady
+                          ? gt`Start Noli`
+                          : gt`Start without an agent`}
                 </Button>
               </div>
-            </div>
+            </FirstRunSteps>
           </div>
         </div>
       </div>
     </SidebarInset>
-  );
-}
-
-/** A bright first sentence and a muted second one, as on the phone's Welcome. */
-function WelcomeHeadline({
-  readyCount,
-  label,
-  action,
-}: {
-  readonly readyCount: number;
-  // Another computer's name; the primary computer needs none.
-  readonly label: string | null;
-  // Sits at the end of the headline, such as Set up all.
-  readonly action: ReactNode;
-}) {
-  const gt = useGT();
-  const [bright, muted] =
-    readyCount > 0
-      ? [
-          gt`You're set.`,
-          gt`${plural(
-            { count: readyCount },
-            {
-              one: part`${{ count: readyCount }} agent ready.`,
-              other: part`${{ count: readyCount }} agents ready.`,
-            },
-          )}`,
-        ]
-      : [
-          label === null
-            ? gt`Set up your agents.`
-            : gt`Set up your agents on ${{ computer: label }}.`,
-          gt`Install, sign in, paste a code.`,
-        ];
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-        {bright} <span className="text-muted-foreground">{muted}</span>
-      </h1>
-      {action}
-    </div>
   );
 }
 
@@ -409,15 +403,6 @@ function WelcomeSection({
       <div className="min-w-0">{children}</div>
     </section>
   );
-}
-
-interface AgentTerminalSession {
-  readonly environmentId: EnvironmentId;
-  readonly providerInstanceId: ServerProvider["instanceId"];
-  readonly agent: string;
-  readonly cwd: string;
-  readonly command: string;
-  readonly keybindings: ServerConfig["keybindings"];
 }
 
 /**
@@ -462,8 +447,10 @@ function AgentsSection({
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
-  const { serverConfig, checking, readyCount, firstClass, found, available } =
-    useWithoutWaitingFleetAgents(environmentId, useWelcomeAgents(environmentId));
+  const { serverConfig, checking, firstClass, found, available } = useWithoutWaitingFleetAgents(
+    environmentId,
+    useWelcomeAgents(environmentId),
+  );
   const gt = useGT();
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -659,25 +646,19 @@ function AgentsSection({
 
   return (
     <>
-      <WelcomeHeadline
-        readyCount={readyCount}
-        label={isPrimary ? null : label}
-        action={
-          toSetUp.length > 1 ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={
-                !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
-              }
-              onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
-            >
-              <T>Set up all</T>
-            </Button>
-          ) : null
-        }
-      />
-      <div className="mt-10 border-t border-border/60">
+      {toSetUp.length > 1 ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={
+            !canSetUp || toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
+          }
+          onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
+        >
+          <T>Set up all</T>
+        </Button>
+      ) : null}
+      <div className="mt-4 border-t border-border/60">
         <WelcomeSection title={gt`Agents`}>
           {firstClass.map((provider) => (
             <SetupAgentRow
@@ -772,7 +753,7 @@ function AgentsSection({
           </Collapsible>
           {isPrimary ? <CliPathSetup /> : null}
           {terminalSession !== null ? (
-            <AgentInstallTerminal
+            <SetupTerminal
               key={`${terminalSession.environmentId}:${terminalSession.providerInstanceId}:${terminalSession.command}`}
               session={terminalSession}
               onCommandFinished={() =>
@@ -830,6 +811,8 @@ function AgentLogoStack({
 
 /** Asks before reading agent history: one click finds projects and can also allow usage stats. */
 function FindProjectsSection({
+  includeUsage,
+  setIncludeUsage,
   environmentId,
   disabled,
   onFind,
@@ -837,36 +820,13 @@ function FindProjectsSection({
   readonly environmentId: EnvironmentId;
   readonly disabled: boolean;
   readonly onFind: () => void;
+  readonly includeUsage: boolean;
+  readonly setIncludeUsage: (value: boolean) => void;
 }) {
   const gt = useGT();
   const { label: importSourcesLabel, count: importSourceCount } =
     useImportSourcesLabel(environmentId);
-  const { providers, serverConfig } = useWelcomeAgents(environmentId);
-  const persistProviderInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const [includeUsage, setIncludeUsage] = useState(true);
   const usageCheckboxId = `welcome-usage-access-${environmentId}`;
-  const find = async () => {
-    onFind();
-    if (!includeUsage || !serverConfig) return;
-    const results = await Promise.all(
-      (providers ?? []).flatMap((provider) => {
-        if (!provider.enabled || !isImportSource(provider.driver)) return [];
-        const instance = serverConfig.settings.providerInstances[provider.instanceId];
-        if (instance?.usageAccess !== undefined) return [];
-        return [
-          persistProviderInstance({
-            operation: "upsert",
-            instanceId: provider.instanceId,
-            instance: withProviderUsageAccess(instance, provider.driver, "allowed"),
-          }),
-        ];
-      }),
-    );
-    // Discovery goes ahead either way; Usage asks again for any agent that did not save.
-    if (results.some((result) => result._tag === "Failure" && !isAtomCommandInterrupted(result))) {
-      toastManager.add({ type: "error", title: gt`Could not save usage access` });
-    }
-  };
   if (importSourceCount === 0) return null;
   return (
     <WelcomeSection title={gt`Projects`}>
@@ -885,7 +845,7 @@ function FindProjectsSection({
             </T>
           </span>
         </span>
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => void find()}>
+        <Button size="sm" variant="outline" disabled={disabled} onClick={onFind}>
           <T>Find my projects</T>
         </Button>
       </div>
@@ -1169,189 +1129,6 @@ function AgentRow({
         )
       }
     />
-  );
-}
-
-function AgentInstallTerminal({
-  session,
-  onCommandFinished,
-  onClose,
-}: {
-  readonly session: AgentTerminalSession;
-  readonly onCommandFinished: () => void;
-  readonly onClose: () => void;
-}) {
-  const { agent, command, cwd, environmentId, keybindings, providerInstanceId } = session;
-  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
-  const gt = useGT();
-  const [advancedTypography] = useLocalStorage(
-    TYPOGRAPHY_ADVANCED_STORAGE_KEY,
-    false,
-    Schema.Boolean,
-  );
-  const openTerminal = useAtomCommand(terminalEnvironment.open, { reportFailure: false });
-  const writeTerminal = useAtomCommand(terminalEnvironment.write, { reportFailure: false });
-  const closeTerminal = useAtomCommand(terminalEnvironment.close, { reportFailure: false });
-  const setupQueueRef = useRef(Promise.resolve());
-  const setupGenerationRef = useRef(0);
-  const activeSetupGenerationRef = useRef<number | null>(null);
-  const [terminalId] = useState(() => `onboarding-${providerInstanceId}-${randomUUID()}`);
-  const threadRef = scopeThreadRef(environmentId, AGENT_ONBOARDING_THREAD_ID);
-  const [setupAttempt, setSetupAttempt] = useState(0);
-  const [setupState, setSetupState] = useState<
-    "preparing" | "ready" | "openFailed" | "writeFailed"
-  >("preparing");
-  const terminalReady = setupState === "ready" || setupState === "writeFailed";
-  const commandRunning = useThreadRunningTerminalIds({
-    environmentId,
-    threadId: AGENT_ONBOARDING_THREAD_ID,
-  }).includes(terminalId);
-  const commandStartedRef = useRef(false);
-  const handleCommandFinished = useEffectEvent(onCommandFinished);
-
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- the shell stays open after an install or sign-in, so its command exiting is the only signal to check the agent again
-  useEffect(() => {
-    if (commandRunning) {
-      commandStartedRef.current = true;
-    } else if (commandStartedRef.current) {
-      commandStartedRef.current = false;
-      handleCommandFinished();
-    }
-  }, [commandRunning]);
-
-  // StrictMode can finish a cancelled open after replacement setup; it must not close or pre-type into that
-  // session.
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- opens the setup PTY, types the command into it, and closes it on cleanup
-  useEffect(() => {
-    const generation = setupGenerationRef.current + 1;
-    setupGenerationRef.current = generation;
-    activeSetupGenerationRef.current = generation;
-    // oxlint-disable-next-line react/set-state-in-effect -- A retry or a new command reopens the terminal, which shows as preparing until the open settles.
-    setSetupState("preparing");
-
-    setupQueueRef.current = setupQueueRef.current.then(async () => {
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("openFailed");
-        return;
-      }
-      const opened = await openTerminal({
-        environmentId,
-        input: {
-          threadId: AGENT_ONBOARDING_THREAD_ID,
-          terminalId,
-          cwd,
-          providerInstanceId,
-        },
-      });
-      if (opened._tag !== "Success") {
-        if (activeSetupGenerationRef.current === generation) setSetupState("openFailed");
-        return;
-      }
-
-      if (activeSetupGenerationRef.current !== generation) return;
-      if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-        setSetupState("writeFailed");
-        return;
-      }
-
-      const wrote = await writeTerminal({
-        environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
-      });
-      if (activeSetupGenerationRef.current !== generation) return;
-      setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
-    });
-
-    // Revocation leaves the PTY running; close only while terminal access remains.
-    return () => {
-      if (activeSetupGenerationRef.current === generation) {
-        activeSetupGenerationRef.current = null;
-      }
-      setupQueueRef.current = setupQueueRef.current.then(async () => {
-        if (!readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return;
-        await closeTerminal({
-          environmentId,
-          input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, deleteHistory: true },
-        });
-      });
-    };
-  }, [
-    closeTerminal,
-    command,
-    cwd,
-    environmentId,
-    openTerminal,
-    providerInstanceId,
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry bumps setupAttempt to open the terminal again.
-    setupAttempt,
-    terminalId,
-    writeTerminal,
-  ]);
-
-  return (
-    <div
-      data-thread-terminal-drawer
-      className="mt-4 overflow-hidden rounded-lg border border-border/70 bg-background text-foreground"
-    >
-      <div className="flex items-center justify-between border-b border-border/60 bg-background/60 px-3 py-1.5">
-        <span className="text-2xs font-medium text-muted-foreground">
-          {!canOperateTerminal ? (
-            gt`This connection cannot control terminals.`
-          ) : setupState === "writeFailed" ? (
-            <T>
-              Run{" "}
-              <code className="rounded bg-muted px-1 font-mono">
-                <Var>{command}</Var>
-              </code>{" "}
-              in this terminal.
-            </T>
-          ) : setupState === "ready" ? (
-            gt`Review the command, then press Enter to run it.`
-          ) : setupState === "openFailed" ? (
-            gt`Could not open the setup terminal.`
-          ) : (
-            gt`Preparing command...`
-          )}
-        </span>
-        <div className="flex items-center gap-1">
-          {setupState === "openFailed" ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={!canOperateTerminal}
-              onClick={() => {
-                if (readEnvironmentScope(environmentId, AuthTerminalOperateScope)) {
-                  setSetupAttempt((value) => value + 1);
-                }
-              }}
-            >
-              <T>Retry</T>
-            </Button>
-          ) : null}
-          <Button size="xs" variant="ghost-muted" onClick={onClose}>
-            <T>Close</T>
-          </Button>
-        </div>
-      </div>
-      <div className="h-64">
-        {terminalReady ? (
-          <TerminalViewport
-            threadRef={threadRef}
-            threadId={AGENT_ONBOARDING_THREAD_ID}
-            terminalId={terminalId}
-            terminalLabel={gt`Set up ${{ agent }}`}
-            cwd={cwd}
-            providerInstanceId={providerInstanceId}
-            advancedTypography={advancedTypography}
-            onSessionExited={onClose}
-            autoFocus
-            visible
-            keybindings={keybindings}
-          />
-        ) : null}
-      </div>
-    </div>
   );
 }
 

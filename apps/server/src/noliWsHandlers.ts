@@ -1,4 +1,11 @@
-import { AccountsRpcError, FleetRpcError, WS_METHODS, type WsRpcGroup } from "@noli/contracts";
+import {
+  isProfileCliTool,
+  type ManagedToolsState,
+  AccountsRpcError,
+  FleetRpcError,
+  WS_METHODS,
+  type WsRpcGroup,
+} from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { RpcGroup } from "effect/rpc";
@@ -19,6 +26,11 @@ import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
 import * as ThreadStats from "./threadStats/ThreadStats.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
+
+const legacyTools = (state: ManagedToolsState) => ({
+  ...state,
+  tools: state.tools.filter(({ tool }) => !isProfileCliTool(tool)),
+});
 
 // Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics and thread reference RPC
 // handlers, which ws.ts spreads into its handler object.
@@ -96,8 +108,12 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.accountsSignInWithToken]: ({ id, token }) =>
       forgeAccounts.signInWithToken(id, token),
     [WS_METHODS.accountsForgeActing]: (input) => forgeAccounts.acting(input),
-    [WS_METHODS.managedToolsState]: () => managedTools.state,
-    [WS_METHODS.managedToolsCheck]: ({ tool }) => managedTools.check(tool),
+    [WS_METHODS.managedToolsState]: ({ includeSourceControl }) =>
+      includeSourceControl ? managedTools.state : managedTools.state.pipe(Stream.map(legacyTools)),
+    [WS_METHODS.managedToolsCheck]: ({ tool }) =>
+      managedTools
+        .check(tool)
+        .pipe(Effect.map((state) => (tool && isProfileCliTool(tool) ? state : legacyTools(state)))),
     [WS_METHODS.managedToolsInstall]: (input) => managedTools.install(input),
     [WS_METHODS.managedToolsRollback]: ({ tool }) => managedTools.rollback(tool),
     [WS_METHODS.managedToolsCancel]: ({ tool }) => managedTools.cancel(tool).pipe(Effect.as({})),

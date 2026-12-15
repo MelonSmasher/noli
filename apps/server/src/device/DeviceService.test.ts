@@ -392,11 +392,9 @@ const fixture = Effect.fn("fixture")(function* (
     Effect.provideService(
       ServerSettings.ServerSettingsService,
       ServerSettings.ServerSettingsService.of({
-        updateProviderInstance: () => Effect.die("Unexpected provider mutation"),
-        updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
+        ...(yield* ServerSettings.makeTest().pipe(Effect.orDie)),
+        credentialSettings: Ref.get(settings),
         withSettingsSnapshot: (use) => Effect.flatMap(Ref.get(settings), use),
-        start: Effect.void,
-        ready: Effect.void,
         getSettings: Ref.get(settings),
         updateSettings: (patch) =>
           Ref.updateAndGet(settings, (current) => ({

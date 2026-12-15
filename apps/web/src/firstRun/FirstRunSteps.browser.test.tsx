@@ -18,7 +18,11 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
+  DEFAULT_SERVER_SETTINGS,
+  SourceControlProviderKind,
+  type SourceControlDiscoveryResult,
 } from "@noli/contracts";
+import * as Option from "effect/Option";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -47,6 +51,12 @@ const state = vi.hoisted(() => ({
   checkManagedTools:
     vi.fn<(request: { readonly input: { readonly tool?: ManagedToolKey } }) => Promise<unknown>>(),
   refreshProviders: vi.fn(),
+  scanSourceControl: vi.fn(),
+  profileQueries: new Map<
+    string,
+    Atom.Atom<AsyncResult.AsyncResult<SourceControlDiscoveryResult>>
+  >(),
+  saveProfile: vi.fn(),
   addAccount: vi.fn(),
   startProviderAuth: vi.fn(),
   openExternal: vi.fn(),
@@ -61,6 +71,84 @@ vi.mock(import("@noli/client-runtime/state/session"), async (original) => {
       ...actual.createEnvironmentSessionAtoms(runtime),
       sessionStateAtom: () => state.session,
     })) as never,
+  };
+});
+// oxlint-disable-next-line noli/no-mock-soup-in-tests -- the fixture machine offers the GitHub client.
+vi.mock(import("../state/sourceControl"), async (original) => {
+  const actual = await original();
+  const discovery = Atom.make(() => {
+    state.scanSourceControl();
+    const installed =
+      !!state.tools &&
+      AsyncResult.getOrElse(appAtomRegistry.get(toolsAtom()), () => null)?.tools.some(
+        (row) => row.tool === "gh" && row.active,
+      );
+    return AsyncResult.success<SourceControlDiscoveryResult>({
+      sourceControlProviders: [
+        ...(
+          [
+            ["cursor-origin", "Cursor Origin", "origin"],
+            ["gitcafe", "GitCafe", "cafe"],
+            ["forgejo", "Forgejo / Gitea", "gt"],
+          ] as const
+        ).map(([kind, label, executable]) => ({
+          kind: SourceControlProviderKind.make(kind),
+          label,
+          executable,
+          status: "missing" as const,
+          version: Option.none<string>(),
+          installHint: "Install " + executable,
+          detail: Option.none<string>(),
+          auth: {
+            status: "unauthenticated" as const,
+            account: Option.none<string>(),
+            host: Option.none<string>(),
+            detail: Option.none<string>(),
+          },
+        })),
+        {
+          kind: SourceControlProviderKind.make("azure-devops"),
+          label: "Azure DevOps",
+          executable: "az",
+          status: "available",
+          devopsExtension: false,
+          version: Option.some("2.0.0"),
+          installHint: "Install az",
+          detail: Option.none(),
+          auth: {
+            status: "authenticated",
+            account: Option.some("user"),
+            host: Option.some("dev.azure.com"),
+            detail: Option.none(),
+          },
+        },
+        {
+          kind: SourceControlProviderKind.make("github"),
+          label: "GitHub",
+          executable: "gh",
+          status: installed ? "available" : "missing",
+          version: installed ? Option.some("2.0.0") : Option.none(),
+          installHint: "Install gh",
+          detail: Option.none(),
+          cliInstalled: installed ?? false,
+          auth: {
+            status: "unauthenticated",
+            account: Option.none(),
+            host: Option.some("github.com"),
+            detail: Option.none(),
+          },
+        },
+      ],
+      versionControlSystems: [],
+    });
+  });
+  return {
+    ...actual,
+    sourceControlEnvironment: {
+      ...actual.sourceControlEnvironment,
+      discovery: (({ input }: { input: { profileId?: string } }) =>
+        input.profileId ? state.profileQueries.get(input.profileId) : discovery) as never,
+    },
   };
 });
 // oxlint-disable-next-line noli/no-mock-soup-in-tests -- one primary machine that serves managed tools.
@@ -91,6 +179,9 @@ vi.mock(import("../state/server"), async (original) => {
       ...actual.serverEnvironment,
       providersValueAtom: (() => state.providers) as never,
       configValueAtom: (() => state.config) as never,
+      updateSettings: Object.assign(state.saveProfile, {
+        permissionAtom: () => Atom.make(true),
+      }) as never,
       managedToolsState: (() => state.tools) as never,
       installManagedTool: "installManagedTool" as never,
       checkManagedTools: "checkManagedTools" as never,
@@ -106,7 +197,7 @@ vi.mock(import("../state/accounts"), async (original) => {
     accounts: {
       ...actual.accounts,
       list: (() => state.accounts) as never,
-      add: "addAccount" as never,
+      add: Object.assign(state.addAccount, { permissionAtom: () => Atom.make(true) }) as never,
     },
   };
 });
@@ -141,13 +232,16 @@ vi.mock(import("../mesh/fleet"), async (original) => {
 // oxlint-disable-next-line noli/no-mock-soup-in-tests -- records each command instead of sending it.
 vi.mock(import("../state/use-atom-command"), async (original) => ({
   ...(await original()),
-  useAtomCommand: ((command: string) =>
-    typeof command === "string"
-      ? state[command as keyof typeof state]
-      : vi.fn().mockResolvedValue(AsyncResult.success(undefined))) as never,
+  useAtomCommand: ((command: unknown) =>
+    command === state.addAccount || command === state.saveProfile
+      ? command
+      : typeof command === "string"
+        ? state[command as keyof typeof state]
+        : vi.fn().mockResolvedValue(AsyncResult.success(undefined))) as never,
 }));
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { SourceControlProfiles } from "../components/settings/SourceControlSettings";
 import { FirstRunSteps } from "./FirstRunSteps";
 
 const primaryId = EnvironmentId.make("primary");
@@ -158,6 +252,9 @@ const OFFERS: Record<ManagedToolKey, string> = {
   gh: "f".repeat(32),
   glab: "0".repeat(32),
   opencode: "1".repeat(32),
+  origin: "2".repeat(32),
+  cafe: "3".repeat(32),
+  gt: "4".repeat(32),
 };
 const LABELS: Record<ManagedToolKey, string> = {
   "claude-code": "Claude Code",
@@ -166,6 +263,9 @@ const LABELS: Record<ManagedToolKey, string> = {
   gh: "GitHub CLI",
   glab: "GitLab CLI",
   opencode: "OpenCode",
+  origin: "Cursor Origin",
+  cafe: "GitCafe",
+  gt: "Gitea CLI",
 };
 
 const toolStatus = (tool: ManagedToolKey): ManagedToolStatus => ({
@@ -227,7 +327,8 @@ const accountInstance = (id: string, driver: string): ServerProvider => ({
 });
 
 const meshAtom = () => state.mesh as Atom.Writable<AsyncResult.AsyncResult<MeshStatus>>;
-const toolsAtom = () => state.tools as Atom.Writable<AsyncResult.AsyncResult<ManagedToolsState>>;
+const toolsAtom = () =>
+  state.tools as Atom.Writable<AsyncResult.AsyncResult<ManagedToolsState, Error>>;
 const setTool = (tool: ManagedToolKey, patch: Partial<ManagedToolStatus>) => {
   const current = AsyncResult.getOrThrow(appAtomRegistry.get(toolsAtom()));
   appAtomRegistry.set(
@@ -244,7 +345,7 @@ const setTool = (tool: ManagedToolKey, patch: Partial<ManagedToolStatus>) => {
 function setup({
   providers = [],
   accountList = [],
-  mesh = meshStatus(),
+  mesh = meshStatus({ enabled: false, state: "disabled", authUrl: null }),
   fleetGroup = null,
   presence = null,
 }: {
@@ -273,12 +374,15 @@ function setup({
   state.session = Atom.make(AsyncResult.success(session)).pipe(Atom.keepAlive);
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>(providers).pipe(Atom.keepAlive);
   state.config = Atom.make({
-    settings: { providerInstances: {}, projectSettingsOverrides: {} },
+    environment: { capabilities: { managedSourceControl: true } },
+    settings: DEFAULT_SERVER_SETTINGS,
   }).pipe(Atom.keepAlive);
   state.tools = Atom.make(
     AsyncResult.success<ManagedToolsState>({
       automaticChecks: true,
-      tools: (["claude-code", "codex", "antigravity", "gh", "glab"] as const).map(toolStatus),
+      tools: (
+        ["claude-code", "codex", "antigravity", "gh", "glab", "origin", "cafe", "gt"] as const
+      ).map(toolStatus),
     }),
   ).pipe(Atom.keepAlive);
   state.accounts = Atom.make(AsyncResult.success({ accounts: accountList })).pipe(Atom.keepAlive);
@@ -292,6 +396,8 @@ function setup({
   };
   state.fleet = Atom.make(AsyncResult.success(view)).pipe(Atom.keepAlive);
   state.meshCommands.length = 0;
+  state.profileQueries.clear();
+  state.saveProfile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.refreshProviders.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.startProviderAuth.mockReset();
   state.openExternal.mockReset().mockResolvedValue(undefined);
@@ -342,21 +448,114 @@ const steps = (setupInstanceId?: string) => (
 
 const mount = (setupInstanceId?: string) => render(steps(setupInstanceId));
 
-it("signs this machine in to Noli Mesh, and can leave it at this machine for now", async () => {
+const press = (name: string) => userEvent.click(page.getByRole("button", { name, exact: true }));
+async function choose(...names: string[]) {
+  for (const name of names)
+    await userEvent.click(page.getByRole("checkbox", { name, exact: true }));
+  await press(names.length ? "Continue" : "Skip");
+  await press("Skip");
+}
+async function install(...names: string[]) {
+  await choose(...names);
+  await press("Skip");
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+  await press(names.length === 1 ? "Install 1 tool" : `Install ${names.length} tools`);
+}
+
+it("waits for the initial agent choices before enabling Skip", async () => {
+  setup();
+  const ready = appAtomRegistry.get(toolsAtom());
+  appAtomRegistry.set(toolsAtom(), AsyncResult.initial(true));
+  await using _screen = await mount();
+  await expect.element(page.getByRole("button", { name: "Skip", exact: true })).toBeDisabled();
+  appAtomRegistry.set(toolsAtom(), ready);
+  await expect.element(page.getByRole("button", { name: "Skip", exact: true })).toBeEnabled();
+});
+
+it("requires retry or explicit skip when saved install choices cannot be checked", async () => {
+  setup();
+  localStorage.setItem(
+    "noli:first-run-choices:primary",
+    JSON.stringify({ tools: { codex: true }, meshSkipped: false }),
+  );
+  const ready = appAtomRegistry.get(toolsAtom());
+  appAtomRegistry.set(toolsAtom(), AsyncResult.fail(new Error("Tools unavailable")));
+  await using _screen = await mount();
+  await expect.element(page.getByRole("button", { name: "Retry" })).toBeVisible();
+  await choose();
+  await press("Skip");
+  await expect.element(page.getByRole("button", { name: "Continue" })).toBeDisabled();
+  await expect.element(page.getByText("codex", { exact: true })).toBeVisible();
+  appAtomRegistry.set(toolsAtom(), ready);
+  await press("Install 1 tool");
+  expect(state.installManagedTool.mock.calls.map(([r]) => r.input.tool)).toEqual(["codex"]);
+});
+
+it("filters OpenCode from both choices and saved install intent under a driver allowlist", async () => {
+  setup();
+  state.config = Atom.make({
+    settings: DEFAULT_SERVER_SETTINGS,
+    managedPolicy: { limits: { providers: { allowedDrivers: ["codex"] } } },
+  });
+  const tools = AsyncResult.getOrThrow(appAtomRegistry.get(toolsAtom()));
+  appAtomRegistry.set(
+    toolsAtom(),
+    AsyncResult.success({ ...tools, tools: [...tools.tools, toolStatus("opencode")] }),
+  );
+  localStorage.setItem(
+    "noli:first-run-choices:primary",
+    JSON.stringify({ tools: { opencode: true }, meshSkipped: false }),
+  );
+  await using _screen = await mount();
+  await expect.element(page.getByRole("checkbox", { name: "Codex" })).toBeVisible();
+  await expect.element(page.getByText("OpenCode")).not.toBeInTheDocument();
+  await choose("Codex");
+  await press("Skip");
+  await press("Install 1 tool");
+  expect(state.installManagedTool.mock.calls.map(([r]) => r.input.tool)).toEqual(["codex"]);
+});
+
+it("skips Mesh only when it is off", async () => {
   setup();
   await using _screen = await mount();
-  await userEvent.click(page.getByRole("button", { name: "Sign in", exact: true }));
-  expect(state.openExternal).toHaveBeenCalledWith("https://login.tailscale.com/a/abc");
-
-  await userEvent.click(page.getByRole("button", { name: "Only this machine for now" }));
-  await expect.element(page.getByText("Only this machine for now")).toBeVisible();
-  await expect
-    .element(page.getByRole("button", { name: "Sign in", exact: true }))
-    .not.toBeInTheDocument();
+  await choose();
+  await press("Skip");
   expect(localStorage.getItem("noli:first-run-choices:primary")).toContain('"meshSkipped":true');
+  await press("Back");
+  await expect.element(page.getByRole("button", { name: "Set up Noli Mesh" })).toBeVisible();
+});
 
-  await userEvent.click(page.getByRole("button", { name: "Set up Noli Mesh" }));
-  await expect.element(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+it("keeps a pending Tailscale sign-in reachable after continuing and going Back", async () => {
+  setup({ mesh: meshStatus({ authUrl: null }) });
+  await using _screen = await mount();
+  await choose();
+  await expect.element(page.getByText("Waiting for the Tailscale sign-in link…")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Sign in with Tailscale" })).toBeDisabled();
+  appAtomRegistry.set(meshAtom(), AsyncResult.success(meshStatus()));
+  await press("Sign in with Tailscale");
+  expect(state.openExternal).toHaveBeenCalledWith("https://login.tailscale.com/a/abc");
+  await press("Continue");
+  expect(localStorage.getItem("noli:first-run-choices:primary")).not.toContain(
+    '"meshSkipped":true',
+  );
+  await press("Back");
+  await expect.element(page.getByRole("button", { name: "Sign in with Tailscale" })).toBeVisible();
+});
+
+it("can stop a pending sign-in and resume setup after Mesh turns off", async () => {
+  setup({ mesh: meshStatus() });
+  await using _screen = await mount();
+  await choose();
+  await press("Only this machine for now");
+  expect(state.meshCommands).toContainEqual({ _tag: "disconnect" });
+  appAtomRegistry.set(
+    meshAtom(),
+    AsyncResult.success(meshStatus({ enabled: false, state: "disabled", authUrl: null })),
+  );
+  await expect.element(page.getByRole("button", { name: "Set up Noli Mesh" })).toBeVisible();
+  expect(localStorage.getItem("noli:first-run-choices:primary")).toContain('"meshSkipped":true');
+  await press("Set up Noli Mesh");
+  await expect.element(page.getByRole("button", { name: "Turn on Noli Mesh" })).toBeVisible();
 });
 
 it("finds machines once online, and leaves each incoming request to its prompt", async () => {
@@ -383,6 +582,7 @@ it("finds machines once online, and leaves each incoming request to its prompt",
     }),
   });
   await using _screen = await mount();
+  await choose();
   await userEvent.click(page.getByRole("button", { name: "Find machines" }));
   expect(state.meshCommands).toContainEqual({ _tag: "discover" });
   await expect.element(page.getByText("On your tailnet, not paired.")).toBeVisible();
@@ -439,6 +639,7 @@ it("shows each paired machine's presence: a server's reason, a phone as controll
     },
   });
   await using _screen = await mount();
+  await choose();
   await expect
     .element(page.getByText("Offline. It is not answering on the tailnet."))
     .toBeVisible();
@@ -449,19 +650,156 @@ it("shows each paired machine's presence: a server's reason, a phone as controll
   await expect.element(page.getByText("Server", { exact: true })).toBeVisible();
 });
 
+it("only installs the selected source control clients after explicit review", async () => {
+  setup();
+  await using _screen = await mount();
+  await press("Skip");
+  for (const name of ["Cursor Origin", "GitCafe", "Forgejo / Gitea"]) {
+    await userEvent.click(page.getByRole("checkbox", { name, exact: true }));
+  }
+  await press("Continue");
+  await press("Skip");
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+  await press("Install 3 tools");
+  expect(state.installManagedTool.mock.calls.map(([r]) => r.input.tool)).toEqual([
+    "origin",
+    "cafe",
+    "gt",
+  ]);
+});
+
+it("shows the missing DevOps extension without starting an installation", async () => {
+  setup();
+  await using _screen = await mount();
+  await press("Skip");
+  await userEvent.click(page.getByRole("checkbox", { name: "Azure DevOps", exact: true }));
+  await press("Continue");
+  await press("Skip");
+  await expect.element(page.getByText("az extension add --name azure-devops")).toBeVisible();
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+});
+
+it("keeps each provider's checked identity after switching two defaults", async () => {
+  setup();
+  const bitbucket = "00000000-0000-4000-8000-000000000001";
+  const cafe = "00000000-0000-4000-8000-000000000002";
+  const config = Atom.make({
+    environment: { capabilities: { sourceControlProfiles: true } },
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      sourceControlProfiles: {
+        [bitbucket]: { kind: "bitbucket", label: "Work", token: "saved" },
+        [cafe]: { kind: "gitcafe", label: "Personal", token: "saved" },
+      },
+    },
+  }).pipe(Atom.keepAlive);
+  state.config = config;
+  state.saveProfile.mockImplementation(
+    async ({
+      input: { patch },
+    }: {
+      input: { patch: { sourceControlProfileIds: Record<string, string> } };
+    }) => {
+      const current = appAtomRegistry.get(config);
+      appAtomRegistry.set(config, {
+        ...current,
+        settings: {
+          ...current.settings,
+          sourceControlProfileIds: {
+            ...current.settings.sourceControlProfileIds,
+            ...patch.sourceControlProfileIds,
+          },
+        },
+      });
+      return AsyncResult.success(undefined);
+    },
+  );
+  const items = (
+    [
+      ["bitbucket", "Bitbucket", bitbucket],
+      ["gitcafe", "GitCafe", cafe],
+    ] as const
+  ).map(([kind, label, id]) => {
+    const item = {
+      kind: SourceControlProviderKind.make(kind),
+      label,
+      status: "available" as const,
+      version: Option.none<string>(),
+      detail: Option.none<string>(),
+      installHint: "unused",
+      auth: {
+        status: "authenticated" as const,
+        account: Option.none<string>(),
+        host: Option.none<string>(),
+        detail: Option.some("previous login"),
+      },
+    };
+    state.profileQueries.set(
+      id,
+      Atom.make(() =>
+        AsyncResult.success({
+          versionControlSystems: [],
+          sourceControlProviders: [
+            { ...item, auth: { ...item.auth, detail: Option.some("checked " + label) } },
+          ],
+        }),
+      ),
+    );
+    return item;
+  });
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <SourceControlProfiles
+        environmentId={primaryId}
+        items={items}
+        onRefresh={state.scanSourceControl}
+      />
+    </RegistryContext.Provider>,
+  );
+  await press("Use profile");
+  await expect.element(page.getByText(/checked Bitbucket/)).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: /GitCafe/ }));
+  await press("Use profile");
+  await expect.element(page.getByText(/checked GitCafe/)).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: /Bitbucket/ }));
+  await expect.element(page.getByText(/checked Bitbucket/)).toBeVisible();
+  expect(state.saveProfile).toHaveBeenCalledTimes(2);
+});
+
+it("carries a source control choice through review to the account step", async () => {
+  setup();
+  await using _screen = await mount();
+  await press("Skip");
+  await userEvent.click(page.getByRole("checkbox", { name: "GitHub", exact: true }));
+  await press("Continue");
+  await press("Skip");
+  await press("Install 1 tool");
+  expect(state.installManagedTool.mock.calls.map(([r]) => r.input.tool)).toEqual(["gh"]);
+  await expect.element(page.getByText("Connect your accounts")).toBeVisible();
+  await expect
+    .element(page.getByRole("switch", { name: "Offer GitHub when adding or publishing a project" }))
+    .toBeVisible();
+  await press("Back");
+  await act(() =>
+    setTool("gh", {
+      active: { version: "2.0.0", source: "release" },
+      installation: "ready",
+      operation: null,
+    }),
+  );
+  state.scanSourceControl.mockClear();
+  await press("Continue");
+  await expect.element(page.getByText("Connect your accounts")).toBeVisible();
+  await vi.waitFor(() => expect(state.scanSourceControl).toHaveBeenCalled());
+  await expect
+    .element(page.getByRole("switch", { name: "Offer GitHub when adding or publishing a project" }))
+    .toBeChecked();
+});
 it("installs each selected client with its own offer, and never asks for a provider refresh", async () => {
   setup();
   await using _screen = await mount();
-  await expect
-    .element(page.getByText("Starting Antigravity for the first time takes about a minute."))
-    .toBeVisible();
-  await expect
-    .element(page.getByRole("checkbox", { name: "Install GitHub CLI" }))
-    .not.toBeChecked();
-
-  await userEvent.click(page.getByRole("checkbox", { name: "Install Codex" }));
-  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
-
+  await expect.element(page.getByRole("checkbox", { name: "Codex" })).not.toBeChecked();
+  await install("Claude Code", "Antigravity");
   const calls = state.installManagedTool.mock.calls.map(([request]) => request.input);
   expect(calls.map(({ tool, offerId }) => [tool, offerId])).toEqual([
     ["claude-code", OFFERS["claude-code"]],
@@ -470,12 +808,13 @@ it("installs each selected client with its own offer, and never asks for a provi
   expect(new Set(calls.map((call) => call.operationId)).size).toBe(2);
   await expect.element(page.getByText("Downloading…").first()).toBeVisible();
   expect(state.refreshProviders).not.toHaveBeenCalled();
-  expect(localStorage.getItem("noli:first-run-choices:primary")).toContain('"codex":false');
+  expect(localStorage.getItem("noli:first-run-choices:primary")).toContain('"antigravity":true');
 });
 
 it("keeps a failed install's message on its row", async () => {
   setup();
   await using _screen = await mount();
+  await install("Codex");
   await act(() =>
     setTool("codex", {
       operation: {
@@ -494,6 +833,27 @@ it("keeps a failed install's message on its row", async () => {
   await expect.element(page.getByText("The download was interrupted.")).toBeVisible();
 });
 
+it("submits an explicit install after leaving setup during release discovery", async () => {
+  setup();
+  setTool("codex", { offer: null, checking: true });
+  await using screen = await mount();
+  await install("Codex");
+  await expect.element(page.getByText("Checking for updates…").first()).toBeVisible();
+  await screen.unmount();
+  await act(() =>
+    setTool("codex", {
+      checking: false,
+      checkedAt: 10,
+      offer: { id: OFFERS.codex, version: "1.0.0" },
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(state.installManagedTool.mock.calls.map(([request]) => request.input.tool)).toEqual([
+      "codex",
+    ]),
+  );
+});
+
 it("checks a tool no check has answered yet, then installs the release it finds with one press", async () => {
   setup();
   setTool("claude-code", { offer: null });
@@ -502,7 +862,7 @@ it("checks a tool no check has answered yet, then installs the release it finds 
   setTool("antigravity", { offer: null });
   await using _screen = await mount();
 
-  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await install("Claude Code", "Codex", "Antigravity");
   expect(state.checkManagedTools.mock.calls.map(([request]) => request)).toEqual([
     { environmentId: primaryId, input: { tool: "claude-code" } },
     { environmentId: primaryId, input: { tool: "antigravity" } },
@@ -535,23 +895,20 @@ it("checks a tool no check has answered yet, then installs the release it finds 
   expect(state.checkManagedTools).toHaveBeenCalledTimes(2);
 });
 
-it("says no release is available only once a check answered with none, and asks once", async () => {
+it("waits for a release check before reporting no release and checks again on retry", async () => {
   setup();
   setTool("codex", { offer: null });
   await using _screen = await mount();
-  await userEvent.click(page.getByRole("checkbox", { name: "Install Claude Code" }));
-  await userEvent.click(page.getByRole("checkbox", { name: "Install Antigravity" }));
-
-  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await install("Codex");
   await act(() => setTool("codex", { checkedAt: 10 }));
   const noRelease =
     "No release of Codex is available. Check for updates in Settings → About → Tools.";
   await expect.element(page.getByText(noRelease)).toBeVisible();
 
-  // Pressing again reports the answered check instead of asking for another.
-  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await press("Retry");
+  await act(() => setTool("codex", { checkedAt: 11 }));
   await expect.element(page.getByText(noRelease)).toBeVisible();
-  expect(state.checkManagedTools).toHaveBeenCalledOnce();
+  expect(state.checkManagedTools).toHaveBeenCalledTimes(2);
   expect(state.installManagedTool).not.toHaveBeenCalled();
 });
 
@@ -567,7 +924,7 @@ it("shows why a release check failed, whether the server's check or the request"
   );
   await using _screen = await mount();
 
-  await userEvent.click(page.getByRole("button", { name: "Install selected" }));
+  await install("Claude Code", "Codex", "Antigravity");
   await expect.element(page.getByText("This connection cannot check for updates.")).toBeVisible();
   await act(() => {
     setTool("claude-code", { checkedAt: 10, checkError: "The release feed did not answer." });
@@ -587,8 +944,13 @@ it("shows why a release check failed, whether the server's check or the request"
 
 it("adds a Claude account on a fresh machine, then hands its sign-in to the agents below", async () => {
   setup();
+  for (const tool of ["claude-code", "codex"] as const)
+    setTool(tool, { active: { version: "1.0.0", source: "npm" }, installation: "ready" });
   await using screen = await mount();
-  await userEvent.click(page.getByRole("button", { name: "Add Claude Code account" }));
+  await choose("Claude Code", "Codex");
+  await press("Skip");
+  await press("Continue");
+  await press("Add Claude Code account");
   expect(state.addAccount).toHaveBeenCalledWith({
     environmentId: primaryId,
     input: { kind: "claude" },
@@ -613,6 +975,8 @@ it("adds a Claude account on a fresh machine, then hands its sign-in to the agen
   );
   expect(screen.router?.state.location.pathname).toBe("/welcome");
   expect(screen.router?.state.location.hash).toBe("agents:primary");
+  await press("Back");
+  await expect.element(page.getByText("Review your setup")).toBeVisible();
 });
 
 it("shows a fleet's shared account as waiting for its sign-in and adds none in its place", async () => {
@@ -621,7 +985,7 @@ it("shows a fleet's shared account as waiting for its sign-in and adds none in i
     providers: [accountInstance(SHARED, "codex")],
     fleetGroup: "fleet-1",
   });
-  await using _screen = await mount();
+  await using _screen = await mount("account-" + SHARED);
   await expect
     .element(page.getByText("Shared from your fleet, waiting for its sign-in"))
     .toBeVisible();
@@ -639,7 +1003,7 @@ it("keeps one clock for a shared sign-in across a remount, then offers signing i
     id: AccountId.make("00000000-0000-4000-8000-000000000002"),
   };
   setup({ providers: [accountInstance(late.id, "codex")], fleetGroup: "fleet-1" });
-  await using screen = await mount();
+  await using screen = await mount("account-" + SHARED);
   using _timers = fakeTimers();
   await act(() =>
     appAtomRegistry.set(
@@ -651,7 +1015,7 @@ it("keeps one clock for a shared sign-in across a remount, then offers signing i
 
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   await screen.rerender(<div />);
-  await screen.rerender(steps());
+  await screen.rerender(steps("account-" + SHARED));
   expect(screen.container.textContent).toContain("Shared from your fleet, waiting for its sign-in");
   await act(() => vi.advanceTimersByTimeAsync(60_000));
   expect(screen.container.textContent).toContain(

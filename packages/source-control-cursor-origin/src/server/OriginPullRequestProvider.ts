@@ -1,3 +1,4 @@
+import { checkoutProfile } from "@noli/source-control-core/server/SourceControlHost";
 import * as Cache from "effect/Cache";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -166,6 +167,10 @@ function toThreads(
 }
 
 export const make = Effect.gen(function* () {
+  const scopedKey = (key: string) =>
+    Effect.map(checkoutProfile, (profile) => key + "\n" + JSON.stringify(profile));
+  const scopedGet = <V, E>(cache: Cache.Cache<string, V, E>, key: string) =>
+    Effect.flatMap(scopedKey(key), (k) => Cache.get(cache, k));
   const cli = yield* OriginCli.OriginCli;
   const scope = yield* Effect.scope;
 
@@ -197,7 +202,7 @@ export const make = Effect.gen(function* () {
     },
   );
   const getRepositorySettings = (cwd: string, repository: string) =>
-    Cache.get(repositorySettings, `${cwd}\n${repository}`);
+    scopedGet(repositorySettings, `${cwd}\n${repository}`);
 
   const pullPath = (repository: string, number: number, suffix = "") =>
     `${OriginCli.originRepositoryPath(repository)}/pulls/${number}${suffix}`;
@@ -240,10 +245,10 @@ export const make = Effect.gen(function* () {
     { capacity: 256, timeToLive: (exit) => (Exit.isSuccess(exit) ? "1 second" : 0) },
   );
   const getPull = (input: ProviderRepositoryRef & { readonly number: number }) =>
-    Cache.get(pulls, pullKey(input));
+    scopedGet(pulls, pullKey(input));
   const forgetPull = (input: ProviderRepositoryRef & { readonly number: number }) =>
-    Cache.invalidate(pulls, pullKey(input)).pipe(
-      Effect.andThen(Effect.sync(() => lastSeen.delete(pullKey(input)))),
+    Effect.flatMap(scopedKey(pullKey(input)), (key) =>
+      Cache.invalidate(pulls, key).pipe(Effect.andThen(Effect.sync(() => lastSeen.delete(key)))),
     );
 
   /** `dependents` of the fresh pull request, started early from the last-seen version. */
@@ -251,7 +256,7 @@ export const make = Effect.gen(function* () {
     input: ProviderRepositoryRef & { readonly number: number },
     dependents: (pullRequest: OriginPullRequest) => Effect.Effect<A, OriginCli.OriginCliError>,
   ) {
-    const seen = lastSeen.get(pullKey(input));
+    const seen = lastSeen.get(yield* scopedKey(pullKey(input)));
     const [pullRequest, early] = yield* Effect.all(
       [
         getPull(input),
@@ -327,7 +332,7 @@ export const make = Effect.gen(function* () {
   );
   const listChecks = (input: ProviderRepositoryRef & { readonly sha: string | null | undefined }) =>
     input.sha
-      ? Cache.get(checkRuns, `${input.cwd}\n${input.repository}\n${input.sha}`)
+      ? scopedGet(checkRuns, `${input.cwd}\n${input.repository}\n${input.sha}`)
       : Effect.succeed({ checks: [], truncated: false });
 
   const readPatch = (cwd: string, path: string) =>
@@ -444,7 +449,7 @@ export const make = Effect.gen(function* () {
     if (originState(pullRequest) !== "open" || !pullRequest.head.sha)
       return Effect.succeed("unknown");
     return recover(
-      Cache.get(baseTips, `${input.cwd}\n${input.repository}\n${pullRequest.base.ref}`),
+      scopedGet(baseTips, `${input.cwd}\n${input.repository}\n${pullRequest.base.ref}`),
       null,
     ).pipe(
       // Without the base's tip there is nothing to judge a merge against.
@@ -455,7 +460,7 @@ export const make = Effect.gen(function* () {
               (pullRequest.version?.potentialMergeCommit?.baseSha ?? pullRequest.version?.baseSha)
             ? Effect.succeed(preparedMergeability(pullRequest))
             : recover(
-                Cache.get(
+                scopedGet(
                   mergeabilities,
                   `${input.cwd}\n${input.repository}\n${input.number}\n${pullRequest.head.sha}\n${tip}\n${pullRequest.base.ref}`,
                 ),
@@ -661,7 +666,10 @@ export const make = Effect.gen(function* () {
         );
         const pullRequests = page.pullRequests ?? [];
         for (const pullRequest of pullRequests)
-          remember(pullKey({ ...input, number: pullRequest.number }), pullRequest);
+          remember(
+            yield* scopedKey(pullKey({ ...input, number: pullRequest.number })),
+            pullRequest,
+          );
         // `origin pr list` only reads the first page, so later pages use the pictures already read.
         const avatars =
           input.cursor === undefined
@@ -893,14 +901,14 @@ export const make = Effect.gen(function* () {
             Effect.flatMap((pullRequest) => {
               const version = versionKey(pullRequest);
               return version
-                ? Cache.get(
+                ? scopedGet(
                     patches,
                     `${input.cwd}\n${input.repository}\n${input.number}\n${version}`,
                   )
                 : readPatch(input.cwd, pullPath(input.repository, input.number, "/files"));
             }),
           )
-        : Cache.get(patches, `${input.cwd}\n${input.repository}\n\n${input.commit}`)
+        : scopedGet(patches, `${input.cwd}\n${input.repository}\n\n${input.commit}`)
       ).pipe(
         Effect.map(({ patch, truncated, nextCursor }) => ({ patch, truncated, nextCursor })),
         Effect.mapError(fail("getDiff")),

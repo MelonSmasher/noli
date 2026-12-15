@@ -1,7 +1,7 @@
 import {
   requireSettingsSecretLiteral,
   type ServerSettings,
-  type SettingsSecretUnresolvedError,
+  SettingsSecretUnresolvedError,
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { normalizeHost } from "@noli/source-control-core/server/pullRequestUtils";
@@ -178,21 +178,40 @@ export const make = Effect.gen(function* () {
   const savedToken = (host: string) =>
     sourceControlHost.settings.getWithSecrets(TanStackSource.definition.kind).pipe(
       Effect.map((settings) => ({
+        managed: settings.sourceControlProfileIds?.["tanstack-source"],
         token: readSettings(settings).tokens[host],
         secretProviders: settings.secretProviders,
       })),
-      Effect.orElseSucceed(() => ({ token: undefined, secretProviders: {} })),
-      Effect.flatMap(({ token, secretProviders }) =>
-        requireSettingsSecretLiteral(token, secretProviders),
+      Effect.tapError(SourceControlHost.warnCredentialRead),
+      Effect.mapError(() => new SettingsSecretUnresolvedError({ provider: "Source control" })),
+      Effect.flatMap(({ token, secretProviders, managed }) =>
+        requireSettingsSecretLiteral(token, secretProviders).pipe(
+          Effect.map((value) => ({ token: value.trim(), managed })),
+        ),
       ),
-      Effect.map((token) => token.trim() || null),
     );
 
   const cacheKey = (host: string, account: string | undefined) =>
-    account === undefined ? host : `${host}\u0000${account}`;
+    [host, account ?? "", "", sourceControlHost.credentialEpoch?.("tanstack-source") ?? 0].join(
+      "\u0000",
+    );
 
   const lookup = Effect.fn("TanStackSourceCredentials.lookup")(function* (key: string) {
-    const [host = key, account] = key.split("\u0000");
+    const [host = key, rawAccount, id] = key.split("\u0000");
+    const account = rawAccount || undefined;
+    if (id)
+      return {
+        host,
+        token: Redacted.make(
+          yield* fromCli(host, undefined).pipe(
+            Effect.provideService(SourceControlHost.checkoutProfile, {
+              kind: "tanstack-source",
+              id,
+            }),
+          ),
+        ),
+        source: "src" as const,
+      };
     const fromEnv = environmentToken(host, environment);
     const token =
       fromEnv ??
@@ -233,14 +252,35 @@ export const make = Effect.gen(function* () {
         return yield* new TanStackSourceNotSignedInError({ host });
       const choice = yield* hostChoice(host);
       if (choice?.enabled === false) return yield* new TanStackSourceHostDisabledError({ host });
-      const saved = yield* savedToken(host);
-      if (saved !== null) return { host, token: Redacted.make(saved), source: "settings" as const };
-      return yield* Cache.get(cache, cacheKey(host, choice?.account));
+      const { token, managed } = yield* savedToken(host);
+      if (token) return { host, token: Redacted.make(token), source: "settings" as const };
+      const key = managed
+        ? [host, "", managed, sourceControlHost.credentialEpoch?.("tanstack-source") ?? 0].join(
+            "\u0000",
+          )
+        : cacheKey(host, choice?.account);
+      return yield* Cache.get(cache, key + (yield* SourceControlHost.publishSession));
     }),
     invalidate: Effect.fn("TanStackSourceCredentials.invalidate")(function (rawHost) {
       const host = normalizeHost(rawHost);
-      return hostChoice(host).pipe(
-        Effect.flatMap((choice) => Cache.invalidate(cache, cacheKey(host, choice?.account))),
+      return savedToken(host).pipe(
+        Effect.flatMap(({ managed }) =>
+          managed
+            ? Cache.invalidate(
+                cache,
+                host +
+                  "\u0000\u0000" +
+                  managed +
+                  "\u0000" +
+                  (sourceControlHost.credentialEpoch?.("tanstack-source") ?? 0),
+              )
+            : hostChoice(host).pipe(
+                Effect.flatMap((choice) =>
+                  Cache.invalidate(cache, cacheKey(host, choice?.account)),
+                ),
+              ),
+        ),
+        Effect.ignore,
       );
     }),
   });

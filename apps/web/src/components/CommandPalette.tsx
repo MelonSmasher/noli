@@ -1,3 +1,6 @@
+import * as Option from "effect/Option";
+import { sourceControlInstallHintText } from "@noli/client-runtime/contract-labels";
+import { getPublishProviderReadiness } from "./GitActionsControl.logic";
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -17,6 +20,8 @@ import {
   getNewProjectPathPreview,
   getNewProjectPublishTarget,
   getNewProjectPublishTargets,
+  publishTargetKey,
+  isSourceControlProviderOffered,
   getNewProjectRepository,
   getAddProjectInitialQuery,
   githubIncompleteOwnerRepositoryMessage,
@@ -43,13 +48,13 @@ import {
   squashAtomCommandFailure,
 } from "@noli/client-runtime/state/runtime";
 import {
+  forgejoDefaultKey,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
   type DesktopWslState,
   type EnvironmentId,
   type FilesystemBrowseResult,
-  SourceControlProviderKind,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   type Project,
   resolveEnvironmentMachineKind,
@@ -630,9 +635,9 @@ function OpenCommandPaletteDialog(props: {
     readonly environmentId: EnvironmentId;
     readonly sourcesEnvironmentId: EnvironmentId | null;
   } | null>(null);
-  const [newProjectPublishes, setNewProjectPublishes] = useState(false);
-  const [newProjectPublishKind, setNewProjectPublishKind] =
-    useState<SourceControlProviderKind | null>(null);
+  const [confirmedTarget, confirmTarget] =
+    useState<ReturnType<typeof getNewProjectPublishTarget>>(null);
+  const [newProjectPublishKey, setNewProjectPublishKey] = useState<string | null>(null);
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false);
   // State lags a render behind, so a repeated Enter could start a second create.
   const newProjectSubmittingRef = useRef(false);
@@ -844,12 +849,15 @@ function OpenCommandPaletteDialog(props: {
       desktopLocalBootstraps.find((bootstrap) => bootstrap.httpBaseUrl === displayUrl)?.id ?? null
     );
   })();
+  const newProjectDiscovery =
+    newProjectFlow !== null &&
+    browseEnvironment?.serverConfig?.environment.capabilities.sourceControlProfiles === true;
   const sourceControlDiscovery = useEnvironmentQuery(
     browseEnvironmentId === null
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: browseEnvironmentId,
-          input: {},
+          input: newProjectDiscovery ? { publishNewProject: true } : {},
         }),
   );
   const browseEnvironmentPlatform = getEnvironmentBrowsePlatform(
@@ -1234,9 +1242,15 @@ function OpenCommandPaletteDialog(props: {
   const startAddProjectClone = (
     environmentId: EnvironmentId,
     source: AddProjectRemoteSource,
+    serverUrl?: string,
   ): void => {
     setAddProjectEnvironmentId(environmentId);
-    setAddProjectCloneFlow({ step: "repository", environmentId, source });
+    setAddProjectCloneFlow({
+      step: "repository",
+      environmentId,
+      source,
+      ...(serverUrl ? { serverUrl } : {}),
+    });
     pushPaletteView({
       addonIcon: remoteProjectSourceIcon(source, ADDON_ICON_CLASS),
       groups: [],
@@ -1259,17 +1273,17 @@ function OpenCommandPaletteDialog(props: {
     setAddProjectEnvironmentId(environmentId);
     setAddProjectCloneFlow(null);
     setNewProjectFlow({ environmentId, sourcesEnvironmentId });
-    setNewProjectPublishes(false);
-    setNewProjectPublishKind(null);
+    confirmTarget(null);
+    setNewProjectPublishKey(null);
     pushPaletteView({
       addonIcon: <FolderGit2Icon className={ADDON_ICON_CLASS} />,
       groups: [],
     });
   };
 
-  const openSourceControlSettings = () => {
+  const openSourceControlSettings = (environmentId: EnvironmentId) => {
     setOpen(false);
-    void navigate({ to: "/settings/source-control" });
+    void navigate({ to: "/settings/source-control", search: { machine: environmentId } });
   };
 
   const buildAddProjectSourceGroups = (
@@ -1318,6 +1332,53 @@ function OpenCommandPaletteDialog(props: {
         source === "url"
           ? gt`Clone from a remote URL`
           : gt`Clone ${{ source: label }} ${{ hint: addProjectRemoteSourcePathHint(source, messages) }}`;
+      let machineServer: string | undefined;
+      if (source === "forgejo") {
+        const config = environments.find(
+          (env) => env.environmentId === environmentId,
+        )?.serverConfig;
+        const settings = config?.environment.capabilities.sourceControlProfiles
+          ? config.settings
+          : undefined;
+        const discovery =
+          browseEnvironmentId === environmentId
+            ? sourceControlDiscovery.data?.sourceControlProviders.find(
+                (item) => item.kind === source,
+              )
+            : undefined;
+        const machineHost = discovery && Option.getOrUndefined(discovery.auth.host);
+        let hasDefaults = false;
+        for (const [key, id] of Object.entries(settings?.sourceControlProfileIds ?? {})) {
+          const profile = settings?.sourceControlProfiles?.[id];
+          if (!key.startsWith("forgejo@") || profile?.kind !== "forgejo" || !profile.host) continue;
+          hasDefaults = true;
+          const server = profile.host;
+          // A named login shares the machine executable, but not its authentication state.
+          const client = discovery?.clients?.find(
+            (item) => item.executable === profile.forgeClient,
+          );
+          const missing = client?.status !== "available";
+          sourceItems.push({
+            kind: "action",
+            value: "action:add-project:" + environmentId + ":forgejo:" + server,
+            searchTerms: ["clone", "repository", label, server],
+            title,
+            description:
+              missing && client
+                ? sourceControlInstallHintText(client.installHint, messages)
+                : server,
+            disabled: missing,
+            icon: remoteProjectSourceIcon(source, ITEM_ICON_CLASS),
+            keepOpen: true,
+            run: async () => startAddProjectClone(environmentId, source, server),
+          });
+        }
+        if (hasDefaults) {
+          if (!machineHost || settings?.sourceControlProfileIds[forgejoDefaultKey(machineHost)])
+            continue;
+          machineServer = "https://" + machineHost;
+        }
+      }
       const readiness = readinessBySource(source);
       const disabledHint = readiness.hint;
 
@@ -1329,7 +1390,7 @@ function OpenCommandPaletteDialog(props: {
                 variant="warning-outline"
                 size="micro"
                 onClick={() => {
-                  openSourceControlSettings();
+                  openSourceControlSettings(environmentId);
                 }}
               >
                 <T>Setup Required</T>
@@ -1365,12 +1426,12 @@ function OpenCommandPaletteDialog(props: {
         value: `action:add-project:${environmentId}:${source}`,
         searchTerms: ["clone", "remote", "repository", "repo", "git", label],
         title,
-        description,
+        description: machineServer ?? description,
         icon: remoteProjectSourceIcon(source, ITEM_ICON_CLASS),
         ...(titleTrailingContent ? { titleTrailingContent } : {}),
         keepOpen: true,
         run: async () => {
-          startAddProjectClone(environmentId, source);
+          startAddProjectClone(environmentId, source, machineServer);
         },
       });
     }
@@ -2437,11 +2498,17 @@ function OpenCommandPaletteDialog(props: {
       : getNewProjectPublishTargets(
           sourceControlDiscovery.data ?? null,
           offeredProvidersFor(newProjectFlow.environmentId),
-        );
+        ).filter((target) => !newProjectDiscovery || target.publishRevision);
   const newProjectPublishTarget = getNewProjectPublishTarget(
     newProjectPublishTargets,
-    newProjectPublishKind,
+    newProjectPublishKey,
   );
+  const newProjectPublishes =
+    confirmedTarget !== null &&
+    confirmedTarget.definition.kind === newProjectPublishTarget?.definition.kind &&
+    confirmedTarget.publishRevision === newProjectPublishTarget.publishRevision &&
+    confirmedTarget.owner === newProjectPublishTarget.owner &&
+    confirmedTarget.host === newProjectPublishTarget.host;
   const newProjectName = query.trim();
   const canSubmitNewProject =
     newProjectFlow !== null &&
@@ -2462,7 +2529,7 @@ function OpenCommandPaletteDialog(props: {
         {
           environmentId: newProjectFlow.environmentId,
           name: newProjectName,
-          publishTo: newProjectPublishes ? newProjectPublishTarget : null,
+          publishTo: newProjectPublishes ? confirmedTarget : null,
         },
         (projectRef, project) => openSyncedProject(projectRef, project, projectOpen),
       ),
@@ -2551,11 +2618,16 @@ function OpenCommandPaletteDialog(props: {
 
       setIsRemoteProjectLookingUp(true);
       const lookupGeneration = ++cloneLookupGeneration.current;
+      const server = addProjectCloneFlow.serverUrl;
+      const selector =
+        server && /^[^/:\s]+\/[^/\s]+$/.test(rawRepository)
+          ? server.replace(/\/+$/, "") + "/" + rawRepository
+          : rawRepository;
       const lookupResult = await lookupRepository({
         environmentId: addProjectCloneFlow.environmentId,
         input: {
           provider,
-          repository: rawRepository,
+          repository: selector,
         },
       });
       if (lookupGeneration !== cloneLookupGeneration.current) return;
@@ -2840,53 +2912,78 @@ function OpenCommandPaletteDialog(props: {
             },
           ],
         };
-  const newProjectOptionGroups: CommandPaletteView["groups"] =
-    newProjectPublishTarget === null || newProjectPathPreview === null
-      ? []
-      : [
-          {
-            value: "new-project-options",
-            label: gt`Options`,
-            items: [
-              {
-                kind: "action",
-                value: newProjectPublishToggleValue,
-                searchTerms: [],
-                title:
-                  newProjectPublishTargets.length > 1
-                    ? gt`Create private repository`
-                    : gt`Create private repository on ${{ host: newProjectPublishTarget.definition.label }}`,
-                description:
-                  newProjectName.length > 0
-                    ? getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview)
-                    : (newProjectPublishTarget.owner ??
-                      gt`Your ${{ host: newProjectPublishTarget.definition.label }} account`),
-                icon: sourceControlHostIcon(newProjectPublishTarget.definition, ITEM_ICON_CLASS),
-                titleTrailingContent: (
-                  <span className="ms-auto flex items-center gap-2">
-                    {newProjectPublishTargets.length > 1 ? (
-                      <NewProjectPublishHostPicker
-                        disabled={isCreatingNewProject}
-                        targets={newProjectPublishTargets}
-                        value={newProjectPublishTarget.definition.kind}
-                        onValueChange={setNewProjectPublishKind}
-                      />
-                    ) : null}
-                    <span className="pointer-events-none flex">
-                      <Checkbox checked={newProjectPublishes} tabIndex={-1} aria-hidden />
-                    </span>
-                  </span>
-                ),
-                ...(isCreatingNewProject ? { disabled: true } : {}),
-                keepOpen: true,
-                checked: newProjectPublishes,
-                run: async () => {
-                  setNewProjectPublishes((publishes) => !publishes);
-                },
-              },
-            ],
-          },
-        ];
+  const publishItems: CommandPaletteActionItem[] = [];
+  if (newProjectPublishTarget && newProjectPathPreview !== null) {
+    publishItems.push({
+      kind: "action",
+      value: newProjectPublishToggleValue,
+      searchTerms: [],
+      title:
+        newProjectPublishTargets.length > 1
+          ? gt`Create private repository`
+          : gt`Create private repository on ${{ host: newProjectPublishTarget.host ?? newProjectPublishTarget.definition.label }}`,
+      description:
+        newProjectName.length > 0
+          ? getNewProjectRepository(newProjectPublishTarget, newProjectPathPreview)
+          : (newProjectPublishTarget.owner ??
+            gt`Your ${{ host: newProjectPublishTarget.definition.label }} account`),
+      icon: sourceControlHostIcon(newProjectPublishTarget.definition, ITEM_ICON_CLASS),
+      titleTrailingContent: (
+        <span className="ms-auto flex items-center gap-2">
+          {newProjectPublishTargets.length > 1 ? (
+            <NewProjectPublishHostPicker
+              disabled={isCreatingNewProject}
+              targets={newProjectPublishTargets}
+              value={newProjectPublishTarget}
+              onValueChange={(key) => {
+                if (key === publishTargetKey(newProjectPublishTarget)) return;
+                setNewProjectPublishKey(key);
+                confirmTarget(null);
+              }}
+            />
+          ) : null}
+          <span className="pointer-events-none flex">
+            <Checkbox checked={newProjectPublishes} tabIndex={-1} aria-hidden />
+          </span>
+        </span>
+      ),
+      ...(isCreatingNewProject ? { disabled: true } : {}),
+      keepOpen: true,
+      checked: newProjectPublishes,
+      run: async () => {
+        confirmTarget(newProjectPublishes ? null : newProjectPublishTarget);
+      },
+    });
+  }
+  if (newProjectDiscovery && newProjectPathPreview !== null && sourceControlDiscovery.data) {
+    const offered = offeredProvidersFor(newProjectFlow.environmentId);
+    const { sourceControlProviders } = sourceControlDiscovery.data;
+    for (const provider of sourceControlProviders) {
+      if (provider.publishRevision || !isSourceControlProviderOffered(offered, provider.kind))
+        continue;
+      const definition = sourceControlClients.get(provider.kind);
+      if (!definition.newRepositoryOwner) continue;
+      const destination = Option.getOrNull(provider.auth.host);
+      const { hint } = getPublishProviderReadiness(
+        { provider: provider.kind, sourceControlProviders: [provider], scopedDiscovery: true },
+        messages,
+      );
+      publishItems.push({
+        kind: "action",
+        value: "new-project:unavailable:" + provider.kind + (destination ?? ""),
+        searchTerms: [],
+        title: gt`Create private repository on ${{ host: destination ?? definition.label }}`,
+        description: hint,
+        descriptionBelow: true,
+        icon: sourceControlHostIcon(definition, ITEM_ICON_CLASS),
+        disabled: true,
+        run: async () => {},
+      });
+    }
+  }
+  const newProjectOptionGroups: CommandPaletteView["groups"] = publishItems.length
+    ? [{ value: "new-project-options", label: gt`Options`, items: publishItems }]
+    : [];
 
   let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
   if (newProjectFlow !== null) {

@@ -1,6 +1,17 @@
+import {
+  scopeForHost,
+  checkoutReaderKey,
+  checkoutViewerKey,
+} from "../sourceControl/accountRouting.ts";
 // A project bound to a standalone tracker (Linear) in settings lists it beside its git host's.
 // References outside the project's own repositories (upstream and fork) may be read on the host,
 // but every write must pass through requireWritable.
+import { ServerSettingsService } from "../serverSettings.ts";
+import {
+  watchCredentialChanges,
+  writeProvider,
+  writeRevision,
+} from "../sourceControl/profileEnvironment.ts";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -85,7 +96,13 @@ class DetailRead implements Equal.Equal {
 
 /** One issue as one tracker account sees it; the host's credential is the server's own. */
 function detailCacheKey(project: ProjectTrackerBinding, key: string): string {
-  return [project.tracker, project.host, project.accountId ?? "", project.scope, key]
+  return [
+    project.tracker,
+    project.viewerKey ?? project.host,
+    project.accountId ?? "",
+    project.scope,
+    key,
+  ]
     .map((part) => part.toLowerCase())
     .join(" ");
 }
@@ -107,6 +124,8 @@ export function trackerDetail(error: IssueTrackerError): string {
 
 /** One project's resolved tracker: which driver, where it is served from, and its container. */
 interface ProjectTrackerBinding {
+  readonly viewerKey?: string;
+  readonly readerKey?: string | undefined;
   readonly tracker: IssueTrackerKind;
   readonly host: string;
   readonly scope: string;
@@ -148,12 +167,14 @@ function findStandaloneIssueUrl(trackers: ReadonlyArray<StandaloneIssueTrackerAp
 function listCursorKey(project: ProjectTrackerBinding): string {
   const scope = project.scope.toLowerCase();
   return project.accountId === null
-    ? `${project.host} ${scope}`
+    ? `${project.viewerKey ?? project.host} ${scope}`
     : `${project.host} ${project.accountId}/${scope}`;
 }
 
 function viewerKey(project: ProjectTrackerBinding): string {
-  return project.accountId === null ? project.host : `${project.host} ${project.accountId}`;
+  return project.accountId === null
+    ? (project.viewerKey ?? project.host)
+    : `${project.host} ${project.accountId}`;
 }
 
 function isTrackerUnusable(error: IssueTrackerError): boolean {
@@ -248,6 +269,9 @@ const make = Effect.gen(function* () {
     capacity: DETAIL_CACHE_CAPACITY,
     timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
   });
+  const settings = yield* ServerSettingsService;
+  const { credentialEpoch } = yield* settings.credentialState;
+  yield* watchCredentialChanges(settings, Cache.invalidateAll(details));
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
     Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
@@ -338,6 +362,16 @@ const make = Effect.gen(function* () {
       Effect.flatMap(
         Effect.fnUntraced(function* (bound) {
           const host = filter.host?.trim().toLowerCase();
+          const credentials = yield* settings.getSettings.pipe(
+            Effect.mapError(
+              (cause) =>
+                new IssueOperationError({
+                  operation: "listProjects",
+                  detail: "Could not read source control settings.",
+                  cause,
+                }),
+            ),
+          );
           const supported: SupportedProject[] = [];
           const unimplemented = new Map<
             string,
@@ -361,7 +395,29 @@ const make = Effect.gen(function* () {
               else counted.projectIds.add(candidate.project.id);
               continue;
             }
-            supported.push({ ...candidate, api: asIssueTrackerAccount(api, candidate.accountId) });
+            const scope = scopeForHost(candidate.project, candidate.tracker, candidate.host);
+            supported.push({
+              ...candidate,
+              readerKey:
+                candidate.accountId === null
+                  ? checkoutReaderKey(
+                      credentials,
+                      candidate.host,
+                      candidate.tracker,
+                      candidate.project.id,
+                      scope.sshHost,
+                    )
+                  : undefined,
+              viewerKey: scope.sshHost
+                ? candidate.host + " " + candidate.project.id
+                : checkoutViewerKey(
+                    credentials,
+                    candidate.host,
+                    candidate.tracker,
+                    candidate.project.id,
+                  ),
+              api: asIssueTrackerAccount(api, candidate.accountId, scope),
+            });
           }
           return { supported, unimplemented };
         }),
@@ -464,7 +520,9 @@ const make = Effect.gen(function* () {
     const scopes = new Map<string, SupportedProject>();
     for (const project of supported) {
       if (host !== undefined && project.host !== host) continue;
-      const key = listCursorKey(project);
+      const key = project.readerKey
+        ? project.readerKey + " " + project.scope.toLowerCase()
+        : listCursorKey(project);
       if (!scopes.has(key)) scopes.set(key, project);
     }
     const continuing = input.cursors;
@@ -480,13 +538,12 @@ const make = Effect.gen(function* () {
     const viewerRequests = new Map<string, Effect.Effect<string, IssueTrackerError>>();
     for (const project of involvement === "all" ? [] : scopes.values()) {
       const key = viewerKey(project);
-      if (viewerRequests.has(key)) continue;
+      const reader = project.readerKey ?? key;
+      if (viewerRequests.has(reader)) continue;
       const request = yield* Effect.cached(
-        project.api
-          .getViewer({ cwd: project.project.workspaceRoot, host: project.host })
-          .pipe(Effect.tap((viewer) => Effect.sync(() => viewers.set(key, viewer)))),
+        project.api.getViewer({ cwd: project.project.workspaceRoot, host: project.host }),
       );
-      viewerRequests.set(key, request);
+      viewerRequests.set(reader, request);
     }
 
     // Every project counts once, including worktrees of a scope read once below and forks.
@@ -535,9 +592,12 @@ const make = Effect.gen(function* () {
           const filter: Effect.Effect<IssueInvolvementFilter, IssueTrackerError> =
             involvement === "all"
               ? Effect.succeed({ involvement })
-              : viewerRequests
-                  .get(viewerKey(project))!
-                  .pipe(Effect.map((viewer) => ({ involvement, viewer })));
+              : viewerRequests.get(project.readerKey ?? viewerKey(project))!.pipe(
+                  Effect.map((viewer) => {
+                    viewers.set(viewerKey(project), viewer);
+                    return { involvement, viewer };
+                  }),
+                );
           const page = yield* filter.pipe(
             Effect.flatMap((filter) =>
               project.api.listIssues({
@@ -614,7 +674,8 @@ const make = Effect.gen(function* () {
       const aTime = parseSortTime(a[sortField]);
       const bTime = parseSortTime(b[sortField]);
       if (aTime !== bTime) return bTime > aTime ? 1 : -1;
-      return b[sortField].localeCompare(a[sortField]);
+      // Clients collapse duplicate URLs. Break ties by project, independently of RPC completion order.
+      return b[sortField].localeCompare(a[sortField]) || a.projectId.localeCompare(b.projectId);
     });
     return {
       viewers: Object.fromEntries(viewers),
@@ -1041,6 +1102,21 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const mutation = <I extends IssueScopeRef, A>(
+    operation: string,
+    method: (input: I) => Effect.Effect<A, IssueError>,
+  ) =>
+    interactive(
+      traced(operation, (input: I) =>
+        Effect.suspend(() =>
+          method(input).pipe(
+            Effect.provideService(writeRevision, credentialEpoch()),
+            Effect.provideService(writeProvider, input.tracker),
+          ),
+        ),
+      ),
+    );
+
   return IssueService.of({
     list,
     detail: traced("detail", detail),
@@ -1048,11 +1124,11 @@ const make = Effect.gen(function* () {
     comments: traced("comments", comments),
     templates: traced("templates", templates),
     candidates: interactive(traced("candidates", candidates)),
-    create: interactive(traced("create", create)),
-    comment: interactive(traced("comment", comment)),
-    update: interactive(traced("update", update)),
-    setState: interactive(traced("setState", setState)),
-    react: interactive(traced("react", react)),
+    create: mutation("create", create),
+    comment: mutation("comment", comment),
+    update: mutation("update", update),
+    setState: mutation("setState", setState),
+    react: mutation("react", react),
     projectScope,
     resolveUrl,
   });

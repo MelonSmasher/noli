@@ -148,20 +148,26 @@ const decodeVariables = Schema.decodeUnknownSync(
   ),
 );
 
-function transport(httpClient: HttpClient.HttpClient) {
+function transport(httpClient: HttpClient.HttpClient, seen?: Array<string | null | undefined>) {
   return GitHubRest.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         GitHubQuota.layer,
         SourceControlRateLimit.layer,
         Layer.mock(GitHubCredentials.GitHubCredentials)({
-          get: (host) =>
-            Effect.succeed({
+          get: (host, cwd) => {
+            seen?.push(cwd);
+            if (cwd === "/unavailable")
+              return Effect.fail(
+                new GitHubCredentials.GitHubNotSignedInError({ host, blocked: true }),
+              );
+            return Effect.succeed({
               host,
               token: Redacted.make("test-token"),
               source: "gh" as const,
               fingerprint: "test",
-            }),
+            });
+          },
         }),
         Layer.succeed(HttpClient.HttpClient, httpClient),
       ),
@@ -339,7 +345,8 @@ describe("GitHubIssueTracker", () => {
           ),
         );
       });
-      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http)));
+      const seen: Array<string | null | undefined> = [];
+      const api = yield* GitHubIssueTracker.make.pipe(Effect.provide(transport(http, seen)));
       const target = { cwd: "/w", host: "github.com", scope: "acme/web", key: "42" };
       expect(
         yield* api.create({
@@ -354,7 +361,14 @@ describe("GitHubIssueTracker", () => {
         displayKey: "#42",
         url: "https://github.com/acme/web/issues/42",
       });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(new Set(seen)).toEqual(new Set([target.cwd]));
+      seen.length = 0;
       yield* api.comment({ ...target, body: "Comment" });
+      expect(new Set(seen)).toEqual(new Set([target.cwd]));
+      yield* Effect.flip(api.getIssueLink({ ...target, cwd: "/unavailable" }));
+      yield* Effect.flip(api.comment({ ...target, cwd: "/unavailable", body: "Blocked" }));
+      expect(seen.at(-1)).toBe("/unavailable");
       yield* api.update({ ...target, title: "Updated", body: "Edited", labels: [], assignees: [] });
       expect(
         yield* Effect.flip(api.update({ ...target, title: "Dropped", labels: ["bug", "p1"] })),

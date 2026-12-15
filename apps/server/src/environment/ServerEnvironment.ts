@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
+import { managedToolTarget } from "../managedTools/sources/common.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -223,6 +224,10 @@ export const make = Effect.gen(function* () {
       storageCleanup: true,
       storageCleanupRun: true,
       databaseStorage: true,
+      managedSourceControl:
+        managedToolTarget({ platform: hostPlatform, arch: hostArchitecture }) !== null,
+      sourceControlProfiles: true,
+      batchUsageConsent: true,
       managedTools: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,

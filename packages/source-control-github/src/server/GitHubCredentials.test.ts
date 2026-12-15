@@ -127,7 +127,13 @@ function harness(
       ),
     ),
   );
-  return { layer, calls };
+  return {
+    layer,
+    calls,
+    switchLogin: (name: string) => {
+      activeLogin = name;
+    },
+  };
 }
 
 describe("GitHubCredentials", () => {
@@ -136,6 +142,21 @@ describe("GitHubCredentials", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it.effect("publishing refreshes a warm machine login after gh switches accounts", () => {
+    const { layer, switchLogin } = harness();
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const get = credentials.get("github.com");
+      expect((yield* get).account).toBe("personal");
+      switchLogin("work");
+      expect((yield* get).account).toBe("personal");
+      expect(
+        (yield* Effect.provideService(get, GitHubCredentials.refreshGitHubLogin, true)).account,
+      ).toBe("work");
+      expect((yield* get).account).toBe("work");
+    }).pipe(Effect.provide(layer));
   });
 
   it.effect("lets an environment token win over a pinned account, as gh does", () => {
@@ -234,6 +255,18 @@ describe("GitHubCredentials", () => {
       yield* Effect.flip(credentials.get("github.com"));
       expect(tokenRuns()).toBe(2);
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("does not substitute a saved token for an unavailable assignment", () => {
+    const blocked = harness({}, [], { "github.com": "saved-token" }, "personal", false, {
+      kind: "blocked",
+    });
+    return Effect.gen(function* () {
+      const credentials = yield* GitHubCredentials.GitHubCredentials;
+      const error = yield* Effect.flip(credentials.get("github.com"));
+      expect(error._tag).toBe("GitHubNotSignedInError");
+      expect(blocked.calls).toEqual([]);
+    }).pipe(Effect.provide(blocked.layer));
   });
 
   it.effect("ranks the bound account, then the Settings token, then GH_TOKEN and gh", () => {

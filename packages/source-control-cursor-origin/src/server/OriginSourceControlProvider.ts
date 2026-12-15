@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as FileSystem from "effect/FileSystem";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -31,7 +32,7 @@ const discovery = {
   label: "Cursor Origin",
   executable: OriginCli.ORIGIN_COMMAND,
   versionArgs: ["--version"],
-  authArgs: ["auth", "status", "--json"],
+  authArgs: OriginCli.ORIGIN_AUTH_ARGS,
   parseAuth: (input) => {
     const status = OriginCli.parseOriginAuthStatus(input.stdout);
     const account = OriginCli.originAccount(status);
@@ -67,6 +68,16 @@ export const makeDiscovery = Effect.gen(function* () {
       const item = yield* probeSourceControlProvider({ cwd, process, spec: discovery });
       if (item.status !== "available" || item.auth.status !== "authenticated") return item;
       const namespace = yield* cli.personalNamespace(cwd).pipe(Effect.option);
+      if (Option.isNone(namespace) && (yield* SourceControlHost.publishSession))
+        return {
+          ...item,
+          auth: providerAuth({
+            status: "unknown",
+            host: "origin.cursor.com",
+            detail:
+              "Could not verify your Cursor Origin namespace. Check your Origin sign-in and retry.",
+          }),
+        };
       return { ...item, auth: { ...item.auth, account: namespace } };
     }),
     // `origin.cursor.com` is recognised from the remote alone, so there is nothing to refine.

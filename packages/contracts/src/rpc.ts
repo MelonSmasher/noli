@@ -417,6 +417,7 @@ import {
 } from "./providerUsageLimits.ts";
 import { UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import {
+  SourceControlProfileId,
   StorageCleanupReport,
   DatabaseReclaimError,
   DatabaseStorageStatus,
@@ -1204,7 +1205,7 @@ const WsAccountsForgeActingRpc = Rpc.make(WS_METHODS.accountsForgeActing, {
 
 /** Managed tools on this server: a snapshot, then every change, progress included. */
 const WsManagedToolsStateRpc = Rpc.make(WS_METHODS.managedToolsState, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeSourceControl: Schema.optionalKey(Schema.Boolean) }),
   success: ManagedToolsState,
   error: EnvironmentAuthorizationError,
   stream: true,
@@ -1372,7 +1373,12 @@ const WsServerUpdateScopedSettingsRpc = Rpc.make(WS_METHODS.serverUpdateScopedSe
 });
 
 const WsServerDiscoverSourceControlRpc = Rpc.make(WS_METHODS.serverDiscoverSourceControl, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({
+    profileId: Schema.optionalKey(SourceControlProfileId),
+    includeSettingsStatus: Schema.optionalKey(Schema.Boolean),
+    publishNewProject: Schema.optionalKey(Schema.Boolean),
+    publishCwd: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
   success: SourceControlDiscoveryResult,
   error: EnvironmentAuthorizationError,
 });

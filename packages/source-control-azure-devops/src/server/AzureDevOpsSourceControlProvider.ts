@@ -9,6 +9,8 @@ import * as AzureDevOpsCli from "./AzureDevOpsCli.ts";
 import type { NormalizedAzureDevOpsPullRequestRecord } from "./azureDevOpsPullRequests.ts";
 import * as SourceControlProvider from "@noli/source-control-core/server/SourceControlProvider";
 import {
+  probeSourceControlProvider,
+  type SourceControlManagedCliDiscoverySpec,
   combinedAuthOutput,
   firstSafeAuthLine,
   providerAuth,
@@ -54,6 +56,38 @@ export const discovery = {
   installHint:
     "Install the Azure command-line tools (`az`), then enable Azure DevOps support with `az extension add --name azure-devops`.",
 } satisfies SourceControlCliDiscoverySpec;
+
+export const makeDiscovery = Effect.gen(function* () {
+  const { process } = yield* SourceControlHost.SourceControlHost;
+  return {
+    type: "managed-cli",
+    refineUnknownRemote: () => Effect.succeed(null),
+    kind: discovery.kind,
+    label: discovery.label,
+    installHint: discovery.installHint,
+    probe: Effect.fn("AzureDevOpsSourceControlProvider.discovery")(function* (cwd: string) {
+      const item = yield* probeSourceControlProvider({ cwd, process, spec: discovery });
+      if (item.status !== "available") return item;
+      const devopsExtension = yield* process
+        .run({
+          operation: "source-control.discovery.azure-extension",
+          command: "az",
+          args: ["extension", "show", "--name", "azure-devops", "--query", "name", "-o", "tsv"],
+          cwd,
+          allowNonZeroExit: true,
+          timeoutMs: 8_000,
+          maxOutputBytes: 1000,
+        })
+        .pipe(
+          Effect.map(
+            (result) => Number(result.exitCode) === 0 && result.stdout.trim() === "azure-devops",
+          ),
+          Effect.orElseSucceed(() => undefined),
+        );
+      return devopsExtension === undefined ? item : { ...item, devopsExtension };
+    }),
+  } satisfies SourceControlManagedCliDiscoverySpec;
+});
 
 /**
  * The repository name a remote ends in; `az` takes it decoded and finds org and project itself.

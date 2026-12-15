@@ -73,13 +73,19 @@ const hostSettingsSchemas = new Map(
   ),
 );
 
+export function hostSecretReferences(
+  kind: string,
+  fields: Readonly<Record<string, unknown>> | undefined,
+) {
+  const schema = hostSettingsSchemas.get(kind);
+  return schema ? secretReferencesInSettings(schema, fields).map(({ reference }) => reference) : [];
+}
+
 /** Every secret provider reference held in any host kind's credential fields. */
 function collectSourceControlHostSecretReferences(
   hosts: SourceControlHostsSettings,
 ): ReadonlyArray<SecretReference> {
-  return [...hostSettingsSchemas].flatMap(([kind, schema]) =>
-    secretReferencesInSettings(schema, hosts[kind]).map(({ reference }) => reference),
-  );
+  return [...hostSettingsSchemas.keys()].flatMap((kind) => hostSecretReferences(kind, hosts[kind]));
 }
 
 /** Replaces each secret provider reference in one host kind's credential fields with the secret it names. */

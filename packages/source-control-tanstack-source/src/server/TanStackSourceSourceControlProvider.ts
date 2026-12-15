@@ -163,7 +163,22 @@ export const makeDiscovery = Effect.gen(function* () {
         }),
       });
     const savedToken = saved.success.trim() !== "";
-    const envToken = TanStackSourceCredentials.environmentToken(HOST, environment) !== null;
+    const managed = !!current?.sourceControlProfileIds?.["tanstack-source"];
+    const envToken =
+      !managed && TanStackSourceCredentials.environmentToken(HOST, environment) !== null;
+    if (!savedToken && !envToken && installed && (yield* SourceControlHost.publishSession)) {
+      const answer = yield* viewer;
+      return item({
+        available: true,
+        auth: Result.isSuccess(answer)
+          ? providerAuth({ status: "authenticated", host: HOST, account: answer.success.username })
+          : providerAuth({
+              status: answer.failure.reason === "unauthenticated" ? "unauthenticated" : "unknown",
+              host: HOST,
+              detail: answer.failure.detail,
+            }),
+      });
+    }
     if (savedToken || envToken) {
       const tokenSource = savedToken ? "the token saved in Settings" : "SRC_TOKEN";
       const answer = yield* viewer;
@@ -199,7 +214,7 @@ export const makeDiscovery = Effect.gen(function* () {
         available: false,
         auth: providerAuth({ status: "unknown", detail: INSTALL_HINT }),
       });
-    const chosen = effectiveAccount(accounts, settings.hosts[HOST]?.account);
+    const chosen = effectiveAccount(accounts, managed ? undefined : settings.hosts[HOST]?.account);
     if (chosen !== undefined)
       return item({
         available: true,

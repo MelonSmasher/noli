@@ -13,6 +13,7 @@ import {
   type ProviderRepositoryRef,
   type PullRequestProviderApi,
 } from "@noli/source-control-core/server/PullRequestProvider";
+import { checkoutProfile } from "@noli/source-control-core/server/SourceControlHost";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -151,8 +152,8 @@ export const make = Effect.gen(function* () {
     );
 
   const viewers = yield* Cache.makeWith(
-    (host: string) =>
-      read("getViewer", { host }, { path: "/user" }, Json.SourceUser).pipe(
+    (key: string) =>
+      read("getViewer", { host: key.split("\u0000")[0]! }, { path: "/user" }, Json.SourceUser).pipe(
         Effect.map((user) => user.username),
       ),
     {
@@ -160,7 +161,15 @@ export const make = Effect.gen(function* () {
       timeToLive: (exit) => (Exit.isSuccess(exit) ? VIEWER_TTL : Duration.zero),
     },
   );
-  const viewerOf = (host: string) => Cache.get(viewers, host.toLowerCase());
+  const viewerOf = Effect.fn("TanStackSourcePullRequestProvider.viewerOf")(function* (
+    host: string,
+  ) {
+    const profile = yield* checkoutProfile;
+    return yield* Cache.get(
+      viewers,
+      host.toLowerCase() + "\u0000" + (profile?.id ?? "") + "\u0000" + (profile?.revision ?? 0),
+    );
+  });
 
   const permissionsOf = (
     pull: Json.SourcePullDetail,
@@ -477,6 +486,7 @@ export const make = Effect.gen(function* () {
       },
     ),
 
+    forgetChangeRequestReads: () => Cache.invalidateAll(viewers),
     changeRequestEvents: (input) => events(input),
 
     getChangeRequestStack: Effect.fn("TanStackSourcePullRequestProvider.getChangeRequestStack")(

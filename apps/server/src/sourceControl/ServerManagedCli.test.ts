@@ -30,7 +30,7 @@ const VAULT_RECORD: ForgeCredentialRecord = {
 
 /** The server's managed CLI over one fixed binding, with `vault` in the account's vault entry. */
 const withCli = <A, E>(
-  binding: (path: Path.Path) => ForgeProfiles.ForgeBinding,
+  binding: (path: Path.Path, input: ForgeProfiles.ForgeBindInput) => ForgeProfiles.ForgeBinding,
   use: (cli: ManagedCli.ManagedCli["Service"]) => Effect.Effect<A, E>,
   vault: ForgeCredentialRecord | null = null,
 ) =>
@@ -39,7 +39,7 @@ const withCli = <A, E>(
     if (vault !== null) yield* saveForgeCredential(ACCOUNT, vault);
     const cli = yield* ServerManagedCli.make.pipe(
       Effect.provideService(ForgeProfiles.ForgeProfiles, {
-        bind: () => Effect.succeed(binding(path)),
+        bind: (_, input) => Effect.succeed(binding(path, input)),
         boundHosts: () => Effect.succeed([]),
       }),
     );
@@ -163,11 +163,86 @@ it.effect("hands over the bound account's token from the vault", () =>
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("falls back as the setting says when the vault holds nothing for the account", () =>
+it.effect.each([true, false])(
+  "keeps the named GitLab authority in the final CLI environment (managed: %s)",
+  (managed) =>
+    withCli(
+      (path, input) => {
+        assert.equal(input.host, "gitlab.example.test:8443");
+        return managed
+          ? { ...accountBinding(false)(path), host: input.host! }
+          : { kind: "own", host: input.host! };
+      },
+      (cli) =>
+        Effect.gen(function* () {
+          const host = "gitlab.example.test:8443";
+          const env = yield* cli.environment("glab", {
+            command: "glab",
+            cwd: "/repo",
+            operation: "GitLabCli.execute",
+            gitlabTarget: "host",
+            args: ["api", "projects/group%2Fproject"],
+            env: { GITLAB_HOST: host, GITLAB_TOKEN: "fixture" },
+          });
+          assert.equal(env.GITLAB_HOST, host);
+          assert.equal(env.GITLAB_TOKEN, managed ? undefined : "fixture");
+          assert.equal(Boolean(env.GLAB_CONFIG_DIR), managed);
+        }),
+    ),
+);
+
+it.effect("reports a paused GitLab host before spawning glab", () =>
+  withCli(
+    (path) => ({
+      kind: "none",
+      host: "gitlab.com",
+      blocked: true,
+      profile: ForgeProfiles.forgeNoLoginProfile(path, "/state"),
+    }),
+    (cli) =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          cli.environment("glab", {
+            cwd: "/repo",
+            command: "glab",
+            args: ["mr", "list"],
+            operation: "list",
+          }),
+        );
+        const probe = yield* cli.environment("glab", {
+          cwd: "/repo",
+          command: "glab",
+          args: ["--version"],
+          operation: "source-control.discovery.probe",
+        });
+        assert.isDefined(probe.GLAB_CONFIG_DIR);
+        assert.strictEqual(error.detail, ManagedCli.blockedHostDetail);
+        assert.strictEqual(error.failureKind, "authentication");
+      }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+it.effect("never returns a managed profile for a machine token lookup", () =>
+  withCli(accountBinding(true), (cli) =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        cli.environment("gh", {
+          cwd: "/startup-project",
+          command: "gh",
+          machineLoginHost: "github.com",
+          operation: "GitHubCredentials.get",
+          args: ["auth", "token", "--hostname", "github.com"],
+        }),
+      );
+      assert.strictEqual(error.failureKind, "authentication");
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("blocks fallback when the vault holds nothing for an explicit account", () =>
   Effect.gen(function* () {
     const login = (ownLogin: boolean) =>
       withCli(accountBinding(ownLogin), (cli) => cli.login("gh", "github.com"));
-    assert.deepStrictEqual(yield* login(true), { kind: "own" });
-    assert.deepStrictEqual(yield* login(false), { kind: "none" });
+    assert.deepStrictEqual(yield* login(true), { kind: "blocked" });
+    assert.deepStrictEqual(yield* login(false), { kind: "blocked" });
   }).pipe(Effect.provide(NodeServices.layer)),
 );

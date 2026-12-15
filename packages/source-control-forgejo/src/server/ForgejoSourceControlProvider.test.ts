@@ -16,6 +16,7 @@ import { VcsProcessExitError, VcsProcessSpawnError, VcsProcessTimeoutError } fro
 import { firstNonEmptyLine } from "@noli/source-control-core/server/discovery";
 import * as HostProcess from "@noli/shared/HostProcess";
 import { SpawnExecutableResolution } from "@noli/shared/shell";
+import { checkoutProfile } from "@noli/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@noli/source-control-testing/TestSourceControlHost";
 
 import * as ForgejoCli from "./ForgejoCli.ts";
@@ -1268,6 +1269,20 @@ it.effect("prefers fj for HTTP and ported SSH aliases on root servers", () => {
   let repositoryCwd = "";
   return Effect.gen(function* () {
     const cli = yield* ForgejoCli.make;
+    const insecure = "http://forgejo.local:3000/maria/project.git";
+    const managed = Effect.provideService(checkoutProfile, { kind: "forgejo", id: "work" });
+    const discovery = yield* cli.listLogins!({
+      cwd: "/repo",
+      command: "fj",
+      remoteUrl: insecure,
+    }).pipe(managed, Effect.flip);
+    const lookup = yield* cli
+      .resolveRepository({ cwd: "/repo", repository: insecure })
+      .pipe(managed, Effect.flip);
+    assert.equal(discovery.reason, "authentication");
+    assert.equal(lookup.reason, "authentication");
+    assert.deepStrictEqual(requests, []);
+    assert.deepStrictEqual(commands, []);
     for (const remoteUrl of [
       "http://forgejo.local:3000/maria/project.git",
       "ssh://git@ssh.forgejo.local:2222/maria/project.git",
@@ -1513,10 +1528,14 @@ it.effect(
               ? Option.some("maria")
               : Option.none(),
           );
-          assert.strictEqual(
-            commands.some((command) => command.startsWith("gt ")),
-            scenario === "missing",
+          assert.isTrue(commands.some((command) => command.startsWith("gt ")));
+          assert.deepEqual(
+            result.clients?.map((client) => client.executable),
+            ["fj", "gt"],
           );
+          assert.equal(result.clients?.[1]?.auth.status, "authenticated");
+          if (scenario !== "missing")
+            assert.equal(result.clients?.[0]?.auth.status, result.auth.status);
           assert.include(commands, "fj version");
         }).pipe(
           Effect.provide(

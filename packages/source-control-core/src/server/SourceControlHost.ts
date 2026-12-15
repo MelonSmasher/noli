@@ -1,5 +1,6 @@
 import type {
   GitCommandError,
+  ProjectId,
   ServerSettings,
   ServerSettingsError,
   ServerSettingsPatch,
@@ -10,14 +11,46 @@ import type {
   VcsSwitchRefResult,
 } from "@noli/contracts";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+
+export interface CheckoutTarget {
+  readonly cwd: string;
+  readonly host?: string | undefined;
+  readonly purpose?: "ssh" | "publish" | undefined;
+}
+
+/** A missing assignment uses the machine login. A failed lookup must not. */
+export interface CheckoutProfile {
+  readonly kind: string;
+  readonly id: string | undefined | null;
+  readonly revision?: number;
+  readonly projectId?: ProjectId | null | undefined;
+  readonly host?: string | undefined;
+}
+export type ResolveCheckout = (
+  kind: string,
+  target: CheckoutTarget,
+) => Effect.Effect<CheckoutProfile>;
+export const checkoutProfile = Context.Reference<CheckoutProfile | null>(
+  "noli/sourceControl/checkoutProfile",
+  { defaultValue: () => null },
+);
+
+/** A confirmation and its write share one fresh CLI login, independent of background reads. */
+export const publishSession = Context.Reference<string>("noli/sourceControl/publishSession", {
+  defaultValue: () => "",
+});
 
 export interface SourceControlProcessInput {
   readonly operation: string;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly cwd: string;
+  /** A machine credential cache must never capture a checkout's managed token. */
+  readonly machineLoginHost?: string;
+  /** Checkout commands follow glab's preferred remote. Repository lookup and creation need no checkout. */
+  readonly gitlabTarget?: "checkout" | "host";
   readonly spawnCwd?: string;
   readonly stdin?: string;
   readonly onStdoutChunk?: (chunk: Uint8Array) => void;
@@ -65,6 +98,10 @@ export interface SourceControlGitRemoteBranch {
 export class SourceControlHost extends Context.Service<
   SourceControlHost,
   {
+    readonly remoteProject?: (cwd: string) => Effect.Effect<ProjectId | undefined | null>;
+    readonly projectOf?: (cwd: string) => Effect.Effect<ProjectId | undefined | null>;
+    readonly credentialEpoch?: (kind?: string) => number;
+    readonly resolveCheckout?: ResolveCheckout;
     readonly settings: {
       /** Read fresh on each call to pick up credential changes. */
       readonly get: Effect.Effect<ServerSettings, ServerSettingsError>;
@@ -81,6 +118,11 @@ export class SourceControlHost extends Context.Service<
       ) => Effect.Effect<ServerSettings, ServerSettingsError>;
     };
     readonly process: {
+      readonly hasManagedCli?: (command: string) => Effect.Effect<boolean>;
+      /** A managed CLI's home, when the machine selected a separate profile. */
+      readonly profileHome?: (
+        command: string,
+      ) => Effect.Effect<string | undefined, ServerSettingsError>;
       readonly run: (
         input: SourceControlProcessInput,
       ) => Effect.Effect<SourceControlProcessOutput, VcsError>;
@@ -141,3 +183,14 @@ export class SourceControlHost extends Context.Service<
     };
   }
 >()("@noli/source-control-core/server/SourceControlHost") {}
+
+let lastCredentialWarning = -Infinity;
+export const warnCredentialRead = (error: ServerSettingsError) =>
+  Effect.suspend(() => {
+    const now = performance.now();
+    if (now - lastCredentialWarning < 60_000) return Effect.void;
+    lastCredentialWarning = now;
+    return Effect.logWarning("Could not read source control credentials", {
+      operation: error.operation,
+    });
+  });

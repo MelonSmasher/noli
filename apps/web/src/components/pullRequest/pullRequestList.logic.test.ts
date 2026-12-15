@@ -230,6 +230,20 @@ describe("partitioning with the hosts' own priority reads", () => {
   const authoredRow = (number: number, updatedAt: string) =>
     entry({ number, updatedAt, author: { login: "Bilal", name: null, avatarUrl: null } });
 
+  it("keeps the author project when the same URL is reviewed through another project", () => {
+    const author = authoredRow(1, "2026-07-01T00:00:00Z");
+    const reviewer = {
+      ...author,
+      projectId: "review-project" as ProjectId,
+      viewerReviewRequested: true,
+    };
+    for (const feed of [[author, reviewer], [reviewer, author], [reviewer]]) {
+      const groups = partitionPullRequestsWithPriority(feed, [author], [reviewer]);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]?.entries).toEqual([author]);
+    }
+  });
+
   it("gives authored precedence over review-requested and orders partitions by recency", () => {
     const both = authoredRow(1, "2026-07-01T00:00:00Z");
     const requested = entry({
@@ -275,6 +289,55 @@ describe("merging the environments' own listings", () => {
       ...overrides,
     }) as Parameters<typeof mergePullRequestLists>[0][number][1];
 
+  it.each([true, false])(
+    "keeps project identities until involvement filtering (reverse=%s)",
+    (reverse) => {
+      const work = entry({
+        number: 42,
+        projectId: "work" as ProjectId,
+        viewerReviewRequested: true,
+      });
+      const personal = entry({ number: 42 });
+      const merged = mergePullRequestLists([
+        [
+          ENV_1,
+          answer({
+            viewers: { "github.com": "Bilal", "github.com work": "octocat" },
+            entries: reverse ? [work, personal] : [personal, work],
+          }),
+        ],
+      ]);
+      expect(filterPullRequestsByInvolvement(merged!.entries, merged!.viewers, "authored")).toEqual(
+        [work],
+      );
+      expect(
+        filterPullRequestsByInvolvement(merged!.entries, merged!.viewers, "reviewing"),
+      ).toEqual([work]);
+    },
+  );
+  it.each([true, false])(
+    "keeps different machine logins through involvement filtering (reverse=%s)",
+    (reverse) => {
+      const personal = entry({ number: 42, viewerReviewRequested: true });
+      const work = entry({ number: 42, viewerReviewRequested: false });
+      const first = [ENV_1, answer({ entries: [personal] })] as const;
+      const second = [
+        ENV_2,
+        answer({ entries: [work], viewers: { "github.com": "octocat" } }),
+      ] as const;
+      const merged = mergePullRequestLists(reverse ? [second, first] : [first, second])!;
+      expect(
+        filterPullRequestsByInvolvement(merged.entries, merged.viewers, "authored").map(
+          (row) => row.environmentId,
+        ),
+      ).toEqual([ENV_2]);
+      expect(
+        filterPullRequestsByInvolvement(merged.entries, merged.viewers, "reviewing").map(
+          (row) => row.environmentId,
+        ),
+      ).toEqual([ENV_1]);
+    },
+  );
   it("tags every row with the environment that read it, newest first", () => {
     const merged = mergePullRequestLists([
       [ENV_1, answer({ entries: [entry({ number: 1, updatedAt: "2026-07-01T00:00:00Z" })] })],

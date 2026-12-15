@@ -1,3 +1,4 @@
+import { resolvePullRequestViewer } from "@noli/client-runtime/pull-request-list";
 import { sourceControlClients } from "@noli/client-runtime/source-control-clients";
 import { msg } from "gt-react";
 
@@ -60,9 +61,6 @@ export interface PullRequestLabelFacet extends PullRequestLabel {
 export type PullRequestViewers = PullRequestListResult["viewers"];
 
 type ScopedEntry = PullRequestListEntry & { readonly environmentId?: string };
-
-const pullRequestViewerKey = (entry: ScopedEntry): string =>
-  `${entry.environmentId ?? ""} ${entry.host}`;
 
 const GROUP_LABELS: Record<PullRequestGroupKey, string> = {
   reviewRequested: msg("Review requested"),
@@ -285,7 +283,7 @@ export function pullRequestEntryViewer(
   entry: ScopedEntry,
   viewers: PullRequestViewers,
 ): string | null {
-  return normalize(viewers[pullRequestViewerKey(entry)] ?? viewers[entry.host]);
+  return normalize(resolvePullRequestViewer(entry, viewers));
 }
 
 function isAuthoredByViewer(entry: ScopedEntry, viewers: PullRequestViewers): boolean {
@@ -537,7 +535,9 @@ export function partitionPullRequestsWithPriority<Entry extends PullRequestListE
   authored: ReadonlyArray<Entry>,
   reviewRequested: ReadonlyArray<Entry>,
 ): ReadonlyArray<PullRequestGroup<Entry>> {
-  // Matched by URL: each list may hold the pull request under a different environment.
+  // The same URL can be authored in one project and awaiting review in another.
+  const sameViewer = (a: ScopedEntry | undefined, b: ScopedEntry) =>
+    a?.projectId === b.projectId && a.environmentId === b.environmentId;
   const authoredByKey = new Map(authored.map((entry) => [entry.url, entry]));
   const reviewByKey = new Map(
     reviewRequested.flatMap((entry) =>
@@ -548,9 +548,9 @@ export function partitionPullRequestsWithPriority<Entry extends PullRequestListE
   for (const entry of entries) {
     const key = entry.url;
     if (authoredByKey.has(key)) {
-      authoredByKey.set(key, entry);
+      if (sameViewer(authoredByKey.get(key), entry)) authoredByKey.set(key, entry);
     } else if (reviewByKey.has(key)) {
-      reviewByKey.set(key, entry);
+      if (sameViewer(reviewByKey.get(key), entry)) reviewByKey.set(key, entry);
     } else {
       others.push(entry);
     }
@@ -665,13 +665,18 @@ export function mergePullRequestLists(
       );
     }
     for (const entry of answer.entries) {
-      const held = entries.get(entry.url);
-      // The first environment to answer keeps a pull request that several of them read.
+      const scope = entry.host + " " + entry.projectId;
+      const viewer = normalize(answer.viewers[entry.host]);
+      const key = Object.hasOwn(answer.viewers, scope)
+        ? entry.url + " project " + environmentId + " " + scope
+        : entry.url + (viewer ? " viewer " + viewer : " machine " + environmentId);
+      const held = entries.get(key);
+      // Equivalent viewers share a row. Different viewers are filtered before URL deduplication.
       if (
         held === undefined ||
         (held.environmentId === environmentId && entry.updatedAt > held.updatedAt)
       ) {
-        entries.set(entry.url, { ...entry, environmentId });
+        entries.set(key, { ...entry, environmentId });
       }
     }
     errors.push(...answer.errors.map((error) => ({ ...error, environmentId })));

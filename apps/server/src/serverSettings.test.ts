@@ -1,6 +1,9 @@
+import { forgejoDefault, resolveAccount } from "./sourceControl/accountRouting.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  AccountId,
+  accountInstanceId,
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
@@ -41,6 +44,14 @@ import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import { writeFileStringAtomically } from "@noli/shared/atomicWrite";
 import { redactConfiguredUrl } from "@noli/shared/httpObservability";
 import * as ServerSettingsModule from "./serverSettings.ts";
+import {
+  profileHome,
+  profileSettings,
+  writeProvider,
+  writeRevision,
+  profileEnvironment,
+  azureExtensionDirectory,
+} from "./sourceControl/profileEnvironment.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
@@ -603,6 +614,466 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerSettings));
   });
 
+  it.effect(
+    "keeps managed source profiles separate across defaults, project pins and removal",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const store = yield* ServerSecretStore.ServerSecretStore;
+        const first = "00000000-0000-4000-8000-000000000001";
+        const second = "00000000-0000-4000-8000-000000000002";
+        const key = "bitbucket:project";
+        const saved = yield* service.updateSettings({
+          sourceControlHosts: { bitbucket: { accessToken: "machine-token" } },
+          sourceControlProfiles: {
+            [first]: {
+              kind: "bitbucket",
+              label: "Work",
+              email: "work@example.test",
+              token: "work-token",
+            },
+            [second]: { kind: "bitbucket", label: "Personal", token: "personal-token" },
+          },
+          sourceControlProfileIds: { bitbucket: first, [key]: first },
+        });
+        const shown = ServerSettingsModule.redactServerSettingsForClient(saved, {
+          secretReferences: true,
+        });
+        const disk = yield* fs.readFileString(config.settingsPath);
+        for (const value of ["work-token", "personal-token"]) {
+          assert.notInclude(JSON.stringify(shown), value);
+          assert.notInclude(disk, value);
+        }
+        yield* Effect.flip(
+          service.updateSettings({
+            sourceControlProfiles: {
+              [first]: { ...shown.sourceControlProfiles[first]!, email: "changed@example.test" },
+            },
+          }),
+        );
+        const { credentialEpoch } = yield* service.credentialState;
+        const github = credentialEpoch("github");
+        yield* service.notifyForgeLogins(["gitlab"]);
+        assert.equal(credentialEpoch("github"), github);
+        const unrelated = credentialEpoch("tanstack-source");
+        const before = credentialEpoch();
+        yield* service.updateSettings({
+          sourceControlProfiles: {
+            [first]: { ...shown.sourceControlProfiles[first]!, label: "Renamed" },
+          },
+        });
+        assert.equal(credentialEpoch(), before);
+        const switched = yield* service.updateSettings({
+          sourceControlProfiles: shown.sourceControlProfiles,
+          sourceControlProfileIds: { bitbucket: second },
+        });
+        assert.notEqual(credentialEpoch(), before);
+        yield* service.credentialSettings.pipe(
+          Effect.provideService(writeProvider, "github"),
+          Effect.provideService(writeRevision, before),
+        );
+        const staleWrite = yield* service.credentialSettings.pipe(
+          Effect.provideService(writeProvider, "bitbucket"),
+          Effect.provideService(writeRevision, before),
+          Effect.flip,
+        );
+        assert.equal(staleWrite.operation, "read-file");
+        assert.equal(credentialEpoch("tanstack-source"), unrelated);
+        const credentials = (id: string | undefined) =>
+          profileSettings(switched, "bitbucket", id)?.sourceControlHosts.bitbucket;
+        assert.deepEqual(credentials(switched.sourceControlProfileIds.bitbucket), {
+          accessToken: "personal-token",
+        });
+        assert.deepEqual(credentials(switched.sourceControlProfileIds[key]), {
+          email: "work@example.test",
+          apiToken: "work-token",
+        });
+        assert.propertyVal(credentials(undefined)!, "accessToken", "machine-token");
+        assert.isUndefined(profileSettings(switched, "gitcafe", first));
+        assert.isUndefined(profileSettings(switched, "bitbucket", null));
+        assert.isUndefined(
+          profileSettings(
+            {
+              ...switched,
+              sourceControlProfiles: {
+                [first]: { kind: "bitbucket", label: "Invalid", cliLogin: true },
+              },
+            },
+            "bitbucket",
+            first,
+          ),
+        );
+        const work = switched.sourceControlProfiles[first]!;
+        assert.isUndefined(
+          profileSettings(
+            { ...switched, sourceControlProfiles: { [first]: { ...work, token: "" } } },
+            "bitbucket",
+            first,
+          ),
+        );
+
+        yield* Effect.flip(service.updateSettings({ sourceControlProfileIds: { gitcafe: first } }));
+        yield* service.updateSettings({
+          sourceControlProfileIds: { [key]: second, "bitbucket:other": first },
+        });
+        const remaining = yield* service.updateSettings({
+          sourceControlProfiles: { [first]: null },
+        });
+        assert.equal(remaining.sourceControlProfileIds[key], second);
+        const other = { kind: "bitbucket", projectId: ProjectId.make("other") };
+        assert.equal(remaining.sourceControlProfileIds["bitbucket:other"], first);
+        assert.deepEqual(resolveAccount(remaining, other), { source: "blocked" });
+        yield* Effect.flip(service.updateSettings({ sourceControlProfiles: { [first]: work } }));
+        const cleared = yield* service.updateSettings({
+          sourceControlProfileIds: { "bitbucket:other": null },
+        });
+        assert.deepEqual(resolveAccount(cleared, other), { source: "profile", id: second });
+        assert.isTrue(Option.isNone(yield* store.get("source-profile-bitbucket-" + first)));
+        assert.isTrue(Option.isSome(yield* store.get("source-profile-bitbucket-" + second)));
+        assert.isUndefined(profileSettings(yield* service.getSettings, "bitbucket", first));
+        const removedDefault = yield* service.updateSettings({
+          sourceControlProfiles: { [second]: null },
+        });
+        assert.deepEqual(resolveAccount(removedDefault, { kind: "bitbucket" }), {
+          source: "blocked",
+        });
+        const useMachine = yield* service.updateSettings({
+          sourceControlProfileIds: { bitbucket: null },
+        });
+        assert.deepEqual(resolveAccount(useMachine, { kind: "bitbucket" }), { source: "machine" });
+        assert.deepEqual(
+          resolveAccount(useMachine, { kind: "bitbucket", projectId: ProjectId.make("project") }),
+          { source: "blocked" },
+        );
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect(
+    "selects Forgejo defaults independently by server and rejects mismatched assignments",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const a = "00000000-0000-4000-8000-000000000001";
+        const b = "00000000-0000-4000-8000-000000000002";
+        const settings = yield* service.updateSettings({
+          sourceControlProfiles: {
+            [a]: {
+              kind: "forgejo",
+              label: "Work",
+              host: "https://work.example.test:8443",
+              forgeClient: "gt",
+            },
+            [b]: {
+              kind: "forgejo",
+              label: "Personal",
+              host: "https://work.example.test",
+              forgeClient: "fj",
+            },
+          },
+          sourceControlProfileIds: {
+            "forgejo@work.example.test:8443": a,
+            "forgejo@work.example.test": b,
+          },
+        });
+        assert.equal(forgejoDefault(settings, "work.example.test:8443"), a);
+        assert.isUndefined(forgejoDefault(settings, "work.example.test:9443"));
+        assert.equal(forgejoDefault(settings, "work.example.test"), b);
+        assert.isUndefined(forgejoDefault(settings, "third.example.test"));
+        yield* Effect.flip(service.updateSettings({ sourceControlProfileIds: { forgejo: a } }));
+        assert.isNull(forgejoDefault(settings, undefined));
+        assert.isNull(forgejoDefault(settings, "ssh-alias", "ssh"));
+        assert.isNull(forgejoDefault(settings, undefined, "publish"));
+        const single = yield* service.updateSettings({
+          sourceControlProfileIds: { "forgejo@work.example.test": null },
+        });
+        assert.equal(forgejoDefault(single, undefined, "publish"), a);
+        assert.equal(forgejoDefault(single, undefined), a);
+        assert.isNull(
+          forgejoDefault(
+            { ...single, sourceControlProfileIds: { "forgejo@other.example.test": a } },
+            undefined,
+          ),
+        );
+        const projectId = ProjectId.make("team");
+        const ssh = {
+          kind: "forgejo",
+          host: "git.example.test",
+          projectId,
+          purpose: "ssh",
+        } as const;
+        assert.deepEqual(resolveAccount(settings, ssh), { source: "blocked" });
+        const local = yield* service.updateSettings({
+          sourceControlProfileIds: { ["forgejo:" + projectId]: "machine" },
+        });
+        assert.deepEqual(resolveAccount(local, ssh), { source: "machine" });
+        assert.deepEqual(resolveAccount(local, { ...ssh, projectId: ProjectId.make("other") }), {
+          source: "blocked",
+        });
+        const restored = yield* service.updateSettings({
+          sourceControlProfileIds: { ["forgejo:" + projectId]: null },
+        });
+        assert.deepEqual(resolveAccount(restored, ssh), { source: "blocked" });
+        yield* Effect.flip(
+          service.updateSettings({
+            sourceControlProfileIds: { "forgejo@work.example.test": "machine" },
+          }),
+        );
+        const pinned = {
+          ...settings,
+          sourceControlProfileIds: {
+            ...settings.sourceControlProfileIds,
+            ["forgejo:" + projectId]: a,
+          },
+        };
+        const target = { kind: "forgejo", projectId, host: "work.example.test" };
+        assert.deepEqual(resolveAccount(pinned, target), { source: "blocked" });
+        assert.deepEqual(resolveAccount(pinned, { ...target, host: "work.example.test:8443" }), {
+          source: "profile",
+          id: a,
+        });
+        assert.deepEqual(resolveAccount(pinned, { ...target, host: "alias", purpose: "ssh" }), {
+          source: "profile",
+          id: a,
+        });
+        yield* Effect.flip(
+          service.updateSettings({
+            sourceControlProfileIds: { "forgejo@work.example.test:8443": b },
+          }),
+        );
+      }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("merges independent forge assignments from the same project snapshot", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const projectId = ProjectId.make("work");
+      const github = AccountId.make("00000000-0000-4000-8000-000000000001");
+      const gitlab = AccountId.make("00000000-0000-4000-8000-000000000002");
+      const assign = (host: string, accountId: AccountId | null) =>
+        service.updateSettings({ setProjectForgeAccount: { projectId, host, accountId } });
+      yield* service.updateSettings({
+        projectSettingsOverrides: { [projectId]: { defaultAutoPull: true } },
+      });
+      yield* Effect.all([assign("github.com", github), assign("gitlab.com", gitlab)], {
+        concurrency: 2,
+      });
+      assert.deepEqual((yield* service.getSettings).projectSettingsOverrides[projectId], {
+        defaultAutoPull: true,
+        forgeHostAccounts: { "github.com": github, "gitlab.com": gitlab },
+      });
+      const cleared = yield* assign("github.com", null);
+      assert.deepEqual(cleared.projectSettingsOverrides[projectId], {
+        defaultAutoPull: true,
+        forgeHostAccounts: { "gitlab.com": gitlab },
+      });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("applies one usage decision without overwriting edits, denials or removals", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const driver = ProviderDriverKind.make("codex");
+      const implicit = ProviderInstanceId.make("codex");
+      const work = ProviderInstanceId.make("work");
+      const denied = ProviderInstanceId.make("denied");
+      const removed = ProviderInstanceId.make("removed");
+      const id = AccountId.make("00000000-0000-4000-8000-000000000001");
+      const fresh = accountInstanceId(id);
+      const gone = accountInstanceId(AccountId.make("00000000-0000-4000-8000-000000000002"));
+      const disabled = AccountId.make("00000000-0000-4000-8000-000000000003");
+      const allowUsageFor = [
+        implicit,
+        work,
+        denied,
+        removed,
+        fresh,
+        gone,
+        accountInstanceId(disabled),
+      ].map((instanceId) => ({
+        instanceId,
+        driver,
+        implicitDefault: instanceId !== work && instanceId !== denied && instanceId !== removed,
+      }));
+      yield* service.updateSettings({
+        providerInstances: {
+          [work]: { driver, displayName: "New name", config: { homePath: "/work" } },
+          [denied]: { driver, usageAccess: "denied" },
+        },
+      });
+      const { providerInstances } = yield* service.updateSettings(
+        { allowUsageFor },
+        {
+          usageAccounts: Effect.succeed([
+            { id, kind: "codex", enabled: true },
+            { id: disabled, kind: "codex", enabled: false },
+          ] as const),
+        },
+      );
+      assert.equal(providerInstances[fresh]?.usageAccess, "allowed");
+      assert.isUndefined(providerInstances[gone]);
+      assert.isUndefined(providerInstances[accountInstanceId(disabled)]);
+      assert.equal(providerInstances[implicit]?.usageAccess, "allowed");
+      assert.equal(providerInstances[work]?.displayName, "New name");
+      assert.equal(providerInstances[work]?.usageAccess, "allowed");
+      assert.deepEqual(providerInstances[work]?.config, { homePath: "/work" });
+      assert.equal(providerInstances[denied]?.usageAccess, "denied");
+      assert.isUndefined(providerInstances[removed]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect("first sign-in and edits respect legacy HTTPS defaults, pauses and project pins", () =>
+    Effect.gen(function* () {
+      const host = "gitlab.example.test";
+      const legacy = host + ":443";
+      const other = host + ":8443";
+      const existing = AccountId.make("00000000-0000-4000-8000-000000000001");
+      const id = AccountId.make("00000000-0000-4000-8000-000000000002");
+      const projectId = ProjectId.make("work");
+      const service = yield* ServerSettingsModule.makeTest({
+        forgeHostAccounts: { [legacy]: existing, [other]: existing },
+        localForgeHostAccounts: { [legacy]: existing },
+        pausedForgeHosts: { [legacy]: true },
+        projectSettingsOverrides: { [projectId]: { forgeHostAccounts: { [legacy]: existing } } },
+      });
+      for (const scope of ["this_machine", "fleet"] as const) {
+        const saved = yield* service.reconcileForgeAssignments({ host, id, scope });
+        assert.equal(saved.forgeHostAccounts[legacy], existing);
+        assert.isUndefined(saved.forgeHostAccounts[host]);
+        assert.isUndefined(saved.localForgeHostAccounts[host]);
+      }
+      const changed = yield* service.updateSettings({
+        pausedForgeHosts: { [host]: null },
+        localForgeHostAccounts: { [host]: null },
+        forgeHostAccounts: { [host]: id },
+        setProjectForgeAccount: { projectId, host, accountId: id },
+      });
+      assert.deepEqual(changed.pausedForgeHosts, {});
+      assert.deepEqual(changed.localForgeHostAccounts, {});
+      assert.deepEqual(changed.forgeHostAccounts, { [host]: id, [other]: existing });
+      assert.deepEqual(changed.projectSettingsOverrides[projectId]?.forgeHostAccounts, {
+        [host]: id,
+      });
+      const cleared = yield* service.updateSettings({
+        forgeHostAccounts: { [legacy]: null },
+        setProjectForgeAccount: { projectId, host: legacy, accountId: null },
+      });
+      assert.deepEqual(cleared.forgeHostAccounts, { [other]: existing });
+      assert.isUndefined(cleared.projectSettingsOverrides[projectId]?.forgeHostAccounts);
+    }),
+  );
+
+  it.effect("concurrent first sign-ins cannot replace a local or shared host default", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const host = "gitlab.example.test";
+      const candidates = [
+        AccountId.make("00000000-0000-4000-8000-000000000001"),
+        AccountId.make("00000000-0000-4000-8000-000000000002"),
+      ];
+      const results = yield* Effect.forEach(
+        candidates,
+        (id, index) =>
+          service.reconcileForgeAssignments({
+            host,
+            id,
+            scope: index === 0 ? "this_machine" : "fleet",
+          }),
+        { concurrency: 2 },
+      );
+      const winner =
+        results[0]!.localForgeHostAccounts[host] ?? results[0]!.forgeHostAccounts[host];
+      assert.include(candidates, winner);
+      for (const saved of results)
+        assert.deepEqual(
+          [saved.localForgeHostAccounts[host], saved.forgeHostAccounts[host]].filter(Boolean),
+          [winner],
+        );
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("restores a detached login when profile removal did not commit", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const id = "00000000-0000-4000-8000-000000000099";
+      const home = profileHome(path, stateDir, id)!;
+      yield* service.updateSettings({
+        sourceControlProfiles: { [id]: { kind: "cursor-origin", label: "Work" } },
+      });
+      yield* fs.makeDirectory(home + ".retiring", { recursive: true });
+      yield* fs.writeFileString(path.join(home + ".retiring", "marker"), "saved");
+      const orphan = profileHome(path, stateDir, "00000000-0000-4000-8000-000000000098")!;
+      yield* fs.makeDirectory(orphan, { recursive: true });
+      yield* fs.writeFileString(path.join(orphan, "marker"), "removed");
+      yield* service.start;
+      assert.isFalse(yield* fs.exists(orphan));
+      assert.equal(yield* fs.readFileString(path.join(home, "marker")), "saved");
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
+  it.effect("removes only the deleted CLI profile's home", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const { stateDir } = yield* ServerConfig.ServerConfig;
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const one = "00000000-0000-4000-8000-000000000001";
+      const two = "00000000-0000-4000-8000-000000000002";
+      const home = profileHome(path, stateDir, one)!;
+      const other = profileHome(path, stateDir, two)!;
+      assert.isUndefined(profileHome(path, stateDir, ".."));
+      const extensionDir = azureExtensionDirectory(
+        path,
+        { AZURE_CONFIG_DIR: path.join(stateDir, "machine-az") },
+        stateDir,
+      );
+      assert.equal(extensionDir, path.join(stateDir, "machine-az", "cliextensions"));
+      assert.equal(
+        azureExtensionDirectory(path, { AZURE_EXTENSION_DIR: extensionDir }, other),
+        extensionDir,
+      );
+      assert.equal(
+        profileEnvironment(path, home, "azure-devops", extensionDir).AZURE_EXTENSION_DIR,
+        extensionDir,
+      );
+      assert.notEqual(
+        profileEnvironment(path, home, "azure-devops").AZURE_CONFIG_DIR,
+        profileEnvironment(path, other, "azure-devops").AZURE_CONFIG_DIR,
+      );
+      yield* service.updateSettings({
+        sourceControlProfiles: {
+          [one]: { kind: "azure-devops", label: "Work" },
+          [two]: { kind: "azure-devops", label: "Personal" },
+        },
+      });
+      yield* fs.makeDirectory(home, { recursive: true });
+      yield* fs.makeDirectory(other, { recursive: true });
+      const { profileSessions: sessions } = yield* service.credentialState;
+      yield* sessions.withOpening(
+        one,
+        Effect.flip(service.updateSettings({ sourceControlProfiles: { [one]: null } })),
+      );
+      assert.isTrue(yield* fs.exists(home));
+      // The snapshot holds the settings writer. An unrelated opening needs only its reservation.
+      yield* service.withSettingsSnapshot(() => sessions.withOpening(two, Effect.void));
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* sessions.register(Effect.succeed(new Set([one])));
+          yield* sessions.register(Effect.succeed(new Set<string>()));
+          yield* Effect.flip(service.updateSettings({ sourceControlProfiles: { [one]: null } }));
+          assert.isTrue(yield* fs.exists(home));
+        }),
+      );
+      yield* service.updateSettings({ sourceControlProfiles: { [one]: null } });
+      assert.isFalse(yield* fs.exists(home));
+      assert.isTrue(yield* fs.exists(other));
+    }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
+  );
+
   it.effect("uses the same secret lifecycle for provider config, host tokens, and quota keys", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;
@@ -880,6 +1351,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             github: { tokens: { "github.com": gitHubReference, "ghe.acme.test": "ghp_ghe" } },
           },
         });
+        const { credentialEpoch } = yield* serverSettings.credentialState;
+        const beforeProvider = credentialEpoch("github");
+        yield* decodeServerSettingsPatch({
+          secretProviders: {
+            personal: { kind: "one_password", label: "Personal", config: { account: "personal" } },
+          },
+        }).pipe(Effect.flatMap(serverSettings.updateSettings));
+        assert.notEqual(credentialEpoch("github"), beforeProvider);
         assert.deepEqual(referenced.sourceControlHosts.bitbucket?.accessToken, reference);
         assert.isTrue(Option.isNone(yield* stored("bitbucket", "accessToken", null)));
         assert.isTrue(Option.isNone(yield* stored("github", "tokens", "github.com")));
@@ -1803,6 +2282,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* fileSystem.writeFileString(serverConfig.settingsPath, broken);
 
       const settings = yield* serverSettings.getSettings;
+      const error = yield* Effect.flip(serverSettings.credentialSettings);
+      assert.equal(error.operation, "read-file");
       assert.isFalse(settings.projectSettingsFolded);
       assert.isFalse(settings.continueThreadsAfterServerUpdate);
       assert.equal(settings.usageHistoryRetentionDays, "unlimited");
@@ -1851,6 +2332,28 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           layerServerSettings({
             ...policy,
             settings: { ...policy.settings, useOwnForgeLogin: { value: true, locked: false } },
+          }),
+        ),
+      ),
+    );
+
+    it.effect("respects the host assignment policy when sign-in proposes a first default", () =>
+      Effect.gen(function* () {
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        const rejected = yield* service
+          .reconcileForgeAssignments({
+            host: "github.com",
+            id: AccountId.make("00000000-0000-4000-8000-000000000001"),
+            scope: "fleet",
+          })
+          .pipe(Effect.flip);
+        assert.equal(rejected.managedSetting, "forgeHostAccounts");
+        assert.isUndefined((yield* service.getSettings).forgeHostAccounts["github.com"]);
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            ...policy,
+            settings: { forgeHostAccounts: { value: {}, locked: true } },
           }),
         ),
       ),

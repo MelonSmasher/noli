@@ -210,6 +210,12 @@ function mapSecretFieldGroups(
       (provider) => `voice-cloud-${provider}`,
     ) as ServerSettings["cloudSpeechCredentials"],
     providerInstances,
+    sourceControlProfiles: Object.fromEntries(
+      Object.entries(settings.sourceControlProfiles).map(([id, profile]) => [
+        id,
+        mapFields(profile, ["token"], () => `source-profile-${profile.kind}-${id}`),
+      ]),
+    ) as ServerSettings["sourceControlProfiles"],
     sourceControlHosts,
     usageLimitSources,
     textGenerators,

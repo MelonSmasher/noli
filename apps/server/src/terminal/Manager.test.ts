@@ -273,6 +273,10 @@ interface CreateManagerOptions {
   maxRetainedInactiveSessions?: number;
   historyByteLimit?: number;
   ptyAdapter?: FakePtyAdapter;
+  notifyMachineLogin?: (kind: string) => Effect.Effect<void>;
+  resolveSourceControlEnvironment?: Parameters<
+    typeof TerminalManager.makeWithOptions
+  >[0]["resolveSourceControlEnvironment"];
   resolveProviderInstanceEnvironment?: Parameters<
     typeof TerminalManager.makeWithOptions
   >[0]["resolveProviderInstanceEnvironment"];
@@ -329,6 +333,10 @@ const createManager = (
           : {}),
         ...(options.maxRetainedInactiveSessions !== undefined
           ? { maxRetainedInactiveSessions: options.maxRetainedInactiveSessions }
+          : {}),
+        ...(options.notifyMachineLogin ? { notifyMachineLogin: options.notifyMachineLogin } : {}),
+        ...(options.resolveSourceControlEnvironment
+          ? { resolveSourceControlEnvironment: options.resolveSourceControlEnvironment }
           : {}),
         ...(options.resolveProviderInstanceEnvironment !== undefined
           ? { resolveProviderInstanceEnvironment: options.resolveProviderInstanceEnvironment }
@@ -1299,6 +1307,49 @@ it.layer(
     }),
   );
 
+  it.effect("closing an unsubmitted setup command leaves credentials unchanged", () =>
+    Effect.gen(function* () {
+      const changes: string[] = [];
+      const { manager } = yield* createManager(5, {
+        notifyMachineLogin: (kind) =>
+          Effect.sync(() => {
+            changes.push(kind);
+          }),
+      });
+      const input = openInput({ sourceControlLoginKind: "gitcafe" });
+      yield* manager.open(input);
+      yield* manager.write({
+        threadId: input.threadId,
+        terminalId: input.terminalId,
+        data: "cafe auth login",
+      });
+      yield* manager.close(input);
+      expect(changes).toEqual([]);
+    }),
+  );
+  it.effect("reports each completed login command in a reused setup shell", () =>
+    Effect.gen(function* () {
+      const shell = { pid: 9000, ppid: 1, name: "zsh" };
+      let table = [shell];
+      const changes: string[] = [];
+      const { manager } = yield* createManager(5, {
+        subprocessPollIntervalMs: 1000,
+        processTable: Effect.sync(() => table),
+        notifyMachineLogin: (kind) =>
+          Effect.sync(() => {
+            changes.push(kind);
+          }),
+      }).pipe(Effect.provide(layerWithHostPlatform("linux")));
+      yield* manager.open(openInput({ sourceControlLoginKind: "gitcafe" }));
+      for (const name of ["cafe", "ls", "cafe"]) {
+        table = [shell, { pid: 200, ppid: 9000, name }];
+        yield* TestClock.adjust("6 seconds");
+        table = [shell];
+        yield* TestClock.adjust("6 seconds");
+      }
+      expect(changes).toEqual(["gitcafe", "gitcafe"]);
+    }),
+  );
   it.effect("backs off polling a steady command and still sees it exit within five seconds", () =>
     Effect.gen(function* () {
       const shell = { pid: 9000, ppid: 1, name: "zsh" };
@@ -2121,6 +2172,74 @@ it.layer(
     }),
   );
 
+  it.effect(
+    "opens a source control login in the requested profile without exposing the profile environment",
+    () =>
+      Effect.gen(function* () {
+        const id = "2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d";
+        const { manager, ptyAdapter } = yield* createManager(5, {
+          env: { HOME: "/user" },
+          resolveSourceControlEnvironment: (requested) =>
+            Effect.succeed({ HOME: "/profiles/" + requested }),
+        });
+        const snapshot = yield* manager.open(openInput({ sourceControlProfileId: id }));
+        expect(ptyAdapter.spawnInputs[0]?.env.HOME).toBe("/profiles/" + id);
+        expect(snapshot).not.toHaveProperty("env");
+        expect(snapshot).not.toHaveProperty("sourceControlProfileId");
+        yield* Effect.flip(
+          manager.open(
+            openInput({ sourceControlProfileId: "00000000-0000-4000-8000-000000000002" }),
+          ),
+        );
+        expect(ptyAdapter.spawnInputs).toHaveLength(1);
+      }),
+  );
+  it.effect("keeps a detached device login until its command finishes", () =>
+    Effect.gen(function* () {
+      let active = true;
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        env: { HOME: "/user" },
+        resolveSourceControlEnvironment: () => Effect.succeed({ HOME: "/profiles/work" }),
+        subprocessInspector: () =>
+          Effect.sync(() => ({
+            hasRunningSubprocess: active,
+            childCommand: active ? "az" : null,
+            processIds: active ? [123] : [],
+          })),
+      });
+      const input = openInput({ sourceControlProfileId: "2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d" });
+      yield* manager.open(input);
+      const stop = yield* manager.attachStream(input, () => Effect.void);
+      stop();
+      yield* TestClock.adjust("61 seconds");
+      expect(ptyAdapter.processes[0]?.killed).toBe(false);
+      active = false;
+      yield* TestClock.adjust("61 seconds");
+      expect(ptyAdapter.processes[0]?.killed).toBe(true);
+      active = true;
+      yield* manager.open(input);
+      yield* TestClock.adjust("16 minutes");
+      expect(ptyAdapter.processes[1]?.killed).toBe(true);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  it.effect("expires a profile shell abandoned before attach and retains an attached shell", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        env: { HOME: "/user" },
+        resolveSourceControlEnvironment: (requested) =>
+          Effect.succeed({ HOME: "/profiles/" + requested }),
+      });
+      const input = openInput({ sourceControlProfileId: "2b7e1c4d-5a6f-4e8b-9c0d-1e2f3a4b5c6d" });
+      yield* manager.open(input);
+      yield* TestClock.adjust("61 seconds");
+      expect(ptyAdapter.processes[0]?.killed).toBe(true);
+      yield* manager.open(input);
+      const stop = yield* manager.attachStream(input, () => Effect.void);
+      yield* TestClock.adjust("61 seconds");
+      expect(ptyAdapter.processes[1]?.killed).toBe(false);
+      stop();
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
   it.effect("resolves a provider instance environment before spawning", () =>
     Effect.gen(function* () {
       const providerInstanceId = ProviderInstanceId.make("codex_work");
