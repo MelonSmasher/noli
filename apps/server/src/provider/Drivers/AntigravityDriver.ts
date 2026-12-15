@@ -728,6 +728,8 @@ export const AntigravityDriver: ProviderDriver<
       { readonly at: number; readonly limits: ServerProviderUsageLimits } | undefined
     >(undefined);
     const readLock = yield* Semaphore.make(1);
+    // Said once when limits start reading "sign in" here, not on every read after.
+    const saidSignInNeeded = yield* Ref.make(false);
     // Raised when a sign-in change clears usage, so a read begun before it is not kept or shared.
     const signInGeneration = yield* Ref.make(0);
     const canRead = settings.enabled ? usage.canRead : Effect.succeed(false);
@@ -762,6 +764,10 @@ export const AntigravityDriver: ProviderDriver<
           const probed = limits ?? (yield* usage.probe);
           if ((yield* Ref.get(signInGeneration)) !== generation) return probed;
           const here = antigravityUnreadableHere(probed) ?? (limits ? undefined : "incapable");
+          const wasSaid = yield* Ref.getAndSet(saidSignInNeeded, here === "needs_sign_in");
+          if (here === "needs_sign_in" && !wasSaid) {
+            yield* Effect.logWarning("antigravity.limits.sign-in-required", { instanceId });
+          }
           if (here !== undefined || probed.unavailable?.reason === "probeFailed") {
             // Only a good read answers from the cache: a refusal lets another machine take over.
             yield* Ref.set(lastRead, undefined);

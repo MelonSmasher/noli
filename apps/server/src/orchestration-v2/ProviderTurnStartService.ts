@@ -1567,6 +1567,11 @@ export const layer: Layer.Layer<
         if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
         // A missing workspace has its own recovery; any account would find it missing too.
         const reason = workspaceMissing ? undefined : startFailureReason(failure);
+        if (requiresSignIn) {
+          yield* Effect.logWarning("provider-session.sign-in-required", {
+            providerInstanceId: run.providerInstanceId,
+          });
+        }
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: requiresSignIn
