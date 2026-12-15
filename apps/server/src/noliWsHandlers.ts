@@ -125,6 +125,9 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
                 })),
               })),
               // An unreadable read leaves the switches unknown rather than holding the list back.
+              Effect.tapCause((cause) =>
+                Effect.logWarning("accounts-view.grants-read-failed", { cause }),
+              ),
               Effect.orElseSucceed(() => ({ status, grants: undefined })),
             ),
           ),

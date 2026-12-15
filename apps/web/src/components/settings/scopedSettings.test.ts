@@ -245,7 +245,7 @@ describe("scoped settings writes", () => {
     const old = environment("Old");
     const targets = [laptop, server, old];
     const everywhere = resolveSettingsScope({}, [], targets);
-    const fleetView = (except: readonly string[]): FleetView => ({
+    const fleetView = (except: readonly string[], grants: FleetView["grants"] = []): FleetView => ({
       status: {
         group: "fleet-1",
         recovering: false,
@@ -260,7 +260,7 @@ describe("scoped settings writes", () => {
           },
         ],
       },
-      grants: [],
+      grants,
       conflicts: [],
       machineSettings: [],
       author: "author-a",
@@ -288,6 +288,19 @@ describe("scoped settings writes", () => {
     ]);
     // A machine the fleet value skips keeps its own, so it is written directly.
     expect(writes(fleetView(["author-b"]))).toEqual([
+      ["Laptop", both],
+      ["Server", both],
+      ["Old", both],
+    ]);
+    // A machine this one does not share Settings with gets nothing by replication: it is written.
+    expect(
+      writes(
+        fleetView(
+          [],
+          [{ transport: "server.server-instance", domain: "fleet.policy", granted: false }],
+        ),
+      ),
+    ).toEqual([
       ["Laptop", both],
       ["Server", both],
       ["Old", both],

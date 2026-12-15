@@ -13,14 +13,12 @@ export default Effect.gen(function* () {
       PRIMARY KEY (machine_id, direction)
     ) WITHOUT ROWID
   `;
-  // A pin or a grant exists only for a machine that synced, so both are pairings from before.
-  // The pairings Mesh lists are added once it first answers; until then nothing is granted.
-  for (const source of [
-    sql`SELECT transport AS peer FROM peers`,
-    sql`SELECT DISTINCT peer FROM domain_grants`,
-  ]) {
-    const rows = yield* source;
-    for (const { peer } of rows as ReadonlyArray<{ readonly peer: string }>) {
+  // A pin exists only for a transport that synced, so each is a pairing from before. Grants are
+  // not a source: migration 015 writes them for directions that never paired. The pairings Mesh
+  // lists are added from its first complete listing; until then nothing is granted.
+  {
+    const rows = yield* sql<{ readonly peer: string }>`SELECT transport AS peer FROM peers`;
+    for (const { peer } of rows) {
       const [direction, machine] = peer.startsWith("server.")
         ? ["dialed", peer.slice("server.".length)]
         : peer.startsWith("controller.")

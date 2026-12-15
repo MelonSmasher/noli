@@ -59,8 +59,9 @@ export class FleetPeers extends Context.Service<
       transports: Iterable<string>,
     ) => Effect.Effect<ReadonlyMap<string, FleetJournal.FleetMember>, SqlError.SqlError>;
     /**
-     * Records the sync pairings Mesh lists the first time it answers, once: they were made before
-     * pairing shared everything, and keep the choices made for them. Until then nothing is granted.
+     * Records the sync pairings of Mesh's first complete listing, once: they were made before
+     * pairing shared everything, and keep the choices made for them. Until then nothing is
+     * granted.
      */
     readonly recordPairingBaseline: (
       transports: ReadonlyArray<string>,
@@ -80,8 +81,8 @@ export class FleetPeers extends Context.Service<
     ) => Effect.Effect<void, SqlError.SqlError>;
     /**
      * Forgets every recorded pairing Mesh no longer lists, from a complete listing (an online
-     * helper), so one removed while this process was not watching is forgotten too. A controller still paired
-     * at lower access keeps its record and choices.
+     * helper), so one removed while this process was not watching is forgotten too. A
+     * controller still paired at lower access keeps its record and choices.
      */
     readonly forgetUnlisted: (
       listed: ReadonlySet<string>,

@@ -83,9 +83,8 @@ and one decision per domain.
   transport of the machine, including a direction not paired yet, so pairing it later cannot
   bring back a category turned off; only a transport pinned to a different key keeps its own
   rows. A transport new to a known machine copies its sibling's rows before any default is
-  offered. Every reader therefore sees one decision
-  without knowing about machines, and an older build reading the same database sees consistent
-  grants, so a downgrade needs nothing.
+  offered. Every reader therefore sees one decision without knowing about machines, and an
+  older build reading the same database sees consistent grants, so a downgrade needs nothing.
 - **A second transport cannot bring its own key.** Admission pins per machine: a transport whose
   key differs from its sibling's pin waits for approval and receives nothing, and approval names
   the waiting key the approver was shown and applies to the whole machine.
