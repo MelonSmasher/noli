@@ -683,13 +683,13 @@ function PlanValueDisclosure({
   const detailId = useId();
   return (
     <section aria-label={gt`Plan value`} className="flex flex-col gap-1">
-      <div className="flex items-center gap-3 font-chrome text-chrome tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-chrome text-chrome tabular-nums">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={detailId}
           onClick={() => setOpen((value) => !value)}
-          className="me-auto inline-flex items-center gap-1.5 rounded-sm py-1 pe-1.5 font-sans text-sm font-medium"
+          className="me-auto inline-flex items-center gap-1.5 rounded-sm py-1 pe-1.5 text-start font-sans text-sm font-medium @max-lg:basis-full"
         >
           <ChevronRightIcon
             className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-90")}

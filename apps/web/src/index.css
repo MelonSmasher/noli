@@ -3471,8 +3471,12 @@ code {
   text-align: end;
 }
 @container (max-width: 56rem) {
+  /* Stat tracks never shrink below their figure, so long localized amounts push, not collide. */
   [data-ledger-summary] {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: 0.8fr 0.8fr 1.1fr 1.35fr 1fr;
+  }
+  [data-ledger-summary] [data-ledger-stat] {
+    min-width: min-content;
   }
   [data-ledger-summary] [data-ledger-name] {
     grid-column: span 3;
@@ -3486,7 +3490,7 @@ code {
 }
 @container (max-width: 32rem) {
   [data-ledger-summary] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: 1fr 1fr 1.35fr;
   }
   [data-ledger-summary] [data-ledger-name] {
     grid-column: span 2;
