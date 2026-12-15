@@ -327,6 +327,14 @@ describe("scoped settings writes", () => {
       ["Laptop", "fleet"],
       ["Old", undefined],
     ]);
+    // Before the fleet view loads, the primary still places the edit for every machine.
+    const loading = planScopedSettingsPatch(
+      everywhere,
+      targets,
+      { reviewGuidesEnabled: true },
+      { fleetRoute: null, primaryEnvironmentId: laptop.environmentId },
+    ).serverWrites.map((write) => [write.label, write.fleetScope]);
+    expect(loading).toEqual(expect.arrayContaining([["Laptop", "fleet"]]));
   });
 
   describe("an environment that saves but drops keys it does not know", () => {

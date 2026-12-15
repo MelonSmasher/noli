@@ -186,7 +186,12 @@ export function useUpdateScopedSettings() {
   return (patch: ScopedSettingsPatch, options?: { readonly onFailed?: () => void }) =>
     run(
       environments,
-      (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly, fleetRoute }),
+      (current) =>
+        planScopedSettingsPatch(scope, current, patch, {
+          deviceOnly,
+          fleetRoute,
+          primaryEnvironmentId,
+        }),
       options?.onFailed,
     );
 }

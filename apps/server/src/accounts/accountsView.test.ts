@@ -53,7 +53,7 @@ it.effect("names the machine that renews each sign-in, and skips fleet exchanges
         status(peer("author-mac", "Studio Mac", 1)),
         // Only an exchange time changed: no second list goes out.
         status(peer("author-mac", "Studio Mac", 2)),
-      ).pipe(Stream.map((current) => ({ status: current, grants: [] }))),
+      ).pipe(Stream.map((current) => ({ status: current, grants: undefined }))),
       secretChanges: Stream.empty,
       refreshRight: (id) =>
         Effect.succeed(
@@ -85,7 +85,7 @@ it.effect("follows a lease taken over elsewhere without waiting for an account c
       fleet: Stream.concat(
         Stream.make(status(peer("author-mac", "Studio Mac", 1), peer("author-pc", "Desk PC", 1))),
         Stream.never,
-      ).pipe(Stream.map((current) => ({ status: current, grants: [] }))),
+      ).pipe(Stream.map((current) => ({ status: current, grants: undefined }))),
       secretChanges: Stream.fromQueue(leaseChanges),
       refreshRight: () => Effect.sync(() => ({ _tag: "Peer", holder }) as const),
     }).pipe(

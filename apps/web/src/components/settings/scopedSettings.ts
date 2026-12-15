@@ -393,7 +393,11 @@ export function planScopedSettingsPatch(
   scope: ResolvedSettingsScope,
   environments: readonly ScopedSettingsEnvironment[],
   patch: ScopedSettingsPatch,
-  options?: { readonly deviceOnly?: boolean; readonly fleetRoute?: FleetWriteRoute | null },
+  options?: {
+    readonly deviceOnly?: boolean;
+    readonly fleetRoute?: FleetWriteRoute | null;
+    readonly primaryEnvironmentId?: EnvironmentId | null;
+  },
 ) {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const refusesClientKeys = isProjectScope && options?.deviceOnly !== true;
@@ -497,7 +501,9 @@ export function planScopedSettingsPatch(
                   ? placesShared
                     ? ("machine" as const)
                     : undefined
-                  : options?.fleetRoute?.primaryEnvironmentId === environment.environmentId
+                  : // The primary places the edit for the fleet even before the route loads.
+                    (options?.fleetRoute?.primaryEnvironmentId ?? options?.primaryEnvironmentId) ===
+                      environment.environmentId
                     ? ("fleet" as const)
                     : undefined;
               return [

@@ -68,8 +68,19 @@ export function FleetPeerSync({ transport }: { readonly transport: string }) {
   );
   const eligible = (peer: FleetPeerStatus) =>
     peer.author !== null && (peer.problem === null || !fleetPeerProblemExcludes(peer.problem));
+  // One transport can be unreachable while the other syncs; show the one that synced last.
+  const healthy = reaching
+    .filter((peer) => peer.author !== null && peer.problem === null)
+    .reduce<FleetPeerStatus | undefined>(
+      (best, peer) =>
+        best === undefined || (peer.lastExchangeMs ?? 0) > (best.lastExchangeMs ?? 0) ? peer : best,
+      undefined,
+    );
   const syncing =
-    reaching.find(eligible) ?? reaching.find((peer) => peer.author !== null) ?? reaching[0];
+    healthy ??
+    reaching.find(eligible) ??
+    reaching.find((peer) => peer.author !== null) ??
+    reaching[0];
   // A key change waiting on the other transport still needs its approval shown here.
   const waitingKey = reaching.filter((peer) => peer !== syncing && peer.problem === "key_changed");
   return (
