@@ -10114,6 +10114,67 @@
   "39baa54ba2d58d5a": ["Contexto: ", ["used"], " tokens usados"],
   "ac9e27b4a8e712ab": "Compactar",
   "691c261e2502fbfc": "Resumir a conversa para liberar contexto",
+  "34d9d03f4b973b2a": [
+    "Saída: ",
+    ["rate"],
+    " tokens por segundo, medidos na resposta medida mais recente do modelo. O tempo executando ferramentas ou esperando por você não conta."
+  ],
+  "2e7515f0bd5c4eb1": "tok/s",
+  "354ea2435a38c9a8": "sem preço",
+  "dfaab2cec5d83df1": ["Custo desta thread: pelo menos ", ["amount"], ", estimado a preços de API"],
+  "f0754d9a7de27d16": [
+    "Custo desta thread desde ",
+    ["date"],
+    ": ",
+    ["amount"],
+    ", estimado a preços de API"
+  ],
+  "cf036791298e4cf9": ["Custo desta thread: ", ["amount"], ", estimado a preços de API"],
+  "40a9ec71b5530300": "O custo desta thread é desconhecido: seus turnos não puderam ser contados.",
+  "d17acb6d981d93c9": "O custo desta thread é desconhecido: o uso ou o preço do modelo não foi informado.",
+  "cd1795cf6c76d4f3": ["Pago por token (API): ", ["amount"]],
+  "c45fff0bba4a1444": ["Valor do uso da assinatura: ", ["amount"]],
+  "7163cd78520f1eb2": ["Conta desconhecida: ", ["amount"]],
+  "acceefa3147804d9": "Alguns turnos ainda estão em liquidação, e o custo pode mudar",
+  "306e39213726eab4": [["amount"], " vem de turnos ainda em liquidação e pode mudar"],
+  "bed9b4b97a26f9ea": "Parte do trabalho não tem preço ou foi contada só em parte, então o custo real pode ser maior",
+  "9f6f2d93a9b98bff": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turno não pôde ser contado"],
+        "other": [["count"], " turnos não puderam ser contados"]
+      }
+    ]
+  ],
+  "617d2a844f2c53d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " turno informou outro uso depois de liquidado; seu custo continua como liquidado"
+        ],
+        "other": [
+          ["count"],
+          " turnos informaram outro uso depois de liquidados; seu custo continua como liquidado"
+        ]
+      }
+    ]
+  ],
+  "aa49bb7712aa76f1": [
+    "Conta os turnos desde ",
+    ["date"],
+    "; turnos anteriores não estão incluídos"
+  ],
+  "a687d3db666d477c": [
+    "Conta os turnos desde ",
+    ["date"],
+    "; turnos anteriores, se houver, não estão incluídos, então o custo real pode ser maior"
+  ],
+  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barra de status do thread",
   "89052811c1c99cf6": "ocioso",
   "912e2ec7f0916961": "pendente",

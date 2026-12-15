@@ -553,6 +553,10 @@
       "types": "./src/state/composerDispatch.ts",
       "default": "./src/state/composerDispatch.ts"
     },
+    "./state/thread-stats": {
+      "types": "./src/state/threadStats.ts",
+      "default": "./src/state/threadStats.ts"
+    },
     "./state/context-window": {
       "types": "./src/state/contextWindow.ts",
       "default": "./src/state/contextWindow.ts"

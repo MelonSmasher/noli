@@ -184,6 +184,11 @@ export type AccountRouteReason = typeof AccountRouteReason.Type;
 export const OrchestrationV2AccountRoute = Schema.Struct({
   requestedInstanceId: ProviderInstanceId,
   accountId: AccountId,
+  /**
+   * The account's kind when routed, so the turn's cost keeps its class if the account goes. A
+   * plain string on the wire: kinds grow, and an older client must still read the run.
+   */
+  accountKind: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   schedule: AccountSchedule,
   reason: AccountRouteReason,
   skipped: Schema.Array(Schema.Struct({ accountId: AccountId, reason: AccountRouteSkipReason })),

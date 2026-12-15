@@ -12,7 +12,10 @@ import {
   ProviderInstanceId,
   ThreadId,
   TurnItemId,
+  AccountId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
+  RunId,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
@@ -336,6 +339,62 @@ describe("orchestration V2 wire projection", () => {
     expect(JSON.stringify(projected)).not.toContain("PRIVATE_BODY");
     expect(event.payload.output).toBe(output);
     expect(projectDomainEventForWire(projected)).toEqual(projected);
+  });
+});
+
+describe("run wire projection", () => {
+  it("keeps the account kind pinned for cost accounting off the wire", () => {
+    const now = DateTime.makeUnsafe("2026-08-13T00:00:00.000Z");
+    const run: OrchestrationV2Run = {
+      id: RunId.make("run-1"),
+      threadId: ThreadId.make("thread-1"),
+      ordinal: 1,
+      providerInstanceId: ProviderInstanceId.make("account-1"),
+      modelSelection: { instanceId: ProviderInstanceId.make("account-1"), model: "gpt-5" },
+      accountRoute: {
+        requestedInstanceId: ProviderInstanceId.make("codex"),
+        accountId: AccountId.make("00000000-0000-4000-8000-000000000001"),
+        accountKind: "codex",
+        schedule: "your_order",
+        reason: "schedule",
+        skipped: [],
+      },
+      providerThreadId: null,
+      userMessageId: MessageId.make("message-1"),
+      rootNodeId: NodeId.make("node-1"),
+      activeAttemptId: null,
+      status: "running",
+      requestedAt: now,
+      startedAt: now,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+    };
+    const projected = projectDomainEventForWire({
+      id: EventId.make("event-1"),
+      type: "run.updated",
+      threadId: run.threadId,
+      runId: run.id,
+      occurredAt: now,
+      payload: run,
+    });
+    // Peers that did not negotiate the field see the route shape they know, in events and in
+    // thread projections alike.
+    const projection = projectThreadProjectionForWire({
+      runs: [run],
+      checkpoints: [],
+      contextHandoffs: [],
+      turnItems: [],
+      visibleTurnItems: [],
+    } as unknown as OrchestrationV2ThreadProjection);
+    expect(projection.runs[0]?.accountRoute).not.toHaveProperty("accountKind");
+    expect(projected.type === "run.updated" ? projected.payload.accountRoute : null).toEqual({
+      requestedInstanceId: "codex",
+      accountId: "00000000-0000-4000-8000-000000000001",
+      schedule: "your_order",
+      reason: "schedule",
+      skipped: [],
+    });
   });
 });
 

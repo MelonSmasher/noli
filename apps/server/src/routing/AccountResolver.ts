@@ -6,6 +6,7 @@
  */
 import {
   AccountId,
+  type AccountKind,
   ANY_ACCOUNT_DRIVERS,
   accountDriverKind,
   accountIdOfInstance,
@@ -122,6 +123,13 @@ export const make = Effect.gen(function* () {
   const cooldowns = yield* AccountCooldowns.AccountCooldowns;
   const scores: ScheduleScores = new Map();
   const pace: PaceSamples = new Map();
+  const accountKindOf = (
+    list: ReadonlyArray<{ readonly id: AccountId; readonly kind: AccountKind }>,
+    id: AccountId,
+  ) => {
+    const kind = list.find((account) => account.id === id)?.kind;
+    return kind === undefined ? {} : { accountKind: kind };
+  };
   const routeAny = Effect.fn("AccountResolver.routeAny")(function* (
     driver: ProviderDriverKind,
     input: AccountResolveInput,
@@ -130,11 +138,12 @@ export const make = Effect.gen(function* () {
     const now = DateTime.toEpochMillis(yield* DateTime.now);
     const coolingUntil = yield* cooldowns.read;
     const schedule = accountScheduleFor(current.accountRouting, driver);
+    const routable = yield* accounts.list;
     const decision = routeAccount(
       {
         driver,
         model: input.selection.model,
-        accounts: yield* accounts.list,
+        accounts: routable,
         providers: yield* providers.getProviders,
         schedule,
         apiKeyFallback: current.accountRouting.apiKeyFallback,
@@ -168,6 +177,7 @@ export const make = Effect.gen(function* () {
       route: {
         requestedInstanceId: input.selection.instanceId,
         accountId: decision.accountId,
+        ...accountKindOf(routable, decision.accountId),
         schedule,
         reason: decision.reason,
         skipped: decision.skipped,

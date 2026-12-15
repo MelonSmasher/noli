@@ -9932,6 +9932,63 @@
   "39baa54ba2d58d5a": ["Context: ", ["used"], " tokens used"],
   "ac9e27b4a8e712ab": "Compact",
   "691c261e2502fbfc": "Summarize the conversation to free context",
+  "34d9d03f4b973b2a": [
+    "Output: ",
+    ["rate"],
+    " tokens per second, observed over the model's latest measured response. Time spent running tools or waiting on you is not counted."
+  ],
+  "2e7515f0bd5c4eb1": "tok/s",
+  "354ea2435a38c9a8": "unpriced",
+  "dfaab2cec5d83df1": ["This thread's cost: at least ", ["amount"], ", estimated at API prices"],
+  "f0754d9a7de27d16": [
+    "This thread's cost since ",
+    ["date"],
+    ": ",
+    ["amount"],
+    ", estimated at API prices"
+  ],
+  "cf036791298e4cf9": ["This thread's cost: ", ["amount"], ", estimated at API prices"],
+  "40a9ec71b5530300": "This thread's cost is not known: its turns could not be counted.",
+  "d17acb6d981d93c9": "This thread's cost is not known: its usage or its model's price was not reported.",
+  "cd1795cf6c76d4f3": ["Paid per token (API): ", ["amount"]],
+  "c45fff0bba4a1444": ["Value of subscription use: ", ["amount"]],
+  "7163cd78520f1eb2": ["Account not known: ", ["amount"]],
+  "acceefa3147804d9": "Some turns are still settling, and the cost may change",
+  "306e39213726eab4": [["amount"], " is from turns still settling, and may change"],
+  "bed9b4b97a26f9ea": "Some work is unpriced or partly counted, so the true cost may be higher",
+  "9f6f2d93a9b98bff": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " turn could not be counted"],
+        "other": [["count"], " turns could not be counted"]
+      }
+    ]
+  ],
+  "617d2a844f2c53d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " turn reported different usage after it settled; its cost stays as settled"
+        ],
+        "other": [
+          ["count"],
+          " turns reported different usage after they settled; their cost stays as settled"
+        ]
+      }
+    ]
+  ],
+  "aa49bb7712aa76f1": ["Counts turns since ", ["date"], "; earlier turns are not included"],
+  "a687d3db666d477c": [
+    "Counts turns since ",
+    ["date"],
+    "; any earlier turns are not included, so the true cost may be higher"
+  ],
+  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Thread status bar",
   "89052811c1c99cf6": "idle",
   "912e2ec7f0916961": "pending",

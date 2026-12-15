@@ -1,5 +1,7 @@
+import type { ThreadCostAmount, ThreadStatsDisplay } from "@noli/client-runtime/state/thread-stats";
 import type { EnvironmentId, ScopedThreadRef } from "@noli/contracts";
-import { useGT } from "gt-react";
+import { formatLocale, formatUsd } from "@noli/shared/usageFormat";
+import { part, plural, useGT } from "gt-react";
 import { use } from "react";
 import { ChevronUpIcon, FootprintsIcon } from "lucide-react";
 
@@ -9,6 +11,7 @@ import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
+import { useThreadStats } from "~/state/threadStats";
 import { WaitingIcon } from "../brand/WaitingIcon";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { BrailleMeter } from "../motion/BrailleMeter";
@@ -308,7 +311,178 @@ function ContextSegment(props: {
   );
 }
 
-/** The open thread's status along the bottom of the chat: activity, turn clock, effort, model and context. */
+/** `lowerBound`: the amount reads "at least", so it rounds down, never past the true cost. */
+function formatCost(
+  micros: number | null,
+  locale: string | undefined,
+  lowerBound = false,
+): string | null {
+  if (micros === null) return null;
+  const usd = micros / 1_000_000;
+  // Cents would round most single turns to $0.00, which reads as free.
+  if (usd > 0 && usd < 0.01) return costFormatter(locale, "subCent", lowerBound).format(usd);
+  return lowerBound ? costFormatter(locale, "cents", true).format(usd) : formatUsd(usd, locale);
+}
+
+const costFormatters = new Map<string, Intl.NumberFormat>();
+
+function costFormatter(
+  locale: string | undefined,
+  precision: "subCent" | "cents",
+  lowerBound: boolean,
+): Intl.NumberFormat {
+  // The same locale as `formatUsd`, so every amount in one tooltip reads alike.
+  const resolved = formatLocale(locale);
+  const key = `${resolved}:${precision}:${lowerBound}`;
+  let formatter = costFormatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.NumberFormat(resolved, {
+      style: "currency",
+      currency: "USD",
+      ...(precision === "subCent"
+        ? { maximumSignificantDigits: 2 }
+        : { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      ...(lowerBound ? { roundingMode: "floor" as const } : {}),
+    });
+    costFormatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+/** The latest response's output rate, beside the turn clock and trace it describes. */
+function ThroughputSegment({ tokensPerSecond }: { readonly tokensPerSecond: number }) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  // A slow response would round to "0 tok/s": one decimal below ten, two significant digits
+  // below a tenth.
+  const rate = tokensPerSecond.toLocaleString(
+    locale,
+    tokensPerSecond < 0.1
+      ? { maximumSignificantDigits: 2 }
+      : { maximumFractionDigits: tokensPerSecond < 10 ? 1 : 0 },
+  );
+  const tooltip = gt`Output: ${{ rate }} tokens per second, observed over the model's latest measured response. Time spent running tools or waiting on you is not counted.`;
+  return (
+    <SharedTooltipTrigger
+      label={tooltip}
+      render={
+        <span
+          role="group"
+          tabIndex={0}
+          aria-label={tooltip}
+          data-status-bar-throughput
+          className="relative flex h-full shrink-0 items-center gap-1 pr-2.5 whitespace-nowrap outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:hidden"
+        />
+      }
+    >
+      <span className="text-foreground/80">{rate}</span>
+      <span>{gt({ context: "unit: output tokens per second" })`tok/s`}</span>
+    </SharedTooltipTrigger>
+  );
+}
+
+/** The thread's running cost at the end of the bar, beside the machine it ran on. */
+function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["cost"]> }) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  // Rounded down only when known work is missing; a total cut off at its history start is exact
+  // for that period, so it rounds like its breakdown.
+  const total = formatCost(cost.total.micros, locale, cost.workPartial);
+  const amountOf = (amount: ThreadCostAmount) => {
+    // Rounded like the total when that is a lower bound, so no line reads above it.
+    const value = formatCost(amount.micros, locale, amount.partial || cost.workPartial);
+    return value === null ? gt`unpriced` : amount.partial ? gt`≥${{ amount: value }}` : value;
+  };
+  const provisional = formatCost(cost.provisionalMicros, locale, cost.workPartial);
+  const count = cost.unaccountedTurns;
+  const late = cost.lateUsageTurns;
+  const historyFrom =
+    cost.historyFromMs === null
+      ? null
+      : new Date(cost.historyFromMs).toLocaleDateString(formatLocale(locale), {
+          dateStyle: "medium",
+        });
+  const summary =
+    total !== null
+      ? cost.workPartial
+        ? gt`This thread's cost: at least ${{ amount: total }}, estimated at API prices`
+        : historyFrom !== null
+          ? gt`This thread's cost since ${{ date: historyFrom }}: ${{ amount: total }}, estimated at API prices`
+          : gt`This thread's cost: ${{ amount: total }}, estimated at API prices`
+      : count > 0
+        ? gt`This thread's cost is not known: its turns could not be counted.`
+        : gt`This thread's cost is not known: its usage or its model's price was not reported.`;
+  const breakdown = [
+    cost.apiEstimate && gt`Paid per token (API): ${{ amount: amountOf(cost.apiEstimate) }}`,
+    cost.subscriptionValue &&
+      gt`Value of subscription use: ${{ amount: amountOf(cost.subscriptionValue) }}`,
+    cost.unclassified && gt`Account not known: ${{ amount: amountOf(cost.unclassified) }}`,
+  ].filter((line) => typeof line === "string");
+  const notes = [
+    cost.settling &&
+      (provisional === null
+        ? gt`Some turns are still settling, and the cost may change`
+        : gt`${{ amount: provisional }} is from turns still settling, and may change`),
+    total !== null &&
+      cost.pricePartial &&
+      gt`Some work is unpriced or partly counted, so the true cost may be higher`,
+    count > 0 &&
+      gt`${plural(
+        { count },
+        {
+          one: part`${{ count }} turn could not be counted`,
+          other: part`${{ count }} turns could not be counted`,
+        },
+      )}`,
+    late > 0 &&
+      gt`${plural(
+        { count: late },
+        {
+          one: part`${{ count: late }} turn reported different usage after it settled; its cost stays as settled`,
+          other: part`${{ count: late }} turns reported different usage after they settled; their cost stays as settled`,
+        },
+      )}`,
+    historyFrom !== null &&
+      (total === null
+        ? gt`Counts turns since ${{ date: historyFrom }}; earlier turns are not included`
+        : gt`Counts turns since ${{ date: historyFrom }}; any earlier turns are not included, so the true cost may be higher`),
+  ].filter((line) => typeof line === "string");
+  return (
+    <SharedTooltipTrigger
+      label={
+        <span className="flex flex-col">
+          <span>{summary}</span>
+          {breakdown.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+          {notes.map((line) => (
+            <span key={line} className="text-muted-foreground">
+              {line}
+            </span>
+          ))}
+        </span>
+      }
+      render={
+        <span
+          role="group"
+          tabIndex={0}
+          aria-label={[summary, ...breakdown, ...notes].join("\n")}
+          data-status-bar-cost
+          className="relative ml-auto flex h-full shrink-0 items-center px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:px-1.5 @max-[30rem]:hidden"
+        />
+      }
+    >
+      {/* A total still settling is an estimate, so it dims (after a delay) until it settles. */}
+      <span className="text-foreground/80" data-cost-settling={cost.settling ? "" : undefined}>
+        {total ?? gt({ context: "cost not known" })`$?`}
+      </span>
+      {/* A lower bound: some work is unpriced. */}
+      {total !== null && cost.total.partial ? <span aria-hidden>+</span> : null}
+    </SharedTooltipTrigger>
+  );
+}
+
+/** The open thread's status along the bottom of the chat: activity, turn clock, effort, model, context, rate and cost. */
 export function StatusBar(props: {
   readonly model: StatusBarModel;
   readonly environmentId: EnvironmentId;
@@ -321,6 +495,12 @@ export function StatusBar(props: {
 }) {
   const gt = useGT();
   const { model } = props;
+  const hidden = use(HiddenThreadContext);
+  const stats = useThreadStats(
+    props.environmentId,
+    props.threadRef?.threadId ?? null,
+    !hidden && !props.offscreen,
+  );
   return (
     <footer
       aria-label={gt`Thread status bar`}
@@ -334,6 +514,9 @@ export function StatusBar(props: {
         threadRef={props.threadRef ?? null}
         offscreen={props.offscreen}
       />
+      {stats.tokensPerSecond === null ? null : (
+        <ThroughputSegment tokensPerSecond={stats.tokensPerSecond} />
+      )}
       {model.effort ? (
         <>
           <Separator />
@@ -356,6 +539,7 @@ export function StatusBar(props: {
           />
         </>
       ) : null}
+      {stats.cost === null ? null : <CostSegment cost={stats.cost} />}
       <MachineSegment environmentId={props.environmentId} />
     </footer>
   );

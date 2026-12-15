@@ -8,6 +8,13 @@ import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts"
 import { repeatsAttachmentPrompt } from "./promptSuggestion.ts";
 import { claudeTaskOutputRoot, tailClaudeTaskOutput } from "./ClaudeTaskOutputTail.ts";
 import { claudeFailureReason } from "./claudeFailureReason.ts";
+import {
+  CLAUDE_INGRESS_BUFFER,
+  type ClaudeGeneration,
+  claudeIngressNanos,
+  observeClaudeGeneration,
+  stampClaudeIngress,
+} from "./claudeGenerationSample.ts";
 import * as ClaudeLaunch from "./claudeLaunchAccess.ts";
 import {
   dynamicToolTitle,
@@ -6144,6 +6151,8 @@ interface ActiveClaudeTurnContext {
     usage: ClaudeMessageUsage | null;
   } | null;
   compactionTokens: number | undefined;
+  /** The root response being timed for the thread's output rate. */
+  generation?: ClaudeGeneration | null;
   readonly toolCalls: Map<string, ActiveClaudeToolCall>;
   // A successful status can precede the boundary that supplies its token counts.
   compaction: Extract<OrchestrationV2TurnItem, { type: "compaction" }> | null;
@@ -12824,6 +12833,28 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (message.type === "stream_event" && !message.parent_tool_use_id) {
             const event = message.event;
             const reasoning = context.reasoning;
+            const observed = observeClaudeGeneration(
+              context.generation ?? null,
+              event,
+              claudeIngressNanos(message) ?? (yield* Clock.monotonicTimeNanos),
+              // Only this message's own count: a snapshot of another message can replace it.
+              context.streamUsage?.messageId === context.generation?.messageId
+                ? optionalClaudeUsageTokenCount(context.streamUsage?.usage?.output_tokens)
+                : undefined,
+            );
+            context.generation = observed.generation;
+            // `context` is the turn active now, so a straggler of an interrupted turn would carry
+            // the next run's id; the per-turn `generation`, which starts empty, is what drops it.
+            if (observed.sample !== null) {
+              yield* emitProviderEvent({
+                type: "generation_sample.observed",
+                driver: CLAUDE_PROVIDER,
+                threadId: context.input.threadId,
+                runId: context.input.runId,
+                attemptId: context.input.attemptId,
+                ...observed.sample,
+              });
+            }
             if (event.type === "message_start") {
               reasoning.messageId = event.message.id;
               reasoning.streamBlocks.clear();
@@ -15616,6 +15647,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             yield* markOpenedNativeThread(nativeThreadId);
           }
           yield* querySession.messages.pipe(
+            // Stamped as the SDK hands each message over, then buffered (bounded, in order), so
+            // neither the lock nor the handling of earlier messages delays a stamp.
+            Stream.tap(stampClaudeIngress),
+            Stream.buffer({ capacity: CLAUDE_INGRESS_BUFFER, strategy: "suspend" }),
             Stream.runForEach((message) =>
               sdkMessageLock.withPermits(1)(
                 Effect.gen(function* () {

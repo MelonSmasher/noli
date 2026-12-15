@@ -11,7 +11,12 @@ import {
 } from "./effort";
 import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
 import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, LIVE_TOOL_SCAN, STREAM_CURSOR } from "./glyphs";
-import { SKELETON_REVEAL_DELAY_MS, SKELETON_SWEEP_MS, SKELETON_SWEEP_STEPS } from "./meter";
+import {
+  COST_SETTLING_DIM_DELAY_MS,
+  SKELETON_REVEAL_DELAY_MS,
+  SKELETON_SWEEP_MS,
+  SKELETON_SWEEP_STEPS,
+} from "./meter";
 import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
@@ -295,6 +300,21 @@ describe("skeleton", () => {
     });
     expect(keyframes("skeleton-sweep").map(({ offset }) => offset)).toEqual([0, 1]);
     expect(reduced["[data-skeleton]::after"]).toEqual({ animation: "none", opacity: "0" });
+  });
+});
+
+describe("cost settling", () => {
+  it("dims only once settling has lasted COST_SETTLING_DIM_DELAY_MS", () => {
+    expect(all["[data-cost-settling]"]!.animation).toBe(
+      `cost-settling-dim 0s ${COST_SETTLING_DIM_DELAY_MS}ms forwards`,
+    );
+    // No start frame, so the segment keeps its own color until the delay ends.
+    expect(keyframes("cost-settling-dim")).toEqual([
+      {
+        offset: 1,
+        color: "var(--instrument-dim)",
+      },
+    ]);
   });
 });
 

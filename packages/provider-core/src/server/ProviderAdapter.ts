@@ -196,6 +196,22 @@ export const ProviderAdapterV2Event = Schema.Union([
     itemId: TurnItemId,
     chunk: Schema.String,
   }),
+  /**
+   * Unpersisted: one main-agent model response closed. `durationMs` is the time it was observed
+   * generating, on a monotonic clock where the adapter first sees provider output, before any
+   * buffering; only adapters that can pair a response's output count with that time emit it.
+   */
+  Schema.Struct({
+    type: Schema.Literal("generation_sample.observed"),
+    driver: ProviderDriverKind,
+    threadId: ThreadId,
+    /** The run and attempt the response belongs to, so a late one is told from the current one. */
+    runId: RunId,
+    attemptId: RunAttemptId,
+    model: Schema.String,
+    outputTokens: Schema.Number,
+    durationMs: Schema.Number,
+  }),
   /** Unpersisted predicted next prompt; arrives after the run's root terminal. */
   Schema.Struct({
     type: Schema.Literal("prompt_suggestion.updated"),

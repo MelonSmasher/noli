@@ -582,6 +582,7 @@ export function routeProviderEvent(
     case "background_work.lost":
     case "command_output.delta":
     case "prompt_suggestion.updated":
+    case "generation_sample.observed":
       // The session manager handles these itself; runs never see them.
       return [false, state];
     case "turn.terminal":

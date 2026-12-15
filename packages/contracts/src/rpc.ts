@@ -520,6 +520,7 @@ import {
   SkillsState,
 } from "./skills.ts";
 import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsage.ts";
+import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./threadStats.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -683,6 +684,7 @@ export const WS_METHODS = {
   skillsInstall: "skills.install",
   skillsRemove: "skills.remove",
   usageLedgerOverview: "usageLedger.overview",
+  threadStatsSubscribe: "threadStats.subscribe",
   subscribeMeshStatus: "subscribeMeshStatus",
   subscribeMeshPresence: "subscribeMeshPresence",
   peerLinksList: "peerLinks.list",
@@ -1273,6 +1275,14 @@ const WsUsageLedgerOverviewRpc = Rpc.make(WS_METHODS.usageLedgerOverview, {
   payload: FleetUsageQuery,
   success: FleetUsageOverview,
   error: Schema.Union([FleetUsageError, EnvironmentAuthorizationError]),
+});
+
+/** The thread's cost and output rate: a snapshot, then one whenever either changes. */
+const WsThreadStatsSubscribeRpc = Rpc.make(WS_METHODS.threadStatsSubscribe, {
+  payload: ThreadStatsSubscribeInput,
+  success: ThreadStats,
+  error: Schema.Union([ThreadStatsError, EnvironmentAuthorizationError]),
+  stream: true,
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -2939,6 +2949,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillsInstallRpc,
   WsSkillsRemoveRpc,
   WsUsageLedgerOverviewRpc,
+  WsThreadStatsSubscribeRpc,
   WsServerUpdateSettingsRpc,
   WsServerUpdateScopedSettingsRpc,
   WsPeerLinksListRpc,

@@ -145,6 +145,48 @@ export function streamChunks(text: string): ReadonlyArray<string> {
   return chunks.length === 0 ? [text] : chunks;
 }
 
+/** Synthetic output rate for every replayed response, so the status bar shows a known value. */
+export const REPLAY_TOKENS_PER_SECOND = 50;
+
+/**
+ * Deterministic usage for a replayed turn: output tokens from its streamed text, at a fixed
+ * rate, beside a fixed prompt. Returned on the prompt response with the timing the ACP adapter
+ * reads under `noli.dev/replayGeneration`.
+ */
+export function replayTurnUsage(turn: ReplayTurn, model: string) {
+  let chars = 0;
+  for (const { frame } of turn.frames) {
+    const update = (frame.params as { update?: { sessionUpdate?: string; content?: unknown } })
+      ?.update;
+    if (
+      update?.sessionUpdate !== "agent_message_chunk" &&
+      update?.sessionUpdate !== "agent_thought_chunk"
+    ) {
+      continue;
+    }
+    const text = (update.content as { text?: unknown } | undefined)?.text;
+    if (typeof text === "string") chars += text.length;
+  }
+  // At least a second of output, so every response shows the same rate.
+  const outputTokens = Math.max(REPLAY_TOKENS_PER_SECOND, Math.ceil(chars / 4));
+  const inputTokens = 2_000;
+  return {
+    usage: {
+      totalTokens: inputTokens + outputTokens,
+      inputTokens,
+      outputTokens,
+      cachedReadTokens: 1_500,
+    },
+    _meta: {
+      "noli.dev/replayGeneration": {
+        model,
+        outputTokens,
+        durationMs: Math.max(1_000, Math.round((outputTokens / REPLAY_TOKENS_PER_SECOND) * 1_000)),
+      },
+    },
+  };
+}
+
 /** Fills the live session, workspace, and per-prompt tool ids, so repeated turns add rows. */
 function materialize(
   value: unknown,
@@ -339,11 +381,10 @@ function runAgent(): void {
         } finally {
           session.cancel = undefined;
         }
+        const cancelled = controller.signal.aborted || ended === "cancelled";
         return {
-          stopReason:
-            controller.signal.aborted || ended === "cancelled"
-              ? "cancelled"
-              : (turn?.stopReason ?? "end_turn"),
+          stopReason: cancelled ? "cancelled" : (turn?.stopReason ?? "end_turn"),
+          ...(turn === undefined || cancelled ? {} : replayTurnUsage(turn, session.model)),
         };
       }
       case "session/close":

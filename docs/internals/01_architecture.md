@@ -42,6 +42,14 @@ committed, not that provider, checkpoint, or follow-up work finished. Never put 
 command decisions or the database transaction. Effects tied to a lost provider process are retired
 on recovery rather than replayed.
 
+Usage accounting crosses into the fleet database, which is a separate SQLite file, so no
+transaction spans both. The projection queues each ended provider turn in the state database's
+`usage_settlement_queue`, in the event's own transaction;
+[UsageSettlement](../../apps/server/src/usageLedger/UsageSettlement.ts) commits the fact in the
+fleet database with a per-thread watermark, then deletes it from the queue. Count usage this way,
+never from a live domain-event observer: a restart or crash between the two databases loses or
+double-counts what an observer saw.
+
 The event log retains only a bounded replay window, so projections cannot be rebuilt from scratch
 from the log. Retained events must remain decodable across upgrades: schema changes affect stored
 history at startup, not just live RPC traffic.

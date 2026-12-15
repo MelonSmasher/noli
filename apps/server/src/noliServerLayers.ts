@@ -46,7 +46,9 @@ import * as Skills from "./skills/Skills.ts";
 import * as HeadlessUpdate from "./update/HeadlessUpdate.ts";
 import * as FleetUsage from "./usageLedger/FleetUsage.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
+import * as ThreadStats from "./threadStats/ThreadStats.ts";
 import * as UsageLedger from "./usageLedger/UsageLedger.ts";
+import * as UsageSettlement from "./usageLedger/UsageSettlement.ts";
 
 // Noli's layers, which server.ts provides from single hook lines. Layers memoize by reference,
 // so each constant here is the one instance every hook shares, and each hook keeps its place
@@ -101,6 +103,20 @@ const layerMesh = Mesh.layer.pipe(
 // Text generation picks its account through the router.
 export const provideRouting = Layer.provide(AccountResolver.layer);
 
+// One settlement lane: the worker delivers what the thread statistics read as provisional.
+const layerUsageSettlement = UsageSettlement.layer.pipe(
+  Layer.provide(UsageLedger.layer),
+  Layer.provide(Prices.layer),
+);
+
+/**
+ * The settlement lane's worker. It reads the event log's position, so the server provides it the
+ * orchestration's own event sink (`RuntimeLayer.layerEventSink`, memoized to the same instance).
+ */
+export const layerUsageSettlementWorker = UsageSettlement.layerWorker.pipe(
+  Layer.provide(layerUsageSettlement),
+);
+
 export const layerServices = Layer.mergeAll(
   ManagedTools.layer,
   AccountSignIn.layer,
@@ -114,6 +130,7 @@ export const layerServices = Layer.mergeAll(
   Skills.layer,
   // Prices read the benchmark snapshot the routing leaves keep fresh.
   UsageLedger.layerWorker.pipe(Layer.provide(UsageLedger.layer), Layer.provide(Prices.layer)),
+  ThreadStats.layer.pipe(Layer.provide(layerUsageSettlement), Layer.provide(Prices.layer)),
   LedgerUsage.layer,
 );
 

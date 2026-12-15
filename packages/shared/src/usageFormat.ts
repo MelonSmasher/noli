@@ -18,7 +18,8 @@ const CURRENCY = new Intl.NumberFormat("en-US", {
 const INTEGER = new Intl.NumberFormat("en-US");
 
 // Clients pass their UI locale; English (and the server, which passes none) keeps en-US.
-function formatLocale(locale: string | undefined): string {
+/** The locale usage amounts are formatted in: the app's, else US English (never the host's). */
+export function formatLocale(locale: string | undefined): string {
   return locale === undefined || locale === "en" ? "en-US" : locale;
 }
 

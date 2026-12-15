@@ -114,6 +114,14 @@ export class Prices extends Context.Service<
       model: string,
       atMs: number,
     ) => Effect.Effect<PriceView | undefined, SqlError.SqlError>;
+    /**
+     * `priceAt` from the cards already recorded, without recording a new feed snapshot first: a
+     * pure read, for estimates that must not wait on the writer.
+     */
+    readonly recordedPriceAt: (
+      model: string,
+      atMs: number,
+    ) => Effect.Effect<PriceView | undefined, SqlError.SqlError>;
     /** Records a user price from `effectiveFromMs`, which may not be in the past. */
     readonly setUserPrice: (input: {
       readonly model: string;
@@ -207,8 +215,10 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("Prices.recordFeed"));
 
-  const priceAt = Effect.fn("Prices.priceAt")(function* (model: string, atMs: number) {
-    yield* recordFeed;
+  const recordedPriceAt = Effect.fn("Prices.recordedPriceAt")(function* (
+    model: string,
+    atMs: number,
+  ) {
     const [row] = yield* NodeSqliteClient.readOnly(
       sql<VersionRow>`
         SELECT v.card_id, v.model, v.source, v.effective_from_ms,
@@ -262,8 +272,14 @@ export const make = Effect.gen(function* () {
     return { card, effectiveFromMs };
   });
 
+  const priceAt = Effect.fn("Prices.priceAt")(function* (model: string, atMs: number) {
+    yield* recordFeed;
+    return yield* recordedPriceAt(model, atMs);
+  });
+
   return Prices.of({
     priceAt,
+    recordedPriceAt,
     setUserPrice,
     status: Effect.all({ snapshot: snapshots.current, checkedAt: feed.checkedAt }).pipe(
       Effect.map(({ snapshot, checkedAt }) => ({

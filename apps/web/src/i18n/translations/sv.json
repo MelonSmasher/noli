@@ -10040,6 +10040,63 @@
   "39baa54ba2d58d5a": ["Kontext: ", ["used"], " tokens använda"],
   "ac9e27b4a8e712ab": "Komprimera",
   "691c261e2502fbfc": "Sammanfatta konversationen för att frigöra kontext",
+  "34d9d03f4b973b2a": [
+    "Utdata: ",
+    ["rate"],
+    " token per sekund, mätt på modellens senast uppmätta svar. Tid för verktyg eller väntan på dig räknas inte."
+  ],
+  "2e7515f0bd5c4eb1": "tok/s",
+  "354ea2435a38c9a8": "utan pris",
+  "dfaab2cec5d83df1": ["Trådens kostnad: minst ", ["amount"], ", uppskattad till API-priser"],
+  "f0754d9a7de27d16": [
+    "Trådens kostnad sedan ",
+    ["date"],
+    ": ",
+    ["amount"],
+    ", uppskattad till API-priser"
+  ],
+  "cf036791298e4cf9": ["Trådens kostnad: ", ["amount"], ", uppskattad till API-priser"],
+  "40a9ec71b5530300": "Trådens kostnad är okänd: dess turer kunde inte räknas.",
+  "d17acb6d981d93c9": "Trådens kostnad är okänd: dess användning eller modellens pris rapporterades inte.",
+  "cd1795cf6c76d4f3": ["Betalt per token (API): ", ["amount"]],
+  "c45fff0bba4a1444": ["Värdet av prenumerationsanvändning: ", ["amount"]],
+  "7163cd78520f1eb2": ["Okänt konto: ", ["amount"]],
+  "acceefa3147804d9": "Några turer avräknas fortfarande och kostnaden kan ändras",
+  "306e39213726eab4": [["amount"], " kommer från turer som ännu avräknas och kan ändras"],
+  "bed9b4b97a26f9ea": "En del av arbetet saknar pris eller räknas bara delvis, så den verkliga kostnaden kan vara högre",
+  "9f6f2d93a9b98bff": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tur kunde inte räknas"],
+        "other": [["count"], " turer kunde inte räknas"]
+      }
+    ]
+  ],
+  "617d2a844f2c53d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " tur rapporterade annan användning efter avräkningen; dess kostnad står kvar som avräknad"
+        ],
+        "other": [
+          ["count"],
+          " turer rapporterade annan användning efter avräkningen; deras kostnad står kvar som avräknad"
+        ]
+      }
+    ]
+  ],
+  "aa49bb7712aa76f1": ["Räknar turer sedan ", ["date"], "; tidigare turer ingår inte"],
+  "a687d3db666d477c": [
+    "Räknar turer sedan ",
+    ["date"],
+    "; eventuella tidigare turer ingår inte, så den verkliga kostnaden kan vara högre"
+  ],
+  "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Trådens statusfält",
   "89052811c1c99cf6": "inaktiv",
   "912e2ec7f0916961": "väntande",

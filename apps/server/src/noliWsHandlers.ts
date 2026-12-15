@@ -17,9 +17,10 @@ import * as MeshPresence from "./mesh/MeshPresence.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as Skills from "./skills/Skills.ts";
+import * as ThreadStats from "./threadStats/ThreadStats.ts";
 import * as LedgerUsage from "./usageLedger/LedgerUsage.ts";
 
-// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger and thread reference RPC
+// Noli's Mesh, Fleet, Accounts, ManagedTools, Skills, usage ledger, thread statistics and thread reference RPC
 // handlers, which ws.ts spreads into its handler object.
 export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   session: Pick<EnvironmentAuth.AuthenticatedSession, "subject">,
@@ -37,6 +38,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const threadReferences = yield* ThreadReferences.ThreadReferences;
   const ledgerUsage = yield* LedgerUsage.LedgerUsage;
+  const threadStats = yield* ThreadStats.ThreadStats;
   // A grant names the controller that asked for it, so re-pairing that controller revokes it.
   const controllerId = ThreadReferences.controllerIdOfSubject(session.subject);
   return {
@@ -105,6 +107,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.skillsInstall]: (input) => skills.install(input),
     [WS_METHODS.skillsRemove]: (input) => skills.remove(input),
     [WS_METHODS.usageLedgerOverview]: (input) => ledgerUsage.overview(input),
+    [WS_METHODS.threadStatsSubscribe]: ({ threadId }) => threadStats.subscribe(threadId),
     [WS_METHODS.subscribeMeshStatus]: (_input) => mesh.statusChanges,
     [WS_METHODS.subscribeMeshPresence]: (_input) =>
       MeshPresence.snapshots(meshPresence, mesh.statusChanges),

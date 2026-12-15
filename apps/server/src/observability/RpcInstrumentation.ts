@@ -95,6 +95,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.skillsInstall]: "skills",
   [WS_METHODS.skillsRemove]: "skills",
   [WS_METHODS.usageLedgerOverview]: "usageLedger",
+  [WS_METHODS.threadStatsSubscribe]: "usageLedger",
   [WS_METHODS.peerLinksList]: "peerLinks",
   [WS_METHODS.peerLinksNames]: "peerLinks",
   [WS_METHODS.peerLinksLink]: "peerLinks",
