@@ -19339,6 +19339,26 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ),
     );
 
+  const autoModelWillHold = Effect.fn("Orchestrator.autoModelWillHold")(function* (
+    command: Extract<DispatchCommand, { readonly type: "message.dispatch" }>,
+  ) {
+    // Auto's own dispatch of a held message is decided under the lock, never waited on here.
+    if (autoModelEffectIdOfContinuation(command.commandId) !== undefined) return true;
+    if (!holdsForAutoModel(command)) return false;
+    const held = yield* effectOutbox
+      .listUnsettledAutoModelEffectIds(command.threadId)
+      .pipe(Effect.orElseSucceed(() => []));
+    if (held.length > 0) return true;
+    const thread = yield* findThread(command.threadId).pipe(Effect.orElseSucceed(() => null));
+    if (thread === null || !isAutoModelSelection(command.modelSelection ?? thread.modelSelection)) {
+      return false;
+    }
+    return (
+      (yield* projectionStore.getRunCount(command.threadId).pipe(Effect.orElseSucceed(() => 1))) ===
+      0
+    );
+  });
+
   // dispatchCommandWithReceipt owns the dispatch span; this wrapper selects the thread locks.
   const dispatchWithReceipt = Effect.fnUntraced(function* (command: DispatchCommand) {
     // The latest stable run is the one with a checkpoint. Wait for a just-completed run's capture,
@@ -19353,11 +19373,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.type === "message.dispatch" &&
       (command.dispatchMode.type === "start_immediately" ||
         command.dispatchMode.type === "queue_after_active") &&
-      // Auto holds this thread's first message: this one is held behind it, not started, so its
-      // receipt does not wait for the worktree.
-      (yield* effectOutbox
-        .listUnsettledAutoModelEffectIds(command.threadId)
-        .pipe(Effect.orElseSucceed(() => []))).length === 0
+      // A message Auto holds (behind a held first message, or itself the first on Auto) is not
+      // started now, so its receipt does not wait for the worktree.
+      !(yield* autoModelWillHold(command))
     ) {
       yield* ensureLaunchWorktree(command);
     }
