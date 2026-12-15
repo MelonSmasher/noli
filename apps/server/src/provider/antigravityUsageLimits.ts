@@ -37,6 +37,19 @@ const UPDATE_MESSAGE = `Update Antigravity to ${ANTIGRAVITY_USAGE_MIN_VERSION} o
 const SIGN_IN_MESSAGE = "Sign in with Google to see Antigravity limits.";
 const FAILED_MESSAGE = "Could not read Antigravity limits. Refresh provider status to retry.";
 
+/**
+ * Why this machine, rather than the account, could not read: its own sign-in or its `agy`. An
+ * account with no quota at all (an API key) is not one of them.
+ */
+export const antigravityUnreadableHere = (limits: ServerProviderUsageLimits) =>
+  limits.unavailable?.reason !== "unsupported"
+    ? undefined
+    : limits.unavailable.message === SIGN_IN_MESSAGE
+      ? ("needs_sign_in" as const)
+      : limits.unavailable.message === UPDATE_MESSAGE
+        ? ("incapable" as const)
+        : undefined;
+
 const UsageBucket = Schema.Struct({
   id: Schema.String,
   name: Schema.optional(Schema.String),

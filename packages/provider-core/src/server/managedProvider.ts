@@ -162,6 +162,9 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const lastUsageReadAt = yield* Ref.make<number | undefined>(undefined);
   // When a follower last received a reading: its own reads, if it takes over, start afresh.
   const lastFollowedAt = yield* Ref.make<number | undefined>(undefined);
+  // Fleet demand that arrives before the first check waits for it: until then this machine does
+  // not know whether it can read.
+  const firstCheckDone = yield* Deferred.make<void>();
   // Reads are numbered as they begin, so a request can tell whether a read began after it.
   const usageReadsBegun = yield* Ref.make(0);
   const lastAnsweredUsageRead = yield* Ref.make(-1);
@@ -398,13 +401,15 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
                   : state.snapshot.usageLimits
                 : switchedAccount
                   ? probedSnapshot.usageLimits
-                  : probedSnapshot.usageLimits === undefined &&
-                      state.snapshot.usageLimits !== usageBeforeProbe
+                  : following && input.showsFleetReadings === true
                     ? state.snapshot.usageLimits
-                    : resolveUsageLimitsAfterProbe({
-                        published: state.snapshot.usageLimits,
-                        probed: probedSnapshot.usageLimits,
-                      });
+                    : probedSnapshot.usageLimits === undefined &&
+                        state.snapshot.usageLimits !== usageBeforeProbe
+                      ? state.snapshot.usageLimits
+                      : resolveUsageLimitsAfterProbe({
+                          published: state.snapshot.usageLimits,
+                          probed: probedSnapshot.usageLimits,
+                        });
             const workspaceId =
               usageLimits === probedSnapshot.usageLimits
                 ? undefined
@@ -448,6 +453,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         // Limits cleared for a sign-out, a switch or a turned-off provider owe the next login no wait.
         if (input.usageReads !== undefined && usageCleared) {
           yield* Ref.set(lastUsageReadAt, undefined);
+          yield* Ref.set(lastFollowedAt, undefined);
         }
         yield* Ref.set(settingsRef, nextSettings);
         if (input.retryCheckSoon !== undefined) {
@@ -777,7 +783,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   const applyFollowedReading = Effect.fn("ManagedServerProvider.applyFollowedReading")(function* (
     reading: ProviderHost.FleetFollowedReading,
   ) {
-    if ((yield* fleetRole) === "local") return;
+    const role = yield* fleetRole;
+    if (role === "local") return;
     const next = yield* Ref.modify(snapshotStateRef, (state) => {
       if (!state.snapshot.enabled) return [null, state] as const;
       // As a read of its own would: newer bars here and the last good bars on a failure stay.
@@ -785,7 +792,9 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         published: state.snapshot.usageLimits,
         probed: reading.limits,
       });
-      const usageAuthLabel = reading.label ?? state.usageAuthLabel;
+      // The reader's own reading carries its own label back; only a follower takes the label.
+      const usageAuthLabel =
+        role === "follow" ? (reading.label ?? state.usageAuthLabel) : state.usageAuthLabel;
       const { auth } = state.snapshot;
       const label = usageAuthLabel === undefined ? auth.label : (usageAuthLabel ?? undefined);
       const snapshot = withUsageLimits(
@@ -797,8 +806,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       }
       return [state.published ? snapshot : null, { ...state, snapshot, usageAuthLabel }] as const;
     });
-    // Received now: a follower asks again only once this is as old as a read would be.
-    yield* Ref.set(lastFollowedAt, yield* Clock.currentTimeMillis);
+    // A follower asks again once the reading is as old as a read would be: aged from when it
+    // was read, so a cached or replayed reading does not hold the next ask back.
+    const now = yield* Clock.currentTimeMillis;
+    const readAt = Date.parse(reading.limits.checkedAt);
+    yield* Ref.set(lastFollowedAt, Number.isFinite(readAt) ? Math.min(now, readAt) : now);
     if (next !== null) yield* PubSub.publish(changesPubSub, next);
   });
 
@@ -808,10 +820,9 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     checkUsageLimits: Effect.Effect<UsageLimitsProbeResult>,
     urgent: boolean,
   ) {
+    yield* Deferred.await(firstCheckDone);
     if (fleet === undefined || (yield* fleetRole) !== "read") return;
-    const { snapshot, checked } = yield* Ref.get(snapshotStateRef);
-    // Until its first check this machine does not know it can read; that check's read answers.
-    if (!checked) return;
+    const { snapshot } = yield* Ref.get(snapshotStateRef);
     if (!canRefreshUsage(snapshot)) {
       return yield* fleet.attempt(
         snapshot.instanceId,
@@ -960,6 +971,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         ),
       ),
     ),
+    Effect.ensuring(Deferred.succeed(firstCheckDone, undefined)),
     Effect.andThen(input.usageReads === undefined ? Effect.void : readUsageIfDue),
     Effect.ignoreCause({ log: true }),
     Effect.forkScoped,

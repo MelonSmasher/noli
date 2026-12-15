@@ -22,6 +22,7 @@ import {
 } from "@noli/contracts";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -1254,6 +1255,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         const published = yield* Queue.unbounded<ServerProviderUsageLimits>();
         const followed = yield* PubSub.unbounded<ProviderHost.FleetFollowedReading>();
         const demands = yield* PubSub.unbounded<boolean>();
+        const firstAsk = yield* Deferred.make<void>();
         const h = yield* makeHarness({
           usageAccess: Effect.succeed(true),
           signedIn: true,
@@ -1278,7 +1280,11 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             publish: (_instanceId, reading) =>
               Queue.offer(published, reading.limits).pipe(Effect.asVoid),
             attempt: () => Effect.void,
-            request: () => Ref.update(requests, (count) => count + 1).pipe(Effect.as(undefined)),
+            request: () =>
+              Ref.update(requests, (count) => count + 1).pipe(
+                Effect.andThen(Deferred.succeed(firstAsk, undefined)),
+                Effect.as(undefined),
+              ),
             followed: () => Stream.fromPubSub(followed),
             demands: () => Stream.fromPubSub(demands),
           },
@@ -1286,7 +1292,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         const usageRuns = () => h.launches.filter((launch) => launch.args[0] === "usage").length;
         // A follower asks the reader instead of reading, and shows the reading it receives
         // without asking again.
-        yield* usageLimitsMatching(h);
+        yield* Deferred.await(firstAsk);
         const asked = yield* Ref.get(requests);
         expect(asked).toBeGreaterThan(0);
         const weekly = {
@@ -1311,6 +1317,35 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         yield* PubSub.publish(demands, false);
         expect(yield* Queue.take(published)).toEqual(shared);
         expect(usageRuns()).toBe(1);
+        yield* h.assertClosed;
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "a fleet account's reader whose agy cannot read says so instead of answering for the account",
+    () =>
+      Effect.gen(function* () {
+        const attempts = yield* Queue.unbounded<string>();
+        const published = yield* Queue.unbounded<ServerProviderUsageLimits>();
+        // Version 1.5.22 passes the version check; this stub still rejects the `usage` command.
+        const h = yield* makeHarness({
+          usageAccess: Effect.succeed(true),
+          signedIn: true,
+          usageVersion: "1.5.22",
+          fleetUsage: {
+            role: () => Effect.succeed("read"),
+            begin: () => Effect.succeed({ answered: {} }),
+            publish: (_instanceId, reading) =>
+              Queue.offer(published, reading.limits).pipe(Effect.asVoid),
+            attempt: (_instanceId, status) => Queue.offer(attempts, status).pipe(Effect.asVoid),
+            request: () => Effect.undefined,
+            followed: () => Stream.never,
+            demands: () => Stream.never,
+          },
+        });
+        // Another machine with a working agy may read instead, so this is not the account's answer.
+        expect(yield* Queue.take(attempts)).toBe("incapable");
+        expect(yield* Queue.size(published)).toBe(0);
         yield* h.assertClosed;
       }),
   );

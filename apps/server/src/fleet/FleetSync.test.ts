@@ -370,6 +370,37 @@ it.effect("a machine that asked takes over from a reader that stays silent", () 
   ),
 );
 
+it.effect("a machine that asked takes over from a new reader that goes silent before reading", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { b, instance } = yield* sharedAccount;
+      const fromA = FleetSync.controllerTransport(CONTROLLER_A);
+      yield* b.readings.seam.request(instance, { urgent: false, capable: true });
+      yield* TestClock.adjust("90 seconds");
+      // Another machine claims the account, and is never heard from again.
+      yield* b.readings.receive(fromA, [
+        { accountId: READ_ACCOUNT, reader: { holder: "c".repeat(64), epoch: 1 } },
+      ]);
+      // The ask's own grace ends, but the claim gave the new reader a grace of its own.
+      yield* TestClock.adjust("30 seconds");
+      assert.strictEqual(yield* b.readings.seam.role(instance), "follow");
+      yield* TestClock.adjust("90 seconds");
+      yield* until(
+        b,
+        b.readings
+          .versions(fromA)
+          .pipe(
+            Effect.map(
+              (versions) => versions[READ_ACCOUNT]?.startsWith(`2:${b.identity.author}`) === true,
+            ),
+          ),
+      );
+      yield* TestClock.adjust("1 minute");
+      assert.strictEqual(yield* b.readings.seam.role(instance), "read");
+    }),
+  ),
+);
+
 it.effect("a machine asks again once its reader answered with a failure", () =>
   Effect.scoped(
     Effect.gen(function* () {

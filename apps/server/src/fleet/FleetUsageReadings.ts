@@ -319,6 +319,8 @@ const make = Effect.gen(function* () {
       reported === "needs_sign_in" && (yield* leaseHolder(accountId)) !== me
         ? "incapable"
         : reported;
+    // A machine that cannot read claims nothing until it asks again able to.
+    if (status === "incapable") capableHere.set(accountId, false);
     const now = yield* Clock.currentTimeMillis;
     yield* update(accountId, (record) =>
       mergeReading(record, {
@@ -372,22 +374,26 @@ const make = Effect.gen(function* () {
     if (accountId === undefined || (yield* roleOfAccount(accountId)) !== "follow") return undefined;
     capableHere.set(accountId, options.capable);
     const now = yield* Clock.currentTimeMillis;
-    const raised = raisedAt.get(accountId);
-    // A demand still waiting is asked again once the reader answered it with a failure, once the
-    // grace passed, or after a restart, so neither the reader nor the hand-off forgets it.
-    const stale =
-      raised === undefined ||
-      heardSinceRaise(accountId) ||
-      now - raised >= Duration.toMillis(HAND_OFF_GRACE);
     return yield* Effect.scoped(
       Effect.gen(function* () {
         // Subscribed before asking, so an answer that lands at once is not missed.
         const subscription = yield* PubSub.subscribe(updates);
         let target = 0;
-        let asked = false;
+        let rearm = false;
+        let attemptAtAsk: FleetUsageReading["attempt"];
+        // Decided under the lock, so concurrent asks and the reader's word are seen in order.
         yield* update(accountId, (record) => {
+          attemptAtAsk = record.attempt;
           const answered = answeredFor(record, me);
           const mine = record.demand?.[me];
+          const raised = raisedAt.get(accountId);
+          // A demand still waiting is asked again once the reader answered it with a failure, once
+          // the grace passed, or after a restart, so neither the reader nor the hand-off forgets it.
+          const stale =
+            raised === undefined ||
+            heardSinceRaise(accountId) ||
+            now - raised >= Duration.toMillis(HAND_OFF_GRACE);
+          const waitingAny = Math.max(mine?.seq ?? 0, mine?.urgent ?? 0) > answered;
           const waiting = options.urgent ? (mine?.urgent ?? 0) : (mine?.seq ?? 0);
           if (waiting > answered && !stale) {
             target = waiting;
@@ -395,22 +401,31 @@ const make = Effect.gen(function* () {
           }
           // Numbered past anything this machine asked or was answered, so a restart never reuses one.
           target = Math.max(mine?.seq ?? 0, mine?.urgent ?? 0, answered) + 1;
-          asked = true;
+          // Making a waiting demand urgent keeps its hand-off deadline.
+          rearm = stale || !waitingAny;
+          if (rearm) {
+            raisedAt.set(accountId, now);
+            signalsAtRaise.set(accountId, readerSignals.get(accountId) ?? 0);
+          }
           return mergeReading(record, {
             accountId: record.accountId,
             demand: { [me]: { seq: target, urgent: options.urgent ? target : 0 } },
           });
         });
-        if (asked) {
-          raisedAt.set(accountId, now);
-          signalsAtRaise.set(accountId, readerSignals.get(accountId) ?? 0);
+        if (rearm) {
           yield* handOffIfSilent(accountId, now).pipe(
             Effect.ignoreCause({ log: true }),
             Effect.forkIn(scope),
           );
         }
         if (!options.urgent) return undefined;
-        // A redemption or a user's refresh waits, bounded, for the reading that answers it.
+        // A redemption or a user's refresh waits, bounded, for the reading that answers it, or for
+        // the reader's word that it could not read.
+        const failedSinceAsk = (record: FleetUsageReading) =>
+          record.attempt !== undefined &&
+          record.attempt.status !== "ok" &&
+          record.attempt.author !== me &&
+          (record.attempt.at !== attemptAtAsk?.at || record.attempt.author !== attemptAtAsk.author);
         const answer = yield* Stream.concat(
           Stream.make(accountId),
           Stream.fromSubscription(subscription),
@@ -419,13 +434,16 @@ const make = Effect.gen(function* () {
           Stream.mapEffect(() => recordOf(accountId)),
           Stream.filter(
             (record): record is FleetUsageReading =>
-              record !== undefined && answeredFor(record, me) >= target,
+              record !== undefined && (answeredFor(record, me) >= target || failedSinceAsk(record)),
           ),
           Stream.runHead,
           Effect.timeoutOption(URGENT_WAIT),
         );
+        // Only a reading that answered this ask is returned; a failure leaves the caller with none.
         const record = Option.getOrUndefined(Option.flatten(answer));
-        return record === undefined ? undefined : followedOf(record);
+        return record !== undefined && answeredFor(record, me) >= target
+          ? followedOf(record)
+          : undefined;
       }),
     );
   });
@@ -527,24 +545,42 @@ const make = Effect.gen(function* () {
       const shared = yield* sharedAccounts;
       for (const record of incoming.slice(0, FLEET_MAX_READINGS)) {
         if (!shared.has(record.accountId)) continue;
-        const before = yield* recordOf(record.accountId);
-        const merged = mergeReading(before, record);
-        const heard = (part: "observation" | "attempt") =>
-          merged[part] !== undefined &&
-          merged[part]!.author !== me &&
-          (before?.[part]?.at !== merged[part]!.at ||
-            before?.[part]?.author !== merged[part]!.author);
-        // A new claim is word too: its holder settles before it reads.
-        const claimed =
-          merged.reader !== undefined &&
-          merged.reader.holder !== me &&
-          (before?.reader?.holder !== merged.reader.holder ||
-            before.reader.epoch !== merged.reader.epoch);
-        // Noted before the merge is announced, so whatever it wakes sees the reader's word.
-        if (heard("observation") || heard("attempt") || claimed) {
-          readerSignals.set(record.accountId, (readerSignals.get(record.accountId) ?? 0) + 1);
+        let claimed = false;
+        const after = yield* update(record.accountId, (current) => {
+          const merged = mergeReading(current, record);
+          const heard = (part: "observation" | "attempt") =>
+            merged[part] !== undefined &&
+            merged[part]!.author !== me &&
+            (current[part]?.at !== merged[part]!.at ||
+              current[part]?.author !== merged[part]!.author);
+          // A new claim is word too: its holder settles before it reads.
+          claimed =
+            merged.reader !== undefined &&
+            merged.reader.holder !== me &&
+            (current.reader?.holder !== merged.reader.holder ||
+              current.reader.epoch !== merged.reader.epoch);
+          // Counted under the lock and before the merge is announced, so a duplicate of the same
+          // word counts once and whatever the merge wakes sees it.
+          if (heard("observation") || heard("attempt") || claimed) {
+            readerSignals.set(record.accountId, (readerSignals.get(record.accountId) ?? 0) + 1);
+          }
+          return merged;
+        });
+        // A new reader may go silent too: a demand still waiting gives it the grace from now.
+        const mine = after.demand?.[me];
+        if (
+          claimed &&
+          mine !== undefined &&
+          Math.max(mine.seq, mine.urgent) > answeredFor(after, me)
+        ) {
+          const now = yield* Clock.currentTimeMillis;
+          raisedAt.set(record.accountId, now);
+          signalsAtRaise.set(record.accountId, readerSignals.get(record.accountId) ?? 0);
+          yield* handOffIfSilent(record.accountId, now).pipe(
+            Effect.ignoreCause({ log: true }),
+            Effect.forkIn(scope),
+          );
         }
-        const after = yield* update(record.accountId, (current) => mergeReading(current, record));
         // A reader that cannot read hands the account over at once to a machine that asked.
         if (
           after.attempt?.status === "incapable" &&
@@ -591,7 +627,7 @@ const make = Effect.gen(function* () {
     Effect.forkIn(scope),
   );
   yield* policy.changes.pipe(
-    Stream.runForEach(() => announceAll),
+    Stream.runForEach(() => noticeFleetMode.pipe(Effect.andThen(announceAll))),
     Effect.ignoreCause({ log: true }),
     Effect.forkIn(scope),
   );

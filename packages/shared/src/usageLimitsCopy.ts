@@ -93,7 +93,7 @@ export function collectLimitNotices(
   // is the account's, said once; machines that disagree each keep their own line.
   const fleetNotices = new Map<
     string,
-    { name: string; machines: number; lines: Map<string, string> }
+    { name: string; machines: number; noticed: number; lines: Map<string, string> }
   >();
   for (const presentation of presentations.values()) {
     const environmentLabel = presentation.entry.target.label;
@@ -112,10 +112,14 @@ export function collectLimitNotices(
         const account = fleetNotices.get(provider.instanceId) ?? {
           name,
           machines: 0,
+          noticed: 0,
           lines: new Map(),
         };
         account.machines += 1;
-        if (notice) account.lines.set(`${label(environmentLabel, name)}: ${notice}`, notice);
+        if (notice) {
+          account.noticed += 1;
+          account.lines.set(`${label(environmentLabel, name)}: ${notice}`, notice);
+        }
         fleetNotices.set(provider.instanceId, account);
         continue;
       }
@@ -146,9 +150,9 @@ export function collectLimitNotices(
       }
     }
   }
-  for (const { name, machines, lines } of fleetNotices.values()) {
+  for (const { name, machines, noticed, lines } of fleetNotices.values()) {
     const distinct = new Set(lines.values());
-    if (machines > 1 && lines.size === machines && distinct.size === 1) {
+    if (machines > 1 && noticed === machines && distinct.size === 1) {
       notices.add(`${name}: ${[...distinct][0]}`);
     } else {
       for (const line of lines.keys()) notices.add(line);

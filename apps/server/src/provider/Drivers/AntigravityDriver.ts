@@ -101,7 +101,7 @@ import {
   AntigravityProbeIncompatibility,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
-import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
+import { antigravityUnreadableHere, makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import { quotaSpentFromUsage } from "../acp/AntigravityTurnOutcome.ts";
 import * as ProviderEventLoggers from "@noli/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@noli/provider-core/server/ModelCatalog";
@@ -728,24 +728,40 @@ export const AntigravityDriver: ProviderDriver<
     >(undefined);
     const readLock = yield* Semaphore.make(1);
     const canRead = settings.enabled ? usage.canRead : Effect.succeed(false);
-    // The reader's read: one at a time, a read younger than `maxAgeMs` answering instead, and
+    const unreadable = Effect.map(DateTime.now, (now) =>
+      makeUnavailableUsageLimits({ checkedAt: DateTime.formatIso(now), reason: "probeFailed" }),
+    );
+    // The reader's read: one at a time, a good read younger than `maxAgeMs` answering instead, and
     // shared with the fleet. A machine that cannot read says so, so another machine may.
     const readForFleet = (fleetUsage: ProviderHost.ProviderFleetUsage, maxAgeMs: number) =>
       readLock.withPermits(1)(
         Effect.gen(function* () {
-          const ticket = yield* fleetUsage.begin(instanceId);
-          const now = yield* Clock.currentTimeMillis;
-          const last = yield* Ref.get(lastRead);
-          const fresh = last !== undefined && now - last.at < maxAgeMs;
-          if (!fresh && !(yield* canRead)) {
-            yield* fleetUsage.attempt(instanceId, "incapable");
-            return yield* usage.probe;
+          // A read queued behind another may find the account handed over meanwhile.
+          if ((yield* fleetUsage.role(instanceId)) !== "read") {
+            return (yield* Ref.get(followedLimits)) ?? (yield* unreadable);
           }
-          const limits = fresh ? last.limits : yield* usage.probe;
-          if (!fresh) yield* Ref.set(lastRead, { at: now, limits });
-          yield* limits.unavailable?.reason === "probeFailed"
-            ? fleetUsage.attempt(instanceId, "failed")
-            : fleetUsage.publish(instanceId, { limits }, ticket);
+          const ticket = yield* fleetUsage.begin(instanceId);
+          const last = yield* Ref.get(lastRead);
+          if (last !== undefined && (yield* Clock.currentTimeMillis) - last.at < maxAgeMs) {
+            yield* fleetUsage.publish(instanceId, { limits: last.limits }, ticket);
+            return last.limits;
+          }
+          if (!(yield* canRead)) {
+            yield* fleetUsage.attempt(instanceId, "incapable");
+            // Without a spawn: a disabled instance shows nothing, and the other refusals return
+            // before `agy` runs.
+            return settings.enabled ? yield* usage.probe : yield* unreadable;
+          }
+          const limits = yield* usage.probe;
+          const here = antigravityUnreadableHere(limits);
+          if (here !== undefined) {
+            yield* fleetUsage.attempt(instanceId, here);
+          } else if (limits.unavailable?.reason === "probeFailed") {
+            yield* fleetUsage.attempt(instanceId, "failed");
+          } else {
+            yield* Ref.set(lastRead, { at: yield* Clock.currentTimeMillis, limits });
+            yield* fleetUsage.publish(instanceId, { limits }, ticket);
+          }
           return limits;
         }),
       );
@@ -760,12 +776,22 @@ export const AntigravityDriver: ProviderDriver<
               urgent: false,
               capable: yield* canRead,
             });
-            const followed = answered?.limits ?? (yield* Ref.get(followedLimits));
-            if (followed !== undefined) return followed;
-            return makeUnavailableUsageLimits({
-              checkedAt: DateTime.formatIso(yield* DateTime.now),
-              reason: "probeFailed",
+            return answered?.limits ?? (yield* Ref.get(followedLimits)) ?? (yield* unreadable);
+          });
+    // A quota failure asks whether the quota is spent: only a reading made after it can say, so a
+    // follower asks urgently and, without an answer, leaves the usage limit standing.
+    const quotaProbe =
+      fleet === undefined
+        ? usage.probe
+        : Effect.gen(function* () {
+            const role = yield* fleet.role(instanceId);
+            if (role === "local") return yield* usage.probe;
+            if (role === "read") return yield* readForFleet(fleet, FLEET_READ_COALESCE_MS);
+            const answered = yield* fleet.request(instanceId, {
+              urgent: true,
+              capable: yield* canRead,
             });
+            return answered?.limits ?? (yield* unreadable);
           });
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
@@ -838,7 +864,7 @@ export const AntigravityDriver: ProviderDriver<
       ),
       profileDirectory,
       // Only a quota failure reads usage, so a refused prompt does not cool the account.
-      quotaSpent: quotaSpentFromUsage(probeUsage),
+      quotaSpent: quotaSpentFromUsage(quotaProbe),
       ...(credentialWatch === undefined ? {} : { credentialWatch }),
       onSessionStarted: (started, cwd, session) =>
         provider
@@ -959,7 +985,26 @@ export const AntigravityDriver: ProviderDriver<
       displayName,
       accentColor,
       enabled,
-      snapshot: provider.snapshot,
+      snapshot:
+        fleet === undefined
+          ? provider.snapshot
+          : {
+              ...provider.snapshot,
+              // A user's refresh on a follower asks the reader urgently and shows its answer.
+              refreshUsage: Effect.fn("AntigravityDriver.refreshUsage")(function* (options?: {
+                readonly fresh?: boolean;
+              }) {
+                if (options?.fresh === true && (yield* fleet.role(instanceId)) === "follow") {
+                  const answered = yield* fleet.request(instanceId, {
+                    urgent: true,
+                    capable: yield* canRead,
+                  });
+                  if (answered !== undefined) yield* provider.showFleetReading(answered.limits);
+                  return;
+                }
+                yield* provider.snapshot.refreshUsage?.(options) ?? Effect.void;
+              }),
+            },
       snapshotForCwd: (cwd) =>
         !enabled
           ? provider.snapshot.getSnapshot
