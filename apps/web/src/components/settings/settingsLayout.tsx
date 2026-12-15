@@ -498,13 +498,15 @@ export function SettingsRow({
       />
     ) : null;
   const renderedStatus = status;
-  // Replicated settings say whether they follow the fleet, only where this machine's own show.
-  const showsFleetScope =
-    settingKeys.length > 0 &&
-    !isProjectScope &&
-    (context === null ||
-      (context.connectedEnvironments.length === 1 &&
-        context.connectedEnvironments[0]?.environmentId === primaryEnvironmentId));
+  // Replicated settings say whether they follow the fleet wherever one machine's settings show:
+  // the marker reads that machine's own view, so it matches where an edit is saved.
+  const markedEnvironmentId =
+    context === null
+      ? primaryEnvironmentId
+      : context.connectedEnvironments.length === 1
+        ? (context.connectedEnvironments[0]?.environmentId ?? null)
+        : null;
+  const showsFleetScope = settingKeys.length > 0 && !isProjectScope && markedEnvironmentId !== null;
 
   return (
     <div
@@ -541,7 +543,10 @@ export function SettingsRow({
               </span>
             ) : null}
             {showsFleetScope ? (
-              <FleetScopeMarker settingKeys={settingKeys} />
+              <FleetScopeMarker
+                settingKeys={settingKeys}
+                environmentId={markedEnvironmentId ?? undefined}
+              />
             ) : isProjectScope ? null : (
               <FleetClientScopeMarker rowId={rowProps.id} />
             )}

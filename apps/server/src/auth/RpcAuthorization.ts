@@ -106,6 +106,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverUpdateSettings]: AuthSettingsWriteScope,
+  [WS_METHODS.serverUpdateScopedSettings]: AuthSettingsWriteScope,
   [WS_METHODS.serverListAcpSessions]: AuthOrchestrationReadScope,
   [WS_METHODS.serverImportAcpSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverDeleteAcpSession]: AuthOrchestrationOperateScope,
@@ -338,7 +339,12 @@ const requiredScopesForRpcCall = (
         : AuthOrchestrationReadScope,
     ];
   }
-  if (method === WS_METHODS.serverUpdateSettings) return requiredScopesForSettingsUpdate(payload);
+  if (
+    method === WS_METHODS.serverUpdateSettings ||
+    method === WS_METHODS.serverUpdateScopedSettings
+  ) {
+    return requiredScopesForSettingsUpdate(payload);
+  }
   // These send the credential they are given to a URL the caller names, as a saved setting would.
   if (
     (method === WS_METHODS.deviceSimlockIdentity ||

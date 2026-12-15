@@ -157,7 +157,7 @@ export function resolveSettingsScope(
   }
   return {
     kind: "all",
-    label: resolve(msg("All environments")),
+    label: resolve(msg("All my machines")),
     members: [],
     environmentIds: environments.map((candidate) => candidate.environmentId),
   };

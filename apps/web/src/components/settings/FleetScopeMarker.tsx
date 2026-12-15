@@ -55,10 +55,14 @@ export const fleetConflictRowId = (conflict: Pick<FleetConflictView, "scope" | "
  */
 export function FleetScopeMarker({
   settingKeys,
+  environmentId: selected,
 }: {
   readonly settingKeys: readonly (keyof ServerSettings)[];
+  /** The machine the settings page shows; this machine's own when absent. */
+  readonly environmentId?: EnvironmentId | undefined;
 }) {
-  const environmentId = usePrimaryEnvironmentId();
+  const primary = usePrimaryEnvironmentId();
+  const environmentId = selected ?? primary;
   if (environmentId === null || settingKeys.length === 0) return null;
   const setting = settingKeys.find((key): key is FleetPortableSetting => PORTABLE.has(key));
   return setting === undefined ? (

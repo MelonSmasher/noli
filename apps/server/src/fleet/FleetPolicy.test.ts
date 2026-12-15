@@ -170,6 +170,35 @@ it.effect("appends a changed portable field and never a local-only one", () =>
   ),
 );
 
+it.effect("puts an edit where the user chose: this machine, or every machine", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const a = yield* start("mesh-a", seedOf(1));
+      const stored: ServerSettings = DEFAULT_SERVER_SETTINGS;
+      const edit = (branchNamePrefix: string, scope: "machine" | "fleet") =>
+        Effect.gen(function* () {
+          const before = FleetPolicy.applyPolicySnapshot(stored, yield* a.policy.snapshot);
+          yield* a.policy.recordSettingsEdit({
+            before,
+            after: { ...before, branchNamePrefix },
+            stored,
+            scope,
+          });
+          return yield* a.policy.snapshot;
+        });
+      // "Only on this machine" never reaches the fleet's value.
+      const mine = yield* edit("mine", "machine");
+      assert.deepEqual(mine.machine.get("/branchNamePrefix"), set("mine"));
+      assert.isUndefined(mine.fleet.get("/branchNamePrefix"));
+      // "All my machines" sets the fleet's value and this machine follows it again.
+      const all = yield* edit("team", "fleet");
+      assert.deepEqual(all.fleet.get("/branchNamePrefix"), set("team"));
+      assert.deepEqual(all.machine.get("/branchNamePrefix"), { mode: "inherit" });
+      assert.strictEqual(FleetPolicy.applyPolicySnapshot(stored, all).branchNamePrefix, "team");
+    }),
+  ),
+);
+
 it.effect("shares a fractional value and shows it back as the number it was", () =>
   Effect.scoped(
     Effect.gen(function* () {

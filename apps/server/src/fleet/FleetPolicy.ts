@@ -222,6 +222,11 @@ export class FleetPolicy extends Context.Service<
       readonly before: ServerSettings;
       readonly after: ServerSettings;
       readonly stored: ServerSettings;
+      /**
+       * Where the edit goes when the user chose: `machine` keeps it on this machine, `fleet`
+       * gives it to every machine and to this one. Absent: wherever the field is set now.
+       */
+      readonly scope?: "machine" | "fleet";
     }) => Effect.Effect<ServerSettings, FleetJournal.JournalError>;
     /** Fields whose heads disagree, for the fleet and this machine's profile. */
     readonly conflicts: Effect.Effect<ReadonlyArray<FleetPolicyConflict>, SqlError.SqlError>;
@@ -506,29 +511,49 @@ const make = Effect.gen(function* () {
 
   const recordSettingsEdit: FleetPolicy["Service"]["recordSettingsEdit"] = Effect.fn(
     "FleetPolicy.recordSettingsEdit",
-  )(function* ({ before, after, stored }) {
+  )(function* ({ before, after, stored, scope }) {
     const changed = changedPortableFields(before, after);
     if (changed.length === 0) return withStoredPortableFields(after, stored);
     yield* lock.withPermits(1)(
       Effect.gen(function* () {
         const snapshot = yield* Ref.get(snapshotRef);
-        for (const { field, value } of changed) {
-          const encoded = value === undefined ? undefined : encodePolicySetting(field, value);
-          if (value !== undefined && encoded === undefined) {
-            return yield* new FleetJournal.FleetInvalidOperationError();
-          }
-          const desired: FleetDesiredValue =
-            encoded === undefined
-              ? { mode: "default" }
-              : { mode: "set", value: encoded as Schema.Json };
-          // A field this machine set for itself, or one the fleet's value skips here, is edited here.
-          const own = snapshot.machine.get(field);
-          const profile =
-            (own !== undefined && own.mode !== "inherit") || snapshot.excluded.has(field)
-              ? machineProfile
-              : "fleet";
-          yield* appendLocked(profile, field, desired);
-        }
+        // Every field of one edit lands together, published once it commits.
+        yield* sql.withTransaction(
+          Effect.forEach(
+            changed,
+            Effect.fnUntraced(function* ({ field, value }) {
+              const encoded = value === undefined ? undefined : encodePolicySetting(field, value);
+              if (value !== undefined && encoded === undefined) {
+                return yield* new FleetJournal.FleetInvalidOperationError();
+              }
+              const desired: FleetDesiredValue =
+                encoded === undefined
+                  ? { mode: "default" }
+                  : { mode: "set", value: encoded as Schema.Json };
+              const own = snapshot.machine.get(field);
+              const ownValue = own !== undefined && own.mode !== "inherit";
+              const excluded = snapshot.excluded.has(field);
+              if (scope === "machine") {
+                yield* appendLocked(machineProfile, field, desired);
+              } else if (scope === "fleet") {
+                yield* appendLocked("fleet", field, desired);
+                // The fleet's value skips a machine it excludes, so the edit is also this
+                // machine's own; otherwise this machine follows the fleet again.
+                if (excluded) yield* appendLocked(machineProfile, field, desired);
+                else if (ownValue) yield* appendLocked(machineProfile, field, { mode: "inherit" });
+              } else {
+                // A field this machine set for itself, or one the fleet's value skips here, is
+                // edited here.
+                yield* appendLocked(
+                  ownValue || excluded ? machineProfile : "fleet",
+                  field,
+                  desired,
+                );
+              }
+            }),
+            { discard: true },
+          ),
+        );
         yield* refresh(true);
       }),
     );

@@ -266,6 +266,11 @@ interface ScopedServerWrite {
   readonly label: string;
   readonly patch: ServerSettingsPatch;
   readonly previous: ServerSettings;
+  /**
+   * Where the server keeps replicated settings: `machine` for one machine picked by name,
+   * `fleet` for the write that gives a value to every machine. Absent: the server's own choice.
+   */
+  readonly fleetScope?: "machine" | "fleet";
 }
 
 function projectOverrideWrites(
@@ -476,11 +481,18 @@ export function planScopedSettingsPatch(
                     )
                   : serverPatch;
               if (Object.keys(destination).length === 0) return [];
+              const fleetScope =
+                scope.kind === "environment"
+                  ? ("machine" as const)
+                  : options?.fleetRoute?.primaryEnvironmentId === environment.environmentId
+                    ? ("fleet" as const)
+                    : undefined;
               return [
                 {
                   environmentId: environment.environmentId,
                   label: environment.label,
                   previous,
+                  ...(fleetScope === undefined ? {} : { fleetScope }),
                   patch: forDestination(
                     previous,
                     previous.worktreeCleanup != null &&
@@ -725,7 +737,7 @@ type ScopedSettingsPlan = ReturnType<typeof planScopedSettingsPatch>;
 
 type ScopedSettingsPersistServer = (input: {
   environmentId: EnvironmentId;
-  input: { patch: ServerSettingsPatch };
+  input: { patch: ServerSettingsPatch; scope?: "machine" | "fleet" };
 }) => Promise<{
   readonly _tag: "Success" | "Failure";
   readonly cause?: Cause.Cause<unknown>;
@@ -800,7 +812,13 @@ export function createScopedSettingsWriter(
             settings === null ? null : plan(withSettings(environments, environmentId, settings));
           const write =
             replanned?.serverWrites.find((next) => next.environmentId === environmentId) ?? planned;
-          const result = await persistServer({ environmentId, input: { patch: write.patch } });
+          const result = await persistServer({
+            environmentId,
+            input: {
+              patch: write.patch,
+              ...(write.fleetScope === undefined ? {} : { scope: write.fleetScope }),
+            },
+          });
           const savedCopy = readSettings(environmentId);
           if (result._tag === "Success" && result.value !== undefined && savedCopy !== null) {
             // A changed copy may be a newer remote push or the delayed echo of our previous save.

@@ -3688,6 +3688,18 @@ export const layerWsRpc = (
               ? { ...redacted, sparseWire: true as const }
               : redacted;
           }),
+        [WS_METHODS.serverUpdateScopedSettings]: Effect.fnUntraced(function* ({
+          patch,
+          scope,
+          sparseResult,
+          settingsDefaultsDigest,
+        }) {
+          const settings = yield* serverSettings.updateSettings(patch, { scope });
+          const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
+          return sparseResult === true && settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST
+            ? { ...redacted, sparseWire: true as const }
+            : redacted;
+        }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
