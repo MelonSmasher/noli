@@ -143,6 +143,7 @@ import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "./mcpApps/McpSignIn.ts";
 import * as Mesh from "./mesh/Mesh.ts";
 import * as MeshPresence from "./mesh/MeshPresence.ts";
+import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
 import * as ThreadReferences from "./references/ThreadReferences.ts";
 import * as AccountStore from "./accounts/AccountStore.ts";
@@ -1681,6 +1682,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(DatabaseStorage.DatabaseStorage)({}),
   Layer.mock(Mesh.Mesh)({}),
   Layer.mock(MeshPresence.MeshPresence)({}),
+  Layer.mock(FleetJournal.FleetJournal)({}),
   Layer.mock(FleetSync.FleetSync)({}),
   Layer.mock(FleetPolicy.FleetPolicy)({}),
   Layer.mock(ThreadReferences.ThreadReferences)({}),
