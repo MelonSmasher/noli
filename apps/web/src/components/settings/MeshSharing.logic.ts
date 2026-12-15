@@ -50,6 +50,28 @@ export function fleetPeerSharing(
   };
 }
 
+const SHARE_FLAGS: Partial<Record<FleetDomain, string>> = {
+  "fleet.policy": "--settings on",
+  "fleet.accounts": "--accounts on",
+  "fleet.secrets": "--sign-ins on",
+  "fleet.usage": "--usage on",
+};
+
+/**
+ * The command that turns the waiting domains on, run on the other machine, which names this one
+ * as Mesh shows it there.
+ */
+export const fleetShareCommand = (thisMachine: string, waiting: ReadonlyArray<FleetDomain>) =>
+  [
+    "noli mesh share",
+    /^[\w.-]+$/.test(thisMachine) ? thisMachine : JSON.stringify(thisMachine),
+    ...waiting.flatMap((domain) => SHARE_FLAGS[domain] ?? []),
+  ].join(" ");
+
+/** Every domain is on here and shared back: everything syncs. */
+export const fleetSharesEverything = (domains: ReadonlyArray<FleetDomainSharing>) =>
+  domains.every(({ granted, offered }) => granted && offered === true);
+
 /** Domains on here that the peer is known not to share back, so nothing flows yet. */
 export const fleetDomainsWaiting = (
   domains: ReadonlyArray<FleetDomainSharing>,

@@ -4,6 +4,7 @@ import {
   type FleetDesiredValue,
   type FleetPeerStatus,
   type FleetView,
+  fleetMachineTransports,
 } from "@noli/contracts";
 import { Link } from "@tanstack/react-router";
 import { Num, part, Plural, plural, T, useGT, Var } from "gt-react";
@@ -52,12 +53,25 @@ function PeerSyncText({ peer }: { readonly peer: FleetPeerStatus }) {
   }
 }
 
-/** The sync line and the sharing switches for one paired machine, once it is a fleet peer. */
+/**
+ * The sync line and the sharing switches for one paired machine, once it is a fleet peer. A
+ * machine paired both ways syncs over either transport with one set of grants; this shows the
+ * one that syncs.
+ */
 export function FleetPeerSync({ transport }: { readonly transport: string }) {
   const environmentId = usePrimaryEnvironmentId();
   const view = useFleetView(environmentId);
   if (environmentId === null || view === null) return null;
-  return <PeerSync environmentId={environmentId} view={view} transport={transport} />;
+  const reaching = fleetMachineTransports(transport).filter((candidate) =>
+    view.status.peers.some((peer) => peer.transport === candidate),
+  );
+  const syncing =
+    reaching.find((candidate) =>
+      view.status.peers.some((peer) => peer.transport === candidate && peer.author !== null),
+    ) ??
+    reaching[0] ??
+    transport;
+  return <PeerSync environmentId={environmentId} view={view} transport={syncing} />;
 }
 
 /** Conflicts between machines' choices, as rows under Noli Mesh. */
@@ -99,7 +113,19 @@ function PeerSync({
             size="xs"
             variant="outline"
             disabled={pending}
-            onClick={() => void run(() => approveKey({ environmentId, input: { transport } }))}
+            onClick={() =>
+              void run(() =>
+                approveKey({
+                  environmentId,
+                  input: {
+                    transport,
+                    ...(peer.pendingAuthor === undefined
+                      ? {}
+                      : { pendingAuthor: peer.pendingAuthor }),
+                  },
+                }),
+              )
+            }
           >
             {gt`Approve new key`}
           </Button>

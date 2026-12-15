@@ -241,6 +241,9 @@ const make = Effect.gen(function* () {
           name: state.name,
           author: pins.get(state.transport)?.author ?? null,
           problem: pins.get(state.transport)?.keyChanged === true ? "key_changed" : state.problem,
+          ...(pins.get(state.transport)?.pendingAuthor === undefined
+            ? {}
+            : { pendingAuthor: pins.get(state.transport)?.pendingAuthor }),
           lastExchangeMs: state.lastExchangeMs,
           ...(Option.isSome(known)
             ? {

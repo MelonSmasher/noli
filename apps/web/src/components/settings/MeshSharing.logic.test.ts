@@ -1,7 +1,12 @@
 import type { FleetPeerStatus, FleetView } from "@noli/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { fleetDomainsWaiting, fleetPeerSharing } from "./MeshSharing.logic";
+import {
+  fleetDomainsWaiting,
+  fleetPeerSharing,
+  fleetShareCommand,
+  fleetSharesEverything,
+} from "./MeshSharing.logic";
 
 const transport = "server.peer";
 const peer: FleetPeerStatus = {
@@ -91,5 +96,31 @@ describe("fleetPeerSharing", () => {
     const offline = view({}, { problem: "unreachable" });
     expect(fleetPeerSharing(offline, transport, true)?.canChange).toBe(true);
     expect(fleetPeerSharing(offline, transport, false)?.canChange).toBe(false);
+  });
+});
+
+describe("fixing sharing from the other machine", () => {
+  it("names this machine and only the categories still waiting", () => {
+    expect(fleetShareCommand("desk-pc", ["fleet.secrets", "fleet.usage"])).toBe(
+      "noli mesh share desk-pc --sign-ins on --usage on",
+    );
+    expect(fleetShareCommand("Desk PC", ["fleet.accounts"])).toBe(
+      'noli mesh share "Desk PC" --accounts on',
+    );
+  });
+
+  it("says everything syncs only when every category is on here and shared back", () => {
+    const on = (offered: boolean | null) =>
+      (["fleet.policy", "fleet.accounts", "fleet.secrets", "fleet.usage"] as const).map(
+        (domain) => ({ domain, granted: true, offered }),
+      );
+    expect(fleetSharesEverything(on(true))).toBe(true);
+    expect(fleetSharesEverything(on(null))).toBe(false);
+    expect(
+      fleetSharesEverything([
+        ...on(true).slice(1),
+        { domain: "fleet.policy", granted: false, offered: true },
+      ]),
+    ).toBe(false);
   });
 });

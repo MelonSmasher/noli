@@ -36,6 +36,8 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { MeshServerUpdateText, meshUpdateOffered, useMeshServerUpdate } from "./MeshServerUpdate";
 import { FleetConflictRows, FleetPeerSync } from "./FleetSync";
+import { useFleetView } from "./FleetScopeMarker";
+import { MeshMap } from "./MeshMap";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -44,11 +46,14 @@ function PairedServerRow({
   server,
   update,
   control,
+  controller,
 }: {
   readonly status: MeshStatus;
   readonly server: MeshPairedServer;
   readonly update?: ReactNode;
   readonly control: ReactNode;
+  /** The same machine paired the other way: it also uses this one. Shown in this one row. */
+  readonly controller?: ReactNode;
 }) {
   const presence = useMeshPresence();
   const environment = useMeshServerEnvironments().get(server.instanceId);
@@ -61,12 +66,15 @@ function PairedServerRow({
         </span>
       }
       description={
-        <MeshServerPresenceText
-          status={status}
-          presence={presence}
-          instanceId={server.instanceId}
-          environment={environment}
-        />
+        <>
+          <MeshServerPresenceText
+            status={status}
+            presence={presence}
+            instanceId={server.instanceId}
+            environment={environment}
+          />
+          {controller}
+        </>
       }
       status={
         <>
@@ -80,36 +88,63 @@ function PairedServerRow({
 }
 
 /** Paired servers, with Update for each that can update itself when this session may ask. */
+interface ReverseControl {
+  /** What the machine may do here, as a line under its name. */
+  readonly description: ReactNode;
+  /** Its access choice and Revoke, beside Forget. */
+  readonly controls: ReactNode;
+}
+
 function PairedServers({
   status,
   forget,
+  reverseOf,
 }: {
   readonly status: MeshStatus;
   readonly forget: (server: MeshPairedServer) => ReactNode;
+  readonly reverseOf: (server: MeshPairedServer) => ReverseControl | null;
 }) {
   const environmentId = usePrimaryEnvironmentId();
   const allowed = useAtomValue(meshRequestUpdate.permissionAtom(environmentId));
   if (environmentId === null || !allowed) {
-    return status.servers.map((server) => (
-      <PairedServerRow
-        key={server.instanceId}
-        status={status}
-        server={server}
-        control={forget(server)}
-      />
-    ));
+    return status.servers.map((server) => {
+      const reverse = reverseOf(server);
+      return (
+        <PairedServerRow
+          key={server.instanceId}
+          status={status}
+          server={server}
+          controller={reverse?.description}
+          control={
+            <div className="flex flex-wrap items-start justify-end gap-2">
+              {reverse?.controls}
+              {forget(server)}
+            </div>
+          }
+        />
+      );
+    });
   }
-  return <UpdatablePairedServers environmentId={environmentId} status={status} forget={forget} />;
+  return (
+    <UpdatablePairedServers
+      environmentId={environmentId}
+      status={status}
+      forget={forget}
+      reverseOf={reverseOf}
+    />
+  );
 }
 
 function UpdatablePairedServers({
   environmentId,
   status,
   forget,
+  reverseOf,
 }: {
   readonly environmentId: EnvironmentId;
   readonly status: MeshStatus;
   readonly forget: (server: MeshPairedServer) => ReactNode;
+  readonly reverseOf: (server: MeshPairedServer) => ReverseControl | null;
 }) {
   const gt = useGT();
   const servers = status.servers;
@@ -141,11 +176,13 @@ function UpdatablePairedServers({
       {servers.map((server) => {
         const result = updates.find((entry) => entry.instanceId === server.instanceId)?.result;
         const failure = failures[server.instanceId];
+        const reverse = reverseOf(server);
         return (
           <PairedServerRow
             key={server.instanceId}
             status={status}
             server={server}
+            controller={reverse?.description}
             update={
               result === undefined && failure === undefined ? undefined : (
                 <>
@@ -159,7 +196,8 @@ function UpdatablePairedServers({
               )
             }
             control={
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="flex flex-wrap items-start justify-end gap-2">
+                {reverse?.controls}
                 {result !== undefined && meshUpdateOffered(result) ? (
                   <Button
                     size="sm"
@@ -275,6 +313,7 @@ export function MeshSettings() {
     () => null,
   );
   const canManage = useEnvironmentScope(primaryEnvironmentId, AuthAccessWriteScope);
+  const fleetView = useFleetView(primaryEnvironmentId);
   const presence = useMeshPresence();
   const { pending, failure, run } = useMeshCommand();
   const describeState = useDescribeMeshState();
@@ -336,6 +375,16 @@ export function MeshSettings() {
           </div>
         }
       />
+      {status.servers.length + status.controllers.length === 0 ? null : (
+        <SettingsRow
+          title={gt`Mesh map`}
+          description={gt`What this machine sees: who can use whom, and how each kind of sharing flows.`}
+        >
+          <div className="pb-2">
+            <MeshMap status={status} view={fleetView} />
+          </div>
+        </SettingsRow>
+      )}
       <MeshPairingRequests
         status={status}
         action={action}
@@ -348,40 +397,73 @@ export function MeshSettings() {
         forget={(server) =>
           action(gt`Forget`, { _tag: "forgetServer", instanceId: server.instanceId }, true)
         }
+        reverseOf={(server) => {
+          const controller = status.controllers.find(
+            (candidate) => candidate.controllerId === server.instanceId,
+          );
+          if (controller === undefined) return null;
+          return {
+            description: (
+              <span className="block">
+                {controller.role === "control_fleet_sync"
+                  ? gt`It also uses this machine, with full control and sharing.`
+                  : controller.role === "control"
+                    ? gt`It also uses this machine, with full control.`
+                    : gt`It also uses this machine, for chat only.`}
+              </span>
+            ),
+            controls: (
+              <>
+                <MeshControllerAccess status={status} controller={controller} disabled={disabled} />
+                {action(
+                  gt`Revoke`,
+                  { _tag: "revokeController", controllerId: controller.controllerId },
+                  true,
+                )}
+              </>
+            ),
+          };
+        }}
       />
-      {status.controllers.map((controller) => (
-        <SettingsRow
-          key={controller.controllerId}
-          title={controller.name}
-          description={
-            controller.role === "control_fleet_sync"
-              ? gt`Full control. It can use this machine and sync with it.`
-              : controller.role === "control"
-                ? gt`Full control. It can use this machine.`
-                : gt`Chat only. No terminals, files, previews or SSH on this machine.`
-          }
-          status={
-            <>
-              <MeshControllerPresenceText
-                device={meshControllerPresence(status, presence, controller.controllerId)}
-              />
-              {controller.role === "control_fleet_sync" ? (
-                <FleetPeerSync transport={`controller.${controller.controllerId}`} />
-              ) : null}
-            </>
-          }
-          control={
-            <div className="flex flex-wrap items-start justify-end gap-2">
-              <MeshControllerAccess status={status} controller={controller} disabled={disabled} />
-              {action(
-                gt`Revoke`,
-                { _tag: "revokeController", controllerId: controller.controllerId },
-                true,
-              )}
-            </div>
-          }
-        />
-      ))}
+      {/* A machine paired both ways is shown once, under the machine this one uses. */}
+      {status.controllers
+        .filter(
+          (controller) =>
+            !status.servers.some((server) => server.instanceId === controller.controllerId),
+        )
+        .map((controller) => (
+          <SettingsRow
+            key={controller.controllerId}
+            title={controller.name}
+            description={
+              controller.role === "control_fleet_sync"
+                ? gt`Full control. It can use this machine and sync with it.`
+                : controller.role === "control"
+                  ? gt`Full control. It can use this machine.`
+                  : gt`Chat only. No terminals, files, previews or SSH on this machine.`
+            }
+            status={
+              <>
+                <MeshControllerPresenceText
+                  device={meshControllerPresence(status, presence, controller.controllerId)}
+                />
+                {controller.role === "control_fleet_sync" ? (
+                  <FleetPeerSync transport={`controller.${controller.controllerId}`} />
+                ) : null}
+              </>
+            }
+            control={
+              <div className="flex flex-wrap items-start justify-end gap-2">
+                <MeshControllerAccess status={status} controller={controller} disabled={disabled} />
+                {action(
+                  gt`Revoke`,
+                  { _tag: "revokeController", controllerId: controller.controllerId },
+                  true,
+                )}
+              </div>
+            }
+          />
+        ))}
       <FleetConflictRows />
       <MeshPeerRows status={status} action={action} row={SettingsRow} />
     </SettingsSection>

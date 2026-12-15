@@ -927,6 +927,8 @@ export const FleetPeerStatus = Schema.Struct({
   /** The peer's fleet author once its key is pinned. */
   author: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(FleetPeerProblem),
+  /** While `key_changed`: the author of the key waiting for approval, so approving names it. */
+  pendingAuthor: Schema.optional(Schema.String),
   lastExchangeMs: Schema.NullOr(Schema.Number),
   /**
    * The domains this machine shares that the peer shares back, as of the last exchange. Absent

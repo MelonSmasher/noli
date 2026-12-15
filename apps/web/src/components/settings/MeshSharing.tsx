@@ -5,10 +5,16 @@ import { useGT, useLocale } from "gt-react";
 import { useId, useState } from "react";
 
 import { fleet } from "~/mesh/fleet";
+import { meshStatusAtomFor } from "~/mesh/state";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { fleetDomainsWaiting, fleetPeerSharing } from "./MeshSharing.logic";
+import {
+  fleetDomainsWaiting,
+  fleetPeerSharing,
+  fleetShareCommand,
+  fleetSharesEverything,
+} from "./MeshSharing.logic";
 
 interface Requested {
   /** The view the switch was flipped against; a newer view carries the server's answer. */
@@ -37,6 +43,11 @@ export function MeshSharing({
   const setGrant = useAtomCommand(fleet.setGrant, { reportFailure: false });
   const [requested, setRequested] = useState<Partial<Record<FleetDomain, Requested>>>({});
   const [failed, setFailed] = useState(false);
+  const thisMachine = AsyncResult.getOrElse(
+    useAtomValue(meshStatusAtomFor(environmentId)),
+    () => null,
+  )?.name;
+  const peerName = view.status.peers.find((peer) => peer.transport === transport)?.name;
   const sharing = fleetPeerSharing(view, transport, canManage);
   if (sharing === null) return null;
 
@@ -89,7 +100,9 @@ export function MeshSharing({
     const request = requested[entry.domain];
     return request?.view === view ? { ...entry, granted: request.granted } : entry;
   });
-  const waiting = fleetDomainsWaiting(domains).flatMap((domain) => describe(domain)?.label ?? []);
+  const waitingDomains = fleetDomainsWaiting(domains);
+  const waiting = waitingDomains.flatMap((domain) => describe(domain)?.label ?? []);
+  const everything = fleetSharesEverything(domains);
 
   return (
     <div className="mt-1.5 space-y-1">
@@ -125,9 +138,18 @@ export function MeshSharing({
           );
         })}
       </div>
+      {everything ? <p>{gt`Sharing everything both ways.`}</p> : null}
       {waiting.length === 0 ? null : (
         <p>
           {gt`Waiting for that machine to turn on ${{ domains: new Intl.ListFormat(locale, { type: "conjunction" }).format(waiting) }} too.`}
+        </p>
+      )}
+      {waiting.length === 0 || thisMachine === undefined || peerName === undefined ? null : (
+        <p>
+          {gt`Fix: on ${{ machine: peerName }}, turn them on for ${{ thisMachine }} in Settings → Environments, or run:`}{" "}
+          <code className="select-all font-mono text-foreground">
+            {fleetShareCommand(thisMachine, waitingDomains)}
+          </code>
         </p>
       )}
       {sharing.canChange ? null : <p>{gt`This device cannot change what is shared.`}</p>}
