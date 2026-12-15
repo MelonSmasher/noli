@@ -149,11 +149,13 @@ export const layerExecutor: Layer.Layer<
                   ) {
                     return Effect.failCause(cause);
                   }
+                  const reason = ProviderTurnStartService.startFailureReason(failure.cause);
                   return providerTurnStart.failStartingRun({
                     threadId: effect.threadId,
                     runId,
                     attemptId: failure.attemptId,
                     rootNodeId: failure.rootNodeId,
+                    ...(reason === undefined ? {} : { reason }),
                   });
                 }),
               ),

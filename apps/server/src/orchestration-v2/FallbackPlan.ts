@@ -138,7 +138,10 @@ export interface FallbackSource {
   readonly count: number;
   /** `continue` when the failed run did work, so the new run picks up instead of starting over. */
   readonly mode: "resend" | "continue";
-  /** Fallbacks in a row, the new one included, that follow runs which did no work. */
+  /**
+   * Fallbacks in a row, the new one included, that follow runs which did no work. A run refused
+   * for its account's sign-in does not count.
+   */
   readonly stalled: number;
 }
 
@@ -171,8 +174,10 @@ export const fallbackSource = (
       ? { run, reason, message, count, mode: "continue", stalled: 0 }
       : null;
   }
-  const stalled =
-    (run.fallback === undefined ? 0 : (run.fallback.stalled ?? run.fallback.count)) + 1;
+  const previous = run.fallback === undefined ? 0 : (run.fallback.stalled ?? run.fallback.count);
+  // An account refused for its sign-in did nothing and is not tried again, so finding the next
+  // usable account never runs out of stalled moves; the per-turn cap still bounds the chain.
+  const stalled = reason === "auth" ? previous : previous + 1;
   if (stalled > ORCHESTRATION_V2_MAX_STALLED_FALLBACKS || !resendable(message)) return null;
   return { run, reason, message, count, mode: "resend", stalled };
 };

@@ -44,7 +44,13 @@ describe("Regressions: Provider turn startup", () => {
         Story.call(Provider.openSession, { threadId: thread }),
         openError(true),
         Story.advance("2 seconds"),
-        assertStartupFailure(thread, "Provider session failed to open"),
+        assertStartupFailure(thread, "Account isn't signed in here"),
+        // Classified as a refused sign-in, so fallback moves the turn instead of stopping.
+        Story.projection(thread, ({ turnItems }) => {
+          const failure = turnItems.findLast((item) => item.type === "error")?.failure;
+          assert.equal(failure?.reason, "auth");
+          assert.notInclude(failure?.message ?? "", "provider-session:");
+        }),
       );
     },
   );

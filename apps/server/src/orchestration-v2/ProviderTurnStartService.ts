@@ -14,6 +14,7 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ExecutionNode,
+  type OrchestrationV2ProviderFailureReason,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   type OrchestrationV2RunAttempt,
@@ -288,6 +289,27 @@ const isProviderAdapterOpenSessionError = Schema.is(
   ProviderAdapter.ProviderAdapterOpenSessionError,
 );
 
+const SIGN_IN_REQUIRED_MESSAGE =
+  "This account isn't signed in on this machine. Sign in to it in Settings → Providers.";
+
+/**
+ * Why a turn failed to start, as fallback reads it. Only a provider session that would not open
+ * says anything about the account; a failure inside Noli would fail the same way anywhere, so it
+ * stays `other` and the turn does not move.
+ */
+export const startFailureReason = (
+  error: unknown,
+): OrchestrationV2ProviderFailureReason | undefined => {
+  let current = error;
+  for (let depth = 0; depth < 8 && typeof current === "object" && current !== null; depth += 1) {
+    if (isProviderAdapterOpenSessionError(current)) {
+      return current.requiresSignIn === true ? "auth" : "transient";
+    }
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+};
+
 /**
  * Claude refuses these before it reads the prompt: replacing a process running background work,
  * launch arguments whose appended system prompt or settings cannot be read, or MCP registration
@@ -428,6 +450,7 @@ export interface ProviderTurnStartServiceV2Shape {
     readonly attemptId: RunAttemptId;
     readonly rootNodeId: NodeId;
     readonly message?: string;
+    readonly reason?: OrchestrationV2ProviderFailureReason;
   }) => Effect.Effect<void, ProviderTurnStartError | ProviderTurnStartRunStateMissingError>;
 }
 
@@ -1145,6 +1168,7 @@ export const layer: Layer.Layer<
           readonly error: Error;
           readonly message?: string;
           readonly code?: string;
+          readonly reason?: OrchestrationV2ProviderFailureReason;
         }) {
           yield* writeBeforeStart({
             run,
@@ -1164,6 +1188,7 @@ export const layer: Layer.Layer<
                 message: failed.message ?? startFailureMessage(failed.error),
                 class: "provider_error",
                 code: failed.code,
+                ...(failed.reason === undefined ? {} : { reason: failed.reason }),
               }),
             },
           });
@@ -1540,13 +1565,20 @@ export const layer: Layer.Layer<
           failure.cause.requiresSignIn === true;
         const workspaceMissing = failure._tag === "ProviderWorkspaceMissingError";
         if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
+        // A missing workspace has its own recovery; any account would find it missing too.
+        const reason = workspaceMissing ? undefined : startFailureReason(failure);
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
-          title: "Provider session failed to open",
+          title: requiresSignIn
+            ? "Account isn't signed in here"
+            : "Provider session failed to open",
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : requiresSignIn
+              ? { message: SIGN_IN_REQUIRED_MESSAGE }
+              : {}),
+          ...(reason === undefined ? {} : { reason }),
         });
         return;
       }
@@ -3427,7 +3459,7 @@ export const layer: Layer.Layer<
     return ProviderTurnStartServiceV2.of({
       start: startWithWorkspaceLease,
       failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(
-        function* ({ threadId, runId, attemptId, rootNodeId, message }) {
+        function* ({ threadId, runId, attemptId, rootNodeId, message, reason }) {
           const projection = yield* projectionStore.getTurnStartContext(threadId, runId);
           const run = projection.runs.find((candidate) => candidate.id === runId);
           if (
@@ -3457,7 +3489,10 @@ export const layer: Layer.Layer<
             item: {
               type: "error",
               title: "Turn failed to start",
-              failure: makeProviderFailure({ message: message ?? START_GAVE_UP_MESSAGE }),
+              failure: makeProviderFailure({
+                message: message ?? START_GAVE_UP_MESSAGE,
+                ...(reason === undefined ? {} : { reason }),
+              }),
             },
           });
         },
