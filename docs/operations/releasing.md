@@ -49,6 +49,12 @@ To build them locally, install `flatpak` and `dpkg-dev`, add Flathub to a Flatpa
 
 Push any commit to `next/release-dry-run`, for example `git push origin HEAD:next/release-dry-run`. The whole pipeline runs at the package version with a throwaway minisign key generated in the job, outside `release-signing`. The release files (`release-assets-dry-run`), the throwaway public key and the qualification reports are left as workflow artifacts. No release step runs. The macOS build is signed when the Apple secrets exist.
 
+## QA builds
+
+To get something to test by hand, move `next/qa` to any commit, for example `git push -f origin origin/staging:next/qa`. Nothing merges into `next/qa`; it only points at the commit to build. [`.github/workflows/qa.yml`](../../.github/workflows/qa.yml) builds the Linux x64 AppImage, the Linux x64 headless archive and the signed macOS arm64 dmg in parallel and publishes them as a prerelease tagged `qa-X.Y.Z-nightly.YYYYMMDD.N`, keeping the newest ten. Once the workflow is on `main`, **Run workflow** in Actions builds any branch without moving `next/qa`.
+
+A QA build skips the test suites, the update qualification, the macOS headless archive, the Linux packages and the updater signature, so it takes minutes rather than the full release. The nightly version brands it "Noli (Nightly)" and sorts it below `X.Y.Z`. It never reaches anyone's updater: the desktop and headless updaters read only `/releases/latest`, which excludes prereleases, and the CLI resolvers read only `v` tags. It still shares the stable app's data directory, so a migration it runs is one-way.
+
 ## Rotating the updater key
 
 Every installed build pins the public key (`PRODUCTION_PUBLIC_KEY` in [`packages/shared/src/updateManifest.ts`](../../packages/shared/src/updateManifest.ts)), so a new key cannot be delivered by an update signed with it. To rotate:
