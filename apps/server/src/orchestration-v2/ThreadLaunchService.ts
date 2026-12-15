@@ -1473,6 +1473,41 @@ const make = Effect.gen(function* () {
       return next;
     });
 
+  // Auto's held first message becomes a run while this launch still prepares its workspace;
+  // the run then waits for this preparation, as a launch's own run does.
+  const settleHeldRuns = (
+    input: Pick<PreparationInput, "commandId">,
+    threadId: ThreadId,
+    failure: unknown,
+  ) =>
+    threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing"] }).pipe(
+      Effect.flatMap(({ runs }) =>
+        Effect.forEach(
+          runs.filter((run) => run.status === "preparing"),
+          (run) =>
+            failure === undefined
+              ? threads
+                  .dispatch({
+                    type: "prepared-run.release",
+                    commandId: CommandId.make(`${input.commandId}:release:${run.id}`),
+                    threadId,
+                    runId: run.id,
+                  })
+                  .pipe(Effect.asVoid)
+              : failPreparedRun(
+                  { commandId: CommandId.make(`${input.commandId}:${run.id}`) },
+                  threadId,
+                  run.id,
+                  failure,
+                ),
+          { discard: true },
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not settle runs held for this launch's workspace", { cause }),
+      ),
+    );
+
   const schedulePreparation = Effect.fn("ThreadLaunchService.schedulePreparation")(function* (
     input: PreparationInput,
     threadId: ThreadId,
@@ -1486,12 +1521,15 @@ const make = Effect.gen(function* () {
       input.workspaceStrategy.type === "worktree" || input.reusedWorktree !== undefined;
     const releaseWorkspace =
       heldWorkspace ?? (holdsWorkspace ? yield* setupTracker.holdWorkspace(threadId) : Effect.void);
+    const holdsAnyWorkspace = holdsWorkspace || heldWorkspace !== undefined;
     const preparation = Effect.gen(function* () {
       const prepare = prepareInBackground(input, threadId, runId, releaseWorkspace);
-      if (
-        runId === null ||
-        (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined)
-      ) {
+      if (runId === null) {
+        yield* prepare;
+        // The workspace is released first, so a held message committing now starts at once.
+        return yield* settleHeldRuns(input, threadId, undefined);
+      }
+      if (input.workspaceStrategy.type !== "worktree" && input.reusedWorktree === undefined) {
         return yield* prepare;
       }
       const afterSequence = yield* threads.getThreadEventSequence(threadId);
@@ -1516,14 +1554,28 @@ const make = Effect.gen(function* () {
       Effect.onError((cause) =>
         Effect.andThen(
           // No run carries this failure, so the next message must not start in the checkout.
-          runId === null && holdsWorkspace && !Cause.hasInterruptsOnly(cause)
+          runId === null && holdsAnyWorkspace && !Cause.hasInterruptsOnly(cause)
             ? setupTracker.failWorkspace(threadId, failureDetail(Cause.squash(cause)))
             : Effect.void,
-          failPreparedRun(
-            input,
-            threadId,
-            runId,
-            Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
+          Effect.andThen(
+            failPreparedRun(
+              input,
+              threadId,
+              runId,
+              Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
+            ),
+            runId === null
+              ? Effect.andThen(
+                  releaseWorkspace,
+                  settleHeldRuns(
+                    input,
+                    threadId,
+                    Cause.hasInterruptsOnly(cause)
+                      ? "Worktree setup cancelled."
+                      : Cause.squash(cause),
+                  ),
+                )
+              : Effect.void,
           ),
         ),
       ),
@@ -1656,6 +1708,14 @@ const make = Effect.gen(function* () {
         workspaceStrategy.type !== "root"
           ? yield* setupTracker.holdWorkspace(candidateThreadId)
           : Effect.void;
+      // The claim records an existing worktree's path itself, before preparation would mark it.
+      if (
+        initialMessage !== undefined &&
+        isAutoModelSelection(input.modelSelection) &&
+        workspaceStrategy.type === "existing_worktree"
+      ) {
+        yield* worktreeRestore.markSetupPending(workspaceStrategy.worktreePath);
+      }
       let autoModelHoldHandedOff = false;
       return yield* Effect.gen(function* () {
         const claimDispatch =

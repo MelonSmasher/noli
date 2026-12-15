@@ -8258,7 +8258,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       currentSelection !== undefined &&
       !isAutoModelSelection(currentSelection) &&
       !modelSelectionsEqual(currentSelection, heldSelection);
-    const command = pickedMeanwhile ? withoutAutoModelChoice(received) : received;
+    const picked = pickedMeanwhile ? withoutAutoModelChoice(received) : received;
+    // Auto's held launch: a preparing run while the launch still prepares the workspace (its
+    // preparation then releases the run), otherwise a run that starts in the prepared workspace.
+    const heldLaunch =
+      autoModelEffectIdOfContinuation(received.commandId) !== undefined &&
+      picked.dispatchMode.type === "defer_start" &&
+      picked.dispatchMode.workspaceStrategy?.type !== "root" &&
+      picked.dispatchMode.workspaceStrategy !== undefined;
+    if (heldLaunch && (yield* worktreeSetupTracker.workspaceFailure(received.threadId)) !== null) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: received.commandId,
+        commandType: received.type,
+        cause: "This thread's worktree setup failed, so its first message was not sent.",
+      });
+    }
+    const command =
+      heldLaunch && !(yield* worktreeSetupTracker.workspaceIsHeld(received.threadId))
+        ? { ...picked, dispatchMode: { type: "start_immediately" as const } }
+        : picked;
     yield* ensureWithinTurnInputLimit(command, command.text);
     const keepRunIds = [
       command.manualContinuationOfRunId,
@@ -20062,18 +20080,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       : yield* autoModel.prepareChoice(held);
     const commandId = autoModelContinuationCommandId(effectId);
     const launch = prepared.dispatchMode.type === "defer_start" ? prepared.dispatchMode : undefined;
-    if (launch !== undefined && launch.workspaceStrategy?.type !== "root") {
-      // The launch prepares this thread's workspace and holds it until setup is done.
-      yield* worktreeSetupTracker.awaitWorkspaceRelease(held.threadId);
-      if ((yield* worktreeSetupTracker.workspaceFailure(held.threadId)) !== null) return;
-      if ((yield* findThread(held.threadId))?.worktreePath === null) {
-        // A restart dropped the preparation. Dispatch then refuses rather than use the checkout.
-        yield* worktreeSetupTracker.failWorkspace(
-          held.threadId,
-          "Noli restarted before this thread's worktree was made.",
-        );
-        return;
-      }
+    if (
+      launch !== undefined &&
+      launch.workspaceStrategy?.type !== "root" &&
+      !(yield* worktreeSetupTracker.workspaceIsHeld(held.threadId)) &&
+      (yield* findThread(held.threadId))?.worktreePath === null &&
+      (yield* worktreeSetupTracker.workspaceFailure(held.threadId)) === null
+    ) {
+      // A restart dropped the launch's preparation before it made the worktree.
+      yield* worktreeSetupTracker.failWorkspace(
+        held.threadId,
+        "Noli restarted before this thread's worktree was made.",
+      );
+      return;
     }
     // A failed launch setup is shown on the thread; it and every message held behind it stay
     // unsent, as with a launch that fails without Auto.
@@ -20086,8 +20105,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     yield* dispatchWithReceipt({
       ...(prepared.autoModel === undefined ? prepared : withoutPlanFirst),
       commandId,
-      // The message runs in the workspace the launch prepared.
-      ...(launch === undefined ? {} : { dispatchMode: { type: "start_immediately" as const } }),
+      // The launch prepares the workspace itself; dispatch decides under the lock whether the
+      // message waits for it as a preparing run or starts in it now.
+      ...(launch?.workspaceStrategy?.type === "root" || launch?.workspaceStrategy === undefined
+        ? launch === undefined
+          ? {}
+          : { dispatchMode: { type: "start_immediately" as const } }
+        : {}),
     }).pipe(Effect.ensuring(Effect.sync(() => autoModelHeldSelections.delete(commandId))));
   });
 

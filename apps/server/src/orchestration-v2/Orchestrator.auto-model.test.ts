@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -247,4 +248,46 @@ it.effect("a model the user picks while Auto holds the message is the one it run
       [[messageId, picked.model, undefined]],
     );
   }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "a held launch waits as a preparing run while its workspace is still being prepared",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const setup = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      const threadId = ThreadId.make("thread:auto-model:launch");
+      // The launch holds the workspace from before its claim until setup is done.
+      const release = yield* setup.holdWorkspace(threadId);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create:auto-model:launch"),
+        threadId,
+        projectId: ProjectId.make("project:auto-model"),
+        title: "Auto",
+        modelSelection: AUTO_MODEL_SELECTION,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+        initialMessage: {
+          messageId: MessageId.make("message:auto-model:launch"),
+          text: "Rename one variable.",
+          attachments: [],
+          workspaceStrategy: { type: "worktree", baseRef: "main" },
+        },
+      });
+      yield* Deferred.succeed(judgeAnswer, undefined);
+      assert.isTrue(yield* worker.runOnce());
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+      assert.deepEqual(
+        runs.map((run) => [run.status, run.modelSelection.model]),
+        [["preparing", chosen.model]],
+      );
+      yield* release;
+    }).pipe(Effect.provide(layerTest)),
 );
