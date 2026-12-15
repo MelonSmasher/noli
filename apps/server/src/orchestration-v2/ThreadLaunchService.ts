@@ -1488,16 +1488,33 @@ const make = Effect.gen(function* () {
     const settleOnce = Effect.gen(function* () {
       // Whoever still holds the workspace (an overlapping attempt of this launch) settles them.
       if (yield* setupTracker.workspaceIsHeld(threadId)) return;
-      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      const { thread, runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
         runStatuses: ["preparing"],
       });
-      for (const run of runs.filter((candidate) => candidate.status === "preparing")) {
-        if (failure !== undefined) {
+      const preparing = runs.filter((candidate) => candidate.status === "preparing");
+      // Held runs wait for a worktree; with none bound (the launch failed before preparing it),
+      // releasing them would start the agent in the project's checkout.
+      // Whichever attempt settles last, a failure any of them recorded stands.
+      const recordedFailure =
+        failure === undefined ? yield* setupTracker.workspaceFailure(threadId) : null;
+      const missingWorktree =
+        failure === undefined &&
+        recordedFailure === null &&
+        preparing.length > 0 &&
+        thread.worktreePath === null
+          ? "This thread's worktree was not made."
+          : undefined;
+      if (missingWorktree !== undefined) {
+        yield* setupTracker.failWorkspace(threadId, missingWorktree);
+      }
+      for (const run of preparing) {
+        const runFailure = failure ?? recordedFailure ?? missingWorktree;
+        if (runFailure !== undefined) {
           yield* failPreparedRun(
             { commandId: CommandId.make(`${input.commandId}:${run.id}`) },
             threadId,
             run.id,
-            failure,
+            runFailure,
           );
           continue;
         }
