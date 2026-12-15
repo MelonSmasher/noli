@@ -1277,7 +1277,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           }),
           fleetUsage: {
             role: () => Ref.get(role),
-            begin: () => Effect.succeed({ answered: {} }),
+            begin: () => Effect.succeed({ answered: {}, urgent: false }),
             publish: (_instanceId, reading) =>
               Queue.offer(published, reading.limits).pipe(Effect.asVoid),
             attempt: (_instanceId, status) => Queue.offer(attempts, status).pipe(Effect.asVoid),
@@ -1347,7 +1347,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           usageVersion: "1.5.22",
           fleetUsage: {
             role: () => Effect.succeed("read"),
-            begin: () => Effect.succeed({ answered: {} }),
+            begin: () => Effect.succeed({ answered: {}, urgent: false }),
             publish: (_instanceId, reading) =>
               Queue.offer(published, reading.limits).pipe(Effect.asVoid),
             attempt: (_instanceId, status) => Queue.offer(attempts, status).pipe(Effect.asVoid),

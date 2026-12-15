@@ -833,7 +833,8 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     }
     const ticket = yield* fleet.begin(snapshot.instanceId);
     const begun = yield* Ref.get(usageReadsBegun);
-    yield* readUsageNow(checkUsageLimits, urgent);
+    // Urgent demand may have arrived since this one fired: then only a new read answers it.
+    yield* readUsageNow(checkUsageLimits, urgent || ticket.urgent);
     if ((yield* Ref.get(usageReadsBegun)) !== begun) return;
     const { snapshot: current } = yield* Ref.get(snapshotStateRef);
     const limits = current.usageLimits;

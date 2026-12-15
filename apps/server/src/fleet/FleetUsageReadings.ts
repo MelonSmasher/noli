@@ -277,7 +277,8 @@ const make = Effect.gen(function* () {
     for (const [origin, entry] of Object.entries(record?.demand ?? {})) {
       answered[origin] = Math.max(entry.seq, entry.urgent);
     }
-    return { answered } satisfies FleetUsageTicket;
+    const urgent = record !== undefined && pendingDemand(record).urgent;
+    return { answered, urgent } satisfies FleetUsageTicket;
   });
 
   const publish = Effect.fn("FleetUsageReadings.publish")(function* (
@@ -424,8 +425,9 @@ const make = Effect.gen(function* () {
         const failedSinceAsk = (record: FleetUsageReading, reader: string) =>
           record.attempt !== undefined &&
           record.attempt.status !== "ok" &&
-          record.attempt.author === reader &&
-          reader !== me &&
+          record.attempt.author !== me &&
+          // From the reader, or from the one this machine just took the account over from.
+          (record.attempt.author === reader || reader === me) &&
           (record.attempt.at !== attemptAtAsk?.at || record.attempt.author !== attemptAtAsk.author);
         const answer = yield* Stream.concat(
           Stream.make(accountId),

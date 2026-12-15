@@ -338,7 +338,11 @@ it.effect("one machine reads a shared account's limits, and the other follows it
         checkedAt: "2026-12-14T23:00:00.000Z",
         windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 42 }],
       } as const;
-      yield* a.readings.seam.publish(instance, { limits, label: "Plus" }, { answered: {} });
+      yield* a.readings.seam.publish(
+        instance,
+        { limits, label: "Plus" },
+        { answered: {}, urgent: false },
+      );
       assert.deepStrictEqual(Option.getOrUndefined(yield* Fiber.join(followed)), {
         limits,
         label: "Plus",
@@ -350,6 +354,12 @@ it.effect("one machine reads a shared account's limits, and the other follows it
         .pipe(Stream.runHead, Effect.forkChild);
       yield* b.readings.seam.request(instance, { urgent: false, capable: true });
       assert.strictEqual(Option.getOrUndefined(yield* Fiber.join(demanded)), false);
+      assert.isFalse((yield* a.readings.seam.begin(instance)).urgent);
+      // An urgent ask marks the reader's ticket, so no reading made before it answers it.
+      yield* b.readings.seam
+        .request(instance, { urgent: true, capable: true })
+        .pipe(Effect.forkChild);
+      yield* until(a, a.readings.seam.begin(instance).pipe(Effect.map((ticket) => ticket.urgent)));
     }),
   ),
 );

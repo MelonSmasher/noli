@@ -741,7 +741,12 @@ export const AntigravityDriver: ProviderDriver<
           if ((yield* fleetUsage.role(instanceId)) !== "read") return undefined;
           const ticket = yield* fleetUsage.begin(instanceId);
           const last = yield* Ref.get(lastRead);
-          if (last !== undefined && (yield* Clock.currentTimeMillis) - last.at < maxAgeMs) {
+          // An urgent ask among the ones answered, even one queued behind this read, needs a new read.
+          if (
+            !ticket.urgent &&
+            last !== undefined &&
+            (yield* Clock.currentTimeMillis) - last.at < maxAgeMs
+          ) {
             yield* fleetUsage.publish(instanceId, { limits: last.limits }, ticket);
             return last.limits;
           }
@@ -810,7 +815,8 @@ export const AntigravityDriver: ProviderDriver<
       // A fleet account's sign-in is Noli's own, from its vault: reading its limits needs no
       // usage access, which covers the files of a sign-in Noli doesn't hold.
       usageAccess: accountBound ? Effect.succeed(true) : usageAccess,
-      clearUsage: usage.clear,
+      // A sign-in that changed leaves no reading of the previous one to answer the fleet with.
+      clearUsage: usage.clear.pipe(Effect.andThen(Ref.set(lastRead, undefined))),
       readAccountEmail: usage.accountEmail,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(auth.authMethod === "oauth-personal"

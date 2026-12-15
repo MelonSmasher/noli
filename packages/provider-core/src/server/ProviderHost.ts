@@ -44,9 +44,13 @@ export interface ProviderCredentials {
  */
 export type FleetUsageRole = "local" | "read" | "follow";
 
-/** What a reader was asked for: `answered` goes with the reading it then publishes. */
+/**
+ * What a reader was asked for: `answered` goes with the reading it then publishes. When `urgent`,
+ * an urgent ask is among them, which only a read begun now answers.
+ */
 export interface FleetUsageTicket {
   readonly answered: Readonly<Record<string, number>>;
+  readonly urgent: boolean;
 }
 
 /** One reading of a fleet account as its reader shared it, for a follower's snapshot. */
