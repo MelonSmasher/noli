@@ -19322,7 +19322,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (
       command.type === "message.dispatch" &&
       (command.dispatchMode.type === "start_immediately" ||
-        command.dispatchMode.type === "queue_after_active")
+        command.dispatchMode.type === "queue_after_active") &&
+      // Auto holds this thread's first message: this one is held behind it, not started, so its
+      // receipt does not wait for the worktree.
+      (yield* effectOutbox
+        .listUnsettledAutoModelEffectIds(command.threadId)
+        .pipe(Effect.orElseSucceed(() => []))).length === 0
     ) {
       yield* ensureLaunchWorktree(command);
     }

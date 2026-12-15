@@ -1604,9 +1604,17 @@ const make = Effect.gen(function* () {
     yield* preparation.pipe(
       Effect.onError((cause) =>
         Effect.andThen(
-          // No run carries this failure, so the next message must not start in the checkout.
-          runId === null && holdsAnyWorkspace && !Cause.hasInterruptsOnly(cause)
-            ? setupTracker.failWorkspace(threadId, failureDetail(Cause.squash(cause)))
+          // No run carries this failure, so the next message must not start in the checkout. A
+          // cancel counts too while Auto holds the first message, which must not start anyway.
+          runId === null &&
+            holdsAnyWorkspace &&
+            (!Cause.hasInterruptsOnly(cause) || heldWorkspace !== undefined)
+            ? setupTracker.failWorkspace(
+                threadId,
+                Cause.hasInterruptsOnly(cause)
+                  ? "Worktree setup cancelled."
+                  : failureDetail(Cause.squash(cause)),
+              )
             : Effect.void,
           Effect.andThen(
             failPreparedRun(
@@ -1618,13 +1626,14 @@ const make = Effect.gen(function* () {
             runId === null
               ? Effect.andThen(
                   releaseWorkspace,
+                  // Forked: it can wait on held messages, which a finalizer must not do.
                   settleHeldRuns(
                     input,
                     threadId,
                     Cause.hasInterruptsOnly(cause)
                       ? "Worktree setup cancelled."
                       : Cause.squash(cause),
-                  ),
+                  ).pipe(Effect.forkIn(preparationScope), Effect.asVoid),
                 )
               : Effect.void,
           ),
