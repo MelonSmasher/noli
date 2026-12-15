@@ -62,9 +62,14 @@ profile noli_unpriv_bwrap flags=(attach_disconnected,mediate_deleted) {
 }
 `;
 
-// The literal path, or the variable and alternation spellings community profile sets use.
+// A top-level profile header for the path in its literal, variable or alternation spelling. An
+// indented exec rule such as `/usr/bin/bwrap rPx,` inside another profile attaches nothing.
 const ATTACHES_TO_SYSTEM_BWRAP =
-  /^\s*(?:profile\s+\S+\s+)?(?:\/usr\/bin|@\{bin\}|\/\{,usr\/\}bin)\/bwrap[\s{]/m;
+  /^(?:profile\s+\S+\s+)?(?:\/usr\/bin|@\{bin\}|\/\{,usr\/\}bin)\/bwrap(?:\s+[\w-]+=\([^)]*\))*\s*\{/m;
+
+// The names AppArmor itself skips: dotfiles, editor backups and package-manager leftovers.
+const IGNORED_PROFILE_NAME =
+  /^\.|^README$|~$|\.(?:dpkg-\w+|rpmnew|rpmsave|pacnew|pacsave|orig|rej)$/;
 
 /** Two profiles attached to one path make AppArmor refuse to run it, so only one may exist. */
 export const profileAttachesToSystemBwrap = (content: string) =>
@@ -81,7 +86,7 @@ export const otherSystemBwrapProfiles = Effect.gen(function* () {
   const found: Array<string> = [];
   for (const name of names) {
     const file = path.join(APPARMOR_DIRECTORY, name);
-    if (file === APPARMOR_PROFILE_PATH) continue;
+    if (file === APPARMOR_PROFILE_PATH || IGNORED_PROFILE_NAME.test(name)) continue;
     // A profile linked from disable/ is not loaded.
     const disabled = path.join(APPARMOR_DIRECTORY, "disable", name);
     if (yield* fs.exists(disabled).pipe(Effect.orElseSucceed(() => false))) continue;
@@ -97,10 +102,9 @@ export const PROBE_ARGS = ["sandbox", "-P", ":read-only", "--", "true"];
 export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlockedError>()(
   "CodexSandboxBlockedError",
   {
-    reason: Schema.Literals(["restricted", "shadowed", "failed"]),
+    reason: Schema.Literals(["restricted", "shadowed"]),
     setupCommand: Schema.String,
     bwrapPath: Schema.optional(Schema.String),
-    exitCode: Schema.optional(Schema.Number),
   },
 ) {
   override get message(): string {
@@ -109,8 +113,6 @@ export class CodexSandboxBlockedError extends Schema.TaggedError<CodexSandboxBlo
         return `This host blocks the sandbox Codex runs commands in (AppArmor restricts user namespaces on Ubuntu 23.10+), so this agent cannot run any command. Run \`${this.setupCommand}\` on the host once, then try again.`;
       case "shadowed":
         return `Codex runs its sandbox with ${this.bwrapPath ?? "a bwrap"} found on PATH before ${SYSTEM_BWRAP}, and this host blocks it. \`${this.setupCommand}\` only allows ${SYSTEM_BWRAP}; remove the other bwrap from the Noli server's PATH, then try again.`;
-      case "failed":
-        return `Codex could not start its sandbox on this host${this.exitCode === undefined ? "" : ` (exit code ${this.exitCode})`}, so this agent cannot run any command. Check that \`codex ${PROBE_ARGS.join(" ")}\` works for the Noli server's user.`;
     }
   }
 }
@@ -159,17 +161,11 @@ const runProbe = Effect.fn("CodexSandbox.runProbe")(function* (input: {
     Effect.timeout("15 seconds"),
     Effect.orElseSucceed(() => undefined),
   );
-  // A slow cold start or a spawn error says nothing about the sandbox: the turn runs, unremembered.
-  if (outcome === undefined) return INCONCLUSIVE;
-  if (outcome.exitCode === 0) return undefined;
+  if (outcome !== undefined && outcome.exitCode === 0) return undefined;
+  // Only bwrap's denied namespace is sure. A slow cold start, a spawn error or another failure,
+  // such as a Codex that names its flags differently, lets the turn run, unremembered.
+  if (outcome === undefined || !NAMESPACE_DENIED.test(outcome.output)) return INCONCLUSIVE;
   const setupCommand = yield* resolveRootCliCommand(SETUP_SUBCOMMAND);
-  if (!NAMESPACE_DENIED.test(outcome.output)) {
-    return new CodexSandboxBlockedError({
-      reason: "failed",
-      setupCommand,
-      exitCode: outcome.exitCode,
-    });
-  }
   // With no bwrap on PATH Codex uses its bundled copy; setup installs the system one.
   const bwrapPath = yield* resolveOnPath("bwrap", input.environment);
   return bwrapPath === undefined || bwrapPath === SYSTEM_BWRAP

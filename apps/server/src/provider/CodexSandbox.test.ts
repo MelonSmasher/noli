@@ -140,17 +140,17 @@ it.effect("a bwrap ahead of /usr/bin/bwrap on PATH is named, since setup cannot 
   }),
 );
 
-it.effect("another failure is reported without blaming AppArmor", () =>
+it.effect("a failure other than a denied namespace lets the turn run and is asked again", () =>
   Effect.gen(function* () {
     const host = yield* makeHost({
       restricted: true,
-      runs: [{ exitCode: 101, output: "thread 'main' panicked\n" }],
+      // A Codex that does not know the probe's flags, as a renamed option would make it.
+      runs: [{ exitCode: 2, output: "error: unexpected argument '-P' found\n" }],
     });
     yield* Deferred.succeed(host.gate, undefined);
-    const blocked = yield* host.ask();
-    expect(blocked?.reason).toBe("failed");
-    expect(blocked?.message).not.toContain("AppArmor");
-    expect(blocked?.message).toContain("codex sandbox -P :read-only -- true");
+    expect(yield* host.ask()).toBeUndefined();
+    expect(yield* host.ask()).toBeUndefined();
+    expect(host.spawns()).toBe(2);
   }),
 );
 

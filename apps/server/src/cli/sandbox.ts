@@ -40,8 +40,10 @@ const sandboxSetupCommand = Command.make("setup", { remove: removeFlag }).pipe(
       if (remove) {
         if (!ours) return yield* Console.log(`There is no profile at ${PROFILE} to remove.`);
         if (!isRoot) return yield* Console.log(`This needs root. Run:\n\n  ${setupCommand}\n`);
-        yield* removeAppArmorProfile(PROFILE);
-        return yield* Console.log(`Unloaded and deleted the AppArmor profile at ${PROFILE}.`);
+        const unloaded = yield* removeAppArmorProfile(PROFILE);
+        return yield* Console.log(
+          `${unloaded ? "Unloaded and deleted" : "Deleted"} the AppArmor profile at ${PROFILE}.`,
+        );
       }
 
       if (!(yield* usernsRestricted)) {
@@ -50,37 +52,40 @@ const sandboxSetupCommand = Command.make("setup", { remove: removeFlag }).pipe(
         );
       }
 
-      const others = yield* CodexSandbox.otherSystemBwrapProfiles;
-      if (others.length > 0) {
-        if (ours && isRoot) {
-          yield* removeAppArmorProfile(PROFILE);
-          yield* Console.log(
-            `Removed Noli's profile at ${PROFILE}: two profiles for ${CodexSandbox.SYSTEM_BWRAP} would stop it from running.`,
-          );
-        }
-        return yield* Console.log(
-          `${others.join(", ")} already sets up ${CodexSandbox.SYSTEM_BWRAP}; Noli leaves it as is.` +
-            (ours && !isRoot
-              ? ` Noli's own profile at ${PROFILE} conflicts with it. To remove that, run:\n\n  ${yield* resolveRootCliCommand(CodexSandbox.SETUP_SUBCOMMAND, ["--remove"])}\n`
-              : ""),
-        );
-      }
-
       const hasBwrap = yield* fs
         .exists(CodexSandbox.SYSTEM_BWRAP)
         .pipe(Effect.orElseSucceed(() => false));
       if (!isRoot) {
+        const others = yield* CodexSandbox.otherSystemBwrapProfiles;
+        if (hasBwrap && others.length > 0) {
+          return yield* Console.log(
+            `${others.join(", ")} already sets up ${CodexSandbox.SYSTEM_BWRAP}; Noli leaves it as is.` +
+              (ours
+                ? ` Noli's own profile at ${PROFILE} conflicts with it. To remove that, run:\n\n  ${yield* resolveRootCliCommand(CodexSandbox.SETUP_SUBCOMMAND, ["--remove"])}\n`
+                : ""),
+          );
+        }
         if (ours && hasBwrap) {
           return yield* Console.log(
             `The AppArmor profile at ${PROFILE} is installed. If Codex still reports a blocked sandbox, the profile is not loaded. To load it, run:\n\n  ${setupCommand}\n`,
           );
         }
+        const steps = [
+          ...(hasBwrap ? [] : ["installs bubblewrap"]),
+          ...(others.length > 0
+            ? []
+            : [
+                `installs an AppArmor profile at ${PROFILE} that allows ${CodexSandbox.SYSTEM_BWRAP}`,
+              ]),
+        ];
         yield* Console.log(
-          `This host blocks the sandbox Codex runs commands in. Setup ${hasBwrap ? "" : "installs bubblewrap and "}installs an AppArmor profile at ${PROFILE} that allows ${CodexSandbox.SYSTEM_BWRAP}.`,
+          `This host blocks the sandbox Codex runs commands in. Setup ${steps.join(" and ")}.`,
         );
         return yield* Console.log(`\nThis needs root. Run:\n\n  ${setupCommand}\n`);
       }
 
+      // Installed first: without /usr/bin/bwrap Codex uses its bundled copy, which no profile
+      // for the system path covers, and the package can bring its own profile for that path.
       if (!hasBwrap) {
         const hasApt = yield* fs.exists("/usr/bin/apt-get").pipe(Effect.orElseSucceed(() => false));
         if (!hasApt) {
@@ -96,14 +101,19 @@ const sandboxSetupCommand = Command.make("setup", { remove: removeFlag }).pipe(
           "bubblewrap",
         ]);
         yield* Console.log("Installed bubblewrap.");
-        // The package can bring its own profile for the path.
-        const shipped = yield* CodexSandbox.otherSystemBwrapProfiles;
-        if (shipped.length > 0) {
-          if (ours) yield* removeAppArmorProfile(PROFILE);
-          return yield* Console.log(
-            `${shipped.join(", ")} came with bubblewrap and sets up ${CodexSandbox.SYSTEM_BWRAP}; Noli leaves it as is.`,
+      }
+
+      const others = yield* CodexSandbox.otherSystemBwrapProfiles;
+      if (others.length > 0) {
+        if (ours) {
+          yield* removeAppArmorProfile(PROFILE);
+          yield* Console.log(
+            `Removed Noli's profile at ${PROFILE}: two profiles for ${CodexSandbox.SYSTEM_BWRAP} would stop it from running.`,
           );
         }
+        return yield* Console.log(
+          `${others.join(", ")} already sets up ${CodexSandbox.SYSTEM_BWRAP}; Noli leaves it as is.`,
+        );
       }
 
       const written = yield* loadAppArmorProfile(PROFILE, CodexSandbox.APPARMOR_PROFILE);

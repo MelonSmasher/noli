@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@noli/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
@@ -36,6 +37,8 @@ const runSetup = (input: {
   readonly unrestricted?: boolean;
   readonly noBwrap?: boolean;
   readonly profiles?: Readonly<Record<string, string>>;
+  /** A command line, such as `apparmor_parser -R …`, that exits with 254 as AppArmor's does. */
+  readonly failing?: string;
 }) => {
   const files = new Map<string, string>([
     [USERNS_RESTRICTION, input.unrestricted ? "0\n" : "1\n"],
@@ -66,13 +69,15 @@ const runSetup = (input: {
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
       if (command._tag !== "StandardCommand") throw new Error("Expected a standard command");
-      commands.push([command.command, ...command.args].join(" "));
+      const line = [command.command, ...command.args].join(" ");
+      commands.push(line);
+      const exitCode = ChildProcessSpawner.ExitCode(line === input.failing ? 254 : 0);
       if (command.command === "apt-get" && command.args[0] === "install") {
         files.set(CodexSandbox.SYSTEM_BWRAP, "");
       }
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
-        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+        exitCode: Effect.succeed(exitCode),
         exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
@@ -87,11 +92,14 @@ const runSetup = (input: {
     }),
   );
   return Effect.gen(function* () {
-    yield* Command.runWith(sandboxCommand, { version: packageJson.version })([
-      "setup",
-      ...(input.args ?? []),
-    ]);
+    const exit = yield* Effect.exit(
+      Command.runWith(sandboxCommand, { version: packageJson.version })([
+        "setup",
+        ...(input.args ?? []),
+      ]),
+    );
     return {
+      failed: Exit.isFailure(exit),
       output: (yield* TestConsole.logLines).join("\n"),
       profile: files.get(CodexSandbox.APPARMOR_PROFILE_PATH),
       commands,
@@ -175,6 +183,51 @@ it.effect("noli sandbox setup removes its profile when another one attaches to b
   }),
 );
 
+it.effect("noli sandbox setup installs bubblewrap before deferring to another profile", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetup({
+      noBwrap: true,
+      profiles: { [UBUNTU_BWRAP_PROFILE]: "profile bwrap /usr/bin/bwrap {\n}\n" },
+    });
+    expect(result.commands).toEqual([
+      "apt-get update",
+      "apt-get install -y --no-install-recommends bubblewrap",
+    ]);
+    expect(result.profile).toBeUndefined();
+  }),
+);
+
+it.effect("noli sandbox setup skips files AppArmor ignores", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetup({
+      profiles: {
+        [`${UBUNTU_BWRAP_PROFILE}.dpkg-old`]: "profile bwrap /usr/bin/bwrap {\n}\n",
+      },
+    });
+    expect(result.profile).toBe(CodexSandbox.APPARMOR_PROFILE);
+  }),
+);
+
+it.effect("noli sandbox setup removes a profile it wrote when AppArmor refuses to load it", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetup({ failing: LOAD });
+    expect(result.failed).toBe(true);
+    expect(result.profile).toBeUndefined();
+  }),
+);
+
+it.effect("noli sandbox setup --remove deletes a profile that is not loaded", () =>
+  Effect.gen(function* () {
+    const result = yield* runSetup({
+      args: ["--remove"],
+      profiles: { [CodexSandbox.APPARMOR_PROFILE_PATH]: CodexSandbox.APPARMOR_PROFILE },
+      failing: UNLOAD,
+    });
+    expect(result.failed).toBe(false);
+    expect(result.profile).toBeUndefined();
+  }),
+);
+
 it.effect("noli sandbox setup --remove unloads and deletes the profile", () =>
   Effect.gen(function* () {
     const result = yield* runSetup({
@@ -192,5 +245,11 @@ it("finds profiles attached to /usr/bin/bwrap, ignoring comments and other paths
   expect(CodexSandbox.profileAttachesToSystemBwrap("profile bwrap @{bin}/bwrap {\n")).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("profile b /{,usr/}bin/bwrap {\n")).toBe(true);
   expect(CodexSandbox.profileAttachesToSystemBwrap("# profile x /usr/bin/bwrap {\n")).toBe(false);
+  // An exec rule in another program's profile attaches nothing to bwrap.
+  expect(
+    CodexSandbox.profileAttachesToSystemBwrap(
+      "profile flatpak /usr/bin/flatpak {\n  /usr/bin/bwrap rPx,\n}\n",
+    ),
+  ).toBe(false);
   expect(CodexSandbox.profileAttachesToSystemBwrap("profile x /usr/bin/bwrapper {\n")).toBe(false);
 });

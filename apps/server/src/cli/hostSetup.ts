@@ -48,17 +48,29 @@ export const loadAppArmorProfile = Effect.fn("hostSetup.loadAppArmorProfile")(fu
         ),
       );
   }
-  yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", path]);
+  yield* runStep("load the AppArmor profile", "apparmor_parser", ["-r", path]).pipe(
+    // A file Noli just wrote and AppArmor refused would pass for an administrator's next time.
+    Effect.tapError(() => (onDisk ? Effect.void : fs.remove(path).pipe(Effect.ignore))),
+  );
   return !onDisk;
 });
 
-/** Unloads and deletes the profile; returns whether there was one. */
+/**
+ * Unloads and deletes the profile; returns whether it was loaded. `apparmor_parser -R` fails on a
+ * profile that is not loaded ("Profile doesn't exist"), which must not keep the file.
+ */
 export const removeAppArmorProfile = Effect.fn("hostSetup.removeAppArmorProfile")(function* (
   path: string,
 ) {
   const fs = yield* FileSystem.FileSystem;
   if (!(yield* fs.exists(path).pipe(Effect.orElseSucceed(() => false)))) return false;
-  yield* runStep("unload the AppArmor profile", "apparmor_parser", ["-R", path]);
+  const unloaded = yield* runStep("unload the AppArmor profile", "apparmor_parser", [
+    "-R",
+    path,
+  ]).pipe(
+    Effect.as(true),
+    Effect.orElseSucceed(() => false),
+  );
   yield* fs
     .remove(path)
     .pipe(
@@ -66,5 +78,5 @@ export const removeAppArmorProfile = Effect.fn("hostSetup.removeAppArmorProfile"
         (cause) => new HostSetupStepError({ step: `delete ${path}`, detail: cause.message }),
       ),
     );
-  return true;
+  return unloaded;
 });
