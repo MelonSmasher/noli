@@ -8767,6 +8767,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       return undefined;
     }
+    // A message that skipped the worktree wait because Auto held the thread, and found the hold
+    // gone, must not start in the checkout when the launch's worktree failed.
+    if (
+      ownAutoModelEffectId === undefined &&
+      (command.dispatchMode.type === "start_immediately" ||
+        command.dispatchMode.type === "queue_after_active") &&
+      projection.thread.worktreePath === null &&
+      (yield* worktreeSetupTracker.workspaceFailure(command.threadId)) !== null
+    ) {
+      return yield* new OrchestratorCommandRejectedError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause:
+          "This thread's worktree could not be created, so it will not run in the project's own checkout. Launch a new thread to try again.",
+      });
+    }
     // Held by Auto, the message keeps the time it was sent.
     const heldMessageCreatedAt = projection.messages.find(
       (message) => message.id === command.messageId && message.runId === null,
