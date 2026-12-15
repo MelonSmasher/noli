@@ -11168,6 +11168,66 @@
   ],
   "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Pasek stanu wątku",
+  "d4181280214434fb": [["amount"], "/s"],
+  "65f313168c5434b5": "Obciążenie maszyny tego wątku",
+  "d5a0f5732e30e19a": ["Obciążenie: ", ["machine"]],
+  "a249c54a2e2de3b4": "CPU",
+  "4454891953daedaf": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["percent"], " z ", ["count"], " rdzeni"],
+        "many": [["percent"], " z ", ["count"], " rdzeni"],
+        "one": [["percent"], " z ", ["count"], " rdzenia"],
+        "other": [["percent"], " z ", ["count"], " rdzenia"]
+      }
+    ]
+  ],
+  "74e11fa4858279e7": "Pamięć",
+  "f45c5612976eaac5": ["Zajęto ", ["used"], " z ", ["total"]],
+  "e464fbad1cd7a216": "Sieć",
+  "f6ba7694bca1d630": ["↓ pobieranie ", ["received"], ", ↑ wysyłanie ", ["sent"]],
+  "b4d3e3d43fd03323": "Dysk",
+  "4938b2bd643414fb": ["Odczyt ", ["read"], ", zapis ", ["written"]],
+  "480a92a1fef62cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [
+          "Wykresy pokazują do 16 ostatnich próbek, najnowsze po prawej. Odświeżane co ",
+          ["count"],
+          " sekundy, gdy są widoczne."
+        ],
+        "many": [
+          "Wykresy pokazują do 16 ostatnich próbek, najnowsze po prawej. Odświeżane co ",
+          ["count"],
+          " sekund, gdy są widoczne."
+        ],
+        "one": "Wykresy pokazują do 16 ostatnich próbek, najnowsze po prawej. Odświeżane co sekundę, gdy są widoczne.",
+        "other": [
+          "Wykresy pokazują do 16 ostatnich próbek, najnowsze po prawej. Odświeżane co ",
+          ["count"],
+          " sekundy, gdy są widoczne."
+        ]
+      }
+    ]
+  ],
+  "806f1d5b912bd6c3": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Odświeżane co ", ["count"], " sekundy, gdy jest widoczne."],
+        "many": ["Odświeżane co ", ["count"], " sekund, gdy jest widoczne."],
+        "one": "Odświeżane co sekundę, gdy jest widoczne.",
+        "other": ["Odświeżane co ", ["count"], " sekundy, gdy jest widoczne."]
+      }
+    ]
+  ],
+  "8f265d8a7e88bcdd": "o",
+  "45ac68805c5ccafe": "z",
   "89052811c1c99cf6": "bezczynne",
   "912e2ec7f0916961": "w kolejce",
   "ee09132fd00f7052": "w toku",
@@ -11325,7 +11385,6 @@
   "58a95270c996a4c9": ["Mało miejsca na dysku · ", ["free"], " wolne"],
   "8c4d63afc3ec27fc": "Mało miejsca na dysku",
   "6db1a671fe0d556c": "Obciążenie maszyny",
-  "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Niedostępne",
   "9086c514bf648d6b": [
     [
@@ -11340,10 +11399,8 @@
     ]
   ],
   "84abaaf04253aea5": "Praca czeka na wolny procesor lub na dysk, więc agenci działają wolno.",
-  "74e11fa4858279e7": "Pamięć",
   "1c528b5b00db717f": ["Dostępne: ", ["available"]],
   "2a38ecc77815d9a8": "Agenci ciągle czekają, aż system zwolni pamięć.",
-  "b4d3e3d43fd03323": "Dysk",
   "41301931ddd142c7": ["Zajęto ", ["used"], " z ", ["total"], ", ", ["free"], " wolne"],
   "8ab1235557b08956": "Wybierz, co pokazywać",
   "f3e7ef7251a8e6f4": "Dodano do kompozytora",
@@ -17730,7 +17787,7 @@
   "d4345c90894a3220": "Otwórz keybindings.json",
   "e56a8d51219efaa0": "Żaden skrót nie pasuje do Twojego wyszukiwania.",
   "9d32746c0e493ffb": "Beta",
-  "37c2ded7e42ef297": "Pokazuj pod czatem pasek ze stanem wątku, czasem trwania jego tury, wysiłkiem, modelem i ilością używanego kontekstu.",
+  "3c7d64332f7e2fd3": "Pokazuj pod czatem pasek ze stanem wątku, czasem trwania jego tury, wysiłkiem, modelem, ilością używanego kontekstu i obciążeniem jego maszyny.",
   "b1a2de7c00fdf427": "Pasek stanu",
   "305873990baf4738": "Grupuj wątki panelu bocznego w foldery projektów. Przypięte wątki zostają na górze, a Uśpione i Dokończone pod folderami.",
   "ccc1e5c173b087a2": "Nieciekawy panel boczny (grupowanie po projekcie)",

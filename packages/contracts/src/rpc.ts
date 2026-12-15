@@ -522,6 +522,7 @@ import {
 } from "./skills.ts";
 import { FleetUsageError, FleetUsageOverview, FleetUsageQuery } from "./fleetUsage.ts";
 import { ThreadStats, ThreadStatsError, ThreadStatsSubscribeInput } from "./threadStats.ts";
+import { HostMetricsSample, HostMetricsSubscribeInput } from "./hostMetrics.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -686,6 +687,7 @@ export const WS_METHODS = {
   skillsRemove: "skills.remove",
   usageLedgerOverview: "usageLedger.overview",
   threadStatsSubscribe: "threadStats.subscribe",
+  hostMetricsSubscribe: "hostMetrics.subscribe",
   subscribeMeshStatus: "subscribeMeshStatus",
   subscribeMeshPresence: "subscribeMeshPresence",
   peerLinksList: "peerLinks.list",
@@ -1283,6 +1285,14 @@ const WsThreadStatsSubscribeRpc = Rpc.make(WS_METHODS.threadStatsSubscribe, {
   payload: ThreadStatsSubscribeInput,
   success: ThreadStats,
   error: Schema.Union([ThreadStatsError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+/** Load on the environment's machine: samples while subscribed, at `cadenceMs`. */
+const WsHostMetricsSubscribeRpc = Rpc.make(WS_METHODS.hostMetricsSubscribe, {
+  payload: HostMetricsSubscribeInput,
+  success: HostMetricsSample,
+  error: EnvironmentAuthorizationError,
   stream: true,
 });
 
@@ -2956,6 +2966,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillsRemoveRpc,
   WsUsageLedgerOverviewRpc,
   WsThreadStatsSubscribeRpc,
+  WsHostMetricsSubscribeRpc,
   WsServerUpdateSettingsRpc,
   WsServerUpdateScopedSettingsRpc,
   WsPeerLinksListRpc,

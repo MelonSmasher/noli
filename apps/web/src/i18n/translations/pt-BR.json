@@ -10233,6 +10233,52 @@
   ],
   "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barra de status do thread",
+  "d4181280214434fb": [["amount"], "/s"],
+  "65f313168c5434b5": "Carga da máquina deste thread",
+  "d5a0f5732e30e19a": ["Carga de ", ["machine"]],
+  "a249c54a2e2de3b4": "CPU",
+  "4454891953daedaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["percent"], " de ", ["count"], " núcleo"],
+        "other": [["percent"], " de ", ["count"], " núcleos"]
+      }
+    ]
+  ],
+  "74e11fa4858279e7": "Memória",
+  "f45c5612976eaac5": [["used"], " de ", ["total"], " usados"],
+  "e464fbad1cd7a216": "Rede",
+  "f6ba7694bca1d630": ["↓ ", ["received"], " de entrada, ↑ ", ["sent"], " de saída"],
+  "b4d3e3d43fd03323": "Disco",
+  "4938b2bd643414fb": [["read"], " de leitura, ", ["written"], " de gravação"],
+  "480a92a1fef62cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Os traços mostram até 16 amostras recentes, a mais nova à direita. Atualizado a cada segundo enquanto visível.",
+        "other": [
+          "Os traços mostram até 16 amostras recentes, a mais nova à direita. Atualizado a cada ",
+          ["count"],
+          " segundos enquanto visível."
+        ]
+      }
+    ]
+  ],
+  "806f1d5b912bd6c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Atualizado a cada segundo enquanto visível.",
+        "other": ["Atualizado a cada ", ["count"], " segundos enquanto visível."]
+      }
+    ]
+  ],
+  "8f265d8a7e88bcdd": "l",
+  "45ac68805c5ccafe": "g",
   "89052811c1c99cf6": "ocioso",
   "912e2ec7f0916961": "pendente",
   "ee09132fd00f7052": "em execução",
@@ -10385,7 +10431,6 @@
   "58a95270c996a4c9": ["Pouco espaço em disco · ", ["free"], " livres"],
   "8c4d63afc3ec27fc": "Pouco espaço em disco",
   "6db1a671fe0d556c": "Carga da máquina",
-  "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Indisponível",
   "9086c514bf648d6b": [
     [
@@ -10398,10 +10443,8 @@
     ]
   ],
   "84abaaf04253aea5": "O trabalho espera por uma CPU livre ou pelo disco, então os agentes ficam lentos.",
-  "74e11fa4858279e7": "Memória",
   "1c528b5b00db717f": [["available"], " disponíveis"],
   "2a38ecc77815d9a8": "Os agentes ficam esperando enquanto o sistema libera memória.",
-  "b4d3e3d43fd03323": "Disco",
   "41301931ddd142c7": [["used"], " de ", ["total"], " usados, ", ["free"], " livres"],
   "8ab1235557b08956": "Escolha o que mostrar",
   "f3e7ef7251a8e6f4": "Adicionado ao editor de mensagens",
@@ -16359,7 +16402,7 @@
   "d4345c90894a3220": "Abrir keybindings.json",
   "e56a8d51219efaa0": "Nenhum atalho de teclado corresponde à sua pesquisa.",
   "9d32746c0e493ffb": "Beta",
-  "37c2ded7e42ef297": "Mostrar abaixo do chat uma barra com o status do thread, há quanto tempo seu turno está rodando, seu esforço, seu modelo e quanto contexto ele usa.",
+  "3c7d64332f7e2fd3": "Mostrar abaixo do chat uma barra com o status do thread, há quanto tempo seu turno está rodando, seu esforço, seu modelo, quanto contexto ele usa e a carga da máquina dele.",
   "b1a2de7c00fdf427": "Barra de status",
   "305873990baf4738": "Agrupa as threads da barra lateral em pastas de projeto. As threads fixadas ficam no topo, e Adiadas e Concluídas ficam abaixo das pastas.",
   "ccc1e5c173b087a2": "Barra lateral sem graça (agrupar por projeto)",

@@ -22,6 +22,7 @@ export * from "./providerUsageLimits.ts";
 export * from "./creditBalance.ts";
 export * from "./fleetUsage.ts";
 export * from "./threadStats.ts";
+export * from "./hostMetrics.ts";
 export * from "./usageLimitSourceId.ts";
 export * from "./providerPolicy.ts";
 export * from "./modelSelection.ts";

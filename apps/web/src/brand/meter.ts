@@ -94,6 +94,16 @@ export const TRACE_CELLS = 8;
 export const TRACE_WINDOW_MS = 250;
 export const TRACE_LEVEL_THRESHOLDS = [1, 24, 64, 128] as const;
 
+/**
+ * The status bar's machine load: four-cell gauges for CPU and memory, and eight-cell traces of
+ * network and disk throughput (one column per sample, newest at the right). A trace scales to
+ * its busiest sample in view, but never below its floor, so an idle link does not fill with noise.
+ */
+export const HOST_GAUGE_CELLS = 4;
+export const HOST_TRACE_CELLS = 8;
+export const HOST_NETWORK_TRACE_FLOOR_BYTES = 64 * 1024;
+export const HOST_DISK_TRACE_FLOOR_BYTES = 1024 * 1024;
+
 /** Braille's column pitch over its row pitch: sparkline dots keep the cell's spacing. */
 export const SPARKLINE_COLUMN_RATIO = COLUMN_PITCH / (BRAILLE_CELL.rows[1] - BRAILLE_CELL.rows[0]);
 /** Dot radius as a share of the row pitch, as in the cell. */

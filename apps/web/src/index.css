@@ -1943,6 +1943,18 @@ body {
   padding: 0;
 }
 
+/* Machine load values in the status bar keep one width as they change, so the segments beside
+   them, such as the truncated model name, do not shift every sample. */
+[data-status-bar-host-value] {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
+}
+
+[data-status-bar-host-value="rate"] {
+  min-width: 5ch;
+}
+
 [data-preview-url-input],
 [data-script-command-input] {
   font-variant-ligatures: none;

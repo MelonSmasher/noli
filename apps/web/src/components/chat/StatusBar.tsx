@@ -24,6 +24,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveEffortGlyph } from "./runEffort";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { formatStatusBarClock, type StatusBarModel } from "./StatusBar.logic";
+import { StatusBarHostMetrics, useHostMetricsTier } from "./StatusBarHostMetrics";
 import { StatusBarTrace } from "./StatusBarTrace";
 
 /** Context meter width in braille cells: 32 columns, about 3% a column. */
@@ -482,7 +483,7 @@ function CostSegment({ cost }: { readonly cost: NonNullable<ThreadStatsDisplay["
   );
 }
 
-/** The open thread's status along the bottom of the chat: activity, turn clock, effort, model, context, rate and cost. */
+/** The open thread's status along the bottom of the chat: activity, turn clock, effort, model, context, rate, cost and machine load. */
 export function StatusBar(props: {
   readonly model: StatusBarModel;
   readonly environmentId: EnvironmentId;
@@ -501,8 +502,10 @@ export function StatusBar(props: {
     props.threadRef?.threadId ?? null,
     !hidden && !props.offscreen,
   );
+  const [hostMetricsTier, measureFooter] = useHostMetricsTier();
   return (
     <footer
+      ref={measureFooter}
       aria-label={gt`Thread status bar`}
       data-status-bar
       className="@container box-content flex h-7 shrink-0 items-center pr-safe pb-safe pl-safe overflow-hidden border-t border-border/60 bg-background font-chrome text-xs font-medium text-muted-foreground tabular-nums"
@@ -540,6 +543,11 @@ export function StatusBar(props: {
         </>
       ) : null}
       {stats.cost === null ? null : <CostSegment cost={stats.cost} />}
+      <StatusBarHostMetrics
+        environmentId={props.environmentId}
+        tier={hostMetricsTier}
+        offscreen={props.offscreen}
+      />
       <MachineSegment environmentId={props.environmentId} />
     </footer>
   );

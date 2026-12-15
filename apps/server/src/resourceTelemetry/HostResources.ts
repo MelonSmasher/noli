@@ -44,7 +44,7 @@ export class HostResources extends Context.Service<
 >()("noli/resourceTelemetry/HostResources") {}
 
 // Linux CPU list syntax, as in Cpus_allowed_list: "0-3,8,10-11".
-function parseCpuList(list: string): ReadonlySet<number> | null {
+export function parseCpuList(list: string): ReadonlySet<number> | null {
   const cpus = new Set<number>();
   for (const range of list.split(",")) {
     const match = /^(\d+)(?:-(\d+))?$/.exec(range.trim());
@@ -55,7 +55,7 @@ function parseCpuList(list: string): ReadonlySet<number> | null {
 }
 
 // os.cpus() compacts online CPUs, so its indices are not CPU ids; /proc/stat lines are keyed.
-function pinnedCpu(stat: string, allowed: ReadonlySet<number>) {
+export function pinnedCpu(stat: string, allowed: ReadonlySet<number>) {
   const cpu = { idle: 0, total: 0, count: 0 };
   for (const [, id, fields] of stat.matchAll(/^cpu(\d+) (.+)$/gm)) {
     if (!allowed.has(Number(id))) continue;
@@ -130,6 +130,72 @@ function cpuIdleBetween(before: CpuReading | null, after: CpuReading | null): nu
       ),
     ),
   );
+}
+
+/** One CPU reading: host CPU time, and the server cgroup's quota and usage when it has a cpu.max. */
+export interface CpuLoadReading {
+  readonly idle: number;
+  readonly total: number;
+  readonly count: number;
+  /** CPUs the cgroup's cpu.max allows; null without one. */
+  readonly quota: number | null;
+  /** The cgroup's usage_usec. */
+  readonly usage: number | null;
+  readonly at: number;
+}
+
+/**
+ * Share of the CPUs the server may use that was busy between two readings, and how many it may
+ * use. A cgroup quota caps both; agents can run in sibling cgroups (agentScope.ts), so a busy host
+ * still counts.
+ */
+export function cpuLoadBetween(
+  before: CpuLoadReading,
+  after: CpuLoadReading,
+): { readonly utilization: number | null; readonly cores: number } {
+  const elapsedMicros = (after.at - before.at) * 1000;
+  const totalDelta = after.total - before.total;
+  const idleDelta = after.idle - before.idle;
+  const hostUtilization =
+    before.count === after.count && totalDelta > 0 && idleDelta >= 0
+      ? Math.min(1, Math.max(0, 1 - idleDelta / totalDelta))
+      : null;
+  if (after.quota === null) return { utilization: hostUtilization, cores: after.count };
+  const capacity = Math.min(after.quota, after.count);
+  const cgroupIdle =
+    before.usage !== null && after.usage !== null && elapsedMicros > 0
+      ? capacity - (after.usage - before.usage) / elapsedMicros
+      : null;
+  const hostIdle = hostUtilization === null ? null : after.count * (1 - hostUtilization);
+  const idle =
+    cgroupIdle === null || hostIdle === null
+      ? (cgroupIdle ?? hostIdle)
+      : Math.min(cgroupIdle, hostIdle);
+  return {
+    utilization: idle === null ? null : Math.min(1, Math.max(0, 1 - idle / capacity)),
+    cores: Math.max(1, Math.floor(capacity)),
+  };
+}
+
+/**
+ * Host memory capped by the server cgroup's memory.max. inactive_file is page cache the kernel
+ * reclaims before hitting the limit. Without usage, a capped total would read as a near-empty
+ * cgroup, so host values stay.
+ */
+export function clampMemoryToCgroup(
+  host: { readonly totalBytes: number; readonly availableBytes: number },
+  cgroup: {
+    readonly max: number | null;
+    readonly current: number | null;
+    readonly inactiveFile: number;
+  } | null,
+): { readonly totalBytes: number; readonly availableBytes: number } {
+  let { totalBytes, availableBytes } = host;
+  if (cgroup !== null && cgroup.max !== null && cgroup.current !== null) {
+    totalBytes = Math.min(totalBytes, cgroup.max);
+    availableBytes = Math.min(availableBytes, cgroup.max - (cgroup.current - cgroup.inactiveFile));
+  }
+  return { totalBytes, availableBytes: Math.min(totalBytes, Math.max(0, availableBytes)) };
 }
 
 function darwinAvailableMemory(output: string): number | null {
@@ -604,7 +670,7 @@ function parseWindowsDrives(
   return [...kept.values()];
 }
 
-function cgroupNumber(text: string, pattern: RegExp): number | null {
+export function cgroupNumber(text: string, pattern: RegExp): number | null {
   const value = pattern.exec(text)?.[1];
   return value === undefined ? null : Number(value);
 }
@@ -1117,32 +1183,9 @@ const make = Effect.fn("makeHostResources")(function* () {
     const previousCpu = yield* readServerCpu(cgroup);
     yield* Effect.sleep("200 millis");
     const cpu = yield* readServerCpu(cgroup);
-    const elapsedMicros = (cpu.at - previousCpu.at) * 1000;
-    const totalDelta = cpu.total - previousCpu.total;
-    const idleDelta = cpu.idle - previousCpu.idle;
-    let cpuCount = cpu.count;
-    const hostUtilization =
-      previousCpu.count === cpu.count && totalDelta > 0 && idleDelta >= 0
-        ? Math.min(1, Math.max(0, 1 - idleDelta / totalDelta))
-        : null;
-    let cpuUtilization = hostUtilization;
-    if (cpu.quota !== null) {
-      const capacity = Math.min(cpu.quota, cpu.count);
-      cpuCount = Math.max(1, Math.floor(capacity));
-      const cgroupIdle =
-        previousCpu.usage !== null && cpu.usage !== null && elapsedMicros > 0
-          ? capacity - (cpu.usage - previousCpu.usage) / elapsedMicros
-          : null;
-      // Agents can run in sibling cgroups (agentScope.ts), so a busy host still counts.
-      const hostIdle = hostUtilization === null ? null : cpu.count * (1 - hostUtilization);
-      const idle =
-        cgroupIdle === null || hostIdle === null
-          ? (cgroupIdle ?? hostIdle)
-          : Math.min(cgroupIdle, hostIdle);
-      cpuUtilization = idle === null ? null : Math.min(1, Math.max(0, 1 - idle / capacity));
-    }
+    const { utilization: cpuUtilization, cores: cpuCount } = cpuLoadBetween(previousCpu, cpu);
 
-    let totalMemoryBytes = NodeOS.totalmem();
+    const totalMemoryBytes = NodeOS.totalmem();
     // On Windows libuv returns GlobalMemoryStatusEx.ullAvailPhys, including standby memory.
     let availableMemoryBytes = NodeOS.freemem();
     if (platform === "linux") {
@@ -1170,24 +1213,24 @@ const make = Effect.fn("makeHostResources")(function* () {
       memoryMax === null
         ? null
         : cgroupNumber(yield* readFile(`${cgroup}/memory.current`), /^(\d+)$/m);
-    // Without usage, a capped total would read as a near-empty cgroup; keep host values instead.
-    if (memoryMax !== null && memoryCurrent !== null) {
-      totalMemoryBytes = Math.min(totalMemoryBytes, memoryMax);
-      // inactive_file is page cache the kernel reclaims before hitting memory.max.
-      const stat = yield* readFile(`${cgroup}/memory.stat`);
-      const reclaimable = cgroupNumber(stat, /^inactive_file (\d+)$/m) ?? 0;
-      availableMemoryBytes = Math.min(
-        availableMemoryBytes,
-        memoryMax - (memoryCurrent - reclaimable),
-      );
-    }
+    const memory = clampMemoryToCgroup(
+      { totalBytes: totalMemoryBytes, availableBytes: availableMemoryBytes },
+      memoryMax !== null && memoryCurrent !== null
+        ? {
+            max: memoryMax,
+            current: memoryCurrent,
+            inactiveFile:
+              cgroupNumber(yield* readFile(`${cgroup}/memory.stat`), /^inactive_file (\d+)$/m) ?? 0,
+          }
+        : null,
+    );
     const { disk, disks } = yield* sampleDisks;
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
       cpuUtilization,
       cpuCount,
-      availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
-      totalMemoryBytes,
+      availableMemoryBytes: memory.availableBytes,
+      totalMemoryBytes: memory.totalBytes,
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
       ...(disks.length > 0 ? { disks } : {}),

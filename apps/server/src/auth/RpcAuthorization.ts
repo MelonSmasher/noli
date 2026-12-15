@@ -185,6 +185,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.accountsForgeActing]: AuthOrchestrationReadScope,
   [WS_METHODS.usageLedgerOverview]: AuthOrchestrationReadScope,
   [WS_METHODS.threadStatsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.hostMetricsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeProjectClones]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsListEntries]: AuthFilesystemReadScope,
   [WS_METHODS.projectsListIgnoredFiles]: AuthFilesystemReadScope,

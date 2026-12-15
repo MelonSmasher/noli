@@ -56,7 +56,7 @@ function StatusBarRow() {
   return (
     <SettingsRow
       {...searchableSetting("status-bar")}
-      description={gt`Show a bar under the chat with the thread's status, how long its turn has run, its effort, its model, and how much context it uses.`}
+      description={gt`Show a bar under the chat with the thread's status, how long its turn has run, its effort, its model, how much context it uses, and the load on its machine.`}
       control={
         <Switch
           checked={settings.statusBarEnabled}

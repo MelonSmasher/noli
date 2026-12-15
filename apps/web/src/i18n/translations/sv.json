@@ -10155,6 +10155,52 @@
   ],
   "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Trådens statusfält",
+  "d4181280214434fb": [["amount"], "/s"],
+  "65f313168c5434b5": "Belastning på den här trådens dator",
+  "d5a0f5732e30e19a": ["Belastning på ", ["machine"]],
+  "a249c54a2e2de3b4": "Processor",
+  "4454891953daedaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["percent"], " av ", ["count"], " kärna"],
+        "other": [["percent"], " av ", ["count"], " kärnor"]
+      }
+    ]
+  ],
+  "74e11fa4858279e7": "Minne",
+  "f45c5612976eaac5": [["used"], " av ", ["total"], " använt"],
+  "e464fbad1cd7a216": "Nätverk",
+  "f6ba7694bca1d630": ["↓ ", ["received"], " in, ↑ ", ["sent"], " ut"],
+  "b4d3e3d43fd03323": "Disk",
+  "4938b2bd643414fb": [["read"], " läsning, ", ["written"], " skrivning"],
+  "480a92a1fef62cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Kurvorna visar upp till 16 senaste mätningar, den nyaste till höger. Uppdateras varje sekund medan den visas.",
+        "other": [
+          "Kurvorna visar upp till 16 senaste mätningar, den nyaste till höger. Uppdateras var ",
+          ["count"],
+          ":e sekund medan den visas."
+        ]
+      }
+    ]
+  ],
+  "806f1d5b912bd6c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Uppdateras varje sekund medan den visas.",
+        "other": ["Uppdateras var ", ["count"], ":e sekund medan den visas."]
+      }
+    ]
+  ],
+  "8f265d8a7e88bcdd": "l",
+  "45ac68805c5ccafe": "s",
   "89052811c1c99cf6": "inaktiv",
   "912e2ec7f0916961": "väntande",
   "ee09132fd00f7052": "körs",
@@ -10308,7 +10354,6 @@
   "58a95270c996a4c9": ["Ont om diskutrymme · ", ["free"], " ledigt"],
   "8c4d63afc3ec27fc": "Ont om diskutrymme",
   "6db1a671fe0d556c": "Datorns belastning",
-  "a249c54a2e2de3b4": "Processor",
   "15166c1be00d83be": "Inte tillgänglig",
   "9086c514bf648d6b": [
     [
@@ -10321,10 +10366,8 @@
     ]
   ],
   "84abaaf04253aea5": "Arbetet väntar på en ledig processor eller på disken, så agenterna går långsamt.",
-  "74e11fa4858279e7": "Minne",
   "1c528b5b00db717f": [["available"], " tillgängligt"],
   "2a38ecc77815d9a8": "Agenterna väntar hela tiden medan systemet frigör minne.",
-  "b4d3e3d43fd03323": "Disk",
   "41301931ddd142c7": [["used"], " av ", ["total"], " använt, ", ["free"], " ledigt"],
   "8ab1235557b08956": "Välj vad som ska visas",
   "f3e7ef7251a8e6f4": "Tillagd i inmatningsfältet",
@@ -16256,7 +16299,7 @@
   "d4345c90894a3220": "Öppna keybindings.json",
   "e56a8d51219efaa0": "Inga kortkommandon matchar sökningen.",
   "9d32746c0e493ffb": "Beta",
-  "37c2ded7e42ef297": "Visa ett fält under chatten med trådens status, hur länge dess tur har pågått, dess ansträngning, dess modell och hur mycket kontext den använder.",
+  "3c7d64332f7e2fd3": "Visa ett fält under chatten med trådens status, hur länge dess tur har pågått, dess ansträngning, dess modell, hur mycket kontext den använder och belastningen på dess dator.",
   "b1a2de7c00fdf427": "Statusfält",
   "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
   "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",

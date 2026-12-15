@@ -559,6 +559,7 @@ export const make = Effect.gen(function* () {
     hold: () => Effect.void,
     kill,
     controlGroups,
+    discoveredSlice: Effect.sync(() => sliceControlGroup),
     clear,
   } satisfies AgentScopeShape;
 });

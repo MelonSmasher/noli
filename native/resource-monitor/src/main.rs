@@ -4,6 +4,8 @@ use std::io::{self, BufRead, BufWriter, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+mod host_counters;
+
 use sysinfo::{
     MINIMUM_CPU_UPDATE_INTERVAL, Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind,
 };
@@ -11,6 +13,9 @@ use sysinfo::{
 const PROTOCOL_VERSION: u32 = 3;
 const MIN_SAMPLE_INTERVAL_MS: u64 = 250;
 const MAX_SAMPLE_INTERVAL_MS: u64 = 60_000;
+/// Once the status bar stops asking, the host collector is dropped: on Windows that releases the
+/// disk performance counters it holds. Its deltas expire after the same gap anyway.
+const HOST_COLLECTOR_IDLE: Duration = Duration::from_secs(30);
 const PROCESS_START_TIME_PRECISION_MS: u64 = 1_000;
 const HISTORY_RETENTION_MS: u64 = 60 * 60_000;
 const MAX_HISTORY_SNAPSHOTS: usize = 3_600;
@@ -86,6 +91,10 @@ enum Command {
         version: u32,
         request_id: String,
     },
+    HostCounters {
+        version: u32,
+        request_id: String,
+    },
     Shutdown {
         version: u32,
     },
@@ -102,6 +111,7 @@ impl Command {
             | Self::ProcessTable { version, .. }
             | Self::ReadHistory { version, .. }
             | Self::MemoryPressure { version, .. }
+            | Self::HostCounters { version, .. }
             | Self::Shutdown { version } => *version,
         }
     }
@@ -123,6 +133,7 @@ struct Capabilities {
     process_start_time: bool,
     process_tree: bool,
     process_identities: bool,
+    host_counters: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -134,6 +145,16 @@ struct MemoryPressureEvent<'a> {
     request_id: &'a str,
     /// macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
     level: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostCountersEvent<'a> {
+    version: u32,
+    #[serde(rename = "type")]
+    event_type: &'static str,
+    request_id: &'a str,
+    payload: host_counters::Payload,
 }
 
 #[derive(Debug, Serialize)]
@@ -1202,6 +1223,7 @@ fn main() -> io::Result<()> {
                 process_start_time: true,
                 process_tree: true,
                 process_identities: cfg!(target_os = "macos"),
+                host_counters: host_counters::SUPPORTED,
             },
         },
     )?;
@@ -1212,8 +1234,16 @@ fn main() -> io::Result<()> {
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
     let mut streaming_enabled = false;
+    let mut host_collector: Option<(host_counters::HostCollector, Instant)> = None;
 
     loop {
+        if host_collector
+            .as_ref()
+            .is_some_and(|(_, used_at)| used_at.elapsed() >= HOST_COLLECTOR_IDLE)
+        {
+            host_collector = None;
+        }
+
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
             if let Some(current) = config.as_ref() {
                 if let Some(interval) = current.sample_interval {
@@ -1235,6 +1265,11 @@ fn main() -> io::Result<()> {
         let timeout = next_sample_at
             .map(|deadline| deadline.saturating_duration_since(Instant::now()))
             .unwrap_or(Duration::from_secs(60));
+        let timeout = match &host_collector {
+            Some((_, used_at)) => timeout
+                .min((*used_at + HOST_COLLECTOR_IDLE).saturating_duration_since(Instant::now())),
+            None => timeout,
+        };
 
         match receiver.recv_timeout(timeout) {
             Ok(Input::Invalid(message)) => {
@@ -1381,6 +1416,31 @@ fn main() -> io::Result<()> {
                                 level: memory_pressure_level(),
                             },
                         )?;
+                    }
+                    Command::HostCounters { request_id, .. } => {
+                        if host_counters::SUPPORTED {
+                            let (collector, used_at) = host_collector.get_or_insert_with(|| {
+                                (host_counters::HostCollector::new(), Instant::now())
+                            });
+                            *used_at = Instant::now();
+                            let payload = collector.collect();
+                            write_event(
+                                &mut writer,
+                                &HostCountersEvent {
+                                    version: PROTOCOL_VERSION,
+                                    event_type: "hostCounters",
+                                    request_id: &request_id,
+                                    payload,
+                                },
+                            )?;
+                        } else {
+                            write_error(
+                                &mut writer,
+                                "unsupported",
+                                "host counters are read by the server on this platform",
+                                true,
+                            )?;
+                        }
                     }
                     Command::Shutdown { .. } => return Ok(()),
                 }

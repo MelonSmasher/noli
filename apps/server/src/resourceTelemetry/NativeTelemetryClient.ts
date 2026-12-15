@@ -1,6 +1,7 @@
 import type {
   HostPowerSnapshot,
   ResourceMonitorCapabilities,
+  ResourceMonitorHostCountersPayload,
   ResourceMonitorCommand,
   ResourceMonitorEvent,
   ResourceMonitorExternalProcess,
@@ -12,6 +13,7 @@ import type {
 import {
   RESOURCE_MONITOR_PROTOCOL_VERSION,
   ResourceMonitorCommand as ResourceMonitorCommandSchema,
+  ResourceMonitorHostCountersPayload as ResourceMonitorHostCountersPayloadSchema,
   ResourceMonitorEvent as ResourceMonitorEventSchema,
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
@@ -48,6 +50,7 @@ const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 const SAMPLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const PROCESS_TABLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const MEMORY_PRESSURE_REQUEST_TIMEOUT = Duration.seconds(1);
+const HOST_COUNTERS_REQUEST_TIMEOUT = Duration.seconds(1);
 const HISTORY_REQUEST_TIMEOUT = Duration.seconds(15);
 const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
@@ -80,7 +83,13 @@ export class NativeTelemetryHandshakeTimedOut extends Schema.TaggedError<NativeT
 class NativeTelemetryRequestTimedOut extends Schema.TaggedError<NativeTelemetryRequestTimedOut>()(
   "NativeTelemetryRequestTimedOut",
   {
-    operation: Schema.Literals(["memoryPressure", "processTable", "readHistory", "sampleNow"]),
+    operation: Schema.Literals([
+      "hostCounters",
+      "memoryPressure",
+      "processTable",
+      "readHistory",
+      "sampleNow",
+    ]),
     timeoutMs: Schema.Number,
   },
 ) {
@@ -206,6 +215,11 @@ export class NativeTelemetryClient extends Context.Service<
     >;
     /** macOS pressure level (1, 2 or 4), or null where the sidecar cannot read it. */
     readonly memoryPressureLevel: Effect.Effect<number | null, NativeTelemetryClientError>;
+    /** Host-wide deltas since the previous request; unavailable unless the sidecar advertises them. */
+    readonly hostCounters: Effect.Effect<
+      ResourceMonitorHostCountersPayload,
+      NativeTelemetryClientError
+    >;
     readonly retry: Effect.Effect<boolean>;
     readonly health: Effect.Effect<NativeTelemetryClientHealth>;
     readonly subscribeHealth: Effect.Effect<
@@ -321,6 +335,9 @@ function synchronizeCollectionControlOnStart<E1, R1, E2, R2>(
   );
 }
 
+const decodeHostCountersPayload = Schema.decodeUnknownEffect(
+  ResourceMonitorHostCountersPayloadSchema,
+);
 const decodeMonitorEvent: (
   value: unknown,
 ) => Effect.Effect<ResourceMonitorEvent, Schema.SchemaError> = Schema.decodeUnknownEffect(
@@ -426,6 +443,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   const pendingPressureLevels = yield* Ref.make(
     new Map<string, Deferred.Deferred<number | null, NativeTelemetryClientError>>(),
   );
+  const pendingHostCounters = yield* Ref.make(
+    new Map<string, Deferred.Deferred<unknown, NativeTelemetryClientError>>(),
+  );
   const pendingHistories = yield* Ref.make(new Map<string, PendingHistoryRequest>());
   const snapshots = yield* PubSub.sliding<NativeTelemetrySnapshot>(8);
   const healthChanges = yield* PubSub.sliding<NativeTelemetryClientHealth>(4);
@@ -446,6 +466,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     const samples = yield* Ref.getAndSet(pendingSamples, new Map());
     const processTables = yield* Ref.getAndSet(pendingProcessTables, new Map());
     const pressureLevels = yield* Ref.getAndSet(pendingPressureLevels, new Map());
+    const hostCounters = yield* Ref.getAndSet(pendingHostCounters, new Map());
     const histories = yield* Ref.getAndSet(pendingHistories, new Map());
     yield* Effect.forEach(samples.values(), (deferred) => Deferred.fail(deferred, error), {
       discard: true,
@@ -454,6 +475,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       discard: true,
     });
     yield* Effect.forEach(pressureLevels.values(), (deferred) => Deferred.fail(deferred, error), {
+      discard: true,
+    });
+    yield* Effect.forEach(hostCounters.values(), (deferred) => Deferred.fail(deferred, error), {
       discard: true,
     });
     yield* Effect.forEach(histories.values(), (request) => Deferred.fail(request.deferred, error), {
@@ -560,6 +584,21 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
             Option.match({
               onNone: () => Effect.void,
               onSome: (deferred) => Deferred.succeed(deferred, event.level),
+            }),
+          ),
+          Effect.asVoid,
+        );
+      case "hostCounters":
+        return Ref.modify(pendingHostCounters, (pending) => {
+          const next = new Map(pending);
+          const deferred = next.get(event.requestId);
+          next.delete(event.requestId);
+          return [Option.fromUndefinedOr(deferred), next] as const;
+        }).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.void,
+              onSome: (deferred) => Deferred.succeed(deferred, event.payload),
             }),
           ),
           Effect.asVoid,
@@ -1115,6 +1154,56 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     },
   );
 
+  // No span: the status bar asks every 2 s while it is shown.
+  const hostCounters: NativeTelemetryClient["Service"]["hostCounters"] = Effect.gen(function* () {
+    const current = yield* Ref.get(state);
+    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
+      return yield* new NativeTelemetryUnavailable({
+        reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
+      });
+    }
+    if (Option.getOrUndefined(current.hello)?.capabilities.hostCounters !== true) {
+      return yield* new NativeTelemetryUnavailable({ reason: "host counters unavailable" });
+    }
+    const requestId = yield* random
+      .uuidV4()
+      .pipe(
+        Effect.mapError(
+          (cause) => new NativeTelemetryCommandFailed({ operation: "createRequestId", cause }),
+        ),
+      );
+    const deferred = yield* Deferred.make<unknown, NativeTelemetryClientError>();
+    yield* Ref.update(pendingHostCounters, (pending) => new Map(pending).set(requestId, deferred));
+    // The timeout covers the write too: another command can hold the pipe under backpressure.
+    const payload = yield* writeCommand(Option.getOrThrow(current.handle), {
+      version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+      type: "hostCounters",
+      requestId,
+    }).pipe(
+      Effect.andThen(Deferred.await(deferred)),
+      Effect.timeoutOrElse({
+        duration: HOST_COUNTERS_REQUEST_TIMEOUT,
+        orElse: () =>
+          Effect.fail(
+            new NativeTelemetryRequestTimedOut({
+              operation: "hostCounters",
+              timeoutMs: Duration.toMillis(HOST_COUNTERS_REQUEST_TIMEOUT),
+            }),
+          ),
+      }),
+      Effect.ensuring(
+        Ref.update(pendingHostCounters, (pending) => {
+          const next = new Map(pending);
+          next.delete(requestId);
+          return next;
+        }),
+      ),
+    );
+    return yield* decodeHostCountersPayload(payload).pipe(
+      Effect.mapError((cause) => new NativeTelemetryDecodeFailed({ cause })),
+    );
+  });
+
   const health = currentHealth;
 
   return NativeTelemetryClient.of({
@@ -1139,6 +1228,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     processTable: processTable(false),
     processIdentities: processTable(true),
     memoryPressureLevel,
+    hostCounters,
     retry: Ref.get(state).pipe(
       Effect.flatMap((current) =>
         !canRequestNativeTelemetryRetry(current.status, Option.isSome(current.handle))
@@ -1203,6 +1293,11 @@ export const layerTest = (
         }),
       ),
       memoryPressureLevel: Effect.succeed(null),
+      hostCounters: Effect.fail(
+        new NativeTelemetryUnavailable({
+          reason: "No resource monitor host counters were configured for this test.",
+        }),
+      ),
       retry: Effect.succeed(false),
       health,
       subscribeHealth:

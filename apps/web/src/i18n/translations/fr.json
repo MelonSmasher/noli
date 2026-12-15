@@ -10260,6 +10260,52 @@
   ],
   "cde68b9de1495aec": "$?",
   "58eb0c25fa5d3fc9": "Barre d’état du fil",
+  "d4181280214434fb": [["amount"], "/s"],
+  "65f313168c5434b5": "Charge de la machine de ce fil",
+  "d5a0f5732e30e19a": ["Charge de ", ["machine"]],
+  "a249c54a2e2de3b4": "Processeur",
+  "4454891953daedaf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["percent"], " de ", ["count"], " cœur"],
+        "other": [["percent"], " de ", ["count"], " cœurs"]
+      }
+    ]
+  ],
+  "74e11fa4858279e7": "Mémoire",
+  "f45c5612976eaac5": [["used"], " sur ", ["total"], " utilisés"],
+  "e464fbad1cd7a216": "Réseau",
+  "f6ba7694bca1d630": ["↓ ", ["received"], " en entrée, ↑ ", ["sent"], " en sortie"],
+  "b4d3e3d43fd03323": "Disque",
+  "4938b2bd643414fb": [["read"], " en lecture, ", ["written"], " en écriture"],
+  "480a92a1fef62cf0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Les tracés montrent jusqu’à 16 mesures récentes, la plus récente à droite. Mis à jour chaque seconde tant qu’ils sont visibles.",
+        "other": [
+          "Les tracés montrent jusqu’à 16 mesures récentes, la plus récente à droite. Mis à jour toutes les ",
+          ["count"],
+          " secondes tant qu’ils sont visibles."
+        ]
+      }
+    ]
+  ],
+  "806f1d5b912bd6c3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Mis à jour chaque seconde tant qu’il est visible.",
+        "other": ["Mis à jour toutes les ", ["count"], " secondes tant qu’il est visible."]
+      }
+    ]
+  ],
+  "8f265d8a7e88bcdd": "l",
+  "45ac68805c5ccafe": "é",
   "89052811c1c99cf6": "inactif",
   "912e2ec7f0916961": "en attente",
   "ee09132fd00f7052": "en cours",
@@ -10413,7 +10459,6 @@
   "58a95270c996a4c9": ["Espace disque faible · ", ["free"], " libres"],
   "8c4d63afc3ec27fc": "Espace disque faible",
   "6db1a671fe0d556c": "Charge de la machine",
-  "a249c54a2e2de3b4": "Processeur",
   "15166c1be00d83be": "Indisponible",
   "9086c514bf648d6b": [
     [
@@ -10426,10 +10471,8 @@
     ]
   ],
   "84abaaf04253aea5": "Le travail attend un processeur libre ou le disque, les agents sont donc lents.",
-  "74e11fa4858279e7": "Mémoire",
   "1c528b5b00db717f": [["available"], " disponibles"],
   "2a38ecc77815d9a8": "Les agents attendent sans cesse que le système libère de la mémoire.",
-  "b4d3e3d43fd03323": "Disque",
   "41301931ddd142c7": [["used"], " sur ", ["total"], " utilisés, ", ["free"], " libres"],
   "8ab1235557b08956": "Choisir ce qui s’affiche",
   "f3e7ef7251a8e6f4": "Ajouté à la zone de saisie",
@@ -16403,7 +16446,7 @@
   "d4345c90894a3220": "Ouvrir keybindings.json",
   "e56a8d51219efaa0": "Aucun raccourci clavier ne correspond à votre recherche.",
   "9d32746c0e493ffb": "Bêta",
-  "37c2ded7e42ef297": "Afficher sous le chat une barre avec l’état du fil, la durée de son tour, son effort, son modèle et le contexte qu’il utilise.",
+  "3c7d64332f7e2fd3": "Afficher sous le chat une barre avec l’état du fil, la durée de son tour, son effort, son modèle, le contexte qu’il utilise et la charge de sa machine.",
   "b1a2de7c00fdf427": "Barre d’état",
   "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
   "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",

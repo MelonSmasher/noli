@@ -40,6 +40,11 @@ export interface AgentScopeShape {
    */
   readonly controlGroups: Effect.Effect<AgentControlGroups | undefined>;
   /**
+   * The agents slice `controlGroups` has already found, without asking systemd: undefined until
+   * then. For paths that run every few seconds and must never start a process.
+   */
+  readonly discoveredSlice: Effect.Effect<string | undefined>;
+  /**
    * Forgets the thread's scope. The session manager calls it before it opens
    * a provider session, so a scope only answers for the session that launched
    * it, even when the next session runs without one (Cursor, OpenCode).
@@ -76,6 +81,7 @@ export const AgentScope = Context.Reference<AgentScopeShape>("@noli/shared/Agent
     hold: () => Effect.void,
     kill: () => Effect.succeed(false),
     controlGroups: Effect.undefined,
+    discoveredSlice: Effect.undefined,
     clear: () => Effect.void,
   }),
 });
