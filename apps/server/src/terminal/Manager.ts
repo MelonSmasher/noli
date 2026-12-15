@@ -8,6 +8,7 @@ import {
   profileEnvironment,
   profileHome,
 } from "../sourceControl/profileEnvironment.ts";
+import { currentToolDirectory } from "../managedTools/ManagedToolStore.ts";
 import { withTerminalLease } from "../workspace/workspaceLease.ts";
 import {
   DEFAULT_TERMINAL_ID,
@@ -2004,6 +2005,7 @@ interface TerminalManagerOptions {
   env?: NodeJS.ProcessEnv;
   managedBinaryCacheDir?: string;
   managedBinaryToolsDir?: string;
+  profileCliDirectories?: readonly string[];
   subprocessInspector?: TerminalSubprocessInspector;
   processTable?: Effect.Effect<
     ReadonlyArray<ResourceMonitorProcessTableEntry>,
@@ -2109,6 +2111,11 @@ export const make = Effect.fn("TerminalManager.make")(function* (
     ),
     managedBinaryCacheDir: providerStatusCacheDir,
     managedBinaryToolsDir: path.join(baseDir, "tools"),
+    profileCliDirectories: [
+      currentToolDirectory(baseDir, "origin"),
+      currentToolDirectory(baseDir, "gt"),
+      path.join(currentToolDirectory(baseDir, "cafe"), "package"),
+    ],
     registerTerminalProcesses: portDiscovery.registerTerminalProcesses,
     unregisterTerminal: portDiscovery.unregisterTerminal,
     resolveProviderInstanceEnvironment,
@@ -3570,6 +3577,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
                   terminalEnv[pathKey] = merged;
                 }
               }
+            }
+            if (
+              (session.machineLogin || session.sourceControlLogin) &&
+              options.profileCliDirectories &&
+              platform !== "win32"
+            ) {
+              terminalEnv.PATH = [
+                ...options.profileCliDirectories,
+                terminalEnv.PATH ?? "/usr/bin:/bin",
+              ].join(":");
             }
             const spawnResult = yield* trySpawn(shellCandidates, terminalEnv, session);
             ptyProcess = spawnResult.process;

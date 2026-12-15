@@ -291,6 +291,7 @@ export const layer = Layer.effect(
       const origin = originGitCredentials(
         path,
         yield* profiles.originHome?.(cwd) ?? Effect.undefined,
+        store.currentDirectory("origin"),
       );
       if (!origin.length && Object.keys(configDirectories).length === 0 && hosts.length === 0)
         return environment;

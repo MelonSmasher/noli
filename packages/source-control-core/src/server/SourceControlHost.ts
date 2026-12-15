@@ -118,6 +118,7 @@ export class SourceControlHost extends Context.Service<
       ) => Effect.Effect<ServerSettings, ServerSettingsError>;
     };
     readonly process: {
+      readonly hasManagedCli?: (command: string) => Effect.Effect<boolean>;
       /** A managed CLI's home, when the machine selected a separate profile. */
       readonly profileHome?: (
         command: string,

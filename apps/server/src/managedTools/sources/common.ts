@@ -33,6 +33,8 @@ export interface ManagedToolHost {
 
 export interface ManagedToolEndpoints {
   readonly npm: string;
+  readonly cursor: string;
+  readonly gitea: string;
   readonly githubApi: string;
   readonly githubWeb: string;
   readonly gitlab: string;
@@ -42,6 +44,8 @@ export interface ManagedToolEndpoints {
 }
 
 export const DEFAULT_ENDPOINTS: ManagedToolEndpoints = {
+  cursor: "https://downloads.cursor.com/co",
+  gitea: "https://dl.gitea.com/gitea-cli",
   npm: "https://registry.npmjs.org",
   githubApi: "https://api.github.com",
   githubWeb: "https://github.com",

@@ -22,6 +22,7 @@ import type {
   VcsDriverKind,
   VcsDiscoveryItem,
 } from "@noli/contracts";
+import { sourceControlTool, isProfileCliTool } from "@noli/contracts";
 import { selectCheckoutAxis } from "./settingsScopeAxis";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -273,12 +274,14 @@ function DiscoveryItemRow({
   item,
   overrideLabel,
   hideDiscoveryAuth = false,
+  installMachine,
   offered,
   children,
 }: {
   readonly item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem;
   readonly overrideLabel?: string | undefined;
   readonly hideDiscoveryAuth?: boolean;
+  readonly installMachine?: EnvironmentId | undefined;
   /** A provider's switch chooses whether the project pickers offer it; a VCS switch only reports. */
   readonly offered?: {
     readonly checked: boolean;
@@ -334,13 +337,19 @@ function DiscoveryItemRow({
           </div>
           <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto sm:justify-end">
             {offered &&
-            (item.kind === "github" || item.kind === "gitlab") &&
+            installMachine &&
             (item.status === "missing" ||
               (isProviderDiscoveryItem(item) && item.cliInstalled === false)) ? (
               <Button
                 size="xs"
                 variant="outline"
-                render={<Link to="/settings/about" hash="managed-tools" />}
+                render={
+                  <Link
+                    to="/settings/about"
+                    hash="managed-tools"
+                    search={{ machine: installMachine }}
+                  />
+                }
               >
                 <T context="verb, installs a tool">Install</T>
               </Button>
@@ -763,6 +772,9 @@ export function SourceControlProfiles({
       : bindings[entry.kind]);
   const profile = profileId ? profiles[profileId] : undefined;
   const client = profile?.forgeClient ?? choice ?? (entry.executable === "gt" ? "gt" : "fj");
+  const tool = sourceControlTool(entry.kind, client);
+  const canOfferTool =
+    tool && (!isProfileCliTool(tool) || config?.environment?.capabilities.managedSourceControl);
   const status = entry.clients?.find((c) => c.executable === client);
   const checked =
     newer && profile && profileId === probeId
@@ -902,6 +914,7 @@ export function SourceControlProfiles({
       <div className="min-w-0 flex-1">
         <DiscoveryItemRow
           item={item}
+          installMachine={canOfferTool ? environmentId : undefined}
           hideDiscoveryAuth={
             (!!profileId && !profile) ||
             forgejoDefaults.length > 0 ||

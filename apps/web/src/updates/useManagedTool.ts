@@ -7,8 +7,11 @@ import { serverEnvironment } from "../state/server";
 import { managedToolGroups } from "./managedTools.logic";
 
 /** One machine's managed-tools state; the subscription ends once nothing reads it. */
-export const managedToolsStateAtom = (environmentId: EnvironmentId) =>
-  serverEnvironment.managedToolsState({ environmentId, input: {} });
+export const managedToolsStateAtom = (environmentId: EnvironmentId, includeSourceControl = false) =>
+  serverEnvironment.managedToolsState({
+    environmentId,
+    input: includeSourceControl ? { includeSourceControl: true } : {},
+  });
 
 /**
  * One machine's row for one managed tool, as Settings → About → Tools shows it: its release, the

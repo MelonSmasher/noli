@@ -17,6 +17,8 @@ import { MeshMark } from "./SetupArtwork";
 import { cn } from "../lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  isProfileCliTool,
+  sourceControlTool,
   type SourceControlProviderDiscoveryItem,
   type AccountRecord,
   type EnvironmentId,
@@ -63,7 +65,8 @@ const cliNames: Readonly<Record<string, string>> = {
   "azure-devops": "az + devops",
   "tanstack-source": "src",
 };
-const forgeTool = (kind: string) => (kind === "github" ? "gh" : kind === "gitlab" ? "glab" : null);
+const isForgeTool = (tool: ManagedToolKey) =>
+  tool === "gh" || tool === "glab" || isProfileCliTool(tool);
 type Step = "agents" | "providers" | "mesh" | "install" | "accounts";
 function focusHeading(node: HTMLHeadingElement | null) {
   node?.focus();
@@ -140,8 +143,10 @@ export function FirstRunSteps({
   const managedTools =
     environments.find((environment) => environment.environmentId === environmentId)?.serverConfig
       ?.environment.capabilities.managedTools === true;
+  const includeSourceControl =
+    serverConfig?.environment?.capabilities.managedSourceControl === true;
   const toolsQuery = useEnvironmentQuery(
-    managedTools ? managedToolsStateAtom(environmentId) : null,
+    managedTools ? managedToolsStateAtom(environmentId, includeSourceControl) : null,
     messages,
   );
   const tools = toolsQuery.data;
@@ -203,15 +208,15 @@ export function FirstRunSteps({
       isManagedDriverAllowed(serverConfig?.managedPolicy, ProviderDriverKind.make(driver))
     );
   };
-  const selectedClients = clients.filter(
-    (row) =>
-      row.selected &&
-      ((row.tool !== "gh" && row.tool !== "glab") ||
-        selectedProviders.some((p) => forgeTool(p.kind) === row.tool)) &&
-      toolAllowed(row.tool),
-  );
+  const selectedClients = clients.flatMap((row) => {
+    if (!isForgeTool(row.tool)) return row.selected && toolAllowed(row.tool) ? [row] : [];
+    return choices.tools[row.tool] !== false &&
+      selectedProviders.some((p) => sourceControlTool(p.kind, client) === row.tool)
+      ? [{ ...row, selected: true }]
+      : [];
+  });
   const installedForges = selectedClients
-    .filter((r) => (r.tool === "gh" || r.tool === "glab") && r.version)
+    .filter((r) => isForgeTool(r.tool) && r.version)
     .map((r) => r.tool)
     .join(",");
   const previousForges = useRef(installedForges);
@@ -222,7 +227,11 @@ export function FirstRunSteps({
     if (installedForges && previousForges.current !== installedForges) refreshDiscovery();
     previousForges.current = installedForges;
   }, [installedForges, stage, previousForges]);
-  const installs = useClientInstalls({ environmentId, rows: selectedClients });
+  const installs = useClientInstalls({
+    environmentId,
+    rows: selectedClients,
+    includeSourceControl,
+  });
   const stages: Step[] = [
     "agents",
     "providers",
@@ -249,13 +258,17 @@ export function FirstRunSteps({
   const update = (tool: ManagedToolKey, value: boolean) =>
     store({ ...choices, tools: { ...choices.tools, [tool]: value } });
   const waitingForTools = managedTools && !tools && !toolsQuery.error;
-  const agentRows = clients.filter(
-    (row) => row.tool !== "gh" && row.tool !== "glab" && toolAllowed(row.tool),
-  );
+  const agentRows = clients.filter((row) => !isForgeTool(row.tool) && toolAllowed(row.tool));
   const agentCount = agentRows.filter((row) => row.selected).length;
   const unresolvedTools =
     stage === "install" && managedTools && (!tools || toolsQuery.error)
-      ? CLIENT_TOOL_ORDER.filter((tool) => choices.tools[tool] && toolAllowed(tool))
+      ? CLIENT_TOOL_ORDER.filter((tool) =>
+          isForgeTool(tool)
+            ? (includeSourceControl || !isProfileCliTool(tool)) &&
+              choices.tools[tool] !== false &&
+              selected.some((kind) => sourceControlTool(kind, client) === tool)
+            : choices.tools[tool] && toolAllowed(tool),
+        )
       : [];
   const unresolvedChoices =
     (stage === "providers" || stage === "install") && selectedProviders.length < selected.length;
@@ -457,7 +470,7 @@ export function FirstRunSteps({
             const definition = sourceControlClients.find(item.kind);
             if (!definition) return null;
             const Icon = sourceControlIcon(definition);
-            const tool = forgeTool(item.kind);
+            const tool = sourceControlTool(item.kind, client);
             return (
               <SetupTile
                 key={item.kind}
@@ -468,10 +481,10 @@ export function FirstRunSteps({
                 toggle={(value) =>
                   store({
                     ...choices,
+                    tools: tool ? { ...choices.tools, [tool]: value } : choices.tools,
                     providers: value
                       ? [...selected, item.kind]
                       : selected.filter((k) => k !== item.kind),
-                    tools: tool ? { ...choices.tools, [tool]: value } : choices.tools,
                   })
                 }
               />
@@ -482,7 +495,13 @@ export function FirstRunSteps({
       {stage === "providers" && selectedProviders.some((item) => item.kind === "forgejo") ? (
         <ForgeClientChoice
           client={client}
-          onChange={(client) => store({ ...choices, forgeClient: client })}
+          onChange={(client) =>
+            store({
+              ...choices,
+              forgeClient: client,
+              tools: { ...choices.tools, gt: client === "gt" },
+            })
+          }
         />
       ) : null}
       {stage !== "agents" && discovery.error ? (
@@ -504,11 +523,6 @@ export function FirstRunSteps({
               store({
                 ...choices,
                 providers: selectedProviders.map((p) => p.kind),
-                tools: {
-                  ...choices.tools,
-                  gh: selectedProviders.some((p) => p.kind === "github"),
-                  glab: selectedProviders.some((p) => p.kind === "gitlab"),
-                },
               })
             }
           >{gt`Skip unavailable providers`}</Button>
@@ -536,7 +550,7 @@ export function FirstRunSteps({
             </div>
           ))}
           {selectedProviders
-            .filter((item) => !clients.some((r) => r.tool === forgeTool(item.kind)))
+            .filter((item) => !clients.some((r) => r.tool === sourceControlTool(item.kind, client)))
             .map((item) => (
               <ProviderInstallRow
                 key={item.kind}

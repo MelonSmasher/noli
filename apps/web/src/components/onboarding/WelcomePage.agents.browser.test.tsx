@@ -187,6 +187,9 @@ const OFFERS: Record<ManagedToolKey, string> = {
   gh: "f".repeat(32),
   glab: "0".repeat(32),
   opencode: "1".repeat(32),
+  origin: "2".repeat(32),
+  cafe: "3".repeat(32),
+  gt: "4".repeat(32),
 };
 
 function toolStatus(tool: ManagedToolKey): ManagedToolStatus {

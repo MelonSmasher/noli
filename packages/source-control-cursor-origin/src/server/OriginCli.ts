@@ -34,6 +34,12 @@ const MAX_OUTPUT_BYTES = 8_000_000;
 const API_BASE_URL = "https://api.cursor.com";
 
 export const ORIGIN_COMMAND = "origin";
+export const ORIGIN_AUTH_ARGS = [
+  "auth",
+  "status",
+  "--json",
+  "authenticated,tokenValid,account",
+] as const;
 
 export class OriginCliError extends Schema.TaggedError<OriginCliError>()("OriginCliError", {
   operation: Schema.String,
@@ -61,7 +67,7 @@ export class OriginCliError extends Schema.TaggedError<OriginCliError>()("Origin
 /** What `origin auth status --json` reports. Only the fields this package reads. */
 const OriginAuthStatusSchema = Schema.Struct({
   authenticated: Schema.Boolean,
-  tokenValid: Schema.optional(Schema.Boolean),
+  tokenValid: Schema.optional(Schema.NullOr(Schema.Boolean)),
   account: Schema.optional(
     Schema.NullOr(Schema.Struct({ email: Schema.optional(Schema.NullOr(Schema.String)) })),
   ),
@@ -464,7 +470,7 @@ const make = Effect.gen(function* () {
   });
 
   const authStatus = (cwd: string) =>
-    run({ cwd, operation: "authStatus", args: ["auth", "status", "--json"] }).pipe(
+    run({ cwd, operation: "authStatus", args: ORIGIN_AUTH_ARGS }).pipe(
       Effect.flatMap((result) => {
         const status = parseOriginAuthStatus(result.stdout);
         if (status !== null) return Effect.succeed(status);

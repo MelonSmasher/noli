@@ -125,6 +125,7 @@ export const makeDiscovery = Effect.gen(function* () {
             cwd,
             spec: cliDiscovery,
             process: {
+              ...process,
               run: (input) =>
                 process.run({
                   ...input,

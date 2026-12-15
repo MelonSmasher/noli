@@ -85,6 +85,27 @@ vi.mock(import("../state/sourceControl"), async (original) => {
       );
     return AsyncResult.success<SourceControlDiscoveryResult>({
       sourceControlProviders: [
+        ...(
+          [
+            ["cursor-origin", "Cursor Origin", "origin"],
+            ["gitcafe", "GitCafe", "cafe"],
+            ["forgejo", "Forgejo / Gitea", "gt"],
+          ] as const
+        ).map(([kind, label, executable]) => ({
+          kind: SourceControlProviderKind.make(kind),
+          label,
+          executable,
+          status: "missing" as const,
+          version: Option.none<string>(),
+          installHint: "Install " + executable,
+          detail: Option.none<string>(),
+          auth: {
+            status: "unauthenticated" as const,
+            account: Option.none<string>(),
+            host: Option.none<string>(),
+            detail: Option.none<string>(),
+          },
+        })),
         {
           kind: SourceControlProviderKind.make("azure-devops"),
           label: "Azure DevOps",
@@ -231,6 +252,9 @@ const OFFERS: Record<ManagedToolKey, string> = {
   gh: "f".repeat(32),
   glab: "0".repeat(32),
   opencode: "1".repeat(32),
+  origin: "2".repeat(32),
+  cafe: "3".repeat(32),
+  gt: "4".repeat(32),
 };
 const LABELS: Record<ManagedToolKey, string> = {
   "claude-code": "Claude Code",
@@ -239,6 +263,9 @@ const LABELS: Record<ManagedToolKey, string> = {
   gh: "GitHub CLI",
   glab: "GitLab CLI",
   opencode: "OpenCode",
+  origin: "Cursor Origin",
+  cafe: "GitCafe",
+  gt: "Gitea CLI",
 };
 
 const toolStatus = (tool: ManagedToolKey): ManagedToolStatus => ({
@@ -347,12 +374,15 @@ function setup({
   state.session = Atom.make(AsyncResult.success(session)).pipe(Atom.keepAlive);
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>(providers).pipe(Atom.keepAlive);
   state.config = Atom.make({
+    environment: { capabilities: { managedSourceControl: true } },
     settings: DEFAULT_SERVER_SETTINGS,
   }).pipe(Atom.keepAlive);
   state.tools = Atom.make(
     AsyncResult.success<ManagedToolsState>({
       automaticChecks: true,
-      tools: (["claude-code", "codex", "antigravity", "gh", "glab"] as const).map(toolStatus),
+      tools: (
+        ["claude-code", "codex", "antigravity", "gh", "glab", "origin", "cafe", "gt"] as const
+      ).map(toolStatus),
     }),
   ).pipe(Atom.keepAlive);
   state.accounts = Atom.make(AsyncResult.success({ accounts: accountList })).pipe(Atom.keepAlive);
@@ -618,6 +648,24 @@ it("shows each paired machine's presence: a server's reason, a phone as controll
   await expect.element(page.getByText(/Last seen/)).toBeVisible();
   await expect.element(page.getByText("Connected now")).toBeVisible();
   await expect.element(page.getByText("Server", { exact: true })).toBeVisible();
+});
+
+it("only installs the selected source control clients after explicit review", async () => {
+  setup();
+  await using _screen = await mount();
+  await press("Skip");
+  for (const name of ["Cursor Origin", "GitCafe", "Forgejo / Gitea"]) {
+    await userEvent.click(page.getByRole("checkbox", { name, exact: true }));
+  }
+  await press("Continue");
+  await press("Skip");
+  expect(state.installManagedTool).not.toHaveBeenCalled();
+  await press("Install 3 tools");
+  expect(state.installManagedTool.mock.calls.map(([r]) => r.input.tool)).toEqual([
+    "origin",
+    "cafe",
+    "gt",
+  ]);
 });
 
 it("shows the missing DevOps extension without starting an installation", async () => {

@@ -43,9 +43,11 @@ const QUIET = { reportFailure: false, reportDefect: false } as const;
  */
 export function useClientInstalls({
   environmentId,
+  includeSourceControl,
   rows,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly includeSourceControl: boolean;
   readonly rows: ReadonlyArray<FirstRunClientRow>;
 }) {
   const gt = useGT();
@@ -101,7 +103,7 @@ export function useClientInstalls({
     }
     const status = await waitForQuerySettled({
       registry: appAtomRegistry,
-      atom: managedToolsStateAtom(environmentId),
+      atom: managedToolsStateAtom(environmentId, includeSourceControl),
       settle: (state) => {
         if (state === null) return undefined;
         const current = state.tools.find((entry) => entry.tool === row.tool);

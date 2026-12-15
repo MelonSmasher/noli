@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 import {
+  probeSourceControlProvider,
   providerAuth,
   type SourceControlProviderDiscoverySpec,
 } from "@noli/source-control-core/server/discovery";
@@ -126,6 +127,18 @@ const layerDiscovery = (
     ),
     Layer.provideMerge(NodeServices.layer),
   );
+
+it.effect("finds an installed profile CLI even with no system binary on PATH", () =>
+  Effect.gen(function* () {
+    const item = yield* probeSourceControlProvider({
+      spec: cliDiscovery("gitcafe", "cafe"),
+      cwd: "/repo",
+      process: { run, hasManagedCli: (command) => Effect.succeed(command === "cafe") },
+    });
+    assert.strictEqual(item.status, "available");
+    assert.strictEqual(Option.getOrNull(item.version), "cafe version test");
+  }).pipe(Effect.provideService(SpawnExecutableResolution, () => undefined)),
+);
 
 it.effect("reports every hosting integration in registry order with its sign-in", () =>
   Effect.gen(function* () {

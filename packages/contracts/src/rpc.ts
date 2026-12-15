@@ -1205,7 +1205,7 @@ const WsAccountsForgeActingRpc = Rpc.make(WS_METHODS.accountsForgeActing, {
 
 /** Managed tools on this server: a snapshot, then every change, progress included. */
 const WsManagedToolsStateRpc = Rpc.make(WS_METHODS.managedToolsState, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeSourceControl: Schema.optionalKey(Schema.Boolean) }),
   success: ManagedToolsState,
   error: EnvironmentAuthorizationError,
   stream: true,

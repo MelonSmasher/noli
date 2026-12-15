@@ -1,6 +1,7 @@
 import {
   type AccountRecord,
   type AccountSignInKind,
+  PROFILE_CLI_TOOLS,
   type ManagedToolKey,
   type ManagedToolOperation,
   type ManagedToolStatus,
@@ -30,6 +31,7 @@ export const CLIENT_TOOL_ORDER: ReadonlyArray<ManagedToolKey> = [
   "opencode",
   "gh",
   "glab",
+  ...PROFILE_CLI_TOOLS,
 ];
 
 // Antigravity's first health check unpacks about 1 GB and can take 90 s.
@@ -105,7 +107,13 @@ export function clientRows(
     if (status === undefined || !status.supported) return [];
     const kind =
       FIRST_RUN_HARNESSES.find((h) => h.tool === tool)?.kind ??
-      (tool === "gh" ? "github" : tool === "glab" ? "gitlab" : "opencode-api-key");
+      (tool === "gh"
+        ? "github"
+        : tool === "glab"
+          ? "gitlab"
+          : tool === "opencode"
+            ? "opencode-api-key"
+            : undefined);
     const operation = status.operation;
     return [
       {

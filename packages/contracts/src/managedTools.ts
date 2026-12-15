@@ -2,6 +2,11 @@ import * as Schema from "effect/Schema";
 
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 
+export const PROFILE_CLI_TOOLS = ["origin", "cafe", "gt"] as const;
+export type ProfileCliTool = (typeof PROFILE_CLI_TOOLS)[number];
+export const isProfileCliTool = (tool: string): tool is ProfileCliTool =>
+  PROFILE_CLI_TOOLS.some((key) => key === tool);
+
 /** Binaries the server installs and updates itself (port plan §5.4). */
 export const ManagedToolKey = Schema.Literals([
   "claude-code",
@@ -10,8 +15,26 @@ export const ManagedToolKey = Schema.Literals([
   "gh",
   "glab",
   "opencode",
+  ...PROFILE_CLI_TOOLS,
 ]);
 export type ManagedToolKey = typeof ManagedToolKey.Type;
+
+export function sourceControlTool(kind: string, client: "fj" | "gt") {
+  switch (kind) {
+    case "github":
+      return "gh";
+    case "gitlab":
+      return "glab";
+    case "cursor-origin":
+      return "origin";
+    case "gitcafe":
+      return "cafe";
+    case "forgejo":
+      return client === "gt" ? "gt" : null;
+    default:
+      return null;
+  }
+}
 
 const Version = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
 /** Noli's offer hash: 32 lowercase hex characters. */

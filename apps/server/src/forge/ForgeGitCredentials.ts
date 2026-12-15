@@ -58,7 +58,11 @@ export const forgeGitCredentialConfig = (
   });
 
 // Origin registers its own helper at login. Run it with only that profile's Git configuration.
-export function originGitCredentials(path: Path.Path, home: string | null | undefined) {
+export function originGitCredentials(
+  path: Path.Path,
+  home: string | null | undefined,
+  managedDirectory?: string,
+) {
   if (home === undefined) return [];
   const host = "origin.cursor.com";
   if (!home) return [{ host, helper: "" }];
@@ -68,6 +72,7 @@ export function originGitCredentials(path: Path.Path, home: string | null | unde
   const helper =
     '!f() { [ "$1" = get ] || return 0; unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; export ' +
     env +
+    (managedDirectory ? " PATH=" + shellQuote(managedDirectory) + ':"$PATH"' : "") +
     " GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false GIT_CEILING_DIRECTORIES=" +
     shellQuote(path.dirname(home)) +
     '; cd "$HOME" || exit 1; git credential fill; }; f';
@@ -112,7 +117,11 @@ export const layerServerGitCredentials = Layer.effect(
       }
       return forgeGitCredentialConfig([
         ...entries,
-        ...originGitCredentials(path, yield* profiles.originHome?.(cwd) ?? Effect.undefined),
+        ...originGitCredentials(
+          path,
+          yield* profiles.originHome?.(cwd) ?? Effect.undefined,
+          store.currentDirectory("origin"),
+        ),
       ]);
     });
   }),

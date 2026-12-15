@@ -4,6 +4,7 @@
  * model manifest also rates `supported` (its floors and withdrawals). Every range in the fork's
  * table is closed above at the newest version the fork has qualified.
  */
+import type { ManagedToolKey } from "@noli/contracts";
 import { compareSemverVersions } from "@noli/shared/semver";
 import * as Schema from "effect/Schema";
 
@@ -15,7 +16,7 @@ import {
 } from "../provider/providerCompatibility.ts";
 import toolCompatibilityJson from "./tool-compatibility.json" with { type: "json" };
 
-export type ManagedToolKey = "claude-code" | "codex" | "antigravity" | "gh" | "glab" | "opencode";
+export type { ManagedToolKey };
 
 /** The upstream provider driver whose compatibility data also applies to a tool. */
 const UPSTREAM_DRIVER: Partial<Record<ManagedToolKey, string>> = {

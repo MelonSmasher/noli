@@ -47,6 +47,7 @@ import {
   type ManagedToolSource,
   ManagedToolSourceError,
 } from "./sources/common.ts";
+import { profileCliSources } from "./sources/profileClis.ts";
 import { ghSource } from "./sources/gh.ts";
 import { glabSource } from "./sources/glab.ts";
 import { opencodeSource } from "./sources/opencode.ts";
@@ -64,6 +65,9 @@ const TOOL_DRIVERS: Record<ManagedToolKey, ReadonlyArray<string>> = {
   antigravity: ["antigravity"],
   gh: [],
   glab: [],
+  origin: [],
+  cafe: [],
+  gt: [],
   opencode: ["opencode"],
 };
 
@@ -520,7 +524,15 @@ export const make = Effect.fn("ManagedTools.make")(function* (options: ManagedTo
 });
 
 export const DEFAULT_MANAGED_TOOLS_OPTIONS: ManagedToolsOptions = {
-  sources: [claudeCodeSource, codexSource, antigravitySource, ghSource, glabSource, opencodeSource],
+  sources: [
+    claudeCodeSource,
+    codexSource,
+    antigravitySource,
+    ghSource,
+    glabSource,
+    opencodeSource,
+    ...profileCliSources,
+  ],
   endpoints: DEFAULT_ENDPOINTS,
   compatibility: BUNDLED_TOOL_COMPATIBILITY,
   qualified: isQualifiedDriver,

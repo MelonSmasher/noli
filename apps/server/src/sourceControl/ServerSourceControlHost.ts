@@ -5,7 +5,8 @@ import * as FileSystem from "effect/FileSystem";
 import { makeCheckoutResolver, localProfileId } from "./accountRouting.ts";
 import * as ForgeProfiles from "../forge/ForgeProfiles.ts";
 
-import { ServerSettingsError, VcsProcessSpawnError } from "@noli/contracts";
+import { ManagedToolStore } from "../managedTools/ManagedToolStore.ts";
+import { isProfileCliTool, ServerSettingsError, VcsProcessSpawnError } from "@noli/contracts";
 import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
 import {
@@ -34,6 +35,7 @@ export const layer = Layer.effect(
     const { credentialEpoch, profileSessions } = yield* serverSettings.credentialState;
     const credentialSettings = serverSettings.credentialSettings;
     const process = yield* VcsProcess.VcsProcess;
+    const tools = yield* ManagedToolStore;
     const git = yield* GitVcsDriver.GitVcsDriver;
     const vcsRegistry = yield* VcsDriverRegistry.VcsDriverRegistry;
     const secrets = yield* SecretResolver.SecretResolver;
@@ -122,6 +124,13 @@ export const layer = Layer.effect(
         update: serverSettings.updateSettings,
       },
       process: {
+        hasManagedCli: (command) =>
+          isProfileCliTool(command)
+            ? tools.inspect(command).pipe(
+                Effect.map((state) => state._tag !== "Missing"),
+                Effect.orElseSucceed(() => false),
+              )
+            : Effect.succeed(false),
         profileHome: (command) =>
           homeFor(command).pipe(Effect.map((selected) => selected?.directory)),
         run: (input) => {
@@ -135,22 +144,39 @@ export const layer = Layer.effect(
               cause:
                 "Source control credentials unavailable or changed. Check Settings → Source control and retry.",
             });
+          const execute = (env = input.env ?? {}) => {
+            const command = input.command;
+            if (!isProfileCliTool(command)) return process.run({ ...input, env });
+            return Effect.scoped(
+              tools.lease(command).pipe(
+                Effect.map((lease) => lease.executablePath),
+                Effect.catchTags({ ManagedToolMissingError: () => Effect.succeed(command) }),
+                Effect.mapError(
+                  (cause) =>
+                    new VcsProcessSpawnError({
+                      operation: input.operation,
+                      command,
+                      cwd: input.cwd,
+                      cause,
+                    }),
+                ),
+                Effect.flatMap((executable) => process.run({ ...input, command: executable, env })),
+              ),
+            );
+          };
           return homeFor(input.command, input.operation).pipe(
             Effect.mapError(unavailable),
             Effect.flatMap((selected) => {
-              if (!selected) return process.run(input);
+              if (!selected) return execute();
               const { id, directory } = selected;
               const run = Effect.gen(function* () {
                 // A removal can win between resolution and reservation. Recheck before creating files.
                 const current = yield* credentialSettings.pipe(Effect.mapError(unavailable));
                 if (current.sourceControlProfiles[id]?.kind !== kind) return yield* unavailable();
                 yield* Cache.get(preparedHomes, directory).pipe(Effect.mapError(unavailable));
-                return yield* process.run({
-                  ...input,
-                  env: {
-                    ...input.env,
-                    ...profileEnvironment(path, directory, kind, azureExtensions),
-                  },
+                return yield* execute({
+                  ...input.env,
+                  ...profileEnvironment(path, directory, kind, azureExtensions),
                 });
               });
               return profileSessions.withOpening(id, run);
