@@ -26,6 +26,7 @@ import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -42,6 +43,7 @@ import * as FleetSecrets from "./FleetSecrets.ts";
 import * as FleetSecretSync from "./FleetSecretSync.ts";
 import * as FleetSync from "./FleetSync.ts";
 import * as FleetUsageReadings from "./FleetUsageReadings.ts";
+import AlignMachineGrants from "./Migrations/015_AlignMachineGrants.ts";
 import * as FleetTransport from "./FleetTransport.ts";
 import { fleetPrivateKeyFromSeed, fleetPublicKeyBytes } from "./fleetSignature.ts";
 
@@ -1001,3 +1003,106 @@ it("counts pairing again with a server as a change, so it is asked again at once
     FleetTransport.samePeers(paired, FleetTransport.peersOf(status(["first", "second"]))),
   );
 });
+
+it("counts a Mesh listing as complete only when the helper is on and online", () => {
+  const status = (fields: object) =>
+    ({ servers: [], controllers: [], pairings: [], ...fields }) as unknown as Parameters<
+      typeof FleetTransport.peersOf
+    >[0];
+  assert.isTrue(
+    FleetTransport.peersOf(status({ available: true, enabled: true, state: "online" })).available,
+  );
+  for (const fields of [
+    { available: false, enabled: true, state: "online" },
+    { available: true, enabled: false, state: "disabled" },
+    { available: true, enabled: true, state: "needs_login" },
+    { available: true, enabled: true, state: "starting" },
+  ]) {
+    assert.isFalse(FleetTransport.peersOf(status(fields)).available);
+  }
+});
+
+it.effect("migration 015 gives each machine one key and one decision per domain", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* FleetDatabase.FleetDatabase;
+    const insertGrant = (peer: string, domain: string, granted: number, revoked: number | null) =>
+      sql`INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+          VALUES (${peer}, ${domain}, ${granted}, ${revoked})`;
+    // Machine a: two keys; controller.a was pinned last and keeps the machine's key.
+    yield* sql`INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+               VALUES ('server.a', ${keyOf(5)}, NULL, 1), ('controller.a', ${keyOf(6)}, NULL, 2)`;
+    yield* insertGrant("server.a", FLEET_SECRETS_DOMAIN, 1, null);
+    yield* insertGrant("server.a", "fleet.policy", 20, null);
+    yield* insertGrant("controller.a", "fleet.policy", 1, 10);
+    yield* insertGrant("controller.a", FLEET_USAGE_DOMAIN, 3, null);
+    // Machine b: one key; choices differ per transport.
+    yield* sql`INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+               VALUES ('server.b', ${keyOf(7)}, NULL, 1), ('controller.b', ${keyOf(7)}, NULL, 1)`;
+    yield* insertGrant("server.b", "fleet.policy", 5, null);
+    yield* insertGrant("controller.b", "fleet.policy", 1, 3);
+    yield* insertGrant("server.b", "fleet.accounts", 1, 10);
+    yield* insertGrant("controller.b", "fleet.accounts", 10, null);
+    yield* insertGrant("server.b", FLEET_USAGE_DOMAIN, 1, 4);
+    yield* insertGrant("controller.b", FLEET_USAGE_DOMAIN, 9, null);
+
+    yield* AlignMachineGrants.pipe(Effect.provideService(SqlClient.SqlClient, sql));
+
+    const pins = yield* sql<{
+      readonly transport: string;
+      readonly public_key: string;
+      readonly pending_key: string | null;
+    }>`SELECT transport, public_key, pending_key FROM peers WHERE transport LIKE '%.a'`;
+    // The other transport takes the kept key and waits on nothing it would never present.
+    for (const pin of pins) {
+      assert.strictEqual(pin.public_key, keyOf(6));
+      assert.isNull(pin.pending_key);
+    }
+    const decisions = yield* sql<{
+      readonly peer: string;
+      readonly domain: string;
+      readonly granted: number;
+    }>`SELECT peer, domain, revoked_ms IS NULL AS granted FROM domain_grants ORDER BY peer, domain`;
+    const of = (peer: string) =>
+      Object.fromEntries(
+        decisions.filter((row) => row.peer === peer).map((row) => [row.domain, row.granted === 1]),
+      );
+    // The quarantined key's own choices are gone; it takes the machine's.
+    assert.deepEqual(of("server.a"), of("controller.a"));
+    assert.deepEqual(of("controller.a"), { "fleet.policy": false, "fleet.usage": true });
+    // Any refusal of Settings stands; a refusal wins a tie; otherwise the latest choice wins.
+    assert.deepEqual(of("server.b"), of("controller.b"));
+    assert.deepEqual(of("server.b"), {
+      "fleet.accounts": false,
+      "fleet.policy": false,
+      "fleet.usage": true,
+    });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("forgets only the pairings Mesh no longer lists", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const { sql } = yield* FleetDatabase.FleetDatabase;
+    yield* peers.recordPairingBaseline(["server.x", "controller.x", "controller.low", "server.y"]);
+    for (const peer of ["server.x", "controller.x", "controller.low", "server.y"]) {
+      yield* sql`INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+                 VALUES (${peer}, ${FLEET_SECRETS_DOMAIN}, 1, NULL)`;
+    }
+    yield* peers.forgetUnlisted(new Set(["server.x"]), new Set(["low"]));
+    const known = yield* sql<{ readonly machine_id: string; readonly direction: string }>`
+      SELECT machine_id, direction FROM known_machines ORDER BY machine_id, direction
+    `;
+    assert.deepEqual(
+      known.map((row) => `${row.machine_id}:${row.direction}`),
+      ["low:controller_sync", "x:dialed"],
+    );
+    const granted = yield* sql<{ readonly peer: string }>`
+      SELECT peer FROM domain_grants ORDER BY peer
+    `;
+    // Still paired the other way, or lowered to control: choices stay. Gone both ways: gone.
+    assert.deepEqual(
+      granted.map((row) => row.peer),
+      ["controller.low", "controller.x", "server.x"],
+    );
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);

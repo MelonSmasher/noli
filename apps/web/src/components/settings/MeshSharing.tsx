@@ -149,7 +149,7 @@ export function MeshSharing({
         <p>
           {gt`Fix: on ${{ machine: peerName }}, turn them on for ${{ thisMachine }} in Settings → Environments, or run:`}{" "}
           <code className="select-all font-mono text-foreground">
-            {fleetShareCommand(meshStatus?.instanceId ?? thisMachine, waitingDomains)}
+            {fleetShareCommand(meshStatus?.instanceId || thisMachine, waitingDomains)}
           </code>
         </p>
       )}

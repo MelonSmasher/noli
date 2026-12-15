@@ -105,7 +105,8 @@ export function MeshMap({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M0,0 L6,3 L0,6 z" fill="currentColor" />
+            {/* Takes each line's own stroke, so a lit link has a lit head. */}
+            <path d="M0,0 L6,3 L0,6 z" fill="context-stroke" />
           </marker>
         </defs>
         {map.edges.map((edge) => {

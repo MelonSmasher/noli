@@ -1,10 +1,13 @@
 import { AccountsRpcError, FleetRpcError, WS_METHODS, type WsRpcGroup } from "@noli/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import type { RpcGroup } from "effect/rpc";
 
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { accountsViewChanges } from "./accounts/accountsView.ts";
 import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
+import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
@@ -26,6 +29,7 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const meshPresence = yield* MeshPresence.MeshPresence;
   const fleetSync = yield* FleetSync.FleetSync;
   const fleetPolicy = yield* FleetPolicy.FleetPolicy;
+  const fleetJournal = yield* FleetJournal.FleetJournal;
   const accountStore = yield* AccountStore.AccountStore;
   const fleetSecretSync = yield* FleetSecretSync;
   const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
@@ -109,7 +113,24 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.accountsList]: (_input) =>
       accountsViewChanges({
         accounts: accountStore.changes,
-        fleet: fleetSync.view,
+        // Each status with this machine's grants: one small read, not the whole fleet view.
+        fleet: fleetSync.statusChanges.pipe(
+          Stream.mapEffect((status) =>
+            fleetJournal.grants.pipe(
+              Effect.map((grants) => ({
+                status,
+                grants: grants.map((grant) => ({
+                  transport: grant.peer,
+                  domain: grant.domain,
+                  granted: grant.granted,
+                })),
+              })),
+              Effect.option,
+            ),
+          ),
+          Stream.filter(Option.isSome),
+          Stream.map((read) => read.value),
+        ),
         secretChanges: fleetSecretSync.changes,
         refreshRight: fleetSecretSync.refreshRight,
       }),

@@ -1,6 +1,16 @@
-import { FLEET_POLICY_DOMAIN, fleetMachineIdOf } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
+
+// Fixed here, not imported: a migration must read the same tomorrow as when it shipped.
+const POLICY_DOMAIN = "fleet.policy";
+const machineIdOf = (transport: string): string | undefined => {
+  for (const prefix of ["server.", "controller."]) {
+    if (transport.startsWith(prefix) && transport.length > prefix.length) {
+      return transport.slice(prefix.length);
+    }
+  }
+  return undefined;
+};
 
 interface Pin {
   readonly transport: string;
@@ -25,7 +35,7 @@ const decidedAt = (grant: Grant) => grant.revoked_ms ?? grant.granted_ms;
  */
 const mergedGrant = (domain: string, grants: ReadonlyArray<Grant>): Grant => {
   const revoked = grants.filter((grant) => grant.revoked_ms !== null);
-  if (domain === FLEET_POLICY_DOMAIN && revoked.length > 0) {
+  if (domain === POLICY_DOMAIN && revoked.length > 0) {
     return revoked.reduce((latest, grant) =>
       decidedAt(grant) > decidedAt(latest) ? grant : latest,
     );
@@ -46,7 +56,7 @@ export default Effect.gen(function* () {
   const pins = yield* sql<Pin>`SELECT transport, public_key, pending_key, pinned_ms FROM peers`;
   const byMachine = new Map<string, Array<Pin>>();
   for (const pin of pins) {
-    const machine = fleetMachineIdOf(pin.transport);
+    const machine = machineIdOf(pin.transport);
     if (machine === undefined) continue;
     byMachine.set(machine, [...(byMachine.get(machine) ?? []), pin]);
   }
@@ -61,9 +71,15 @@ export default Effect.gen(function* () {
     for (const other of others) {
       if (kept === undefined || other.public_key === kept.public_key) continue;
       quarantined.add(other.transport);
+      // A key it already waits on that is not the kept one stays waiting; otherwise nothing waits,
+      // and `admit` flags the old key if it is ever presented again. Waiting on the kept key, or
+      // on a dead one, would only offer an approval that breaks the transport that works.
+      const waiting =
+        other.pending_key !== null && other.pending_key !== kept.public_key
+          ? other.pending_key
+          : null;
       yield* sql`
-        UPDATE peers SET public_key = ${kept.public_key},
-          pending_key = ${other.pending_key ?? other.public_key}
+        UPDATE peers SET public_key = ${kept.public_key}, pending_key = ${waiting}
         WHERE transport = ${other.transport}
       `;
     }
@@ -75,7 +91,7 @@ export default Effect.gen(function* () {
   const decisions = new Map<string, Map<string, Array<Grant>>>();
   const transportsOf = new Map<string, Set<string>>();
   for (const grant of grants) {
-    const machine = fleetMachineIdOf(grant.peer);
+    const machine = machineIdOf(grant.peer);
     if (machine === undefined) continue;
     transportsOf.set(machine, (transportsOf.get(machine) ?? new Set()).add(grant.peer));
     // A quarantined key's choices are not the machine's.

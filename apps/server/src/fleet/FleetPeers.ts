@@ -121,43 +121,52 @@ const make = Effect.gen(function* () {
       if (member === undefined || member.author === identity.author) {
         return { _tag: "Refused", refusal: "invalid" } as const;
       }
+      // The usual bootstrap presents the pinned key: a read answers it without the writer.
+      const [current] = yield* NodeSqliteClient.readOnly(
+        sql<{ readonly public_key: string; readonly pending_key: string | null }>`
+          SELECT public_key, pending_key FROM peers WHERE transport = ${transport}
+        `,
+      );
       // One check-and-pin, so two transports of one machine admitted at once agree on its key.
-      const changed = yield* sql.withTransaction(
-        Effect.gen(function* () {
-          const [pinned] = yield* sql<{
-            readonly public_key: string;
-            readonly pending_key: string | null;
-          }>`
+      const changed =
+        current?.public_key === bootstrap.publicKey
+          ? false
+          : yield* sql.withTransaction(
+              Effect.gen(function* () {
+                const [pinned] = yield* sql<{
+                  readonly public_key: string;
+                  readonly pending_key: string | null;
+                }>`
             SELECT public_key, pending_key FROM peers WHERE transport = ${transport}
           `;
-          if (pinned === undefined) {
-            // The machine's other transport already pinned its key: a different one waits here.
-            const siblings = fleetMachineTransports(transport).filter(
-              (other) => other !== transport,
-            );
-            const [sibling] =
-              siblings.length === 0
-                ? []
-                : yield* sql<{ readonly public_key: string }>`
+                if (pinned === undefined) {
+                  // The machine's other transport already pinned its key: a different one waits here.
+                  const siblings = fleetMachineTransports(transport).filter(
+                    (other) => other !== transport,
+                  );
+                  const [sibling] =
+                    siblings.length === 0
+                      ? []
+                      : yield* sql<{ readonly public_key: string }>`
                     SELECT public_key FROM peers
                     WHERE transport IN ${sql.in(siblings)} AND public_key <> ${bootstrap.publicKey}
                     ORDER BY pinned_ms DESC, transport LIMIT 1
                   `;
-            const nowMs = yield* Clock.currentTimeMillis;
-            yield* sql`
+                  const nowMs = yield* Clock.currentTimeMillis;
+                  yield* sql`
               INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
               VALUES (${transport}, ${sibling?.public_key ?? bootstrap.publicKey},
                 ${sibling === undefined ? null : bootstrap.publicKey}, ${nowMs})
             `;
-            return sibling !== undefined;
-          }
-          if (pinned.public_key === bootstrap.publicKey) return false;
-          if (pinned.pending_key !== bootstrap.publicKey) {
-            yield* sql`UPDATE peers SET pending_key = ${bootstrap.publicKey} WHERE transport = ${transport}`;
-          }
-          return true;
-        }),
-      );
+                  return sibling !== undefined;
+                }
+                if (pinned.public_key === bootstrap.publicKey) return false;
+                if (pinned.pending_key !== bootstrap.publicKey) {
+                  yield* sql`UPDATE peers SET pending_key = ${bootstrap.publicKey} WHERE transport = ${transport}`;
+                }
+                return true;
+              }),
+            );
       if (changed) return { _tag: "Refused", refusal: "key_changed" } as const;
       const local = yield* joinedGroup;
       if (local !== null && bootstrap.group !== null && local !== bootstrap.group) {
@@ -266,6 +275,16 @@ const make = Effect.gen(function* () {
   )(function* (transport) {
     const machine = fleetMachineIdOf(transport);
     if (machine === undefined) return false;
+    // Every bootstrap after the first finds the pairing recorded: a read answers it.
+    const [recorded] = yield* NodeSqliteClient.readOnly(
+      sql<{ readonly known: number }>`
+        SELECT EXISTS (
+          SELECT 1 FROM known_machines
+          WHERE machine_id = ${machine} AND direction = ${directionOf(transport)}
+        ) AS known
+      `,
+    );
+    if (recorded?.known === 1) return false;
     return yield* sql.withTransaction(
       Effect.gen(function* () {
         if (!(yield* baselineDone)) return false;

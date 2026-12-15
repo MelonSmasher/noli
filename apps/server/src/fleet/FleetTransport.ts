@@ -30,8 +30,9 @@ export interface FleetTransportPeers {
   /** Controllers that dial this machine and hold `control_fleet_sync` here. */
   readonly controllers: ReadonlyArray<{ readonly controllerId: string; readonly name: string }>;
   /**
-   * Whether Mesh answered. An unavailable helper lists nothing, which says nothing about what
-   * is paired; absent means available.
+   * Whether the lists are Mesh's complete pairings: the helper answered, is on and online. A
+   * helper that is off, starting, signed out or unavailable lists nothing, which says nothing
+   * about what is paired. Absent means complete.
    */
   readonly available?: boolean;
   /** Every controller paired here, whatever its access: one lowered to control is not forgotten. */
@@ -87,7 +88,7 @@ export const peersOf = (status: MeshStatus): FleetTransportPeers => ({
   controllers: status.controllers
     .filter((controller) => controller.role === "control_fleet_sync")
     .map((controller) => ({ controllerId: controller.controllerId, name: controller.name })),
-  available: status.available,
+  available: status.available && status.enabled && status.state === "online",
   pairedControllers: status.controllers.map((controller) => controller.controllerId),
 });
 

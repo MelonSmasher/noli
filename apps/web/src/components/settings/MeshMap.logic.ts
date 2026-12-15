@@ -48,7 +48,8 @@ export interface MeshMap {
 }
 
 const SELF = "self";
-const RING = 96;
+// Wide enough that names around the ring do not overlap as machines are added.
+const ringFor = (count: number) => Math.max(96, count * 16);
 const RELAY_STEP = 64;
 const MARGIN = 56;
 
@@ -118,6 +119,7 @@ export function buildMeshMap(
   layer: MeshMapLayer,
 ): MeshMap {
   const machines = machinesOf(status);
+  const ring = ringFor(machines.length);
   const center = { x: 0, y: 0 };
   const nodes: Array<MeshMapNode> = [
     { id: SELF, name: status.name, kind: "self", x: center.x, y: center.y },
@@ -131,8 +133,8 @@ export function buildMeshMap(
       id: machine.id,
       name: machine.name,
       kind: "paired",
-      x: Math.round(RING * Math.cos(angle)),
-      y: Math.round(RING * Math.sin(angle)),
+      x: Math.round(ring * Math.cos(angle)),
+      y: Math.round(ring * Math.sin(angle)),
     });
     if (layer === "control") {
       edges.push({
@@ -165,7 +167,7 @@ export function buildMeshMap(
       const count = placed.get(via) ?? 0;
       placed.set(via, count + 1);
       const angle = Math.atan2(anchor.y, anchor.x) + (count - 0.5) * 0.5;
-      const distance = RING + RELAY_STEP * (1 + Math.floor(count / 3));
+      const distance = ring + RELAY_STEP * (1 + Math.floor(count / 3));
       const id = `relayed:${relayed.author}`;
       nodes.push({
         id,

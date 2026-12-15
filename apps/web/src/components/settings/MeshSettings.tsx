@@ -87,7 +87,6 @@ function PairedServerRow({
   );
 }
 
-/** Paired servers, with Update for each that can update itself when this session may ask. */
 interface ReverseControl {
   /** What the machine may do here, as a line under its name. */
   readonly description: ReactNode;
@@ -95,6 +94,7 @@ interface ReverseControl {
   readonly controls: ReactNode;
 }
 
+/** Paired servers, with Update for each that can update itself when this session may ask. */
 function PairedServers({
   status,
   forget,
