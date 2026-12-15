@@ -586,6 +586,7 @@ export interface ThreadManagementServiceShape {
   >;
   readonly getThreadEventSequence: Orchestrator.OrchestratorV2["Service"]["getThreadEventSequence"];
   readonly runAutoModelDispatch: Orchestrator.OrchestratorV2["Service"]["runAutoModelDispatch"];
+  readonly awaitAutoModelDispatch: Orchestrator.OrchestratorV2["Service"]["awaitAutoModelDispatch"];
   readonly recoverDelegatedTask: Orchestrator.OrchestratorV2["Service"]["recoverDelegatedTask"];
   readonly cancelDelegatedTask: Orchestrator.OrchestratorV2["Service"]["cancelDelegatedTask"];
   readonly delegatedTaskResultPending: Orchestrator.OrchestratorV2["Service"]["delegatedTaskResultPending"];
@@ -1023,7 +1024,7 @@ const make = Effect.gen(function* () {
           event.payload.runId === null,
       )
     ) {
-      yield* orchestrator.awaitAutoModelDispatch(input.commandId);
+      yield* orchestrator.awaitAutoModelDispatch(input.threadId);
     }
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
@@ -2251,6 +2252,7 @@ const make = Effect.gen(function* () {
     interruptThread,
     stopDelegatedTasks,
     runAutoModelDispatch: orchestrator.runAutoModelDispatch,
+    awaitAutoModelDispatch: orchestrator.awaitAutoModelDispatch,
     stopWorkflow,
     forceStopThread,
     awaitBackgroundTasks,

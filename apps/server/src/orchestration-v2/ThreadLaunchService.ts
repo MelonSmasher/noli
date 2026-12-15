@@ -5,6 +5,7 @@ import { resolveProjectSettings } from "@noli/shared/projectSettings";
 import {
   CommandId,
   type ChatAttachment,
+  isAutoModelSelection,
   type MessageId,
   type ModelSelection,
   type OrchestrationV2Actor,
@@ -1630,239 +1631,262 @@ const make = Effect.gen(function* () {
               ...(input.initialMessage.planFirst === true ? { planFirst: true as const } : {}),
               ...(input.generateTitle === true ? { titleSeed: input.title } : {}),
             };
-      const claimDispatch =
-        input.reuseExistingThread === true
-          ? threads.dispatch({
-              type: "thread.metadata.update",
-              commandId: input.commandId,
-              threadId: candidateThreadId,
-              expectedEmpty: true,
-            })
-          : threads.dispatch({
-              type: "thread.create",
-              commandId: input.commandId,
-              threadId: candidateThreadId,
-              projectId: input.projectId,
-              title: input.title,
-              ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
-              modelSelection: input.modelSelection,
-              runtimeMode: input.runtimeMode,
-              interactionMode: input.interactionMode,
-              branch: initialBranch,
-              worktreePath: initialWorktreePath,
-              ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
-              ...(input.group === undefined ? {} : { group: input.group }),
-              ...(input.importedNativeThread === undefined
-                ? {}
-                : { importedNativeThread: input.importedNativeThread }),
-              ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
-              ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
-              ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
-              createdBy: input.createdBy,
-              creationSource: input.creationSource,
-              ...(initialMessage === undefined
-                ? {}
-                : { initialMessage: { ...initialMessage, workspaceStrategy } }),
-            });
-      const claimed = yield* claimDispatch.pipe(
-        Effect.mapError(
-          mapError(
-            input,
-            input.reuseExistingThread === true ? "update-thread" : "create-thread",
-            candidateThreadId,
+      // Auto holds the first message, and its own dispatch waits for a held workspace. Holding it
+      // from before the claim until preparation holds it keeps that dispatch out of the checkout.
+      const autoModelWorkspaceHold =
+        initialMessage !== undefined &&
+        isAutoModelSelection(input.modelSelection) &&
+        workspaceStrategy.type === "worktree"
+          ? yield* setupTracker.holdWorkspace(candidateThreadId)
+          : Effect.void;
+      return yield* Effect.gen(function* () {
+        const claimDispatch =
+          input.reuseExistingThread === true
+            ? threads.dispatch({
+                type: "thread.metadata.update",
+                commandId: input.commandId,
+                threadId: candidateThreadId,
+                expectedEmpty: true,
+              })
+            : threads.dispatch({
+                type: "thread.create",
+                commandId: input.commandId,
+                threadId: candidateThreadId,
+                projectId: input.projectId,
+                title: input.title,
+                ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
+                modelSelection: input.modelSelection,
+                runtimeMode: input.runtimeMode,
+                interactionMode: input.interactionMode,
+                branch: initialBranch,
+                worktreePath: initialWorktreePath,
+                ...(input.toolOverrides === undefined
+                  ? {}
+                  : { toolOverrides: input.toolOverrides }),
+                ...(input.group === undefined ? {} : { group: input.group }),
+                ...(input.importedNativeThread === undefined
+                  ? {}
+                  : { importedNativeThread: input.importedNativeThread }),
+                ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
+                ...(input.delegatedFrom === undefined
+                  ? {}
+                  : { delegatedFrom: input.delegatedFrom }),
+                ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+                ...(initialMessage === undefined
+                  ? {}
+                  : { initialMessage: { ...initialMessage, workspaceStrategy } }),
+              });
+        const claimed = yield* claimDispatch.pipe(
+          Effect.mapError(
+            mapError(
+              input,
+              input.reuseExistingThread === true ? "update-thread" : "create-thread",
+              candidateThreadId,
+            ),
           ),
-        ),
-      );
-      const threadId =
-        claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
-          .threadId ?? candidateThreadId;
-      const committedThread = yield* threads
-        .getThreadShell(threadId)
-        .pipe(Effect.mapError(mapError(input, "resolve-project", threadId)));
-      if (committedThread?.projectId !== input.projectId) {
-        return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
-      }
-      let runId: RunId | null = null;
-      let messageSequence: number | undefined;
-      let messageWasAlreadyAccepted = false;
-      // Auto holds a first message until it chooses; its effect creates the run and prepares it.
-      let heldByAutoModel = false;
-      if (initialMessage !== undefined) {
-        const holdsInitialMessage = (result: Orchestrator.OrchestratorV2DispatchResult) =>
-          !result.storedEvents.some((stored) => stored.event.type === "run.created") &&
-          result.storedEvents.some(
-            (stored) =>
-              stored.event.type === "message.updated" &&
-              stored.event.payload.id === initialMessage.messageId &&
-              stored.event.payload.runId === null,
-          );
-        // A new thread's claim carries its first message. A reused thread, or a replayed
-        // claim that carried none, takes it in a command of its own.
-        let accepted = claimed;
-        if (
-          !claimed.storedEvents.some((stored) => stored.event.type === "run.created") &&
-          !holdsInitialMessage(claimed)
-        ) {
-          const messageCommandId = CommandId.make(`${input.commandId}:initial-message`);
-          const messageReceipt = yield* readReceipt(input, messageCommandId);
-          messageWasAlreadyAccepted = Option.isSome(messageReceipt);
-          accepted = yield* threads
-            .dispatch({
-              ...initialMessage,
-              type: "message.dispatch",
-              commandId: messageCommandId,
-              threadId,
-              modelSelection: input.modelSelection,
-              dispatchMode: { type: "defer_start", workspaceStrategy },
-              createdBy: input.createdBy,
-              creationSource: input.creationSource,
-            })
-            .pipe(
-              // An agent's launch can land on a thread that a replay, or a concurrent
-              // launch with the same key, created with broader modes. The orchestrator
-              // refuses the message under the thread's lock; the user's own clients
-              // launch into their own drafts, whatever modes those hold.
-              input.createdBy === "agent"
-                ? Effect.provideService(DispatchModeLimit, {
-                    runtimeMode: input.runtimeMode,
-                    interactionMode: input.interactionMode,
-                  })
-                : (effect) => effect,
-              Effect.mapError(mapError(input, "dispatch-message", threadId)),
-            );
-        }
-        // A concurrent retry can read no receipt and still replay the dispatch.
-        messageWasAlreadyAccepted ||= accepted.replayed === true;
-        messageSequence = accepted.sequence;
-        const runCreated = accepted.storedEvents.find(
-          (stored) => stored.event.type === "run.created",
         );
-        runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
-        heldByAutoModel = runId === null && holdsInitialMessage(accepted);
-        if (runId === null && !heldByAutoModel) {
-          return yield* mapError(
-            input,
-            "dispatch-message",
-            threadId,
-          )("Initial message was accepted without a durable run.");
+        const threadId =
+          claimed.storedEvents.find((stored) => stored.event.type.startsWith("thread."))?.event
+            .threadId ?? candidateThreadId;
+        const committedThread = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.mapError(mapError(input, "resolve-project", threadId)));
+        if (committedThread?.projectId !== input.projectId) {
+          return yield* mapError(input, "resolve-project", threadId)("Project identity changed.");
         }
-      }
+        let runId: RunId | null = null;
+        let messageSequence: number | undefined;
+        let messageWasAlreadyAccepted = false;
+        // Auto holds a first message until it chooses. Its workspace is prepared now, as for a
+        // launch with no message, and the message runs there once Auto has chosen.
+        let heldByAutoModel = false;
+        if (initialMessage !== undefined) {
+          const holdsInitialMessage = (result: Orchestrator.OrchestratorV2DispatchResult) =>
+            !result.storedEvents.some((stored) => stored.event.type === "run.created") &&
+            result.storedEvents.some(
+              (stored) =>
+                stored.event.type === "message.updated" &&
+                stored.event.payload.id === initialMessage.messageId &&
+                stored.event.payload.runId === null,
+            );
+          // A new thread's claim carries its first message. A reused thread, or a replayed
+          // claim that carried none, takes it in a command of its own.
+          let accepted = claimed;
+          if (
+            !claimed.storedEvents.some((stored) => stored.event.type === "run.created") &&
+            !holdsInitialMessage(claimed)
+          ) {
+            const messageCommandId = CommandId.make(`${input.commandId}:initial-message`);
+            const messageReceipt = yield* readReceipt(input, messageCommandId);
+            messageWasAlreadyAccepted = Option.isSome(messageReceipt);
+            accepted = yield* threads
+              .dispatch({
+                ...initialMessage,
+                type: "message.dispatch",
+                commandId: messageCommandId,
+                threadId,
+                modelSelection: input.modelSelection,
+                dispatchMode: { type: "defer_start", workspaceStrategy },
+                createdBy: input.createdBy,
+                creationSource: input.creationSource,
+              })
+              .pipe(
+                // An agent's launch can land on a thread that a replay, or a concurrent
+                // launch with the same key, created with broader modes. The orchestrator
+                // refuses the message under the thread's lock; the user's own clients
+                // launch into their own drafts, whatever modes those hold.
+                input.createdBy === "agent"
+                  ? Effect.provideService(DispatchModeLimit, {
+                      runtimeMode: input.runtimeMode,
+                      interactionMode: input.interactionMode,
+                    })
+                  : (effect) => effect,
+                Effect.mapError(mapError(input, "dispatch-message", threadId)),
+              );
+          }
+          // A concurrent retry can read no receipt and still replay the dispatch.
+          messageWasAlreadyAccepted ||= accepted.replayed === true;
+          messageSequence = accepted.sequence;
+          const runCreated = accepted.storedEvents.find(
+            (stored) => stored.event.type === "run.created",
+          );
+          runId = runCreated?.event.type === "run.created" ? runCreated.event.payload.id : null;
+          heldByAutoModel = runId === null && holdsInitialMessage(accepted);
+          if (runId === null && !heldByAutoModel) {
+            return yield* mapError(
+              input,
+              "dispatch-message",
+              threadId,
+            )("Initial message was accepted without a durable run.");
+          }
+        }
 
-      // Fork preparation before the full projection read; it is only part of the reply.
-      // An empty launch has no run to resume: its retry prepares the worktree again
-      // while the thread has none, as an interrupted or cancelled setup leaves it.
-      const resumesEmptyWorktree =
-        runId === null &&
-        Option.isSome(launchReceipt) &&
-        workspaceStrategy.type === "worktree" &&
-        committedThread.worktreePath === null;
-      const shouldSchedule =
-        !heldByAutoModel &&
-        (runId !== null || Option.isNone(launchReceipt) || resumesEmptyWorktree);
-      if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
-        yield* Effect.gen(function* () {
-          // An overlapping retry may have bound a worktree and released the reservation
-          // since `committedThread` was read; only a read under the reservation is current.
-          if (resumesEmptyWorktree) {
-            const latest = yield* threads
-              .getThreadShell(threadId)
-              .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
-            if (latest?.worktreePath !== null) {
+        // Fork preparation before the full projection read; it is only part of the reply.
+        // An empty launch has no run to resume: its retry prepares the worktree again
+        // while the thread has none, as an interrupted or cancelled setup leaves it.
+        const resumesEmptyWorktree =
+          runId === null &&
+          Option.isSome(launchReceipt) &&
+          workspaceStrategy.type === "worktree" &&
+          committedThread.worktreePath === null;
+        const shouldSchedule =
+          (heldByAutoModel && Option.isNone(launchReceipt)) ||
+          runId !== null ||
+          Option.isNone(launchReceipt) ||
+          resumesEmptyWorktree;
+        if (shouldSchedule && (yield* reservePreparation(input.commandId))) {
+          yield* Effect.gen(function* () {
+            // An overlapping retry may have bound a worktree and released the reservation
+            // since `committedThread` was read; only a read under the reservation is current.
+            if (resumesEmptyWorktree) {
+              const latest = yield* threads
+                .getThreadShell(threadId)
+                .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+              if (latest?.worktreePath !== null) {
+                return yield* releasePreparation(input.commandId);
+              }
+            }
+            const current =
+              runId === null
+                ? null
+                : yield* threads
+                    .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
+                    .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
+            if (
+              current !== null &&
+              !current.runs.some((run) => run.id === runId && run.status === "preparing")
+            ) {
               return yield* releasePreparation(input.commandId);
             }
-          }
-          const current =
-            runId === null
-              ? null
-              : yield* threads
-                  .getThreadRecords(threadId, ["runs"], { runIds: [runId] })
-                  .pipe(Effect.mapError(mapError(input, "update-thread", threadId)));
-          if (
-            current !== null &&
-            !current.runs.some((run) => run.id === runId && run.status === "preparing")
-          ) {
-            return yield* releasePreparation(input.commandId);
-          }
-          const boundWorktreePath = current?.thread.worktreePath ?? null;
-          // A retry prepares the workspace the accepted launch asked for, not the
-          // retry's own strategy, whose defaults may resolve differently.
-          const accepted = current?.runs.find((run) => run.id === runId)?.workspacePreparation;
-          const retryStrategy =
-            Option.isSome(launchReceipt) && accepted?.type === "root"
-              ? accepted
-              : workspaceStrategy;
-          const preparationStrategy: ThreadLaunchWorkspaceStrategy =
-            Option.isSome(launchReceipt) &&
-            (accepted?.type === "worktree" || accepted?.type === "existing_worktree")
-              ? accepted
-              : Option.isSome(launchReceipt) &&
-                  retryStrategy.type === "root" &&
-                  boundWorktreePath !== null
-                ? {
-                    type: "existing_worktree",
-                    worktreePath: boundWorktreePath,
-                    branch: retryStrategy.branch,
-                  }
-                : retryStrategy;
-          // The thread's link decides, as it does when preparation is retried: a request
-          // that reuses a thread names none.
-          const { linkOrigin: _requestLinkOrigin, ...preparation } = input;
-          // The accepted run's message says who asked, as it does when preparation is
-          // retried: a request that repeats the launch may name someone else.
-          const acceptedRun = current?.runs.find((run) => run.id === runId);
-          const acceptedMessages =
-            acceptedRun === undefined
-              ? null
-              : (yield* threads
-                  .getThreadRecords(threadId, ["messages"], {
-                    messageIds: [acceptedRun.userMessageId],
-                  })
-                  .pipe(Effect.mapError(mapError(input, "update-thread", threadId)))).messages;
-          const askedBy =
-            current === null || acceptedRun === undefined || acceptedMessages === null
-              ? input.createdBy === "agent"
-                ? { askedByAgent: { threadId: input.initialMessage?.senderThreadId } }
-                : {}
-              : askedByAgent(
-                  current.thread,
-                  acceptedMessages.find((message) => message.id === acceptedRun.userMessageId),
-                );
-          // The earlier attempt's workspace commands are already recorded, so a resumed
-          // setup needs its own ids to bind the new worktree.
-          const commandId = resumesEmptyWorktree
-            ? CommandId.make(`${input.commandId}:resume:${yield* randomUuidV4}`)
-            : input.commandId;
-          yield* schedulePreparation(
-            {
-              ...preparation,
-              commandId,
-              ...askedBy,
-              workspaceStrategy: preparationStrategy,
-              ...(committedThread.linkOrigin === undefined
-                ? {}
-                : { linkOrigin: committedThread.linkOrigin }),
-            },
-            threadId,
-            runId,
-            input.commandId,
-          );
-        }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
-      }
-      const projection = yield* threads
-        .getThreadProjection(threadId)
-        .pipe(Effect.mapError(mapError(input, "create-thread", threadId)));
+            const boundWorktreePath = current?.thread.worktreePath ?? null;
+            // A retry prepares the workspace the accepted launch asked for, not the
+            // retry's own strategy, whose defaults may resolve differently.
+            const accepted = current?.runs.find((run) => run.id === runId)?.workspacePreparation;
+            const retryStrategy =
+              Option.isSome(launchReceipt) && accepted?.type === "root"
+                ? accepted
+                : workspaceStrategy;
+            const preparationStrategy: ThreadLaunchWorkspaceStrategy =
+              Option.isSome(launchReceipt) &&
+              (accepted?.type === "worktree" || accepted?.type === "existing_worktree")
+                ? accepted
+                : Option.isSome(launchReceipt) &&
+                    retryStrategy.type === "root" &&
+                    boundWorktreePath !== null
+                  ? {
+                      type: "existing_worktree",
+                      worktreePath: boundWorktreePath,
+                      branch: retryStrategy.branch,
+                    }
+                  : retryStrategy;
+            // The thread's link decides, as it does when preparation is retried: a request
+            // that reuses a thread names none.
+            const { linkOrigin: _requestLinkOrigin, ...preparation } = input;
+            // The accepted run's message says who asked, as it does when preparation is
+            // retried: a request that repeats the launch may name someone else.
+            const acceptedRun = current?.runs.find((run) => run.id === runId);
+            const acceptedMessages =
+              acceptedRun === undefined
+                ? null
+                : (yield* threads
+                    .getThreadRecords(threadId, ["messages"], {
+                      messageIds: [acceptedRun.userMessageId],
+                    })
+                    .pipe(Effect.mapError(mapError(input, "update-thread", threadId)))).messages;
+            const askedBy =
+              current === null || acceptedRun === undefined || acceptedMessages === null
+                ? input.createdBy === "agent"
+                  ? { askedByAgent: { threadId: input.initialMessage?.senderThreadId } }
+                  : {}
+                : askedByAgent(
+                    current.thread,
+                    acceptedMessages.find((message) => message.id === acceptedRun.userMessageId),
+                  );
+            // The earlier attempt's workspace commands are already recorded, so a resumed
+            // setup needs its own ids to bind the new worktree.
+            const commandId = resumesEmptyWorktree
+              ? CommandId.make(`${input.commandId}:resume:${yield* randomUuidV4}`)
+              : input.commandId;
+            yield* schedulePreparation(
+              {
+                ...preparation,
+                commandId,
+                ...askedBy,
+                workspaceStrategy: preparationStrategy,
+                ...(committedThread.linkOrigin === undefined
+                  ? {}
+                  : { linkOrigin: committedThread.linkOrigin }),
+              },
+              threadId,
+              runId,
+              input.commandId,
+            );
+          }).pipe(Effect.onError(() => releasePreparation(input.commandId)));
+        }
+        // Preparation holds the workspace itself by now; the held message waits for that release.
+        yield* autoModelWorkspaceHold;
+        // An agent's or workflow's launch reports its first run; the user's own launch never waits.
+        if (heldByAutoModel && input.createdBy !== "user") {
+          yield* threads.awaitAutoModelDispatch(threadId);
+        }
+        const projection = yield* threads
+          .getThreadProjection(threadId)
+          .pipe(Effect.mapError(mapError(input, "create-thread", threadId)));
 
-      return {
-        threadId,
-        projection,
-        // An attempt that failed after claiming the thread recorded nothing, so
-        // only a repeat of the final write counts as resumed.
-        resumed:
-          input.initialMessage === undefined
-            ? Option.isSome(launchReceipt) || claimed.replayed === true
-            : messageWasAlreadyAccepted,
-        ...(messageSequence === undefined ? {} : { sequence: messageSequence }),
-      };
+        return {
+          threadId,
+          projection,
+          // An attempt that failed after claiming the thread recorded nothing, so
+          // only a repeat of the final write counts as resumed.
+          resumed:
+            input.initialMessage === undefined
+              ? Option.isSome(launchReceipt) || claimed.replayed === true
+              : messageWasAlreadyAccepted,
+          ...(messageSequence === undefined ? {} : { sequence: messageSequence }),
+        };
+      }).pipe(Effect.ensuring(autoModelWorkspaceHold));
     },
     // The message commits a preparing run that only this call schedules, so a
     // caller that goes away must not stop the launch between the two.
@@ -2009,22 +2033,3 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(ThreadLaunchService, make);
-
-/**
- * Starts workspace preparation for a run another command left `preparing`, as delegate_task does
- * after its dispatch. A reference, so the effect worker below this service can reach it; the
- * default does nothing, for runtimes without thread launches.
- */
-export class PreparedRunLauncher extends Context.Reference<{
-  readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
-}>("noli/orchestration-v2/ThreadLaunchService/PreparedRunLauncher", {
-  defaultValue: () => ({ prepareRun: () => Effect.void }),
-}) {}
-
-export const layerPreparedRunLauncher = Layer.effect(
-  PreparedRunLauncher,
-  Effect.gen(function* () {
-    const launch = yield* ThreadLaunchService;
-    return { prepareRun: launch.prepareRun };
-  }),
-);

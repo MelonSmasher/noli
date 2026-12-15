@@ -155,6 +155,8 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("auto-model.dispatch"),
     command: Schema.toCodecJson(OrchestrationV2Command),
+    /** The thread's pick when the message was held; a different one later is the user's. */
+    threadSelection: Schema.optional(ModelSelection),
   }),
 ]);
 export type OrchestrationEffectRequestV2 = typeof OrchestrationEffectRequestV2.Type;
@@ -174,9 +176,6 @@ export const REPLAY_SAFE_EFFECT_TYPES_AFTER_PROCESS_LOSS = [
   // Its dispatch has a command id of its own, so a replay starts the message at most once.
   "auto-model.dispatch",
 ] as const satisfies ReadonlyArray<OrchestrationEffectRequestV2["type"]>;
-
-/** Effects that wait on a model call, which can take seconds or minutes. */
-const MODEL_CALL_EFFECT_TYPES = ["thread-title.generate", "auto-model.dispatch"] as const;
 
 export const PROCESS_BOUND_EFFECT_TYPES = [
   "provider-session.apply-model-selection",
@@ -431,12 +430,12 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           maxRunningModelCalls === undefined
             ? sql`1 = 1`
             : sql`(
-                candidate.effect_type NOT IN ${sql.in(MODEL_CALL_EFFECT_TYPES)}
+                candidate.effect_type NOT IN ('thread-title.generate', 'auto-model.dispatch')
                 OR (
                   SELECT COUNT(*)
                   FROM orchestration_v2_effect_outbox AS running_model_call
                   WHERE running_model_call.status = 'running'
-                    AND running_model_call.effect_type IN ${sql.in(MODEL_CALL_EFFECT_TYPES)}
+                    AND running_model_call.effect_type = candidate.effect_type
                 ) < ${maxRunningModelCalls}
               )`
         }

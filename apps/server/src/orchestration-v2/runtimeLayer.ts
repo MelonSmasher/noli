@@ -443,10 +443,6 @@ export const layerProduction = Layer.mergeAll(
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),
-  // The effect worker sets up a launch's worktree once Auto's held message has its run.
-  Layer.provide(
-    ThreadLaunchService.layerPreparedRunLauncher.pipe(Layer.provide(layerThreadLaunchProvided)),
-  ),
   Layer.provideMerge(layerLeaves),
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),

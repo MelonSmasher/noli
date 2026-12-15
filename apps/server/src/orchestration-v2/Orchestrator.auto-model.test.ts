@@ -148,22 +148,24 @@ it.effect("accepts a first message on Auto before the judge answers, then runs i
     // The held message's dispatch has its own command id, so a replay starts nothing twice.
     const effectId = Orchestrator.autoModelDispatchEffectId(createId);
     assert.isTrue(Option.isSome(yield* outbox.get(effectId)));
-    const replayed = yield* orchestrator.runAutoModelDispatch({
+    yield* orchestrator.runAutoModelDispatch({
       effectId,
-      command: {
-        type: "message.dispatch",
-        commandId: createId,
-        threadId,
-        messageId: firstId,
-        text: "Rename one variable.",
-        attachments: [],
-        modelSelection: chosen,
-        dispatchMode: { type: "start_immediately" },
-        createdBy: "user",
-        creationSource: "web",
+      request: {
+        type: "auto-model.dispatch",
+        command: {
+          type: "message.dispatch",
+          commandId: createId,
+          threadId,
+          messageId: firstId,
+          text: "Rename one variable.",
+          attachments: [],
+          modelSelection: chosen,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        },
       },
     });
-    assert.strictEqual(replayed?.runId, started.runs[0]!.id);
     assert.lengthOf((yield* projections.getThreadRecords(threadId, ["runs"])).runs, 2);
   }).pipe(Effect.provide(layerTest)),
 );
@@ -203,6 +205,46 @@ it.effect("Stop before Auto chooses leaves the message unsent and starts no run"
     assert.deepEqual(
       stopped.messages.map((message) => [message.id, message.runId]),
       [[messageId, null]],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("a model the user picks while Auto holds the message is the one it runs on", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const threadId = ThreadId.make("thread:auto-model:pick");
+    const messageId = MessageId.make("message:auto-model:pick");
+    const picked = { instanceId, model: "gpt-6" };
+    const judgedBefore = judged;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create:auto-model:pick"),
+      threadId,
+      projectId: ProjectId.make("project:auto-model"),
+      title: "Auto",
+      modelSelection: AUTO_MODEL_SELECTION,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+      initialMessage: { messageId, text: "Rename one variable.", attachments: [] },
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.model-selection.set",
+      commandId: CommandId.make("pick:auto-model"),
+      threadId,
+      modelSelection: picked,
+    });
+    assert.isTrue(yield* worker.runOnce());
+    assert.strictEqual(judged, judgedBefore);
+    const { runs } = yield* projections.getThreadRecords(threadId, ["runs"]);
+    assert.deepEqual(
+      runs.map((run) => [run.userMessageId, run.modelSelection.model, run.autoModel]),
+      [[messageId, picked.model, undefined]],
     );
   }).pipe(Effect.provide(layerTest)),
 );
