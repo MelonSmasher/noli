@@ -13,7 +13,11 @@ import { useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { DayNightArc } from "./DayNightArc";
 import { daylightClock, stockThemePreference, useDaylightEstimate } from "../../themeDayNight";
-import { readThemeHalvesRaw } from "../../hooks/useTheme";
+import {
+  readAppearanceModePreference,
+  readStoredThemePreferenceRaw,
+  readThemeHalvesRaw,
+} from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import {
   getThemeDefinition,
@@ -631,26 +635,44 @@ export function ThemeLibrary({
     setIsThemeRemovalOpen(true);
   };
 
-  const handleConfirmRemoveTheme = () => {
-    if (!themeRemovalTarget) return;
-    const removedIds = new Set(themeIdsToRemove);
-    if (removedIds.size === 0) return;
-    const removesBase = removedIds.has(getThemeDefinition(theme)?.id ?? "");
+  /**
+   * Moves any selection off `removedIds` to the default for its appearance. Returns whether a
+   * selection moved, or null when saving failed; a failure has already shown its toast.
+   */
+  const releaseThemeSelections = (
+    removedIds: ReadonlySet<string>,
+    notifyHalfFailure: () => void,
+  ): boolean | null => {
+    // Read storage, not render state: an install that finishes later must see a selection another
+    // tab made meanwhile. The raw value still names a theme an update already removed.
+    const current = readStoredThemePreferenceRaw() ?? theme;
+    const removesBase =
+      removedIds.has(current) || removedIds.has(getThemeDefinition(current)?.id ?? "");
     // Read raw halves before persistTheme clears them; themeHalves omits published themes not yet streamed
     // in.
     const storedHalves = readThemeHalvesRaw();
-    if (removesBase && !persistTheme(stockThemePreference(appearanceMode))) {
-      return;
+    if (removesBase && !persistTheme(stockThemePreference(readAppearanceModePreference(current)))) {
+      return null;
     }
+    let released = removesBase;
     for (const appearance of ["light", "dark"] as const) {
       const half = storedHalves[appearance];
       if (half === undefined) continue;
       const next = half && removedIds.has(half) ? null : removesBase ? half : undefined;
       if (next !== undefined && !setThemeHalf(appearance, next)) {
-        notifyThemeRemovalFailure();
-        return;
+        notifyHalfFailure();
+        return null;
       }
+      released ||= next === null;
     }
+    return released;
+  };
+
+  const handleConfirmRemoveTheme = () => {
+    if (!themeRemovalTarget) return;
+    const removedIds = new Set(themeIdsToRemove);
+    if (removedIds.size === 0) return;
+    if (releaseThemeSelections(removedIds, notifyThemeRemovalFailure) === null) return;
     try {
       removeCustomThemes([...removedIds]);
     } catch {
@@ -946,7 +968,15 @@ export function ThemeLibrary({
       </div>
       {renderPairGrid()}
       <ThemeImportDialog
-        onImportedMany={(importedThemes, { updated }) => {
+        onImportedMany={(importedThemes, { updated, removedThemes }) => {
+          // An update can drop a variant in use; it falls back the way removing it would.
+          const released =
+            removedThemes.length > 0
+              ? releaseThemeSelections(
+                  new Set(removedThemes.map((removed) => removed.id)),
+                  notifyThemeSaveFailure,
+                )
+              : false;
           if (updated) refreshTheme();
           const title = updated
             ? gt`${plural(
@@ -963,11 +993,14 @@ export function ThemeLibrary({
                   other: part`${{ count: importedThemes.length }} themes added`,
                 },
               )}`;
+          const labels = importedThemes.map((imported) => imported.label).join(", ");
           toastManager.add(
             stackedThreadToast({
-              type: "success",
+              type: released ? "warning" : "success",
               title,
-              description: importedThemes.map((imported) => imported.label).join(", "),
+              description: released
+                ? gt`No longer in this package: ${{ labels: removedThemes.map((removed) => removed.label).join(", ") }}. Your theme selection went back to the default.`
+                : labels,
             }),
           );
         }}

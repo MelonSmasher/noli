@@ -888,6 +888,21 @@ What follows was read from the code. Voice was not exercised in the prototype, w
 
 **Read-aloud is a separate T3 feature with one problem.** Its engine library is downloaded at run time from a release of T3's own `audio.cpp` build (`packages/audio-cpp/src/runtime.ts:1-2,28`), pinned by SHA-256. Under section 5.7 it cannot come from there. Host the same pinned files in Noli's releases, or build them there. Until one of those is done, read-aloud is off. Speech-to-text does not depend on it.
 
+### 11.3 Open VSX themes (issue #264)
+
+Settings → Appearance → Add theme searches Open VSX and installs a VS Code color theme package, as upstream's v0.1.16 did. The prototype had removed it; it is restored with tighter traffic and package handling.
+
+- **Device-local.** An install writes the browser's own theme library, as a JSON import does. It does not follow the user to desktop or another origin, and nothing is sent to an environment, local or over Mesh. The theme MCP tools publish environment themes and do not install from Open VSX; no command palette entry or keybinding, and provider adapters are not involved.
+- **Network.** Only after the user types, picks a suggestion or presses Install, all from the renderer (fetch, and a worker for the package), none from the server:
+  - Search: one `open-vsx.org/api/-/search` request, after a 350 ms pause, up to 8 results. Nothing is fetched per result.
+  - Icons: `openvsx.eclipsecontent.org` for cards on screen, at most 3 at a time, cached for the dialog.
+  - Install: `open-vsx.org/api/<ns>/<name>/<version>` for the license (cached for the dialog), then the package and its `.sha256` from `openvsx.eclipsecontent.org`.
+  - Every request is checked against those two origins before it leaves and is sent with `redirect: "error"`, no credentials and no referrer, so a redirect to another host fails instead of being followed. Open VSX serves files from `/api/<ns>/<name>/<version>/file/<file>` by redirecting to `openvsx.eclipsecontent.org/<ns>/<name>/<version>/<file>`; Noli requests that address directly. If Open VSX moves its files, installs fail closed until the content origin in `apps/web/src/openVsxRegistry.ts` changes.
+  - The desktop CSP already allows `https:` for `connect-src` and `blob:` for images; the web page sends no CSP that blocks it.
+  - Like radio, these are not in `.noli-prototype/checks/outbound-allowed.json`, which traces the server processes.
+- **Packages.** A worker downloads at most 20 MB, checks the SHA-256 (integrity, not publisher authenticity), and inflates only `package.json`, `package.nls.json`, the contributed color themes, their includes and their TextMate files, within per-file, total, ratio, include-depth and rule limits. Nothing in the package runs. Only the historical permissive licenses install, and the packaged manifest must name the picked release and license; other licenses are shown on the card and explained.
+- **Provenance.** The library stores the registry, extension id and version on the collection. A theme file never carries it in or out, so a file reusing an `open-vsx:` collection id is not treated as an install: replacing it asks first.
+
 ## 12. What else in Noli is worth porting
 
 Ranked. "T3 has" is from file names and a quick read, not a feature-by-feature comparison.

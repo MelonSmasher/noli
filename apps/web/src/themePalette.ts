@@ -20,6 +20,8 @@ import {
   RESERVED_THEME_IDS,
   THEME_COLOR_ROLES,
   type ThemeAppearance,
+  type ThemeCollection,
+  type ThemeCollectionSource,
   type ThemeColorRole,
   type ThemeColors,
   type ThemeDefinition,
@@ -78,7 +80,7 @@ const THEME_COLOR_ROLE_SET: ReadonlySet<string> = new Set(THEME_COLOR_ROLES);
 export type ThemeColorOverrides = Readonly<Partial<Record<ThemeColorRole, string>>>;
 export type ThemeVariantOverrides = Readonly<Partial<Record<ThemeAppearance, ThemeColorOverrides>>>;
 export type ThemePreferenceMode = ThemeAppearance | "system" | "day-night";
-export type ThemeCollection = Readonly<{ id: string; label: string }>;
+export type { ThemeCollection };
 export type ThemeFile = Readonly<{
   version: typeof THEME_FILE_VERSION;
   id: string;
@@ -181,6 +183,24 @@ function parseThemeCollection(value: unknown): ThemeCollection | undefined {
     : undefined;
 }
 
+function parseThemeCollectionSource(value: unknown): ThemeCollectionSource | undefined {
+  return isRecord(value) &&
+    value.registry === "open-vsx" &&
+    typeof value.extension === "string" &&
+    /^[\w.-]{1,257}$/.test(value.extension) &&
+    typeof value.version === "string" &&
+    /^[\w.+-]{1,128}$/.test(value.version)
+    ? { registry: "open-vsx", extension: value.extension, version: value.version }
+    : undefined;
+}
+
+/** The device library keeps registry provenance; theme files never carry it. */
+function parseStoredThemeCollection(value: unknown): ThemeCollection | undefined {
+  const collection = parseThemeCollection(value);
+  const source = isRecord(value) ? parseThemeCollectionSource(value.source) : undefined;
+  return collection && source ? { ...collection, source } : collection;
+}
+
 function lenientThemeColorOverrides(
   value: Readonly<Record<string, unknown>>,
 ): Partial<Record<ThemeColorRole, string>> {
@@ -271,7 +291,7 @@ function parseStoredTheme(value: unknown): ThemeDefinition | null {
   if (!colors) return null;
   const variants = parseStoredThemeVariants(value.variants, value.appearance);
   if (value.variants !== undefined && variants === null) return null;
-  const collection = parseThemeCollection(value.collection);
+  const collection = parseStoredThemeCollection(value.collection);
   const syntax = parseThemeSyntax(value.syntax);
   const signal = parseThemeSignal(value.signal);
 
@@ -1849,7 +1869,9 @@ export function serializeThemeFile(theme: ThemeDefinition): string {
     appearance: canonicalTheme.appearance,
     colors: canonicalTheme.colors,
     ...(canonicalTheme.variants ? { variants: canonicalTheme.variants } : {}),
-    ...(canonicalTheme.collection ? { collection: canonicalTheme.collection } : {}),
+    ...(canonicalTheme.collection
+      ? { collection: { id: canonicalTheme.collection.id, label: canonicalTheme.collection.label } }
+      : {}),
     ...(canonicalTheme.managed ? { managed: true } : {}),
     ...(canonicalTheme.css ? { css: canonicalTheme.css } : {}),
     ...(canonicalTheme.syntax ? { syntax: canonicalTheme.syntax } : {}),

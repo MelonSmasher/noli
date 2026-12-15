@@ -19,6 +19,7 @@ import {
   type ThemeDefinition,
 } from "./themePalette";
 import type { ThemeSyntax } from "@noli/shared/themePalettes";
+import { SYNTAX_SCOPES, tokenRuleSelectors } from "./vscodeSyntaxScopes";
 
 type VsCodeRgba = { r: number; g: number; b: number; a: number };
 type VsCodeRgb = { r: number; g: number; b: number };
@@ -132,39 +133,6 @@ function hexToRgb(value: string): VsCodeRgb {
   return parseVsCodeColor(themeColorToHex(value) ?? value) ?? { r: 0, g: 0, b: 0, a: 1 };
 }
 
-// Highlights token types and the TextMate scopes that stand for them, tried in order.
-// An unmatched subtype such as `keyword.import` inherits its parent's style.
-const SYNTAX_SCOPES: ReadonlyArray<readonly [string, ...string[]]> = [
-  ["comment", "comment"],
-  ["string", "string"],
-  ["string.escape", "constant.character.escape"],
-  ["string.regex", "string.regexp"],
-  ["number", "constant.numeric"],
-  ["boolean", "constant.language.boolean", "constant.language"],
-  ["constant", "variable.other.constant", "constant"],
-  ["keyword", "keyword.control", "keyword", "storage"],
-  ["keyword.declaration", "storage.type", "storage"],
-  ["keyword.import", "keyword.control.import"],
-  ["operator", "keyword.operator"],
-  ["function", "entity.name.function", "support.function"],
-  ["type", "entity.name.type", "entity.name.class", "support.type"],
-  ["variable", "variable.other.readwrite", "variable"],
-  ["variable.parameter", "variable.parameter"],
-  ["variable.special", "variable.language"],
-  ["property", "variable.other.property", "support.type.property-name"],
-  ["punctuation", "punctuation"],
-  ["tag", "entity.name.tag"],
-  ["attribute", "entity.other.attribute-name"],
-  ["namespace", "entity.name.namespace"],
-  ["title", "markup.heading"],
-  ["emphasis", "markup.italic"],
-  ["emphasis.strong", "markup.bold"],
-  ["link_uri", "markup.underline.link"],
-  ["text.literal", "markup.inline.raw"],
-  ["diff.plus", "markup.inserted"],
-  ["diff.minus", "markup.deleted"],
-];
-
 function parseTokenColors(
   tokenColors: unknown,
   canvas: VsCodeRgb,
@@ -173,13 +141,7 @@ function parseTokenColors(
   if (!Array.isArray(tokenColors)) return undefined;
   const rules = tokenColors.flatMap((rule) => {
     if (!isRecord(rule) || !isRecord(rule.settings)) return [];
-    const scopes: unknown[] =
-      typeof rule.scope === "string" ? rule.scope.split(",") : [rule.scope].flat();
-    // Highlights tokens carry no parent scopes, so descendant and exclusion selectors never match.
-    const selectors = scopes.flatMap((scope) =>
-      typeof scope === "string" && /^\w[\w.-]*$/.test(scope.trim()) ? [scope.trim()] : [],
-    );
-    return [{ selectors, settings: rule.settings }];
+    return [{ selectors: tokenRuleSelectors(rule.scope), settings: rule.settings }];
   });
   // TextMate precedence: the longest matching selector wins, then the later rule.
   const lookup = (scope: string, key: "foreground" | "fontStyle") => {

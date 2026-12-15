@@ -5584,6 +5584,27 @@
   "b493dfbf4be54572": "Det gick inte att visa filen",
   "1526b2291263031f": "Det gick inte att öppna länken.",
   "0e9bcadb0926d4dd": "Det gick inte att öppna Systeminställningar.",
+  "c9b1de3fa92aaaaf": "Open VSX pekade på en server som Noli inte kontaktar.",
+  "9e1afc1731ce0be3": "Open VSX är inte tillgängligt just nu. Försök igen om en stund.",
+  "c2e3c3c3b63ea680": "Open VSX tog för lång tid att svara.",
+  "4d61476f04edf4a9": "Open VSX returnerade ett oväntat stort svar.",
+  "2e694fc04d46f45a": "Open VSX returnerade ett oläsbart svar.",
+  "4af9ddcb8e34d86e": "Tematillägget är för stort för att importeras säkert.",
+  "d714ff16813afa89": "Open VSX-temat har en ogiltig kontrollsumma.",
+  "5567f39cde88160b": "Open VSX-temat klarade inte integritetskontrollen.",
+  "4d514e1225a5edba": "Open VSX-tilläggspaketet kunde inte öppnas.",
+  "f6e00bc2666e728c": "Tilläggspaketet har osäkra sökvägar eller poster, så det öppnades inte.",
+  "470973131e369710": "Tilläggspaketet packas upp till mer än den säkra importgränsen.",
+  "a70a730797ff0829": "Open VSX-tillägget har inget läsbart manifest.",
+  "fa5e7cd6b78fa81f": "Tilläggspaketet matchar inte det valda Open VSX-temat.",
+  "db8f903a7fe7f4bc": "Tilläggspaketet matchar inte sin angivna licens.",
+  "ccf8691533040a26": "Tillägget har inga färgteman. Det kan vara ett ikontema eller en annan sorts tema.",
+  "89d828d37f0323e9": "Tillägget innehåller för många färgteman för att importeras säkert.",
+  "1e04834c2ea257b5": "Ett eller flera färgteman i tillägget kunde inte importeras säkert.",
+  "a9fea5530c531a91": "Temainkluderingarna innehåller en cykel.",
+  "331d927b0401fd43": "Temainkluderingarna är för djupt nästlade.",
+  "fecee82bdd64ccc9": "Tillägget refererar till för många temafiler.",
+  "0a95ab6130eec0d6": "Tillägget har för många syntaxfärgregler för att importeras säkert.",
   "e6923dd37872e51a": "Grå",
   "f49d6ba6c406a5f7": "Röd",
   "0785d19a6f4077ec": "Orange",
@@ -19076,6 +19097,7 @@
   "7a0519cb192a9918": "Läser…",
   "e84d4d44fc016321": "Släpp .json-filer från Noli eller VS Code",
   "d9b33fc9ec6e71e5": "Lägg till ett tema",
+  "bd980445dcea2bc1": "eller importera en fil",
   "00980f2deaad3a4c": "Tema-JSON",
   "953c4ea38392ee7f": "Redan installerat",
   "dd6d9503934ab707": "Uppdatera befintligt",
@@ -19086,6 +19108,113 @@
   "b7d70c86cfb1f2b3": ["Använd ", ["label"], " i mörkt läge"],
   "705547f361b619a6": "Använd endast i ljust läge",
   "a1d31348fd8e97d0": "Använd endast i mörkt läge",
+  "072c44b1534e2f1d": "Mest nedladdade",
+  "dc494c6688b58d18": "Högst betyg",
+  "c1b811c0d252c23e": "Nyaste",
+  "905bbf0eeebb73fd": "Mest relevanta",
+  "9762cbaa0b29aea6": "Sökningen i Open VSX misslyckades.",
+  "46c7641fd2878de4": [
+    "”",
+    ["name"],
+    "” använder egna licensvillkor. Endast teman under en tillåtande öppen källkodslicens (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD eller Unlicense) kan installeras."
+  ],
+  "33bca88f2e98eec1": [
+    "”",
+    ["name"],
+    "” är licensierat under ",
+    ["license"],
+    ". Endast teman under en tillåtande öppen källkodslicens (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD eller Unlicense) kan installeras."
+  ],
+  "587359b7e16172c4": [
+    "”",
+    ["name"],
+    "” anger ingen licens. Endast teman under en tillåtande öppen källkodslicens (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD eller Unlicense) kan installeras."
+  ],
+  "0dd4b1666157a2cd": "Temat kunde inte läggas till.",
+  "693e7e95fa5c8b8a": "Installerade teman kunde inte läsas.",
+  "770931ad78785647": "Dina installerade teman ändrades medan uppdateringen var öppen. Granska den igen.",
+  "aefee9de33b20e49": "Sök teman i Open VSX",
+  "f9a96943b2430d2b": "Sök teman...",
+  "ac8133513996336f": "Sortera teman",
+  "5828ed299c99b791": "Söker teman...",
+  "60d9d2a6a1cf453a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " tema hittades."],
+        "other": [["count"], " teman hittades."]
+      }
+    ]
+  ],
+  "7c16da895b8f6c2a": "Uppdatera",
+  "00170ec99e166656": "Installera",
+  "d2a72df6448d8909": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " nedladdning"],
+        "other": [["formatted"], " nedladdningar"]
+      }
+    ]
+  ],
+  "3d5a80b3632103bb": "Ett färgtema från communityn för din redigerare.",
+  "cf01aea9689ac877": ["Visa ", ["name"], " på Open VSX"],
+  "800dd951f2554d42": "Egen licens",
+  "d2b4788dbd6b7c48": "Ingen licens",
+  "79c8d2b2db28672c": [["name"], " kan inte installeras"],
+  "7db56829d11fb697": ["Uppdaterar ", ["name"]],
+  "1edeca56924fd717": ["Installerar ", ["name"]],
+  "ea5bf68561e439e3": "Uppdaterar...",
+  "99e00c68ff416064": "Installerar...",
+  "b2fa8f0ed78a0d2f": "Sök teman från communityn",
+  "756a1dc784ba21da": "Hitta teman med öppen källkod från Open VSX.",
+  "d14f980a339f2441": "Populära",
+  "ca2fbe7d996582c0": "Sortera",
+  "6fec51ceec4ac4c9": "Söker teman...",
+  "f55c5e471a4f98e2": "Inga teman hittades",
+  "4ca87c4e87b59c95": [
+    "Uppdatera ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "df08ac6d73ae1eb0": [
+    "Ersätta ”",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "7e900316d4f87fda": [
+    "Detta installerar om version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". De installerade varianterna ersätts, inklusive lokala ändringar, och varianter du tagit bort kommer tillbaka."
+  ],
+  "bfe81cbdf313eadd": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är installerad; detta installerar",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". De installerade varianterna ersätts, inklusive lokala ändringar. Varianter du tagit bort kommer tillbaka, och varianter som inte längre finns i tillägget tas bort."
+  ],
+  "5c0bb07de938bb08": "Du har redan teman i en samling med det här namnet. Att installera från Open VSX ersätter dem, inklusive lokala ändringar.",
+  "0e4a746700703607": "Uppdatera tema",
+  "8647cea89ab479c9": "Ersätt teman",
   "ce4436e92abbcc3a": "Ljusa och mörka temavarianter",
   "55ff2c88b363c8d0": [
     "Välj ljus variant, ",
@@ -19149,6 +19278,11 @@
         "other": [["count"], " teman lades till"]
       }
     ]
+  ],
+  "fc77c100bef2e0b3": [
+    "Finns inte längre i paketet: ",
+    ["labels"],
+    ". Ditt temaval återgick till standard."
   ],
   "abbf63a739dd24f1": [["label"], " tillagt"],
   "ca3a38f8ea7c373f": "Det är nu ditt ljusa tema.",

@@ -26,6 +26,7 @@ import {
 import { Alert } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "../ui/dialog";
+import { ThemeSearchSection, type ThemeInstallContext } from "./ThemeSearchSection";
 import { msg, T, useGT } from "gt-react";
 import { m } from "../../i18n/messages";
 
@@ -151,7 +152,7 @@ type ImportableThemeFile = { name: string; size: number; text: () => Promise<str
 
 interface ThemeImportCallbacks {
   onImported: (theme: ThemeDefinition) => boolean;
-  onImportedMany: (themes: ReadonlyArray<ThemeDefinition>, context: { updated: boolean }) => void;
+  onImportedMany: (themes: ReadonlyArray<ThemeDefinition>, context: ThemeInstallContext) => void;
 }
 
 export function ThemeImportDialog({
@@ -313,7 +314,7 @@ function ThemeImportBody({
         );
       }
     }
-    if (installed.length > 0) onImportedMany(installed, { updated: false });
+    if (installed.length > 0) onImportedMany(installed, { updated: false, removedThemes: [] });
     setError(failures.length > 0 ? failures.join("; ") : null);
     if (conflicting.length > 0) {
       setConflictFileName(null);
@@ -410,7 +411,8 @@ function ThemeImportBody({
         );
       }
     }
-    if (resolved.length > 0) onImportedMany(resolved, { updated: mode === "update" });
+    if (resolved.length > 0)
+      onImportedMany(resolved, { updated: mode === "update", removedThemes: [] });
     setConflicts(null);
     if (failures.length > 0) setError([error, ...failures].filter(Boolean).join("; "));
     else if (!error) onClose();
@@ -455,6 +457,22 @@ function ThemeImportBody({
 
   return (
     <DialogPanel>
+      <ThemeSearchSection
+        onInstalled={(themes, context) => {
+          onImportedMany(themes, context);
+          onClose();
+        }}
+        signal={signal}
+      />
+
+      <div className="flex items-center gap-3" aria-hidden>
+        <div className="h-px flex-1 bg-border" />
+        <span className="font-chrome text-muted-foreground text-2xs">
+          <T>or import a file</T>
+        </span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+
       {(() => {
         const dropHandlers = {
           onDragEnter: (event: DragEvent<HTMLDivElement>) => {

@@ -114,6 +114,17 @@ export type ThemeSyntax = Readonly<
 >;
 /** Status inks: `ok` for done and additions, `info` for neutral notices; `glow` scales glows (0 to 1.5). */
 export type ThemeSignal = Readonly<{ ok?: string; info?: string; glow?: number }>;
+/** Set only by a registry install, never read from a theme file, so a file cannot claim one. */
+export type ThemeCollectionSource = Readonly<{
+  registry: "open-vsx";
+  extension: string;
+  version: string;
+}>;
+export type ThemeCollection = Readonly<{
+  id: string;
+  label: string;
+  source?: ThemeCollectionSource;
+}>;
 export type ThemeDefinition = Readonly<{
   id: string;
   label: string;
@@ -122,7 +133,7 @@ export type ThemeDefinition = Readonly<{
   variants?: ThemeVariants;
   syntax?: Readonly<Partial<Record<ThemeAppearance, ThemeSyntax>>>;
   signal?: Readonly<Partial<Record<ThemeAppearance, ThemeSignal>>>;
-  collection?: Readonly<{ id: string; label: string }>;
+  collection?: ThemeCollection;
   sidebarArtwork?: boolean;
   managed?: boolean;
   /** Custom styles for web and desktop. */

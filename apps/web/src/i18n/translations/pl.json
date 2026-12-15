@@ -6329,6 +6329,27 @@
   "b493dfbf4be54572": "Nie można pokazać pliku",
   "1526b2291263031f": "Nie można otworzyć linku.",
   "0e9bcadb0926d4dd": "Nie można otworzyć ustawień systemowych.",
+  "c9b1de3fa92aaaaf": "Open VSX wskazał serwer, z którym Noli się nie łączy.",
+  "9e1afc1731ce0be3": "Open VSX jest teraz niedostępny. Spróbuj ponownie za chwilę.",
+  "c2e3c3c3b63ea680": "Open VSX zbyt długo nie odpowiadało.",
+  "4d61476f04edf4a9": "Open VSX zwróciło nieoczekiwanie dużą odpowiedź.",
+  "2e694fc04d46f45a": "Open VSX zwróciło nieczytelną odpowiedź.",
+  "4af9ddcb8e34d86e": "To rozszerzenie motywu jest za duże, aby zaimportować je bezpiecznie.",
+  "d714ff16813afa89": "Ten motyw Open VSX ma nieprawidłową sumę kontrolną.",
+  "5567f39cde88160b": "Ten motyw Open VSX nie przeszedł sprawdzenia integralności.",
+  "4d514e1225a5edba": "Nie udało się otworzyć pakietu rozszerzenia Open VSX.",
+  "f6e00bc2666e728c": "Ten pakiet rozszerzenia zawiera niebezpieczne ścieżki lub wpisy, więc nie został otwarty.",
+  "470973131e369710": "Ten pakiet rozszerzenia rozpakowuje się poza bezpieczny limit importu.",
+  "a70a730797ff0829": "To rozszerzenie Open VSX nie ma czytelnego manifestu.",
+  "fa5e7cd6b78fa81f": "Ten pakiet rozszerzenia nie pasuje do wybranego motywu Open VSX.",
+  "db8f903a7fe7f4bc": "Ten pakiet rozszerzenia nie pasuje do deklarowanej licencji.",
+  "ccf8691533040a26": "To rozszerzenie nie zawiera motywów kolorów. Może to być motyw ikon lub inny rodzaj motywu.",
+  "89d828d37f0323e9": "To rozszerzenie zawiera zbyt wiele motywów kolorystycznych, aby zaimportować je bezpiecznie.",
+  "1e04834c2ea257b5": "Co najmniej jeden motyw kolorystyczny w tym rozszerzeniu nie mógł zostać zaimportowany bezpiecznie.",
+  "a9fea5530c531a91": "Dołączenia motywu zawierają cykl.",
+  "331d927b0401fd43": "Dołączenia motywu są zagnieżdżone zbyt głęboko.",
+  "fecee82bdd64ccc9": "To rozszerzenie odwołuje się do zbyt wielu plików motywów.",
+  "0a95ab6130eec0d6": "To rozszerzenie ma zbyt wiele reguł kolorów składni, aby bezpiecznie je zaimportować.",
   "e6923dd37872e51a": "Szary",
   "f49d6ba6c406a5f7": "Czerwony",
   "0785d19a6f4077ec": "Pomarańczowy",
@@ -20615,6 +20636,7 @@
   "7a0519cb192a9918": "Czytanie…",
   "e84d4d44fc016321": "Upuść pliki .json Noli lub VS Code",
   "d9b33fc9ec6e71e5": "Dodaj motyw",
+  "bd980445dcea2bc1": "albo zaimportuj plik",
   "00980f2deaad3a4c": "JSON motywu",
   "953c4ea38392ee7f": "Już zainstalowane",
   "dd6d9503934ab707": "Zaktualizuj istniejący",
@@ -20625,6 +20647,117 @@
   "b7d70c86cfb1f2b3": ["Użyj trybu ciemnego ", ["label"]],
   "705547f361b619a6": "Używaj tylko w trybie jasnym",
   "a1d31348fd8e97d0": "Używaj tylko w trybie ciemnym",
+  "072c44b1534e2f1d": "Najczęściej pobierane",
+  "dc494c6688b58d18": "Najwyżej oceniane",
+  "c1b811c0d252c23e": "Najnowsze",
+  "905bbf0eeebb73fd": "Najbardziej trafne",
+  "9762cbaa0b29aea6": "Wyszukiwanie w Open VSX nie powiodło się.",
+  "46c7641fd2878de4": [
+    "„",
+    ["name"],
+    "” ma własne warunki licencji. Można instalować tylko motywy na liberalnej licencji open source (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD lub Unlicense)."
+  ],
+  "33bca88f2e98eec1": [
+    "„",
+    ["name"],
+    "” jest na licencji ",
+    ["license"],
+    ". Można instalować tylko motywy na liberalnej licencji open source (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD lub Unlicense)."
+  ],
+  "587359b7e16172c4": [
+    "„",
+    ["name"],
+    "” nie deklaruje licencji. Można instalować tylko motywy na liberalnej licencji open source (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD lub Unlicense)."
+  ],
+  "0dd4b1666157a2cd": "Nie udało się dodać tego motywu.",
+  "693e7e95fa5c8b8a": "Nie udało się odczytać zainstalowanych motywów.",
+  "770931ad78785647": "Twoje zainstalowane motywy zmieniły się, gdy ta aktualizacja była otwarta. Przejrzyj ją ponownie.",
+  "aefee9de33b20e49": "Szukaj motywów w Open VSX",
+  "f9a96943b2430d2b": "Szukaj motywów...",
+  "ac8133513996336f": "Sortuj motywy",
+  "5828ed299c99b791": "Wyszukiwanie motywów...",
+  "60d9d2a6a1cf453a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " motyw znaleziony."],
+        "few": [["count"], " motywy znalezione."],
+        "many": [["count"], " motywów znalezionych."],
+        "other": [["count"], " motywu znalezionego."]
+      }
+    ]
+  ],
+  "7c16da895b8f6c2a": "Zaktualizuj",
+  "00170ec99e166656": "Zainstaluj",
+  "d2a72df6448d8909": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["formatted"], " pobrania"],
+        "many": [["formatted"], " pobrań"],
+        "one": [["formatted"], " pobranie"],
+        "other": [["formatted"], " pobrań"]
+      }
+    ]
+  ],
+  "3d5a80b3632103bb": "Motyw kolorów od społeczności dla Twojego edytora.",
+  "cf01aea9689ac877": ["Zobacz ", ["name"], " w Open VSX"],
+  "800dd951f2554d42": "Własna licencja",
+  "d2b4788dbd6b7c48": "Brak licencji",
+  "79c8d2b2db28672c": ["Nie można zainstalować: ", ["name"]],
+  "7db56829d11fb697": ["Aktualizowanie ", ["name"]],
+  "1edeca56924fd717": ["Instalowanie ", ["name"]],
+  "ea5bf68561e439e3": "Aktualizowanie...",
+  "99e00c68ff416064": "Instalowanie...",
+  "b2fa8f0ed78a0d2f": "Szukaj motywów społeczności",
+  "756a1dc784ba21da": "Znajdź motywy open source z Open VSX.",
+  "d14f980a339f2441": "Popularne",
+  "ca2fbe7d996582c0": "Sortuj",
+  "6fec51ceec4ac4c9": "Wyszukiwanie motywów...",
+  "f55c5e471a4f98e2": "Nie znaleziono motywów",
+  "4ca87c4e87b59c95": [
+    "Zaktualizować „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "df08ac6d73ae1eb0": [
+    "Zastąpić „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”?"
+  ],
+  "7e900316d4f87fda": [
+    "Ponownie instaluje wersję ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Zastępuje zainstalowane warianty, w tym lokalne zmiany, i przywraca usunięte przez Ciebie warianty."
+  ],
+  "bfe81cbdf313eadd": [
+    "Zainstalowana jest wersja ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "; to zainstaluje wersję",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Zastępuje zainstalowane warianty, w tym lokalne zmiany. Usunięte przez Ciebie warianty wrócą, a warianty, których nie ma już w rozszerzeniu, zostaną usunięte."
+  ],
+  "5c0bb07de938bb08": "Masz już motywy w kolekcji o tej nazwie. Instalacja z Open VSX je zastąpi, w tym lokalne zmiany.",
+  "0e4a746700703607": "Zaktualizuj motyw",
+  "8647cea89ab479c9": "Zastąp motywy",
   "ce4436e92abbcc3a": "Warianty motywu jasny i ciemny",
   "55ff2c88b363c8d0": ["Wybierz jasny wariant, opcje: ", ["length"], ", bieżący: ", ["label"]],
   "c9d63f1e7c7749c0": ["Wybierz ciemny wariant, opcje: ", ["length"], ", bieżący: ", ["label"]],
@@ -20682,6 +20815,11 @@
         "other": ["Dodano ", ["count"], " motywów"]
       }
     ]
+  ],
+  "fc77c100bef2e0b3": [
+    "Nie ma już w tym pakiecie: ",
+    ["labels"],
+    ". Wybór motywu wrócił do domyślnego."
   ],
   "abbf63a739dd24f1": ["Dodano ", ["label"]],
   "ca3a38f8ea7c373f": "To teraz Twój jasny motyw.",

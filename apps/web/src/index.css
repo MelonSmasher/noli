@@ -2224,9 +2224,11 @@ body {
   }
 }
 
-/* The open thread and the current settings page carry a lit rule down their leading edge. */
+/* The open thread, the current settings page and an installed Open VSX theme carry a lit rule down
+   their leading edge. */
 [data-sidebar-row][aria-current="page"],
-[data-slot="sidebar-menu-button"][data-active="true"] {
+[data-slot="sidebar-menu-button"][data-active="true"],
+[data-slot="theme-extension-card"][data-installed] {
   box-shadow: inset 2px 0 0 var(--instrument-lit);
 }
 

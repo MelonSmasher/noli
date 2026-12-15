@@ -5634,6 +5634,27 @@
   "b493dfbf4be54572": "Impossible d’afficher le fichier",
   "1526b2291263031f": "Impossible d’ouvrir le lien.",
   "0e9bcadb0926d4dd": "Impossible d’ouvrir les Réglages Système.",
+  "c9b1de3fa92aaaaf": "Open VSX a renvoyé vers un serveur que Noli ne contacte pas.",
+  "9e1afc1731ce0be3": "Open VSX est indisponible pour le moment. Réessayez dans un instant.",
+  "c2e3c3c3b63ea680": "Open VSX a mis trop de temps à répondre.",
+  "4d61476f04edf4a9": "Open VSX a renvoyé une réponse anormalement volumineuse.",
+  "2e694fc04d46f45a": "Open VSX a renvoyé une réponse illisible.",
+  "4af9ddcb8e34d86e": "Cette extension de thème est trop volumineuse pour être importée en toute sécurité.",
+  "d714ff16813afa89": "Ce thème Open VSX a une somme de contrôle non valide.",
+  "5567f39cde88160b": "Ce thème Open VSX a échoué à la vérification d’intégrité.",
+  "4d514e1225a5edba": "Impossible d’ouvrir ce paquet d’extension Open VSX.",
+  "f6e00bc2666e728c": "Ce paquet d’extension contient des chemins ou des entrées non sûrs, il n’a donc pas été ouvert.",
+  "470973131e369710": "Une fois décompressé, ce paquet d’extension dépasse la limite d’import sûre.",
+  "a70a730797ff0829": "Cette extension Open VSX n’a pas de manifeste lisible.",
+  "fa5e7cd6b78fa81f": "Ce paquet d’extension ne correspond pas au thème Open VSX sélectionné.",
+  "db8f903a7fe7f4bc": "Ce paquet d’extension ne correspond pas à la licence annoncée.",
+  "ccf8691533040a26": "Cette extension ne contient aucun thème de couleurs. Il s’agit peut-être d’un thème d’icônes ou d’un autre type de thème.",
+  "89d828d37f0323e9": "Cette extension contient trop de thèmes de couleurs pour être importée en toute sécurité.",
+  "1e04834c2ea257b5": "Un ou plusieurs thèmes de couleurs de cette extension n’ont pas pu être importés en toute sécurité.",
+  "a9fea5530c531a91": "Les inclusions du thème contiennent un cycle.",
+  "331d927b0401fd43": "Les inclusions du thème sont trop imbriquées.",
+  "fecee82bdd64ccc9": "Cette extension référence trop de fichiers de thème.",
+  "0a95ab6130eec0d6": "Cette extension contient trop de règles de couleurs de syntaxe pour être importée en toute sécurité.",
   "e6923dd37872e51a": "Gris",
   "f49d6ba6c406a5f7": "Rouge",
   "0785d19a6f4077ec": "Orange",
@@ -19240,6 +19261,7 @@
   "7a0519cb192a9918": "Lecture…",
   "e84d4d44fc016321": "Déposez des fichiers .json Noli ou VS Code",
   "d9b33fc9ec6e71e5": "Ajouter un thème",
+  "bd980445dcea2bc1": "ou importer un fichier",
   "00980f2deaad3a4c": "JSON du thème",
   "953c4ea38392ee7f": "Déjà installé",
   "dd6d9503934ab707": "Mettre à jour l’existant",
@@ -19250,6 +19272,113 @@
   "b7d70c86cfb1f2b3": ["Utiliser ", ["label"], " en mode sombre"],
   "705547f361b619a6": "Utiliser uniquement pour le mode clair",
   "a1d31348fd8e97d0": "Utiliser uniquement pour le mode sombre",
+  "072c44b1534e2f1d": "Les plus téléchargés",
+  "dc494c6688b58d18": "Les mieux notés",
+  "c1b811c0d252c23e": "Les plus récents",
+  "905bbf0eeebb73fd": "Les plus pertinents",
+  "9762cbaa0b29aea6": "La recherche Open VSX a échoué.",
+  "46c7641fd2878de4": [
+    "« ",
+    ["name"],
+    " » utilise ses propres conditions de licence. Seuls les thèmes sous une licence open source permissive (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD ou Unlicense) peuvent être installés."
+  ],
+  "33bca88f2e98eec1": [
+    "« ",
+    ["name"],
+    " » est sous licence ",
+    ["license"],
+    ". Seuls les thèmes sous une licence open source permissive (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD ou Unlicense) peuvent être installés."
+  ],
+  "587359b7e16172c4": [
+    "« ",
+    ["name"],
+    " » ne déclare aucune licence. Seuls les thèmes sous une licence open source permissive (MIT, Apache-2.0, BSD, ISC, MPL-2.0, CC0, 0BSD ou Unlicense) peuvent être installés."
+  ],
+  "0dd4b1666157a2cd": "Impossible d’ajouter ce thème.",
+  "693e7e95fa5c8b8a": "Impossible de lire les thèmes installés.",
+  "770931ad78785647": "Vos thèmes installés ont changé pendant que cette mise à jour était ouverte. Vérifiez-la à nouveau.",
+  "aefee9de33b20e49": "Rechercher des thèmes Open VSX",
+  "f9a96943b2430d2b": "Rechercher des thèmes...",
+  "ac8133513996336f": "Trier les thèmes",
+  "5828ed299c99b791": "Recherche de thèmes...",
+  "60d9d2a6a1cf453a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " thème trouvé."],
+        "other": [["count"], " thèmes trouvés."]
+      }
+    ]
+  ],
+  "7c16da895b8f6c2a": "Mettre à jour",
+  "00170ec99e166656": "Installer",
+  "d2a72df6448d8909": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " téléchargement"],
+        "other": [["formatted"], " téléchargements"]
+      }
+    ]
+  ],
+  "3d5a80b3632103bb": "Un thème de couleurs communautaire pour votre éditeur.",
+  "cf01aea9689ac877": ["Voir ", ["name"], " sur Open VSX"],
+  "800dd951f2554d42": "Licence propre",
+  "d2b4788dbd6b7c48": "Aucune licence",
+  "79c8d2b2db28672c": ["Impossible d’installer ", ["name"]],
+  "7db56829d11fb697": ["Mise à jour de ", ["name"]],
+  "1edeca56924fd717": ["Installation de ", ["name"]],
+  "ea5bf68561e439e3": "Mise à jour...",
+  "99e00c68ff416064": "Installation...",
+  "b2fa8f0ed78a0d2f": "Rechercher des thèmes communautaires",
+  "756a1dc784ba21da": "Trouvez des thèmes open source sur Open VSX.",
+  "d14f980a339f2441": "Populaires",
+  "ca2fbe7d996582c0": "Trier",
+  "6fec51ceec4ac4c9": "Recherche de thèmes...",
+  "f55c5e471a4f98e2": "Aucun thème trouvé",
+  "4ca87c4e87b59c95": [
+    "Mettre à jour « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » ?"
+  ],
+  "df08ac6d73ae1eb0": [
+    "Remplacer « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » ?"
+  ],
+  "7e900316d4f87fda": [
+    "Ceci réinstalle la version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Les variantes installées sont remplacées, y compris vos modifications locales, et les variantes supprimées reviennent."
+  ],
+  "bfe81cbdf313eadd": [
+    "La version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " est installée ; ceci installe la version",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Les variantes installées sont remplacées, y compris vos modifications locales. Les variantes que vous avez supprimées reviennent, et celles qui ne sont plus dans l’extension sont supprimées."
+  ],
+  "5c0bb07de938bb08": "Vous avez déjà des thèmes dans une collection portant ce nom. Installer depuis Open VSX les remplace, y compris vos modifications locales.",
+  "0e4a746700703607": "Mettre à jour le thème",
+  "8647cea89ab479c9": "Remplacer les thèmes",
   "ce4436e92abbcc3a": "Variantes claire et sombre du thème",
   "55ff2c88b363c8d0": [
     "Choisir la variante claire, ",
@@ -19319,6 +19448,11 @@
         "other": [["count"], " thèmes ajoutés"]
       }
     ]
+  ],
+  "fc77c100bef2e0b3": [
+    "Ne figurent plus dans ce paquet : ",
+    ["labels"],
+    ". Votre sélection de thème est revenue au thème par défaut."
   ],
   "abbf63a739dd24f1": [["label"], " ajouté"],
   "ca3a38f8ea7c373f": "C’est maintenant votre thème clair.",
