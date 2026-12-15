@@ -3,9 +3,11 @@ import {
   AccountId,
   accountInstanceId,
   DEFAULT_SERVER_SETTINGS,
+  FLEET_ACTIVE_DOMAINS,
   FLEET_DEFAULT_GROUP,
   FLEET_GATED_CAPABILITIES,
   FLEET_PORTABLE_SETTINGS,
+  FLEET_SECRETS_DOMAIN,
   type FleetDesiredValue,
   type FleetDomain,
   type FleetEnvelope,
@@ -130,6 +132,47 @@ it.effect("keeps one key per machine across the transports that reach it", () =>
       _tag: "Refused",
       refusal: "key_changed",
     });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("shares every category with a new sync pairing, once, and only after the baseline", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const journal = yield* FleetJournal.FleetJournal;
+    const { sql } = yield* FleetDatabase.FleetDatabase;
+    const grantedFor = (transport: string) =>
+      journal.grants.pipe(
+        Effect.map((grants) =>
+          grants
+            .filter((grant) => grant.peer === transport && grant.granted)
+            .map((grant) => grant.domain)
+            .sort(),
+        ),
+      );
+    // Until Mesh has answered once, no pairing can be told apart from one made before.
+    assert.isFalse(yield* peers.grantNewPairing("server.new"));
+    yield* peers.recordPairingBaseline(["server.old", "controller.chosen"]);
+    assert.isFalse(yield* peers.grantNewPairing("server.old"));
+
+    assert.isTrue(yield* peers.grantNewPairing("server.new"));
+    assert.deepEqual(yield* grantedFor("server.new"), [...FLEET_ACTIVE_DOMAINS].sort());
+    // The same machine dialling in later is that machine, with the same choices.
+    assert.deepEqual(yield* grantedFor("controller.new"), [...FLEET_ACTIVE_DOMAINS].sort());
+    assert.isFalse(yield* peers.grantNewPairing("server.new"));
+
+    // Reached the other way with a choice made, a machine keeps it.
+    yield* sql`
+      INSERT INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+      VALUES ('controller.chosen', ${FLEET_SECRETS_DOMAIN}, 1, 2)
+    `;
+    assert.isFalse(yield* peers.grantNewPairing("server.chosen"));
+    assert.deepEqual(yield* grantedFor("server.chosen"), []);
+
+    // Forgotten both ways, pairing it again is a fresh choice.
+    yield* peers.forgetPairing("server.new", new Set());
+    yield* peers.forgetPairing("controller.new", new Set());
+    assert.deepEqual(yield* grantedFor("server.new"), []);
+    assert.isTrue(yield* peers.grantNewPairing("server.new"));
   }).pipe(Effect.provide(layerFleet(seedOf(1)))),
 );
 
@@ -747,11 +790,11 @@ it.effect(
         assert.deepEqual(
           view.value.grants.filter((grant) => grant.transport === transport),
           [
+            // A sync pairing made after the baseline shares every category.
             { transport, domain: "fleet.policy", granted: true },
-            // Accounts, their sign-ins and usage are shared only by an explicit grant.
-            { transport, domain: "fleet.accounts", granted: false },
-            { transport, domain: "fleet.secrets", granted: false },
-            { transport, domain: "fleet.usage", granted: false },
+            { transport, domain: "fleet.accounts", granted: true },
+            { transport, domain: "fleet.secrets", granted: true },
+            { transport, domain: "fleet.usage", granted: true },
           ],
         );
 

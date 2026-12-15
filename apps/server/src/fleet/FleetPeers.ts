@@ -1,7 +1,10 @@
 import {
+  FLEET_ACTIVE_DOMAINS,
   FLEET_DEFAULT_GROUP,
+  FLEET_POLICY_DOMAIN,
   type FleetBootstrap,
   type FleetRefusal,
+  fleetMachineIdOf,
   fleetMachineTransports,
 } from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
@@ -55,6 +58,26 @@ export class FleetPeers extends Context.Service<
     readonly members: (
       transports: Iterable<string>,
     ) => Effect.Effect<ReadonlyMap<string, FleetJournal.FleetMember>, SqlError.SqlError>;
+    /**
+     * Records the sync pairings Mesh lists the first time it answers, once: they were made before
+     * pairing shared everything, and keep the choices made for them. Until then nothing is granted.
+     */
+    readonly recordPairingBaseline: (
+      transports: ReadonlyArray<string>,
+    ) => Effect.Effect<void, SqlError.SqlError>;
+    /**
+     * After a transport's first admission: a pairing new in that direction shares every category
+     * with a machine nobody has chosen for yet, on each side by its own choice. True when it did.
+     */
+    readonly grantNewPairing: (transport: string) => Effect.Effect<boolean, SqlError.SqlError>;
+    /**
+     * Mesh no longer lists `transport`. Pairing that direction again is new; once the machine is
+     * gone both ways its grants go too, so pairing it again is a fresh choice.
+     */
+    readonly forgetPairing: (
+      transport: string,
+      listed: ReadonlySet<string>,
+    ) => Effect.Effect<void, SqlError.SqlError>;
   }
 >()("noli/fleet/FleetPeers") {}
 
@@ -203,12 +226,97 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const directionOf = (transport: string) =>
+    transport.startsWith("server.") ? "dialed" : "controller_sync";
+
+  const baselineDone = sql<{ readonly done: number }>`
+    SELECT EXISTS (SELECT 1 FROM fleet_state WHERE key = 'pairing-baseline') AS done
+  `.pipe(Effect.map((rows) => rows[0]?.done === 1));
+
+  const recordPairingBaseline: FleetPeers["Service"]["recordPairingBaseline"] = Effect.fn(
+    "FleetPeers.recordPairingBaseline",
+  )(function* (transports) {
+    if (yield* NodeSqliteClient.readOnly(baselineDone)) return;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        for (const transport of transports) {
+          const machine = fleetMachineIdOf(transport);
+          if (machine === undefined) continue;
+          yield* sql`
+            INSERT OR IGNORE INTO known_machines (machine_id, direction)
+            VALUES (${machine}, ${directionOf(transport)})
+          `;
+        }
+        yield* sql`INSERT OR IGNORE INTO fleet_state (key, value) VALUES ('pairing-baseline', '1')`;
+      }),
+    );
+  });
+
+  const grantNewPairing: FleetPeers["Service"]["grantNewPairing"] = Effect.fn(
+    "FleetPeers.grantNewPairing",
+  )(function* (transport) {
+    const machine = fleetMachineIdOf(transport);
+    if (machine === undefined) return false;
+    return yield* sql.withTransaction(
+      Effect.gen(function* () {
+        if (!(yield* baselineDone)) return false;
+        const inserted = yield* sql<{ readonly machine_id: string }>`
+          INSERT INTO known_machines (machine_id, direction)
+          VALUES (${machine}, ${directionOf(transport)})
+          ON CONFLICT DO NOTHING RETURNING machine_id
+        `;
+        if (inserted.length === 0) return false;
+        const transports = fleetMachineTransports(transport);
+        // A machine reached the other way already has choices; the default Settings grant every
+        // member receives is not one.
+        const [chosen] = yield* sql<{ readonly chosen: number }>`
+          SELECT EXISTS (
+            SELECT 1 FROM domain_grants WHERE peer IN ${sql.in(transports)}
+              AND (domain <> ${FLEET_POLICY_DOMAIN} OR revoked_ms IS NOT NULL)
+          ) AS chosen
+        `;
+        if (chosen?.chosen === 1) return false;
+        const nowMs = yield* Clock.currentTimeMillis;
+        for (const peer of transports) {
+          for (const domain of FLEET_ACTIVE_DOMAINS) {
+            yield* sql`
+              INSERT OR IGNORE INTO domain_grants (peer, domain, granted_ms, revoked_ms)
+              VALUES (${peer}, ${domain}, ${nowMs}, NULL)
+            `;
+          }
+        }
+        return true;
+      }),
+    );
+  });
+
+  const forgetPairing: FleetPeers["Service"]["forgetPairing"] = Effect.fn(
+    "FleetPeers.forgetPairing",
+  )(function* (transport, listed) {
+    const machine = fleetMachineIdOf(transport);
+    if (machine === undefined) return;
+    const transports = fleetMachineTransports(transport);
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        yield* sql`
+          DELETE FROM known_machines
+          WHERE machine_id = ${machine} AND direction = ${directionOf(transport)}
+        `;
+        if (transports.some((other) => listed.has(other))) return;
+        yield* sql`DELETE FROM domain_grants WHERE peer IN ${sql.in(transports)}`;
+      }),
+    );
+  });
+
   return FleetPeers.of({
     bootstrap: joinedGroup.pipe(Effect.map((group) => ({ publicKey: ownKey, group }))),
     admit,
     approveKey,
     pins,
     members,
+    recordPairingBaseline,
+    grantNewPairing,
+    forgetPairing,
   });
 });
 

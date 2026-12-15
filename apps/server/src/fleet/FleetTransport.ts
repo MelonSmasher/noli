@@ -29,6 +29,13 @@ export interface FleetTransportPeers {
   }>;
   /** Controllers that dial this machine and hold `control_fleet_sync` here. */
   readonly controllers: ReadonlyArray<{ readonly controllerId: string; readonly name: string }>;
+  /**
+   * Whether Mesh answered. An unavailable helper lists nothing, which says nothing about what
+   * is paired; absent means available.
+   */
+  readonly available?: boolean;
+  /** Every controller paired here, whatever its access: one lowered to control is not forgotten. */
+  readonly pairedControllers?: ReadonlyArray<string>;
 }
 
 export class FleetTransportError extends Schema.TaggedError<FleetTransportError>()(
@@ -80,9 +87,12 @@ export const peersOf = (status: MeshStatus): FleetTransportPeers => ({
   controllers: status.controllers
     .filter((controller) => controller.role === "control_fleet_sync")
     .map((controller) => ({ controllerId: controller.controllerId, name: controller.name })),
+  available: status.available,
+  pairedControllers: status.controllers.map((controller) => controller.controllerId),
 });
 
 export const samePeers = (a: FleetTransportPeers, b: FleetTransportPeers) =>
+  (a.available ?? true) === (b.available ?? true) &&
   a.servers.length === b.servers.length &&
   a.controllers.length === b.controllers.length &&
   a.servers.every(
@@ -92,7 +102,8 @@ export const samePeers = (a: FleetTransportPeers, b: FleetTransportPeers) =>
   ) &&
   a.controllers.every(
     (controller, index) => controller.controllerId === b.controllers[index]?.controllerId,
-  );
+  ) &&
+  (a.pairedControllers ?? []).join("\u0000") === (b.pairedControllers ?? []).join("\u0000");
 
 const encodeRequest = Schema.encodeSync(Schema.fromJsonString(FleetReplicaRequest));
 

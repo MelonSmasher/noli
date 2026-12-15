@@ -23,6 +23,7 @@ import {
   type ServerSettings,
   decodeFleetPolicyValue,
   fleetOperationCapabilities,
+  fleetMachineIdOf,
   fleetMachineTransports,
   fleetPeerProblemExcludes,
 } from "@noli/contracts";
@@ -335,11 +336,19 @@ const make = Effect.gen(function* () {
         name: controller.name,
       });
     }
+    // An unavailable helper lists nothing; only an answer says what is still paired.
+    const answered = current.available !== false;
+    if (answered) yield* peers.recordPairingBaseline([...listed.keys()]);
+    const stillPaired = new Set(current.pairedControllers ?? []);
     for (const [key, state] of states) {
       if (listed.has(key)) continue;
       states.delete(key);
       yield* policy.advertise(key, []);
       if (state.watcher !== undefined) yield* Fiber.interrupt(state.watcher);
+      // A controller lowered to control keeps its choices for when it syncs again.
+      const lowered =
+        state.direction === "controller" && stillPaired.has(fleetMachineIdOf(key) ?? "");
+      if (answered && !lowered) yield* peers.forgetPairing(key, new Set(listed.keys()));
     }
     for (const [key, peer] of listed) {
       const state = states.get(key);
@@ -398,7 +407,10 @@ const make = Effect.gen(function* () {
       return false;
     }
     state.problem = null;
+    // Answering the bootstrap shows the server lets this machine sync: a new pairing shares all.
+    const granted = yield* peers.grantNewPairing(state.transport);
     yield* refreshMembership(admission.group);
+    if (granted) yield* bumpView;
     // Fails closed: a peer that does not answer the probe exactly gets nothing.
     const probe = yield* post(state, { policy_capabilities: 1 }, FRAME_TIMEOUT);
     if (probe === undefined || !("policy_capabilities" in probe)) {
@@ -619,8 +631,13 @@ const make = Effect.gen(function* () {
           return { refused: admission.refusal };
         }
         if (state !== undefined) state.problem = null;
+        const granted = yield* peers.grantNewPairing(peer).pipe(Effect.orDie);
         yield* refreshMembership(admission.group).pipe(Effect.orDie);
         yield* publishStatus;
+        if (granted) {
+          yield* bumpView;
+          yield* wake;
+        }
         return { bootstrap: yield* peers.bootstrap };
       }
       const authority = yield* policy.authority;

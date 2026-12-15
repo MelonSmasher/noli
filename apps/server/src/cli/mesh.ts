@@ -168,6 +168,10 @@ const decisionCommand = (name: string, description: string, op: "pair_confirm" |
     ),
   );
 
+/** What a new sync pairing shares, said wherever one is made. */
+export const FLEET_SYNC_SHARES =
+  "It will share settings, accounts, sign-ins and usage with this machine once it syncs. Turn any of them off with `noli mesh share`.";
+
 /** The role `mesh approve` grants, or why the flags conflict. */
 export const approvalRole = (flags: {
   readonly fleetSync: boolean;
@@ -186,7 +190,7 @@ const approveCommand = Command.make("approve", {
   requestId: requestIdArgument,
   fleetSync: Flag.Boolean("fleet-sync").pipe(
     Flag.withDescription(
-      "Also let it sync with this machine. Only for a server on your tailnet, never a phone.",
+      "Also let it sync with this machine, sharing settings, accounts, sign-ins and usage. Only for your own server, never a phone.",
     ),
     Flag.withDefault(false),
   ),
@@ -207,7 +211,12 @@ const approveCommand = Command.make("approve", {
       MeshControl.approvePairing(control, flags.requestId, role).pipe(
         Effect.andThen(control.status),
       ),
-    ).pipe(Effect.flatMap((status) => printStatus(status, false)));
+    ).pipe(
+      Effect.tap(() =>
+        role === "control_fleet_sync" ? Console.log(FLEET_SYNC_SHARES) : Effect.void,
+      ),
+      Effect.flatMap((status) => printStatus(status, false)),
+    );
   }),
 );
 
@@ -299,7 +308,7 @@ const accessCommand = Command.make("access", {
   ),
   fleetSync: Flag.Boolean("fleet-sync").pipe(
     Flag.withDescription(
-      "Full control, and it may sync with this machine. Only for a server on your tailnet.",
+      "Full control, and it may sync with this machine, sharing settings, accounts, sign-ins and usage. Only for your own server.",
     ),
     Flag.withDefault(false),
   ),
@@ -320,7 +329,12 @@ const accessCommand = Command.make("access", {
       MeshControl.setControllerRole(control, flags.controllerId, role).pipe(
         Effect.andThen(control.status),
       ),
-    ).pipe(Effect.flatMap((status) => printStatus(status, false)));
+    ).pipe(
+      Effect.tap(() =>
+        role === "control_fleet_sync" ? Console.log(FLEET_SYNC_SHARES) : Effect.void,
+      ),
+      Effect.flatMap((status) => printStatus(status, false)),
+    );
   }),
 );
 
