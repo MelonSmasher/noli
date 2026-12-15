@@ -9418,7 +9418,7 @@
   "3a046338454e5d36": "Pliki",
   "45968526e8d37a62": "Ta prośba wygasła. Sparuj ponownie z drugiego komputera.",
   "ea98a12c39166c5e": "Pełna kontrola i udostępnianie",
-  "9c880b904a6ab2f3": "Może używać tej maszyny, a obie mogą udostępniać sobie ustawienia, konta, logowania i użycie. Każda z tych rzeczy jest udostępniana, gdy włączą ją obie maszyny.",
+  "8a28989701ea1059": "Może używać tej maszyny, a obie udostępniają sobie ustawienia, konta, logowania i użycie, gdy się zsynchronizuje. Każde z nich możesz później wyłączyć w Ustawienia → Środowiska.",
   "b6148e17248a68bd": "Pełna kontrola",
   "748e1a2fc5857569": "Może używać tej maszyny. Nic nie jest udostępniane. Możesz to później zmienić w ustawieniach.",
   "161e6289c701ee68": "Tylko czat",
@@ -9859,13 +9859,15 @@
   "f28a71884ef49005": "Przywracanie…",
   "cba77c4627facf1f": "Miesięczna cena planu",
   "0f90fd428e5949d9": "Ile ten plan kosztuje miesięcznie. Rejestr porównuje to z kosztem tur konta według cen API. Pozostaw puste, aby pominąć.",
+  "0f31682a17c49180": [["used"], "% w użyciu"],
+  "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
+  "30813c599d67ccde": ["Wykorzystano ", ["amount"]],
+  "1169b596fdf97219": ["Limit ", ["amount"]],
   "a4be8d28bf20e685": "Nie podano czasu",
   "fe02cd6c19f0cab2": ["Nieaktualne · ostatnio zgłoszono ", ["ago"]],
   "b91945e0d4b3865b": ["Zgłoszono ", ["ago"]],
   "51b7a4502718bb66": "Bez limitu",
   "617bae43fefce648": ["Pozostało ", ["amount"]],
-  "30813c599d67ccde": ["Wykorzystano ", ["amount"]],
-  "1169b596fdf97219": ["Limit ", ["amount"]],
   "e42fd25c651cf773": "Wyłączone",
   "ef16db3f2d70ff0e": "Nie podano kwoty",
   "450109362c117f68": "Środki u dostawcy",
@@ -10318,6 +10320,7 @@
   "4545020c43b6a859": "Model wątku",
   "19358e0c4f16936c": "Domyślny model planowania",
   "efdd1c54c4d6766b": "Dotyczy wszystkich wątków w tym środowisku.",
+  "95fcf13ff18f4fd5": "Wybór modeli jest wyłączony",
   "809ef971b9fb3c98": "To zadanie może pójść lepiej, jeśli najpierw powstanie plan",
   "05a33932f3a110d5": "Najpierw plan uruchamia je od nowa: najpierw planuje, potem wdraża plan.",
   "428abe4fb2b23e86": "Najpierw plan",
@@ -10896,7 +10899,6 @@
       }
     ]
   ],
-  "95fcf13ff18f4fd5": "Wybór modeli jest wyłączony",
   "35a1dee7fb2b21b7": "Wybiera model i wysiłek dla tego zadania",
   "3c51037d13118ac9": [
     "Otwórz konfigurację dostawcy, aby zainstalować ",
@@ -11379,7 +11381,6 @@
   "4dd4656ecbf1e048": "Skonfiguruj",
   "f70dcd91536eb023": "Okno kontekstu",
   "000eb0d8ff801e9b": "Kontekst",
-  "0f31682a17c49180": [["used"], "% w użyciu"],
   "dd447f5d45485234": [["usedTokens"], " tokenów w użyciu"],
   "a082cfba804653ff": ["Kontekst: ", ["used"], "% w użyciu"],
   "c881c77ced4aa81e": ["Kontekst: ", ["usedTokens"], " tokenów w użyciu"],
@@ -12137,6 +12138,7 @@
   "a43cf2a1a5360b1d": ["Żaden pull request nie pasuje do ", ["query"], "."],
   "44de1e00d6788061": "Nie znaleziono pull requestów w tym repozytorium.",
   "3dfea5720723bed0": "Nie udało się wznowić wątku.",
+  "6526628c1a28d2a6": "Wersja robocza zmieniła się podczas przygotowywania tej wiadomości. Przejrzyj ją i wyślij ponownie.",
   "6d933a30db34b594": "Adnotacja dołączona do wersji roboczej",
   "e6df81b10404ce9e": "Wysyłanie jest teraz niedostępne. Zakończ bieżącą akcję i wyślij.",
   "02da35530eecabd3": "Trwa jeszcze wysyłanie Twojej poprzedniej wiadomości.",
@@ -12166,7 +12168,6 @@
   "e18c29458a24c692": "Wiadomość w kolejce nie może przejść do czatu bocznego. Usuń /side lub /btw, aby ją zapisać.",
   "7d90f8c7db46c3e9": "Najpierw wybierz projekt",
   "b9d6cc05ed639b3c": "Ta wersja robocza nie wskazuje już dostępnego projektu.",
-  "6526628c1a28d2a6": "Wersja robocza zmieniła się podczas przygotowywania tej wiadomości. Przejrzyj ją i wyślij ponownie.",
   "513b28420718a6d7": "Wybierz gałąź bazową przed wysłaniem w trybie nowego worktree.",
   "6a9c2e98a1163321": "Ponów albo usuń nieudane przesyłania przed wysłaniem.",
   "71ee8b6390cd3633": "Wyślij ponownie, gdy będzie gotowe.",
@@ -12250,9 +12251,9 @@
       }
     ]
   ],
+  "f7f2709e6c390635": "Nie udało się przełączyć komputera",
   "c9cebcbb002b8170": "Zachowaj załączniki na tym komputerze",
   "57c5c4fe882f1167": "Usuń załączniki przed wyborem automatycznego routingu, a potem załącz je na wybranym komputerze.",
-  "f7f2709e6c390635": "Nie udało się przełączyć komputera",
   "1d682d16a7fd7437": "Ten projekt nie jest już dostępny.",
   "36a3e7febd54104c": "Sprawdzanie komputerów…",
   "74030afb758bbdd2": "Automatyczne balansowanie niedostępne",
@@ -16059,6 +16060,22 @@
   "18040c4f55f3b533": "Wersja",
   "fd1d2853467e6195": "Kopiuj wersję",
   "1fe342e49df05a88": "Odnawiane przez tę maszynę",
+  "3360e93d34097e31": "Odnawia ją inna maszyna, ale ta maszyna nie udostępnia jej logowań. Włącz dla niej logowania w Ustawienia → Środowiska.",
+  "f6c02051e86f35c6": [
+    "Odnawia ",
+    ["machine"],
+    ", ale ta maszyna nie udostępnia jej logowań. Włącz logowania dla ",
+    ["machine"],
+    " w Ustawienia → Środowiska."
+  ],
+  "156d87c27614dded": "Odnawia inna maszyna, która nie udostępnia logowań tej maszynie. Włącz tam logowania dla tej maszyny.",
+  "6c376f2a1bbe634b": [
+    "Odnawia ",
+    ["machine"],
+    ", która nie udostępnia logowań tej maszynie. Włącz logowania dla tej maszyny na ",
+    ["machine"],
+    "."
+  ],
   "d2b0ce576386fa3e": "Odnawiane przez inną maszynę",
   "4e83c936f219a88e": ["Odnawiane przez ", ["machine"]],
   "f76b74a6db9e2f23": "Gotowe",
@@ -17713,6 +17730,28 @@
   "25a4a012dd886310": "Ta nazwa jest już używana powyżej.",
   "00d8e3b4b0df9b81": "Wpisz wartość lub ją usuń.",
   "5528dc2da8d80128": "Sekret",
+  "0e09a48199bf0d36": "Sterowanie",
+  "35f02a53788ecdf6": "Ustawienia",
+  "8f1721de25c5a7fa": "Konta",
+  "1ab3295eb2283176": "Logowania",
+  "ff5e36a7fa5e0fc0": "Użycie",
+  "a7888426084597b0": "Członkowie",
+  "bebc3b5acc41eed1": "Umiejętności",
+  "b683c1e8a6562f46": "ta maszyna jej używa",
+  "e05f1472577dbd7f": "używa tej maszyny",
+  "665d95ff331f2d2c": "używają siebie nawzajem",
+  "a08f6feff1a19f25": "udostępniane w obie strony",
+  "4851e8add0733728": "czeka, aż tamta maszyna to włączy",
+  "fa38515d53cd87ce": "wyłączone na tej maszynie",
+  "a15d94848f85a51f": "jeszcze nie sprawdzone",
+  "10a3acc22dd84f6a": "osiągana przez inną maszynę",
+  "5ce92b62e608d2df": "w obie strony",
+  "8fbbe9da5ce8326e": "czeka na tamtą",
+  "344735fb135e4fd5": "wyłączone tutaj",
+  "2de3011408c1188e": "przez inną maszynę",
+  "5e4bf0ddab4480a4": "Warstwa mapy Mesh",
+  "56aa6afba18d342f": ["Mapa Mesh widziana z ", ["machine"], ", ", ["layer"], ": ", ["links"]],
+  "f981bbbe8048c0db": "brak połączeń",
   "0884cb572e2ae0e6": "Ten serwer nie wpuszcza już tego urządzenia. Sparuj je ponownie.",
   "a5e6f7fdded34621": ["Aktualizowanie do Noli ", ["version"], "…"],
   "fbccdd822aec5d43": [
@@ -17737,6 +17776,11 @@
   "1e67486d5c74281b": "Pomocnik Noli Mesh nie działa na tym komputerze.",
   "2b488db0ae3a6b39": "Jedyny sposób, w jaki ta aplikacja łączy się z innym komputerem. Dopóki nie sparujesz, nic nie jest osiągalne.",
   "688280f8a1e75025": "Wyłącz",
+  "9514de6fddf774ac": "Mapa Mesh",
+  "4c33da007087d05a": "Co widzi ta maszyna: kto może używać kogo i jak płynie każdy rodzaj udostępniania.",
+  "8baa7c0942029540": "Używa też tej maszyny, z pełną kontrolą i udostępnianiem.",
+  "ff83c15042757a57": "Używa też tej maszyny, z pełną kontrolą.",
+  "2c7ce00e5a0ef36d": "Używa też tej maszyny, tylko do czatu.",
   "22ead0e4af301600": "Pełna kontrola. Może używać tej maszyny.",
   "29d200ff8c731c05": "Tylko czat. Bez terminali, plików, podglądów i SSH na tej maszynie.",
   "90cf510e0f6a16f2": "Ustawienia",
@@ -17748,7 +17792,15 @@
   "5c8d06e35dc84672": "Użycie",
   "90f735d9b5e6a8de": "Tokeny i koszty każdej tury, bez promptów i odpowiedzi.",
   "4d3f4841355b39a1": "Udostępniaj konta i ustawienia",
+  "283395ed33f697dd": "Wszystko jest udostępniane w obie strony.",
   "ed81b09955e87868": ["Oczekiwanie, aż tamta maszyna też włączy: ", ["domains"], "."],
+  "0f4abab3bc197401": [
+    "Rozwiązanie: na ",
+    ["machine"],
+    " włącz je dla ",
+    ["thisMachine"],
+    " w Ustawienia → Środowiska albo uruchom:"
+  ],
   "3f06553ad50ef5c2": "To urządzenie nie może zmienić tego, co jest udostępniane.",
   "c0eaa784499b3bef": "Udostępnianie nie zostało zmienione. Spróbuj ponownie.",
   "cf6dd5eb5d624b4b": "Mikrofony, preferowane najpierw",
@@ -19373,7 +19425,7 @@
   "d797fbfe831c7e34": "Otwórz wszystkie środowiska",
   "f8b3f2e302dc515d": "Zakres środowisk",
   "6cecf6b05caea42f": "Brak środowisk",
-  "51bac5d7ec223674": "Wszystkie środowiska",
+  "a08f0c505329b6d9": "Wszystkie moje maszyny",
   "6a89b55580e58502": "Szukaj środowisk",
   "70443e30b2fc80c8": "Zakres checkoutów",
   "123cfce37039602e": "Niedostępny checkout",
@@ -19381,7 +19433,7 @@
   "acceecbca182eb36": "Szukaj checkoutów",
   "5e169fb3b957638c": "Zakres projektów",
   "3a062e698b951ddc": "Niedostępny projekt",
-  "4621c679ba854397": [
+  "d6ab64907062ccce": [
     {
       "t": "span",
       "i": 1,
@@ -19404,7 +19456,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "na"
+          "c": "tylko na"
         },
         {
           "i": 6,
@@ -19428,7 +19480,7 @@
       ]
     }
   ],
-  "351f6930c132a3fc": [
+  "290d60799ae68844": [
     {
       "t": "span",
       "i": 1,
@@ -19451,7 +19503,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "na"
+          "c": "tylko na"
         },
         {
           "i": 6,
@@ -21834,7 +21886,6 @@
   ],
   "1ce8ed8a85af072d": ["Wykorzystano ", ["used"], "% · okna zostało ", ["timeLeft"], "%"],
   "6977df3fb154ad9c": ["Zostało ", ["remaining"], "% · okna zostało ", ["timeLeft"], "%"],
-  "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
   "8916271b7399914a": ["Resetuje się ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Resetuje się ", ["resetsAt"]],
   "c517732cc9303a51": "Używanie…",
@@ -21984,6 +22035,7 @@
     "Liczone raz w środowiskach współdzielących katalog transkrypcji: ",
     ["sources"]
   ],
+  "51bac5d7ec223674": "Wszystkie środowiska",
   "5758f87ffa26c1a3": [
     [
       "count",

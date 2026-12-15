@@ -8518,7 +8518,7 @@
   "3a046338454e5d36": "Fichiers",
   "45968526e8d37a62": "Cette demande a expiré. Relancez l’appairage depuis l’autre machine.",
   "ea98a12c39166c5e": "Contrôle total et partage",
-  "9c880b904a6ab2f3": "Il peut utiliser cette machine, et les deux peuvent partager réglages, comptes, connexions et utilisation. Chaque élément est partagé une fois activé sur les deux machines.",
+  "8a28989701ea1059": "Il peut utiliser cette machine, et les deux partagent réglages, comptes, connexions et utilisation dès qu'il se synchronise. Désactivez-en un plus tard dans Paramètres → Environnements.",
   "b6148e17248a68bd": "Contrôle total",
   "748e1a2fc5857569": "Il peut utiliser cette machine. Rien n’est partagé. Vous pourrez modifier ce choix plus tard dans les réglages.",
   "161e6289c701ee68": "Chat seul",
@@ -8966,13 +8966,15 @@
   "f28a71884ef49005": "Retour à la version précédente…",
   "cba77c4627facf1f": "Prix mensuel du forfait",
   "0f90fd428e5949d9": "Ce que coûte ce forfait chaque mois. Le registre le compare au coût des tours du compte aux prix de l’API. Laissez vide pour ignorer.",
+  "0f31682a17c49180": [["used"], " % utilisé"],
+  "b7d2b3e87fd73e81": [["remaining"], " % restant"],
+  "30813c599d67ccde": ["Utilisé ", ["amount"]],
+  "1169b596fdf97219": ["Limite ", ["amount"]],
   "a4be8d28bf20e685": "Heure non communiquée",
   "fe02cd6c19f0cab2": ["Obsolète · dernier relevé ", ["ago"]],
   "b91945e0d4b3865b": ["Relevé ", ["ago"]],
   "51b7a4502718bb66": "Illimité",
   "617bae43fefce648": [["amount"], " restants"],
-  "30813c599d67ccde": ["Utilisé ", ["amount"]],
-  "1169b596fdf97219": ["Limite ", ["amount"]],
   "e42fd25c651cf773": "Désactivé",
   "ef16db3f2d70ff0e": "Montant non communiqué",
   "450109362c117f68": "Crédits du fournisseur",
@@ -9421,6 +9423,7 @@
   "4545020c43b6a859": "Modèle du fil",
   "19358e0c4f16936c": "Modèle de planification par défaut",
   "efdd1c54c4d6766b": "S’applique à toutes les discussions de cet environnement.",
+  "95fcf13ff18f4fd5": "Le sélecteur de modèle est désactivé",
   "809ef971b9fb3c98": "Cette tâche gagnerait sans doute à être planifiée d'abord",
   "05a33932f3a110d5": "Planifier d'abord la relance : elle planifie, puis met en œuvre le plan.",
   "428abe4fb2b23e86": "Planifier d'abord",
@@ -9986,7 +9989,6 @@
       }
     ]
   ],
-  "95fcf13ff18f4fd5": "Le sélecteur de modèle est désactivé",
   "35a1dee7fb2b21b7": "Choisit un modèle et un effort pour cette tâche",
   "3c51037d13118ac9": [
     "Ouvrez la configuration du fournisseur pour installer ",
@@ -10471,7 +10473,6 @@
   "4dd4656ecbf1e048": "Configurer",
   "f70dcd91536eb023": "Fenêtre de contexte",
   "000eb0d8ff801e9b": "Contexte",
-  "0f31682a17c49180": [["used"], " % utilisé"],
   "dd447f5d45485234": [["usedTokens"], " tokens utilisés"],
   "a082cfba804653ff": ["Contexte : ", ["used"], " % utilisé"],
   "c881c77ced4aa81e": ["Contexte : ", ["usedTokens"], " tokens utilisés"],
@@ -11208,6 +11209,7 @@
   "a43cf2a1a5360b1d": ["Aucune pull request ne correspond à ", ["query"], "."],
   "44de1e00d6788061": "Aucune pull request trouvée dans ce dépôt.",
   "3dfea5720723bed0": "Impossible de reprendre le fil.",
+  "6526628c1a28d2a6": "Le brouillon a changé pendant la préparation de ce message. Relisez-le et renvoyez-le.",
   "6d933a30db34b594": "Annotation jointe au brouillon",
   "e6df81b10404ce9e": "L’envoi est indisponible pour le moment. Terminez l’action en cours, puis envoyez.",
   "02da35530eecabd3": "Envoi de votre message précédent en cours.",
@@ -11237,7 +11239,6 @@
   "e18c29458a24c692": "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez /side ou /btw pour l’enregistrer.",
   "7d90f8c7db46c3e9": "Choisissez d’abord un projet",
   "b9d6cc05ed639b3c": "Ce brouillon ne renvoie plus à un projet disponible.",
-  "6526628c1a28d2a6": "Le brouillon a changé pendant la préparation de ce message. Relisez-le et renvoyez-le.",
   "513b28420718a6d7": "Sélectionnez une branche de base avant d’envoyer en mode Nouveau worktree.",
   "6a9c2e98a1163321": "Relancez ou retirez les envois en échec avant d’envoyer.",
   "71ee8b6390cd3633": "Renvoyez quand ce sera prêt.",
@@ -11311,9 +11312,9 @@
       }
     ]
   ],
+  "f7f2709e6c390635": "Impossible de changer de machine",
   "c9cebcbb002b8170": "Garder les pièces jointes sur cette machine",
   "57c5c4fe882f1167": "Retirez les pièces jointes avant de choisir le routage automatique, puis joignez-les sur la machine sélectionnée.",
-  "f7f2709e6c390635": "Impossible de changer de machine",
   "1d682d16a7fd7437": "Ce projet n’est plus disponible.",
   "36a3e7febd54104c": "Vérification des machines…",
   "74030afb758bbdd2": "Répartition automatique indisponible",
@@ -14816,6 +14817,22 @@
   "18040c4f55f3b533": "Version",
   "fd1d2853467e6195": "Copier la version",
   "1fe342e49df05a88": "Renouvelé par cette machine",
+  "3360e93d34097e31": "Renouvelé par une autre machine, mais cette machine ne partage pas les connexions avec elle. Activez les connexions pour elle dans Paramètres → Environnements.",
+  "f6c02051e86f35c6": [
+    "Renouvelé par ",
+    ["machine"],
+    ", mais cette machine ne partage pas les connexions avec elle. Activez les connexions pour ",
+    ["machine"],
+    " dans Paramètres → Environnements."
+  ],
+  "156d87c27614dded": "Renouvelé par une autre machine qui ne partage pas les connexions avec celle-ci. Activez-y les connexions pour cette machine.",
+  "6c376f2a1bbe634b": [
+    "Renouvelé par ",
+    ["machine"],
+    ", qui ne partage pas les connexions avec cette machine. Activez les connexions pour cette machine sur ",
+    ["machine"],
+    "."
+  ],
   "d2b0ce576386fa3e": "Renouvelé par une autre machine",
   "4e83c936f219a88e": ["Renouvelé par ", ["machine"]],
   "f76b74a6db9e2f23": "Prêt",
@@ -16391,6 +16408,28 @@
   "25a4a012dd886310": "Ce nom est déjà utilisé plus haut.",
   "00d8e3b4b0df9b81": "Saisissez une valeur ou retirez-la.",
   "5528dc2da8d80128": "Secret",
+  "0e09a48199bf0d36": "Contrôle",
+  "35f02a53788ecdf6": "Réglages",
+  "8f1721de25c5a7fa": "Comptes",
+  "1ab3295eb2283176": "Connexions",
+  "ff5e36a7fa5e0fc0": "Utilisation",
+  "a7888426084597b0": "Membres",
+  "bebc3b5acc41eed1": "Skills",
+  "b683c1e8a6562f46": "cette machine l'utilise",
+  "e05f1472577dbd7f": "elle utilise cette machine",
+  "665d95ff331f2d2c": "elles s'utilisent mutuellement",
+  "a08f6feff1a19f25": "partagé dans les deux sens",
+  "4851e8add0733728": "en attente que l'autre machine l'active",
+  "fa38515d53cd87ce": "désactivé sur cette machine",
+  "a15d94848f85a51f": "pas encore vérifié",
+  "10a3acc22dd84f6a": "atteinte via une autre machine",
+  "5ce92b62e608d2df": "dans les deux sens",
+  "8fbbe9da5ce8326e": "en attente de l'autre",
+  "344735fb135e4fd5": "désactivé ici",
+  "2de3011408c1188e": "via une autre machine",
+  "5e4bf0ddab4480a4": "Couche de la carte Mesh",
+  "56aa6afba18d342f": ["Carte Mesh vue depuis ", ["machine"], ", ", ["layer"], " : ", ["links"]],
+  "f981bbbe8048c0db": "aucun lien",
   "0884cb572e2ae0e6": "Ce serveur n’accepte plus cet appareil. Appairez-le à nouveau.",
   "a5e6f7fdded34621": ["Mise à jour vers Noli ", ["version"], "…"],
   "fbccdd822aec5d43": [
@@ -16415,6 +16454,11 @@
   "1e67486d5c74281b": "L’assistant Noli Mesh n’est pas en cours d’exécution sur cette machine.",
   "2b488db0ae3a6b39": "Le seul moyen pour cette app de joindre une autre machine. Rien n’est joignable tant que vous n’avez pas appairé.",
   "688280f8a1e75025": "Désactiver",
+  "9514de6fddf774ac": "Carte Mesh",
+  "4c33da007087d05a": "Ce que voit cette machine : qui peut utiliser qui, et comment circule chaque type de partage.",
+  "8baa7c0942029540": "Elle utilise aussi cette machine, avec contrôle total et partage.",
+  "ff83c15042757a57": "Elle utilise aussi cette machine, avec contrôle total.",
+  "2c7ce00e5a0ef36d": "Elle utilise aussi cette machine, pour discuter uniquement.",
   "22ead0e4af301600": "Contrôle total. Il peut utiliser cette machine.",
   "29d200ff8c731c05": "Chat seul. Pas de terminaux, de fichiers, d’aperçus ni de SSH sur cette machine.",
   "90cf510e0f6a16f2": "Réglages",
@@ -16426,7 +16470,15 @@
   "5c8d06e35dc84672": "Utilisation",
   "90f735d9b5e6a8de": "Tokens et coûts de chaque tour, sans les prompts ni les réponses.",
   "4d3f4841355b39a1": "Partager comptes et réglages",
+  "283395ed33f697dd": "Tout est partagé dans les deux sens.",
   "ed81b09955e87868": ["En attente que cette machine active aussi ", ["domains"], "."],
+  "0f4abab3bc197401": [
+    "Solution : sur ",
+    ["machine"],
+    ", activez-les pour ",
+    ["thisMachine"],
+    " dans Paramètres → Environnements, ou exécutez :"
+  ],
   "3f06553ad50ef5c2": "Cet appareil ne peut pas modifier ce qui est partagé.",
   "c0eaa784499b3bef": "Le partage n'a pas changé. Réessayez.",
   "cf6dd5eb5d624b4b": "Microphones, par ordre de préférence",
@@ -18043,7 +18095,7 @@
   "d797fbfe831c7e34": "Ouvrir tous les environnements",
   "f8b3f2e302dc515d": "Portée des environnements",
   "6cecf6b05caea42f": "Aucun environnement",
-  "51bac5d7ec223674": "Tous les environnements",
+  "a08f0c505329b6d9": "Toutes mes machines",
   "6a89b55580e58502": "Rechercher des environnements",
   "70443e30b2fc80c8": "Portée des checkouts",
   "123cfce37039602e": "Checkout indisponible",
@@ -18051,7 +18103,7 @@
   "acceecbca182eb36": "Rechercher des checkouts",
   "5e169fb3b957638c": "Portée des projets",
   "3a062e698b951ddc": "Projet indisponible",
-  "4621c679ba854397": [
+  "d6ab64907062ccce": [
     {
       "t": "span",
       "i": 1,
@@ -18074,7 +18126,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "sur"
+          "c": "seulement sur"
         },
         {
           "i": 6,
@@ -18098,7 +18150,7 @@
       ]
     }
   ],
-  "351f6930c132a3fc": [
+  "290d60799ae68844": [
     {
       "t": "span",
       "i": 1,
@@ -18121,7 +18173,7 @@
         {
           "t": "span",
           "i": 5,
-          "c": "sur"
+          "c": "seulement sur"
         },
         {
           "i": 6,
@@ -20379,7 +20431,6 @@
   ],
   "1ce8ed8a85af072d": [["used"], " % utilisé · ", ["timeLeft"], " % de la fenêtre restant"],
   "6977df3fb154ad9c": [["remaining"], " % restant · ", ["timeLeft"], " % de la fenêtre restant"],
-  "b7d2b3e87fd73e81": [["remaining"], " % restant"],
   "8916271b7399914a": ["Réinitialisation ", ["resetsAt"], " · ", ["resetsIn"]],
   "655e5ff47f47156c": ["Réinitialisation ", ["resetsAt"]],
   "c517732cc9303a51": "Utilisation…",
@@ -20532,6 +20583,7 @@
     "Compté une seule fois pour les environnements qui partagent un répertoire de transcriptions : ",
     ["sources"]
   ],
+  "51bac5d7ec223674": "Tous les environnements",
   "5758f87ffa26c1a3": [
     [
       "count",
