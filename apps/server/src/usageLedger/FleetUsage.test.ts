@@ -208,7 +208,7 @@ const recordTurn = (
 const overview = (machine: Machine) =>
   Effect.gen(function* () {
     const usage = yield* LedgerUsage.make;
-    return yield* usage.overview({ period: "365d", groupBy: "machine", bucket: "day" });
+    return yield* usage.overview({ period: "365d", groupBy: "machine", bucket: "day" }, "fleet");
   }).pipe(Effect.provide(machine.base), Effect.provide(ServerSettings.layerTest()));
 
 const turnsByMachine = (result: FleetUsageOverview) =>

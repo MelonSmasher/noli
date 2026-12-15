@@ -209,7 +209,9 @@ const grantUsageAccess = (
         providerInstances: Object.fromEntries(
           Object.entries(settings.providerInstances).map(([id, instance]) => [
             id,
-            { enabled: true, usageAccess: "allowed", ...instance },
+            instance?.usageAccess === undefined
+              ? { enabled: true, usageAccess: "allowed", ...instance }
+              : instance,
           ]),
         ),
       };
@@ -224,7 +226,7 @@ const withDefaultInstances = <S extends { readonly providerInstances: object }>(
     ...Object.fromEntries(
       drivers.map((driver) => [
         ProviderInstanceId.make(driver),
-        { driver: ProviderDriverKind.make(driver) },
+        { driver: ProviderDriverKind.make(driver), usageAccess: "allowed" },
       ]),
     ),
     ...settings.providerInstances,

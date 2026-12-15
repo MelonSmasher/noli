@@ -1,6 +1,6 @@
 import {
   type EnvironmentId,
-  type ProviderInstanceId,
+  ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
   type ServerConfigStreamEvent,
@@ -9,7 +9,7 @@ import {
   type ServerLifecycleWelcomePayload,
   type ServerProviderWorkspaceSnapshot,
   applyWorkflowRunsUpdate,
-  resolveProviderInstanceEnabled,
+  resolveProviderInstanceEnabledFor,
   shouldRecommendDatabaseCompaction,
   USAGE_CONTRACT_VERSION,
   UsageSummary,
@@ -993,7 +993,7 @@ export function createServerEnvironmentAtoms<R, E>(
         Object.entries(instances)
           .map(([id, instance]) => [
             id,
-            resolveProviderInstanceEnabled(instance),
+            resolveProviderInstanceEnabledFor(ProviderInstanceId.make(id), instance),
             instance.usageAccess,
           ])
           .sort(([a], [b]) => String(a).localeCompare(String(b))),

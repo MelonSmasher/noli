@@ -37,6 +37,7 @@ import {
   useState,
 } from "react";
 
+import { CreditBalances } from "../../usageLedger/CreditBalances";
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -661,6 +662,63 @@ function PoolWindowRow({
   );
 }
 
+function PoolCreditsRow({
+  accounts,
+  now,
+  activeColumn,
+}: {
+  readonly accounts: LimitPool["accounts"];
+  readonly now: number;
+  readonly activeColumn: number | null;
+}) {
+  const gt = useGT();
+  const labels = new Set(
+    accounts.flatMap(({ limits }) => limits.credits?.map((credit) => credit.label) ?? []),
+  );
+  if (labels.size === 0) return null;
+  const sharedLabel = labels.size === 1 ? labels.values().next().value : undefined;
+  return (
+    <div
+      role="row"
+      className="flex flex-col border-b border-border @3xl/limits:col-span-full @3xl/limits:grid @3xl/limits:grid-cols-subgrid"
+    >
+      <div
+        role="rowheader"
+        className="flex items-center bg-card px-2 py-1.5 text-base font-semibold text-foreground @3xl/limits:bg-transparent @3xl/limits:px-3.5 @3xl/limits:text-sm"
+      >
+        {sharedLabel ?? gt`Provider credits`}
+      </div>
+      <div role="cell" className="hidden @3xl/limits:block" />
+      {accounts.map((account, position) => {
+        const credits = account.limits.credits;
+        return (
+          <div
+            key={account.key}
+            role="cell"
+            data-active={activeColumn === position ? "" : undefined}
+            className={cn(
+              "min-w-0 px-2 py-3 wrap-anywhere @3xl/limits:px-3",
+              ACTIVE,
+              !credits?.length && "hidden @3xl/limits:block",
+            )}
+          >
+            {credits?.length ? (
+              <>
+                <AccountName
+                  account={account}
+                  className="mb-1.5 block text-sm font-medium @3xl/limits:hidden"
+                />
+                <CreditBalances credits={credits} now={now} inTable sharedLabel={sharedLabel} />
+              </>
+            ) : null}
+          </div>
+        );
+      })}
+      <div role="cell" className="hidden @3xl/limits:block" />
+    </div>
+  );
+}
+
 function PoolGrid({
   pool,
   windows,
@@ -721,6 +779,7 @@ function PoolGrid({
           />
         );
       })}
+      <PoolCreditsRow accounts={pool.accounts} now={now} activeColumn={activeColumn} />
     </div>
   );
 }
