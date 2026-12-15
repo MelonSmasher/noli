@@ -47,7 +47,8 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.threadReferencesStatus]: (input) => threadReferences.status(input),
     [WS_METHODS.fleetSetGrant]: (input) => fleetSync.setGrant(input),
     [WS_METHODS.fleetResolveConflict]: (input) => fleetSync.resolveConflict(input),
-    [WS_METHODS.fleetApproveKey]: ({ transport }) => fleetSync.approveKey(transport),
+    [WS_METHODS.fleetApproveKey]: ({ transport, pendingAuthor }) =>
+      fleetSync.approveKey(transport, pendingAuthor),
     [WS_METHODS.fleetSetScope]: (input) =>
       serverSettings.getSettings.pipe(
         Effect.tapError((cause) =>

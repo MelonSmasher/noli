@@ -1,4 +1,9 @@
-import { FLEET_DEFAULT_GROUP, type FleetBootstrap, type FleetRefusal } from "@noli/contracts";
+import {
+  FLEET_DEFAULT_GROUP,
+  type FleetBootstrap,
+  type FleetRefusal,
+  fleetMachineTransports,
+} from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -37,8 +42,14 @@ export class FleetPeers extends Context.Service<
       transport: string,
       bootstrap: FleetBootstrap,
     ) => Effect.Effect<FleetAdmission, SqlError.SqlError>;
-    /** Local administrators only: accepts the key a peer presented after its pin. */
-    readonly approveKey: (transport: string) => Effect.Effect<boolean, SqlError.SqlError>;
+    /**
+     * Local administrators only: accepts the key a peer presented after its pin, for every
+     * transport of that machine. With `pendingAuthor`, only the key the approver was shown.
+     */
+    readonly approveKey: (
+      transport: string,
+      pendingAuthor?: string,
+    ) => Effect.Effect<boolean, SqlError.SqlError>;
     readonly pins: Effect.Effect<ReadonlyMap<string, FleetPin>, SqlError.SqlError>;
     /** Members for these transports: pinned, with no unapproved key change. */
     readonly members: (
@@ -78,24 +89,44 @@ const make = Effect.gen(function* () {
       if (member === undefined || member.author === identity.author) {
         return { _tag: "Refused", refusal: "invalid" } as const;
       }
-      const [pinned] = yield* sql<{
-        readonly public_key: string;
-        readonly pending_key: string | null;
-      }>`
-      SELECT public_key, pending_key FROM peers WHERE transport = ${transport}
-    `;
-      if (pinned === undefined) {
-        const nowMs = yield* Clock.currentTimeMillis;
-        yield* sql`
-        INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
-        VALUES (${transport}, ${bootstrap.publicKey}, NULL, ${nowMs})
-      `;
-      } else if (pinned.public_key !== bootstrap.publicKey) {
-        if (pinned.pending_key !== bootstrap.publicKey) {
-          yield* sql`UPDATE peers SET pending_key = ${bootstrap.publicKey} WHERE transport = ${transport}`;
-        }
-        return { _tag: "Refused", refusal: "key_changed" } as const;
-      }
+      // One check-and-pin, so two transports of one machine admitted at once agree on its key.
+      const changed = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [pinned] = yield* sql<{
+            readonly public_key: string;
+            readonly pending_key: string | null;
+          }>`
+            SELECT public_key, pending_key FROM peers WHERE transport = ${transport}
+          `;
+          if (pinned === undefined) {
+            // The machine's other transport already pinned its key: a different one waits here.
+            const siblings = fleetMachineTransports(transport).filter(
+              (other) => other !== transport,
+            );
+            const [sibling] =
+              siblings.length === 0
+                ? []
+                : yield* sql<{ readonly public_key: string }>`
+                    SELECT public_key FROM peers
+                    WHERE transport IN ${sql.in(siblings)} AND public_key <> ${bootstrap.publicKey}
+                    ORDER BY pinned_ms DESC, transport LIMIT 1
+                  `;
+            const nowMs = yield* Clock.currentTimeMillis;
+            yield* sql`
+              INSERT INTO peers (transport, public_key, pending_key, pinned_ms)
+              VALUES (${transport}, ${sibling?.public_key ?? bootstrap.publicKey},
+                ${sibling === undefined ? null : bootstrap.publicKey}, ${nowMs})
+            `;
+            return sibling !== undefined;
+          }
+          if (pinned.public_key === bootstrap.publicKey) return false;
+          if (pinned.pending_key !== bootstrap.publicKey) {
+            yield* sql`UPDATE peers SET pending_key = ${bootstrap.publicKey} WHERE transport = ${transport}`;
+          }
+          return true;
+        }),
+      );
+      if (changed) return { _tag: "Refused", refusal: "key_changed" } as const;
       const local = yield* joinedGroup;
       if (local !== null && bootstrap.group !== null && local !== bootstrap.group) {
         return { _tag: "Refused", refusal: "group_mismatch" } as const;
@@ -105,14 +136,29 @@ const make = Effect.gen(function* () {
   );
 
   const approveKey: FleetPeers["Service"]["approveKey"] = Effect.fn("FleetPeers.approveKey")(
-    function* (transport) {
-      const nowMs = yield* Clock.currentTimeMillis;
-      const updated = yield* sql<{ readonly transport: string }>`
-        UPDATE peers SET public_key = pending_key, pending_key = NULL, pinned_ms = ${nowMs}
-        WHERE transport = ${transport} AND pending_key IS NOT NULL
-        RETURNING transport
-      `;
-      return updated.length > 0;
+    function* (transport, pendingAuthor) {
+      return yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [row] = yield* sql<{ readonly pending_key: string }>`
+            SELECT pending_key FROM peers WHERE transport = ${transport} AND pending_key IS NOT NULL
+          `;
+          if (row === undefined) return false;
+          // `admit` may have replaced the waiting key since the approver saw it.
+          const waiting = FleetJournal.fleetMember(
+            transport,
+            Buffer.from(row.pending_key, "base64"),
+          );
+          if (pendingAuthor !== undefined && waiting?.author !== pendingAuthor) return false;
+          // One key per machine: every transport takes it, and only a matching wait clears.
+          const nowMs = yield* Clock.currentTimeMillis;
+          yield* sql`
+            UPDATE peers SET public_key = ${row.pending_key}, pinned_ms = ${nowMs},
+              pending_key = CASE WHEN pending_key = ${row.pending_key} THEN NULL ELSE pending_key END
+            WHERE transport IN ${sql.in(fleetMachineTransports(transport))}
+          `;
+          return true;
+        }),
+      );
     },
   );
 

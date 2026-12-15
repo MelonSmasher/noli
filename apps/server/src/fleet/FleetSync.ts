@@ -23,6 +23,7 @@ import {
   type ServerSettings,
   decodeFleetPolicyValue,
   fleetOperationCapabilities,
+  fleetMachineTransports,
   fleetPeerProblemExcludes,
 } from "@noli/contracts";
 import * as Exit from "effect/Exit";
@@ -93,7 +94,10 @@ export class FleetSync extends Context.Service<
     /** Pushes the whole view on each change: status, grants, conflicts and machine-only settings. */
     readonly view: Stream.Stream<FleetView>;
     /** Local administrators only: accepts a peer's changed key, then syncs. */
-    readonly approveKey: (transport: string) => Effect.Effect<void, FleetRpcError>;
+    readonly approveKey: (
+      transport: string,
+      pendingAuthor?: string,
+    ) => Effect.Effect<void, FleetRpcError>;
     /** Local administrators only. */
     readonly setGrant: (input: FleetSetGrantInput) => Effect.Effect<void, FleetRpcError>;
     readonly resolveConflict: (
@@ -786,11 +790,16 @@ const make = Effect.gen(function* () {
     statusChanges: SubscriptionRef.changes(statusRef),
     view,
     serve,
-    approveKey: Effect.fn("FleetSync.approveKey")(function* (peer) {
-      if (!(yield* peers.approveKey(peer)))
+    approveKey: Effect.fn("FleetSync.approveKey")(function* (peer, pendingAuthor) {
+      if (!(yield* peers.approveKey(peer, pendingAuthor)))
         return yield* new FleetRpcError({ reason: "unknown_peer" });
       const state = states.get(peer);
       if (state !== undefined) state.problem = null;
+      // The approved key is the machine's: its other transport may wait on the same change.
+      for (const transport of fleetMachineTransports(peer)) {
+        const sibling = states.get(transport);
+        if (sibling?.problem === "key_changed") sibling.problem = null;
+      }
       // Members first, as everywhere a problem clears: the status must not count it before them.
       // If they cannot be read, the approval stands and the next exchange publishes both.
       yield* refreshMembership().pipe(

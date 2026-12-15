@@ -255,18 +255,23 @@ const make = Effect.gen(function* () {
     names: ReadonlyMap<string, string>,
     granted: (transport: string, domain: FleetDomain) => boolean,
   ): FleetMembersStatement => {
-    const members: Array<FleetMembersEntry> = [];
+    // A machine reached both ways is one entry: its key, with what either transport grants.
+    const byKey = new Map<string, FleetMembersEntry>();
     for (const member of paired.values()) {
-      const domains = FLEET_ACTIVE_DOMAINS.filter((domain) =>
-        granted(member.transport, domain),
+      const publicKey = Buffer.from(member.publicKey.bytes).toString("base64");
+      const previous = byKey.get(publicKey);
+      const domains = FLEET_ACTIVE_DOMAINS.filter(
+        (domain) =>
+          granted(member.transport, domain) || previous?.domains.includes(domain) === true,
       ) as FleetMembersEntry["domains"];
       if (domains.length === 0) continue;
-      members.push({
-        publicKey: Buffer.from(member.publicKey.bytes).toString("base64"),
-        name: truncateName(names.get(member.transport) ?? ""),
+      byKey.set(publicKey, {
+        publicKey,
+        name: previous?.name || truncateName(names.get(member.transport) ?? ""),
         domains,
       });
     }
+    const members = [...byKey.values()];
     members.sort((a, b) => (a.publicKey < b.publicKey ? -1 : a.publicKey > b.publicKey ? 1 : 0));
     return {
       members: members.slice(0, FLEET_MEMBERS_MAX),

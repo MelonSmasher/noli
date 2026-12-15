@@ -256,6 +256,8 @@ const make = Effect.gen(function* () {
   const resealedSinceStart = yield* Ref.make(false);
   // Whose sign-ins counted at the last apply, so a machine joining again seals again.
   const lastAuthorised = yield* Ref.make<ReadonlySet<string>>(new Set());
+  // Whether this start's signed vetoes were checked against the grants they follow.
+  const vetoesReconciled = yield* Ref.make(false);
   const changes = yield* PubSub.unbounded<FleetSecretChange>();
   const inVault = Effect.provideService(ServerSecretStore.ServerSecretStore, vault);
   // A head marked done with nothing received (a build that could not open it) is opened again
@@ -959,6 +961,9 @@ const make = Effect.gen(function* () {
         if (total > 0 || keyed || joined || !(yield* Ref.get(resealedSinceStart))) {
           if (yield* resealLocked) yield* Ref.set(resealedSinceStart, true);
         }
+        if (!(yield* Ref.get(vetoesReconciled)) && (yield* reconcileVetoesLocked)) {
+          yield* Ref.set(vetoesReconciled, true);
+        }
         yield* installPending;
         return total;
       }),
@@ -1012,33 +1017,56 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** Signs the veto or its lift where it changed; false when signing must wait. */
+  const setGrantLocked = Effect.fnUntraced(function* (peer: string, granted: boolean) {
+    const authority = yield* policy.authority;
+    const member = authority.members.get(peer);
+    if (member === undefined || !(yield* shareable(authority))) return false;
+    const key = `grant.${member.author}`;
+    // The latest this machine signed, applied or not, so a restart never signs it twice.
+    const [last] = yield* sql<{ readonly payload_json: string }>`
+      SELECT payload_json FROM ops
+      WHERE domain = ${FLEET_SECRETS_DOMAIN} AND author = ${me}
+        AND group_id = ${authority.group} AND key = ${key}
+      ORDER BY seq DESC LIMIT 1
+    `;
+    const previous =
+      last === undefined
+        ? undefined
+        : parseStored<{ readonly granted: boolean }>(last.payload_json).granted;
+    // Without an earlier veto a grant changes nothing anywhere.
+    if (previous === granted || (previous === undefined && granted)) return true;
+    yield* append(authority, { kind: "grant", instanceId: member.author, granted });
+    yield* resealLocked;
+    return true;
+  });
+
   const setGrant: FleetSecretSync["Service"]["setGrant"] = Effect.fn("FleetSecretSync.setGrant")(
     function* (peer, granted) {
-      yield* lock.withPermits(1)(
-        Effect.gen(function* () {
-          const authority = yield* policy.authority;
-          const member = authority.members.get(peer);
-          if (member === undefined || !(yield* shareable(authority))) return;
-          const key = `grant.${member.author}`;
-          // The latest this machine signed, applied or not, so a restart never signs it twice.
-          const [last] = yield* sql<{ readonly payload_json: string }>`
-            SELECT payload_json FROM ops
-            WHERE domain = ${FLEET_SECRETS_DOMAIN} AND author = ${me}
-              AND group_id = ${authority.group} AND key = ${key}
-            ORDER BY seq DESC LIMIT 1
-          `;
-          const previous =
-            last === undefined
-              ? undefined
-              : parseStored<{ readonly granted: boolean }>(last.payload_json).granted;
-          // Without an earlier veto a grant changes nothing anywhere.
-          if (previous === granted || (previous === undefined && granted)) return;
-          yield* append(authority, { kind: "grant", instanceId: member.author, granted });
-          yield* resealLocked;
-        }),
-      );
+      yield* lock.withPermits(1)(setGrantLocked(peer, granted));
     },
   );
+
+  /**
+   * Brings each signed veto in line with the machine's explicit sign-ins choice, as grants made
+   * per transport could leave one behind. A machine nobody chose for is left alone: a missing row
+   * never signs anything. False while signing must wait.
+   */
+  const reconcileVetoesLocked = Effect.gen(function* () {
+    const authority = yield* policy.authority;
+    if (!(yield* shareable(authority))) return false;
+    const transports = [...authority.members.keys()];
+    if (transports.length === 0) return true;
+    const choices = yield* sql<{ readonly peer: string; readonly granted: number }>`
+      SELECT peer, revoked_ms IS NULL AS granted FROM domain_grants
+      WHERE domain = ${FLEET_SECRETS_DOMAIN} AND peer IN ${sql.in(transports)}
+    `;
+    let settled = true;
+    for (const choice of choices) {
+      if (!(yield* setGrantLocked(choice.peer, choice.granted === 1))) settled = false;
+    }
+    return settled;
+  });
 
   const leases: FleetSecretSync["Service"]["leases"] = Effect.gen(function* () {
     const authority = yield* policy.authority;

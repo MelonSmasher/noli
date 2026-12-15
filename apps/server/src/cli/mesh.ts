@@ -9,6 +9,7 @@ import {
   type FleetView,
   type MeshControllerRole,
   type MeshError,
+  fleetMachineTransports,
   fleetPeerProblemExcludes,
   meshOffersFleetSync,
 } from "@noli/contracts";
@@ -426,21 +427,29 @@ export interface ShareMachine {
   readonly transport: string;
 }
 
-/** Paired machines as `mesh status` lists them: the ones this machine uses, then the others. */
+/**
+ * Paired machines as `mesh status` lists them: the ones this machine uses, then the others. A
+ * machine paired both ways is listed once, under the transport this machine dials.
+ */
 export const shareCandidates = (
   status: Pick<MeshControl.HelperStatus, "servers" | "controllers">,
-): ReadonlyArray<ShareMachine> => [
-  ...status.servers.map((server) => ({
-    name: server.name,
-    id: server.instance_id,
-    transport: `server.${server.instance_id}`,
-  })),
-  ...status.controllers.map((controller) => ({
-    name: controller.name,
-    id: controller.controller_id,
-    transport: `controller.${controller.controller_id}`,
-  })),
-];
+): ReadonlyArray<ShareMachine> => {
+  const servers = new Set(status.servers.map((server) => server.instance_id));
+  return [
+    ...status.servers.map((server) => ({
+      name: server.name,
+      id: server.instance_id,
+      transport: `server.${server.instance_id}`,
+    })),
+    ...status.controllers
+      .filter((controller) => !servers.has(controller.controller_id))
+      .map((controller) => ({
+        name: controller.name,
+        id: controller.controller_id,
+        transport: `controller.${controller.controller_id}`,
+      })),
+  ];
+};
 
 /** The machine named, or the only one whose id starts with `query`; otherwise why not. */
 export const resolveShareMachine = (
@@ -540,9 +549,14 @@ const shareCommand = Command.make("share", {
           if ("problem" in machine) {
             return yield* new CliError.UserError({ cause: machine, userMessage: machine.problem });
           }
-          const peer = view.status.peers.find(
-            (candidate) => candidate.transport === machine.transport,
+          // Either transport of a machine paired both ways carries its one set of grants.
+          const syncs = (candidate: (typeof view.status.peers)[number]) =>
+            candidate.author !== null &&
+            (candidate.problem === null || !fleetPeerProblemExcludes(candidate.problem));
+          const reachable = fleetMachineTransports(machine.transport).flatMap(
+            (transport) => view.status.peers.find((peer) => peer.transport === transport) ?? [],
           );
+          const peer = reachable.find(syncs) ?? reachable[0];
           if (
             peer === undefined ||
             view.status.group === null ||
@@ -559,11 +573,11 @@ const shareCommand = Command.make("share", {
           for (const grant of grants) {
             yield* client.fleet.setGrant({
               headers: {},
-              payload: { transport: machine.transport, ...grant },
+              payload: { transport: peer.transport, ...grant },
             });
           }
           return formatSharing(
-            machine,
+            { ...machine, transport: peer.transport },
             grants.length === 0 ? view : yield* client.fleet.view({ headers: {} }),
             grants.map((grant) => grant.domain),
           );

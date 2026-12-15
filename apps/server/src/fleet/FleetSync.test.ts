@@ -105,6 +105,34 @@ it.effect("pins a peer's first key and refuses a changed one until it is approve
   }).pipe(Effect.provide(layerFleet(seedOf(1)))),
 );
 
+it.effect("keeps one key per machine across the transports that reach it", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    yield* peers.admit("server.m", { publicKey: keyOf(5), group: null });
+    // The same machine dialling in with another key gets nothing until a local approval.
+    const other = yield* peers.admit("controller.m", { publicKey: keyOf(6), group: null });
+    assert.deepEqual(other, { _tag: "Refused", refusal: "key_changed" });
+    assert.strictEqual((yield* peers.members(["server.m", "controller.m"])).size, 1);
+    const same = yield* peers.admit("controller.n", { publicKey: keyOf(7), group: null });
+    assert.strictEqual(same._tag, "Admitted");
+
+    // Approval names the key the approver saw; a different one waiting is refused.
+    const shown = (yield* peers.pins).get("controller.m")?.pendingAuthor;
+    assert.isDefined(shown);
+    assert.isFalse(yield* peers.approveKey("controller.m", "someone-else"));
+    assert.isTrue(yield* peers.approveKey("controller.m", shown));
+    // The approved key is the machine's: the transport that kept the old one now waits.
+    assert.deepEqual(yield* peers.admit("controller.m", { publicKey: keyOf(6), group: null }), {
+      _tag: "Admitted",
+      group: FLEET_DEFAULT_GROUP,
+    });
+    assert.deepEqual(yield* peers.admit("server.m", { publicKey: keyOf(5), group: null }), {
+      _tag: "Refused",
+      refusal: "key_changed",
+    });
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
 it.effect("adopts the local group, else the peer's, and refuses two different groups", () =>
   Effect.gen(function* () {
     const peers = yield* FleetPeers.FleetPeers;
