@@ -24,6 +24,8 @@ import * as ThreadTitleLinks from "../../apps/server/src/textGeneration/ThreadTi
 import * as SourceControlProviderRegistry from "../../apps/server/src/sourceControl/SourceControlProviderRegistry.ts";
 import * as SourceControlBuiltInDrivers from "../../apps/server/src/sourceControl/builtInDrivers.ts";
 import * as ForgeProfiles from "../../apps/server/src/forge/ForgeProfiles.ts";
+import * as AccountResolverTestkit from "../../apps/server/src/routing/AccountResolver.testkit.ts";
+import * as ServerSecretStore from "../../apps/server/src/auth/ServerSecretStore.ts";
 import * as ServerSettings from "../../apps/server/src/serverSettings.ts";
 import * as VcsProcess from "../../apps/server/src/vcs/VcsProcess.ts";
 import * as VcsDriverRegistry from "../../apps/server/src/vcs/VcsDriverRegistry.ts";
@@ -159,6 +161,8 @@ await Effect.runPromise(
         SourceControlProviderRegistry.layer.pipe(
           Layer.provide(SourceControlBuiltInDrivers.layer),
           Layer.provide(ForgeProfiles.layerProjectLookupNone),
+          Layer.provide(AccountResolverTestkit.layerAccounts()),
+          Layer.provide(ServerSecretStore.layer),
           Layer.provide(pathManagedToolStore),
           Layer.provide(FeatureFlags.layer),
           Layer.provide(ServerSettings.layerTest()),

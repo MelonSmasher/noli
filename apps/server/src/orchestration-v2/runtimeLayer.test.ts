@@ -14,7 +14,6 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as SecretResolver from "../secrets/SecretResolver.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as ForgeProfiles from "../forge/ForgeProfiles.ts";
-import * as ServerSourceControlHost from "../sourceControl/ServerSourceControlHost.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as WorkflowAgentThreads from "../workflows/WorkflowAgentThreads.ts";
@@ -204,9 +203,10 @@ const layerVcsDriverRegistryTest = VcsDriverRegistry.layer.pipe(
 const layerSourceControlProviderRegistryTest = SourceControlProviderRegistry.layer.pipe(
   Layer.provide(SourceControlBuiltInDrivers.layer),
   Layer.provide(ForgeProfiles.layerProjectLookupNone),
+  Layer.provide(AccountResolverTestkit.layerAccounts()),
+  Layer.provide(ServerSecretStore.layer),
   // The forge CLIs the drivers run are managed tools.
   Layer.provide(layerManagedToolsTest()),
-  Layer.provide(ServerSourceControlHost.layer),
   Layer.provide(layerVcsDriverRegistryTest),
   Layer.provide(layerVcsProcess),
   Layer.provide(layerGitVcsDriverTest),
