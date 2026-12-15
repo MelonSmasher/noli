@@ -600,9 +600,11 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "status-bar",
     title: msg("Status bar"),
-    to: "/settings/chat",
+    to: "/settings/labs",
     searchTerms: [
-      msg("bottom bar footer status working timer clock model effort context window tokens meter"),
+      msg(
+        "beta bottom bar footer status working timer clock model effort context window tokens meter",
+      ),
     ],
   },
   {
