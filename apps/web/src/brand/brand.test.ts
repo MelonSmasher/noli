@@ -1,6 +1,15 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads the boot splash markup the dot mark is copied into.
+import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, BRAILLE_DOTS, brailleDots, brailleSvg } from "./braille";
+import {
+  BRAILLE_CELL,
+  BRAILLE_DOTS,
+  ICON_DOT_RADIUS,
+  brailleDots,
+  brailleFrameSvg,
+  brailleSvg,
+} from "./braille";
 import {
   EFFORT_FILL,
   EFFORT_RAINBOW_COLORS,
@@ -11,7 +20,21 @@ import {
   effortRankForLevels,
   effortRankForName,
 } from "./effort";
-import { SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
+import { DOT_MARK } from "./dotMark";
+import { IDLE_PAIR, STATUS_GLYPHS, TOOL_GLYPHS } from "./glyphs";
+import {
+  EFFORT_METER_PATTERNS,
+  diffStatSplit,
+  effortMeterStep,
+  meterLitColumns,
+  meterMarkColumn,
+  meterShareColumns,
+  sparklineBucket,
+  sparklineColumnCount,
+  sparklineLevels,
+  sparklinePeriods,
+} from "./meter";
+import { SPINNER_FRAMES, SPINNER_FRAME_MS, TRAIL_PATH } from "./spinner";
 import { svgMarkup, type SvgNode } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
 
@@ -74,15 +97,51 @@ describe("braille cell", () => {
 });
 
 describe("spinner", () => {
-  it("cycles ten distinct six-dot frames of three or four dots in 800ms", () => {
-    expect(SPINNER_FRAMES).toHaveLength(10);
-    expect(new Set(SPINNER_FRAMES).size).toBe(10);
-    for (const frame of SPINNER_FRAMES) {
-      const dots = brailleDots(frame).map((dot) => dot.dot);
-      expect(dots.every((dot) => dot <= 6)).toBe(true);
-      expect([3, 4]).toContain(dots.length);
+  it("walks a head and two fading dots clockwise round the cell's eight dots in 800ms", () => {
+    expect(new Set(TRAIL_PATH).size).toBe(8);
+    expect(SPINNER_FRAMES).toHaveLength(8);
+    expect(SPINNER_FRAMES[0]).toEqual([
+      { dot: 1, opacity: 1 },
+      { dot: 2, opacity: 0.55 },
+      { dot: 3, opacity: 0.22 },
+    ]);
+    expect(SPINNER_FRAMES.map((frame) => frame[0]!.dot)).toEqual([...TRAIL_PATH]);
+    // Each step moves the head to a dot beside the last one, round the outside of the cell.
+    for (const [index, dot] of TRAIL_PATH.entries()) {
+      const next = TRAIL_PATH[(index + 1) % TRAIL_PATH.length]!;
+      const [a, b] = [BRAILLE_DOTS[slot(dot)]!, BRAILLE_DOTS[slot(next)]!];
+      expect(Math.abs(a.cx - b.cx) + Math.abs(a.cy - b.cy)).toBeLessThanOrEqual(5);
     }
     expect(SPINNER_FRAMES.length * SPINNER_FRAME_MS).toBe(800);
+  });
+
+  it("writes per-dot alpha only for the dimmed trail", () => {
+    expect(svgMarkup(brailleFrameSvg(SPINNER_FRAMES[0]!))).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 18"><circle cx="2.5" cy="3" r="1.35"/><circle cx="2.5" cy="7" r="1.35" fill-opacity="0.55"/><circle cx="2.5" cy="11" r="1.35" fill-opacity="0.22"/></svg>',
+    );
+  });
+});
+
+describe("status glyphs", () => {
+  it("gives every status a distinct shape that no tool letter repeats", () => {
+    const { snoozed: _sameShapeDimmed, ...distinct } = STATUS_GLYPHS;
+    const shapes = Object.values(distinct);
+    expect(new Set(shapes).size).toBe(shapes.length);
+    for (const letter of Object.values(TOOL_GLYPHS)) expect(shapes).not.toContain(letter);
+    for (const pattern of [...shapes, ...Object.values(TOOL_GLYPHS)]) brailleDots(pattern);
+  });
+
+  it("rests on the wordmark's trail pair, the far dot smaller and dimmer", () => {
+    expect(IDLE_PAIR.map(({ dot }) => dot)).toEqual([2, 5]);
+    const [far, near] = IDLE_PAIR;
+    expect(far!.scale).toBeLessThan(near!.scale);
+    expect(far!.opacity).toBeLessThan(near!.opacity);
+  });
+
+  it("draws icon dots large enough to read but clear of their neighbours", () => {
+    const rowGap = BRAILLE_CELL.rows[1] - BRAILLE_CELL.rows[0];
+    expect(ICON_DOT_RADIUS).toBeGreaterThan(BRAILLE_CELL.radius);
+    expect(ICON_DOT_RADIUS * 2).toBeLessThan(rowGap);
   });
 });
 
@@ -150,5 +209,71 @@ describe("effort brain", () => {
     for (const sparkle of EFFORT_SPARKLES)
       expect<readonly string[]>(EFFORT_RAINBOW_COLORS).toContain(sparkle.stillColor);
     expect(EFFORT_TWINKLE.keyframes[0]).toEqual({ ...EFFORT_TWINKLE.keyframes.at(-1)!, offset: 0 });
+  });
+});
+
+describe("dot mark", () => {
+  it("is drawn identically by the boot splash, which cannot import it", () => {
+    const html = NodeFS.readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+    for (const path of [DOT_MARK.far, DOT_MARK.near, DOT_MARK.body])
+      expect(html).toContain(`d="${path}"`);
+    expect(html).toContain(`viewBox="${DOT_MARK.viewBox}"`);
+  });
+});
+
+describe("braille meter", () => {
+  it("lights one column for any use and leaves the last dark short of full", () => {
+    expect([0, 0.1, 1.5, 50, 98.5, 99.9, 100, 140].map((v) => meterLitColumns(v, 32))).toEqual([
+      0, 1, 1, 16, 31, 31, 32, 32,
+    ]);
+    expect(meterLitColumns(Number.NaN, 32)).toBe(0);
+  });
+
+  it("puts the mark in the column holding its percent, inside the row", () => {
+    expect([0, 80, 99.9, 100].map((v) => meterMarkColumn(v, 32))).toEqual([0, 25, 31, 31]);
+  });
+
+  it("splits columns by share and keeps a column for every positive share", () => {
+    expect(meterShareColumns([3, 1], 8)).toEqual([6, 2]);
+    expect(meterShareColumns([1000, 1, 0], 10)).toEqual([9, 1, 0]);
+    expect(meterShareColumns([0, 0], 10)).toEqual([0, 0]);
+  });
+
+  it("splits the diff stat between additions and deletions", () => {
+    expect(diffStatSplit(0, 0)).toEqual({ additions: 0, deletions: 0 });
+    expect(diffStatSplit(12, 0)).toEqual({ additions: 10, deletions: 0 });
+    expect(diffStatSplit(0, 7)).toEqual({ additions: 0, deletions: 10 });
+    expect(diffStatSplit(500, 1)).toEqual({ additions: 9, deletions: 1 });
+    expect(diffStatSplit(1, 500)).toEqual({ additions: 1, deletions: 9 });
+  });
+
+  it("steps the effort meter up a row per level, xhigh and max full", () => {
+    expect([0, 2, 3, 4, 5, 6].map((rank) => EFFORT_METER_PATTERNS[effortMeterStep(rank)])).toEqual([
+      "⠀",
+      "⣀",
+      "⣤",
+      "⣶",
+      "⣿",
+      "⣿",
+    ]);
+  });
+
+  it("keeps every sparkline peak when values outnumber columns, and gaps values when there is room", () => {
+    const levels = (values: number[], columns: number, max: number) =>
+      sparklineLevels(values, sparklinePeriods([values], columns), 4, max);
+    expect(levels([0, 10, 0, 0, 0, 40, 0, 0], 4, 40)).toEqual([1, 0, 4, 0]);
+    expect(levels([20, 40], 6, 40)).toEqual([2, 2, 0, 4, 4, 0]);
+    expect(levels([5], 2, 0)).toEqual([0, 0]);
+    // A compressed column shows one period for every series: the one the hover reports.
+    const providers = [
+      [100, 0],
+      [0, 80],
+    ];
+    expect(sparklinePeriods(providers, 1)).toEqual([0]);
+    expect(providers.map((values) => sparklineLevels(values, [0], 4, 100))).toEqual([[4], [0]]);
+    // The chart's hover reads the same buckets the columns draw.
+    expect(sparklineBucket(1, 4, 8)).toEqual([2, 4]);
+    expect(sparklineBucket(3, 6, 2)).toEqual([1, 2]);
+    expect(sparklineColumnCount(0, 10, 4)).toBe(0);
   });
 });

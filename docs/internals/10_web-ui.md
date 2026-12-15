@@ -14,6 +14,9 @@ resize handles, swatches, editor surfaces, anything whose behavior or geometry d
 
 ## Styles
 
+What things look like is [11_design-language.md](11_design-language.md), which supersedes
+upstream's visual defaults. This section is how styles are written.
+
 Style with Tailwind classes in the component that renders the element.
 
 - Global CSS, in [`index.css`](../../apps/web/src/index.css) or any other stylesheet, is only for

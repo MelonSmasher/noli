@@ -106,7 +106,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
    * Compact UI geometry. Keep these values semantic so sidebar, palette,
    * tooltip, and toolbar controls cannot quietly drift apart.
    */
-  --control-radius: 0.5rem;
+  --control-radius: 2px;
   --sidebar-content-inset: 0.5rem;
   --sidebar-control-gap: 0.5rem;
   --sidebar-icon-color: color-mix(
@@ -123,9 +123,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
      previewMiniPlayerLayout.ts), then dialogs and popovers (50 and up), including the
      thread details card when it opens as a popover and the composer suggestion menu. */
   --z-sheet: 46;
-  --glass-blur: 12px;
-  --glass-opacity: 80%;
-  --glass-saturation: 1.14;
+  --glass-opacity: 85%;
   --desktop-window-right-resize-inset: 0px;
   --workspace-topbar-height: 52px;
   --workspace-controls-top: 0px;
@@ -160,8 +158,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     /* Keeps the idle thumb above 3:1 (WCAG 1.4.11) on #000; 35% renders as gray 89, just under. */
     --app-scrollbar-thumb: rgb(255 255 255 / 36%);
     --app-scrollbar-thumb-hover: rgb(255 255 255 / 45%);
-    --glass-blur: 16px;
-    --glass-saturation: 1.08;
   }
 }
 
@@ -186,6 +182,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --font-mono:
     ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  /* Interface chrome that speaks for the machine: labels, paths, counters, keycaps and status.
+     Separate from --font-mono, which the diff viewer and terminal follow. Prose stays sans. */
+  --font-chrome:
+    "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
 }
 
 @theme inline {
@@ -202,10 +203,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
+  /* Chrome text in --font-chrome: mono runs ~15% wider than the sans, so it sets a step small. */
+  --text-chrome: 0.8125rem;
+  --text-chrome--line-height: calc(1.25 / 0.8125);
   /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
+  /* The lip of a keycap: a darker 2px edge along the bottom, inside the control height. */
+  --inset-shadow-keycap: 0 -2px rgb(0 0 0 / 24%);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
@@ -304,12 +310,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   --color-sidebar-row-active: var(--contrast-sidebar-row-active);
   --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
-  --radius-3xl: calc(var(--radius) + 12px);
+  /* Hard edges: 2px controls, 3px cards, 4px floating surfaces. The whole scale is fixed rather
+     than offset from --radius, so a rounded-2xl composer cannot drift back to a soft corner. */
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 3px;
+  --radius-2xl: 4px;
+  --radius-3xl: 4px;
+  --radius-4xl: 4px;
   @keyframes skeleton {
     /* The single loading-bar breath used by every skeleton: one opacity pulse
        per container, stepped so however many bars sit under it, the compositor
@@ -400,26 +410,32 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   }
 }
 
+/* Floating cards and controls over the conversation. Glass opacity (85-100%) is the one setting
+   that still reaches a surface: nothing in the app blurs what is behind it. */
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
 
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
-  }
+@utility floating-glass {
+  background: color-mix(in srgb, var(--popover) var(--glass-opacity), transparent);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--contrast-foreground) 14%, transparent),
+      var(--foreground) var(--appearance-contrast-border-boost)
+    );
+  box-shadow: var(--shadow-floating);
 }
 
 @utility alert-glass {
   --alert-glass-tint: transparent;
   background:
     linear-gradient(
-      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent),
-      color-mix(in srgb, var(--alert-glass-tint) 4%, transparent)
+      color-mix(in srgb, var(--alert-glass-tint) 6%, transparent),
+      color-mix(in srgb, var(--alert-glass-tint) 6%, transparent)
     ),
-    color-mix(in srgb, var(--background) var(--glass-opacity), transparent) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+    var(--background) !important;
+  border-inline-start: 2px solid var(--alert-glass-tint);
 
   &[data-variant="error"] {
     --alert-glass-tint: var(--destructive);
@@ -435,10 +451,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
   &[data-variant="warning"] {
     --alert-glass-tint: var(--warning);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--background) !important;
   }
 }
 
@@ -497,40 +509,22 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   text-decoration-color: var(--read-aloud-word);
 }
 
+/* Overlays are opaque, edged and dropped on a hard offset shadow; none of them blur. */
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  background: var(--popover);
   border-color: color-mix(
     in srgb,
-    color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+    color-mix(in srgb, var(--contrast-foreground) 14%, transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
-  box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
-
-  @variant dark {
-    border-color: color-mix(
-      in srgb,
-      color-mix(in srgb, var(--color-white) 8%, transparent),
-      var(--foreground) var(--appearance-contrast-border-boost)
-    );
-    box-shadow:
-      inset 0 1px rgb(255 255 255 / 4%),
-      0 24px 72px -20px rgb(0 0 0 / 90%);
-  }
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
+  box-shadow: var(--shadow-floating);
 }
 
 @utility dialog-backdrop {
-  background: color-mix(in srgb, var(--background) 60%, transparent);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: color-mix(in srgb, var(--background) 72%, transparent);
 
   @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
+    background: color-mix(in srgb, var(--background) 78%, transparent);
   }
 }
 
@@ -539,23 +533,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   @supports (color: oklch(from white l c h / 1)) {
     --dropdown-glass-surface: oklch(from var(--popover) l c h / 1);
   }
-  background: color-mix(
-    in srgb,
-    var(--dropdown-glass-surface) 18%,
-    color-mix(in srgb, var(--dropdown-glass-surface) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  backdrop-filter: blur(var(--glass-blur));
+  background: var(--dropdown-glass-surface);
   border: 1px solid
     color-mix(
       in srgb,
-      color-mix(in srgb, var(--contrast-foreground) 10%, transparent),
+      color-mix(in srgb, var(--contrast-foreground) 14%, transparent),
       var(--foreground) var(--appearance-contrast-border-boost)
     );
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--dropdown-glass-surface) !important;
-  }
+  box-shadow: var(--shadow-floating) !important;
 }
 
 @utility topbar-scroll-fade {
@@ -640,30 +625,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   }
 }
 
+/* A live tool row scans: a lit band runs along a dotted rule under the label in 30 steps, the
+   label itself stays readable. brand/motion.test.ts pins the timing to LIVE_TOOL_SCAN. */
 @keyframes live-tool-shine {
   from {
     background-position:
-      -4.5rem 0,
-      0 0;
+      0 100%,
+      -3rem 100%,
+      0 100%;
   }
   to {
     background-position:
-      calc(100% + 4.5rem) 0,
-      0 0;
+      0 100%,
+      calc(100% + 3rem) 100%,
+      0 100%;
   }
 }
 
 @utility live-tool-shine {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-    color: transparent;
     background-image:
-      linear-gradient(to right, transparent, var(--contrast-foreground), transparent),
-      linear-gradient(var(--contrast-secondary-label), var(--contrast-secondary-label));
+      radial-gradient(circle at 2px 1.5px, transparent 0.8px, var(--background) 1.1px),
+      linear-gradient(to right, transparent, var(--instrument-lit), transparent),
+      linear-gradient(var(--instrument-unlit), var(--instrument-unlit));
     background-size:
-      4.5rem 100%,
-      100% 100%;
-    background-repeat: no-repeat;
-    background-clip: text;
+      4px 3px,
+      3rem 3px,
+      100% 3px;
+    background-repeat: repeat-x, no-repeat, no-repeat;
     animation: live-tool-shine 2.2s steps(30) infinite;
     animation-play-state: var(--visible-animation-state, paused);
   }
@@ -1042,7 +1031,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
   [data-settings-page-scroll] div.settings-search-target-pulse,
   [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
     animation: settings-search-target-pulse 650ms ease-in-out 2;
-    border-radius: 0.75rem;
+    border-radius: 3px;
   }
 
   /* The pulse is the destination indicator; without it (reduced motion), the
@@ -1089,7 +1078,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
   .settings-slider::-webkit-slider-runnable-track {
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: linear-gradient(
       to right,
       var(--primary) 0 var(--settings-slider-fill-position),
@@ -1101,14 +1090,14 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
   .settings-slider::-moz-range-track {
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: color-mix(in srgb, var(--contrast-muted-foreground) 22%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--contrast-border) 55%, transparent);
   }
 
   .settings-slider::-moz-range-progress {
     height: 0.375rem;
-    border-radius: 9999px;
+    border-radius: 0;
     background: var(--primary);
   }
 
@@ -1118,7 +1107,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     height: 1rem;
     margin-top: -0.3125rem;
     border: 2px solid var(--primary);
-    border-radius: 9999px;
+    border-radius: 1px;
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
@@ -1130,7 +1119,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
     width: 1rem;
     height: 1rem;
     border: 2px solid var(--primary);
-    border-radius: 9999px;
+    border-radius: 1px;
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
@@ -1227,7 +1216,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(noli-mob
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: 3px;
   --background: var(--color-zinc-25);
   --app-chrome-background: var(--background);
   --toolbar-background: var(--app-chrome-background);
@@ -1462,7 +1451,10 @@ html[data-theme-id]:not([data-theme-id=""]) {
      the accent keeps driving surfaces, selection, and focus. Palettes without
      a distinct action color make these identical. */
   --primary: var(--app-theme-message-action);
-  --primary-foreground: var(--app-theme-message-action-foreground);
+  --primary-foreground: var(
+    --app-theme-message-action-readable-foreground,
+    var(--app-theme-message-action-foreground)
+  );
   --secondary: var(--app-theme-secondary);
   --secondary-foreground: var(--app-theme-secondary-foreground);
   --muted: var(--app-theme-muted);
@@ -1475,7 +1467,10 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --message-surface: var(--app-theme-message-surface);
   --message-foreground: var(--app-theme-message-foreground);
   --message-action: var(--app-theme-message-action);
-  --message-action-foreground: var(--app-theme-message-action-foreground);
+  --message-action-foreground: var(
+    --app-theme-message-action-readable-foreground,
+    var(--app-theme-message-action-foreground)
+  );
   --message-action-hover: var(--app-theme-message-action-hover);
   --error: var(--app-theme-error);
   --error-foreground: var(--app-theme-error-foreground);
@@ -1506,6 +1501,86 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --terminal-foreground: var(--app-theme-terminal-foreground);
   --terminal-cursor: var(--app-theme-terminal-cursor);
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
+}
+
+/* Instruments: every lit dot, meter, clock, spinner and glow reads these tokens and nothing
+   else, so a theme recolours all of them at once. Standard mode (no theme) has its own values. */
+:root {
+  --instrument-lit: var(--primary);
+  /* Lit text on the canvas: the lit colour kept at 4.5:1 or better. */
+  --instrument-lit-ink: var(--primary);
+  --instrument-lit-foreground: var(--primary-foreground);
+  --instrument-focus: var(--ring);
+  --instrument-warn: var(--warning);
+  --instrument-hot: var(--error);
+  --instrument-dim: var(--muted-foreground);
+  --instrument-unlit: color-mix(in srgb, var(--foreground) 17%, transparent);
+  /* Glow strength, a multiplier: off in light, on in dark, and signal.glow from a theme wins. */
+  --glow: var(--app-theme-signal-glow, 0);
+  --shadow-floating:
+    4px 4px 0 color-mix(in srgb, var(--foreground) 9%, transparent), 0 1px 2px rgb(0 0 0 / 6%);
+
+  @variant dark {
+    --glow: var(--app-theme-signal-glow, 1);
+    --instrument-unlit: color-mix(in srgb, var(--foreground) 13%, transparent);
+    --shadow-floating: 4px 4px 0 rgb(0 0 0 / 55%);
+  }
+}
+
+html[data-theme-id]:not([data-theme-id=""]) {
+  --instrument-lit: var(--app-theme-accent);
+  --instrument-lit-ink: var(--app-theme-instrument-lit-ink, var(--app-theme-accent));
+  --instrument-lit-foreground: var(
+    --app-theme-instrument-lit-foreground,
+    var(--app-theme-accent-foreground)
+  );
+  --instrument-focus: var(--app-theme-instrument-focus, var(--app-theme-focus));
+  --instrument-dim: var(--app-theme-text-muted);
+  --instrument-unlit: color-mix(in srgb, var(--app-theme-text) 17%, transparent);
+
+  @variant dark {
+    --instrument-unlit: color-mix(in srgb, var(--app-theme-text) 13%, transparent);
+  }
+  /* Done, additions and info follow the signal inks of the theme for this appearance, else the defaults. */
+  --success: var(--app-theme-signal-ok, var(--color-emerald-500));
+  --success-foreground: var(--app-theme-signal-ok-foreground, var(--color-emerald-700));
+  --info: var(--app-theme-signal-info, var(--color-blue-500));
+  --info-foreground: var(--app-theme-signal-info-foreground, var(--color-blue-700));
+
+  @variant dark {
+    --success-foreground: var(--app-theme-signal-ok-foreground, var(--color-emerald-400));
+    --info-foreground: var(--app-theme-signal-info-foreground, var(--color-blue-400));
+  }
+}
+
+/* Inverse video: the highlighted row of a menu or list is lit like a terminal selection, and a
+   checked row keeps a lit rule on its left edge. Unlayered so it outranks the hover fill of each item
+   fill; forced colors keep the system highlight. */
+@media not (forced-colors: active) {
+  :is(
+      [data-slot="menu-item"],
+      [data-slot="menu-sub-trigger"],
+      [data-slot="menu-checkbox-item"],
+      [data-slot="menu-radio-item"],
+      [data-slot="select-item"],
+      [data-slot="combobox-item"],
+      [data-slot="autocomplete-item"]
+    )[data-highlighted]:not([data-disabled]) {
+    --control-icon-color: currentColor;
+    --focus-mark-color: currentColor;
+    background-color: var(--instrument-lit);
+    color: var(--instrument-lit-foreground);
+
+    & * {
+      color: inherit;
+      border-color: color-mix(in srgb, currentColor 35%, transparent);
+    }
+  }
+
+  :is([data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"])[data-checked],
+  :is([data-slot="select-item"], [data-slot="combobox-item"])[data-selected] {
+    box-shadow: inset 2px 0 0 var(--instrument-lit);
+  }
 }
 
 /* Theme-token dependency probes are restored synchronously, before paint. Keep
@@ -1562,7 +1637,7 @@ html[data-theme-token-probe] *::after {
   overflow: hidden;
   padding: 0.2rem 0.45rem;
   border: 1px solid color-mix(in oklab, var(--ring) 48%, var(--contrast-border));
-  border-radius: 0.4rem;
+  border-radius: 2px;
   background: var(--popover);
   box-shadow: 0 4px 16px rgb(0 0 0 / 24%);
   color: var(--contrast-popover-foreground);
@@ -1940,6 +2015,344 @@ body {
   background-size: var(--surface-grain-size);
 }
 
+/* A tape counter: each character of a running clock sits on its own tile. The tiles are one
+   repeating background one advance (1ch plus the letter spacing) wide, so the text can keep
+   being written straight to the DOM. */
+.tape-counter {
+  --tape-gap: 3px;
+  padding: 1px 0 1px 1px;
+  font-family: var(--font-chrome);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tape-gap);
+  color: var(--instrument-lit-ink);
+  background: repeating-linear-gradient(
+    to right,
+    color-mix(in srgb, var(--foreground) 7%, transparent) 0 calc(1ch + var(--tape-gap) - 1px),
+    transparent calc(1ch + var(--tape-gap) - 1px) calc(1ch + var(--tape-gap))
+  );
+  clip-path: inset(0 calc(var(--tape-gap) - 1px) 0 0);
+}
+
+/* A user turn reads as a prompt: an edged bubble with a lit › in the gutter before it. */
+[data-user-message-bubble].bg-message {
+  position: relative;
+  box-shadow: inset 0 0 0 1px var(--contrast-border);
+}
+
+[data-user-message-bubble].bg-message::before {
+  content: "›";
+  position: absolute;
+  inset-inline-end: calc(100% + 0.5rem);
+  top: 0.55rem;
+  font-family: var(--font-chrome);
+  font-weight: 600;
+  line-height: 1.5rem;
+  color: var(--instrument-lit-ink);
+  pointer-events: none;
+}
+
+/* A held approval: a dashed frame with a solid lit rule down its leading edge. */
+[data-held-frame] {
+  border: 1px dashed color-mix(in srgb, var(--warning) 55%, transparent);
+  box-shadow: inset 2px 0 0 var(--warning);
+}
+
+/* The composer is a hard-edged slab. Focus lights only its top edge in the focus colour, and its
+   outline keeps its colour: the composer holds focus on most screens, so it must not become the
+   brightest thing there. */
+[data-slot="composer-host"]:focus-within {
+  box-shadow: 0 -1px 0 0 var(--instrument-focus);
+}
+
+.composer-tiptap {
+  caret-color: var(--instrument-lit);
+}
+
+/* A plain label tooltip (text, maybe a key hint) is inverse video in mono. Tooltips that carry
+   their own coloured content keep the popover surface, so nothing inside them turns invisible. */
+[data-slot="tooltip-popup"]:not(.dropdown-glass, .font-mono):not(
+    :has(
+      [data-slot="tooltip-viewport"]
+        :not([data-slot="kbd"], [data-slot="kbd"] *, [data-slot="kbd-group"])
+    )
+  ) {
+  border-color: var(--foreground);
+  background-color: var(--foreground);
+  color: var(--background);
+  font-family: var(--font-chrome);
+  font-size: 0.6875rem;
+  box-shadow: none;
+
+  &::before {
+    display: none;
+  }
+
+  & [data-slot="kbd"] {
+    border-color: color-mix(in srgb, currentColor 35%, transparent);
+    background: transparent;
+    color: inherit;
+    opacity: 0.8;
+  }
+}
+
+/* The radio readout is a vacuum fluorescent display: a recessed near-black glass with the station
+   in the lit ink, glowing only while the stream is live. */
+[data-radio-vfd] {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid color-mix(in srgb, black 70%, var(--border));
+  border-radius: 2px;
+  background: color-mix(in srgb, black 90%, var(--instrument-lit));
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 55%);
+}
+
+[data-radio-vfd-station] {
+  font-family: var(--font-chrome);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  /* Lifted so any theme accent reads at 4.5:1 or better on the near-black glass. */
+  color: var(--instrument-lit);
+  color: oklch(from var(--instrument-lit) max(l, 0.78) c h);
+}
+
+[data-radio-vfd][data-live] [data-radio-vfd-station] {
+  text-shadow: 0 0 6px
+    color-mix(in srgb, var(--instrument-lit) calc(var(--glow, 0) * 60%), transparent);
+}
+
+[data-radio-vfd-status] {
+  margin-top: 0.125rem;
+  font-family: var(--font-chrome);
+  font-size: 0.625rem;
+  color: rgb(255 255 255 / 55%);
+}
+
+[data-radio-vfd-lamp] {
+  flex-shrink: 0;
+  margin-top: 0.25rem;
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 25%);
+}
+
+/* Lamps are lifted to read on the dark glass whatever the theme. */
+[data-radio-vfd][data-live] [data-radio-vfd-lamp] {
+  background: var(--success);
+  background: oklch(from var(--success) max(l, 0.74) c h);
+}
+
+[data-radio-vfd][data-status="connecting"] [data-radio-vfd-lamp] {
+  background: var(--instrument-warn);
+  background: oklch(from var(--instrument-warn) max(l, 0.76) c h);
+}
+
+/* A hairline thumb, so a click on the meter sets the volume of the dot under it. The input is
+   invisible over the meter; Chromium only styles the thumb once the input drops its appearance. */
+[data-radio-volume] input {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+[data-radio-volume] input::-webkit-slider-thumb {
+  width: 1px;
+  -webkit-appearance: none;
+}
+
+[data-radio-volume] input::-moz-range-thumb {
+  width: 1px;
+  border: 0;
+}
+
+/* The station list fades out at its foot, so a row cut by the scroll edge reads as more below. */
+[data-radio-list] {
+  padding-bottom: 1.5rem;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5rem), transparent);
+}
+
+/* Controls on the playing band take its inverse ink, not their own foreground. */
+[data-radio-row][data-selected] [data-slot="button"] {
+  --control-icon-color: currentColor;
+  color: inherit;
+}
+
+[data-radio-row][data-selected] [data-slot="button"]:is(:hover, [data-pressed]) {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+[data-radio-row][data-selected] {
+  --focus-mark-color: currentColor;
+
+  @media (forced-colors: active) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
+[data-radio-vfd][data-status="error"] [data-radio-vfd-lamp] {
+  background: var(--instrument-hot);
+  background: oklch(from var(--instrument-hot) max(l, 0.72) c h);
+}
+
+@media (forced-colors: active) {
+  [data-radio-vfd-lamp] {
+    border: 1px solid GrayText;
+  }
+
+  [data-radio-vfd][data-live] [data-radio-vfd-lamp] {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+}
+
+[data-radio-vfd][data-status="error"] [data-radio-vfd-status] {
+  color: color-mix(in oklab, var(--instrument-hot) 60%, white);
+}
+
+[data-radio-volume]:has(:focus-visible) {
+  outline: 2px dotted var(--instrument-focus);
+  outline-offset: 2px;
+
+  @media (forced-colors: active) {
+    outline-color: Highlight;
+  }
+}
+
+/* The open thread and the current settings page carry a lit rule down their leading edge. */
+[data-sidebar-row][aria-current="page"],
+[data-slot="sidebar-menu-button"][data-active="true"] {
+  box-shadow: inset 2px 0 0 var(--instrument-lit);
+}
+
+/* Key hints on dialog buttons whose key already works: Esc closes a dialog, and Enter presses the
+   dialog action, which takes focus when the dialog opens. */
+@media (hover: hover) and (pointer: fine) {
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
+    :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after,
+  [data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
+    margin-inline-start: 0.15rem;
+    padding: 0 0.25rem;
+    border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+    border-bottom-width: 2px;
+    border-radius: 1px;
+    font-family: var(--font-chrome);
+    font-size: 0.625rem;
+    font-weight: 500;
+    line-height: 1.2;
+    opacity: 0.7;
+  }
+
+  :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
+    :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after {
+    /* The empty alternative keeps the hint out of the accessible name of the button. */
+    content: "esc" / "";
+  }
+
+  [data-slot="dialog-footer"] [data-slot="dialog-action"]:focus-visible::after {
+    content: "⏎" / "";
+  }
+}
+
+/* Faint line numbers down the left of a multi-line code block. Generated content is never copied
+   or selected with the code. */
+.chat-markdown .chat-markdown-codeblock pre code:has(> .line + .line:not(:last-child:empty)) {
+  counter-reset: noli-code-line;
+
+  & > .line::before {
+    counter-increment: noli-code-line;
+    content: counter(noli-code-line);
+    display: inline-block;
+    min-width: 2ch;
+    margin-inline-end: 1.5ch;
+    text-align: end;
+    color: var(--instrument-dim);
+    opacity: 0.45;
+    user-select: none;
+  }
+  /* Highlighters end on an empty line after the last newline; it gets no number. */
+  & > .line:last-child:empty::before {
+    content: none;
+  }
+}
+
+/* Forced colors drop box-shadows, which carry the focus edge of text fields and the composer, so
+   they get a system-coloured outline there instead. */
+@media (forced-colors: active) {
+  [data-slot="input-control"]:has(:focus-visible),
+  [data-slot="textarea-control"]:has(:focus-visible),
+  [data-slot="composer-host"]:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* The model reads as a cartridge slotted into the composer: an edged chip with a lip. */
+[data-slot="composer-host"] [data-chat-provider-model-picker] {
+  border-color: var(--input);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+/* Interface texture (Appearance): Off drops the grain and the dot grid, Full doubles the grain. */
+:root[data-texture="off"] {
+  --surface-grain: none;
+}
+
+:root[data-texture="full"]:not([data-theme-id="noli-chat"]) {
+  --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.06'/%3E%3C/svg%3E");
+}
+
+/* The dot grid behind the conversation: one static background on a layer that never scrolls,
+   faded out under the reading column so text never sits on dots. */
+[data-workspace-area="conversation"] {
+  --dot-grid-color: color-mix(in srgb, var(--foreground) 7%, transparent);
+  --dot-grid-clear: calc(var(--chat-content-max-width) / 2 + 2.5rem);
+  /* The reading column sits between the lane insets (the details card takes the end inset). */
+  --dot-grid-center: calc(
+    50% + (var(--chat-lane-inset-start, 0px) - var(--chat-lane-inset-end, 0px)) / 2
+  );
+  isolation: isolate;
+}
+
+:root[data-texture="full"] [data-workspace-area="conversation"] {
+  --dot-grid-color: var(--instrument-unlit);
+}
+
+[data-workspace-area="conversation"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--dot-grid-color) 0.9px, transparent 1.15px) center top /
+    14px 14px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(var(--dot-grid-center) - var(--dot-grid-clear) - 3rem),
+    transparent calc(var(--dot-grid-center) - var(--dot-grid-clear)),
+    transparent calc(var(--dot-grid-center) + var(--dot-grid-clear)),
+    #000 calc(var(--dot-grid-center) + var(--dot-grid-clear) + 3rem)
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0,
+    #000 calc(var(--dot-grid-center) - var(--dot-grid-clear) - 3rem),
+    transparent calc(var(--dot-grid-center) - var(--dot-grid-clear)),
+    transparent calc(var(--dot-grid-center) + var(--dot-grid-clear)),
+    #000 calc(var(--dot-grid-center) + var(--dot-grid-clear) + 3rem)
+  );
+}
+
+:root[data-texture="off"] [data-workspace-area="conversation"]::before {
+  content: none;
+}
+
 pre,
 code {
   font-family: var(--font-mono);
@@ -1963,7 +2376,8 @@ code {
    appearance font tokens. */
 :root {
   --diffs-font-family: var(--font-mono);
-  --diffs-header-font-family: var(--font-sans);
+  /* File headers are paths, which are chrome. */
+  --diffs-header-font-family: var(--font-chrome);
 }
 
 /* Pele diagrams read their colors through these, so a theme change recolors
@@ -2014,18 +2428,76 @@ code {
   -webkit-app-region: initial;
 }
 
+@layer base {
+  /* Nothing blurs what is behind it. This also neutralises backdrop-blur utilities arriving from
+     upstream, so they never cost a per-frame backdrop pass. Important declarations in this early
+     layer outrank every later layer. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* One focus mark everywhere: a 2px dotted rectangle inside the control, like a terminal
+     cursor box, in a colour kept at 3:1 or better against the surface. Text fields keep their own
+     edge (an underline or the composer focus edge), and popups take focus without a mark. */
+  :focus-visible:not(
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    textarea,
+    select,
+    [contenteditable="true"],
+    [contenteditable=""],
+    [role="textbox"],
+    [data-slot$="-popup"],
+    [data-slot="command-input"]
+  ) {
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+    outline: 2px dotted var(--focus-mark-color, var(--instrument-focus)) !important;
+    outline-offset: -2px !important;
+  }
+
+  /* On a solid lit or danger fill the focus colour would vanish into the fill; use the label ink.
+     A custom property, so it does not have to outrank the exclusion list above. */
+  :is(.bg-primary, .bg-destructive, .bg-message-action):focus-visible {
+    --focus-mark-color: currentColor;
+  }
+
+  ::selection {
+    background-color: var(--instrument-lit);
+    color: var(--instrument-lit-foreground);
+  }
+
+  /* Square terminals and mitred joins on every line icon; CSS outranks the lucide attributes. */
+  svg.lucide {
+    stroke-linecap: square;
+    stroke-linejoin: miter;
+  }
+
+  /* Chromium ignores ::-webkit-scrollbar once scrollbar-color is set, so only other engines get it. */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-color: var(--app-scrollbar-thumb) transparent;
+    }
+  }
+}
+
 /* Keep parent scrollbar styles off iframe owners to avoid WebKit resize loops: https://webkit.org/b/324485 */
 :where(:not(iframe))::-webkit-scrollbar {
   width: var(--app-scrollbar-width);
 }
 
+/* A dotted rail with a square thumb. */
 :where(:not(iframe))::-webkit-scrollbar-track {
-  background: transparent;
+  background: radial-gradient(circle, var(--instrument-unlit) 1px, transparent 1.25px) center top /
+    var(--app-scrollbar-width) 4px repeat-y;
 }
 
 :where(:not(iframe))::-webkit-scrollbar-thumb {
   background: var(--app-scrollbar-thumb);
-  border-radius: 3px;
+  border-radius: 0;
 }
 
 :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
@@ -2093,7 +2565,7 @@ code {
      list would inherit the outer gutter instead of its own default. */
   --list-gutter: 1.25rem;
   padding-inline-start: 1.25rem;
-  list-style-type: disc;
+  list-style-type: square;
 }
 
 /* Outside markers paint past the padding box, so the gutter must fit `0. `,
@@ -2107,6 +2579,16 @@ code {
 
 :is(.chat-markdown, .composer-tiptap) ol > li::marker {
   font-variant-numeric: tabular-nums;
+}
+
+.chat-markdown ul > li::marker {
+  color: var(--instrument-lit);
+}
+
+.chat-markdown ol > li::marker {
+  font-family: var(--font-chrome);
+  font-size: 0.9em;
+  color: var(--instrument-dim);
 }
 
 /* The composer shows the marker the source has, `3)` or a nested `7.`, not the
@@ -2331,7 +2813,7 @@ code {
   min-width: 1rem;
   align-items: center;
   justify-content: center;
-  border-radius: 0.25rem;
+  border-radius: 2px;
   text-decoration: none;
   font-size: 0.6875rem;
   font-weight: 600;
@@ -2339,7 +2821,7 @@ code {
 
 .chat-markdown :not(pre) > code {
   border: 1px solid transparent;
-  border-radius: 0.25rem;
+  border-radius: 2px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
@@ -2361,7 +2843,7 @@ code {
   max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--contrast-border);
-  border-radius: 0.5rem;
+  border-radius: 3px;
   background: var(--muted);
   padding: 0.8rem 0.9rem;
   scrollbar-width: thin;
@@ -2379,7 +2861,7 @@ code {
 }
 
 .chat-markdown pre::-webkit-scrollbar-thumb {
-  border-radius: 999px;
+  border-radius: 0;
   background: var(--app-scrollbar-thumb);
 }
 
@@ -2389,6 +2871,9 @@ code {
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock-header {
   color: color-mix(in srgb, var(--contrast-foreground) 72%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 80%, transparent);
+  background: color-mix(in srgb, var(--contrast-foreground) 3%, transparent);
+  font-family: var(--font-chrome);
 }
 
 :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock pre {
@@ -2498,13 +2983,22 @@ code {
 }
 
 .chat-markdown thead th {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
-  padding-block: 0.55rem;
+  border-top: 1px solid var(--contrast-border);
+  border-bottom: 1px solid var(--contrast-border);
+  padding-block: 0.4rem;
+  font-family: var(--font-chrome);
+  font-size: 0.75rem;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--instrument-dim);
 }
 
 .chat-markdown tbody td {
-  border-bottom: 1px solid color-mix(in srgb, var(--contrast-border) 60%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--contrast-border) 70%, transparent);
+}
+
+.chat-markdown tbody tr:last-child td {
+  border-bottom-style: solid;
 }
 
 /* Caps a long path, URL, or chip at 24rem; text past the cap wraps. */
@@ -2539,8 +3033,8 @@ code {
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: light-dark(var(--color-emerald-700), var(--color-emerald-400));
-  --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
+  --diff-addition-foreground: var(--success-foreground);
+  --diff-deletion-foreground: var(--error-foreground);
 }
 
 /* Chat width setting. Comfortable keeps the default --chat-content-max-width,
@@ -2738,7 +3232,7 @@ code {
   font-family: var(--font-mono);
   font-size: 0.92em;
   background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
-  border-radius: 0.3em;
+  border-radius: 2px;
   padding: 0.05em 0.25em;
 }
 
@@ -2760,7 +3254,7 @@ code {
 .composer-tiptap .ProseMirror-selectednode {
   outline: 2px solid var(--contrast-ring);
   outline-offset: -2px;
-  border-radius: 6px;
+  border-radius: 2px;
 }
 
 .composer-tiptap .composer-chip-range-selected {
@@ -2771,7 +3265,7 @@ code {
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: 6px;
+  border-radius: 2px;
   background: Highlight;
   opacity: 0.3;
   pointer-events: none;
@@ -2880,4 +3374,145 @@ code {
 
 .messages-timeline-scroll:focus-visible {
   outline: none;
+}
+
+/* Usage ledger: one disclosure per machine. The summary row is a fixed grid so the totals line up
+   from one machine to the next, folded or not, and the open one carries the lit leading rule. */
+[data-ledger] {
+  container-type: inline-size;
+}
+[data-ledger-summary] {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 6.5rem repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr) minmax(
+      0,
+      1fr
+    );
+  align-items: center;
+  gap: 0.75rem 1.125rem;
+  min-height: 4.25rem;
+  box-shadow: inset 0 -2px 0 var(--border);
+}
+[data-ledger-summary]:hover {
+  background-color: var(--accent);
+}
+[data-ledger-machine][data-open] > [data-ledger-summary] {
+  box-shadow:
+    inset 2px 0 0 var(--instrument-lit),
+    inset 0 -1px 0 var(--border);
+}
+[data-ledger-summary] [data-ledger-stat] {
+  align-self: end;
+  text-align: end;
+}
+/* Labels wrap on their own line so a long one (or a long translation) never runs into its
+   neighbour; the figures below stay on one line. */
+[data-ledger-summary] [data-ledger-stat] > dt {
+  text-wrap: balance;
+  hyphens: auto;
+}
+[data-ledger-summary] [data-ledger-stat] > dd {
+  white-space: nowrap;
+}
+[data-ledger-table] [data-braille-columns] {
+  font-size: 0.875rem;
+}
+/* On the smallest screens the plan meters shorten so none hides behind the pinned name column. */
+@container (max-width: 20rem) {
+  [data-ledger-table] [data-braille-columns] {
+    width: 3.75rem;
+  }
+}
+/* On narrow screens the figures scroll sideways under the name column, which stays put. */
+[data-ledger-table] :is(th, td):first-child:not([colspan]),
+[data-ledger-table] td[colspan] > * {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background-color: var(--background);
+}
+/* A fading end edge says more figures sit off to the side; it is gone once scrolled to the end,
+   and never drawn when nothing overflows (the scroll timeline is then inactive). */
+@property --ledger-edge {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes ledger-edge {
+  from {
+    --ledger-edge: 2rem;
+  }
+  to {
+    --ledger-edge: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  :is([data-ledger-scroll], [data-limits-scroll]) {
+    animation: ledger-edge linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to left, transparent, #000 var(--ledger-edge), #000);
+  }
+  [dir="rtl"] :is([data-ledger-scroll], [data-limits-scroll]) {
+    mask-image: linear-gradient(to right, transparent, #000 var(--ledger-edge), #000);
+  }
+}
+/* A crowded limits pool scrolls sideways under its pinned window column. */
+@container limits (min-width: 48rem) {
+  [data-limits-scroll] {
+    scroll-padding-inline-start: 11rem;
+  }
+  [data-limits-scroll] :is([role="columnheader"]:first-child, [role="rowheader"]) {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background-color: var(--background);
+  }
+  [data-limits-scroll] [role="columnheader"]:first-child {
+    background-color: var(--card);
+  }
+}
+/* The pinned name column never takes more than a share of the ledger, so figures keep room. */
+[data-ledger-label] {
+  max-width: min(16rem, 40cqi);
+}
+[data-ledger-multiple] {
+  min-width: 6ch;
+  text-align: end;
+}
+@container (max-width: 56rem) {
+  /* Stat tracks never shrink below their figure, so long localized amounts push, not collide. */
+  [data-ledger-summary] {
+    grid-template-columns: 0.8fr 0.8fr 1.1fr 1.35fr 1fr;
+  }
+  [data-ledger-summary] [data-ledger-stat] {
+    min-width: min-content;
+  }
+  [data-ledger-summary] [data-ledger-name] {
+    grid-column: span 3;
+  }
+  [data-ledger-summary] [data-ledger-trace] {
+    grid-column: span 2;
+  }
+  [data-ledger-summary] [data-ledger-stat] {
+    text-align: start;
+  }
+}
+@container (max-width: 32rem) {
+  [data-ledger-summary] {
+    grid-template-columns: 1fr 1fr 1.35fr;
+  }
+  [data-ledger-summary] [data-ledger-name] {
+    grid-column: span 2;
+  }
+  [data-ledger-summary] [data-ledger-trace] {
+    grid-column: span 1;
+  }
+  /* Subscription value (the fourth stat) carries the longest figure; it takes two tracks. */
+  [data-ledger-summary] [data-ledger-stat]:nth-child(4) {
+    grid-column: span 2;
+  }
+}
+
+/* Usage: the period control has no range for live limits, so it is drawn disabled with a dashed edge. */
+[data-usage-period][data-disabled] {
+  border-style: dashed;
 }

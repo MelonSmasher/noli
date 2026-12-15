@@ -70,6 +70,9 @@ import type { SidebarThreadSummary } from "../types";
 import { formatWorktreePathForDisplay } from "../worktreeCleanup";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { BrailleSpinner } from "./motion/BrailleSpinner";
+import { BrailleGlyph } from "./motion/BrailleGlyph";
+import { WaitingIcon } from "./brand/WaitingIcon";
+import { STATUS_GLYPHS } from "~/brand/glyphs";
 import {
   PULL_REQUEST_STATE_PRESENTATION,
   PullRequestGlyph,
@@ -1142,6 +1145,20 @@ export function ThreadWorktreeIndicator({
   );
 }
 
+function ThreadStatusGlyph({ status, className }: { status: ThreadStatusPill; className: string }) {
+  return status.glyph === "working" ? (
+    <BrailleSpinner running aria-hidden className={className} />
+  ) : status.glyph === "waiting" ? (
+    <WaitingIcon aria-hidden className={className} />
+  ) : (
+    <BrailleGlyph
+      pattern={STATUS_GLYPHS[status.glyph]}
+      held={status.glyph === "approval" || status.glyph === "input"}
+      className={cn(className, "h-4 w-auto")}
+    />
+  );
+}
+
 function ThreadStatusLabel({
   status,
   compact = false,
@@ -1164,9 +1181,9 @@ function ThreadStatusLabel({
         label={label}
       >
         {status.pulse ? (
-          <BrailleSpinner running aria-hidden className="size-3.5 text-primary" />
+          <BrailleSpinner running aria-hidden className="size-3.5" />
         ) : (
-          <span className={`size-[9px] rounded-full ${status.dotClass}`} />
+          <ThreadStatusGlyph status={status} className="size-3.5" />
         )}
       </SharedTooltipTrigger>
     );
@@ -1184,9 +1201,9 @@ function ThreadStatusLabel({
       label={label}
     >
       {status.pulse ? (
-        <BrailleSpinner running aria-hidden className="size-3 text-primary" />
+        <BrailleSpinner running aria-hidden className="size-3" />
       ) : (
-        <span className={`h-1.5 w-1.5 rounded-full ${status.dotClass}`} />
+        <ThreadStatusGlyph status={status} className="size-3" />
       )}
       <span className="hidden md:inline">{label}</span>
     </SharedTooltipTrigger>

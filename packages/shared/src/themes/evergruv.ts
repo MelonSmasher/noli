@@ -135,4 +135,8 @@ export const EVERGRUV_THEME: ThemeDefinition = {
       terminalScrollbarHover: "#90846e",
     },
   },
+  signal: {
+    light: { ok: "#6c782e", info: "#45707a" },
+    dark: { ok: "#a9b665", info: "#7daea3" },
+  },
 };

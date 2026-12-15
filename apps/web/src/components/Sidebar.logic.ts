@@ -1,4 +1,5 @@
 import type { EnvironmentServerConfig } from "@noli/client-runtime/connection";
+import type { StatusGlyphName } from "~/brand/glyphs";
 import { scopeThreadRef, scopedThreadKey } from "@noli/client-runtime/environment";
 import {
   resolveThreadConnectionStatus,
@@ -880,6 +881,8 @@ export interface ThreadStatusPill {
   label: string;
   colorClass: string;
   dotClass: string;
+  /** The braille glyph that stands for the status where it shows as an icon alone. */
+  glyph: StatusGlyphName | "waiting" | "working";
   pulse: boolean;
 }
 
@@ -1277,8 +1280,9 @@ export function resolveThreadStatusPill(input: {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return {
       label: msg("Pending Approval"),
-      colorClass: "text-amber-600 dark:text-amber-300/90",
-      dotClass: "bg-amber-500 dark:bg-amber-300/90",
+      colorClass: "text-warning-foreground",
+      dotClass: "bg-warning",
+      glyph: "approval",
       pulse: false,
     };
   }
@@ -1286,8 +1290,9 @@ export function resolveThreadStatusPill(input: {
   if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
     return {
       label: msg("Awaiting Input"),
-      colorClass: "text-indigo-600 dark:text-indigo-300/90",
-      dotClass: "bg-indigo-500 dark:bg-indigo-300/90",
+      colorClass: "text-warning-foreground",
+      dotClass: "bg-warning",
+      glyph: "input",
       pulse: false,
     };
   }
@@ -1295,8 +1300,9 @@ export function resolveThreadStatusPill(input: {
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return {
       label: msg("Guest Request"),
-      colorClass: "text-guest-foreground",
-      dotClass: "bg-guest",
+      colorClass: "text-(--instrument-lit-ink)",
+      dotClass: "bg-(--instrument-lit)",
+      glyph: "request",
       pulse: false,
     };
   }
@@ -1310,8 +1316,9 @@ export function resolveThreadStatusPill(input: {
           : connectionStatus === "reconnecting"
             ? msg("Reconnecting")
             : msg("Offline"),
-      colorClass: "text-sidebar-muted-foreground",
-      dotClass: "bg-sidebar-muted-foreground",
+      colorClass: "text-error-foreground",
+      dotClass: "bg-error",
+      glyph: "offline",
       pulse: false,
     };
   }
@@ -1323,8 +1330,9 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Working"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      colorClass: "text-(--instrument-lit-ink)",
+      dotClass: "bg-(--instrument-lit)",
+      glyph: "working",
       pulse: true,
     };
   }
@@ -1336,8 +1344,9 @@ export function resolveThreadStatusPill(input: {
   ) {
     return {
       label: msg("Connecting"),
-      colorClass: "text-sky-600 dark:text-sky-300/80",
-      dotClass: "bg-sky-500 dark:bg-sky-300/80",
+      colorClass: "text-(--instrument-lit-ink)",
+      dotClass: "bg-(--instrument-lit)",
+      glyph: "working",
       pulse: true,
     };
   }
@@ -1346,6 +1355,7 @@ export function resolveThreadStatusPill(input: {
     label: msg("Waiting"),
     colorClass: "text-sidebar-muted-foreground",
     dotClass: "bg-sidebar-muted-foreground",
+    glyph: "waiting" as const,
     pulse: false,
   };
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
@@ -1354,8 +1364,9 @@ export function resolveThreadStatusPill(input: {
   if (hasUnseenRunFailure(thread)) {
     return {
       label: msg("Failed"),
-      colorClass: "text-red-600 dark:text-red-300/90",
-      dotClass: "bg-red-500 dark:bg-red-300/90",
+      colorClass: "text-error-foreground",
+      dotClass: "bg-error",
+      glyph: "failed",
       pulse: false,
     };
   }
@@ -1370,8 +1381,9 @@ export function resolveThreadStatusPill(input: {
   if (hasPlanReadyPrompt) {
     return {
       label: msg("Plan Ready"),
-      colorClass: "text-violet-600 dark:text-violet-300/90",
-      dotClass: "bg-violet-500 dark:bg-violet-300/90",
+      colorClass: "text-info-foreground",
+      dotClass: "bg-info",
+      glyph: "plan",
       pulse: false,
     };
   }
@@ -1379,8 +1391,9 @@ export function resolveThreadStatusPill(input: {
   if (hasUnseenCompletion(thread)) {
     return {
       label: msg("Completed"),
-      colorClass: "text-emerald-600 dark:text-emerald-300/90",
-      dotClass: "bg-emerald-500 dark:bg-emerald-300/90",
+      colorClass: "text-success-foreground",
+      dotClass: "bg-success",
+      glyph: "done",
       pulse: false,
     };
   }

@@ -485,6 +485,8 @@ export function parseVsCodeThemeFile(value: unknown): ThemeDefinition {
     canvas,
     solidOver(canvas, "editor.foreground", "foreground"),
   );
+  const ok = solidOver(canvas, "terminal.ansiGreen");
+  const info = solidOver(canvas, "terminal.ansiCyan");
   return parseThemeFile({
     version: THEME_FILE_VERSION,
     ...(isReservedThemeId(generatedId) ? { id: `${generatedId}-vscode` } : {}),
@@ -492,6 +494,9 @@ export function parseVsCodeThemeFile(value: unknown): ThemeDefinition {
     appearance,
     colors: { ...derived, ...overrides },
     ...(syntax ? { syntax: { [appearance]: syntax } } : {}),
+    ...(ok || info
+      ? { signal: { [appearance]: { ...(ok ? { ok } : {}), ...(info ? { info } : {}) } } }
+      : {}),
   });
 }
 
@@ -545,6 +550,7 @@ export function pairVsCodeThemes(
             variants: { dark: dark.colors },
             css: light.css ?? dark.css,
             syntax: { ...light.syntax, ...dark.syntax },
+            signal: { ...light.signal, ...dark.signal },
           }),
         });
         continue;

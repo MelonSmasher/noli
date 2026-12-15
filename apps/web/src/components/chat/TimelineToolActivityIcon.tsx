@@ -6,14 +6,10 @@ import { NoliWordmark } from "../NoliWordmark";
 import {
   CheckIcon,
   CircleAlertIcon,
-  EyeIcon,
   GlobeIcon,
   ListTodoIcon,
   MessageCircleIcon,
-  SearchIcon,
   SmartphoneIcon,
-  SquarePenIcon,
-  TerminalIcon,
   HammerIcon,
   WrenchIcon,
   Code2Icon,
@@ -21,6 +17,8 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { GhostIcon } from "../brand/GhostIcon";
+import { TOOL_GLYPHS } from "~/brand/glyphs";
+import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { EffortBrain } from "../motion/EffortBrain";
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { cn } from "~/lib/utils";
@@ -63,8 +61,8 @@ function BrowserAppIcon({ className }: { className: string }) {
       fill="none"
       stroke="currentColor"
       strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
       className={className}
       aria-hidden
     >
@@ -236,19 +234,19 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "circle-alert":
       return <CircleAlertIcon className={className} aria-hidden />;
     case "eye":
-      return <EyeIcon className={className} aria-hidden />;
+      return <BrailleGlyph pattern={TOOL_GLYPHS.read} className={className} />;
     case "globe":
       return <GlobeIcon className={className} aria-hidden />;
     case "hammer":
       return <HammerIcon className={className} aria-hidden />;
     case "search":
-      return <SearchIcon className={className} aria-hidden />;
+      return <BrailleGlyph pattern={TOOL_GLYPHS.search} className={className} />;
     case "message-circle":
       return <MessageCircleIcon className={className} aria-hidden />;
     case "square-pen":
-      return <SquarePenIcon className={className} aria-hidden />;
+      return <BrailleGlyph pattern={TOOL_GLYPHS.edit} className={className} />;
     case "terminal":
-      return <TerminalIcon className={className} aria-hidden />;
+      return <BrailleGlyph pattern={TOOL_GLYPHS.command} className={className} />;
     case "wrench":
       return <WrenchIcon className={className} aria-hidden />;
     case "x":

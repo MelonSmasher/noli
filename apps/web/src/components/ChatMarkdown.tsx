@@ -1,4 +1,5 @@
 import { m } from "../i18n/messages";
+import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { resolvePathLinkTarget } from "@noli/shared/fileLinks";
@@ -2405,8 +2406,11 @@ function ChatMarkdown({
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
     useChatMarkdownState({ text, inline, ...props }, streamingBlocks);
   const Root = inline ? "span" : "div";
+  const showsStreamCursor = componentState.isStreaming && (!remounted || text !== textAtMount);
+  // The streaming cursor blinks only while this reply is on screen in a visible window.
   const bindMarkdownRef = (node: HTMLElement | null) => {
     markdownRef.current = node;
+    return showsStreamCursor ? observeVisibleAnimation(node) : undefined;
   };
   const markdown = wordsOptions(extensions, {
     math: componentState.mathEnabled,
@@ -2425,9 +2429,7 @@ function ChatMarkdown({
           "text-sm leading-relaxed text-foreground/[calc(90%+var(--appearance-contrast-boost)/10)]",
         className,
       )}
-      data-streaming={
-        componentState.isStreaming && (!remounted || text !== textAtMount) ? "" : undefined
-      }
+      data-streaming={showsStreamCursor ? "" : undefined}
       onCopy={handleCopy}
     >
       <ChatMarkdownRendererContext value={componentState}>

@@ -2,7 +2,7 @@
 import * as NodeFS from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BRAILLE_CELL, brailleSvg } from "./braille";
+import { BRAILLE_CELL, brailleFrameSvg, brailleSvg, type LitDot } from "./braille";
 import {
   EFFORT_RAINBOW_COLORS,
   EFFORT_RAINBOW_CYCLE,
@@ -10,6 +10,8 @@ import {
   EFFORT_TWINKLE,
 } from "./effort";
 import { GHOST_BOB_CYCLE_MS, GHOST_BOB_TRAVEL_PERCENT } from "./ghost";
+import { ATTENTION_CYCLE_MS, ATTENTION_MOTION_MS, LIVE_TOOL_SCAN, STREAM_CURSOR } from "./glyphs";
+import { SKELETON_REVEAL_DELAY_MS, SKELETON_SWEEP_MS, SKELETON_SWEEP_STEPS } from "./meter";
 import { RUNNING_SPINNER_CYCLE_MS, SPINNER_FRAMES, SPINNER_FRAME_MS } from "./spinner";
 import { svgMarkup } from "./svg";
 import { TASK_GLYPH_FRAMES, TASK_GLYPH_FRAME_MS } from "./taskGlyph";
@@ -76,23 +78,23 @@ function keyframes(name: string): Record<string, string | number>[] {
 const all = rules(css);
 const reduced = rules(block(css, "@media (prefers-reduced-motion: reduce)"));
 const seconds = (ms: number) => `${ms / 1000}s`;
-const maskUrl = (pattern: string) =>
-  `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleSvg(pattern)))}")`;
+const maskUrl = (frame: readonly LitDot[]) =>
+  `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleFrameSvg(frame)))}")`;
 const visiblePlayState = "var(--visible-animation-state, paused)";
 
 describe("braille spinner", () => {
-  it("swaps the round-dot frames of SPINNER_FRAMES every SPINNER_FRAME_MS", () => {
+  it("swaps the trail frames of SPINNER_FRAMES every SPINNER_FRAME_MS", () => {
     const spinner = all["[data-braille-spinner]"]!;
     const cycle = SPINNER_FRAMES.length * SPINNER_FRAME_MS;
     expect(spinner.animation).toBe(`braille-spinner ${cycle}ms step-end infinite`);
     expect(spinner["animation-play-state"]).toBe(visiblePlayState);
-    const first = `${maskUrl(SPINNER_FRAMES[0])} center / contain no-repeat`;
+    const first = `${maskUrl(SPINNER_FRAMES[0]!)} center / contain no-repeat`;
     expect([spinner["-webkit-mask"], spinner.mask]).toEqual([first, first]);
     expect(keyframes("braille-spinner")).toEqual(
-      [...SPINNER_FRAMES, SPINNER_FRAMES[0]].map((pattern, frame) => ({
+      [...SPINNER_FRAMES, SPINNER_FRAMES[0]!].map((lit, frame) => ({
         offset: (frame * SPINNER_FRAME_MS * 100) / cycle / 100,
-        "-webkit-mask-image": maskUrl(pattern),
-        "mask-image": maskUrl(pattern),
+        "-webkit-mask-image": maskUrl(lit),
+        "mask-image": maskUrl(lit),
       })),
     );
   });
@@ -102,6 +104,36 @@ describe("braille spinner", () => {
       "animation-duration": seconds(RUNNING_SPINNER_CYCLE_MS),
     });
     expect(reduced["[data-braille-spinner]"]).toEqual({ animation: "none" });
+  });
+});
+
+describe("held glyph", () => {
+  it("pulses in stepped beats for ATTENTION_MOTION_MS of every ATTENTION_CYCLE_MS, then rests lit", () => {
+    expect(all['[data-braille-glyph="held"]']).toEqual({
+      animation: `braille-held ${seconds(ATTENTION_CYCLE_MS)} step-end infinite`,
+      "animation-play-state": visiblePlayState,
+    });
+    const frames = keyframes("braille-held");
+    const lastBeat = frames.filter(({ offset }) => Number(offset) < 1).at(-1)!;
+    expect(Number(lastBeat.offset)).toBeCloseTo(ATTENTION_MOTION_MS / ATTENTION_CYCLE_MS, 4);
+    expect(lastBeat.opacity).toBe("1");
+    expect(frames.filter(({ opacity }) => opacity !== "1").length).toBeGreaterThan(0);
+    expect(reduced['[data-braille-glyph="held"]']).toEqual({ animation: "none" });
+  });
+});
+
+describe("streaming cursor", () => {
+  const selector =
+    ":is( .chat-markdown[data-streaming] > :last-child:not(ul, ol, pre, table, div), .chat-markdown[data-streaming] > :is(ul, ol):last-child > li:last-child )::after";
+  it("draws STREAM_CURSOR's cell and blinks it every STREAM_CURSOR.blinkMs", () => {
+    const cursor = all[selector]!;
+    expect(cursor.animation).toBe(
+      `stream-cursor-blink ${seconds(STREAM_CURSOR.blinkMs)} step-end infinite`,
+    );
+    expect(cursor["animation-play-state"]).toBe(visiblePlayState);
+    const mask = `url("data:image/svg+xml,${encodeURIComponent(svgMarkup(brailleSvg(STREAM_CURSOR.pattern)))}") center / contain no-repeat`;
+    expect([cursor["-webkit-mask"], cursor.mask]).toEqual([mask, mask]);
+    expect(reduced[selector]).toEqual({ animation: "none" });
   });
 });
 
@@ -228,5 +260,59 @@ describe("effort brain", () => {
       ).toEqual({
         fill: sparkle.stillColor,
       });
+  });
+});
+
+describe("effort picker meter", () => {
+  it("cycles the top level's rows through the brain's rainbow, a stop phase per row", () => {
+    expect(all['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
+      animation: `effort-rainbow ${seconds(EFFORT_RAINBOW_CYCLE.durationMs)} linear infinite`,
+      "animation-play-state": visiblePlayState,
+    });
+    for (const [row, delay] of EFFORT_RAINBOW_CYCLE.stopDelaysMs.entries())
+      if (row > 0)
+        expect(
+          all[`[data-effort-meter="rainbow"] [data-effort-meter-row="${row}"]`]!["animation-delay"],
+        ).toBe(seconds(delay));
+    expect(reduced['[data-effort-meter="rainbow"] [data-effort-meter-row]']).toEqual({
+      animation: "none",
+    });
+  });
+});
+
+describe("skeleton", () => {
+  it("stays hidden for SKELETON_REVEAL_DELAY_MS, then sweeps in SKELETON_SWEEP_STEPS steps per SKELETON_SWEEP_MS", () => {
+    expect(all["[data-skeleton]"]!.animation).toBe(
+      `skeleton-reveal 0s ${SKELETON_REVEAL_DELAY_MS}ms both`,
+    );
+    expect(keyframes("skeleton-reveal")).toEqual([
+      { offset: 0, visibility: "hidden" },
+      { offset: 1, visibility: "visible" },
+    ]);
+    expect(all["[data-skeleton]::after"]).toMatchObject({
+      animation: `skeleton-sweep ${seconds(SKELETON_SWEEP_MS)} steps(${SKELETON_SWEEP_STEPS}) ${SKELETON_REVEAL_DELAY_MS}ms infinite`,
+      "animation-play-state": visiblePlayState,
+    });
+    expect(keyframes("skeleton-sweep").map(({ offset }) => offset)).toEqual([0, 1]);
+    expect(reduced["[data-skeleton]::after"]).toEqual({ animation: "none", opacity: "0" });
+  });
+});
+
+describe("live tool scan", () => {
+  it("steps the lit band LIVE_TOOL_SCAN.steps times over LIVE_TOOL_SCAN.durationMs while on screen", () => {
+    const indexCss = NodeFS.readFileSync(new URL("../index.css", import.meta.url), "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
+    // The utility body is bare declarations, so wrap it as a rule to reuse the parser.
+    const body = block(
+      block(indexCss, "@utility live-tool-shine"),
+      "@media (prefers-reduced-motion: no-preference) and (forced-colors: none)",
+    );
+    const declarations = rules(`scan {${body}}`).scan!;
+    expect(declarations.animation).toBe(
+      `live-tool-shine ${seconds(LIVE_TOOL_SCAN.durationMs)} steps(${LIVE_TOOL_SCAN.steps}) infinite`,
+    );
+    expect(declarations["animation-play-state"]).toBe(visiblePlayState);
   });
 });

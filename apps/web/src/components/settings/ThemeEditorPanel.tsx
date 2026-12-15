@@ -30,6 +30,7 @@ import {
   type ThemeColors,
   type ThemeColorRole,
   type ThemeDefinition,
+  type ThemeSignal,
 } from "../../themePalette";
 import { useViewportSize } from "../../hooks/useViewportSize";
 import { cn } from "../../lib/utils";
@@ -248,6 +249,22 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
   },
 ];
 
+type ThemeEditorSignalKey = "ok" | "info";
+
+const THEME_EDITOR_SIGNAL_FIELDS: ReadonlyArray<{
+  key: ThemeEditorSignalKey;
+  label: string | Msg;
+}> = [
+  { key: "ok", label: msg({ context: "theme color for success and additions" })`OK` },
+  { key: "info", label: msg({ context: "theme color for informational notices" })`Info` },
+];
+
+/** What the stylesheet paints without a signal color (Tailwind emerald-500 and blue-500). */
+const THEME_EDITOR_SIGNAL_DEFAULTS: Readonly<Record<ThemeEditorSignalKey, string>> = {
+  ok: "#00bc7d",
+  info: "#2b7fff",
+};
+
 const THEME_EDITOR_COLOR_FAMILIES = THEME_EDITOR_ROLE_GROUPS.flatMap((group) => group.families);
 const THEME_EDITOR_COLOR_FAMILY_BY_ROLE = new Map(
   THEME_EDITOR_COLOR_FAMILIES.flatMap((family) =>
@@ -266,6 +283,7 @@ function themeEditorRoleLabel(role: ThemeColorRole, resolve: MessageResolver = m
 
 type ThemeEditorColors = ThemeColors;
 type ThemeEditorColorsByAppearance = Record<ThemeAppearance, ThemeEditorColors>;
+type ThemeEditorSignalByAppearance = Partial<Record<ThemeAppearance, ThemeSignal>>;
 
 function getThemeEditorDefaults(appearance: ThemeAppearance): ThemeEditorColors {
   return { ...getStandardThemeColors(appearance) };
@@ -372,6 +390,7 @@ export function ThemeEditorPanel({
     Record<ThemeAppearance, boolean>
   >({ light: false, dark: false });
   const [shouldRegenerateGuidedColors, setShouldRegenerateGuidedColors] = useState(false);
+  const [signalByAppearance, setSignalByAppearance] = useState<ThemeEditorSignalByAppearance>({});
   const [css, setCss] = useState("");
   const [cssOpen, setCssOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -387,6 +406,7 @@ export function ThemeEditorPanel({
   const panelRef = useRef<HTMLDivElement>(null);
   const colorEditSnapshotRef = useRef<{
     colorsByAppearance: ThemeEditorColorsByAppearance;
+    signalByAppearance: ThemeEditorSignalByAppearance;
     simpleColorsDirtyByAppearance: Record<ThemeAppearance, boolean>;
     shouldRegenerateGuidedColors: boolean;
   } | null>(null);
@@ -425,6 +445,7 @@ export function ThemeEditorPanel({
       setSimpleColorsDirtyByAppearance({ light: false, dark: false });
       setShouldRegenerateGuidedColors(sourceTheme !== null && sourceTheme.managed !== true);
       setColorsByAppearance(nextColors);
+      setSignalByAppearance({ ...sourceTheme?.signal });
       setCss(sourceTheme?.css ?? "");
       setCssOpen(Boolean(sourceTheme?.css));
       setSelectedRole(null);
@@ -490,8 +511,9 @@ export function ThemeEditorPanel({
       activeAppearance,
       previewSyntax,
       cssForSave,
+      signalByAppearance[activeAppearance],
     );
-  }, [activeAppearance, colorsByAppearance, cssForSave, open, previewSyntax]);
+  }, [activeAppearance, colorsByAppearance, cssForSave, open, previewSyntax, signalByAppearance]);
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- restores the document theme when the editor closes or unmounts
   useEffect(() => {
@@ -527,11 +549,19 @@ export function ThemeEditorPanel({
     if (isAdvanced) setShouldRegenerateGuidedColors(true);
   };
 
+  const updateSignal = (key: ThemeEditorSignalKey, value: string) => {
+    setSignalByAppearance((current) => ({
+      ...current,
+      [activeAppearance]: { ...current[activeAppearance], [key]: value },
+    }));
+  };
+
   // A color edit also rewrites derived roles, so cancelling restores the whole snapshot rather than
   // replaying the previous value through updateColor.
   const startColorEdit = () => {
     colorEditSnapshotRef.current = {
       colorsByAppearance,
+      signalByAppearance,
       simpleColorsDirtyByAppearance,
       shouldRegenerateGuidedColors,
     };
@@ -542,6 +572,7 @@ export function ThemeEditorPanel({
     colorEditSnapshotRef.current = null;
     if (!snapshot) return;
     setColorsByAppearance(snapshot.colorsByAppearance);
+    setSignalByAppearance(snapshot.signalByAppearance);
     setSimpleColorsDirtyByAppearance(snapshot.simpleColorsDirtyByAppearance);
     setShouldRegenerateGuidedColors(snapshot.shouldRegenerateGuidedColors);
   };
@@ -856,6 +887,10 @@ export function ThemeEditorPanel({
               ...mergeTarget.syntax,
               ...Object.fromEntries(editedModes.map((mode) => [mode, editingTheme.syntax?.[mode]])),
             },
+            signal: {
+              ...mergeTarget.signal,
+              ...Object.fromEntries(editedModes.map((mode) => [mode, signalByAppearance[mode]])),
+            },
           }),
           ...(mergeTarget.collection ? { collection: mergeTarget.collection } : {}),
         });
@@ -877,6 +912,7 @@ export function ThemeEditorPanel({
             ...(isAdvanced ? {} : { managed: true }),
             ...(cssForSave ? { css: cssForSave } : {}),
             syntax: editingTheme.syntax,
+            signal: signalByAppearance,
           }),
           ...(editingTheme.collection ? { collection: editingTheme.collection } : {}),
         });
@@ -902,6 +938,10 @@ export function ThemeEditorPanel({
             ...(mergeTarget.managed === true && !isAdvanced ? { managed: true } : {}),
             ...(cssForSave ? { css: cssForSave } : {}),
             syntax: { ...mergeTarget.syntax, ...seedSyntax },
+            signal: {
+              ...mergeTarget.signal,
+              [activeAppearance]: signalByAppearance[activeAppearance],
+            },
           }),
           ...(mergeTarget.collection ? { collection: mergeTarget.collection } : {}),
         });
@@ -915,6 +955,7 @@ export function ThemeEditorPanel({
             ...(isAdvanced ? {} : { managed: true }),
             ...(cssForSave ? { css: cssForSave } : {}),
             syntax: seedSyntax,
+            signal: { [activeAppearance]: signalByAppearance[activeAppearance] },
           }),
         );
       }
@@ -1086,6 +1127,9 @@ export function ThemeEditorPanel({
           ).includes(query),
       ),
     })).filter((group) => group.families.length > 0);
+    const signalFields = THEME_EDITOR_SIGNAL_FIELDS.filter(
+      (field) => !query || foldSearchText(messages(field.label)).includes(query),
+    );
     return isAdvanced ? (
       <div className="space-y-5">
         {groups.map((group) => (
@@ -1094,7 +1138,30 @@ export function ThemeEditorPanel({
             {renderRoleFields(group.families, "grid gap-1")}
           </section>
         ))}
-        {groups.length === 0 ? (
+        {signalFields.length > 0 ? (
+          <section className="space-y-2">
+            <h4 className="text-sm font-medium text-foreground">
+              <T>Signal</T>
+            </h4>
+            <div className="grid gap-1">
+              {signalFields.map((field) => (
+                <ThemeColorField
+                  key={field.key}
+                  label={messages(field.label)}
+                  onChange={updateSignal}
+                  onEditCancel={cancelColorEdit}
+                  onEditStart={startColorEdit}
+                  role={field.key}
+                  value={
+                    signalByAppearance[activeAppearance]?.[field.key] ??
+                    THEME_EDITOR_SIGNAL_DEFAULTS[field.key]
+                  }
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {groups.length === 0 && signalFields.length === 0 ? (
           <p className="text-xs text-muted-foreground">
             <T>No matches.</T>
           </p>
@@ -1376,7 +1443,7 @@ export function ThemeEditorPanel({
               className="size-2.5"
               fill="none"
               stroke="currentColor"
-              strokeLinecap="round"
+              strokeLinecap="square"
               strokeWidth="1.2"
               viewBox="0 0 8 8"
             >

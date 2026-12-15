@@ -44,6 +44,7 @@ import { GitActionsControl } from "../GitActionsControl";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { DiffStatBar } from "../motion/DiffStatBar";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -149,6 +150,7 @@ const RepositorySection = memo(function RepositorySection(props: {
                   <span aria-hidden="true" className="text-diff-deletion-foreground">
                     -{formatDiffCount(summary.deletions)}
                   </span>
+                  <DiffStatBar additions={summary.insertions} deletions={summary.deletions} />
                 </span>
               ) : null}
             </span>

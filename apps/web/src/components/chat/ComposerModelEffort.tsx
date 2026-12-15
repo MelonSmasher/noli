@@ -25,6 +25,8 @@ import { Switch } from "../ui/switch";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
+import type { EffortRank } from "~/brand/effort";
+import { EffortMeter } from "../motion/EffortMeter";
 import { EffortGlyph, FastBolt } from "./EffortGlyph";
 import { resolveEffortGlyph } from "./runEffort";
 import { DockedPickerContext } from "./ProviderModelPicker";
@@ -198,6 +200,8 @@ function ColumnRow(props: {
   tabStop: boolean;
   isDefault?: boolean | undefined;
   disabled?: boolean;
+  /** The level's rank, drawn as a stepped braille meter. */
+  effortRank?: EffortRank | null;
   onPick: () => void;
 }) {
   const gt = useGT();
@@ -217,6 +221,7 @@ function ColumnRow(props: {
   const content = (
     <>
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
+      {props.effortRank != null ? <EffortMeter rank={props.effortRank} /> : null}
       {props.selected ? (
         <>
           {props.isDefault ? (
@@ -371,6 +376,7 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
           description={option.description}
           isDefault={option.isDefault}
           disabled={locked}
+          effortRank={resolveEffortGlyph(control.descriptor, option.id)?.rank ?? null}
           onPick={() => traits.changeSelect(control.descriptor, option.id)}
         />
       ))}

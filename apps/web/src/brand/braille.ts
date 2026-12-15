@@ -13,6 +13,9 @@ export const BRAILLE_CELL = {
   radius: 1.35,
 } as const;
 
+/** Dot radius for glyphs drawn 15px tall and up, where `BRAILLE_CELL.radius` reads as dust. */
+export const ICON_DOT_RADIUS = 1.75;
+
 export interface BrailleDot {
   /** Braille dot number, 1-8. */
   readonly dot: number;
@@ -49,5 +52,32 @@ export function brailleSvg(pattern: string): SvgNode {
       tag: "circle",
       attrs: { cx: String(cx), cy: String(cy), r: String(r) },
     })),
+  };
+}
+
+/** One dot of a frame and how strongly it is lit (0-1). */
+export interface LitDot {
+  readonly dot: number;
+  readonly opacity: number;
+}
+
+/** A standalone `<svg>` of lit dots with their own opacities, for alpha-mask frames. */
+export function brailleFrameSvg(lit: readonly LitDot[]): SvgNode {
+  const opacityByDot = new Map(lit.map(({ dot, opacity }) => [dot, opacity]));
+  return {
+    tag: "svg",
+    attrs: { xmlns: "http://www.w3.org/2000/svg", viewBox: BRAILLE_CELL.viewBox },
+    children: BRAILLE_DOTS.filter(({ dot }) => opacityByDot.has(dot)).map(({ dot, cx, cy, r }) => {
+      const opacity = opacityByDot.get(dot)!;
+      return {
+        tag: "circle",
+        attrs: {
+          cx: String(cx),
+          cy: String(cy),
+          r: String(r),
+          ...(opacity < 1 ? { "fill-opacity": String(opacity) } : {}),
+        },
+      };
+    }),
   };
 }

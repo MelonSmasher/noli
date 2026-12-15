@@ -8588,10 +8588,10 @@
   "7deadbfa1bfff264": "Volume do rádio",
   "93b391f0aa40adf2": "Visitar o site da estação",
   "2de675112418342a": "Rádio",
+  "a3e1e5a9fd02432f": "Visualizador indisponível",
   "d965f6e1ffe3e3f7": "Buscando estações…",
   "c33430e6c0c32695": "A busca de estações está indisponível. As estações predefinidas continuam funcionando.",
   "daceefdee0d792a7": "Nenhuma estação encontrada.",
-  "a3e1e5a9fd02432f": "Visualizador indisponível",
   "4c86c2b8e027cf36": "Busca fornecida pelo Radio Browser.",
   "bbaa4ae4c035716d": "O acesso ao vivo fica pendente até esta mensagem ser enviada",
   "f76b05311e82fd3e": "O acesso de leitura ao vivo está disponível",
@@ -8967,25 +8967,38 @@
   "c64ab020a8d1c210": "Modelo",
   "4a60f0faf05b4ef1": "Máquina",
   "abf353ad9fc0ef97": "Desconhecido",
-  "55472f2558f17c5d": ["Pelo menos ", ["amount"]],
-  "f7b9c03424611476": "Nenhum preço de plano definido",
-  "0cccc3907333bf4e": ["Valor desconhecido de ", ["price"], "/mês"],
-  "647d72a0e5696974": ["Pelo menos ", ["ratio"], "x de ", ["price"], "/mês"],
-  "e614061f408a4da2": [["ratio"], "x de ", ["price"], "/mês"],
-  "cbe588a87da9d97f": "Valor do plano",
-  "b1d68b370c5682b7": "Todos os planos",
-  "69befce834f4aff2": "Nenhum turno registrado neste período.",
-  "4d76c55c33a91e34": [["count"], " a mais"],
+  "7e57d7cc1240d2ae": ["≥", ["amount"]],
+  "baae238d32303934": "Não definido",
+  "1afddbaf53a6a0a5": ["≥", ["ratio"], "×"],
+  "3ba231aaa068d26c": [["ratio"], "×"],
   "0a5c2d1a03876bbb": "Turnos",
   "f22f04439026c7a9": "Tokens",
   "5fb20bfcf4bb94e3": "Cobranças de API",
   "42ebb86446a47148": "Valor da assinatura",
   "29f58b1010eb245a": "Não atribuído",
+  "0f375045e2ae8db7": "Plano / mês",
+  "cbe588a87da9d97f": "Valor do plano",
+  "c40dd083ef2241c1": "Mostrar menos",
+  "b1d68b370c5682b7": "Todos os planos",
+  "69befce834f4aff2": "Nenhum turno registrado neste período.",
+  "0b3516e8f604281c": ["Mais ", ["count"], " grupos"],
   "e2eef8cfc2b6a0e8": [["count"], " turnos têm contagens de tokens incompletas."],
+  "b2da1ff711c7b8dd": "≥ significa pelo menos.",
   "5e4ba6ce03a0548c": "Grupo",
+  "e2bb90c34f508f26": ["1× é o preço do plano para ", ["days"], " d. Os medidores vão até 2×."],
+  "c6b6288938b5eabf": "Valor do plano por conta",
   "50b2c3120185b284": "Não registrado",
   "4eaff731bf0464a3": "Período do registro",
   "7bc860e0e3025f5d": "Agrupar por",
+  "c2bcff6e7fb671f5": ["Mais ", ["count"], " contas"],
+  "a6726dae4e1080b9": ["Mais ", ["count"], " modelos"],
+  "dfa0e423065fe54c": ["Mais ", ["count"], " provedores"],
+  "6d008d548baee38b": ["Mais ", ["count"], " projetos"],
+  "7320f5a4658ef85b": ["Mais ", ["count"], " threads"],
+  "300640199453a29e": ["Mais ", ["count"], " máquinas"],
+  "16c3fd3292c21161": "Turnos / hora",
+  "d460f9fe56f6730e": "Turnos / dia",
+  "8f5978735a52b097": "Turnos / semana",
   "302dd232b9d12122": "Registro",
   "cbb0ab0547a749c5": "Somente leitura",
   "9240bd2df689ab30": "Lê projetos e threads. Não pode iniciar, enviar mensagens nem alterar nada.",
@@ -9999,7 +10012,6 @@
   "36a859115a6595f4": "Editar no editor de mensagens",
   "d636ea8968d17cf4": "Editar mensagem na fila",
   "2dc9aa6d357cd5bd": "Remover mensagem da fila",
-  "c40dd083ef2241c1": "Mostrar menos",
   "a65ef296dab81f1b": [
     [
       "count",
@@ -10072,6 +10084,7 @@
   "1795b3f7dabce86d": ["Modelo: ", ["model"], ", trocado para cá por fallback"],
   "9133aab202ae40be": ["Modelo: ", ["model"]],
   "53faf725d414144f": [["label"], " (", ["account"], ")"],
+  "9d8661ea115638b2": ["Executa em ", ["machine"]],
   "aa53203015118fe1": ["Contexto: ", ["percent"], " usado, ", ["used"], " de ", ["max"], " tokens"],
   "39baa54ba2d58d5a": ["Contexto: ", ["used"], " tokens usados"],
   "ac9e27b4a8e712ab": "Compactar",
@@ -14968,6 +14981,9 @@
   "82489df317cb56f7": "Larga",
   "238e97d628be7d44": "Total",
   "3030dbd27556b44d": "Igual ao chat",
+  "0461ff649aea01e6": "Desativada",
+  "e3177ca8f4c7397f": "Sutil",
+  "c815e039280e7e55": "Completa",
   "6e884c1f8bd20472": "Palavra",
   "355a2fee28a2a337": "Barras",
   "9d870d19f23c6721": "Só os temas integrados mostram arte, então este tema mostra a pílula de versão.",
@@ -14979,9 +14995,13 @@
   "409e93ab18470e6c": "Ajusta o contraste das cores e bordas em toda a interface.",
   "08e2a3703f431839": "Redefinir o contraste para o padrão",
   "8f3d078ad0b3d58a": "Contraste",
-  "1ec7e7bb272d81c4": "Valores mais altos deixam menus, caixas de diálogo e o editor de mensagens mais sólidos.",
+  "9f0c054e30ef3aa0": "Valores maiores deixam mais sólidos os cartões e botões flutuantes sobre a conversa.",
   "2fa3191da06ef7ad": "Redefinir a opacidade do vidro para o padrão",
   "0652b727552bc684": "Opacidade do vidro",
+  "15b002bba0cfcf87": "Granulação nos painéis e a grade de pontos atrás da conversa.",
+  "7406909da94228a8": "Redefinir a textura da interface para o padrão",
+  "790a9e40879f5f7e": "Textura da interface",
+  "56af895bd28848a8": "Sutil (padrão)",
   "1813954669ddaa0c": "Define até que largura as mensagens e o editor de mensagens podem crescer em telas grandes.",
   "7f4b166614d1fe7c": "Redefinir a largura do chat para o padrão",
   "32c32aa9d218981f": "Largura do chat",
@@ -15560,6 +15580,9 @@
     " min. Os agentes em execução param quando ele reiniciar."
   ],
   "c56b618d212bf018": "Reiniciar e recuperar",
+  "c9b3d53c425cabb6": ["Posição do sol: ", ["duration"], " até o pôr do sol"],
+  "32bd084b687386cd": ["Posição do sol: ", ["duration"], " até o nascer do sol"],
+  "9010337e279eadfb": ["nascer ", ["sunrise"], " · pôr do sol ", ["sunset"]],
   "95ba87d3f22e9cdd": "A lista de dispositivos pode estar incompleta",
   "265a9156386708bf": "A lista de iOS pode estar incompleta",
   "7d3639715128f7c7": "A lista de Android pode estar incompleta",
@@ -17563,7 +17586,6 @@
   "a64cd4ce499fb678": "Ativado",
   "a8fad08ceff4e04f": "Tarefas desativadas continuam salvas, mas não são executadas.",
   "defe064067aaf23a": "Segredo armazenado, informe um novo valor para substituir",
-  "baae238d32303934": "Não definido",
   "7b421fa00833aeca": "Informe um nome.",
   "ee817488b5716bc0": "Informe a conta do 1Password.",
   "75302d75e5939d6a": "Já existe um provedor de segredos com este nome.",
@@ -19073,6 +19095,8 @@
   "5351d8c32e601f49": "Seleção da barra lateral",
   "4206a8260db40259": "Fundo do terminal",
   "921e608e5fef7ef6": "Erro",
+  "12a1502c85872eb3": "OK",
+  "d2c0155b6b43cdd4": "Info",
   "f9dacebb4b0c056b": [
     "“",
     ["label"],
@@ -19132,6 +19156,7 @@
   "f2ba1c687d850d82": "Nome do tema",
   "7634aedf589a2967": "Cores",
   "9c835b82b11f1cf2": "Duas cores, o resto é derivado",
+  "600b18189e5ab76b": "Sinal",
   "c3dd9706be366db1": "Nenhum resultado.",
   "d903af728ec7958b": "CSS personalizado",
   "23f99241c3cb2efc": "Salvo com este tema e incluído quando você o exporta. Só web e desktop. Regras que carregam arquivos remotos são ignoradas.",
@@ -19633,7 +19658,8 @@
   "8892e553d5365d77": "Temas",
   "3dd10a16cd11acfb": "aparência cores paleta personalizada importar",
   "72710f5a2462e0da": "cores bordas interface",
-  "b6ed2aab885b4c44": "transparente transparência sólido menus caixas de diálogo editor de mensagens",
+  "ad5c5b34c6c5b636": "transparente transparência sólido cartões flutuantes botões",
+  "d7d2089eeb49ea8e": "granulação grade de pontos ruído padrão fundo",
   "621bd3cfb98d4ac9": "vermelho verde azul laranja adições exclusões alterações contagens paleta daltonismo",
   "a85e5014889a9732": "largo largura total coluna layout mensagens editor de mensagens monitor",
   "43641551d79f7e37": "largo largura total em linha página renderizar gráfico painel artefato centralizado",
@@ -20151,6 +20177,16 @@
   "59e6cdf357f52c19": "A linha mostra onde estaria um consumo uniforme.",
   "82f94ffdb2c10992": "Usar um crédito de redefinição?",
   "2ddc8e12899a5f25": "Usar crédito",
+  "556cc5d1e37f05bb": "Limites ao vivo",
+  "6c8dac0487bf3f3e": "Usado",
+  "7d04b06565e8e018": "Restante",
+  "3c387189b4fe956d": "Recarrega na renovação",
+  "640a2f40944a62a4": "Ritmo constante",
+  "54e0f10c7b8bbf05": "Acima do ritmo",
+  "844bcaadbf7e217f": "No ritmo",
+  "66f86e32e382911d": "Abaixo do ritmo",
+  "daa06f2542a6a2dd": "Tempo até renovar",
+  "427c46cf712e8cb6": "Créditos de redefinição",
   "41f3328940bf1211": ["Conta ", ["initials"]],
   "21fbd82ecb2862c7": "Plano",
   "2c5ad3233c3687d6": "Conectado",
@@ -20166,31 +20202,30 @@
   "1d276746d73a51bd": "Usando crédito de redefinição…",
   "aaece382549a115a": [["name"], ": ", ["used"], "% usado"],
   "06ec0d8964fa64d8": [["name"], ": ", ["remaining"], "% restante"],
-  "a8a79aa2f38c0d46": "Segmento",
   "6bbf019322d4310a": "Limite de $0",
   "809a44f7d19a7a67": "Gerenciar uso",
+  "934a58cb7e702922": ["Limites de ", ["provider"]],
+  "90c66cb230b4ed82": "No limite",
+  "04ecf6b265e3f32e": "Esgotado",
   "8df7cab528d61531": "usado",
   "a00e74aaa421c524": "restante",
-  "79dc57b3b1a40f91": [
+  "d332edc527fccc0c": "Recarga do pool",
+  "08b90e5fb7a6c7f0": [
+    "Próxima recarga do pool: +",
     {
-      "t": "span",
       "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
+      "v": "v"
     },
-    " ",
-    "em ",
+    "% em ",
     {
-      "i": 3,
+      "i": 2,
       "v": "v"
     }
   ],
+  "d28251075cefe5fc": "Janela",
+  "84e40e6bfaea45f6": "Pool usado",
+  "b2cf19548e6b26dc": "Pool restante",
+  "7aeb0fcf8acfb055": "Próxima recarga do pool",
   "7ca164d427998486": "O Noli não consegue mostrar os limites das conexões do ChatGPT. Veja seu uso no ChatGPT ou use um login de assinatura do Codex CLI para ver os limites aqui.",
   "8bd6f07136317c8f": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
   "d57eef71f53204b9": "Custo",
@@ -20246,11 +20281,23 @@
       }
     ]
   ],
+  "d31a081b889a9bd7": "Detalhamento do uso",
+  "867635f7b1a0258b": "Hora",
+  "1a0bf0162853daed": "Dia",
+  "0aa37dcd9bafb7d8": "Detalhamento do uso por tempo",
+  "8c7e1d3e8266906f": [
+    [
+      "n",
+      "plural",
+      {
+        "one": "token",
+        "other": "tokens"
+      }
+    ]
+  ],
   "d818fe0e2e529c56": "Estimativa da API",
-  "5966626a3cd05f14": "Detalhes do uso sem preço",
-  "a9f93d88f46da966": [
-    ["share"],
-    " do custo · ",
+  "7981a3843d9eb1c7": ["Estimativa da API: ", ["cost"]],
+  "4dc585042a46a498": [
     ["tokens"],
     " ",
     [
@@ -20262,20 +20309,16 @@
       }
     ]
   ],
-  "537e46319d96bb6d": [["share"], " dos tokens · ", ["cost"]],
   "68fe54fc4a6d82fb": "Tokens processados por hora",
   "f1c45cccbcfd7a51": "Custo por hora",
   "0c581a229e4b9f18": "Tokens processados por dia",
   "49d64133cd934a93": "Custo por dia",
+  "9a72bddd0bfab649": "Totais",
   "1970dd579f8318a4": "Tokens processados",
   "30337227be32fc13": "Entrada em cache",
   "75c9bfc379dc7215": "Entrada sem cache",
   "4d2f2a8680252882": "Saída",
   "3871b65032981a52": "Economia com cache",
-  "d31a081b889a9bd7": "Detalhamento do uso",
-  "867635f7b1a0258b": "Hora",
-  "1a0bf0162853daed": "Dia",
-  "0aa37dcd9bafb7d8": "Detalhamento do uso por tempo",
   "59e2cb8caa77614c": [
     "Contado uma vez entre ambientes que compartilham um diretório de transcrições: ",
     ["sources"]
@@ -20306,15 +20349,6 @@
     ]
   ],
   "19ace67a44293eba": "Uso",
-  "735721dc1728e03f": [
-    "A estimativa da API exclui ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " registros sem preço."
-  ],
-  "b3481abb98960bd9": "Totais",
   "8a86175b5560c0b4": "Detalhamento",
   "8257030da7a4ad4e": "Modelo",
   "f144193ca84271f5": "Custo",
@@ -20323,6 +20357,14 @@
   "49c4cd88ca4d260a": "Nenhuma atividade nesta janela.",
   "0a492183a4c7bb3d": "Sem preço",
   "7853bd9e23f25bb6": "Total",
+  "1765e1c8fdf3f67b": [
+    "A estimativa omite ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dos registros sem preço."
+  ],
   "873ae13250e5bc5c": "Todos os ambientes",
   "e051bdc6c63a0b4b": "Nenhum ambiente conectado.",
   "b11af3f3da3d494e": "Os totais são parciais enquanto os ambientes selecionados são verificados.",
@@ -20373,10 +20415,46 @@
       "v": "v"
     }
   ],
+  "4ddaac750208f265": "Totais por hora. Use as setas para inspecionar cada hora.",
+  "2f16f3e8472ebf68": "Totais por dia. Use as setas para inspecionar cada dia.",
   "5ea59c69eab27009": "Tokens processados por hora, por provedor",
   "c11edf3b18611877": "Custo por hora, por provedor",
   "b29c533ced7a7884": "Tokens processados por dia, por provedor",
   "5785fd3d7b2b3e8d": "Custo por dia, por provedor",
+  "7abaeea371b1f4c8": "Média por hora",
+  "7ca2ef7524cd4394": "Média diária",
+  "7d1baedf577d4ead": [
+    "Pico ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " às ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "5ec794fc4b8c328d": [
+    "Pico ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " em ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "5012753505e77a68": "Entrada",
   "28b61d66af6934a2": "Leitura de cache",
   "8a51da6d48b38844": "Gravação de cache",

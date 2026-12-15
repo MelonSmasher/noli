@@ -174,6 +174,7 @@ const CLIENT_SETTING_ROWS: Readonly<Record<string, readonly FleetPortableClientS
   "setting-appearance-contrast": ["appearanceContrast"],
   "panel-animations": ["panelAnimationDurationMs"],
   "setting-glass-opacity": ["glassOpacity"],
+  "interface-texture": ["interfaceTexture"],
   "browser-default-viewport": ["browserDefaultViewport"],
   "browser-default-zoom": ["browserDefaultZoomFactor"],
   "browser-default-appearance": ["browserDefaultAppearance"],

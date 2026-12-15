@@ -389,7 +389,13 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "setting-glass-opacity",
     title: msg("Glass opacity"),
     to: "/settings/appearance",
-    searchTerms: [msg("transparent transparency solid menus dialogs composer")],
+    searchTerms: [msg("transparent transparency solid floating cards buttons")],
+  },
+  {
+    id: "interface-texture",
+    title: msg("Interface texture"),
+    to: "/settings/appearance",
+    searchTerms: [msg("grain dot grid noise pattern background")],
   },
   {
     id: "diff-color-scheme",

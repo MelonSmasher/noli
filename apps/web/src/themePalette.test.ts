@@ -22,7 +22,9 @@ import {
   toCanonicalThemeColor,
   THEME_FILE_VERSION,
   themeIdFromName,
+  themeSignalVariables,
 } from "./themePalette";
+import { BUILT_IN_THEMES } from "@noli/shared/themePalettes";
 
 function asHex(value: string): string {
   const hex = themeColorToHex(value);
@@ -335,6 +337,100 @@ describe("theme files", () => {
 
     vi.unstubAllGlobals();
     invalidateCustomThemes();
+  });
+});
+
+describe("theme signal", () => {
+  it("keeps valid per-appearance signal values and drops the rest", () => {
+    const theme = parseThemeFile({
+      version: THEME_FILE_VERSION,
+      name: "Signal",
+      appearance: "dark",
+      colors: { canvas: "#1d2021" },
+      signal: {
+        dark: { ok: "#a9b665", info: "not a color", glow: 1.2, extra: "#ffffff" },
+        light: { glow: 4 },
+        dusk: { ok: "#00ff00" },
+      },
+    });
+    expect(theme.signal).toEqual({ dark: { ok: canonical("#a9b665"), glow: 1.2 } });
+    expect(parseThemeFile(JSON.parse(serializeThemeFile(theme))).signal).toEqual(theme.signal);
+    expect(
+      parseThemeFile({
+        version: THEME_FILE_VERSION,
+        name: "Plain",
+        appearance: "dark",
+        colors: { canvas: "#1d2021" },
+      }).signal,
+    ).toBeUndefined();
+  });
+
+  it("emits signal variables only when set, so the stylesheet's fallbacks apply", () => {
+    const colors = getThemeColorsForMode(EVERGRUV_THEME, "dark")!;
+    const variables = themeSignalVariables(colors, undefined);
+    const instruments = [
+      "--app-theme-instrument-focus",
+      "--app-theme-instrument-lit-ink",
+      "--app-theme-instrument-lit-foreground",
+      "--app-theme-message-action-readable-foreground",
+    ];
+    expect(Object.keys(variables)).toEqual(instruments);
+    expect(Object.keys(themeSignalVariables(colors, { glow: 0.5 }))).toEqual([
+      ...instruments,
+      "--app-theme-signal-glow",
+    ]);
+  });
+
+  it("keeps lit text, inverse video and solid action labels readable in every built-in theme", () => {
+    for (const theme of BUILT_IN_THEMES) {
+      for (const mode of getThemeModes(theme)) {
+        const colors = getThemeColorsForMode(theme, mode)!;
+        const variables = themeSignalVariables(colors, theme.signal?.[mode]);
+        for (const surface of [colors.canvas, colors.surface, colors.sidebar])
+          expect(
+            contrastRatio(variables["--app-theme-instrument-lit-ink"]!, surface),
+          ).toBeGreaterThan(4.49);
+        expect(
+          contrastRatio(variables["--app-theme-instrument-lit-foreground"]!, colors.accent),
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          contrastRatio(
+            variables["--app-theme-message-action-readable-foreground"]!,
+            colors.messageAction,
+          ),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("raises signal text inks to 4.5:1 and the focus ring to 3:1 on canvas and surface", () => {
+    for (const theme of BUILT_IN_THEMES) {
+      for (const mode of getThemeModes(theme)) {
+        const colors = getThemeColorsForMode(theme, mode)!;
+        const signal = theme.signal?.[mode];
+        expect(signal?.ok).toBeDefined();
+        expect(signal?.info).toBeDefined();
+        const variables = themeSignalVariables(colors, signal);
+        expect(variables["--app-theme-signal-ok"]).toBe(signal?.ok);
+        // The solver measures surfaces unrounded, as CSS paints them; this measures 8-bit hex.
+        for (const surface of [colors.canvas, colors.surface]) {
+          for (const ink of [
+            "--app-theme-signal-ok-foreground",
+            "--app-theme-signal-info-foreground",
+          ]) {
+            expect(contrastRatio(variables[ink]!, surface)).toBeGreaterThan(4.49);
+          }
+          expect(
+            contrastRatio(variables["--app-theme-instrument-focus"]!, surface),
+          ).toBeGreaterThan(2.99);
+        }
+      }
+    }
+    // A focus color that nearly disappears on its canvas is pushed until it shows.
+    const faint = { ...EVERGRUV_THEME.colors, focus: "#e8e8e4" };
+    const focus = themeSignalVariables(faint, undefined)["--app-theme-instrument-focus"]!;
+    expect(contrastRatio(focus, faint.canvas)).toBeGreaterThan(2.99);
+    expect(contrastRatio(focus, faint.surface)).toBeGreaterThan(2.99);
   });
 });
 

@@ -3,15 +3,38 @@ import type { CSSProperties, PointerEvent } from "react";
 export const PIERRE_TREE_UNSAFE_CSS = `
   :host {
     --trees-bg-override: transparent;
-    --trees-selected-bg-override: color-mix(in srgb, currentColor 12%, transparent);
+    /* The picked file is inverse video and focus is the dotted mark, as everywhere else. */
+    --trees-selected-bg-override: var(--instrument-lit);
+    --trees-selected-fg-override: var(--instrument-lit-foreground);
+    --trees-selected-focused-border-color-override: var(--instrument-lit-foreground);
+    --trees-focus-ring-color-override: var(--instrument-focus);
+    --trees-focus-ring-width-override: 2px;
+    --trees-focus-ring-offset-override: -2px;
+    --trees-border-radius-override: 2px;
     --trees-hover-bg-override: color-mix(in srgb, currentColor 7%, transparent);
     --trees-border-color-override: color-mix(in srgb, currentColor 14%, transparent);
+    /* Names stay sans: the tree is narrow, and mono would truncate them (full paths are mono). */
     --trees-font-family-override: var(--font-sans);
     --trees-font-size-override: 0.75rem;
   }
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }
   [data-truncate-marker] { display: none; }
-  button[data-type='item'], button[data-type='item']::before { border-radius: var(--radius-md); }
+  button[data-type='item'], button[data-type='item']::before { border-radius: 2px; }
+  button[data-type='item']:is([data-item-focused='true'], :focus-visible)::before { outline-style: dotted !important; }
+  button[data-item-selected='true'] {
+    --trees-status-added: var(--instrument-lit-foreground);
+    --trees-git-added-color: var(--instrument-lit-foreground);
+    --trees-status-modified: var(--instrument-lit-foreground);
+    --trees-git-modified-color: var(--instrument-lit-foreground);
+    --trees-status-deleted: var(--instrument-lit-foreground);
+    --trees-git-deleted-color: var(--instrument-lit-foreground);
+    --trees-status-renamed: var(--instrument-lit-foreground);
+    --trees-git-renamed-color: var(--instrument-lit-foreground);
+    --trees-status-untracked: var(--instrument-lit-foreground);
+    --trees-git-untracked-color: var(--instrument-lit-foreground);
+    --trees-status-ignored: var(--instrument-lit-foreground);
+    --trees-git-ignored-color: var(--instrument-lit-foreground);
+  }
   svg[data-icon-name='noli-tree-icon-loading'] { opacity: 0.6; }
   @media (forced-colors: active) {
     :host {

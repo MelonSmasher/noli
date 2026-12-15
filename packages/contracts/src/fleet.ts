@@ -100,6 +100,7 @@ export const FLEET_PORTABLE_CLIENT_SETTINGS = [
   "appearanceContrast",
   "panelAnimationDurationMs",
   "glassOpacity",
+  "interfaceTexture",
   "browserDefaultViewport",
   "browserDefaultZoomFactor",
   "browserDefaultAppearance",

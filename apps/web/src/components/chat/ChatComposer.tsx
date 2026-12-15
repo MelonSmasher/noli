@@ -4656,8 +4656,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           d="M8 3L8 13M8 3L4 7M8 3L12 7"
                           stroke="currentColor"
                           strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
+                          strokeLinecap="square"
+                          strokeLinejoin="miter"
                         />
                       </svg>
                     )}

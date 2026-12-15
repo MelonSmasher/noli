@@ -1,13 +1,18 @@
-import type { EnvironmentId } from "@noli/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@noli/contracts";
 import { useGT } from "gt-react";
 import { use } from "react";
-import { ChevronUpIcon, ClockIcon, FootprintsIcon } from "lucide-react";
+import { ChevronUpIcon, FootprintsIcon } from "lucide-react";
 
-import { brailleDots, BRAILLE_CELL } from "~/brand/braille";
+import { BRAILLE_CELL } from "~/brand/braille";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
+import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
+import { WaitingIcon } from "../brand/WaitingIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { BrailleMeter } from "../motion/BrailleMeter";
+import { IdlePair } from "../motion/BrailleGlyph";
 import { BrailleSpinner } from "../motion/BrailleSpinner";
 import { HiddenThreadContext } from "./backgroundThread";
 import { EffortBrain } from "../motion/EffortBrain";
@@ -16,8 +21,10 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { resolveEffortGlyph } from "./runEffort";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { formatStatusBarClock, type StatusBarModel } from "./StatusBar.logic";
+import { StatusBarTrace } from "./StatusBarTrace";
 
-const IDLE_DOTS = brailleDots("⠿");
+/** Context meter width in braille cells: 32 columns, about 3% a column. */
+const CONTEXT_METER_CELLS = 16;
 
 function Separator() {
   return (
@@ -27,24 +34,11 @@ function Separator() {
   );
 }
 
-function IdleGlyph() {
-  return (
-    <svg
-      aria-hidden
-      viewBox={BRAILLE_CELL.viewBox}
-      className="h-3.5 w-2 shrink-0 fill-current text-muted-foreground/60"
-    >
-      {IDLE_DOTS.map(({ dot, cx, cy, r }) => (
-        <circle key={dot} cx={cx} cy={cy} r={r} />
-      ))}
-    </svg>
-  );
-}
-
 function ActivitySegment(props: {
   readonly activity: StatusBarModel["activity"];
   readonly workStartedAt: string | null;
   readonly environmentId: EnvironmentId;
+  readonly threadRef: ScopedThreadRef | null;
   readonly offscreen: boolean;
 }) {
   const gt = useGT();
@@ -74,12 +68,12 @@ function ActivitySegment(props: {
       {props.activity === "working" ? (
         <BrailleSpinner running aria-hidden className="size-4" />
       ) : props.activity === "waiting" ? (
-        <ClockIcon
-          aria-hidden
-          className="size-3.5 text-muted-foreground [&_circle]:[stroke-dasharray:2_2]"
-        />
+        <WaitingIcon aria-hidden className="size-3.5 text-muted-foreground" />
       ) : (
-        <IdleGlyph />
+        <IdlePair
+          dotRadius={BRAILLE_CELL.radius}
+          className="size-4 shrink-0 text-(--instrument-dim)"
+        />
       )}
       {startedAt !== null ? (
         <span
@@ -91,6 +85,9 @@ function ActivitySegment(props: {
             !hidden && !props.offscreen,
           )}
         />
+      ) : null}
+      {startedAt !== null && props.threadRef !== null ? (
+        <StatusBarTrace threadRef={props.threadRef} live={!hidden && !props.offscreen} />
       ) : null}
     </SharedTooltipTrigger>
   );
@@ -185,30 +182,13 @@ function ContextMeter({ context }: { readonly context: NonNullable<StatusBarMode
         <span>{(context.percent / 100).toLocaleString(locale, { style: "percent" })}</span>
       ) : null}
       {context.percent !== null ? (
-        <span
-          aria-hidden
-          className="relative h-[3px] max-w-48 min-w-12 flex-1 rounded-full @max-[30rem]:hidden bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline"
-        >
-          {context.percent > 0 ? (
-            <span
-              className={cn(
-                "absolute inset-y-0 left-0 rounded-full forced-colors:bg-[Highlight]",
-                context.tone === "error"
-                  ? "bg-error"
-                  : context.tone === "warning"
-                    ? "bg-warning"
-                    : "bg-muted-foreground",
-              )}
-              style={{ width: `max(${context.percent}%, 3px)` }}
-            />
-          ) : null}
-          {context.thresholdPercent !== null ? (
-            <span
-              className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
-              style={{ left: `clamp(0.5px, ${context.thresholdPercent}%, calc(100% - 0.5px))` }}
-            />
-          ) : null}
-        </span>
+        <BrailleMeter
+          value={context.percent}
+          cells={CONTEXT_METER_CELLS}
+          tone={context.tone}
+          mark={context.thresholdPercent}
+          className="@max-[30rem]:hidden"
+        />
       ) : null}
       <span className="min-w-0 truncate">
         {formatContextWindowTokens(context.usedTokens, locale)}
@@ -216,6 +196,37 @@ function ContextMeter({ context }: { readonly context: NonNullable<StatusBarMode
           ? ` / ${formatContextWindowTokens(context.maxTokens, locale)}`
           : null}
       </span>
+    </>
+  );
+}
+
+/** The machine the thread runs on, by the name the user gave its environment. */
+function MachineSegment({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const label =
+    useEnvironmentIdentities().find((environment) => environment.environmentId === environmentId)
+      ?.label ?? null;
+  const machine = useEnvironmentMachines().get(environmentId);
+  if (label === null || machine === undefined) return null;
+  const tooltip = gt`Runs on ${{ machine: label }}`;
+  return (
+    <>
+      <Separator />
+      <SharedTooltipTrigger
+        label={tooltip}
+        render={
+          <span
+            role="group"
+            tabIndex={0}
+            aria-label={tooltip}
+            data-status-bar-machine
+            className="relative flex h-full min-w-0 shrink items-center gap-1.5 px-2.5 whitespace-nowrap outline-none focus-visible:bg-accent forced-colors:focus-visible:outline @max-[40rem]:px-1.5"
+          />
+        }
+      >
+        <EnvironmentMachineIcon aria-hidden kind={machine} className="size-3.5 shrink-0" />
+        <span className="min-w-0 truncate @max-[30rem]:hidden">{label}</span>
+      </SharedTooltipTrigger>
     </>
   );
 }
@@ -301,6 +312,8 @@ function ContextSegment(props: {
 export function StatusBar(props: {
   readonly model: StatusBarModel;
   readonly environmentId: EnvironmentId;
+  /** The open thread, for the output trace; null for a draft. */
+  readonly threadRef?: ScopedThreadRef | null;
   readonly onCompact: (() => void) | null;
   readonly compactDisabled: boolean;
   /** The chat column is collapsed behind a maximized right panel. */
@@ -312,12 +325,13 @@ export function StatusBar(props: {
     <footer
       aria-label={gt`Thread status bar`}
       data-status-bar
-      className="@container box-content flex h-7 shrink-0 items-center pr-safe pb-safe pl-safe overflow-hidden border-t border-border/60 bg-background font-mono text-xs font-medium text-muted-foreground tabular-nums"
+      className="@container box-content flex h-7 shrink-0 items-center pr-safe pb-safe pl-safe overflow-hidden border-t border-border/60 bg-background font-chrome text-xs font-medium text-muted-foreground tabular-nums"
     >
       <ActivitySegment
         activity={model.activity}
         workStartedAt={model.workStartedAt}
         environmentId={props.environmentId}
+        threadRef={props.threadRef ?? null}
         offscreen={props.offscreen}
       />
       {model.effort ? (
@@ -342,6 +356,7 @@ export function StatusBar(props: {
           />
         </>
       ) : null}
+      <MachineSegment environmentId={props.environmentId} />
     </footer>
   );
 }

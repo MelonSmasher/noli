@@ -34,6 +34,7 @@ import { InlineButton } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { PullRequestReviewOutcome } from "./pullRequestDetail.logic";
 import { pullRequestLabelColor } from "./pullRequestList.logic";
+import { DiffStatBar } from "../motion/DiffStatBar";
 import {
   PULL_REQUEST_STATE_PRESENTATION,
   PullRequestGlyph,
@@ -569,6 +570,7 @@ export function PullRequestDiffStat({
       <span aria-hidden="true" className="text-diff-deletion">
         -{formatDiffCount(deletions)}
       </span>
+      <DiffStatBar additions={additions} deletions={deletions} />
     </span>
   );
 }

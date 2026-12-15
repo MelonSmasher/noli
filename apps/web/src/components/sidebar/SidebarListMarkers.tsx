@@ -1,3 +1,5 @@
+import { STATUS_GLYPHS } from "~/brand/glyphs";
+import { BrailleGlyph } from "../motion/BrailleGlyph";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -138,9 +140,21 @@ export function SidebarSectionHeader(props: {
         expanded={props.toggle.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
         data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        accessory={<span className="font-chrome font-normal tabular-nums">{props.count}</span>}
       >
-        {props.label}
+        {shelf === "working" ? (
+          props.label
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            {/* Snoozed threads sleep (braille "z"); settled ones are an empty cell. */}
+            <BrailleGlyph
+              pattern={shelf === "snoozed" ? STATUS_GLYPHS.snoozed : "⠀"}
+              unlit={shelf === "settled"}
+              className="h-3.5 w-auto shrink-0 text-(--instrument-dim)"
+            />
+            {props.label}
+          </span>
+        )}
       </CollapsibleSectionHeader>
     </SortableSidebarMarker>
   );

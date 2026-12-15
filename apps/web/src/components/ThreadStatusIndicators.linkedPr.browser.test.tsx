@@ -64,3 +64,44 @@ it("updates palette PR status from linked snapshots without a legacy link or bra
   await expect.element(screen.getByLabelText("PR #7 - Draft: Linked change")).toBeVisible();
   await expect.element(screen.getByLabelText("PR #7, status pending")).not.toBeInTheDocument();
 });
+
+it.each([
+  {
+    label: "Pending Approval",
+    glyph: "svg[data-braille-glyph]",
+    state: { hasPendingApprovals: true },
+  },
+  {
+    label: "Awaiting Input",
+    glyph: "svg[data-braille-glyph]",
+    state: { hasPendingUserInput: true },
+  },
+  {
+    label: "Guest Request",
+    glyph: "svg[data-braille-glyph]",
+    state: { pendingGuestMessageCount: 1 },
+  },
+])(
+  "names the $label glyph through its parent and keeps the drawn glyph out of the tree",
+  async ({ label, glyph, state }) => {
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <ThreadRowLeadingStatus
+          thread={{
+            ...makeThreadFixture({
+              environmentId,
+              linkedPullRequest: null,
+              branchPullRequest: null,
+              pullRequests: [],
+            }),
+            ...state,
+          }}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    const status = screen.getByRole("img", { name: label });
+    await expect.element(status).toBeVisible();
+    const drawn = status.element().querySelector(glyph);
+    expect(drawn?.getAttribute("aria-hidden")).toBe("true");
+  },
+);

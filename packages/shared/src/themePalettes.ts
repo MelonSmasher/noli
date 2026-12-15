@@ -112,6 +112,8 @@ export type ThemeSyntax = Readonly<
     Readonly<{ color?: string; font_style?: "italic" | "normal"; font_weight?: 400 | 700 }>
   >
 >;
+/** Status inks: `ok` for done and additions, `info` for neutral notices; `glow` scales glows (0 to 1.5). */
+export type ThemeSignal = Readonly<{ ok?: string; info?: string; glow?: number }>;
 export type ThemeDefinition = Readonly<{
   id: string;
   label: string;
@@ -119,6 +121,7 @@ export type ThemeDefinition = Readonly<{
   colors: ThemeColors;
   variants?: ThemeVariants;
   syntax?: Readonly<Partial<Record<ThemeAppearance, ThemeSyntax>>>;
+  signal?: Readonly<Partial<Record<ThemeAppearance, ThemeSignal>>>;
   collection?: Readonly<{ id: string; label: string }>;
   sidebarArtwork?: boolean;
   managed?: boolean;
@@ -386,6 +389,10 @@ export const NOLI_CHAT_THEME: ThemeDefinition = {
       terminalScrollbarHover: "oklch(0.360924 0.021469 316.83)",
     },
   },
+  signal: {
+    light: { ok: "oklch(0.52 0.12 160)", info: "oklch(0.52 0.12 235)" },
+    dark: { ok: "oklch(0.8 0.13 160)", info: "oklch(0.78 0.1 230)" },
+  },
   sidebarArtwork: true,
 };
 
@@ -520,6 +527,10 @@ export const GROVE_THEME: ThemeDefinition = {
       terminalScrollbar: "oklch(0.594692 0.006862 176.022)",
       terminalScrollbarHover: "oklch(0.687968 0.00354 193.55)",
     },
+  },
+  signal: {
+    light: { ok: "oklch(0.52 0.13 132)", info: "oklch(0.52 0.08 205)" },
+    dark: { ok: "oklch(0.82 0.15 130)", info: "oklch(0.79 0.09 205)" },
   },
   sidebarArtwork: true,
 };
@@ -656,6 +667,10 @@ export const OCEAN_THEME: ThemeDefinition = {
       terminalScrollbarHover: "oklch(0.681569 0.010909 276.465)",
     },
   },
+  signal: {
+    light: { ok: "oklch(0.52 0.11 168)", info: "oklch(0.52 0.09 212)" },
+    dark: { ok: "oklch(0.8 0.12 168)", info: "oklch(0.8 0.1 212)" },
+  },
   sidebarArtwork: true,
 };
 
@@ -791,6 +806,10 @@ export const EMBER_THEME: ThemeDefinition = {
       terminalScrollbarHover: "oklch(0.682876 0.009156 9.796)",
     },
   },
+  signal: {
+    light: { ok: "oklch(0.52 0.12 140)", info: "oklch(0.52 0.08 215)" },
+    dark: { ok: "oklch(0.79 0.14 140)", info: "oklch(0.78 0.08 215)" },
+  },
   sidebarArtwork: true,
 };
 
@@ -925,6 +944,10 @@ export const IRIS_THEME: ThemeDefinition = {
       terminalScrollbar: "oklch(0.578663 0.017888 302.229)",
       terminalScrollbarHover: "oklch(0.676012 0.015271 305.433)",
     },
+  },
+  signal: {
+    light: { ok: "oklch(0.52 0.12 162)", info: "oklch(0.52 0.13 250)" },
+    dark: { ok: "oklch(0.8 0.13 162)", info: "oklch(0.76 0.11 245)" },
   },
   sidebarArtwork: true,
 };

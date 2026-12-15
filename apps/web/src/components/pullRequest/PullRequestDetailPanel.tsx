@@ -1782,6 +1782,28 @@ export function PullRequestDetailPanel({
     );
   }
 
+  const composer =
+    detail === null ? null : (
+      <PullRequestComposer
+        key={JSON.stringify([
+          environmentId,
+          reference.projectId,
+          reference.host,
+          reference.repository,
+          reference.number,
+        ])}
+        environmentId={environmentId}
+        reference={reference}
+        detail={detail}
+        shownHeadSha={shownHeadSha}
+        actionPending={actionPending}
+        onCommentAction={performCommentAction}
+        onCommented={refreshDetail}
+        onReviewSubmitted={refreshDetail}
+        openReviewRequest={openReviewRequest}
+      />
+    );
+
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col bg-background">
       {threadPickerOpen && detail ? (
@@ -2535,29 +2557,16 @@ export function PullRequestDetailPanel({
         ) : null}
       </div>
 
-      {detail ? (
-        <div className="absolute right-4 bottom-3 z-20 grid justify-items-end gap-1">
+      {detail === null ? null : actingAccount === null ? (
+        <div className="absolute right-4 bottom-3 z-20">{composer}</div>
+      ) : (
+        // The acting account gets its own row with the comment button, below the scroller, so it
+        // never covers the controls at the bottom of a tab.
+        <div className="flex h-10 shrink-0 items-center justify-end gap-3 border-t border-border px-4 empty:hidden">
           {actingAccount}
-          <PullRequestComposer
-            key={JSON.stringify([
-              environmentId,
-              reference.projectId,
-              reference.host,
-              reference.repository,
-              reference.number,
-            ])}
-            environmentId={environmentId}
-            reference={reference}
-            detail={detail}
-            shownHeadSha={shownHeadSha}
-            actionPending={actionPending}
-            onCommentAction={performCommentAction}
-            onCommented={refreshDetail}
-            onReviewSubmitted={refreshDetail}
-            openReviewRequest={openReviewRequest}
-          />
+          {composer}
         </div>
-      ) : null}
+      )}
     </div>
   );
 }

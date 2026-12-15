@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { memo } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import { DiffStatBar } from "../motion/DiffStatBar";
 
 function formatCompactDiffCount(value: number, decimal: Intl.NumberFormat): string {
   if (value < 1000) return String(value);
@@ -33,7 +34,7 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
       className={cn(
         layout === "inline"
           ? "inline-flex items-center gap-1 tabular-nums align-middle"
-          : "inline-grid grid-cols-[4ch_4ch] gap-2 text-right tabular-nums align-middle",
+          : "inline-grid grid-cols-[4ch_4ch_auto] items-center gap-2 text-right tabular-nums align-middle",
         className,
       )}
     >
@@ -43,6 +44,7 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
       <span aria-hidden="true" className="font-mono text-diff-deletion-foreground">
         -{formatCompactDiffCount(deletions, decimal)}
       </span>
+      <DiffStatBar additions={additions} deletions={deletions} />
     </span>
   );
 });

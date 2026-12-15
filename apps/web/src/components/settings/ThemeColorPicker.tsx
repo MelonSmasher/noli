@@ -1,7 +1,12 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { m, type MessageResolver } from "../../i18n/messages";
-import { isThemeColor, themeColorToHex, type ThemeColorRole } from "../../themePalette";
+import {
+  isThemeColor,
+  THEME_COLOR_ROLES,
+  themeColorToHex,
+  type ThemeColorRole,
+} from "../../themePalette";
 import { cn } from "../../lib/utils";
 import { hexToHsv, hsvToHex, type HsvColor } from "../../lib/color";
 import { ColorHueSlider, ColorSaturationValuePlane } from "../ui/color-picker";
@@ -331,7 +336,14 @@ function ThemeColorPicker({
   );
 }
 
-export const ThemeColorField = memo(function ThemeColorField({
+const THEME_COLOR_ROLE_SET: ReadonlySet<string> = new Set(THEME_COLOR_ROLES);
+
+function isThemeColorRole(value: string): value is ThemeColorRole {
+  return THEME_COLOR_ROLE_SET.has(value);
+}
+
+/** Also edits signal colors, which are not palette roles and have no usage to show. */
+function ThemeColorFieldImpl<Role extends string>({
   role,
   value,
   onChange,
@@ -342,19 +354,19 @@ export const ThemeColorField = memo(function ThemeColorField({
   selected = false,
   label: customLabel,
 }: {
-  role: ThemeColorRole;
+  role: Role;
   value: string;
-  onChange: (role: ThemeColorRole, value: string) => void;
-  onEditStart?: (role: ThemeColorRole) => void;
-  onEditCancel?: (role: ThemeColorRole) => void;
-  onSelect?: (role: ThemeColorRole) => void;
-  onToggleSelected?: (role: ThemeColorRole) => void;
+  onChange: (role: Role, value: string) => void;
+  onEditStart?: (role: Role) => void;
+  onEditCancel?: (role: Role) => void;
+  onSelect?: (role: Role) => void;
+  onToggleSelected?: (role: Role) => void;
   selected?: boolean;
   label?: string;
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const label = customLabel ?? getThemeRoleLabel(role, messages);
+  const label = customLabel ?? (isThemeColorRole(role) ? getThemeRoleLabel(role, messages) : role);
   const isColorValue = isThemeColor(value);
   const swatchValue = isColorValue ? value : "#000000";
   const editorValue = value.trim().toLowerCase().startsWith("oklch(")
@@ -373,20 +385,26 @@ export const ThemeColorField = memo(function ThemeColorField({
       )}
       data-theme-color-role={role}
     >
-      <SharedTooltipTrigger
-        render={
-          <button
-            aria-label={selected ? gt`Hide ${{ label }} usage` : gt`Show ${{ label }} usage`}
-            aria-pressed={selected}
-            className="flex min-w-0 flex-1 cursor-pointer items-center rounded-md text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            onClick={() => onToggleSelected?.(role)}
-            type="button"
-          >
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-          </button>
-        }
-        label={selected ? gt`Hide where ${{ label }} is used` : gt`Show where ${{ label }} is used`}
-      />
+      {onToggleSelected ? (
+        <SharedTooltipTrigger
+          render={
+            <button
+              aria-label={selected ? gt`Hide ${{ label }} usage` : gt`Show ${{ label }} usage`}
+              aria-pressed={selected}
+              className="flex min-w-0 flex-1 cursor-pointer items-center rounded-md text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              onClick={() => onToggleSelected(role)}
+              type="button"
+            >
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+            </button>
+          }
+          label={
+            selected ? gt`Hide where ${{ label }} is used` : gt`Show where ${{ label }} is used`
+          }
+        />
+      ) : (
+        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{label}</span>
+      )}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <ThemeColorPicker
           label={label}
@@ -424,4 +442,6 @@ export const ThemeColorField = memo(function ThemeColorField({
       </div>
     </div>
   );
-});
+}
+
+export const ThemeColorField = memo(ThemeColorFieldImpl) as typeof ThemeColorFieldImpl;

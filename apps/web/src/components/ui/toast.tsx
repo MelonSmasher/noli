@@ -80,15 +80,40 @@ type ToastManagerListener = Parameters<BaseToastManager[" subscribe"]>[0];
 type ToastManagerEvent = Parameters<ToastManagerListener>[0];
 
 /**
+ * Counts, per toast, the updates that make Base UI restart its dismiss timer (a new or re-sent
+ * timeout, or an explicit reset, or an add that reuses a showing id), so the countdown line
+ * restarts with it and only then. A toast leaving "loading" restarts it too; the line mounts
+ * fresh then on its own. Entries for toasts that are gone are pruned by `Toasts`.
+ */
+const toastTimerGenerations = new Map<string, number>();
+function noteToastTimerRestart(event: ToastManagerEvent) {
+  if (event.action === "close") {
+    toastTimerGenerations.delete(String(event.options?.id ?? ""));
+    return;
+  }
+  // Adding under an id that is already showing replaces the toast and restarts its timer.
+  if (event.action === "add") {
+    const id = (event.options as { id?: string } | undefined)?.id;
+    if (id !== undefined) toastTimerGenerations.set(id, (toastTimerGenerations.get(id) ?? 0) + 1);
+    return;
+  }
+  if (event.action !== "update") return;
+  const { id, updates } = event.options as { id: string; updates: object };
+  if (Object.hasOwn(updates, "timeout") || Object.hasOwn(updates, "resetTimer"))
+    toastTimerGenerations.set(id, (toastTimerGenerations.get(id) ?? 0) + 1);
+}
+
+/**
  * base-ui's manager drops events while no provider is subscribed. App services raise toasts
  * from before the first render (and while the root error view replaces the providers), so hold
  * those until a provider listens.
  */
-function createBufferedToastManager(): BaseToastManager {
+function createBufferedToastManager(tracksTimers = false): BaseToastManager {
   const manager = Toast.createToastManager<ThreadToastData>();
   const listeners = new Set<ToastManagerListener>();
   const pending: ToastManagerEvent[] = [];
   manager[" subscribe"]((event) => {
+    if (tracksTimers) noteToastTimerRestart(event);
     if (listeners.size === 0) {
       pending.push(event);
       return;
@@ -107,7 +132,8 @@ function createBufferedToastManager(): BaseToastManager {
   };
 }
 
-const toastManager = createBufferedToastManager();
+// Only ordinary toasts draw a countdown, so only their manager tracks timer restarts.
+const toastManager = createBufferedToastManager(true);
 const anchoredToastManager = createBufferedToastManager();
 type ToastId = ReturnType<typeof toastManager.add>;
 const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>();
@@ -137,7 +163,7 @@ function errorDescriptionClampClass(
 
 const toastCornerDismissClass = "absolute z-20 -top-1.5 -right-1.5";
 const toastCornerOrbClass = cn(
-  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/60 bg-popover/92 text-muted-foreground shadow-sm outline-none backdrop-blur-sm",
+  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[2px] border border-border bg-popover text-muted-foreground outline-none",
   "transition-[color,background-color,box-shadow] hover:bg-popover hover:text-foreground",
   "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
 );
@@ -409,7 +435,10 @@ function ToastBodyContent({
               <Icon className="in-data-[type=error]:text-destructive in-data-[type=info]:text-info in-data-[type=success]:text-success in-data-[type=warning]:text-warning in-data-[type=loading]:opacity-80" />
             </div>
           ) : null}
-          <Toast.Title className="min-w-0 wrap-break-word font-medium" data-slot="toast-title" />
+          <Toast.Title
+            className="min-w-0 wrap-break-word font-chrome text-chrome font-semibold"
+            data-slot="toast-title"
+          />
         </div>
         <ToastDescriptionAndExpandable
           toastData={toastData}
@@ -486,6 +515,64 @@ function useActiveThreadRefFromRoute(): ScopedThreadRef | null {
     };
   }
   return null;
+}
+
+type ThreadToastObject = ReturnType<
+  typeof Toast.useToastManager<ThreadToastData>
+>["toasts"][number];
+
+/** Base UI's own dismiss delay when a toast sets none (`Toast.Provider`'s default). */
+const BASE_UI_TOAST_TIMEOUT_MS = 5000;
+
+/**
+ * A line along the bottom edge that runs down with the toast's own timer. It runs on CSS alone and
+ * pauses wherever that timer pauses: hover and keyboard focus (`data-expanded`, Base UI timers
+ * only) and an unfocused or hidden window (`data-paused`, written straight to the element).
+ */
+function ToastCountdown({ toast }: { toast: ThreadToastObject }) {
+  const visibleMs = toast.data?.dismissAfterVisibleMs;
+  const durationMs =
+    visibleMs && visibleMs > 0 ? visibleMs : (toast.timeout ?? BASE_UI_TOAST_TIMEOUT_MS);
+  // Read once at mount: moving animation-delay on a running animation would jump the line.
+  const [elapsedMs] = useState(() =>
+    visibleMs && visibleMs > 0
+      ? visibleMs - (threadToastVisibleTimeoutRemainingMs.get(toast.id) ?? visibleMs)
+      : 0,
+  );
+  const workingWindow = useWorkingThreadPopout()?.window;
+  // Mirrors window focus and visibility onto the play state whenever the line mounts, including
+  // when a loading toast settles into a timed one.
+  const bindLine = (line: HTMLSpanElement | null) => {
+    if (!line) return;
+    const view = workingWindow ?? window;
+    const doc = view.document;
+    const sync = () => {
+      line.toggleAttribute("data-paused", doc.visibilityState !== "visible" || !doc.hasFocus());
+    };
+    sync();
+    doc.addEventListener("visibilitychange", sync);
+    view.addEventListener("focus", sync);
+    view.addEventListener("blur", sync);
+    return () => {
+      doc.removeEventListener("visibilitychange", sync);
+      view.removeEventListener("focus", sync);
+      view.removeEventListener("blur", sync);
+    };
+  };
+  if (!(durationMs > 0) || toast.type === "loading") return null;
+  return (
+    <span
+      aria-hidden
+      data-toast-countdown={visibleMs && visibleMs > 0 ? "visible-time" : ""}
+      ref={bindLine}
+      style={
+        {
+          "--toast-countdown-duration": `${durationMs}ms`,
+          "--toast-countdown-delay": `${-elapsedMs}ms`,
+        } as CSSProperties
+      }
+    />
+  );
 }
 
 function ThreadToastVisibleAutoDismiss({
@@ -616,13 +703,16 @@ function Toasts({ position }: { position: ToastPosition }) {
   );
   const visibleToastLayout = buildVisibleToastLayout(visibleToasts);
 
-  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- prunes the module-level remaining-time map of toasts the manager has dropped
+  // oxlint-disable-next-line noli/no-unreasoned-state-sync -- prunes the module-level per-toast maps of toasts the manager has dropped
   useEffect(() => {
     const activeToastIds = new Set(toasts.map((toast) => toast.id));
     for (const toastId of threadToastVisibleTimeoutRemainingMs.keys()) {
       if (!activeToastIds.has(toastId)) {
         threadToastVisibleTimeoutRemainingMs.delete(toastId);
       }
+    }
+    for (const toastId of toastTimerGenerations.keys()) {
+      if (!activeToastIds.has(toastId)) toastTimerGenerations.delete(toastId);
     }
   }, [toasts]);
 
@@ -657,7 +747,7 @@ function Toasts({ position }: { position: ToastPosition }) {
           return (
             <Toast.Root
               className={cn(
-                "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-lg text-popover-foreground shadow-xl shadow-black/25 [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s] motion-reduce:transition-none",
+                "dropdown-glass absolute z-[calc(9999-var(--toast-index))] w-full overflow-visible select-none rounded-[3px] border-l-2 text-popover-foreground data-[type=error]:border-l-destructive data-[type=success]:border-l-success data-[type=warning]:border-l-warning data-[type=info]:border-l-info data-[type=loading]:border-l-(--instrument-lit) [transition:transform_.5s_cubic-bezier(.22,1,.36,1),opacity_.5s,height_.15s] motion-reduce:transition-none",
                 "data-[position*=right]:right-0 data-[position*=right]:left-auto",
                 "data-[position*=left]:right-auto data-[position*=left]:left-0",
                 "data-[position*=center]:right-0 data-[position*=center]:left-0",
@@ -717,6 +807,8 @@ function Toasts({ position }: { position: ToastPosition }) {
                 dismissAfterVisibleMs={toast.data?.dismissAfterVisibleMs}
                 toastId={toast.id}
               />
+              {/* Restarts only when Base UI restarts the timer, not on content-only updates. */}
+              <ToastCountdown key={toastTimerGenerations.get(toast.id) ?? 0} toast={toast} />
               <div className={toastCornerDismissClass}>
                 <button
                   aria-label={gt`Dismiss notification`}
