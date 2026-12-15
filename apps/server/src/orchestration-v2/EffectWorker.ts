@@ -760,7 +760,11 @@ export const layerExecutor: Layer.Layer<
               );
           case "auto-model.dispatch":
             return threads
-              .runAutoModelDispatch({ effectId: effect.id, request: effect.request })
+              .runAutoModelDispatch({
+                effectId: effect.id,
+                request: effect.request,
+                replayed: effect.attemptCount > 1,
+              })
               .pipe(
                 Effect.mapError(
                   (cause) =>

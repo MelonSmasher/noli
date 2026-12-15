@@ -563,6 +563,8 @@ export interface OrchestratorV2Shape {
    */
   readonly runAutoModelDispatch: (input: {
     readonly effectId: string;
+    /** Claimed again after a failure or a restart, which may have cut the launch's setup short. */
+    readonly replayed?: boolean;
     readonly request: Extract<
       OrchestrationEffectRequestV2,
       { readonly type: "auto-model.dispatch" }
@@ -20065,7 +20067,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (launch !== undefined && launch.workspaceStrategy?.type !== "root") {
       // The launch prepares this thread's workspace and holds it until setup is done.
       yield* worktreeSetupTracker.awaitWorkspaceRelease(held.threadId);
-      // A failed setup is shown on the thread; the message stays unsent, as with a failed launch.
       if ((yield* worktreeSetupTracker.workspaceFailure(held.threadId)) !== null) return;
       if ((yield* findThread(held.threadId))?.worktreePath === null) {
         // A restart dropped the preparation. Dispatch then refuses rather than use the checkout.
@@ -20076,6 +20077,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
     }
+    // A failed launch setup is shown on the thread; it and every message held behind it stay
+    // unsent, as with a launch that fails without Auto.
+    if ((yield* worktreeSetupTracker.workspaceFailure(held.threadId)) !== null) return;
     if (request.threadSelection !== undefined) {
       autoModelHeldSelections.set(commandId, request.threadSelection);
     }
