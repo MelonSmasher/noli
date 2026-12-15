@@ -5,6 +5,7 @@ import {
   type FleetPeerStatus,
   type FleetView,
   fleetMachineTransports,
+  fleetPeerProblemExcludes,
 } from "@noli/contracts";
 import { Link } from "@tanstack/react-router";
 import { Num, part, Plural, plural, T, useGT, Var } from "gt-react";
@@ -62,16 +63,32 @@ export function FleetPeerSync({ transport }: { readonly transport: string }) {
   const environmentId = usePrimaryEnvironmentId();
   const view = useFleetView(environmentId);
   if (environmentId === null || view === null) return null;
-  const reaching = fleetMachineTransports(transport).filter((candidate) =>
-    view.status.peers.some((peer) => peer.transport === candidate),
+  const reaching = fleetMachineTransports(transport).flatMap(
+    (candidate) => view.status.peers.find((peer) => peer.transport === candidate) ?? [],
   );
+  const eligible = (peer: FleetPeerStatus) =>
+    peer.author !== null && (peer.problem === null || !fleetPeerProblemExcludes(peer.problem));
   const syncing =
-    reaching.find((candidate) =>
-      view.status.peers.some((peer) => peer.transport === candidate && peer.author !== null),
-    ) ??
-    reaching[0] ??
-    transport;
-  return <PeerSync environmentId={environmentId} view={view} transport={syncing} />;
+    reaching.find(eligible) ?? reaching.find((peer) => peer.author !== null) ?? reaching[0];
+  // A key change waiting on the other transport still needs its approval shown here.
+  const waitingKey = reaching.filter((peer) => peer !== syncing && peer.problem === "key_changed");
+  return (
+    <>
+      <PeerSync
+        environmentId={environmentId}
+        view={view}
+        transport={syncing?.transport ?? transport}
+      />
+      {waitingKey.map((peer) => (
+        <PeerSync
+          key={peer.transport}
+          environmentId={environmentId}
+          view={view}
+          transport={peer.transport}
+        />
+      ))}
+    </>
+  );
 }
 
 /** Conflicts between machines' choices, as rows under Noli Mesh. */

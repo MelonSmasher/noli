@@ -31,6 +31,7 @@ import {
 } from "@noli/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -288,6 +289,11 @@ const isProviderAdapterTurnStartError = Schema.is(ProviderAdapter.ProviderAdapte
 const isProviderAdapterOpenSessionError = Schema.is(
   ProviderAdapter.ProviderAdapterOpenSessionError,
 );
+
+// Repeated starts on an account that is not signed in warn once in this long.
+const SIGN_IN_WARNING_INTERVAL_MS = 10 * 60 * 1000;
+// Keyed by provider instance, so bounded by the instances this machine has.
+const signInWarnedAt = new Map<string, number>();
 
 const SIGN_IN_REQUIRED_MESSAGE =
   "This account isn't signed in on this machine. Sign in to it in Settings → Providers.";
@@ -1567,7 +1573,13 @@ export const layer: Layer.Layer<
         if (input.willRetry === true && !requiresSignIn && !workspaceMissing) return yield* failure;
         // A missing workspace has its own recovery; any account would find it missing too.
         const reason = workspaceMissing ? undefined : startFailureReason(failure);
-        if (requiresSignIn) {
+        const nowMs = yield* Clock.currentTimeMillis;
+        if (
+          requiresSignIn &&
+          nowMs - (signInWarnedAt.get(run.providerInstanceId) ?? Number.NEGATIVE_INFINITY) >=
+            SIGN_IN_WARNING_INTERVAL_MS
+        ) {
+          signInWarnedAt.set(run.providerInstanceId, nowMs);
           yield* Effect.logWarning("provider-session.sign-in-required", {
             providerInstanceId: run.providerInstanceId,
           });

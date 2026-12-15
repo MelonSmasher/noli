@@ -13,8 +13,9 @@ export default Effect.gen(function* () {
     WHERE length(turn_id) > 256 OR length(thread_id) > 256 OR length(run_id) > 256
       OR length(project_id) > 256 OR length(account_id) > 256 OR length(driver) > 256
       OR length(provider_instance_id) > 256 OR length(model) > 256
-      OR length(reported_currency) > 256 OR length(price_card_id) > 256
-      OR (models_json IS NOT NULL AND json_array_length(models_json) > 32)
+      OR length(reported_currency) > 256 OR length(price_card_id) > 256 OR length(status) > 256
+      OR (models_json IS NOT NULL AND (json_array_length(models_json) > 32
+        OR EXISTS (SELECT 1 FROM json_each(models_json) WHERE length(value) > 256)))
     ORDER BY finished_at_ms
   `;
 });

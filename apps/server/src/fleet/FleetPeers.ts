@@ -78,6 +78,15 @@ export class FleetPeers extends Context.Service<
       transport: string,
       listed: ReadonlySet<string>,
     ) => Effect.Effect<void, SqlError.SqlError>;
+    /**
+     * Forgets every recorded pairing Mesh no longer lists, from an answered status, so one
+     * removed while this process was not watching is forgotten too. A controller still paired
+     * at lower access keeps its record and choices.
+     */
+    readonly forgetUnlisted: (
+      listed: ReadonlySet<string>,
+      pairedControllers: ReadonlySet<string>,
+    ) => Effect.Effect<void, SqlError.SqlError>;
   }
 >()("noli/fleet/FleetPeers") {}
 
@@ -276,8 +285,20 @@ const make = Effect.gen(function* () {
           ) AS chosen
         `;
         if (chosen?.chosen === 1) return false;
+        // The machine's other transport gets the same choice unless it is pinned to another key.
+        const [own] = yield* sql<{ readonly public_key: string }>`
+          SELECT public_key FROM peers WHERE transport = ${transport}
+        `;
+        const otherKeys = new Set(
+          own === undefined
+            ? []
+            : (yield* sql<{ readonly transport: string }>`
+                SELECT transport FROM peers
+                WHERE transport IN ${sql.in(transports)} AND public_key <> ${own.public_key}
+              `).map((row) => row.transport),
+        );
         const nowMs = yield* Clock.currentTimeMillis;
-        for (const peer of transports) {
+        for (const peer of transports.filter((candidate) => !otherKeys.has(candidate))) {
           for (const domain of FLEET_ACTIVE_DOMAINS) {
             yield* sql`
               INSERT OR IGNORE INTO domain_grants (peer, domain, granted_ms, revoked_ms)
@@ -308,6 +329,26 @@ const make = Effect.gen(function* () {
     );
   });
 
+  const forgetUnlisted: FleetPeers["Service"]["forgetUnlisted"] = Effect.fn(
+    "FleetPeers.forgetUnlisted",
+  )(function* (listed, pairedControllers) {
+    const known = yield* NodeSqliteClient.readOnly(
+      sql<{ readonly machine_id: string; readonly direction: string }>`
+        SELECT machine_id, direction FROM known_machines
+      `,
+    );
+    for (const { machine_id: machine, direction } of known) {
+      const transport = direction === "dialed" ? `server.${machine}` : `controller.${machine}`;
+      if (listed.has(transport)) continue;
+      if (direction === "controller_sync" && pairedControllers.has(machine)) continue;
+      // Still paired the other way, or lowered to control: the machine keeps its choices.
+      const stillPaired = new Set(
+        pairedControllers.has(machine) ? [...listed, `controller.${machine}`] : listed,
+      );
+      yield* forgetPairing(transport, stillPaired);
+    }
+  });
+
   return FleetPeers.of({
     bootstrap: joinedGroup.pipe(Effect.map((group) => ({ publicKey: ownKey, group }))),
     admit,
@@ -317,6 +358,7 @@ const make = Effect.gen(function* () {
     recordPairingBaseline,
     grantNewPairing,
     forgetPairing,
+    forgetUnlisted,
   });
 });
 

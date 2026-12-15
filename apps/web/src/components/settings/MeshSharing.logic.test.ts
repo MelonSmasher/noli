@@ -101,11 +101,8 @@ describe("fleetPeerSharing", () => {
 
 describe("fixing sharing from the other machine", () => {
   it("names this machine and only the categories still waiting", () => {
-    expect(fleetShareCommand("desk-pc", ["fleet.secrets", "fleet.usage"])).toBe(
-      "noli mesh share desk-pc --sign-ins on --usage on",
-    );
-    expect(fleetShareCommand("Desk PC", ["fleet.accounts"])).toBe(
-      'noli mesh share "Desk PC" --accounts on',
+    expect(fleetShareCommand("4b64fd4b", ["fleet.secrets", "fleet.usage"])).toBe(
+      "noli mesh share 4b64fd4b --sign-ins on --usage on",
     );
   });
 

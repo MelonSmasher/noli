@@ -353,13 +353,8 @@ export function fleetWriteRoute(
   const receivers = new Map<string, ReadonlySet<EnvironmentId>>();
   for (const setting of FLEET_PORTABLE_SETTINGS) {
     const except = view.targets?.find((target) => target.setting === setting)?.except ?? [];
-    // The primary's own value goes to its machine layer then, which reaches no other machine.
-    if (
-      view.machineSettings.includes(setting) ||
-      (view.author !== undefined && except.includes(view.author))
-    ) {
-      continue;
-    }
+    // The primary's write is marked for every machine, so it reaches the fleet's value even when
+    // the primary keeps its own value or is skipped; the receivers never write it again.
     const overriding = view.overrides?.find((override) => override.setting === setting)?.machines;
     receivers.set(
       setting,

@@ -43,10 +43,11 @@ export function MeshSharing({
   const setGrant = useAtomCommand(fleet.setGrant, { reportFailure: false });
   const [requested, setRequested] = useState<Partial<Record<FleetDomain, Requested>>>({});
   const [failed, setFailed] = useState(false);
-  const thisMachine = AsyncResult.getOrElse(
+  const meshStatus = AsyncResult.getOrElse(
     useAtomValue(meshStatusAtomFor(environmentId)),
     () => null,
-  )?.name;
+  );
+  const thisMachine = meshStatus?.name;
   const peerName = view.status.peers.find((peer) => peer.transport === transport)?.name;
   const sharing = fleetPeerSharing(view, transport, canManage);
   if (sharing === null) return null;
@@ -148,7 +149,7 @@ export function MeshSharing({
         <p>
           {gt`Fix: on ${{ machine: peerName }}, turn them on for ${{ thisMachine }} in Settings → Environments, or run:`}{" "}
           <code className="select-all font-mono text-foreground">
-            {fleetShareCommand(thisMachine, waitingDomains)}
+            {fleetShareCommand(meshStatus?.instanceId ?? thisMachine, waitingDomains)}
           </code>
         </p>
       )}

@@ -8,6 +8,7 @@ import {
   FLEET_GATED_CAPABILITIES,
   FLEET_PORTABLE_SETTINGS,
   FLEET_SECRETS_DOMAIN,
+  FLEET_USAGE_DOMAIN,
   type FleetDesiredValue,
   type FleetDomain,
   type FleetEnvelope,
@@ -173,6 +174,33 @@ it.effect("shares every category with a new sync pairing, once, and only after t
     yield* peers.forgetPairing("controller.new", new Set());
     assert.deepEqual(yield* grantedFor("server.new"), []);
     assert.isTrue(yield* peers.grantNewPairing("server.new"));
+  }).pipe(Effect.provide(layerFleet(seedOf(1)))),
+);
+
+it.effect("a category turned off stays off for the direction paired later", () =>
+  Effect.gen(function* () {
+    const peers = yield* FleetPeers.FleetPeers;
+    const journal = yield* FleetJournal.FleetJournal;
+    yield* peers.recordPairingBaseline([]);
+    yield* peers.admit("server.m", { publicKey: keyOf(5), group: null });
+    assert.isTrue(yield* peers.grantNewPairing("server.m"));
+    const member = FleetJournal.fleetMember("server.m", Buffer.from(keyOf(5), "base64"));
+    assert.isDefined(member);
+    yield* journal.setGrant({
+      authority: { group: "g", members: new Map([["server.m", member!]]) },
+      peer: "server.m",
+      domain: FLEET_USAGE_DOMAIN,
+      granted: false,
+    });
+    // The machine dialling in later is the same machine, with usage still off.
+    const usage = (yield* journal.grants).filter((grant) => grant.domain === FLEET_USAGE_DOMAIN);
+    assert.deepEqual(
+      usage.map((grant) => [grant.peer, grant.granted]),
+      [
+        ["controller.m", false],
+        ["server.m", false],
+      ],
+    );
   }).pipe(Effect.provide(layerFleet(seedOf(1)))),
 );
 

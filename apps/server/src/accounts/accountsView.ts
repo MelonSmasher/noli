@@ -4,6 +4,7 @@ import {
   type AccountRenewer,
   type AccountsView,
   FLEET_SECRETS_DOMAIN,
+  type FleetDomainGrant,
   type FleetPeerStatus,
   type FleetSyncStatus,
 } from "@noli/contracts";
@@ -37,10 +38,18 @@ export const renewerSharing = (
     : undefined;
 };
 
-const sharingKey = (peers: ReadonlyArray<FleetPeerStatus>) =>
-  peers
-    .map((peer) => `${peer.transport}=${peer.author ?? ""}:${(peer.offers ?? ["?"]).join(",")}`)
-    .join("|");
+const sharingKey = (
+  peers: ReadonlyArray<FleetPeerStatus>,
+  grants: ReadonlyArray<FleetDomainGrant>,
+) =>
+  [
+    ...peers.map(
+      (peer) => `${peer.transport}=${peer.author ?? ""}:${(peer.offers ?? ["?"]).join(",")}`,
+    ),
+    ...grants
+      .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
+      .map((grant) => grant.transport),
+  ].join("|");
 
 /**
  * The account list with the machine that renews each sign-in, the lease holder (§6.2), named as
@@ -49,16 +58,18 @@ const sharingKey = (peers: ReadonlyArray<FleetPeerStatus>) =>
  */
 export const accountsViewChanges = (input: {
   readonly accounts: Stream.Stream<ReadonlyArray<AccountRecord>>;
-  readonly fleetStatus: Stream.Stream<FleetSyncStatus>;
+  /** The fleet's status with this machine's switches; a switch changed here is seen at once. */
+  readonly fleet: Stream.Stream<{
+    readonly status: FleetSyncStatus;
+    readonly grants: ReadonlyArray<FleetDomainGrant>;
+  }>;
   readonly secretChanges: Stream.Stream<FleetSecretChange>;
   readonly refreshRight: (id: AccountId) => Effect.Effect<FleetRefreshRight, SqlError.SqlError>;
-  /** This machine's Sign-ins switch for a transport. */
-  readonly sharesSignIns: Effect.Effect<(transport: string) => boolean, SqlError.SqlError>;
 }): Stream.Stream<AccountsView> =>
   input.accounts.pipe(
     Stream.zipLatest(
-      input.fleetStatus.pipe(
-        Stream.map((status) => ({
+      input.fleet.pipe(
+        Stream.map(({ status, grants }) => ({
           names: new Map<string, string>([
             // A machine relayed here renews as the machine that vouched for it names it.
             ...(status.relayed ?? []).flatMap((relayed) =>
@@ -71,12 +82,13 @@ export const accountsViewChanges = (input: {
             ),
           ]),
           peers: status.peers,
+          grants,
         })),
         Stream.changesWith(
           (left, right) =>
             left.names.size === right.names.size &&
             [...left.names].every(([author, name]) => right.names.get(author) === name) &&
-            sharingKey(left.peers) === sharingKey(right.peers),
+            sharingKey(left.peers, left.grants) === sharingKey(right.peers, right.grants),
         ),
       ),
     ),
@@ -89,11 +101,14 @@ export const accountsViewChanges = (input: {
         ),
       ),
     ),
-    Stream.mapEffect(([[accounts, { names, peers }]]) =>
+    Stream.mapEffect(([[accounts, { names, peers, grants }]]) =>
       Effect.gen(function* () {
-        const sharesSignIns = yield* input.sharesSignIns.pipe(
-          Effect.orElseSucceed(() => () => true),
+        const signInsOn = new Set(
+          grants
+            .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
+            .map((grant) => grant.transport),
         );
+        const sharesSignIns = (transport: string) => signInsOn.has(transport);
         const rows = yield* Effect.forEach(accounts, (account) =>
           input.refreshRight(account.id).pipe(
             Effect.map((right): readonly [string, AccountRenewer] => {

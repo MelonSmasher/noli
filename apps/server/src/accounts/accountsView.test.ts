@@ -49,13 +49,12 @@ it.effect("names the machine that renews each sign-in, and skips fleet exchanges
   Effect.gen(function* () {
     const views = yield* accountsViewChanges({
       accounts: Stream.make([account(LOCAL), account(LEASED), account(UNKNOWN_HOLDER)]),
-      fleetStatus: Stream.make(
+      fleet: Stream.make(
         status(peer("author-mac", "Studio Mac", 1)),
         // Only an exchange time changed: no second list goes out.
         status(peer("author-mac", "Studio Mac", 2)),
-      ),
+      ).pipe(Stream.map((current) => ({ status: current, grants: [] }))),
       secretChanges: Stream.empty,
-      sharesSignIns: Effect.succeed(() => true),
       refreshRight: (id) =>
         Effect.succeed(
           id === LOCAL
@@ -83,12 +82,11 @@ it.effect("follows a lease taken over elsewhere without waiting for an account c
     const views = yield* Queue.unbounded<AccountsView>();
     yield* accountsViewChanges({
       accounts: Stream.concat(Stream.make([account(LEASED)]), Stream.never),
-      fleetStatus: Stream.concat(
+      fleet: Stream.concat(
         Stream.make(status(peer("author-mac", "Studio Mac", 1), peer("author-pc", "Desk PC", 1))),
         Stream.never,
-      ),
+      ).pipe(Stream.map((current) => ({ status: current, grants: [] }))),
       secretChanges: Stream.fromQueue(leaseChanges),
-      sharesSignIns: Effect.succeed(() => true),
       refreshRight: () => Effect.sync(() => ({ _tag: "Peer", holder }) as const),
     }).pipe(
       Stream.runForEach((view) => Queue.offer(views, view)),

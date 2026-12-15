@@ -292,6 +292,28 @@ describe("scoped settings writes", () => {
       ["Server", both],
       ["Old", both],
     ]);
+    // The primary's write gives the value to every machine even where the primary is skipped,
+    // so the machines that follow the fleet never write it again themselves.
+    expect(writes(fleetView(["author-a"]))).toEqual([
+      ["Laptop", both],
+      ["Server", { worktreesDirectory: "/work" }],
+      ["Old", both],
+    ]);
+    const scopes = planScopedSettingsPatch(
+      everywhere,
+      targets,
+      { reviewGuidesEnabled: true },
+      {
+        fleetRoute: fleetWriteRoute(fleetView([]), laptop.environmentId, [
+          { environmentId: laptop.environmentId, meshInstanceId: null },
+          { environmentId: server.environmentId, meshInstanceId: "server-instance" },
+        ]),
+      },
+    ).serverWrites.map((write) => [write.label, write.fleetScope]);
+    expect(scopes).toEqual([
+      ["Laptop", "fleet"],
+      ["Old", undefined],
+    ]);
   });
 
   describe("an environment that saves but drops keys it does not know", () => {

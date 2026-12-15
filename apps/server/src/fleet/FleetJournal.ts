@@ -992,10 +992,19 @@ const make = Effect.gen(function* () {
       if (!FLEET_ACTIVE_DOMAINS.includes(domain)) return yield* new FleetInvalidOperationError();
       const nowMs = yield* Clock.currentTimeMillis;
       const revokedMs = granted ? null : nowMs;
-      // One decision per machine: every transport that reaches it with the same key follows.
-      const aligned = fleetMachineTransports(peer).filter(
-        (transport) =>
-          transport === peer || authority.members.get(transport)?.author === member.author,
+      // One decision per machine: every transport of it follows, connected or not yet, so a
+      // direction paired later cannot bring back a category turned off. Only a transport pinned
+      // to a different key is another identity and keeps its own rows.
+      const memberKey = Buffer.from(member.publicKey.bytes).toString("base64");
+      const siblings = fleetMachineTransports(peer);
+      const otherKeys = new Set(
+        (yield* sql<{ readonly transport: string }>`
+          SELECT transport FROM peers
+          WHERE transport IN ${sql.in(siblings)} AND public_key <> ${memberKey}
+        `).map((row) => row.transport),
+      );
+      const aligned = siblings.filter(
+        (transport) => transport === peer || !otherKeys.has(transport),
       );
       yield* sql.withTransaction(
         Effect.forEach(

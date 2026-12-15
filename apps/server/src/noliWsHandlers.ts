@@ -1,17 +1,10 @@
-import {
-  AccountsRpcError,
-  FLEET_SECRETS_DOMAIN,
-  FleetRpcError,
-  WS_METHODS,
-  type WsRpcGroup,
-} from "@noli/contracts";
+import { AccountsRpcError, FleetRpcError, WS_METHODS, type WsRpcGroup } from "@noli/contracts";
 import * as Effect from "effect/Effect";
 import type { RpcGroup } from "effect/rpc";
 
 import * as AccountStore from "./accounts/AccountStore.ts";
 import { accountsViewChanges } from "./accounts/accountsView.ts";
 import type * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
-import * as FleetJournal from "./fleet/FleetJournal.ts";
 import * as FleetPolicy from "./fleet/FleetPolicy.ts";
 import { FleetSecretSync } from "./fleet/FleetSecretSync.ts";
 import * as FleetSync from "./fleet/FleetSync.ts";
@@ -33,7 +26,6 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
   const meshPresence = yield* MeshPresence.MeshPresence;
   const fleetSync = yield* FleetSync.FleetSync;
   const fleetPolicy = yield* FleetPolicy.FleetPolicy;
-  const fleetJournal = yield* FleetJournal.FleetJournal;
   const accountStore = yield* AccountStore.AccountStore;
   const fleetSecretSync = yield* FleetSecretSync;
   const forgeAccounts = yield* ForgeAccounts.ForgeAccounts;
@@ -117,19 +109,9 @@ export const makeNoliWsHandlers = Effect.fn("makeNoliWsHandlers")(function* (
     [WS_METHODS.accountsList]: (_input) =>
       accountsViewChanges({
         accounts: accountStore.changes,
-        fleetStatus: fleetSync.statusChanges,
+        fleet: fleetSync.view,
         secretChanges: fleetSecretSync.changes,
         refreshRight: fleetSecretSync.refreshRight,
-        sharesSignIns: fleetJournal.grants.pipe(
-          Effect.map((grants) => {
-            const granted = new Set(
-              grants
-                .filter((grant) => grant.domain === FLEET_SECRETS_DOMAIN && grant.granted)
-                .map((grant) => grant.peer),
-            );
-            return (transport: string) => granted.has(transport);
-          }),
-        ),
       }),
   } satisfies Partial<RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof WsRpcGroup>>>;
 });

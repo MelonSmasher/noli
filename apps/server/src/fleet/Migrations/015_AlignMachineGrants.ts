@@ -84,6 +84,11 @@ export default Effect.gen(function* () {
     domains.set(grant.domain, [...(domains.get(grant.domain) ?? []), grant]);
     decisions.set(machine, domains);
   }
+  // Nothing the quarantined key chose survives to apply once a key is approved: its transport
+  // takes the machine's decisions below, or none.
+  for (const transport of quarantined) {
+    yield* sql`DELETE FROM domain_grants WHERE peer = ${transport}`;
+  }
   for (const [machine, domains] of decisions) {
     const transports = transportsOf.get(machine) ?? new Set();
     if (transports.size < 2) continue;

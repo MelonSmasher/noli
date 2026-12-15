@@ -961,8 +961,9 @@ const make = Effect.gen(function* () {
         if (total > 0 || keyed || joined || !(yield* Ref.get(resealedSinceStart))) {
           if (yield* resealLocked) yield* Ref.set(resealedSinceStart, true);
         }
-        if (!(yield* Ref.get(vetoesReconciled)) && (yield* reconcileVetoesLocked)) {
-          yield* Ref.set(vetoesReconciled, true);
+        // Again whenever a machine joins: one paired anew may carry a veto from before.
+        if (!(yield* Ref.get(vetoesReconciled)) || joined) {
+          yield* Ref.set(vetoesReconciled, yield* reconcileVetoesLocked);
         }
         yield* installPending;
         return total;

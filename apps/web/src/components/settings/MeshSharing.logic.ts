@@ -58,13 +58,14 @@ const SHARE_FLAGS: Partial<Record<FleetDomain, string>> = {
 };
 
 /**
- * The command that turns the waiting domains on, run on the other machine, which names this one
- * as Mesh shows it there.
+ * The command that turns the waiting domains on, run on the other machine. It names this machine
+ * by its Mesh id, which `mesh share` matches there whatever the machine is called, and which
+ * needs no shell quoting.
  */
-export const fleetShareCommand = (thisMachine: string, waiting: ReadonlyArray<FleetDomain>) =>
+export const fleetShareCommand = (thisMachineId: string, waiting: ReadonlyArray<FleetDomain>) =>
   [
     "noli mesh share",
-    /^[\w.-]+$/.test(thisMachine) ? thisMachine : JSON.stringify(thisMachine),
+    thisMachineId,
     ...waiting.flatMap((domain) => SHARE_FLAGS[domain] ?? []),
   ].join(" ");
 

@@ -3,6 +3,7 @@ import {
   type FleetDomain,
   type FleetView,
   type MeshStatus,
+  fleetPeerProblemExcludes,
 } from "@noli/contracts";
 
 /** What the map draws: who can use whom, or how one category of sharing flows. */
@@ -88,8 +89,12 @@ const sharingState = (
   domain: FleetDomain,
 ): MeshMapEdgeState | undefined => {
   const transports = [`server.${machineId}`, `controller.${machineId}`];
+  // Only a transport that syncs counts: a refused key or a peer that left shares nothing.
   const peers = view.status.peers.filter(
-    (peer) => transports.includes(peer.transport) && peer.author !== null,
+    (peer) =>
+      transports.includes(peer.transport) &&
+      peer.author !== null &&
+      (peer.problem === null || !fleetPeerProblemExcludes(peer.problem)),
   );
   // Not a fleet peer: it controls or is controlled, but nothing is shared with it.
   if (peers.length === 0) return undefined;
