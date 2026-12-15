@@ -14,6 +14,8 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { setWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
+import { useRememberedWorktreeBase, usesCheckoutBranch } from "../../lib/worktreeBase";
 import { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 import { draftFanoutSelectionsAtom } from "./chatViewSend";
@@ -22,6 +24,7 @@ const resources = vi.hoisted(() => ({
   projects: [] as EnvironmentProject[],
   refs: [] as VcsRef[],
   refsEnvironment: "machine-b",
+  offline: false,
   beforeRefs: vi.fn<() => Promise<void>>(),
   projectListeners: new Set<(projects: readonly EnvironmentProject[]) => void>(),
   getProjectFileQueryAtom:
@@ -75,8 +78,9 @@ vi.mock(import("../../state/vcs"), async (original) => {
             environmentId: EnvironmentId;
             input: VcsListRefsInput;
           },
-        ) =>
-          Effect.promise(async () => {
+        ) => {
+          if (resources.offline) return Effect.interrupt;
+          return Effect.promise(async () => {
             await resources.beforeRefs();
             const refs =
               environmentId === resources.refsEnvironment
@@ -99,7 +103,8 @@ vi.mock(import("../../state/vcs"), async (original) => {
               nextCursor: null,
               totalCount: refs.length,
             };
-          }),
+          });
+        },
       },
     },
   };
@@ -135,6 +140,7 @@ function setup() {
   resources.getProjectFileQueryAtom.mockReset().mockReturnValue(projectFileAtom("{}"));
   resources.refs = [];
   resources.refsEnvironment = "machine-b";
+  resources.offline = false;
   resources.beforeRefs.mockReset().mockResolvedValue(undefined);
   resources.projects = [];
   resources.projectListeners.clear();
@@ -236,8 +242,16 @@ function RoutingProbe({ input, onPrepared }: HarnessProps) {
       scopedThreadKey(scopeThreadRef(draft!.environmentId, draft!.threadId)),
     ),
   );
+  const forcedBase = useRememberedWorktreeBase(
+    selections && usesCheckoutBranch(draft)
+      ? (resources.projects.find((project) => project.environmentId === draft?.environmentId) ??
+          null)
+      : null,
+    draft!.threadId,
+  );
   return (
     <>
+      <span>{forcedBase}</span>
       <output>
         {selections?.map((selection) => selection.model).join(", ") ?? "single model"}
       </output>
@@ -356,29 +370,78 @@ function fanoutSetup() {
 }
 
 it.each([
-  { branch: "source-only", expected: "remote-base" },
-  { branch: "shared", expected: "shared" },
-])("sends on a usable destination worktree base from $branch", async ({ branch, expected }) => {
+  { branch: "source-only", remembered: "gone", expected: "remote-base" },
+  { branch: "shared", remembered: "origin/release", expected: "shared" },
+  { branch: "origin/release", remembered: "shared", expected: "origin/release" },
+  { branch: null, remembered: "origin/release", expected: "origin/release" },
+  { branch: null, remembered: "gone", expected: "remote-base" },
+  { branch: null, remembered: "unreachable", expected: null },
+])(
+  "resolves $branch with $remembered on the destination",
+  async ({ branch, remembered, expected }) => {
+    const { a, b, draftId, input, store, selectionsOn } = fanoutSetup();
+    if (branch === null) appAtomRegistry.set(selectionsOn(a), null);
+    const destination = { environmentId: b, id: input.draftThread!.projectId };
+    using _cleanup = { [Symbol.dispose]: () => setWorktreeBaseBranch(destination, "") };
+    setWorktreeBaseBranch(destination, remembered);
+    resources.offline = expected === null;
+    store.setDraftThreadContext(draftId, {
+      envMode: branch === null || branch === "origin/release" ? "worktree" : "local",
+      branch,
+      environmentSelection: "auto",
+      loadBalancedEnvironmentId: a,
+    });
+    resources.refs = [
+      { name: "remote-base", current: true, isDefault: true, worktreePath: null },
+      { name: "shared", current: false, isDefault: false, worktreePath: null },
+      { name: "release", current: false, isDefault: false, worktreePath: null },
+      {
+        name: "origin/release",
+        isRemote: true,
+        current: false,
+        isDefault: false,
+        worktreePath: null,
+      },
+    ];
+    const resolveFile = holdProjectFile();
+    const onPrepared = vi.fn();
+    await using screen = await render(
+      <Harness
+        input={{ ...input, draftThread: store.getDraftSession(draftId) }}
+        onPrepared={onPrepared}
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Send" }).click();
+    await vi.waitFor(() => expect(resources.getProjectFileQueryAtom).toHaveBeenCalled());
+    expect(onPrepared).not.toHaveBeenCalled();
+    const defaultThreadEnvMode = branch === "origin/release" ? "local" : "worktree";
+    await act(async () => resolveFile(JSON.stringify({ defaultThreadEnvMode })));
+    await vi.waitFor(() => expect(onPrepared).toHaveBeenCalledWith(expected !== null));
+    expect(store.getDraftSession(draftId)).toMatchObject({
+      environmentId: expected === null ? a : b,
+      envMode: "worktree",
+      branch: expected,
+    });
+  },
+);
+
+it("waits for the destination's remembered base on a multi-model send from Local", async () => {
   const { a, b, draftId, input, store } = fanoutSetup();
+  const destination = { environmentId: b, id: input.draftThread!.projectId };
+  using _cleanup = { [Symbol.dispose]: () => setWorktreeBaseBranch(destination, "") };
+  setWorktreeBaseBranch(destination, "staging");
   store.setDraftThreadContext(draftId, {
     envMode: "local",
-    branch,
+    branch: "main",
+    branchAutomatic: true,
+    workspaceExplicit: true,
     environmentSelection: "auto",
     loadBalancedEnvironmentId: a,
   });
-  resources.refs = [
-    { name: "remote-base", current: true, isDefault: true, worktreePath: null },
-    { name: "shared", current: false, isDefault: false, worktreePath: null },
-    { name: "release", current: false, isDefault: false, worktreePath: null },
-    {
-      name: "origin/release",
-      isRemote: true,
-      current: false,
-      isDefault: false,
-      worktreePath: null,
-    },
-  ];
-  const resolveFile = holdProjectFile();
+  resources.refs = [{ name: "staging", current: false, isDefault: false, worktreePath: null }];
+  const lookup = Promise.withResolvers<void>();
+  resources.beforeRefs.mockReturnValue(lookup.promise);
   const onPrepared = vi.fn();
   await using screen = await render(
     <Harness
@@ -386,16 +449,24 @@ it.each([
       onPrepared={onPrepared}
     />,
   );
-
-  await screen.getByRole("button", { name: "Send" }).click();
-  await vi.waitFor(() => expect(resources.getProjectFileQueryAtom).toHaveBeenCalled());
+  const send = screen.getByRole("button", { name: "Send" });
+  resources.offline = true;
+  await send.click();
+  await vi.waitFor(() => expect(onPrepared).toHaveBeenCalledWith(false));
+  expect(store.getDraftSession(draftId)).toMatchObject({ environmentId: a, branch: "main" });
+  resources.offline = false;
+  onPrepared.mockClear();
+  await send.click();
+  await vi.waitFor(() => expect(resources.beforeRefs).toHaveBeenCalled());
   expect(onPrepared).not.toHaveBeenCalled();
-  await act(async () => resolveFile('{"defaultThreadEnvMode":"worktree"}'));
+  await act(() => lookup.resolve());
   await vi.waitFor(() => expect(onPrepared).toHaveBeenCalledWith(true));
+  await expect.element(screen.getByText("staging")).toBeInTheDocument();
+  expect(resources.beforeRefs).toHaveBeenCalledTimes(1);
   expect(store.getDraftSession(draftId)).toMatchObject({
     environmentId: b,
-    envMode: "worktree",
-    branch: expected,
+    envMode: "local",
+    branch: null,
   });
 });
 

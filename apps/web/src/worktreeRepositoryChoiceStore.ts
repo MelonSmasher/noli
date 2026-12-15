@@ -54,7 +54,7 @@ export function useRememberedWorktreeRepositories(
   );
 }
 
-/** Empty until the user names one: each repository then starts from its own default branch. */
+/** The last explicit worktree base, or empty to use the repository default. */
 export function useWorktreeBaseBranch(
   project: { readonly environmentId: EnvironmentId; readonly id: ProjectId } | null,
 ): string {

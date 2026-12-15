@@ -3,6 +3,7 @@ import { contextMenuSourceOf } from "../contextMenuSource";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { useRightPanelStore } from "../rightPanelStore";
 import { scopeProjectRef, scopeThreadRef } from "@noli/client-runtime/environment";
+import { useRememberedWorktreeBase, usesCheckoutBranch } from "../lib/worktreeBase";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -31,6 +32,7 @@ import {
 } from "react";
 
 import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import { setWorktreeBaseBranch } from "../worktreeRepositoryChoiceStore";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
 import { readLocalApi } from "../localApi";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
@@ -174,7 +176,7 @@ export function BranchToolbarBranchSelector({
   const activeProject = useProject(activeProjectRef);
 
   const activeThreadId = serverThread?.id ?? (draftThread ? threadId : undefined);
-  const activeThreadBranch =
+  const threadBranch =
     activeThreadBranchOverride !== undefined
       ? activeThreadBranchOverride
       : (serverThread?.branch ?? draftThread?.branch ?? null);
@@ -257,6 +259,7 @@ export function BranchToolbarBranchSelector({
     });
     setDraftThreadContext(draftId ?? threadRef, {
       branch,
+      branchAutomatic: automatic,
       worktreePath,
       envMode: nextDraftEnvMode,
       environmentSelection: resolveEnvironmentSelectionAfterBranchChange({
@@ -274,8 +277,20 @@ export function BranchToolbarBranchSelector({
   // The server sets started threads' branches; defaulting here would detach the agent from its worktree.
   const threadStarted = serverSession !== null;
   const needsDefaultWorktreeBaseBranch =
-    !threadStarted && effectiveEnvMode === "worktree" && !activeWorktreePath && !activeThreadBranch;
-  const shouldLoadBranches = isBranchMenuOpen || needsDefaultWorktreeBaseBranch;
+    !threadStarted &&
+    !draftThread?.promotedTo &&
+    effectiveEnvMode === "worktree" &&
+    !activeWorktreePath &&
+    !threadBranch;
+  const forceCheckoutBase = forceNewWorktree && !hasServerThread && usesCheckoutBranch(draftThread);
+  const rememberedBase = useRememberedWorktreeBase(
+    needsDefaultWorktreeBaseBranch || forceCheckoutBase ? activeProject : null,
+    threadId,
+  );
+  const activeThreadBranch =
+    forceCheckoutBase && rememberedBase !== undefined ? rememberedBase : threadBranch;
+  const needsFallback = needsDefaultWorktreeBaseBranch && rememberedBase === undefined;
+  const shouldLoadBranches = isBranchMenuOpen || needsFallback;
 
   const branchStatusQuery = useEnvironmentQuery(
     branchCwd === null
@@ -365,7 +380,7 @@ export function BranchToolbarBranchSelector({
     envMode: effectiveEnvMode,
     activeWorktreePath,
     activeThreadBranch,
-    currentGitBranch,
+    currentGitBranch: rememberedBase === undefined ? currentGitBranch : null,
   });
   const [branchHold, setBranchHold] = useState<BranchHold | null>(null);
   const branchHoldCurrent =
@@ -529,7 +544,12 @@ export function BranchToolbarBranchSelector({
     let latest = readLatestThreadState();
     if (isSelectingWorktreeBase) {
       if (latest.worktreePath) return;
-      setThreadBranch(listedRef.name, null, false, undefined, listedRef.isRemote === true);
+      if (
+        activeProject &&
+        setThreadBranch(listedRef.name, null, false, undefined, listedRef.isRemote === true)
+      ) {
+        setWorktreeBaseBranch(activeProject, listedRef.name);
+      }
       handleOpenChange(false);
       onComposerFocusRequest?.();
       return;
@@ -690,9 +710,12 @@ export function BranchToolbarBranchSelector({
     });
   };
 
-  const worktreeBaseBranchCandidate = isInitialBranchesLoadPending
-    ? null
-    : resolveDefaultWorktreeBaseBranch(refs);
+  const worktreeBaseBranchCandidate =
+    !forceCheckoutBase && rememberedBase !== undefined
+      ? rememberedBase
+      : needsFallback && !isInitialBranchesLoadPending
+        ? resolveDefaultWorktreeBaseBranch(refs)
+        : null;
 
   const projectCloneDone = useProjectClone(activeProjectRef)?.phase === "done";
   const refreshStaleRefs = useEffectEvent(() => {
@@ -727,24 +750,9 @@ export function BranchToolbarBranchSelector({
 
   // oxlint-disable-next-line noli/no-unreasoned-state-sync -- writes a default base branch to the server thread or draft once branches load for a new worktree thread
   useEffect(() => {
-    if (
-      threadStarted ||
-      effectiveEnvMode !== "worktree" ||
-      activeWorktreePath ||
-      activeThreadBranch ||
-      !worktreeBaseBranchCandidate
-    ) {
-      return;
-    }
+    if (!worktreeBaseBranchCandidate) return;
     setThreadBranch(worktreeBaseBranchCandidate, null, true);
-  }, [
-    activeThreadBranch,
-    activeWorktreePath,
-    effectiveEnvMode,
-    setThreadBranch,
-    threadStarted,
-    worktreeBaseBranchCandidate,
-  ]);
+  }, [setThreadBranch, worktreeBaseBranchCandidate]);
 
   const handleOpenChange = (open: boolean) => {
     setIsBranchMenuOpen(open);

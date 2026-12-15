@@ -596,8 +596,7 @@ export * from "./vcsRef.ts";
 export * from "./vcsStatusRevalidation.ts";
 
 /**
- * Whether a ref with exactly this name exists in the checkout, for a base branch a draft carries
- * to another machine. Null when the machine could not answer.
+ * Whether a ref with exactly this name exists in the checkout. Null when the machine could not answer.
  */
 export async function readRefExists<E>(
   registry: AtomRegistry.AtomRegistry,
@@ -607,10 +606,11 @@ export async function readRefExists<E>(
     E
   >,
   target: { readonly environmentId: EnvironmentId; readonly cwd: string; readonly name: string },
+  signal = AbortSignal.timeout(5_000),
 ): Promise<boolean | null> {
-  const signal = AbortSignal.timeout(5_000);
   let cursor: number | undefined;
   do {
+    if (signal.aborted) return null;
     const page = await runAtomCommand(
       registry,
       readRefs,
@@ -631,5 +631,5 @@ export async function readRefExists<E>(
     if (page.value.refs.some((ref) => ref.name === target.name)) return true;
     cursor = page.value.nextCursor ?? undefined;
   } while (cursor !== undefined);
-  return false;
+  return signal.aborted ? null : false;
 }

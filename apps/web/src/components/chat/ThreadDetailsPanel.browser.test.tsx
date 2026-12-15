@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   hasServerThread: true,
   statusAtom: null as unknown,
   refsAtom: null as unknown,
+  refs: [] as readonly VcsRef[],
 }));
 
 // The read of noli.json is a cache: a re-read is the only way to see what is on disk now.
@@ -162,6 +163,17 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
       ...actual.vcsEnvironment,
       status: (() => state.statusAtom ?? notARepo) as never,
       listRefs: (() => state.refsAtom) as never,
+      readRefs: {
+        ...actual.vcsEnvironment.readRefs,
+        run: () =>
+          Effect.succeed({
+            refs: state.refs,
+            isRepo: true,
+            hasPrimaryRemote: true,
+            nextCursor: null,
+            totalCount: state.refs.length,
+          }),
+      },
       refreshLocalStatusForPicker: {
         ...actual.vcsEnvironment.refreshLocalStatusForPicker,
         run: () => Effect.void,
@@ -177,6 +189,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
 
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { setWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { PopoverCreateHandle } from "../ui/popover";
 import { ChatCanvasContext } from "./ChatCanvasContext";
@@ -207,6 +220,7 @@ function setup(input: {
   state.pullRequests = input.pullRequests ?? [];
   state.issues = input.issues ?? [];
   state.hasServerThread = input.hasServerThread ?? true;
+  state.refs = input.repo?.refs ?? [];
   state.statusAtom = input.repo
     ? Atom.make(
         AsyncResult.success({
@@ -345,7 +359,7 @@ function Panel({
   );
 }
 
-it("updates the draft base branch instead of checking out a previous worktree when forceNewWorktree is set", async () => {
+it("picks a base for a forced new worktree and restores it on the project's next draft", async () => {
   const worktreePath = "/work/repo/.noli/worktrees/prev";
   const draftId = DraftId.make("multi-model-draft");
   using fixture = setup({
@@ -363,17 +377,25 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     draftId,
   });
   const store = useComposerDraftStore.getState();
-  store.setProjectDraftThreadId(
-    scopeProjectRef(threadRef.environmentId, ProjectId.make("project")),
-    draftId,
-  );
+  const projectRef = scopeProjectRef(threadRef.environmentId, ProjectId.make("project"));
+  const nextId = DraftId.make("next-worktree-draft");
+  using _cleanup = {
+    [Symbol.dispose]() {
+      store.clearDraftThread(nextId);
+      setWorktreeBaseBranch(
+        { environmentId: projectRef.environmentId, id: projectRef.projectId },
+        "",
+      );
+    },
+  };
+  store.setProjectDraftThreadId(projectRef, draftId);
   store.setDraftThreadContext(draftId, {
     branch: "noli/previous",
     worktreePath,
     envMode: "worktree",
   });
 
-  await using _screen = await render(
+  await using screen = await render(
     <Panel
       fixture={fixture}
       draftId={draftId}
@@ -396,6 +418,73 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     worktreePath: null,
     envMode: "worktree",
   });
+
+  await screen.rerender(null);
+  using nextFixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    hasServerThread: false,
+    repo: {
+      currentBranch: "main",
+      refs: state.refs.map((ref) => ({ ...ref, current: ref.name === "main" })),
+    },
+  });
+  store.setProjectDraftThreadId(projectRef, nextId, { envMode: "local" });
+  // The live checkout reports main before the user switches to New worktree.
+  store.setDraftThreadContext(nextId, {
+    branch: "main",
+    branchAutomatic: true,
+    environmentSelection: "auto",
+  });
+  await screen.rerender(
+    <Panel
+      fixture={nextFixture}
+      draftId={nextId}
+      draftEnvMode="local"
+      isGitRepo
+      offersWorkspaceModes
+      forceNewWorktree
+    />,
+  );
+  await expect.element(branchTrigger).toHaveAccessibleName("Branch: From feature");
+  expect(store.getDraftSession(nextId)).toMatchObject({ branch: "main", envMode: "local" });
+
+  await screen.rerender(null);
+  store.setDraftThreadContext(nextId, { envMode: "worktree" });
+  await screen.rerender(
+    <Panel
+      fixture={nextFixture}
+      draftId={nextId}
+      draftEnvMode="worktree"
+      worktreePath={null}
+      isGitRepo
+      offersWorkspaceModes
+    />,
+  );
+  await expect.element(branchTrigger).toHaveAccessibleName("Branch: From feature");
+  expect(store.getDraftSession(nextId)).toMatchObject({ branch: "feature", worktreePath: null });
+
+  await screen.rerender(null);
+  store.setDraftThreadContext(nextId, { envMode: "local" });
+  expect(store.getDraftSession(nextId)?.branch).toBeNull();
+
+  // The cached picker still lists main as default after the repository changes.
+  state.refs = [{ name: "trunk", current: true, isDefault: true, worktreePath: "/work/repo" }];
+  setWorktreeBaseBranch(
+    { environmentId: projectRef.environmentId, id: projectRef.projectId },
+    "main",
+  );
+  store.setDraftThreadContext(nextId, { envMode: "worktree" });
+  await screen.rerender(
+    <Panel
+      fixture={nextFixture}
+      draftId={nextId}
+      draftEnvMode="worktree"
+      isGitRepo
+      offersWorkspaceModes
+    />,
+  );
+  await expect.element(branchTrigger).toHaveAccessibleName("Branch: From trunk");
 });
 
 it("names the Changes row's line counts in words for screen readers", async () => {

@@ -4,6 +4,11 @@ import { thrownErrorMessage } from "@noli/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { isClearComposerCommand, parseSideChatCommand } from "@noli/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
+import {
+  matchesDraftDuringBaseLookup,
+  prepareRememberedWorktreeBase,
+  usesCheckoutBranch,
+} from "../../lib/worktreeBase";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   canSendPlanFirst,
@@ -327,7 +332,6 @@ export function useComposerSend(input: ComposerSendInput) {
     draftThread,
     activeThread,
     activeThreadKey,
-    activeThreadBranch,
     activeProject,
     activeProjectIsScratch,
     activeProjectDefaultModelSelection,
@@ -433,6 +437,37 @@ export function useComposerSend(input: ComposerSendInput) {
     pendingApprovalsRef.current = pendingApprovals;
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
+
+  const reportDraftChangedBeforeSend = () => {
+    if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
+    setThreadError(
+      activeThread.id,
+      m(msg("Draft changed while preparing this message. Review it and send again.")),
+    );
+  };
+  const waitBeforeSend = async <T>(pending: Promise<T>) => {
+    const finishWatching = watchComposerSendEdits(composerDraftTarget);
+    const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
+    const fanoutSelections = appAtomRegistry.get(fanoutSelectionsAtom);
+    sendInFlightRef.current = true;
+    const result = await pending
+      .catch((error: unknown) => {
+        finishWatching();
+        return Promise.reject(error);
+      })
+      .finally(() => {
+        sendInFlightRef.current = false;
+      });
+    const watchedStatus = finishWatching();
+    const draftStatus =
+      watchedStatus === "ready" &&
+      !Equal.equals(fanoutSelections, appAtomRegistry.get(fanoutSelectionsAtom))
+        ? "edited"
+        : watchedStatus;
+    const sameRoute = currentRouteThreadKeyRef.current === routeThreadKey;
+    if (draftStatus === "edited") reportDraftChangedBeforeSend();
+    return { result, draftReady: draftStatus === "ready", sameRoute };
+  };
 
   const onSend = async (
     e?: { preventDefault: () => void },
@@ -769,6 +804,41 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
+    let activeThreadBranch = input.activeThreadBranch;
+    if (
+      !activeThreadBranch &&
+      draftId &&
+      draftThread &&
+      !draftThread.promotedTo &&
+      !draftThread.worktreePath &&
+      !draftThread.checkoutPullRequest &&
+      !detachedOverride &&
+      ((knownIsGitRepo && draftThread.envMode === "worktree") ||
+        (multipleModelSelections !== null && usesCheckoutBranch(draftThread)))
+    ) {
+      using prepared = prepareRememberedWorktreeBase(
+        appAtomRegistry,
+        activeProject,
+        draftThread.threadId,
+      );
+      if (prepared) {
+        const { result, draftReady, sameRoute } = await waitBeforeSend(prepared.ready);
+        if (!draftReady || !sameRoute) return;
+        const latest = useComposerDraftStore.getState().getDraftSession(draftId);
+        if (
+          !matchesDraftDuringBaseLookup(draftThread, latest) ||
+          readPendingEnvironmentChange() !== null
+        ) {
+          reportDraftChangedBeforeSend();
+          return;
+        }
+        if (result === null) {
+          setThreadError(activeThread.id, m(msg("Failed to load refs.")));
+          return;
+        }
+        activeThreadBranch = result;
+      }
+    }
     const multipleModelBlock =
       multipleModelSelections === null
         ? null
@@ -1884,36 +1954,6 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
-  const reportDraftChangedBeforeSend = () => {
-    if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
-    setThreadError(
-      activeThread.id,
-      m(msg("Draft changed while preparing this message. Review it and send again.")),
-    );
-  };
-  const waitBeforeSend = async <T>(pending: Promise<T>) => {
-    const finishWatching = watchComposerSendEdits(composerDraftTarget);
-    const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
-    const fanoutSelections = appAtomRegistry.get(fanoutSelectionsAtom);
-    sendInFlightRef.current = true;
-    const result = await pending
-      .catch((error: unknown) => {
-        finishWatching();
-        return Promise.reject(error);
-      })
-      .finally(() => {
-        sendInFlightRef.current = false;
-      });
-    const watchedStatus = finishWatching();
-    const draftStatus =
-      watchedStatus === "ready" &&
-      !Equal.equals(fanoutSelections, appAtomRegistry.get(fanoutSelectionsAtom))
-        ? "edited"
-        : watchedStatus;
-    const sameRoute = currentRouteThreadKeyRef.current === routeThreadKey;
-    if (draftStatus === "edited") reportDraftChangedBeforeSend();
-    return { result, draftReady: draftStatus === "ready", sameRoute };
-  };
   const sendWithEnvironmentRefresh = async (...args: Parameters<typeof onSend>) => {
     const refresh =
       args[3] || sendInFlightRef.current || readPendingEnvironmentChange() !== null
