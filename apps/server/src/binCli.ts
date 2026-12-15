@@ -19,6 +19,7 @@ import { authCommand } from "./cli/auth.ts";
 import { environmentCommand } from "./cli/environment.ts";
 import { appCommand } from "./cli/app.ts";
 import { browserCommand } from "./cli/browser.ts";
+import { sandboxCommand } from "./cli/sandbox.ts";
 import { extendConnectionAttemptTimeout, keepOutboundFetchOnHttp1 } from "./outboundHttp.ts";
 import { sharedServerCommandFlags } from "./cli/config.ts";
 import { meshCommand } from "./cli/mesh.ts";
@@ -62,6 +63,7 @@ export const cli = Command.make("noli", { ...sharedServerCommandFlags }).pipe(
     serviceCommand,
     updateCommand,
     browserCommand,
+    sandboxCommand,
     projectCommand,
     threadCommand,
     workflowCommand,

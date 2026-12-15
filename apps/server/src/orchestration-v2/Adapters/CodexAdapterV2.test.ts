@@ -2974,6 +2974,73 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("probes the sandbox only for a sandboxed turn nobody can approve", () =>
+    Effect.gen(function* () {
+      const policy = (
+        fields: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy>,
+      ): ProviderAdapter.ProviderAdapterV2RuntimePolicy =>
+        ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          ...CODEX_TEST_RUNTIME_POLICY,
+          ...fields,
+        });
+      const roleSandbox = { type: "readOnly", access: { type: "fullAccess" } };
+      assert.isTrue(
+        yield* CodexAdapterV2.codexTurnNeedsSandbox(
+          policy({ approvalPolicy: "never", sandboxPolicy: roleSandbox }),
+        ),
+      );
+      assert.isFalse(
+        yield* CodexAdapterV2.codexTurnNeedsSandbox(policy({ runtimeMode: "auto-accept-edits" })),
+      );
+      assert.isFalse(
+        yield* CodexAdapterV2.codexTurnNeedsSandbox(
+          policy({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } }),
+        ),
+      );
+    }),
+  );
+
+  it.effect("lets a role thread read Noli threads without an approval nobody can give", () =>
+    Effect.gen(function* () {
+      const scenario = "role-thread-read";
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-codex-role"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: true,
+        roleThread: true,
+      });
+      const requests: Array<{ readonly config: Record<string, unknown> }> = [];
+      yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario,
+          entries: codexReplayPreamble({
+            nativeThreadId: "role-thread",
+            nativeTurnId: "unused",
+            prompt: "unused",
+          }).slice(0, 5),
+        }),
+        () => Effect.void,
+        (method, params) =>
+          Effect.sync(() => {
+            if (method === "thread/start") {
+              requests.push(params as { readonly config: Record<string, unknown> });
+            }
+          }),
+      );
+      assert.deepEqual(requests[0]?.config["mcp_servers.noli-code"], {
+        url: "http://127.0.0.1:43123/mcp",
+        tool_timeout_sec: 3_900,
+        http_headers: { Authorization: "Bearer secret-codex-token" },
+        disabled_tools: ["noli_thread_wait", "delegate_task"],
+        tools: { noli_thread_read: { approval_mode: "approve" } },
+      });
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("waits for native start before interrupting an acknowledged queued turn", () =>
     Effect.gen(function* () {
       const nativeThreadId = "early-stop-thread";

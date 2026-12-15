@@ -72,6 +72,13 @@ and permission claims match what the protocol can enforce.
   bypass a provider's sandbox or approval rules.
 - **Noli MCP tools.** Inject the thread's authenticated MCP server so agents can reach Noli tools, and
   keep turns working if that server is unreachable.
+- **Codex runs every sandboxed command under bubblewrap.** Hosts that restrict unprivileged user
+  namespaces (Ubuntu 23.10+) block it unless an AppArmor profile allows `/usr/bin/bwrap`, which
+  `noli sandbox setup` installs on the model of AppArmor's `bwrap-userns-restrict`. Never profile a
+  path under a user-writable directory: any local user could place a binary there. Role threads run
+  with approval policy `never`, so nothing offers them a rerun outside the sandbox: a blocked sandbox
+  fails their turn with that command, and their Codex config approves `noli_thread_read`, whose
+  writes the server refuses for them anyway.
 
 ## Model manifest
 
