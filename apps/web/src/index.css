@@ -2250,7 +2250,7 @@ body {
 
   :is([data-slot="dialog-footer"], [data-slot="alert-dialog-footer"])
     :is([data-slot="dialog-close"], [data-slot="alert-dialog-close"])::after {
-    /* The empty alternative keeps the hint out of the button's accessible name. */
+    /* The empty alternative keeps the hint out of the accessible name of the button. */
     content: "esc" / "";
   }
 
