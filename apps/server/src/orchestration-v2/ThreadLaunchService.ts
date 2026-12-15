@@ -1484,36 +1484,39 @@ const make = Effect.gen(function* () {
     input: Pick<PreparationInput, "commandId" | "projectId">,
     threadId: ThreadId,
     failure: unknown,
-  ) =>
+  ) => {
+    const settleOnce = Effect.gen(function* () {
+      // Whoever still holds the workspace (an overlapping attempt of this launch) settles them.
+      if (yield* setupTracker.workspaceIsHeld(threadId)) return;
+      const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+        runStatuses: ["preparing"],
+      });
+      for (const run of runs.filter((candidate) => candidate.status === "preparing")) {
+        if (failure !== undefined) {
+          yield* failPreparedRun(
+            { commandId: CommandId.make(`${input.commandId}:${run.id}`) },
+            threadId,
+            run.id,
+            failure,
+          );
+          continue;
+        }
+        yield* threads.dispatch({
+          type: "prepared-run.release",
+          // Per attempt: a retry must not replay a rejection recorded for the last one.
+          commandId: CommandId.make(`${input.commandId}:release:${run.id}:${yield* randomUuidV4}`),
+          threadId,
+          runId: run.id,
+        });
+      }
+    });
     // A held message that saw the workspace held commits its run under the thread's lock; once
     // the held messages settle, every such run is readable here.
-    threads.awaitAutoModelDispatch(threadId).pipe(
+    return threads.awaitAutoModelDispatch(threadId).pipe(
       Effect.andThen(
-        threads.getThreadRecords(threadId, ["runs"], { runStatuses: ["preparing"] }).pipe(
-          Effect.flatMap(({ runs }) =>
-            Effect.forEach(
-              runs.filter((run) => run.status === "preparing"),
-              (run) =>
-                failure === undefined
-                  ? threads
-                      .dispatch({
-                        type: "prepared-run.release",
-                        commandId: CommandId.make(`${input.commandId}:release:${run.id}`),
-                        threadId,
-                        runId: run.id,
-                      })
-                      .pipe(Effect.asVoid)
-                  : failPreparedRun(
-                      { commandId: CommandId.make(`${input.commandId}:${run.id}`) },
-                      threadId,
-                      run.id,
-                      failure,
-                    ),
-              { discard: true },
-            ),
-          ),
-          // Nothing else moves these runs out of preparing, so a storage hiccup is retried; each
-          // attempt reads again, and a run already released is not preparing any more.
+        settleOnce.pipe(
+          // Nothing else moves these runs out of preparing, so a failure is retried; each attempt
+          // reads again, and a run already released is not preparing any more.
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>
@@ -1541,6 +1544,7 @@ const make = Effect.gen(function* () {
         Effect.logWarning("Could not settle runs held for this launch's workspace", { cause }),
       ),
     );
+  };
 
   const schedulePreparation = Effect.fn("ThreadLaunchService.schedulePreparation")(function* (
     input: PreparationInput,
