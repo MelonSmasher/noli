@@ -2214,6 +2214,7 @@ export default function ThreadGitActionsControl({
 
     setDraftThreadContext(draftId ?? activeThreadRef, {
       branch,
+      branchAutomatic: !manualSelection && !activeDraftThread.checkoutPullRequest,
       worktreePath: activeDraftThread.worktreePath,
       environmentSelection: manualSelection
         ? "manual"
