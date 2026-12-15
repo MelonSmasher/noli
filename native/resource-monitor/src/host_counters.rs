@@ -187,58 +187,120 @@ impl HostCollector {
 mod platform {
     use super::{CpuTicks, Memory, Pair, Reading};
     use std::collections::HashMap;
-    use std::ffi::c_void;
-    use sysinfo::Networks;
+    use std::ffi::{c_char, c_void};
+    use std::time::{Duration, Instant};
+
+    /// Disks come and go rarely; listing the drivers (and their parent devices) is the costly
+    /// part of a read, so it happens at most this often and each request reads statistics only.
+    const DRIVER_RELIST: Duration = Duration::from_secs(60);
 
     unsafe extern "C" {
         fn noli_host_cpu_ticks(busy: *mut u64, total: *mut u64) -> i32;
         fn noli_host_memory(total: *mut u64, available: *mut u64) -> i32;
-        fn noli_block_storage_stats(
+        fn noli_block_storage_drivers(
             context: *mut c_void,
-            visit: extern "C" fn(*mut c_void, u64, u64, u64),
+            visit: extern "C" fn(*mut c_void, u32, u64),
+        ) -> i32;
+        fn noli_block_storage_read(driver: u32, read: *mut u64, written: *mut u64) -> i32;
+        fn noli_release_entry(entry: u32);
+        fn noli_network_stats(
+            context: *mut c_void,
+            visit: extern "C" fn(*mut c_void, *const c_char, usize, u64, u64),
         ) -> i32;
     }
 
-    extern "C" fn visit(context: *mut c_void, id: u64, read: u64, written: u64) {
-        // The C function calls back synchronously with the map passed by disks().
-        let disks = unsafe { &mut *context.cast::<HashMap<String, Pair>>() };
-        disks.insert(id.to_string(), Pair(read, written));
+    /// A storage driver's registry entry, held between reads and released on drop.
+    struct Driver {
+        entry: u32,
+        id: String,
+    }
+
+    impl Drop for Driver {
+        fn drop(&mut self) {
+            unsafe { noli_release_entry(self.entry) };
+        }
+    }
+
+    extern "C" fn visit_driver(context: *mut c_void, entry: u32, id: u64) {
+        // The C function calls back synchronously with the list passed by list_drivers().
+        let drivers = unsafe { &mut *context.cast::<Vec<Driver>>() };
+        drivers.push(Driver {
+            entry,
+            id: id.to_string(),
+        });
+    }
+
+    // Wi-Fi and Ethernet; utun, awdl, bridges and loopback carry traffic counted on en* too.
+    extern "C" fn visit_interface(
+        context: *mut c_void,
+        name: *const c_char,
+        length: usize,
+        received: u64,
+        transmitted: u64,
+    ) {
+        // The C function calls back synchronously with the map passed by network().
+        let interfaces = unsafe { &mut *context.cast::<HashMap<String, Pair>>() };
+        let name = unsafe { std::slice::from_raw_parts(name.cast::<u8>(), length) };
+        if name.starts_with(b"en") {
+            interfaces.insert(
+                String::from_utf8_lossy(name).into_owned(),
+                Pair(received, transmitted),
+            );
+        }
     }
 
     pub struct State {
-        networks: Networks,
+        drivers: Vec<Driver>,
+        listed_at: Option<Instant>,
     }
 
     impl State {
         pub fn new() -> Self {
             Self {
-                networks: Networks::new(),
+                drivers: Vec::new(),
+                listed_at: None,
             }
         }
 
         pub fn read(&mut self) -> Reading {
+            if self
+                .listed_at
+                .is_none_or(|at| at.elapsed() >= DRIVER_RELIST)
+            {
+                self.drivers = list_drivers();
+                self.listed_at = Some(Instant::now());
+            }
             Reading {
                 cpu: cpu(),
                 memory: memory(),
-                network: Some(self.network()),
-                disks: disks(),
+                network: network(),
+                disks: Some(
+                    self.drivers
+                        .iter()
+                        // A disk that went away fails its read and is skipped until the relist.
+                        .filter_map(|driver| {
+                            let (mut read, mut written) = (0, 0);
+                            (unsafe {
+                                noli_block_storage_read(driver.entry, &mut read, &mut written)
+                            } == 0)
+                                .then(|| (driver.id.clone(), Pair(read, written)))
+                        })
+                        .collect(),
+                ),
             }
         }
+    }
 
-        // Wi-Fi and Ethernet; utun, awdl, bridges and loopback carry traffic counted on en* too.
-        fn network(&mut self) -> HashMap<String, Pair> {
-            self.networks.refresh(true);
-            self.networks
-                .iter()
-                .filter(|(name, _)| name.starts_with("en"))
-                .map(|(name, data)| {
-                    (
-                        name.clone(),
-                        Pair(data.total_received(), data.total_transmitted()),
-                    )
-                })
-                .collect()
-        }
+    fn list_drivers() -> Vec<Driver> {
+        let mut drivers = Vec::new();
+        unsafe { noli_block_storage_drivers((&raw mut drivers).cast(), visit_driver) };
+        drivers
+    }
+
+    fn network() -> Option<HashMap<String, Pair>> {
+        let mut interfaces = HashMap::new();
+        (unsafe { noli_network_stats((&raw mut interfaces).cast(), visit_interface) } == 0)
+            .then_some(interfaces)
     }
 
     fn cpu() -> Option<CpuTicks> {
@@ -255,11 +317,6 @@ mod platform {
                 available_bytes: available_bytes.min(total_bytes),
             },
         )
-    }
-
-    fn disks() -> Option<HashMap<String, Pair>> {
-        let mut disks = HashMap::new();
-        (unsafe { noli_block_storage_stats((&raw mut disks).cast(), visit) } == 0).then_some(disks)
     }
 }
 

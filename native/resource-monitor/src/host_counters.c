@@ -3,6 +3,10 @@
 #include <IOKit/IOKitLib.h>
 #include <IOKit/storage/IOBlockStorageDriver.h>
 #include <mach/mach.h>
+#include <net/if.h>
+#include <net/if_dl.h>
+#include <net/route.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/sysctl.h>
@@ -43,11 +47,8 @@ int noli_host_memory(uint64_t *total, uint64_t *available) {
     return 0;
 }
 
-static int dictionary_u64(CFDictionaryRef dictionary, const char *key, uint64_t *out) {
-    CFStringRef name = CFStringCreateWithCString(kCFAllocatorDefault, key, kCFStringEncodingUTF8);
-    if (!name) return -1;
-    CFTypeRef value = CFDictionaryGetValue(dictionary, name);
-    CFRelease(name);
+static int dictionary_u64(CFDictionaryRef dictionary, CFStringRef key, uint64_t *out) {
+    CFTypeRef value = CFDictionaryGetValue(dictionary, key);
     if (!value || CFGetTypeID(value) != CFNumberGetTypeID()) return -1;
     int64_t number = 0;
     if (!CFNumberGetValue((CFNumberRef)value, kCFNumberSInt64Type, &number) || number < 0) return -1;
@@ -77,11 +78,13 @@ static int is_virtual(io_registry_entry_t driver) {
     return on_virtual;
 }
 
-typedef void (*disk_visitor)(void *, uint64_t, uint64_t, uint64_t);
+typedef void (*driver_visitor)(void *, uint32_t, uint64_t);
 
-// MACH_PORT_NULL is the default main port on every macOS release (kIOMainPortDefault is 12+).
-// Each physical disk once, however many APFS volumes it holds: the drivers, not the mounts.
-int noli_block_storage_stats(void *context, disk_visitor visit) {
+// Lists the physical disks' storage drivers, each once however many APFS volumes it holds: the
+// drivers, not the mounts. The caller keeps each entry for later reads and releases it with
+// noli_release_entry. MACH_PORT_NULL is the default main port on every macOS release
+// (kIOMainPortDefault is 12+).
+int noli_block_storage_drivers(void *context, driver_visitor visit) {
     io_iterator_t drivers = IO_OBJECT_NULL;
     if (IOServiceGetMatchingServices(MACH_PORT_NULL, IOServiceMatching(kIOBlockStorageDriverClass),
                                      &drivers) != KERN_SUCCESS)
@@ -89,24 +92,61 @@ int noli_block_storage_stats(void *context, disk_visitor visit) {
     io_registry_entry_t driver;
     while ((driver = IOIteratorNext(drivers)) != IO_OBJECT_NULL) {
         uint64_t id = 0;
-        CFTypeRef statistics = NULL;
         if (!is_virtual(driver) && IORegistryEntryGetRegistryEntryID(driver, &id) == KERN_SUCCESS) {
-            statistics = IORegistryEntryCreateCFProperty(
-                driver, CFSTR(kIOBlockStorageDriverStatisticsKey), kCFAllocatorDefault, 0);
+            visit(context, driver, id);
+        } else {
+            IOObjectRelease(driver);
         }
-        if (statistics) {
-            uint64_t read = 0, written = 0;
-            if (CFGetTypeID(statistics) == CFDictionaryGetTypeID() &&
-                dictionary_u64((CFDictionaryRef)statistics,
-                               kIOBlockStorageDriverStatisticsBytesReadKey, &read) == 0 &&
-                dictionary_u64((CFDictionaryRef)statistics,
-                               kIOBlockStorageDriverStatisticsBytesWrittenKey, &written) == 0) {
-                visit(context, id, read, written);
-            }
-            CFRelease(statistics);
-        }
-        IOObjectRelease(driver);
     }
     IOObjectRelease(drivers);
+    return 0;
+}
+
+// One driver's cumulative bytes; fails once the disk has gone away.
+int noli_block_storage_read(uint32_t driver, uint64_t *read, uint64_t *written) {
+    CFTypeRef statistics = IORegistryEntryCreateCFProperty(
+        driver, CFSTR(kIOBlockStorageDriverStatisticsKey), kCFAllocatorDefault, 0);
+    if (!statistics) return -1;
+    int status = -1;
+    if (CFGetTypeID(statistics) == CFDictionaryGetTypeID() &&
+        dictionary_u64((CFDictionaryRef)statistics,
+                       CFSTR(kIOBlockStorageDriverStatisticsBytesReadKey), read) == 0 &&
+        dictionary_u64((CFDictionaryRef)statistics,
+                       CFSTR(kIOBlockStorageDriverStatisticsBytesWrittenKey), written) == 0)
+        status = 0;
+    CFRelease(statistics);
+    return status;
+}
+
+void noli_release_entry(uint32_t entry) { IOObjectRelease(entry); }
+
+typedef void (*interface_visitor)(void *, const char *, size_t, uint64_t, uint64_t);
+
+// Every interface's 64-bit byte counters from one routing sysctl, as netstat -ib reads them;
+// no address lookups.
+int noli_network_stats(void *context, interface_visitor visit) {
+    int mib[] = {CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0};
+    size_t length = 0;
+    if (sysctl(mib, 6, NULL, &length, NULL, 0) != 0) return -1;
+    char *buffer = malloc(length);
+    if (!buffer) return -1;
+    if (sysctl(mib, 6, buffer, &length, NULL, 0) != 0) {
+        free(buffer);
+        return -1;
+    }
+    for (char *next = buffer; next + sizeof(struct if_msghdr) <= buffer + length;) {
+        struct if_msghdr *header = (struct if_msghdr *)next;
+        if (header->ifm_msglen == 0) break;
+        if (header->ifm_type == RTM_IFINFO2 && header->ifm_msglen >= sizeof(struct if_msghdr2) +
+                                                                      sizeof(struct sockaddr_dl)) {
+            struct if_msghdr2 *info = (struct if_msghdr2 *)header;
+            struct sockaddr_dl *link = (struct sockaddr_dl *)(info + 1);
+            if (link->sdl_data + link->sdl_nlen <= next + header->ifm_msglen)
+                visit(context, link->sdl_data, link->sdl_nlen, info->ifm_data.ifi_ibytes,
+                      info->ifm_data.ifi_obytes);
+        }
+        next += header->ifm_msglen;
+    }
+    free(buffer);
     return 0;
 }
