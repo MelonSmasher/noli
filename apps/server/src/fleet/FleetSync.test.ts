@@ -15,6 +15,7 @@ import {
   type FleetView,
   fleetSettingProvenance,
 } from "@noli/contracts";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -79,6 +80,7 @@ const layerFleet = (seed: Uint8Array) =>
     Layer.provideMerge(FleetSecrets.layer),
     Layer.provideMerge(FleetIdentity.layerFromSeed(seed)),
     Layer.provideMerge(Layer.fresh(layerVault)),
+    Layer.provideMerge(Digest.layerWebCrypto),
   );
 
 it.effect("pins a peer's first key and refuses a changed one until it is approved", () =>

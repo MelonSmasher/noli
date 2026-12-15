@@ -4,8 +4,11 @@ import {
   FLEET_USAGE_DOMAIN,
   type FleetEnvelope,
   type FleetUsageOverview,
+  decodeFleetUsageValue,
   fleetUsageKey,
 } from "@noli/contracts";
+import * as Digest from "effect/crypto/Digest";
+import * as Exit from "effect/Exit";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -44,7 +47,10 @@ const layerBase = (seed: Uint8Array) =>
   );
 // Fresh on every build, as after a restart over the same database.
 const layerUsage = Layer.fresh(
-  FleetUsage.layer.pipe(Layer.provideMerge(Layer.fresh(FleetPolicy.layer))),
+  FleetUsage.layer.pipe(
+    Layer.provideMerge(Layer.fresh(FleetPolicy.layer)),
+    Layer.provide(Digest.layerWebCrypto),
+  ),
 );
 
 type Base = Context.Context<
@@ -415,4 +421,49 @@ it.effect("a replicated row rolls up under its origin and a replay never counts 
       assert.deepEqual(replayed.totals, rolledUp.totals);
     }),
   ),
+);
+
+it.effect("shortens values past the usage limit so delegated-task turns still replicate", () =>
+  Effect.gen(function* () {
+    const long = `provider-turn:${"delegated-task%2525253A".repeat(14)}`;
+    const value = yield* FleetUsage.usageValueOf({
+      turn_id: long,
+      origin_author: "a",
+      thread_id: long,
+      run_id: "run:1",
+      project_id: null,
+      provider_thread_id: "provider-thread:1",
+      turn_ordinal: 1,
+      account_id: null,
+      driver: "claudeAgent",
+      provider_instance_id: "claudeAgent",
+      model: "claude-opus-5-5",
+      models_json: JSON.stringify(Array.from({ length: 40 }, (_, index) => `model-${index}`)),
+      status: "completed",
+      started_at_ms: 1,
+      finished_at_ms: 2,
+      uncached_input_tokens: 1,
+      cached_input_tokens: 0,
+      cache_write_tokens: 0,
+      output_tokens: 1,
+      reasoning_tokens: null,
+      usage_status: "complete",
+      reported_cost: null,
+      reported_currency: null,
+      reported_session_cost: null,
+      cost_micros: null,
+      cost_partial: 0,
+      price_card_id: null,
+      cost_kind: null,
+      recorded_at_ms: 2,
+    });
+    assert.isAbove(long.length, 256);
+    assert.match(value.turnId, /^sha256:[0-9a-f]{64}$/);
+    assert.equal(value.threadId, value.turnId);
+    assert.equal(value.runId, "run:1");
+    assert.lengthOf(value.models ?? [], 32);
+    assert.isTrue(Exit.isSuccess(decodeFleetUsageValue(value)));
+    // A raw value can never pass for a digest.
+    assert.notEqual(yield* FleetUsage.fleetUsageText(value.turnId), value.turnId);
+  }).pipe(Effect.provide(Digest.layerWebCrypto)),
 );

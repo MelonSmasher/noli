@@ -14,6 +14,7 @@ import {
 } from "@noli/contracts";
 import * as NodeSqliteClient from "@noli/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Semaphore from "effect/Semaphore";
@@ -52,33 +53,61 @@ const MICROS = 1_000_000;
 // Ledger rows are written by the ledger alone, after validation.
 const parseModels = (text: string): ReadonlyArray<string> => JSON.parse(text);
 
-const usageValueOf = (row: UsageLedgerRow): FleetUsageValue => ({
-  turnId: row.turn_id,
-  threadId: row.thread_id,
-  runId: row.run_id,
-  projectId: row.project_id,
-  accountId: row.account_id,
-  driver: row.driver,
-  providerInstanceId: row.provider_instance_id,
-  model: row.model,
-  models: row.models_json === null ? null : parseModels(row.models_json),
-  status: row.status,
-  startedAtMs: row.started_at_ms,
-  finishedAtMs: row.finished_at_ms,
-  tokens: {
-    uncachedInput: row.uncached_input_tokens,
-    cachedInput: row.cached_input_tokens,
-    cacheWrite: row.cache_write_tokens,
-    output: row.output_tokens,
-    reasoning: row.reasoning_tokens,
-  },
-  usageStatus: row.usage_status,
-  reportedCostMicros: row.reported_cost === null ? null : Math.round(row.reported_cost * MICROS),
-  reportedCurrency: row.reported_currency,
-  costMicros: row.cost_micros,
-  costPartial: row.cost_partial === 1,
-  priceCardId: row.price_card_id,
-  costKind: row.cost_kind,
+/** `fleet.usage` text fields hold at most this many characters, on every version. */
+const USAGE_TEXT_MAX = 256;
+const USAGE_MODELS_MAX = 32;
+const DIGEST_PREFIX = "sha256:";
+
+/**
+ * A value that fits `fleet.usage`: unchanged when it fits, otherwise a digest. Ids of turns run by
+ * delegated tasks outgrow the limit; the prefix is reserved, so a digest never equals a raw value.
+ * Receivers keep it as an opaque id that links to nothing on their machine.
+ */
+export const fleetUsageText = Effect.fnUntraced(function* (value: string) {
+  if (value.length <= USAGE_TEXT_MAX && !value.startsWith(DIGEST_PREFIX)) return value;
+  const digest = yield* Digest.Digest;
+  return `${DIGEST_PREFIX}${yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(value))}`;
+});
+
+const fitText = (value: string | null) =>
+  value === null ? Effect.succeed(null) : fleetUsageText(value);
+
+export const usageValueOf = Effect.fnUntraced(function* (row: UsageLedgerRow) {
+  const models =
+    row.models_json === null
+      ? null
+      : yield* Effect.forEach(
+          parseModels(row.models_json).slice(0, USAGE_MODELS_MAX),
+          fleetUsageText,
+        );
+  return {
+    turnId: yield* fleetUsageText(row.turn_id),
+    threadId: yield* fleetUsageText(row.thread_id),
+    runId: yield* fleetUsageText(row.run_id),
+    projectId: yield* fitText(row.project_id),
+    accountId: yield* fitText(row.account_id),
+    driver: yield* fitText(row.driver),
+    providerInstanceId: yield* fleetUsageText(row.provider_instance_id),
+    model: yield* fleetUsageText(row.model),
+    models,
+    status: yield* fleetUsageText(row.status),
+    startedAtMs: row.started_at_ms,
+    finishedAtMs: row.finished_at_ms,
+    tokens: {
+      uncachedInput: row.uncached_input_tokens,
+      cachedInput: row.cached_input_tokens,
+      cacheWrite: row.cache_write_tokens,
+      output: row.output_tokens,
+      reasoning: row.reasoning_tokens,
+    },
+    usageStatus: row.usage_status,
+    reportedCostMicros: row.reported_cost === null ? null : Math.round(row.reported_cost * MICROS),
+    reportedCurrency: yield* fitText(row.reported_currency),
+    costMicros: row.cost_micros,
+    costPartial: row.cost_partial === 1,
+    priceCardId: yield* fitText(row.price_card_id),
+    costKind: row.cost_kind,
+  } satisfies FleetUsageValue;
 });
 
 const usageRowOf = (origin: string, value: FleetUsageValue): FleetUsageRow => ({
@@ -124,6 +153,7 @@ export const sharedUsageOrigins = (sql: SqlClient.SqlClient) =>
 
 export const make = Effect.gen(function* () {
   const { sql } = yield* FleetDatabase.FleetDatabase;
+  const digest = yield* Digest.Digest;
   const journal = yield* FleetJournal.FleetJournal;
   const identity = yield* FleetIdentity.FleetIdentity;
   const policy = yield* FleetPolicy.FleetPolicy;
@@ -168,12 +198,14 @@ export const make = Effect.gen(function* () {
     );
     let signed = 0;
     for (const row of rows) {
+      const payload = yield* usageValueOf(row).pipe(Effect.provideService(Digest.Digest, digest));
       const published = yield* journal
         .append({
           authority,
           domain: FLEET_USAGE_DOMAIN,
-          key: fleetUsageKey(row.turn_id),
-          payload: usageValueOf(row),
+          // The key names the turn as the payload does, so receivers can match the two.
+          key: fleetUsageKey(payload.turnId),
+          payload,
           project: () =>
             sql`DELETE FROM fleet_usage_outbox WHERE id = ${row.outbox_id}`.pipe(Effect.asVoid),
         })
