@@ -237,7 +237,7 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
       ).pipe(Effect.tap(() => applyFxEffortDefault(runtime, modelSelection)));
     },
     ownedModelOptionIds: [FX_MODE_CONFIG_ID],
-    lockSessionModeToPolicy: true,
+    lockSessionModeToPolicy: () => true,
     sessionModeForPolicy: fxSessionModeForPolicy,
     permissionDisposition: fxPermissionDisposition,
     extractSubagentUpdate: extractFxSubagentUpdate,

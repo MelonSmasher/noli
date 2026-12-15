@@ -198,6 +198,17 @@ export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
   }
 }
 
+/** agy's Auto runs some actions without asking, so Noli's policy answers a read-only sandbox's. */
+export function antigravityHoldsReadOnly(policy: AcpRuntimePolicy): boolean {
+  return unknownRecord(policy.sandboxPolicy)?.type === "readOnly";
+}
+
+export function antigravityPermissionModeForPolicy(policy: AcpRuntimePolicy): string {
+  return antigravityHoldsReadOnly(policy)
+    ? "default"
+    : antigravityPermissionMode(policy.runtimeMode);
+}
+
 /**
  * The agy CLI rejects `yolo` and `auto_edit`, and sessions without native Auto reject `auto`.
  * Those stay in `default`, where it asks before acting and Noli answers from the live runtime
@@ -269,7 +280,7 @@ export function antigravityPermissionDisposition(
     return "allow";
   }
   // agy's Auto has already reviewed what it sends; the user decides unless the sandbox forbids it.
-  return policy.runtimeMode === "auto" ? "ask" : disposition;
+  return antigravityPermissionModeForPolicy(policy) === "auto" ? "ask" : disposition;
 }
 
 /** The runtime mode an Antigravity session mode grants; the inverse of `antigravityPermissionMode`. */

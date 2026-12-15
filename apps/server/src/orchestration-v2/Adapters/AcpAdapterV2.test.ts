@@ -77,6 +77,7 @@ import {
 import * as IdAllocator from "@noli/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@noli/provider-core/server/ProviderAdapter";
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
+import { ROLE_SANDBOX_POLICY } from "../../roles/RoleAccess.ts";
 import type * as ProviderContinuationRequests from "@noli/provider-core/server/ProviderContinuationRequests";
 import {
   AcpProviderCapabilitiesV2,
@@ -1467,6 +1468,184 @@ describe("AcpAdapterV2", () => {
       assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
       // The resume reads evidence from its whole turn, and a new turn starts over.
       assert.deepEqual(turnStarts, [undefined, watchedChecks[0], undefined, watchedChecks[2]]);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("continues once after Noli's own denial stops the prompt, then fails visibly", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("acp-test-policy-denial");
+      const threadId = ThreadId.make("thread-acp-policy-denial");
+      const resumeText = "Continue without that command.";
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      let notify: Parameters<RuntimeService["handleSessionUpdate"]>[0] | undefined;
+      const promptTexts: Array<string> = [];
+      const answers: Array<EffectAcpSchema.RequestPermissionResponse["outcome"]> = [];
+      // agy's behaviour: a denied command ends the prompt with no reply. Prompt 2 recovers;
+      // prompt 5 answers after its denial, so it needs no continue.
+      const deniedPrompts = new Set([1, 3, 4, 5]);
+      let runtimesStarted = 0;
+      const say = (text: string) =>
+        notify!({
+          sessionId: "mock-session-1",
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+        });
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation: yield* resolveSelfInvocation(),
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          steersWithPrompt: () => true,
+          continueAfterPolicyDenial: resumeText,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+            mockAgentPath: yield* bundledMockAgentPath,
+            wrapRuntime: (runtime) => {
+              runtimesStarted += 1;
+              return {
+                ...runtime,
+                handleRequestPermission: (handler) =>
+                  Effect.sync(() => {
+                    requestPermission = handler;
+                  }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+                handleSessionUpdate: (handler) =>
+                  Effect.sync(() => {
+                    notify = handler;
+                  }).pipe(Effect.andThen(runtime.handleSessionUpdate(handler))),
+                prompt: (payload) =>
+                  Effect.gen(function* () {
+                    promptTexts.push(
+                      payload.prompt
+                        .flatMap((block) => (block.type === "text" ? [block.text] : []))
+                        .join("\n"),
+                    );
+                    const ordinal = promptTexts.length;
+                    // Narration before the denied call is not a reply after it.
+                    if (ordinal === 1) yield* say("Let me search for Fleet.");
+                    if (ordinal === 2) yield* say("Review: no findings.");
+                    if (deniedPrompts.has(ordinal) && requestPermission !== undefined) {
+                      const answer = yield* requestPermission(
+                        {
+                          sessionId: "mock-session-1",
+                          toolCall: {
+                            toolCallId: `command-${ordinal}`,
+                            title: "rg -l Fleet apps/",
+                            kind: "execute",
+                            rawInput: { CommandLine: "rg -l Fleet apps/" },
+                          },
+                          options: [
+                            { optionId: "allow", name: "Allow once", kind: "allow_once" },
+                            { optionId: "deny", name: "Deny", kind: "reject_once" },
+                          ],
+                        },
+                        { requestId: `deny-${ordinal}`, method: "session/request_permission" },
+                      ).pipe(Effect.orDie);
+                      answers.push(answer.outcome);
+                      if (ordinal === 5) yield* say("Answered without the command.");
+                      // agy may report the denied call itself after the request; that is no progress.
+                      if (ordinal === 3 || ordinal === 5) {
+                        yield* notify!({
+                          sessionId: "mock-session-1",
+                          update: {
+                            sessionUpdate: "tool_call",
+                            toolCallId: `command-${ordinal}`,
+                            title: "rg -l Fleet apps/",
+                            kind: "execute",
+                            status: "failed",
+                          },
+                        });
+                      }
+                      // Seen on agy 1.5.29: the deny also cancels a parallel read, reported failed.
+                      if (ordinal === 1) {
+                        yield* notify!({
+                          sessionId: "mock-session-1",
+                          update: {
+                            sessionUpdate: "tool_call",
+                            toolCallId: "cancelled-read",
+                            title: "File src/math.ts",
+                            kind: "read",
+                            status: "failed",
+                          },
+                        });
+                      }
+                    }
+                    return { stopReason: "end_turn" as const };
+                  }),
+              };
+            },
+          }),
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+        approvalPolicy: "never",
+        sandboxPolicy: ROLE_SANDBOX_POLICY,
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-policy-denial"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      const runTurn = (ordinal: number) =>
+        Effect.gen(function* () {
+          yield* runtime.startTurn(
+            makeTurnInput({
+              threadId,
+              providerThread,
+              instanceId,
+              runtimePolicy,
+              now: yield* DateTime.now,
+              ordinal,
+            }),
+          );
+          return Array.from(
+            yield* runtime.events.pipe(
+              Stream.takeUntil((event) => event.type === "turn.terminal"),
+              Stream.runCollect,
+            ),
+          );
+        });
+
+      const recoveredEvents = yield* runTurn(1);
+      const recovered = recoveredEvents.at(-1);
+      assert.equal(recovered?.type === "turn.terminal" ? recovered.status : null, "completed");
+      assert.isTrue(
+        recoveredEvents.some(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "assistant_message" &&
+            event.turnItem.text.includes("Review: no findings."),
+        ),
+      );
+      assert.deepEqual(promptTexts.slice(1), [resumeText]);
+      assert.deepEqual(answers, [{ outcome: "selected", optionId: "deny" }]);
+
+      const failed = (yield* runTurn(2)).at(-1);
+      if (failed?.type !== "turn.terminal" || failed.status !== "failed") {
+        return assert.fail("expected a failed terminal");
+      }
+      assert.equal(failed.failure?.code, "POLICY_DENIED");
+      assert.equal(failed.failure?.reason, "validation");
+      assert.deepEqual(promptTexts.slice(3), [resumeText], "a turn continues only once");
+
+      const answered = (yield* runTurn(3)).at(-1);
+      assert.equal(answered?.type === "turn.terminal" ? answered.status : null, "completed");
+      assert.equal(promptTexts.length, 5, "a reply after the denial needs no continue");
+      assert.equal(runtimesStarted, 1, "a policy denial keeps the agent running");
+      assert.deepEqual(
+        answers.map((answer) => (answer.outcome === "selected" ? answer.optionId : null)),
+        ["deny", "deny", "deny", "deny"],
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 

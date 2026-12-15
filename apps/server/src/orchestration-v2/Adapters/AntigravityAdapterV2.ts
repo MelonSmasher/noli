@@ -23,8 +23,9 @@ import type { AntigravityAuth } from "../../provider/AntigravityAuth.ts";
 import type * as AcpSessionRuntime from "@noli/provider-acp/server/AcpSessionRuntime";
 import {
   antigravityAppendsSystemPrompt,
+  antigravityHoldsReadOnly,
   antigravityPermissionDisposition,
-  antigravityPermissionMode,
+  antigravityPermissionModeForPolicy,
   antigravityRuntimeModeForSessionMode,
   antigravitySteersWithPrompt,
   applyAntigravityAcpModelSelection,
@@ -365,7 +366,8 @@ export function makeAntigravityAcpAdapterFlavor(
         mapError: (cause) => cause,
       });
     }),
-    sessionModeForPolicy: (policy) => antigravityPermissionMode(policy.runtimeMode),
+    sessionModeForPolicy: antigravityPermissionModeForPolicy,
+    lockSessionModeToPolicy: antigravityHoldsReadOnly,
     runtimeModeForSessionMode: antigravityRuntimeModeForSessionMode,
     clientFileSystem: {
       readTextFile: (request, cwd, extraRoots) =>
@@ -395,6 +397,9 @@ export function makeAntigravityAcpAdapterFlavor(
     compactViaAdvertisedCommand: true,
     requiresSignIn: isAntigravitySignInRequiredError,
     promptFailure: antigravityPromptFailure,
+    // agy treats a denied call as the user stopping the turn; read-only role children hit this.
+    continueAfterPolicyDenial:
+      "This session's permissions denied that tool call, so it did not run. Do not retry it or other actions this session cannot run. Continue the task with the tools still available, such as reading and searching files, and finish your answer.",
     checksVersionAtHandshake: true,
     // Antigravity can leave a prompt open without updates; long tools and approvals pause this.
     promptInactivityTimeout: "15 minutes",

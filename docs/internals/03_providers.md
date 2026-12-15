@@ -79,6 +79,11 @@ and permission claims match what the protocol can enforce.
   with approval policy `never`, so nothing offers them a rerun outside the sandbox: a blocked sandbox
   fails their turn with that command, and their Codex config approves `noli_thread_read`, whose
   writes the server refuses for them anyway.
+- **agy stops the turn when a permission is denied**, the same way it does when a user denies it.
+  Role threads deny every Antigravity command (ACP ignores `readCommands`), so the adapter sends
+  `continueAfterPolicyDenial` once after Noli's own denial, then fails the turn instead of letting
+  it complete with no reply. Read-only sessions also stay out of agy's Auto mode, which runs some
+  actions without asking.
 
 ## Model manifest
 
