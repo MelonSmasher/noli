@@ -728,6 +728,8 @@ export const AntigravityDriver: ProviderDriver<
       { readonly at: number; readonly limits: ServerProviderUsageLimits } | undefined
     >(undefined);
     const readLock = yield* Semaphore.make(1);
+    // Raised when a sign-in change clears usage, so a read begun before it is not kept or shared.
+    const signInGeneration = yield* Ref.make(0);
     const canRead = settings.enabled ? usage.canRead : Effect.succeed(false);
     const unreadable = Effect.map(DateTime.now, (now) =>
       makeUnavailableUsageLimits({ checkedAt: DateTime.formatIso(now), reason: "probeFailed" }),
@@ -739,6 +741,7 @@ export const AntigravityDriver: ProviderDriver<
       readLock.withPermits(1)(
         Effect.gen(function* () {
           if ((yield* fleetUsage.role(instanceId)) !== "read") return undefined;
+          const generation = yield* Ref.get(signInGeneration);
           const ticket = yield* fleetUsage.begin(instanceId);
           const last = yield* Ref.get(lastRead);
           // An urgent ask among the ones answered, even one queued behind this read, needs a new read.
@@ -757,6 +760,7 @@ export const AntigravityDriver: ProviderDriver<
           // Without a launch token or a new enough agy the probe answers before running agy.
           const limits = (yield* canRead) ? yield* usage.probe : undefined;
           const probed = limits ?? (yield* usage.probe);
+          if ((yield* Ref.get(signInGeneration)) !== generation) return probed;
           const here = antigravityUnreadableHere(probed) ?? (limits ? undefined : "incapable");
           if (here !== undefined || probed.unavailable?.reason === "probeFailed") {
             // Only a good read answers from the cache: a refusal lets another machine take over.
@@ -816,7 +820,10 @@ export const AntigravityDriver: ProviderDriver<
       // usage access, which covers the files of a sign-in Noli doesn't hold.
       usageAccess: accountBound ? Effect.succeed(true) : usageAccess,
       // A sign-in that changed leaves no reading of the previous one to answer the fleet with.
-      clearUsage: usage.clear.pipe(Effect.andThen(Ref.set(lastRead, undefined))),
+      clearUsage: usage.clear.pipe(
+        Effect.andThen(Ref.update(signInGeneration, (generation) => generation + 1)),
+        Effect.andThen(Ref.set(lastRead, undefined)),
+      ),
       readAccountEmail: usage.accountEmail,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(auth.authMethod === "oauth-personal"

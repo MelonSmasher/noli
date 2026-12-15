@@ -834,11 +834,13 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     const ticket = yield* fleet.begin(snapshot.instanceId);
     const begun = yield* Ref.get(usageReadsBegun);
     // Urgent demand may have arrived since this one fired: then only a new read answers it.
-    yield* readUsageNow(checkUsageLimits, urgent || ticket.urgent);
+    const fresh = urgent || ticket.urgent;
+    yield* readUsageNow(checkUsageLimits, fresh);
     if ((yield* Ref.get(usageReadsBegun)) !== begun) return;
     const { snapshot: current } = yield* Ref.get(snapshotStateRef);
     const limits = current.usageLimits;
-    if (limits !== undefined && limits.unavailable?.reason !== "probeFailed") {
+    // No read ran: the latest reading answers ordinary demand, never an urgent ask.
+    if (!fresh && limits !== undefined && limits.unavailable?.reason !== "probeFailed") {
       return yield* fleet.publish(
         current.instanceId,
         { limits, label: current.auth.label },
